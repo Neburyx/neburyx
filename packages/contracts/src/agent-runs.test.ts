@@ -97,7 +97,7 @@ describe('the event of a start whose answer was not kept', () => {
 
 describe('the outcomes of a step', () => {
   it('is the closed list of value-free codes', () => {
-    expect(AGENT_STEP_OUTCOME_CODES).toEqual(['no-pattern-defined', 'not-offered', 'invalid-definition', 'no-anchor-parameter', 'no-anchor-in-read', 'pattern-called', 'over-plan-limit', 'not-mapped', 'result-not-used', 'widening-stopped-at-budget', 'dropped-no-citable-element', 'leads-not-shown', 'declined', 'confirmation-expired', 'cost-unknown', 'over-allowance']);
+    expect(AGENT_STEP_OUTCOME_CODES).toEqual(['no-pattern-defined', 'not-offered', 'invalid-definition', 'no-anchor-parameter', 'no-anchor-in-read', 'pattern-called', 'over-plan-limit', 'not-mapped', 'result-not-used', 'widening-stopped-at-budget', 'dropped-no-citable-element', 'leads-not-shown', 'declined', 'confirmation-expired', 'cost-unknown', 'over-allowance', 'wait-not-held']);
     expect(2 * AGENT_PLAN_PATTERNS_MAX + 1).toBeLessThanOrEqual(AGENT_STEP_OUTCOMES_MAX);
   });
 

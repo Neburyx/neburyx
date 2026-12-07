@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiDecisionEnvironment, apiEnvironment, askEnvironment, assistantEnvironment, AI_FILE_VARIABLES, baseEnvironment, cacheEnvironment, connectLimitMs, devEnvironment, limitsEnvironment, lookupEnvironment, migrationEnvironment, summaryEnvironment, webEnvironment } from './environments.js';
+import { aiDecisionEnvironment, apiEnvironment, askEnvironment, assistantEnvironment, AI_FILE_VARIABLES, baseEnvironment, apiOnlyAiEnvironment, connectLimitMs, devEnvironment, limitsEnvironment, lookupEnvironment, migrationEnvironment, summaryEnvironment, webEnvironment } from './environments.js';
 
 const developer = { PATH: '/bin', HOME: '/home/dev', TMPDIR: '/tmp', NODE_ENV: 'development', LANG: 'C', AWS_SECRET_ACCESS_KEY: 'a developer secret', DATABASE_URL: 'postgres://elsewhere', NEBURYX_DB_ADMIN_PASSWORD: 'inherited' };
 const cursorKey = Buffer.alloc(32, 3).toString('base64');
@@ -71,10 +71,10 @@ describe('the environments of the children', () => {
     expect(devEnvironment(developer)).toEqual({});
   });
 
-  it('pick the two prompt cache settings as they are given, an empty value included, and nothing else', () => {
-    expect(cacheEnvironment({ ...developer, NEBURYX_AI_CACHE: 'off', NEBURYX_AI_CACHE_TTL: '1h', NEBURYX_PORT: '1' })).toEqual({ NEBURYX_AI_CACHE: 'off', NEBURYX_AI_CACHE_TTL: '1h' });
-    expect(cacheEnvironment({ ...developer, NEBURYX_AI_CACHE: '' })).toEqual({ NEBURYX_AI_CACHE: '' });
-    expect(cacheEnvironment(developer)).toEqual({});
+  it('pick the prompt-cache settings and the AI read-slot share as they are given, an empty value included, and nothing else', () => {
+    expect(apiOnlyAiEnvironment({ ...developer, NEBURYX_AI_CACHE: 'off', NEBURYX_AI_CACHE_TTL: '1h', NEBURYX_AI_MAX_SLOT_SHARE: '0.4', NEBURYX_PORT: '1' })).toEqual({ NEBURYX_AI_CACHE: 'off', NEBURYX_AI_CACHE_TTL: '1h', NEBURYX_AI_MAX_SLOT_SHARE: '0.4' });
+    expect(apiOnlyAiEnvironment({ ...developer, NEBURYX_AI_CACHE: '' })).toEqual({ NEBURYX_AI_CACHE: '' });
+    expect(apiOnlyAiEnvironment(developer)).toEqual({});
   });
 
   it.each([

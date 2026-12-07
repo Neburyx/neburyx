@@ -9,6 +9,7 @@ const applied = vi.hoisted(() => ({ calls: [] as { eeDirectory?: string }[] }));
 vi.mock('./run.js', () => ({ migrate: async (options: { eeDirectory?: string }) => (applied.calls.push({ ...(options.eeDirectory === undefined ? {} : { eeDirectory: options.eeDirectory }) }), { status: 'done', applied: [] }) }));
 
 const { runMigrateCommand } = await import('./command.js');
+const { AGENT_NOT_IN_BUILD_MESSAGE } = await import('../profile/ai-enablement.js');
 
 const folder = mkdtempSync(join(tmpdir(), 'migrate-command-'));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -33,6 +34,13 @@ async function run(env: Record<string, string>) {
 }
 
 describe('the migrate command and the AI extension', () => {
+  it('stops as the start does when the agent\'s switch is on in a build without the agent\'s code, applying nothing', async () => {
+    const err: string[] = [];
+    const code = await runMigrateCommand({ ...DATABASE, NEBURYX_AGENT_ENABLED: 'on' }, { stdout: { write: () => undefined }, stderr: { write: (text) => err.push(text) }, directory: folder });
+    expect([code, err.join('')]).toEqual([1, `${AGENT_NOT_IN_BUILD_MESSAGE}\n`]);
+    expect(applied.calls).toEqual([]);
+  });
+
   it('applies the extension migrations with a provider key alone, as the application would load the extension', async () => {
     const result = await run({ NEBURYX_ASK_API_KEY: 'not-a-real-key' });
     expect(result.code).toBe(0);

@@ -301,7 +301,7 @@ export const agentRunAuditDetailSchema = z.discriminatedUnion('phase', [
     runId: z.string().uuid(),
     planVersion: label,
     limits: z.strictObject({ reads: wholeCount, timeMs: wholeCount, steps: wholeCount, rows: wholeCount, references: wholeCount }),
-    versions: z.strictObject({ policy: label, mapping: label, mask: z.boolean() }),
+    versions: z.strictObject({ policy: label, mapping: label, mask: z.boolean(), patternList: label.optional() }),
   }),
   z
     .strictObject({

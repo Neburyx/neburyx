@@ -14,7 +14,7 @@ const community = services('deploy/compose/compose.yaml');
 const demo = services('deploy/demo/compose.yaml');
 const example = readFileSync(join(repository, 'deploy/compose/.env.example'), 'utf8');
 
-const API_SETTINGS = ['NEBURYX_PROFILE', 'NEBURYX_AI_CACHE', 'NEBURYX_AI_CACHE_TTL', 'NEBURYX_DATABASE_CONNECT_TIMEOUT_MS', 'NEBURYX_READINESS_LIMIT_MS'];
+const API_SETTINGS = ['NEBURYX_PROFILE', 'NEBURYX_AI_CACHE', 'NEBURYX_AI_CACHE_TTL', 'NEBURYX_AI_MAX_SLOT_SHARE', 'NEBURYX_DATABASE_CONNECT_TIMEOUT_MS', 'NEBURYX_READINESS_LIMIT_MS'];
 const ASK_SETTINGS = ['NEBURYX_ASK_PROVIDER', 'NEBURYX_ASK_CLASSIFICATION_MODEL', 'NEBURYX_ASK_EFFORT', 'NEBURYX_ASK_TIMEOUT_MS', 'NEBURYX_ASK_MAX_RETRIES', 'NEBURYX_ASK_MAX_TOKENS'];
 const MIGRATE_SETTINGS = ['NEBURYX_PROFILE', 'NEBURYX_DATABASE_CONNECT_TIMEOUT_MS'];
 const AGENT_SWITCH = 'NEBURYX_AGENT_ENABLED';
@@ -43,7 +43,7 @@ describe('the settings the Community compose file passes', () => {
 
   it('gives the migrate service the profile and the connect limit with an empty default, and neither the cache settings nor the readiness limit', () => {
     for (const name of MIGRATE_SETTINGS) expect(community['migrate']?.environment?.[name], name).toBe(`\${${name}:-}`);
-    for (const name of ['NEBURYX_AI_CACHE', 'NEBURYX_AI_CACHE_TTL', 'NEBURYX_READINESS_LIMIT_MS']) expect(community['migrate']?.environment, name).not.toHaveProperty(name);
+    for (const name of ['NEBURYX_AI_CACHE', 'NEBURYX_AI_CACHE_TTL', 'NEBURYX_AI_MAX_SLOT_SHARE', 'NEBURYX_READINESS_LIMIT_MS']) expect(community['migrate']?.environment, name).not.toHaveProperty(name);
   });
 
   it('gives the agent\'s switch to both the api and the migrate service with an empty default, so an operator can switch it off and both reach the same load decision; the settings of a run to the api alone', () => {
@@ -78,7 +78,7 @@ describe('the settings the Community compose file passes', () => {
       const above = lines[at - 1] ?? '';
       expect(above.startsWith('# ') && !/^# [A-Z][A-Z0-9_]+=/.test(above), name).toBe(true);
     }
-    expect(example).not.toMatch(/^NEBURYX_(PROFILE|AI_CACHE|AI_CACHE_TTL|DATABASE_CONNECT_TIMEOUT_MS|READINESS_LIMIT_MS)=/m);
+    expect(example).not.toMatch(/^NEBURYX_(PROFILE|AI_CACHE|AI_CACHE_TTL|AI_MAX_SLOT_SHARE|DATABASE_CONNECT_TIMEOUT_MS|READINESS_LIMIT_MS)=/m);
   });
 });
 

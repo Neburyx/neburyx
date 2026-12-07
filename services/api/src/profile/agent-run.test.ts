@@ -274,6 +274,8 @@ describe.each(PACKS.map((pack) => [pack] as const))('a full run of the fixed pla
     expect(read.size).toBeLessThan(row?.limits.references ?? 0);
     expect((row?.endedAtMs ?? 0) - (row?.startedAtMs ?? 0)).toBeLessThan(BUDGET.timeMs);
     expect(row?.cause).toBeUndefined();
+    // the plan widens around the selection at the default limits, however many patterns the pack defines
+    expect(row?.entries.filter((entry) => entry.stepKey === 'widen' && entry.tool === 'expand').length).toBeGreaterThan(0);
     await expectOneEventPerCall(rig, runId);
     await expectNoValue(rig, runId);
     await rig.stop();

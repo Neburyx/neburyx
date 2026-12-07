@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { accessSync, constants, existsSync, statSync, watch } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AGENT_ENABLED_VARIABLE, checkAgentSettings } from '@neburyx/contracts';
+import { checkAgentSettings } from '@neburyx/contracts';
 import type { AuditSinkContext, ConfigureSourceBudgets, MountedStores, ProfileExtension, RecordJob } from '@neburyx/contracts';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
@@ -29,7 +29,7 @@ import { createAppStore, STORE_QUERY_TIMEOUT_MS, STORE_STATEMENT_TIMEOUT_MS, typ
 import { createAddressCache, lookupStream } from './db/lookup.js';
 import { POOL_SIZE } from './db/pool.js';
 import { uuidv7 } from './identity/uuid.js';
-import { extensionWanted, providerFeaturesWanted, readAiEnablement } from './profile/ai-enablement.js';
+import { AGENT_NOT_IN_BUILD_MESSAGE, extensionWanted, providerFeaturesWanted, readAiEnablement } from './profile/ai-enablement.js';
 import { readAiSlotShare } from './seams/ai-share.js';
 import { communitySeams } from './seams/community-seams.js';
 import { privilegedAuditOf } from './seams/seams.js';
@@ -276,7 +276,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     return { exitCode: 1 };
   }
   if (agentSettings.agent === 'on' && loader === undefined) {
-    io.stderr.write(`invalid configuration: ${AGENT_ENABLED_VARIABLE} is on but this build has no agent code\n`);
+    io.stderr.write(`${AGENT_NOT_IN_BUILD_MESSAGE}\n`);
     return { exitCode: 1 };
   }
   const agentWanted = agentSettings.agent !== 'off' && loader !== undefined;

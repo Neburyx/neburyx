@@ -11,7 +11,8 @@ export const DEFAULT_CONNECT_LIMIT_MS = 10_000;
 
 const DEV_VARIABLE = 'NEBURYX_DEV';
 
-const CACHE_VARIABLES = ['NEBURYX_AI_CACHE', 'NEBURYX_AI_CACHE_TTL'] as const;
+/** The AI settings only the API reads: the two prompt-cache settings and the share of the read slots that AI reads (the agent's among them) may hold. */
+const API_ONLY_AI_VARIABLES = ['NEBURYX_AI_CACHE', 'NEBURYX_AI_CACHE_TTL', 'NEBURYX_AI_MAX_SLOT_SHARE'] as const;
 
 const ASK_VARIABLES = [
   'NEBURYX_ASK_PROVIDER',
@@ -85,7 +86,7 @@ const ASSISTANT_VARIABLES = [
 ] as const;
 
 /** Every setting the AI settings file of `pnpm dev:enterprise` may hold: the ones `pnpm dev` already takes from the shell for the AI features, and nothing else. */
-export const AI_FILE_VARIABLES: readonly string[] = [...new Set([PROFILE_VARIABLE, DEV_VARIABLE, ...CACHE_VARIABLES, ...ASK_VARIABLES, ...AI_DECISION_VARIABLES, ...SUMMARY_VARIABLES, ...ASSISTANT_VARIABLES, ...AGENT_VARIABLES, WATCHLISTS_VARIABLE])];
+export const AI_FILE_VARIABLES: readonly string[] = [...new Set([PROFILE_VARIABLE, DEV_VARIABLE, ...API_ONLY_AI_VARIABLES, ...ASK_VARIABLES, ...AI_DECISION_VARIABLES, ...SUMMARY_VARIABLES, ...ASSISTANT_VARIABLES, ...AGENT_VARIABLES, WATCHLISTS_VARIABLE])];
 
 type Source = Readonly<Record<string, string | undefined>>;
 export type Environment = Readonly<Record<string, string>>;
@@ -113,9 +114,9 @@ export function devEnvironment(source: Source): Environment {
   return pick(source, [DEV_VARIABLE]);
 }
 
-/** The two prompt-cache settings the developer may set; only the API reads them, so the migrate step and the web server are not given them. */
-export function cacheEnvironment(source: Source): Environment {
-  return pick(source, CACHE_VARIABLES);
+/** The prompt-cache settings and the AI read-slot share the developer may set; only the API reads them, so the migrate step and the web server are not given them. */
+export function apiOnlyAiEnvironment(source: Source): Environment {
+  return pick(source, API_ONLY_AI_VARIABLES);
 }
 
 /** The settings of Ask the developer may set in the shell; only the API reads them, so the migrate step and the web server are not given them, and the mapping's env file never carries them. */

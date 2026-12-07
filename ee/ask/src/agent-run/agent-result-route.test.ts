@@ -142,8 +142,8 @@ function numbersOf(answer: AgentRunResultResponse): Map<string, number> {
 }
 
 describe('the result route (failure cases first)', () => {
-  it('answers CONFLICT with the reason record-no-longer-valid, and reads nothing, for each binding that changed', async () => {
-    const changes: RigOptions[] = [{ scope: { policyVersion: 'p2' } }, { scope: { mappingVersion: 'm2' } }, { scope: { patternListVersion: 'list.2' } }, { scope: { sourceId: 'src-2' } }, { planVersion: 'plan.2' }];
+  it('answers CONFLICT with the reason record-no-longer-valid, and reads nothing, for each binding that changed, the resolved mask among them', async () => {
+    const changes: RigOptions[] = [{ scope: { policyVersion: 'p2' } }, { scope: { mappingVersion: 'm2' } }, { scope: { patternListVersion: 'list.2' } }, { scope: { sourceId: 'src-2' } }, { scope: { mask: true } }, { planVersion: 'plan.2' }];
     for (const change of changes) {
       const r = rig(storeWith(row()), change);
       expect(await refusalOf(r.call())).toEqual({ code: 'CONFLICT', reason: 'record-no-longer-valid' });

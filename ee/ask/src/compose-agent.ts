@@ -85,10 +85,10 @@ export interface AgentRuntime {
   readonly stop: () => Promise<void>;
 }
 
-/** The scope of a run from its start request: the investigation the route bound, the caller's policy and the mapping's versions now, and the mask the start asked for; an investigation or a source the caller may no longer read, and any part that cannot be read, is the one identical not-available. */
 /** The version a run is bound to when the application gives no pattern list. */
 const NO_PATTERN_LIST = 'none';
 
+/** The scope of a run from its start request: the investigation the route bound, the caller's policy and the mapping's versions now, and the mask the start asked for; an investigation or a source the caller may no longer read, and any part that cannot be read, is the one identical not-available. */
 async function resolveRunScope(request: StartRequest, investigationId: string): Promise<ScopeResolution> {
   const bound = request.investigation;
   if (bound === undefined || bound.id !== investigationId || request.policyVersion === undefined || request.mappingVersion === undefined || request.investigationReadable === undefined || request.sourceReadable === undefined) return { status: 'not-available' };
@@ -112,8 +112,9 @@ async function resolveRecordScope(request: StartRequest, investigationId: string
 /** The ceilings the run's dispatch checks: the steps are the run's own setting and range, the per-read bounds the assistant's. */
 const RUN_CEILING_LIMITS = { ...CEILING_LIMITS, steps: { setting: RUN_VARIABLES.steps, max: RUN_RANGES.steps.max } };
 
-/** Every member of a request that reaches the gate: none of the start request's own is ever called by a run. */
-const GATE_MEMBERS: readonly (keyof RequestGate)[] = ['readElements', 'readSourceElements', 'askRunner', 'askSourceReadable', 'investigationReadable', 'investigationAnchor', 'askPatterns', 'askPatternFind'];
+/** Every member of a request that reaches the gate, one entry each, so a member added to the gate cannot be left out: none of the start request's own is ever called by a run. */
+const GATE_MEMBER_SET = { readElements: true, readSourceElements: true, askRunner: true, askSourceReadable: true, investigationReadable: true, investigationAnchor: true, askPatterns: true, askPatternFind: true } as const satisfies Record<keyof RequestGate, true>;
+const GATE_MEMBERS = Object.keys(GATE_MEMBER_SET) as (keyof RequestGate)[];
 
 /**
  * The request a run's tools read through: the start request with its gate members built again for the same caller with the run's own trace and signal, so a read of the run carries the run's trace and stops on the run's signal, never the

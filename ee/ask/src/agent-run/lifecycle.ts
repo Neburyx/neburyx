@@ -489,7 +489,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       else await writer.record(event, { transaction });
     };
     try {
-      await record({ run: { phase: 'started', runId: id, planVersion: descriptor.version, limits: deps.limits, versions: { policy: binding.policyVersion, mapping: binding.mappingVersion, mask: binding.mask } } }, RUN_STARTED_ACTION, 'success');
+      await record({ run: { phase: 'started', runId: id, planVersion: descriptor.version, limits: deps.limits, versions: { policy: binding.policyVersion, mapping: binding.mappingVersion, mask: binding.mask, ...(binding.patternListVersion === '' ? {} : { patternList: binding.patternListVersion }) } } }, RUN_STARTED_ACTION, 'success');
     } catch {
       await store.remove(id, ownerId).catch(() => false);
       return { ok: false, code: 'AUDIT_UNAVAILABLE' };
@@ -952,17 +952,28 @@ export function createAgentRuns(deps: AgentRunDeps) {
         calls.set(key, (calls.get(key) ?? []).map((each, at) => (at === index ? { state: 'not run' as const, reason: 'over-allowance' as const } : each)));
         return (await persisted()) ? { ok: true, decision: 'over-allowance' } : { ok: false, code: 'run-stopped' };
       }
+      let reached = false;
       const exec =
         held === undefined
           ? undefined
           : async (): Promise<DispatchAnswer> => {
+              reached = true;
               const resolution = await (dispatch.resume?.(held, 'confirm', control) ?? Promise.resolve({ status: 'unknown-wait' as const }));
               if (resolution.status !== 'resumed' && resolution.status !== 'refused') throw new Error('the held continuation could not be resumed');
               const { status: _status, ...resumed } = resolution;
               return resumed;
             };
-      const answer = await takeStep(key, pending.call, pending.tag, { index, ...(exec === undefined ? {} : { exec }) });
-      return { ok: true, decision: 'confirm', answer };
+      try {
+        const answer = await takeStep(key, pending.call, pending.tag, { index, ...(exec === undefined ? {} : { exec }) });
+        // a confirmed call that never reached the dispatch is stopped in place: the resume set it running, and nothing else will end it
+        if (!answer.ok && calls.get(key)?.[index]?.state === 'running') {
+          calls.set(key, (calls.get(key) ?? []).map((each, at) => (at === index ? { state: 'stopped' as const } : each)));
+          if (!ending) await persisted();
+        }
+        return { ok: true, decision: 'confirm', answer };
+      } finally {
+        if (!reached) await discard(held);
+      }
     };
 
     const handle: RunHandle = {

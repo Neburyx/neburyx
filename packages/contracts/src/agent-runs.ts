@@ -70,6 +70,7 @@ export const AGENT_STEP_OUTCOME_CODES = [
   'confirmation-expired',
   'cost-unknown',
   'over-allowance',
+  'wait-not-held',
 ] as const;
 export type AgentStepOutcomeCode = (typeof AGENT_STEP_OUTCOME_CODES)[number];
 
@@ -94,17 +95,18 @@ export const AGENT_FINDING_KINDS = ['pattern-match', 'cycle', 'group', 'flow', '
 /** The most findings one step's answer carries, and the most element references and codes one finding holds. */
 export const AGENT_STEP_FINDINGS_MAX = 100;
 export const AGENT_FINDING_REFERENCES_MAX = 100;
+export const AGENT_FINDING_NOT_DONE_MAX = 8;
 
 /**
  * A finding of one step, typed and value-free: its kind, the element references it names (keys the gate returned to that step, which the host checks), the pattern's position in the pack's list where it is a pattern's, whether it is
- * partial, the codes of what was not done, and a labelled count of the finding's own size. No value, title, property or text.
+ * partial, the codes of what was not done, and a labelled count of the finding's own size, counted before its references are cut: exact only when every member is named. No value, title, property or text.
  */
 export const agentStepFindingSchema = z.strictObject({
   kind: z.enum(AGENT_FINDING_KINDS),
   references: z.array(z.string().min(1)).min(1).max(AGENT_FINDING_REFERENCES_MAX),
   position: wholeCount.max(AGENT_PLAN_PATTERNS_MAX - 1).optional(),
   partial: z.boolean(),
-  notDone: z.array(z.string().regex(/^[a-z][a-z0-9-]{0,47}$/)).max(8),
+  notDone: z.array(z.string().regex(/^[a-z][a-z0-9-]{0,47}$/)).max(AGENT_FINDING_NOT_DONE_MAX),
   size: agentRunCountSchema,
 });
 export type AgentStepFinding = z.infer<typeof agentStepFindingSchema>;

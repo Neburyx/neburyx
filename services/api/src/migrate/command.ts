@@ -1,5 +1,5 @@
 import { checkAgentSettings } from '@neburyx/contracts';
-import { extensionWanted, readAiEnablement } from '../profile/ai-enablement.js';
+import { AGENT_NOT_IN_BUILD_MESSAGE, extensionWanted, readAiEnablement } from '../profile/ai-enablement.js';
 import { resolve } from 'node:path';
 import { ConfigError } from '../config.js';
 import { unreachableMessage } from '../db/connect-timeout.js';
@@ -65,6 +65,10 @@ export async function runMigrateCommand(env: Readonly<Record<string, string | un
     return 1;
   }
   const loader = io.extensionLoader ?? registeredExtensionLoader();
+  if (agentSettings.agent === 'on' && loader === undefined) {
+    io.stderr.write(`${AGENT_NOT_IN_BUILD_MESSAGE}\n`);
+    return 1;
+  }
   // the one load decision of the start: the agent's migrations run wherever the agent would be composed
   const agentWanted = agentSettings.agent !== 'off' && loader !== undefined;
   let eeDirectory: string | undefined;

@@ -52,6 +52,8 @@ function budgeted(left: Left, answerOf: (call: number, args: Record<string, unkn
   return { handle, calls, notes, controller };
 }
 
+/** The plan's constants with a widening share that does not bind, for the tests of what the widening reads. */
+const UNCAPPED = { ...PLAN_CONSTANTS, widenReads: 400 };
 const plenty = (): Left => ({ reads: 400, entries: 200, references: 20_000 });
 const fit = (calls: number): Left => ({ reads: 1 + calls * EXPAND_GATE_READS + PLAN_CONSTANTS.readsReserve, entries: 1 + calls + RESERVED, references: 1 + calls * (1 + 2 * PLAN_CONSTANTS.widenPage) });
 
@@ -82,7 +84,7 @@ describe('the widening\'s names', () => {
 describe('the widening', () => {
   it('expands from the entities the selection read returned, one neighbour type per call, over the mapping\'s relationship types in either direction, then from what each hop returned, up to the plan\'s hops', async () => {
     const run = budgeted(plenty(), (call) => (call === 0 ? [key('Beta', 'beta-1'), key('Beta', 'beta-1'), key('Alpha', 'alpha-1')] : []));
-    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope({ neighbourTypes: ['Beta', 'Gamma'] }))(run.handle);
+    await lookForMePlan(selection, [], UNCAPPED, scope({ neighbourTypes: ['Beta', 'Gamma'] }))(run.handle);
     const anchors = run.calls.map((args) => [(args.entity as { stableId: string }).stableId, args.neighbourTypes]);
     // the selection's entity on each type, then the one new entity of the first hop; the selection's own entity is not read again
     expect(anchors).toEqual([['alpha-1', ['Beta']], ['alpha-1', ['Gamma']], ['beta-1', ['Beta']], ['beta-1', ['Gamma']]]);
@@ -102,7 +104,7 @@ describe('the widening', () => {
 
   it('reads again in each time window over the relationship types that carry a time, the window ending on the run\'s day', async () => {
     const run = budgeted(plenty());
-    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope({ relationshipTypes: ['LINKS', 'MOVES'], timedRelationshipTypes: ['MOVES'] }))(run.handle);
+    await lookForMePlan(selection, [], UNCAPPED, scope({ relationshipTypes: ['LINKS', 'MOVES'], timedRelationshipTypes: ['MOVES'] }))(run.handle);
     expect(run.calls).toEqual([
       { entity: { entityType: 'Alpha', stableId: 'alpha-1' }, neighbourTypes: ['Beta'], direction: 'any', relationshipTypes: ['LINKS', 'MOVES'] },
       { entity: { entityType: 'Alpha', stableId: 'alpha-1' }, neighbourTypes: ['Beta'], direction: 'any', relationshipTypes: ['MOVES'], from: '2025-12-31T00:00:00Z', to: '2026-03-31T00:00:00Z' },
@@ -127,13 +129,22 @@ describe('the widening', () => {
     expect(over.notes).toContainEqual(['widen', { code: 'widening-stopped-at-budget', count: { quality: 'exact', value: 1 } }]);
   });
 
+  it('spends no more than the plan\'s share of the reads however many the run has, so the patterns keep the rest, and says it stopped', async () => {
+    const run = budgeted(plenty(), (call) => [key('Beta', `beta-${call}`)]);
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope({ neighbourTypes: ['Beta', 'Gamma'] }))(run.handle);
+    const made = Math.floor(PLAN_CONSTANTS.widenReads / EXPAND_GATE_READS);
+    expect(made).toBeGreaterThan(0);
+    expect(run.calls).toHaveLength(made);
+    expect(run.notes).toContainEqual(['widen', { code: 'widening-stopped-at-budget', count: { quality: 'exact', value: made } }]);
+  });
+
   it.each([
     [6, 0],
     [10, 0],
     [40, 4],
   ])('with a budget of %i reads makes %i expansions, then says it stopped and how many it made', async (reads, made) => {
     const run = budgeted({ ...plenty(), reads }, (call) => [key('Beta', `beta-${call}`)]);
-    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope({ neighbourTypes: ['Beta', 'Gamma'] }))(run.handle);
+    await lookForMePlan(selection, [], UNCAPPED, scope({ neighbourTypes: ['Beta', 'Gamma'] }))(run.handle);
     expect(run.calls).toHaveLength(made);
     expect(run.notes).toContainEqual(['widen', { code: 'widening-stopped-at-budget', count: { quality: 'exact', value: made } }]);
   });

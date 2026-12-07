@@ -1,4 +1,9 @@
+import { AGENT_ENABLED_VARIABLE } from '@neburyx/contracts';
+
 type Env = Readonly<Record<string, string | undefined>>;
+
+/** What the start and the migrate command both say when the agent's switch is on in a build without the agent's code. */
+export const AGENT_NOT_IN_BUILD_MESSAGE = `invalid configuration: ${AGENT_ENABLED_VARIABLE} is on but this build has no agent code`;
 
 export interface AiEnablement {
   /** A provider key, or the file that holds one, is given. */

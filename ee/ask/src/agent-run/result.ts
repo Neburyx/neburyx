@@ -30,7 +30,7 @@ const UNSTORED_COUNTS: ReadonlySet<string> = new Set(['dropped-no-citable-elemen
 const EMPTY: ElementRefs = { entities: [], edges: [], aggregates: [], derived: [] };
 
 /**
- * The keys of the record the viewer may read now: every key read again through the gate's registered read by references, for the run's investigation and source and the mask it was bound to, in chunks of at most `MAX_READ_REFS`; a key
+ * The keys of the record the viewer may read now: every key read again through the gate's registered read by references, for the run's investigation and source and the mask it was bound to (a read of the result takes no mask of its own), in chunks of at most `MAX_READ_REFS`; a key
  * the gate did not return is withheld. A refusal of the gate (its source unavailable, its audit unavailable) is the answer, and nothing is returned.
  */
 async function readableKeys(request: ExtensionRequest, row: RunRow, keys: readonly string[]): Promise<ReadonlySet<string>> {

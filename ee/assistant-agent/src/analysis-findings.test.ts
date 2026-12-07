@@ -1,5 +1,6 @@
 import type { ToolResult } from '@neburyx-kit/contracts';
 import { describe, expect, it } from 'vitest';
+import { AGENT_FINDING_REFERENCES_MAX } from '@neburyx/contracts';
 import { analysisFindings } from './analysis-findings.js';
 import { viewKeysOf } from './read-record.js';
 
@@ -53,6 +54,14 @@ describe('the findings of an analysis', () => {
       ['flow', false, []],
       ['flow', true, ['rapid-movement-time', 'rapid-movement-steps']],
     ]);
+  });
+
+  it('count a finding\'s members before they are cut, and label the size a lower bound when they were cut or the part is partial', () => {
+    const members = Array.from({ length: AGENT_FINDING_REFERENCES_MAX + 50 }, (_unused, index) => node(`m-${index}`));
+    const [cut] = analysisFindings('rank_and_group')({}, ok({ groups: [{ id: 'g1', size: members.length, members }] }));
+    expect([cut?.references.length, cut?.size]).toEqual([AGENT_FINDING_REFERENCES_MAX, { quality: 'lowerBound', value: AGENT_FINDING_REFERENCES_MAX + 50 }]);
+    const partial = analysisFindings('find_cycles')({}, { status: 'partial', output: { cycles: [{ nodes: [node('a'), node('b')] }] }, citations: [], omitted: [{ code: 'cycles-cut' }] } as unknown as ToolResult);
+    expect(partial[0]?.size).toEqual({ quality: 'lowerBound', value: 2 });
   });
 
   it('are the same, in the same order, for the same result', () => {

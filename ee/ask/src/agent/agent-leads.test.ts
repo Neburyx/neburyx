@@ -64,6 +64,26 @@ describe('the leads of a run\'s findings', () => {
     expect(first.leads[3]?.finding?.partial).toBe(true);
   });
 
+  it('put a lead more patterns support first, then one nearer the selection, before the kind of its finding', () => {
+    const supported = [
+      finding('group', ['far', 'm1']),
+      finding('flow', ['near', 'x']),
+      finding('pattern-match', ['m1', 'm2'], { position: 0 }),
+      finding('pattern-match', ['m1', 'm3'], { position: 2 }),
+      finding('cycle', ['y', 'z']),
+    ];
+    const hops = new Map([[key('near'), 0], [key('far'), 2], [key('m2'), 1], [key('m3'), 1]]);
+    const built = buildLeads(supported, new Set(supported.flatMap((each) => each.references)), 10, hops);
+    for (const seed of [1, 2, 3]) expect(buildLeads(shuffled(supported, seed), new Set(supported.flatMap((each) => each.references)), 10, hops)).toEqual(built);
+    expect(built.leads.map((lead) => lead.references)).toEqual([
+      [key('m1'), key('m2')],
+      [key('m1'), key('m3')],
+      [key('far'), key('m1')],
+      [key('near'), key('x')],
+      [key('y'), key('z')],
+    ]);
+  });
+
   it('are cut by rank to the shown leads, and those past it are counted', () => {
     const many = Array.from({ length: 60 }, (_unused, at) => finding('cycle', [`n-${String(at).padStart(2, '0')}`, 'hub']));
     const built = buildLeads(many, new Set(many.flatMap((each) => each.references)), PLAN_CONSTANTS.leadsShown);
@@ -135,6 +155,12 @@ describe('the end of a run, one decision with its leads', () => {
     const { handle, leads } = handleOf({ find_cycles: answer('ok', [cycle], [key('a'), key('b')]) }, ['a', 'b']);
     expect(await run(handle)).toBe('finished');
     expect(leads).toEqual([[{ reason: 'connecting-path', references: [key('a'), key('b')], finding: { partial: false, notDone: [], size: { quality: 'exact', value: 2 } } }]]);
+  });
+
+  it('ranks a lead that holds a selected element before a lead of an earlier kind that holds none', async () => {
+    const { handle, leads } = handleOf({ find_cycles: answer('ok', [finding('cycle', ['b', 'c'])], [key('b'), key('c')]), flow_summary: answer('ok', [finding('flow', ['alpha-1', 'w'])], [key('w')]) });
+    await run(handle);
+    expect(leads[0]?.map((lead) => lead.references)).toEqual([[key('alpha-1'), key('w')], [key('b'), key('c')]]);
   });
 
   it('notes the leads past the shown leads with their exact count on the lead step', async () => {

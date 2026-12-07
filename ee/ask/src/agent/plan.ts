@@ -14,7 +14,6 @@ const ANALYSES = ['find_cycles', 'rank_and_group', 'flow_summary', 'shared_ident
 type AnalysisName = (typeof ANALYSES)[number];
 const analysisKeyOf = (name: AnalysisName): string => name.replaceAll('_', '-');
 
-/** The plan's steps in order. The step that produces the leads is marked when the plan has one. */
 /** The step whose call produces the leads: the ranking's, which is always offered. */
 const LEAD_STEP = analysisKeyOf('rank_and_group');
 
@@ -35,7 +34,9 @@ export interface PlanConstants {
   readonly widenPage: number;
   /** The time windows the widening reads again, in days back from the run's day. */
   readonly widenWindowsDays: readonly number[];
-  /** The charged read units the widening and the patterns leave for the phases after them (a quarter of the default budget of 40). */
+  /** The most charged read units the widening spends, so the patterns after it keep the rest of the budget. */
+  readonly widenReads: number;
+  /** The charged read units the widening and the patterns leave for the phases after them (a quarter of the default budget of 40), or more when the lead call's input needs more. */
   readonly readsReserve: number;
   /** The page of one pattern call: the most matches it shows. */
   readonly patternPage: number;
@@ -53,10 +54,10 @@ export interface PlanConstants {
   readonly leadsShown: number;
 }
 
-export const PLAN_CONSTANTS: PlanConstants = Object.freeze({ selectionMax: AGENT_RUN_SELECTION_MAX, patternsMax: 8, widenHops: 2, widenPage: 25, widenWindowsDays: Object.freeze([90, 365]), readsReserve: 10, patternPage: 25, anchorsPerPattern: 3, cycleLength: 4, rankTop: 10, rankSeed: 1, flowMinLinks: 3, flowMaxDelaySeconds: 86_400, leadsShown: 10 });
+export const PLAN_CONSTANTS: PlanConstants = Object.freeze({ selectionMax: AGENT_RUN_SELECTION_MAX, patternsMax: 8, widenHops: 2, widenPage: 25, widenWindowsDays: Object.freeze([90, 365]), widenReads: 12, readsReserve: 10, patternPage: 25, anchorsPerPattern: 3, cycleLength: 4, rankTop: 10, rankSeed: 1, flowMinLinks: 3, flowMaxDelaySeconds: 86_400, leadsShown: 10 });
 
 /** The version of the function that ranks the leads; it is part of the plan's version. */
-export const RANKING_VERSION = 'rank.1';
+export const RANKING_VERSION = 'rank.2';
 
 /**
  * The plan's version: a hash of its ordered steps, its constants and the ranking function's version, in the descriptor's version form. It names no pack: the pack is bound to a run by the mapping version and the pattern list version.
@@ -146,8 +147,8 @@ export function selectionOf(keys: readonly string[], sourceId: string): PlanSele
 
 /**
  * The fixed plan for one start: the selection, the pack's patterns and the plan's constants are bound here, and the plan it returns takes the run's handle and nothing else, so every read it makes is a step of the run through the run's dispatch.
- * Its first step reads the selection; the run has found something when that read returned what was asked, in whole or in part. Its second step goes through the pack's patterns in the pack's order, up to the plan's limit, and notes each one it
- * could not run with its position; a pack with no pattern is noted, not an error, and the plan goes on.
+ * It reads the selection, widens around what that read returned, goes through the pack's patterns in the pack's order up to the plan's limit (noting each one it could not run with its position; a pack with no pattern is noted, not an
+ * error), runs the analyses on what the run read, and sets the leads; whether the run found nothing is decided once, with the leads.
  */
 export function lookForMePlan(
   selection: PlanSelection,
@@ -166,14 +167,16 @@ export function lookForMePlan(
   return async (given: RunHandle): Promise<PlanResult> => {
     const { run, citable, measured } = tracking(given);
     const answer = await run.step(READ_SELECTION, { callId: READ_SELECTION, name: 'get_elements', args });
-    const read = await widenFrom(run, answer.ok ? answer.references : [], sourceId, widen, constants, ANALYSIS_STEPS + considered * constants.anchorsPerPattern);
+    const hops = new Map<string, number>();
+    for (const key of answer.ok ? answer.references : []) hops.set(key, 0);
+    const read = await widenFrom(run, answer.ok ? answer.references : [], sourceId, widen, constants, ANALYSIS_STEPS + considered, hops);
     if (read === STOPPED) return 'finished';
     if (patterns.length === 0) await run.note(RUN_PATTERNS, { code: 'no-pattern-defined' });
     else if (patterns.length > considered) await run.note(RUN_PATTERNS, { code: 'over-plan-limit', count: { quality: 'exact', value: patterns.length - considered } });
     await runPatterns(run, list, read, constants, boundOf, heavyStepPercent);
     if (run.signal.aborted) return 'finished';
     const ranked = (await analyse(run, constants, widen.today)).get('rank_and_group');
-    return leadsOf(run, ranked, measured, citable, constants);
+    return leadsOf(run, ranked, measured, citable, constants, hops);
   };
 }
 
@@ -182,6 +185,9 @@ export interface PatternBound {
   readonly reads: number;
   readonly keysPerPage: number;
 }
+
+/** The reads a call leaves for the phases after it: the plan's reserve, or the chunks the lead call reads when the run holds what the call can add, whichever is more. */
+const readsAfter = (left: RunRemaining, adding: number, constants: PlanConstants): number => Math.max(constants.readsReserve, Math.ceil((left.held + adding) / MAX_READ_REFS));
 
 /** The bound of every pack pattern the plan runs: a run of the gate's pattern path, one page of the plan's size. */
 const defaultBound = (constants: PlanConstants) => (): PatternBound => ({ reads: PACK_PATTERN_GATE_READS, keysPerPage: 1 + constants.patternPage * PACK_PATTERN_MATCH_KEYS });
@@ -212,7 +218,7 @@ async function runPatterns(run: RunHandle, list: readonly PlanPattern[], read: r
       await run.note(RUN_PATTERNS, { code: 'no-anchor-in-read', position });
       continue;
     }
-    const fits = (left: RunRemaining): boolean => left.reads >= bound.reads + constants.readsReserve && left.entries >= 1 + ANALYSIS_STEPS && left.references >= bound.keysPerPage;
+    const fits = (left: RunRemaining): boolean => left.reads >= bound.reads + readsAfter(left, bound.keysPerPage, constants) && left.entries >= 1 + ANALYSIS_STEPS && left.references >= bound.keysPerPage;
     for (const [index, start] of starts.entries()) {
       if (run.signal.aborted) return;
       if (!fits(run.remaining())) {
@@ -255,7 +261,11 @@ async function callPattern(run: RunHandle, call: StepRequest, tag: StepTag, boun
   }
   while (answer.ok && answer.outcome === 'waited') {
     const waited = await run.wait(RUN_PATTERNS, { tag, fits, description });
-    if (!waited.ok) return waited.code === 'run-stopped' ? { ok: false, code: 'run-stopped' } : 'not-run';
+    if (!waited.ok && waited.code === 'run-stopped') return { ok: false, code: 'run-stopped' };
+    if (!waited.ok) {
+      await run.note(RUN_PATTERNS, { code: 'wait-not-held', position: tag.position });
+      return 'not-run';
+    }
     if (waited.decision !== 'confirm') {
       await run.note(RUN_PATTERNS, { code: waited.decision, position: tag.position });
       return 'not-run';
@@ -285,7 +295,7 @@ const NOT_USED: ReadonlySet<string> = new Set(['refused', 'denied', 'not-offered
 /**
  * The analysis step: each analysis tool in the plan's order, under its own step key, with the plan's constant arguments, on what the run has read (the dispatch reads the input from the run's checked record). A tool the source's roles do
  * not allow is not installed on the run's dispatch: it is noted `not-mapped` and never called. A call is admitted only while the run has left a read for each chunk of the input, an entry and the keys the input can add; otherwise it is
- * noted `over-allowance`. A result refused by the analysis or the dispatch is noted `result-not-used`; a failed one is the step's own state. A run that ended or waits takes no further call. The findings of the answers are returned for the
+ * noted `over-allowance`; before the lead call has run, another analysis is admitted only if the lead call's reads and entry are still left after it. A result refused by the analysis or the dispatch is noted `result-not-used`; a failed one is the step's own state. A run that ended or waits takes no further call. The findings of the answers are returned for the
  * leads, in the plan's order.
  */
 async function analyse(run: RunHandle, constants: PlanConstants, today: string): Promise<ReadonlyMap<AnalysisName, StepAnswer>> {
@@ -299,7 +309,8 @@ async function analyse(run: RunHandle, constants: PlanConstants, today: string):
       continue;
     }
     const chunks = Math.max(1, Math.ceil(left.held / MAX_READ_REFS));
-    if (left.reads < chunks || left.entries < 1 || left.references < left.held) {
+    const leadPending = name !== 'rank_and_group' && !answers.has('rank_and_group') && left.analyses.includes('rank_and_group');
+    if (left.reads < chunks * (leadPending ? 2 : 1) || left.entries < (leadPending ? 2 : 1) || left.references < left.held) {
       await run.note(key, { code: 'over-allowance' });
       continue;
     }
@@ -349,14 +360,14 @@ function tracking(run: RunHandle): { readonly run: RunHandle; readonly citable: 
 }
 
 /**
- * The leads and the end of the run, one decision for both (DP3): with no ranking call that ended `done` or `partial` no lead can be set and the run is `finished`, its lead step shown as it ended; otherwise the findings of the pattern and
+ * The leads and the end of the run, one decision for both: with no ranking call that ended `done` or `partial` no lead can be set and the run is `finished`, its lead step shown as it ended; otherwise the findings of the pattern and
  * analysis steps become leads citing only keys a step returned, those with none are dropped and counted, those past the shown leads are counted, and the rest are set. The run found nothing only when the ranking call ended `done` and every
  * findings count the run measured is an exact zero; a finding with nothing to cite, a partial result, or a not-done code is `finished`, never `found-nothing`.
  */
-async function leadsOf(run: RunHandle, ranked: StepAnswer | undefined, measured: Measured, citable: ReadonlySet<string>, constants: PlanConstants): Promise<PlanResult> {
+async function leadsOf(run: RunHandle, ranked: StepAnswer | undefined, measured: Measured, citable: ReadonlySet<string>, constants: PlanConstants, hops: ReadonlyMap<string, number>): Promise<PlanResult> {
   if (ranked === undefined || !ranked.ok || (ranked.outcome !== 'ok' && ranked.outcome !== 'partial') || run.signal.aborted) return 'finished';
   const findings = measured.flatMap((answer) => answer.findings);
-  const built = buildLeads(findings, citable, Math.min(constants.leadsShown, AGENT_RUN_MAX_LEADS));
+  const built = buildLeads(findings, citable, Math.min(constants.leadsShown, AGENT_RUN_MAX_LEADS), hops);
   if (built.dropped > 0) await run.note(LEAD_STEP, { code: 'dropped-no-citable-element', count: { quality: 'exact', value: built.dropped } });
   if (built.notShown > 0) await run.note(LEAD_STEP, { code: 'leads-not-shown', count: { quality: 'exact', value: built.notShown } });
   if (built.leads.length > 0) {
@@ -386,16 +397,17 @@ function entitiesOf(keys: readonly string[], sourceId: string): ElementRef[] {
 /**
  * The widening: from the entities the gate returned to the selection read, one hop at a time up to the plan's hops, one `expand` per neighbour type along the relationship types that join the entity to it, then again in each time window
  * over those that carry a time; a neighbour type no listed relationship type joins is not read. Each call
- * is admitted only while the run has left its declared reads plus the reads reserved for the phases after it, one entry plus the entries reserved for them, and the keys one page can add; when one is short the widening stops and says so.
+ * is admitted only while the widening's own reads stay within the plan's share, the run has left its declared reads plus the reads reserved for the phases after it, one entry plus the entries reserved for them (one start for each
+ * pattern and each analysis), and the keys one page can add; when one is short the widening stops and says so. Each key a call returns is noted in `hops` with the hop it was first reached at, for the ranking.
  */
-async function widenFrom(run: RunHandle, selected: readonly string[], sourceId: string, scope: WidenScope, constants: PlanConstants, reservedEntries: number): Promise<readonly ElementRef[] | typeof STOPPED> {
+async function widenFrom(run: RunHandle, selected: readonly string[], sourceId: string, scope: WidenScope, constants: PlanConstants, reservedEntries: number, hops: Map<string, number>): Promise<readonly ElementRef[] | typeof STOPPED> {
   const read = entitiesOf(selected, sourceId).filter((entity, index, all) => all.findIndex((other) => JSON.stringify(other) === JSON.stringify(entity)) === index);
   if (scope.neighbourTypes.length === 0) return read;
   const windows = scope.timedRelationshipTypes.length === 0 ? [] : constants.widenWindowsDays;
   const keysPerCall = 1 + 2 * constants.widenPage;
   const admitted = (): boolean => {
     const left = run.remaining();
-    return left.reads >= EXPAND_GATE_READS + constants.readsReserve && left.entries >= 1 + reservedEntries && left.references >= keysPerCall;
+    return (calls + 1) * EXPAND_GATE_READS <= constants.widenReads && left.reads >= EXPAND_GATE_READS + readsAfter(left, keysPerCall, constants) && left.entries >= 1 + reservedEntries && left.references >= keysPerCall;
   };
   // the relationship types of a list that join an entity type to a neighbour type, either way round; none means there is nothing to read between them and no call is made
   const joining = (types: readonly string[], entityType: string, neighbourType: string): string[] =>
@@ -429,6 +441,7 @@ async function widenFrom(run: RunHandle, selected: readonly string[], sourceId: 
           // a run that ended or waits takes no further read; any other refusal leaves the next call to its own admission
           if (!answer.ok && (answer.code === 'run-stopped' || answer.code === 'run-waiting')) return STOPPED;
           if (!answer.ok) continue;
+          for (const key of answer.references) if (!hops.has(key)) hops.set(key, hop + 1);
           for (const entity of entitiesOf(answer.references, sourceId)) {
             const key = JSON.stringify(entity);
             if (!seen.has(key)) {

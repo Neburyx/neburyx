@@ -36,6 +36,8 @@ interface Script {
   readonly resumedCoverage?: readonly Coverage[];
   readonly plan?: RunPlan;
   readonly waitExpiryMs?: number;
+  /** A probe that answers `waited` with no continuation the lifecycle can find. */
+  readonly nothingHeld?: boolean;
 }
 
 /** The real lifecycle over a dispatch that counts every call it is asked to make (the rig's gate), holds the continuation of a probe that answered `waited`, and counts each resume of it by decision. */
@@ -72,7 +74,7 @@ async function heavyRig(script: Script = {}, store: MemoryAgentRunStore = create
         }
         return answer(call.name, `step-${steps}`, 'ok', ['exact']);
       },
-      waits: () => [...held.entries()].map(([waitId, tool]) => ({ waitId, tool, detail: {} })),
+      waits: () => (script.nothingHeld === true ? [] : [...held.entries()].map(([waitId, tool]) => ({ waitId, tool, detail: {} }))),
       resume: async (waitId: string, decision: 'confirm' | 'skip' | 'cancel') => {
         resumes.push({ waitId, decision });
         const tool = held.get(waitId);
@@ -388,6 +390,30 @@ describe('RunHandle.wait (failure cases first)', () => {
     expect(r.row().state).toBe('cancelled');
     expect(r.stepOf('run-patterns')?.state).toBe('stopped');
     expect(r.patternCalls()).toEqual([]);
+  });
+
+  it('discards a held continuation and stops the pending call when a confirmed call never reaches the dispatch, so no continuation is left and no call stays waiting', async () => {
+    const hand = handedPlan();
+    const r = await heavyRig({ plan: hand.plan, probeWaits: () => true });
+    const run = await hand.handle;
+    expect(await run.step('run-patterns', call('pattern-0-0'), { position: 0 })).toMatchObject({ ok: true, outcome: 'waited' });
+    // a position past the run's patterns is refused by the step, after the confirm and before the continuation runs
+    const waited = run.wait('run-patterns', { tag: { position: 5 }, fits: () => true, description: { reads: packPatternToolName(0), maxReads: PATTERN_READS } });
+    await vi.waitFor(() => expect(r.row().state).toBe('waiting'));
+    expect(await r.agent.decide(r.runId, 'confirm')).toBe(true);
+    expect(await waited).toEqual({ ok: true, decision: 'confirm', answer: { ok: false, code: 'invalid-outcome' } });
+    expect(r.resumes.map((each) => each.decision)).toEqual(['skip']);
+    expect(r.patternCalls()).toHaveLength(1);
+    expect(r.stepOf('run-patterns')?.state).toBe('stopped');
+    hand.finish();
+    await r.settled;
+  });
+
+  it('notes the pattern by its position when a probe answered heavy with no continuation held, and goes on, never skipping it silently', async () => {
+    const r = await heavyRig({ probeWaits: () => true, nothingHeld: true });
+    await r.settled;
+    expect(r.stepOf('run-patterns')?.outcomes).toContainEqual({ code: 'wait-not-held', position: 0 });
+    expect(r.gate.filter((name) => ANALYSES.includes(name))).toEqual(ANALYSES);
   });
 
   it('sets a confirmed call that does not fit to not run, over-allowance, with no call made and none added', async () => {

@@ -335,10 +335,10 @@ export interface LedgerOptions {
 /** A call the library's loop refused before it asked the host: the reason, and the name only when it was an offered one. Nothing of the call's text or arguments is in it. */
 export type RefusedCall = Pick<ToolRefusal, 'reason' | 'name'>;
 
-/** The ceiling a refusal of the library's tool-call limit names: a label of the host's own, never taken from the call. */
 /** Whether a tool reads the source as a read does: a read, or a pattern run through the gate. */
 const readsLikeARead = (tool: HostTool): boolean => tool.kind === 'read' || tool.kind === 'pattern';
 
+/** The ceiling a refusal of the library's tool-call limit names: a label of the host's own, never taken from the call. */
 const TOOL_LIMIT_CEILING = 'tool-calls';
 /** The ceiling a read refused because the calls were kept for the answer names: the call limit. */
 const CALL_LIMIT_CEILING = 'calls';

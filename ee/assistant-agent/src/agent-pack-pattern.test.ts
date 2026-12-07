@@ -101,6 +101,27 @@ describe('the matches of a pack pattern', () => {
     expect(JSON.stringify(rig.events)).not.toContain('Pat');
   });
 
+  it('size a match as a lower bound when one of its own members is not shown, and as exact when only an element outside it is not', async () => {
+    const rig = rigOf(() => definitionAnswer([['m-1'], ['b-1', 'm-2']], { nodes: [hidden('secret')] }));
+    const hiddenOnPath = rigOf(() => {
+      const answer = definitionAnswer([['m-1'], ['b-1', 'm-2']]) as unknown as { result: { result: { nodes: GraphNode[] } } };
+      answer.result.result.nodes = answer.result.result.nodes.map((each) => (each.ref.stableId === 'b-1' ? hidden('b-1') : each));
+      return answer as never;
+    });
+    expect(((await rig.call()).findings ?? []).map((finding) => finding.size.quality)).toEqual(['exact', 'exact']);
+    expect(((await hiddenOnPath.call()).findings ?? []).map((finding) => finding.size)).toEqual([{ quality: 'exact', value: 3 }, { quality: 'lowerBound', value: 2 }]);
+  });
+
+  it('cut a page to the keys one page may add, the matches\' own first, naming only what was kept, and say what was not shown', async () => {
+    // one match whose answer carries far more elements beside it than a page may add
+    const extra = Array.from({ length: 1 + 25 * PACK_PATTERN_MATCH_KEYS }, (_unused, index) => node(`extra-${index}`));
+    const rig = rigOf(() => definitionAnswer([['m-1']], { nodes: extra }), { referencesLeft: () => 1 + 25 * PACK_PATTERN_MATCH_KEYS });
+    const answer = await rig.call();
+    expect(answer.references?.length).toBeLessThanOrEqual(1 + 25 * PACK_PATTERN_MATCH_KEYS);
+    expect(answer.outcome).toBe('partial');
+    expect((answer.findings ?? []).map((finding) => [finding.references.length, finding.size])).toEqual([[3, { quality: 'exact', value: 3 }]]);
+  });
+
   it('mark each finding partial when more matches are left than the page shows', async () => {
     const rig = rigOf(() => definitionAnswer([['m-1']], { nextCursor: 'cursor-1' }));
     const answer = await rig.call();

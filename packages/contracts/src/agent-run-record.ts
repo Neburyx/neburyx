@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ASSISTANT_STEP_OUTCOMES, ASSISTANT_STEP_TOOL_KINDS } from './audit.js';
-import { AGENT_COUNT_QUALITIES, AGENT_PLAN_PATTERNS_MAX } from './agent-runs.js';
+import { AGENT_COUNT_QUALITIES, AGENT_FINDING_NOT_DONE_MAX, AGENT_PLAN_PATTERNS_MAX } from './agent-runs.js';
 
 const wholeCount = z.number().int().nonnegative();
 const reference = z.string().min(1).max(512);
@@ -30,9 +30,6 @@ export type AgentRunEntry = z.infer<typeof agentRunEntrySchema>;
 const STOPS = ['limit-path-length', 'limit-cycles', 'limit-steps', 'cancelled', 'deadline'] as const;
 export const AGENT_LEAD_NOT_DONE_CODES = [...STOPS, ...STOPS.map((code) => `fan-${code}` as const), ...STOPS.map((code) => `rapid-movement-${code}` as const), 'groups-cut', 'members-cut'] as const;
 
-/** The most not-done codes one lead holds. */
-const LEAD_NOT_DONE_MAX = 8;
-
 /** A labelled count of a finding's own size: a number with its quality, or `unknown` with none. */
 const leadSizeSchema = z.discriminatedUnion('quality', [z.strictObject({ quality: z.enum(['exact', 'estimated', 'lowerBound']), value: wholeCount }), z.strictObject({ quality: z.literal('unknown') })]);
 
@@ -43,7 +40,7 @@ const leadSizeSchema = z.discriminatedUnion('quality', [z.strictObject({ quality
 export const agentRunLeadFindingSchema = z.strictObject({
   position: wholeCount.max(AGENT_PLAN_PATTERNS_MAX - 1).optional(),
   partial: z.boolean(),
-  notDone: z.array(z.enum(AGENT_LEAD_NOT_DONE_CODES)).max(LEAD_NOT_DONE_MAX),
+  notDone: z.array(z.enum(AGENT_LEAD_NOT_DONE_CODES)).max(AGENT_FINDING_NOT_DONE_MAX),
   size: leadSizeSchema,
 });
 export type AgentRunLeadFinding = z.infer<typeof agentRunLeadFindingSchema>;

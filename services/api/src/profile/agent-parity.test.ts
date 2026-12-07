@@ -53,3 +53,29 @@ describe('the default value with no AI setting', () => {
     await appOf(booted).close();
   });
 });
+
+describe('the AI read-slot share with the agent alone', () => {
+  it('stops the start on a share that is not accepted, naming the variable and its range and never the value, as with a provider', async () => {
+    for (const env of [{ ...NO_PROVIDER, NEBURYX_CONFIG: withSource }, { ...NO_PROVIDER, NEBURYX_CONFIG: withSource, [AGENT_ENABLED_VARIABLE]: 'on' }]) {
+      const booted = await boot({ ...env, NEBURYX_AI_MAX_SLOT_SHARE: '7.5' });
+      expect(booted.result.exitCode).toBe(1);
+      expect(booted.errors.join('')).toBe('invalid configuration: NEBURYX_AI_MAX_SLOT_SHARE must be a number above 0 and up to 1\n');
+      expect(booted.errors.join('')).not.toContain('7.5');
+    }
+  });
+
+  it('starts with a share that is accepted, the agent available', async () => {
+    const booted = await boot({ ...NO_PROVIDER, NEBURYX_CONFIG: withSource, NEBURYX_AI_MAX_SLOT_SHARE: '0.3' });
+    expect(booted.errors.join('')).toBe('');
+    expect((await statusOf(booted)).agent).toEqual({ available: true });
+    await appOf(booted).close();
+  });
+
+  it('is not read with the agent switched off and no provider: the start goes on as in a build without the extension', async () => {
+    const off = await boot({ ...NO_PROVIDER, NEBURYX_CONFIG: withSource, [AGENT_ENABLED_VARIABLE]: 'off', NEBURYX_AI_MAX_SLOT_SHARE: '7.5' });
+    const without = await boot({ ...NO_PROVIDER, NEBURYX_CONFIG: withSource, NEBURYX_AI_MAX_SLOT_SHARE: '7.5' }, { build: 'without-extension' });
+    expect([off.errors.join(''), without.errors.join(''), off.loads()]).toEqual(['', '', 0]);
+    await appOf(off).close();
+    await appOf(without).close();
+  });
+});

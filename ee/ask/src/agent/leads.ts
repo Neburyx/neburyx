@@ -1,4 +1,4 @@
-import { AGENT_LEAD_NOT_DONE_CODES, AGENT_RUN_MAX_LEAD_REFERENCES, type AgentRunLead, type AgentStepFinding } from '@neburyx/contracts';
+import { AGENT_FINDING_NOT_DONE_MAX, AGENT_LEAD_NOT_DONE_CODES, AGENT_RUN_MAX_LEAD_REFERENCES, type AgentRunLead, type AgentStepFinding } from '@neburyx/contracts';
 
 type Reason = AgentRunLead['reason'];
 
@@ -25,14 +25,22 @@ interface Candidate {
   readonly kind: AgentStepFinding['kind'];
   /** The lead's stable key: its references in order, so two equal leads are one and ties always break the same way. */
   readonly key: string;
+  /** The distinct pattern positions whose matches share at least one reference with the lead. */
+  readonly patterns: number;
+  /** The fewest hops from the selection at which the run first read one of the lead's references; past the widening's hops when no step of the selection or the widening read any. */
+  readonly distance: number;
 }
 
 /**
- * The ranking of the leads, a function of the leads alone: a match of the pack's patterns before the other kinds, a whole finding before a partial one, a larger finding before a smaller one (by its references), and the stable key last, so
- * the same findings in any order give the same order. Its version is part of the plan's.
+ * The ranking of the leads, a function of the findings and the hops the run read them at: more distinct patterns supporting the lead first, then nearer the selection, then a match of the pack's patterns before the other kinds, a whole
+ * finding before a partial one, a larger finding before a smaller one (by its references), and the stable key last, so the same findings in any order give the same order. Its version is part of the plan's.
  */
 const rankLeads = (candidates: readonly Candidate[]): Candidate[] =>
   [...candidates].sort((a, b) => {
+    const patterns = b.patterns - a.patterns;
+    if (patterns !== 0) return patterns;
+    const distance = a.distance - b.distance;
+    if (distance !== 0) return distance;
     const kind = KIND_RANK[a.kind] - KIND_RANK[b.kind];
     if (kind !== 0) return kind;
     const partial = Number(a.lead.finding?.partial === true) - Number(b.lead.finding?.partial === true);
@@ -54,11 +62,14 @@ export interface BuiltLeads {
 /**
  * The leads of a run's findings: each finding is a lead of its one reason, citing only the keys a step of this run returned (`citable`), in their stable-key order and at most the record's references a lead; one left with no citable key is
  * dropped and counted. Two findings that name the same keys for the same reason are one lead. The lead keeps the finding's position, partial flag, the not-done codes of the closed list and the finding's own size, which may be larger than
- * the references it keeps. The leads are ranked and cut by rank to `shown`.
+ * the references it keeps. The leads are ranked and cut by rank to `shown`; `hops` gives the hop at which the run first read a key (0 for the selection's).
  */
-export function buildLeads(findings: readonly AgentStepFinding[], citable: ReadonlySet<string>, shown: number): BuiltLeads {
+export function buildLeads(findings: readonly AgentStepFinding[], citable: ReadonlySet<string>, shown: number, hops: ReadonlyMap<string, number> = new Map()): BuiltLeads {
   let dropped = 0;
   const built: Candidate[] = [];
+  let farthest = 1;
+  for (const hop of hops.values()) if (hop + 1 > farthest) farthest = hop + 1;
+  const matches = findings.filter((finding) => finding.kind === 'pattern-match' && finding.position !== undefined);
   for (const finding of findings) {
     const references = [...new Set(finding.references.filter((reference) => citable.has(reference)))].sort();
     if (references.length === 0) {
@@ -73,13 +84,16 @@ export function buildLeads(findings: readonly AgentStepFinding[], citable: Reado
       finding: {
         ...(finding.position === undefined ? {} : { position: finding.position }),
         partial: finding.partial,
-        notDone: [...new Set(finding.notDone.filter((code) => NOT_DONE.has(code)))].slice(0, 8) as NonNullable<AgentRunLead['finding']>['notDone'],
+        notDone: [...new Set(finding.notDone.filter((code) => NOT_DONE.has(code)))].slice(0, AGENT_FINDING_NOT_DONE_MAX) as NonNullable<AgentRunLead['finding']>['notDone'],
         size: finding.size,
       },
     };
-    built.push({ lead, kind: finding.kind, key: JSON.stringify([reason, references]) });
+    const mine = new Set(references);
+    const patterns = new Set(matches.filter((match) => match.references.some((reference) => mine.has(reference))).map((match) => match.position)).size;
+    const distance = Math.min(farthest, ...references.map((reference) => hops.get(reference) ?? farthest));
+    built.push({ lead, kind: finding.kind, key: JSON.stringify([reason, kept]), patterns, distance });
   }
-  // of two findings with the same keys for the same reason, the one first in a fixed order of their whole content is kept, so the input's order never decides
+  // of two findings with the same kept keys for the same reason, the one first in a fixed order of their whole content is kept, so the input's order never decides
   const unique = new Map<string, Candidate>();
   for (const candidate of [...built].sort((a, b) => compare(contentOf(a), contentOf(b)))) if (!unique.has(candidate.key)) unique.set(candidate.key, candidate);
   const ranked = rankLeads([...unique.values()]);

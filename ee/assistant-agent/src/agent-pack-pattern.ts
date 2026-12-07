@@ -2,7 +2,7 @@ import './tracing-guard-load.js';
 import type { ReadToolSpec } from '@neburyx-kit/agent-kit';
 import type { Coverage, OperationDescriptor, ReadResult, ToolResult } from '@neburyx-kit/contracts';
 import { z } from 'zod';
-import { PACK_PATTERN_TEMPLATE_ID, type AgentStepFinding, type GraphEdge, type GraphNode, type PackPattern, type PatternMatch, type TemplateRunOk } from '@neburyx/contracts';
+import { AGENT_FINDING_REFERENCES_MAX, PACK_PATTERN_TEMPLATE_ID, type AgentStepFinding, type GraphEdge, type GraphNode, type PackPattern, type PatternMatch, type TemplateRunOk } from '@neburyx/contracts';
 import type { GateAnswer, GateOperation, Projected } from '@neburyx/ee-ai-runtime';
 import type { HostTool } from './host-dispatch.js';
 import { refsOfCitations, viewKeysOf } from './read-record.js';
@@ -14,8 +14,11 @@ type Ref = { readonly sourceId: string; readonly entityType: string; readonly st
 /** The most gate reads one run of a pack pattern makes: the estimate's probe and the page, each of at most two source calls, as a saved pattern's run makes them. */
 export const PACK_PATTERN_GATE_READS = 4;
 
-/** The most entities and relationships one match can hold: the start, an entity after each of at most four hops, and a relationship for each hop. */
-export const PACK_PATTERN_MATCH_KEYS = 9;
+/**
+ * The most entities and relationships one match of any form holds besides the start: a definition's entity and relationship for each of at most four hops (8); a preset's match, the entity it was reached through and at most five shared
+ * entities with a relationship from each side to each (17), the most evidence the gate shows for one match. A page is cut to this bound, so what the gate adds beside the matches never passes it.
+ */
+export const PACK_PATTERN_MATCH_KEYS = 17;
 
 /** The code of an answer that is not the run of this pack pattern. */
 const NOT_A_PATTERN_ANSWER_CODE = 'not-a-pack-pattern-answer';
@@ -30,6 +33,8 @@ const refElement = (node: GraphNode): Element => ({ ref: node.ref, values: [] })
 /** The elements of each match, as references: the start, the entities between and the match for a definition; the match, the entity between and the entities joining it to the start for a preset. */
 interface MatchGroup {
   readonly refs: readonly unknown[];
+  /** Every member of the match is shown and kept, so its size is exact. */
+  readonly whole: boolean;
 }
 
 /** The answer's entities the caller may inspect, the relationships among them, and each match's group of them; nothing the caller may not see is counted or named. */
@@ -46,19 +51,20 @@ function groupOf(members: readonly Ref[], edges: readonly GraphEdge[], keys: Rea
   const inGroup = new Set(members.map(keyOf).filter((key) => keys.has(key)));
   const joined = edges.filter((edge) => inGroup.has(keyOf(edge.from)) && inGroup.has(keyOf(edge.to)));
   if (inGroup.size === 0) return undefined;
-  return { refs: [...members.filter((member) => keys.has(keyOf(member))), ...joined.map((edge) => edge.ref)] };
+  return { refs: [...members.filter((member) => keys.has(keyOf(member))), ...joined.map((edge) => edge.ref)], whole: inGroup.size === new Set(members.map(keyOf)).size };
 }
 
 function definitionGroups(matches: readonly PatternMatch[], anchor: Ref, edges: readonly GraphEdge[], keys: ReadonlySet<string>): MatchGroup[] {
   return matches.flatMap((entry) => {
     const group = groupOf([anchor, ...entry.through.filter((ref): ref is Ref => ref !== null), entry.match], edges, keys);
-    return group === undefined ? [] : [group];
+    // an entity between that the gate could not name leaves the path short of what it holds
+    return group === undefined ? [] : [{ ...group, whole: group.whole && !entry.through.includes(null) }];
   });
 }
 
 /** A preset's match with the entity it was reached through and every shown entity that joins it to the start (a shared attribute). */
-function presetGroups(answer: TemplateRunOk, anchor: Ref, edges: readonly GraphEdge[], keys: ReadonlySet<string>): MatchGroup[] {
-  const neighbours = (of: Ref): Set<string> => new Set(edges.flatMap((edge) => (keyOf(edge.from) === keyOf(of) ? [keyOf(edge.to)] : keyOf(edge.to) === keyOf(of) ? [keyOf(edge.from)] : [])));
+function presetGroups(answer: TemplateRunOk, anchor: Ref, edges: readonly GraphEdge[], keys: ReadonlySet<string>, allEdges: readonly GraphEdge[]): MatchGroup[] {
+  const neighbours = (of: Ref): Set<string> => new Set(allEdges.flatMap((edge) => (keyOf(edge.from) === keyOf(of) ? [keyOf(edge.to)] : keyOf(edge.to) === keyOf(of) ? [keyOf(edge.from)] : [])));
   const fromAnchor = neighbours(anchor);
   return answer.matchIds.flatMap((match) => {
     const through = answer.links?.find((link) => keyOf(link.match) === keyOf(match))?.through;
@@ -71,24 +77,41 @@ function presetGroups(answer: TemplateRunOk, anchor: Ref, edges: readonly GraphE
 
 const exact = (value: number, scope: string) => ({ quality: 'exact' as const, value, scope });
 
-/** One page of a pack pattern's answer as the library states it: the shown entities and relationships as references, the matches counted as the gate labelled them, and each match's group for its finding. */
-function projectAnswer(answer: GateAnswer, anchor: Ref): Projected {
+/** The view key of an element reference, in the form a match group names it or the form the library lists it. */
+const elementKey = (ref: unknown): string => viewKeysOf(refsOfCitations({ status: 'ok', output: {}, citations: [{ kind: 'element', ref }] } as unknown as ToolResult))[0] ?? JSON.stringify(ref);
+
+/**
+ * One page of a pack pattern's answer as the library states it: the shown entities and relationships as references, cut to the keys one page may add with the matches' own first, the matches counted as the gate labelled them, and each
+ * match's group for its finding, naming only what was kept.
+ */
+function projectAnswer(answer: GateAnswer, anchor: Ref, pageSize: number): Projected {
   if (answer.kind !== 'run' || answer.result.templateId !== PACK_PATTERN_TEMPLATE_ID) throw new Error(NOT_A_PATTERN_ANSWER_CODE);
   const result = answer.result.result;
   // a heavy stop is read by the gate reader before this projection, as a page with nothing retrieved
   if (result.status !== 'ok') return { elements: [] };
   const { shown, keys, visibleEdges, left } = shownOf(result.nodes, result.edges, anchor);
-  const groups = 'matches' in result ? definitionGroups(result.matches, anchor, visibleEdges, keys) : presetGroups(result, anchor, visibleEdges, keys);
+  const groups = 'matches' in result ? definitionGroups(result.matches, anchor, visibleEdges, keys) : presetGroups(result, anchor, visibleEdges, keys, result.edges);
   const more = 'nextCursor' in result && result.nextCursor !== undefined;
-  const elements: Element[] = [...shown.map(refElement), ...visibleEdges.map(edgeElement)];
+  const all: Element[] = [...shown.map(refElement), ...visibleEdges.map(edgeElement)];
+  const inMatches = new Set(groups.flatMap((group) => group.refs.map(elementKey)));
+  const ordered = [...all.filter((element) => inMatches.has(elementKey(element.ref))), ...all.filter((element) => !inMatches.has(elementKey(element.ref)))];
+  const elements = ordered.slice(0, 1 + pageSize * PACK_PATTERN_MATCH_KEYS);
+  const kept = new Set(elements.map((element) => elementKey(element.ref)));
+  const keptGroups = groups
+    .map((group) => {
+      const refs = group.refs.filter((ref) => kept.has(elementKey(ref)));
+      return { refs, whole: group.whole && refs.length === group.refs.length };
+    })
+    .filter((group) => group.refs.length > 0);
+  const notShown = left > 0 || elements.length < ordered.length;
   return {
     elements,
-    retrieved: exact(groups.length, 'page'),
+    retrieved: exact(keptGroups.length, 'page'),
     scope: 'page',
     notRetrieved: more ? { quality: 'unknown', scope: 'not-retrieved' } : exact(0, 'not-retrieved'),
-    ...(left > 0 ? { notRead: [{ code: 'not-shown' }] } : {}),
+    ...(notShown ? { notRead: [{ code: 'not-shown' }] } : {}),
     // each match's group of references, for its finding, the gate's own count of the matches with its label, and whether more matches are left past this page
-    data: JSON.parse(JSON.stringify({ matches: groups.map((group) => ({ refs: group.refs })), count: result.count, more })) as NonNullable<Projected['data']>,
+    data: JSON.parse(JSON.stringify({ matches: keptGroups.map((group) => ({ refs: group.refs, whole: group.whole })), count: result.count, more })) as NonNullable<Projected['data']>,
     ...(more ? { stop: 'page' as const } : {}),
   };
 }
@@ -107,7 +130,7 @@ function packPatternOperation(options: { readonly name: string; readonly pattern
       // the start is kept for the projection of this call's answer, which groups each match from it
       return { kind: 'run', input: { templateId: PACK_PATTERN_TEMPLATE_ID, params: { patternId: options.pattern.id, listVersion: options.listVersion, ref, limit: given.limit } }, carry: { sourceId: options.sourceId, ...ref } satisfies Ref };
     },
-    project: (answer) => projectAnswer(answer, anchorOf(answer)),
+    project: (answer) => projectAnswer(answer, anchorOf(answer), options.pageSize),
   };
 }
 
@@ -156,9 +179,11 @@ export function packPatternTool(options: { readonly position: number; readonly n
     const partial = more === true;
     return matches.flatMap((match): AgentStepFinding[] => {
       const refs = typeof match === 'object' && match !== null && Array.isArray((match as { refs?: unknown }).refs) ? (match as { refs: unknown[] }).refs : [];
+      // a match with a member not shown or cut from the page names fewer than it holds, so its size is a lower bound
+      const whole = (match as { whole?: unknown }).whole === true;
       const references = viewKeysOf(refsOfCitations({ status: 'ok', output: {}, citations: refs.map((ref) => ({ kind: 'element', ref })) } as unknown as ToolResult));
       if (references.length === 0) return [];
-      return [{ kind: 'pattern-match', references, position: options.position, partial, notDone: [], size: { quality: 'exact', value: references.length } }];
+      return [{ kind: 'pattern-match', references: references.slice(0, AGENT_FINDING_REFERENCES_MAX), position: options.position, partial, notDone: [], size: { quality: whole && references.length <= AGENT_FINDING_REFERENCES_MAX ? 'exact' : 'lowerBound', value: references.length } }];
     });
   }) satisfies NonNullable<HostTool['findings']>;
   return {

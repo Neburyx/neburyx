@@ -667,6 +667,30 @@ describe('the result of a run', () => {
     await rig.stop();
   });
 
+  it('reads the result again with the mask the run was bound to: a run started masked is never read again unmasked', async () => {
+    const reads: unknown[] = [];
+    const rig = await agentRig({
+      patterns: [PRESET],
+      answer: sharedAnswer,
+      wrapRoute: (route) =>
+        route.url !== '/v1/agent/investigations/:id/runs/:runId/result'
+          ? route
+          : {
+              ...route,
+              handler: (request: ExtensionRequest) => {
+                const readElements = request.readElements;
+                return route.handler({ ...request, ...(readElements === undefined ? {} : { readElements: (scope, refs) => (reads.push(scope.mask), readElements(scope, refs)) }) });
+              },
+            },
+    });
+    const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1], mask: true })).json() as { runId: string };
+    expect((await rig.ended(runId)).state).toBe('finished');
+    expect((await rig.rig.app.inject({ url: `${rig.url}/${runId}/result` })).statusCode).toBe(200);
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.every((mask) => mask === true)).toBe(true);
+    await rig.stop();
+  });
+
   it('names the new reason in the error table of the docs', () => {
     const docs = readFileSync(fileURLToPath(new URL('../../../../docs/api-conventions.md', import.meta.url)), 'utf8');
     expect(docs).toContain('`record-no-longer-valid`');

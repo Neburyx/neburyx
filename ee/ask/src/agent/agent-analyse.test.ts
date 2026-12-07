@@ -62,6 +62,20 @@ describe('the analysis step (failure cases first)', () => {
     }
   });
 
+  it('admits an analysis before the lead call only if the lead call\'s reads and entry are still left after it, so the lead call is never starved', async () => {
+    const held = 2 * MAX_READ_REFS + 1;
+    const short = handleOf({ held, reads: 5, entries: 2, references: held, analyses: ['find_cycles', 'rank_and_group'] });
+    await run(short.handle);
+    expect(short.calls.map((call) => call.name)).toEqual(['rank_and_group']);
+    expect(short.notes.filter(([stepKey]) => stepKey === 'find-cycles')).toEqual([['find-cycles', { code: 'over-allowance' }]]);
+    const oneEntry = handleOf({ held, reads: 6, entries: 1, references: held, analyses: ['find_cycles', 'rank_and_group'] });
+    await run(oneEntry.handle);
+    expect(oneEntry.calls.map((call) => call.name)).toEqual(['rank_and_group']);
+    const both = handleOf({ held, reads: 6, entries: 2, references: held, analyses: ['find_cycles', 'rank_and_group'] });
+    await run(both.handle);
+    expect(both.calls.map((call) => call.name)).toEqual(['find_cycles', 'rank_and_group']);
+  });
+
   it('notes result-not-used beside a result the analysis or the dispatch refused, and goes on to the next tool', async () => {
     for (const outcome of ['refused', 'denied', 'over-ceiling', 'invalid-arguments', 'not-offered'] as const) {
       const { handle, calls, notes } = handleOf({}, (name) => answered(name === 'find_cycles' ? outcome : 'ok'));
