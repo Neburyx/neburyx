@@ -545,9 +545,17 @@ describe('the enterprise extension at start', () => {
           expect(refused.errors).not.toContain(value);
         });
 
-        it('starts with the Assistant on and the analysis settings in range, and does not read them with the Assistant off', async () => {
+        it('starts with the Assistant on and the analysis settings in range, and does not read them with the Assistant and the agent off', async () => {
           expect(await startReal({ ...ASSISTANT_ONLY, NEBURYX_ASSISTANT_ANALYSIS_MAX_ELEMENTS: '50', NEBURYX_ASSISTANT_ANALYSIS_MAX_WORKERS: '2' })).toEqual({ exitCode: 0, errors: '' });
-          expect(await startReal({ ...KEY_ONLY, NEBURYX_ASK_ENABLED: 'off', NEBURYX_ASSISTANT_ENABLED: 'off', NEBURYX_ASSISTANT_ANALYSIS_MAX_ELEMENTS: '987654321', NEBURYX_ASSISTANT_ANALYSIS_MAX_WORKERS: '2.75' })).toEqual({ exitCode: 0, errors: '' });
+          const out = { ...KEY_ONLY, NEBURYX_ASK_ENABLED: 'off', NEBURYX_ASSISTANT_ENABLED: 'off', NEBURYX_ASSISTANT_ANALYSIS_MAX_ELEMENTS: '987654321', NEBURYX_ASSISTANT_ANALYSIS_MAX_WORKERS: '2.75' };
+          expect(await startReal({ ...out, NEBURYX_AGENT_ENABLED: 'off' })).toEqual({ exitCode: 0, errors: '' });
+          // the agent, on unless switched off, runs the same analysis and reads them by the same rule: start-up stops naming each setting and no value
+          const refused = await startReal(out);
+          expect(refused.exitCode).not.toBe(0);
+          expect(refused.errors).toContain('NEBURYX_ASSISTANT_ANALYSIS_MAX_ELEMENTS');
+          expect(refused.errors).toContain('NEBURYX_ASSISTANT_ANALYSIS_MAX_WORKERS');
+          expect(refused.errors).not.toContain('987654321');
+          expect(refused.errors).not.toContain('2.75');
         });
       });
 
