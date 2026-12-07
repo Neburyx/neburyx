@@ -1,0 +1,168 @@
+import { AGENT_CHECK_PAST_LIMIT, type AgentCheckedListItem, type AgentCheckedListResponse, type AgentCheckFigure, type AgentCheckLimit, type AgentCheckNotDoneCode, type AgentCheckNotRunReason, type AgentCheckState } from '@neburyx/contracts';
+import { formatNumber } from '../workspace/scope-text.js';
+import { agentCountText } from './count-text.js';
+import { stepNameOf, GENERIC_STEP_NAME, type LimitFigures } from './copy.js';
+import { durationText } from './run-elapsed.js';
+
+export const CHECKED_LIST_COPY = {
+  listLabel: 'Checks of this run',
+  countsLabel: 'Checks by state',
+  loading: 'Reading the checked list',
+  couldNotRead: 'The list could not be read.',
+  notAvailable: 'This list is not available.',
+  notEnded: 'The list is available when the run ends.',
+  fromAudit: 'Shown from the record of the steps that ran. No counts are shown.',
+  incomplete: 'This list is incomplete. The record does not cover every check.',
+  patternsChanged: 'The mapped patterns have changed since this run. Each pattern keeps its state, without its name.',
+  fixedLine: 'Figures reflect what you may see now.',
+  earlierPlanCheck: 'A check of an earlier plan',
+  unnamedPattern: 'A mapped pattern',
+  pastLimit: 'Patterns past the plan’s limit',
+} as const;
+
+/** The chip of each state, and the word of its count in the header; "Not run" takes its reason after it. */
+export const CHECK_STATE_CHIPS: { readonly [S in AgentCheckState]: string } = { completed: 'Completed', partial: 'Partial', failed: 'Failed', 'not-run': 'Not run' };
+const CHECK_STATE_COUNT_WORDS: { readonly [S in AgentCheckState]: string } = { completed: 'completed', partial: 'partial', failed: 'failed', 'not-run': 'not run' };
+
+/** Why a check did not run: the words after "Not run" on its chip, and its sentence, as frames A and B write them. None says the check found nothing. */
+export const NOT_RUN_WORDS: { readonly [R in AgentCheckNotRunReason]: { readonly chip: string; readonly sentence: string } } = {
+  'not-mapped': { chip: 'not mapped', sentence: 'This source’s mapping does not provide what the check needs, so the check is not offered.' },
+  'not-offered': { chip: 'not offered', sentence: 'The plan does not offer this check for this source.' },
+  'no-anchor-parameter': { chip: 'no anchor parameter', sentence: 'The check has no starting point defined, so it could not start.' },
+  'invalid-definition': { chip: 'invalid definition', sentence: 'The check’s definition is not valid, so it was not run.' },
+  'not-recorded': { chip: 'not recorded', sentence: 'The record does not say whether this check ran.' },
+  'no-anchor-found': { chip: 'no anchor found', sentence: 'The check had nothing to start from in what was read. This is not a result.' },
+  refused: { chip: 'refused', sentence: 'The call for this check was refused, so it did not run.' },
+  'over-limit': { chip: 'over limit', sentence: 'The check would have gone past a limit, so it did not run.' },
+  stopped: { chip: 'stopped', sentence: 'The run was stopped before this check returned a result. Half a result is not shown.' },
+  declined: { chip: 'declined', sentence: 'You declined this check, so it did not run.' },
+  'confirmation-expired': { chip: 'confirmation expired', sentence: 'The confirmation was not given in time, so the check did not run. The run went on.' },
+  'not-reached': { chip: 'not reached', sentence: 'The run ended before it reached this check.' },
+};
+
+/** What a partial check did not do, as a clause after its figures. No clause names a value or says what was masked. */
+const NOT_DONE_WORDS: { readonly [C in AgentCheckNotDoneCode]: string } = {
+  'page-limit': 'the page limit was reached before the end',
+  'read-budget': 'the read budget ran out before the last',
+  deadline: 'the time limit was reached before the last',
+  stopped: 'the check was stopped before the end',
+  'skipped-masked': 'some items were skipped',
+  'skipped-incomplete': 'some incomplete items were skipped',
+  'leads-cut': 'more leads were ranked than are shown',
+  'call-failed': 'one of its calls failed',
+  'call-refused': 'one of its calls was refused',
+  'call-stopped': 'one of its calls was stopped',
+  'over-limit': 'one of its calls would have gone past a limit',
+  declined: 'you declined one of its calls',
+  'confirmation-expired': 'the confirmation of one of its calls was not given in time',
+  'part-not-read': 'part of what it set out to read was not read',
+  'wait-not-held': 'one of its calls was not made',
+  incomplete: 'part of it was not done',
+};
+
+const NO_RESULT = 'There is no result for this check.';
+
+/** Why a failed check has no result, by its tool's code with the run prefix of a two-run summary dropped; a code the table does not name gets the general sentence. */
+export function failureSentence(code: string): string {
+  const bare = code.replace(/^(?:fan-|rapid-movement-)/, '');
+  if (bare === 'deadline') return `The source did not answer in time. ${NO_RESULT}`;
+  if (bare === 'cancelled') return `The check was stopped before it returned. ${NO_RESULT}`;
+  if (bare === 'budget') return `The check ran out of its read budget. ${NO_RESULT}`;
+  if (bare.startsWith('limit-')) return `The check reached one of its limits. ${NO_RESULT}`;
+  return `The check could not finish. ${NO_RESULT}`;
+}
+
+/** The name of a check: a plan step by its key, a pattern by the label the pack gives it, and the neutral label for a check the plan cannot name. */
+export function checkNameOf(item: AgentCheckedListItem): string {
+  if (item.checkId === AGENT_CHECK_PAST_LIMIT) return CHECKED_LIST_COPY.pastLimit;
+  if (item.checkId.startsWith('run-patterns:')) return item.label ?? CHECKED_LIST_COPY.unnamedPattern;
+  const name = stepNameOf(item.checkId);
+  return name === GENERIC_STEP_NAME ? CHECKED_LIST_COPY.earlierPlanCheck : name;
+}
+
+export const checkChipOf = (item: AgentCheckedListItem): string => (item.reason === undefined ? CHECK_STATE_CHIPS[item.state] : `${CHECK_STATE_CHIPS[item.state]} · ${NOT_RUN_WORDS[item.reason].chip}`);
+
+const UNIT_WORDS: { readonly [U in AgentCheckFigure['unit']]: readonly [string, string] } = {
+  entities: ['entity read', 'entities read'],
+  relationships: ['relationship read', 'relationships read'],
+  unread: ['left unread', 'left unread'],
+  findings: ['found', 'found'],
+  leads: ['lead ranked', 'leads ranked'],
+  calls: ['call made', 'calls made'],
+  starts: ['starting point searched', 'starting points searched'],
+  patterns: ['pattern past the plan’s limit', 'patterns past the plan’s limit'],
+};
+
+const unitOf = (figure: AgentCheckFigure, value: number): string => UNIT_WORDS[figure.unit][value === 1 ? 0 : 1];
+
+/** A figure as the API gave it, with its label after it; a work figure with its total ("3 of 4 starting points searched"); no number when its quality is unknown. The web computes no figure. */
+function figureText(figure: AgentCheckFigure): string {
+  const { count } = figure;
+  if (count.quality === 'unknown') {
+    const unit = unitOf(figure, 2);
+    return `${unit.charAt(0).toUpperCase()}${unit.slice(1)} not known`;
+  }
+  if (figure.of !== undefined && count.quality === 'exact') return `${formatNumber(count.value)} of ${formatNumber(figure.of)} ${unitOf(figure, figure.of)}`;
+  const text = agentCountText(count, unitOf(figure, count.value));
+  return figure.withinInput === true && count.quality === 'exact' ? `${text} within the input` : text;
+}
+
+const sentenceCase = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
+/**
+ * The sentence of a check's card: its figures, what a partial check did not do, why a failed check has no result and why a check did not run. An audit list shows each check's state and name only (the run view says how the run ended), but an
+ * incomplete one says why a check did not run, so "not recorded" claims no more than the record.
+ */
+export function checkSentenceOf(item: AgentCheckedListItem, fromAudit: boolean, incomplete: boolean): string | undefined {
+  if (fromAudit && !(incomplete && item.state === 'not-run')) return undefined;
+  const figures = item.figures.map(figureText);
+  switch (item.state) {
+    case 'not-run':
+      return item.reason === undefined ? undefined : [...figures, NOT_RUN_WORDS[item.reason].sentence].join(' · ');
+    case 'failed':
+      return item.failure === undefined ? undefined : failureSentence(item.failure);
+    case 'partial': {
+      const notDone = (item.notDone ?? []).map((code) => NOT_DONE_WORDS[code]).join(', ');
+      if (figures.length === 0) return notDone === '' ? undefined : `${sentenceCase(notDone)}.`;
+      return notDone === '' ? figures.join(' · ') : `${figures.join(' · ')} · ${notDone}.`;
+    }
+    case 'completed':
+      return figures.length === 0 ? undefined : figures.join(' · ');
+    default: {
+      const unreachable: never = item.state;
+      return unreachable;
+    }
+  }
+}
+
+/** The header of a list: how many checks, then a chip for every state, a zero one included. */
+export const checksCountText = (count: number): string => `${formatNumber(count)} ${count === 1 ? 'check' : 'checks'}`;
+export const stateCountText = (state: AgentCheckState, count: number): string => `${formatNumber(count)} ${CHECK_STATE_COUNT_WORDS[state]}`;
+
+/** The limit that ended a partial run, with the record's figure where the run view holds it. */
+function limitWords(limit: AgentCheckLimit, figures: LimitFigures | undefined): string {
+  switch (limit) {
+    case 'time':
+      return figures === undefined ? 'the time limit' : `the time limit (${durationText(figures.timeMs)})`;
+    case 'reads':
+      return figures === undefined ? 'the read limit' : `the read limit (${formatNumber(figures.reads)} reads)`;
+    case 'steps':
+      return figures === undefined ? 'the step limit' : `the step limit (${formatNumber(figures.steps)} steps)`;
+    case 'rows':
+      return figures === undefined ? 'the row limit' : `the row limit (${formatNumber(figures.rows)} rows)`;
+    case 'record-size':
+      return 'the size limit of a run’s record';
+    default: {
+      const unreachable: never = limit;
+      return unreachable;
+    }
+  }
+}
+
+export const partialBanner = (limit: AgentCheckLimit, figures: LimitFigures | undefined): string => `Partial: the run stopped at ${limitWords(limit, figures)}. What it checked is listed below.`;
+
+/** Six characters of the plan's version: its derived identifier after the name of the plan, never a number. */
+export const planIdOf = (planVersion: string): string => planVersion.slice(planVersion.indexOf(':') + 1, planVersion.indexOf(':') + 7);
+export const runIdOf = (runId: string): string => runId.slice(0, 6);
+
+export const planChangedBanner = (list: Pick<AgentCheckedListResponse, 'planVersion'>): string => `The plan has changed since this run. This list shows the run’s own plan, ${planIdOf(list.planVersion)}.`;

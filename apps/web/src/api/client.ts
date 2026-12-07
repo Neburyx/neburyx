@@ -138,7 +138,7 @@ import {
   type SourceTestReport,
   type EdgeReadRef,
 } from '@neburyx/contracts';
-import { agentPlanResponseSchema, agentRunCancelResponseSchema, agentRunStartResponseSchema, agentRunStatusResponseSchema, agentRunResultResponseSchema, agentRunContinuationResponseSchema, agentRunDecisionResponseSchema, type AgentRunContinuationResponse, type AgentRunDecisionRequest, type AgentRunDecisionResponse, type AgentPlanResponse, type AgentRunResultResponse, type AgentRunCancelResponse, type AgentRunStartRequest, type AgentRunStartResponse, type AgentRunStatusResponse } from '@neburyx/contracts';
+import { agentPlanResponseSchema, agentRunCancelResponseSchema, agentRunStartResponseSchema, agentRunStatusResponseSchema, agentRunResultResponseSchema, agentCheckedListResponseSchema, type AgentCheckedListResponse, agentRunContinuationResponseSchema, agentRunDecisionResponseSchema, type AgentRunContinuationResponse, type AgentRunDecisionRequest, type AgentRunDecisionResponse, type AgentPlanResponse, type AgentRunResultResponse, type AgentRunCancelResponse, type AgentRunStartRequest, type AgentRunStartResponse, type AgentRunStatusResponse } from '@neburyx/contracts';
 import { lookupDenyResponseSchema, lookupDestinationsResponseSchema, lookupPrepareResponseSchema, lookupSendResponseSchema, type LookupDenyResponse, type LookupDestinationsResponse, type LookupPrepareRequest, type LookupPrepareResponse, type LookupSendResponse } from '@neburyx/contracts';
 import type { z } from 'zod';
 import { sourcesOfEdge } from '../state/keys.js';
@@ -280,6 +280,8 @@ export interface ApiClient {
   getAgentRunStatus(investigationId: string, runId: string, signal?: AbortSignal): Promise<AgentCallResult<AgentRunStatusResponse>>;
   /** The result of the caller's own ended run, every reference authorized again for the viewer now; references and codes, no value and no title. */
   getAgentRunResult(investigationId: string, runId: string, signal?: AbortSignal): Promise<AgentCallResult<AgentRunResultResponse>>;
+  /** What the caller's own ended run checked, its figures read again for the viewer now; a run with no record kept answers from its audit events, with no counts. */
+  getAgentRunCheckedList(investigationId: string, runId: string, signal?: AbortSignal): Promise<AgentCallResult<AgentCheckedListResponse>>;
   /** Asks the caller's own run to stop. */
   cancelAgentRun(investigationId: string, runId: string, signal?: AbortSignal): Promise<AgentCallResult<AgentRunCancelResponse>>;
   /** The step the caller's own run waits on: the wait's ID, the step, the pattern's label where the pack gives it, its declared cost, the reads and the time left. */
@@ -628,6 +630,7 @@ export function createApiClient(fetcher: Fetcher = (input, init) => fetch(input,
     startAgentRun: (investigationId, body, key, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}`, agentRunStartResponseSchema, signal, 'POST', body, { headers: { 'idempotency-key': key } })),
     getAgentRunStatus: (investigationId, runId, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}/${encodeURIComponent(runId)}`, agentRunStatusResponseSchema, signal, undefined, undefined, { noStore: true })),
     getAgentRunResult: (investigationId, runId, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}/${encodeURIComponent(runId)}/result`, agentRunResultResponseSchema, signal, undefined, undefined, { noStore: true })),
+    getAgentRunCheckedList: (investigationId, runId, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}/${encodeURIComponent(runId)}/checked-list`, agentCheckedListResponseSchema, signal, undefined, undefined, { noStore: true })),
     cancelAgentRun: (investigationId, runId, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}/${encodeURIComponent(runId)}/cancel`, agentRunCancelResponseSchema, signal, 'POST', {})),
     getAgentRunContinuation: (investigationId, runId, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}/${encodeURIComponent(runId)}/continuation`, agentRunContinuationResponseSchema, signal, undefined, undefined, { noStore: true })),
     decideAgentRun: (investigationId, runId, body, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}/${encodeURIComponent(runId)}/continuation`, agentRunDecisionResponseSchema, signal, 'POST', body)),

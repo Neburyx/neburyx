@@ -19,6 +19,8 @@
   --color-caution-text: #99610d;
   --color-danger-surface: #fbecee;
   --color-failure-surface: #fdeeee;
+  --color-check-failed-text: #b82626;
+  --color-check-failed-surface: #fceded;
   --color-skeleton: #e4e6ed;
   --spinner-size: 10px;
   --spinner-width: 1.5px;
