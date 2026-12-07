@@ -83,6 +83,8 @@ export const AGENT_STEP_OUTCOMES_MAX = 64;
 
 /** The most patterns of a pack a plan may consider in one run: `2 × 30 + 1` outcomes fit within `AGENT_STEP_OUTCOMES_MAX`. */
 export const AGENT_PLAN_PATTERNS_MAX = 30;
+/** The longest pattern label a run's status or a waiting step's description carries; a longer label is left out. */
+export const AGENT_PATTERN_LABEL_MAX = 200;
 
 /** One outcome on a step: its code, and where it has them the pattern's position in the pack's list, the step entry of this run it links to and a labelled count. No reference, value or title. */
 export const agentRunStepOutcomeSchema = z.strictObject({
@@ -127,7 +129,7 @@ export const agentRunStepSchema = z.strictObject({
 });
 
 /** A call of a step that did not run, by the pattern's position: why, from the closed list, and the pattern's label, rendered from the pack's list only while its version is the run's. Value-free. */
-const agentRunNotRunCallSchema = z.strictObject({ position: wholeCount.max(AGENT_PLAN_PATTERNS_MAX - 1), reason: z.enum(AGENT_STEP_NOT_RUN_REASONS), label: z.string().min(1).max(200).optional() });
+const agentRunNotRunCallSchema = z.strictObject({ position: wholeCount.max(AGENT_PLAN_PATTERNS_MAX - 1), reason: z.enum(AGENT_STEP_NOT_RUN_REASONS), label: z.string().min(1).max(AGENT_PATTERN_LABEL_MAX).optional() });
 
 /** One step as the status shows it: the step without its outcomes, and the calls of the step that did not run, each with its position and reason, while the step's own state stays that of all its calls. */
 const agentRunStatusStepSchema = agentRunStepSchema.omit({ outcomes: true }).extend({ notRun: z.array(agentRunNotRunCallSchema).min(1).max(AGENT_STEP_OUTCOMES_MAX).optional() });
@@ -168,7 +170,7 @@ export const agentRunContinuationResponseSchema = z
     waitId: z.uuid(),
     stepKey: agentRunStepSchema.shape.key,
     position: wholeCount.max(AGENT_PLAN_PATTERNS_MAX - 1).optional(),
-    label: z.string().min(1).max(200).optional(),
+    label: z.string().min(1).max(AGENT_PATTERN_LABEL_MAX).optional(),
     cost: z.strictObject({ quality: z.literal('maximum'), reads: z.number().int().positive() }).optional(),
     readsLeft: wholeCount,
     runTimeLeftMs: wholeCount,

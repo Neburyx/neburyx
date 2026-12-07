@@ -1,4 +1,4 @@
-import { ExtensionRefusal, agentRunContinuationResponseSchema, type AuditEvent, type AuditSink, type ExtensionRequest, type PackPatternList } from '@neburyx/contracts';
+import { AGENT_PATTERN_LABEL_MAX, ExtensionRefusal, agentRunContinuationResponseSchema, type AuditEvent, type AuditSink, type ExtensionRequest, type PackPatternList } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAgentRunContinuationRoute } from './continuation.js';
 import { createAgentRuns, type AgentRunDeps, type ScopeResolution, type StartRequest } from './lifecycle.js';
@@ -258,6 +258,11 @@ describe('the waiting step of a run, described to its owner', () => {
 
     // the label only while the pack's list is the version the run was bound to
     expect(await describeOn(r, run.runId, { patterns: list('list-9') })).not.toHaveProperty('label');
+    // and never one past the contract's length, which would break the answer
+    const long = { version: SCOPE.patternListVersion, patterns: LABELS.map((label, at) => ({ id: `p${at}`, label: at === 1 ? 'x'.repeat(AGENT_PATTERN_LABEL_MAX + 1) : label })) } as unknown as PackPatternList;
+    const longAnswer = await describeOn(r, run.runId, { patterns: long });
+    expect(agentRunContinuationResponseSchema.safeParse(longAnswer).success).toBe(true);
+    expect(longAnswer).not.toHaveProperty('label');
 
     // a decision written from another copy shows as decided until the owner applies it
     const copy = createAgentRuns({ ...r.deps, ownerId: 'owner-2' });

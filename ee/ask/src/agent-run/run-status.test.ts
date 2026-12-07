@@ -1,4 +1,4 @@
-import { ExtensionRefusal, agentRunStatusResponseSchema, type AuditEvent, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
+import { AGENT_PATTERN_LABEL_MAX, ExtensionRefusal, agentRunStatusResponseSchema, type AuditEvent, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAgentRuns, type AgentRunDeps, type StartRequest } from './lifecycle.js';
 import { DEFAULT_RUN_LIMITS, HEARTBEAT_MS, type PlanDescriptor, type RunRow } from './model.js';
@@ -253,23 +253,23 @@ describe('what the status says of a run', () => {
 });
 
 describe('the labels of the calls that did not run', () => {
-  it('gives each call its pattern\'s label from the pack while the list is at the run\'s version, and none once the version moved or with no pack list', async () => {
+  it('gives each call its pattern\'s label from the pack while the list is at the run\'s version, none for a label past the contract\'s length, and none once the version moved or with no pack list', async () => {
     const r = rig();
     const started = await createAgentRuns(r.deps).start({ request: startRequest, investigationId: INVESTIGATION, descriptor: DESCRIPTOR, plan: async () => 'finished' });
     if (!started.ok) throw new Error('start');
     await started.settled;
-    const outcomes = [{ code: 'declined' as const, position: 0 }, { code: 'confirmation-expired' as const, position: 2 }];
+    const outcomes = [{ code: 'declined' as const, position: 0 }, { code: 'declined' as const, position: 1 }, { code: 'confirmation-expired' as const, position: 2 }];
     r.store.rows.set(started.runId, { ...rowOf(r.store, started.runId), patternListVersion: 'list.1', summary: [{ key: 'run-patterns', producesLeads: false, state: 'not run', reason: 'declined', outcomes }] });
-    const patterns = ['Shared phone', 'Unused', 'Shared address'].map((label) => ({ label }));
+    const patterns = ['Shared phone', 'x'.repeat(AGENT_PATTERN_LABEL_MAX + 1), 'Shared address'].map((label) => ({ label }));
     const read = async (version?: string) => {
       const request = { ...readRequest(started.runId), ...(version === undefined ? {} : { packPatterns: () => ({ version, patterns }) }) } as unknown as ExtensionRequest;
       const answer = await routeOf(r.store, MATCHING).handler(request);
       expect(agentRunStatusResponseSchema.safeParse(answer).success).toBe(true);
       return (answer as ReturnType<typeof statusOf>).steps[0]?.notRun;
     };
-    expect(await read('list.1')).toEqual([{ position: 0, reason: 'declined', label: 'Shared phone' }, { position: 2, reason: 'confirmation-expired', label: 'Shared address' }]);
-    expect(await read('list.2')).toEqual([{ position: 0, reason: 'declined' }, { position: 2, reason: 'confirmation-expired' }]);
-    expect(await read()).toEqual([{ position: 0, reason: 'declined' }, { position: 2, reason: 'confirmation-expired' }]);
+    expect(await read('list.1')).toEqual([{ position: 0, reason: 'declined', label: 'Shared phone' }, { position: 1, reason: 'declined' }, { position: 2, reason: 'confirmation-expired', label: 'Shared address' }]);
+    expect(await read('list.2')).toEqual([{ position: 0, reason: 'declined' }, { position: 1, reason: 'declined' }, { position: 2, reason: 'confirmation-expired' }]);
+    expect(await read()).toEqual([{ position: 0, reason: 'declined' }, { position: 1, reason: 'declined' }, { position: 2, reason: 'confirmation-expired' }]);
   });
 });
 

@@ -3,7 +3,7 @@ import { runTraceOf } from './audit-reader.js';
 import type { ScopeResolution, StartRequest } from './lifecycle.js';
 import type { RunRow } from './model.js';
 import { DecisionNotRecordedError, type AgentRunStore, type DecisionWrite, type LoggedWrite } from './run-store.js';
-import { answerable } from './status.js';
+import { answerable, shownLabel } from './status.js';
 
 export interface AgentRunContinuationOptions {
   readonly store: AgentRunStore;
@@ -46,14 +46,14 @@ const refusalOf = (refusal: ContinuationRefusal): ExtensionRefusal => (refusal =
 /** The description of a waiting step, from the row alone: counts and bounds, the label rendered from the pack's list only while its version is the run's. */
 function continuationOf(row: RunRow & { readonly wait: NonNullable<RunRow['wait']> }, nowMs: number, labels: readonly string[] | undefined): AgentRunContinuationResponse {
   const { wait } = row;
-  const label = wait.position === undefined ? undefined : labels?.[wait.position];
+  const label = wait.position === undefined ? undefined : shownLabel(labels?.[wait.position]);
   const waitStartedAtMs = row.waitStartedAtMs ?? nowMs;
   return {
     runId: row.id,
     waitId: wait.id,
     stepKey: wait.stepKey,
     ...(wait.position === undefined ? {} : { position: wait.position }),
-    ...(label === undefined || label === '' ? {} : { label }),
+    ...(label === undefined ? {} : { label }),
     ...(wait.maxReads === undefined || wait.maxReads < 1 ? {} : { cost: { quality: 'maximum' as const, reads: wait.maxReads } }),
     readsLeft: Math.max(0, wait.readsLeft),
     runTimeLeftMs: Math.max(0, row.deadlineAtMs - waitStartedAtMs),

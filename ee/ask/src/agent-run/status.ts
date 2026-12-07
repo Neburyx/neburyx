@@ -1,4 +1,4 @@
-import { AGENT_STEP_NOT_RUN_REASONS, ExtensionRefusal, agentRunStatusParamsSchema, agentRunStatusQuerySchema, agentRunStatusResponseSchema, type AgentRunStatusParams, type AgentRunStatusResponse, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import { AGENT_PATTERN_LABEL_MAX, AGENT_STEP_NOT_RUN_REASONS, ExtensionRefusal, agentRunStatusParamsSchema, agentRunStatusQuerySchema, agentRunStatusResponseSchema, type AgentRunStatusParams, type AgentRunStatusResponse, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
 import { INCOMPLETE_STEP_STATES, type RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
 
@@ -25,6 +25,9 @@ type NotRunReason = (typeof AGENT_STEP_NOT_RUN_REASONS)[number];
 const NOT_RUN: ReadonlySet<string> = new Set(AGENT_STEP_NOT_RUN_REASONS);
 const isNotRun = (code: string): code is NotRunReason => NOT_RUN.has(code);
 
+/** A pattern's label as a route may carry it: none when it is empty or longer than the contract allows. */
+export const shownLabel = (label: string | undefined): string | undefined => (label === undefined || label === '' || label.length > AGENT_PATTERN_LABEL_MAX ? undefined : label);
+
 /** Whether a row is answerable at `nowMs`: released, and not past the expiry the end set. */
 export const answerable = (row: RunRow, nowMs: number): boolean => row.released && (row.expiresAtMs === undefined || row.expiresAtMs > nowMs);
 
@@ -32,8 +35,8 @@ export const answerable = (row: RunRow, nowMs: number): boolean => row.released 
 function notRunOf(entry: RunRow['summary'][number], labels: readonly string[] | undefined): Pick<AgentRunStatusResponse['steps'][number], 'notRun'> {
   const notRun = (entry.outcomes ?? []).flatMap(({ code, position }) => {
     if (position === undefined || !isNotRun(code)) return [];
-    const label = labels?.[position];
-    return [{ position, reason: code, ...(label === undefined || label === '' ? {} : { label }) }];
+    const label = shownLabel(labels?.[position]);
+    return [{ position, reason: code, ...(label === undefined ? {} : { label }) }];
   });
   return notRun.length === 0 ? {} : { notRun };
 }
