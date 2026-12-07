@@ -293,8 +293,8 @@ describe('the stored text and the loop that is really run', () => {
   });
 
   it('drops a sentence that states a figure only the text holds, as it does without the text: the text adds no source to cite and changes no check', async () => {
-    const answerWith = ok(JSON.stringify({ sentences: [{ text: 'Account A-1 holds 7777 items.', cites: ['r1'] }, { text: 'Account A-1 is listed.', cites: ['r1'] }] }));
-    const seed = [stored({ answer: { blocks: [{ kind: 'sentences', items: [{ form: 'frozen', text: 'Account A-1 holds 7777 items.', cites: [] }] }] } })];
+    const answerWith = ok(JSON.stringify({ sentences: [{ text: 'Account A-1 holds 739184265 items.', cites: ['r1'] }, { text: 'Account A-1 is listed.', cites: ['r1'] }] }));
+    const seed = [stored({ answer: { blocks: [{ kind: 'sentences', items: [{ form: 'frozen', text: 'Account A-1 holds 739184265 items.', cites: [] }] }] } })];
     const outcomes: unknown[] = [];
     for (const on of [false, true]) {
       const runs = (await import('./run-store.js')).createMemoryAssistantRunStore();
@@ -303,7 +303,7 @@ describe('the stored text and the loop that is really run', () => {
       const r = await rig({ reply: routeAsk('shared', { id: 'A-1' }), step: sequence(DONE), answer: answerWith, run: heavyFor('none'), threadStore: threads, runStore: runs, records: immediate, settingsEnv: { NEBURYX_ASSISTANT_CONTEXT_TEXT: on ? 'true' : 'false' }, readNodes: () => [nodeOf('A-1', 'Live title')] });
       const answer = await answerOf(r.route.handler(r.request({ ...BODY, investigationId: INVESTIGATION }, { principalId: PERSON, sensitivityVersion: () => VERSION })));
       outcomes.push(answer);
-      expect(JSON.stringify(answer)).not.toContain('7777');
+      expect(JSON.stringify(answer)).not.toContain('739184265');
       // the context is kept only where every call's text is kept: the stored run's call
       const callText = runs.runs.flatMap((run) => run.callStarts.map((call) => `${call.instructionsText}\n${call.valuesText}`)).join('\n');
       expect(callText.includes('Earlier questions and answers of this thread')).toBe(on);

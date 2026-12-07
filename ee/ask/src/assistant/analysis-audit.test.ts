@@ -19,7 +19,7 @@ const TOOLS = ['find_cycles', 'rank_and_group', 'flow_summary', 'shared_identifi
 const argsOf = (name: string): Record<string, unknown> => (name === 'flow_summary' ? WINDOW : name === 'rank_and_group' ? { measure: 'degree' } : name === 'shared_identifiers' ? { basis: 'both' } : {});
 const POLICY = { operations: [], ceilings: { steps: 12 }, runCeilings: { steps: 20, rows: 100 } };
 
-const TOKENS = { holder: 'zqholder', identifier: 'zqident', value: 'zqval4471', amount: '7391', ring: 'zqring' } as const;
+const TOKENS = { holder: 'zqholder', identifier: 'zqident', value: 'zqval4471', amount: '739184265137', ring: 'zqring' } as const;
 type Fixture = { readonly nodes: GraphNode[]; readonly edges: GraphEdge[] };
 const turnFixture = (s: Shape): Fixture => {
   const holders = [1, 2, 3].map((index) => node(s.party, `${TOKENS.holder}${index}`)) as [GraphNode, GraphNode, GraphNode];

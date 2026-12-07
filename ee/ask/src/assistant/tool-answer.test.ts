@@ -214,7 +214,7 @@ describe('the answer after tool steps', () => {
 });
 
 describe('the properties in the lines of a tool result', () => {
-  const AMOUNT = { key: 'figure', value: 4200, dataClass: 'number', masked: false };
+  const AMOUNT = { key: 'figure', value: 739184265, dataClass: 'number', masked: false };
   const OWNER = { key: 'alias', value: 'Name-1', dataClass: 'name', masked: true };
   const HIDDEN = { key: 'code', dataClass: 'text', masked: true };
   /** An expansion of A-1 whose second neighbour carries the amount, a masked name and a property the gate returned no value for. */
@@ -226,10 +226,10 @@ describe('the properties in the lines of a tool result', () => {
 
   it('writes a node line with the properties as the view writes them: key, quoted value, and the masked and not shown marks', () => {
     const { assembled } = assembleResults([{ tool: 'sentBy', result: withProperties() }]);
-    expect(assembled.lines.get('r2')).toBe('r2: widget: Account A-2 | figure: 4200; alias: "Name-1" (masked); code: (not shown)');
+    expect(assembled.lines.get('r2')).toBe('r2: widget: Account A-2 | figure: 739184265; alias: "Name-1" (masked); code: (not shown)');
     expect(assembled.carriesPropertyValues).toBe(true);
     const view = assembleText({ nodes: [{ ...nodeOf('A-2'), properties: [AMOUNT, OWNER, HIDDEN] }], edges: [], unresolved: 0, omitted: false, notRetrieved: { quality: 'exact', value: 0, scope: 'test' }, uncounted: 0 } as never);
-    expect(view.lines.get('n1')).toContain('figure: 4200; alias: "Name-1" (masked); code: (not shown)');
+    expect(view.lines.get('n1')).toContain('figure: 739184265; alias: "Name-1" (masked); code: (not shown)');
   });
 
   it('keeps the line of a node that holds no property as it was, and carries no property value', () => {
@@ -244,7 +244,7 @@ describe('the properties in the lines of a tool result', () => {
     const { assembled } = assembleResults([{ tool: 'sentBy', result: withProperties() }], view);
     const lines = [...assembled.lines.values()].filter((line) => line.includes('A-2'));
     expect(lines).toHaveLength(2);
-    expect(lines.filter((line) => line.includes('figure: 4200'))).toHaveLength(1);
+    expect(lines.filter((line) => line.includes('figure: 739184265'))).toHaveLength(1);
     expect([...assembled.keys.keys()].filter((key) => key.startsWith('n'))).toEqual(['n1']);
   });
 
@@ -255,10 +255,10 @@ describe('the properties in the lines of a tool result', () => {
   });
 
   it('records in the closing event that property values were sent when a line of the answer call held one, and that none were when no line did, never a value', async () => {
-    const withValue = await setup(sentences({ text: 'Account A-2 has an amount of 4200.', cites: ['r2'] }), { run: () => ({ status: 'ok', result: withProperties() }) });
+    const withValue = await setup(sentences({ text: 'Account A-2 has an amount of 739184265.', cites: ['r2'] }), { run: () => ({ status: 'ok', result: withProperties() }) });
     await answerOf(withValue.route.handler(withValue.request()));
     expect(turn(withValue)).toMatchObject({ propertyValuesSent: true });
-    expect(JSON.stringify(withValue.events)).not.toContain('4200');
+    expect(JSON.stringify(withValue.events)).not.toContain('739184265');
     const without = await setup(sentences({ text: 'Account A-1 and account A-2 are listed.', cites: ['r1', 'r2'] }));
     await answerOf(without.route.handler(without.request()));
     expect(turn(without)).toMatchObject({ propertyValuesSent: false });
@@ -279,9 +279,9 @@ describe('the properties in the lines of a tool result', () => {
   });
 
   it('keeps a sentence that states the amount of a transaction a tool returned, and drops the same sentence with an amount the line does not hold', async () => {
-    const kept = await setup(sentences({ text: 'Account A-2 has an amount of 4200.', cites: ['r2'] }), { run: () => ({ status: 'ok', result: withProperties() }) });
+    const kept = await setup(sentences({ text: 'Account A-2 has an amount of 739184265.', cites: ['r2'] }), { run: () => ({ status: 'ok', result: withProperties() }) });
     const keptAnswer = await answerOf(kept.route.handler(kept.request()));
-    expect(keptAnswer).toMatchObject({ status: 'answered', blocks: [{ kind: 'sentences', sentences: [{ text: 'Account A-2 has an amount of 4200.' }] }] });
+    expect(keptAnswer).toMatchObject({ status: 'answered', blocks: [{ kind: 'sentences', sentences: [{ text: 'Account A-2 has an amount of 739184265.' }] }] });
     const planted = await setup(sentences({ text: 'Account A-2 has an amount of 4300.', cites: ['r2'] }), { run: () => ({ status: 'ok', result: withProperties() }) });
     expect(await answerOf(planted.route.handler(planted.request()))).not.toMatchObject({ status: 'answered', blocks: [{ kind: 'sentences', sentences: [{ text: 'Account A-2 has an amount of 4300.' }] }] });
   });

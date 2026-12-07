@@ -179,8 +179,8 @@ describe.each(SHAPES)('shared_identifiers, $name', (s) => {
   });
 
   it('groups equal present values and never a masked one, showing only the present text', async () => {
-    const i1 = identifier(s.ident, 'I1', '555');
-    const i2 = identifier(s.ident, 'I2', '555');
+    const i1 = identifier(s.ident, 'I1', '555019283746');
+    const i2 = identifier(s.ident, 'I2', '555019283746');
     const m1 = identifier(s.ident, 'M1', undefined, true);
     const m2 = identifier(s.ident, 'M2', undefined, true);
     const rig = analysisRig({ nodes: [...holders, i1, i2, m1, m2], edges: [uses(h1, i1, 'E1'), uses(h2, i2, 'E2'), uses(h3, m1, 'E3'), uses(h4, m2, 'E4')], roles: rolesOf(s) });
@@ -188,13 +188,13 @@ describe.each(SHAPES)('shared_identifiers, $name', (s) => {
     expect(result.status).toBe('ok');
     const groups = listOf(outputOf(result).groups);
     expect(groups).toHaveLength(1);
-    expect(groups[0]).toMatchObject({ basis: 'value', value: '555' });
+    expect(groups[0]).toMatchObject({ basis: 'value', value: '555019283746' });
     expect(JSON.stringify(groups)).not.toContain('M1');
     expect(outputOf(result).valueKeyConfigured).toBe(true);
     expect(text).toContain('identifier_value:class:phone');
     const step = parseAuditDetail(rig.events[0]?.detail).step;
     expect(rig.events).toHaveLength(1);
-    expect(JSON.stringify(step)).not.toContain('555');
+    expect(JSON.stringify(step)).not.toContain('555019283746');
   });
 
   it('holds two types of one class under one key and forms one group', async () => {

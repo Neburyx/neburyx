@@ -33,11 +33,11 @@ function throwing(error: () => unknown, kind: HostTool['kind'] = 'analysis', nam
 describe('a step that ends in an error', () => {
   it('writes one failed event with an unexpected-error code and no message, then lets the error out', async () => {
     const { dispatch, events } = hostRig();
-    dispatch.addTool(throwing(() => new Error('the secret detail 4471')));
-    await expect(dispatch.dispatch({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toThrow('the secret detail 4471');
+    dispatch.addTool(throwing(() => new Error('the secret detail zqsecret739184')));
+    await expect(dispatch.dispatch({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toThrow('the secret detail zqsecret739184');
     expect(events).toHaveLength(1);
     expect(stepOf(events[0])).toMatchObject({ tool: 'breaks', kind: 'analysis', outcome: 'failed', codes: ['unexpected-error'] });
-    expect(JSON.stringify(events)).not.toContain('4471');
+    expect(JSON.stringify(events)).not.toContain('zqsecret739184');
   });
 
   it('writes one denied event with a zero cost for a source the person may not read', async () => {
