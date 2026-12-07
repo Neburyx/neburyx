@@ -51,9 +51,10 @@ function handleOf(left: Left, options: { readonly widened?: readonly string[]; r
       patternCalls += 1;
       return answer;
     },
-    note: async (stepKey, outcome) => (notes.push([stepKey, outcome]), { ok: true }),
+    // the notes of the pattern step only: the analysis step after it notes its own tools, which these tests do not install
+    note: async (stepKey, outcome) => (stepKey === 'run-patterns' && notes.push([stepKey, outcome]), { ok: true }),
     setLeads: async () => ({ ok: true }),
-    remaining: () => ({ ...left }),
+    remaining: () => ({ ...left, held: 0, analyses: [] }),
   };
   return { handle, calls, notes, controller, left };
 }

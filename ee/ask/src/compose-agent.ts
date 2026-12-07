@@ -1,5 +1,5 @@
 import { AGENT_ENABLED_VARIABLE, PATHS_HOPS_MAX, RUN_RANGES, RUN_VARIABLES, type AuditEvent, type AuditSink, type ConfigureContext, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, type RequestGate, type StoreContext } from '@neburyx/contracts';
-import { createCoverageStore, createEvidenceStore, createHostDispatch, createReadRecord, expandNamesOf, expandTool, getElementsOperation, getElementsTool, packPatternTool, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { createCoverageStore, createEvidenceStore, createHostDispatch, createReadRecord, expandNamesOf, expandTool, getElementsOperation, getElementsTool, installAnalysisTools, packPatternTool, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
 import { createAgentRunCancelRoute } from './agent-run/cancel.js';
 import { createAgentRunStartRoute, type PlannedStart } from './agent-run/start.js';
 import { createAgentRuns, type AgentRunDeps, type RunDispatchContext, type ScopeResolution, type StartRequest } from './agent-run/lifecycle.js';
@@ -10,7 +10,9 @@ import type { AgentRunStore } from './agent-run/run-store.js';
 import { readRunSettings, type RunSettings } from './agent-run/settings.js';
 import { createAgentRunStatusRoute } from './agent-run/status.js';
 import { CEILING_LIMITS } from './assistant/host-ceilings.js';
-import { DEFAULTS as ASSISTANT_DEFAULTS, readAnalysisSettings } from './assistant/settings.js';
+import { readAnalysisInput } from './assistant/analysis-input.js';
+import { EDGE_ROLE, NODE_ROLES } from './assistant/projection/roles.js';
+import { ANALYSIS_POLICY, analysisRunnerOf, DEFAULTS as ASSISTANT_DEFAULTS, readAnalysisSettings } from './assistant/settings.js';
 import { AGENT_PLAN_DESCRIPTOR, consideredPatterns, lookForMePlan, packPatternToolName, PLAN_CONSTANTS, selectionOf, widenScopeOf } from './agent/plan.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -121,9 +123,12 @@ function runRequestOf(request: ExtensionRequest): ExtensionRequest {
  * The dispatch of one run: bound to the run's scope, request (the run's own trace and signal, the gate members built again for them), deadline and ceilings, its run ceilings the run's limits. The per-read bounds (pages, concurrent reads,
  * references a call) are the assistant's defaults, which the agent's own tools keep. It holds the plan's tools: the read of elements.
  */
-function createRunDispatch(durable: () => AuditSink | undefined): AgentRunDeps['createDispatch'] {
+function createRunDispatch(durable: () => AuditSink | undefined, analysis: AnalysisSettings): AgentRunDeps['createDispatch'] {
   return (context: RunDispatchContext) => {
     const { sourceId } = context.scope;
+    const request = runRequestOf(context.request);
+    // the run's read record admits only what the gate returned to a step; the analyses read their input from it and from nothing else
+    const record = createReadRecord();
     const elements = getElementsTool({ sourceId, record: createEvidenceStore(durable).record });
     // the widening's one read: one hop of one neighbour type, one page of the plan's size, over the names the mapping lists
     const coverage = createCoverageStore(durable);
@@ -133,7 +138,7 @@ function createRunDispatch(durable: () => AuditSink | undefined): AgentRunDeps['
     const bound = list !== undefined && list.version === context.scope.patternListVersion ? list.patterns.slice(0, consideredPatterns(list.patterns, PLAN_CONSTANTS)) : [];
     const patterns = bound.map((pattern, position) => packPatternTool({ position, name: packPatternToolName(position), pattern, listVersion: list?.version ?? '', sourceId, pageSize: PLAN_CONSTANTS.patternPage, record: coverage.record }));
     const dispatch = createHostDispatch({
-      request: runRequestOf(context.request),
+      request,
       scope: context.scope,
       durable,
       ceilings: { steps: context.limits.steps, reads: context.limits.reads, pages: ASSISTANT_DEFAULTS.maxPages, concurrentReads: ASSISTANT_DEFAULTS.concurrentReads, references: ASSISTANT_DEFAULTS.maxReferences, hops: PATHS_HOPS_MAX, rows: context.limits.rows },
@@ -143,8 +148,8 @@ function createRunDispatch(durable: () => AuditSink | undefined): AgentRunDeps['
       usage: context.usage,
       operations: [getElementsOperation(), ...(expand === undefined ? [] : [expand.operation]), ...patterns.map((pattern) => pattern.operation)],
       bindings: { get_elements: { operation: 'get_elements' }, ...(expand === undefined ? {} : { expand: { operation: 'expand_neighbours' } }), ...Object.fromEntries(patterns.map((pattern) => [pattern.name, { operation: pattern.operationName }])) },
-      // the run's read record admits only what the gate returned to a step, and each page is admitted against the keys the run may still record
-      record: createReadRecord(),
+      // each page is admitted against the keys the run may still record
+      record,
       checkedRecord: true,
       referencesLeft: context.referencesLeft,
     });
@@ -161,7 +166,23 @@ function createRunDispatch(durable: () => AuditSink | undefined): AgentRunDeps['
       const offered = reader !== undefined && dispatch.addTool({ implementation: reader, kind: 'pattern', operation: pattern.operationName, rowsAtMost: pattern.rowsAtMost, reads: pattern.reads, keysPerPage: pattern.keysPerPage, findings: pattern.findings });
       if (!offered) throw new Error('a pattern of the pack cannot be registered for the run');
     }
-    return dispatch;
+    // the analyses the source's roles allow, over the process's one analysis runner and its settings; the input is what the gate returned to the run's earlier steps, read again through the gate in chunks charged to the run's reads, never a key of a view
+    const { limits } = analysis;
+    const inputScope = { sourceId, investigationId: context.scope.investigationId, mask: context.scope.mask };
+    const { installed } = installAnalysisTools({
+      dispatch,
+      sourceId,
+      analysisRoles: request.analysisRoles,
+      settings: analysis,
+      policy: ANALYSIS_POLICY,
+      runner: analysisRunnerOf(analysis),
+      readInput: (access) => readAnalysisInput({ request, scope: inputScope, viewKeys: [], recorded: access.recorded, roles: access.roles, limits: { maxElements: limits.maxElements, maxEdges: limits.maxEdges }, charge: access.charge, release: access.release, signal: access.signal, tool: access.tool }),
+      record,
+      coverage,
+      roles: { actorRole: NODE_ROLES.actor, identifierRole: NODE_ROLES.identifier, linkRole: EDGE_ROLE },
+      findings: true,
+    });
+    return Object.assign(dispatch, { analyses: installed });
   };
 }
 
@@ -190,7 +211,7 @@ export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
     durable: parts.durable,
     queue,
     resolveScope: resolveRunScope,
-    createDispatch: createRunDispatch(parts.durable),
+    createDispatch: createRunDispatch(parts.durable, configuration.analysis),
     limits: configuration.settings.limits,
     waitExpiryMs: configuration.settings.waitExpiryMs,
     ownerId: context.newId(),

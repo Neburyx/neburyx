@@ -222,7 +222,8 @@ describe('the investigation and the source of a start (failure cases first)', ()
     expect(answer.statusCode).toBe(200);
     const { runId } = answer.json() as { runId: string };
     expect((await rig.ended(runId)).state).toBe('finished');
-    expect(rig.runReads().map((event) => event.detail)).toEqual([{ counts: { nodes: 1, edges: 0, missing: 1 } }]);
+    // the selection's read; the analyses after it read again only what it returned
+    expect(rig.runReads()[0]?.detail).toEqual({ counts: { nodes: 1, edges: 0, missing: 1 } });
     const step = runEvents(rig, runId).find((event) => event.action === 'assistant.turn.step');
     expect(step).toMatchObject({ result: 'partial', detail: { step: { outcome: 'partial' } } });
     await rig.stop();
@@ -543,6 +544,55 @@ describe('the pack\'s patterns in a run', () => {
   });
 });
 
+describe('the analyses of a run', () => {
+  // the widget is an actor and the gadget an identifier; the relationship carries a value but no time, so the flow analysis has nothing to read
+  const roles = { widgetMapping: { analysis_role: 'actor' }, gadgetMapping: { analysis_role: 'identifier' }, linkMapping: { evidence: ['quantity'], analysis: { value_property: 'quantity' } } } as const;
+  const analysisSteps = (rig: Rig, runId: string) => runEvents(rig, runId).flatMap((event) => {
+    const step = parseAuditDetail(event.detail).step;
+    return step?.kind === 'analysis' ? [step] : [];
+  });
+
+  it('runs the analyses the mapping\'s roles allow on what the run read, each a step under its own key whose count is its findings, notes the one it does not allow, and makes no model call', async () => {
+    const rig = await agentRig(roles);
+    const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
+    const status = await rig.ended(runId);
+    expect(status.state).toBe('finished');
+    expect(analysisSteps(rig, runId).map((step) => step.tool)).toEqual(['find_cycles', 'rank_and_group', 'shared_identifiers']);
+    const steps = new Map(status.steps.map((step) => [step.key, step]));
+    // one widget and no relationship: each analysis ran and measured nothing, an exact zero
+    for (const key of ['find-cycles', 'rank-and-group', 'shared-identifiers']) expect(steps.get(key)).toMatchObject({ state: 'done', count: { quality: 'exact', value: 0 } });
+    expect(steps.get('flow-summary')?.count).toBeUndefined();
+    expect(steps.get('flow-summary')?.state).not.toBe('done');
+    const row = rig.runs.rows.get(runId);
+    expect(row?.summary.find((entry) => entry.key === 'flow-summary')?.outcomes).toEqual([{ code: 'not-mapped' }]);
+    // the input was read again through the gate under the run's trace; no value of it is in the run's row or its events
+    expect(rig.rig.events.filter((event) => event.traceId === runTraceOf(runId) && event.action === 'graph.read_refs').length).toBeGreaterThan(1);
+    expect(JSON.stringify([row, runEvents(rig, runId)])).not.toContain('Ana Silva');
+    expect(rig.model.calls()).toBe(0);
+    await rig.stop();
+  });
+
+  it('reads as input only what the gate returned to the run: a selected key it did not return is never asked for again', async () => {
+    const rig = await agentRig();
+    const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1, GONE] })).json() as { runId: string };
+    await rig.ended(runId);
+    const reads = rig.rig.events.filter((event) => event.traceId === runTraceOf(runId) && event.action === 'graph.read_refs').map((event) => (event.detail as { counts?: { missing?: number } }).counts);
+    // the selection read asked for both and missed one; each analysis read asked only for the widget the gate returned
+    expect(reads[0]).toMatchObject({ missing: 1 });
+    expect(reads.slice(1)).toHaveLength(2);
+    for (const counts of reads.slice(1)) expect(counts).toMatchObject({ nodes: 1, missing: 0 });
+    await rig.stop();
+  });
+
+  it('runs only the shape analyses when the mapping gives no role', async () => {
+    const rig = await agentRig();
+    const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
+    await rig.ended(runId);
+    expect(analysisSteps(rig, runId).map((step) => step.tool)).toEqual(['find_cycles', 'rank_and_group']);
+    await rig.stop();
+  });
+});
+
 describe('a start with no AI provider and every AI feature off', () => {
   it('runs, takes its step and ends with zero model calls, and the run record says none were made', async () => {
     const rig = await agentRig();
@@ -553,9 +603,17 @@ describe('a start with no AI provider and every AI feature off', () => {
     expect(status.state).toBe('finished');
     expect(status.usage.reads.used).toBeGreaterThan(0);
     expect(status.usage.modelCalls).toBe(0);
-    // the rig's source has no pattern and no role: there is nothing to widen along, and the pattern step is noted, not run; neither makes a call
-    expect(status.steps).toEqual([expect.objectContaining({ key: 'read-selection', state: 'done' }), expect.objectContaining({ key: 'widen', state: 'not run' }), expect.objectContaining({ key: 'run-patterns', state: 'not run' })]);
-    expect(actions(rig, runId)).toEqual(['agent.run.started', 'assistant.turn.step', 'agent.run.closed']);
+    // the rig's source has no pattern and no role: there is nothing to widen along, the pattern step is noted, not run, and only the two shape analyses, which need no role, run on what was read
+    expect(status.steps).toEqual([
+      expect.objectContaining({ key: 'read-selection', state: 'done' }),
+      expect.objectContaining({ key: 'widen', state: 'not run' }),
+      expect.objectContaining({ key: 'run-patterns', state: 'not run' }),
+      expect.objectContaining({ key: 'find-cycles', state: 'done' }),
+      expect.objectContaining({ key: 'rank-and-group', state: 'done' }),
+      expect.objectContaining({ key: 'flow-summary', state: 'not run' }),
+      expect.objectContaining({ key: 'shared-identifiers', state: 'not run' }),
+    ]);
+    expect(actions(rig, runId)).toEqual(['agent.run.started', 'assistant.turn.step', 'assistant.turn.step', 'assistant.turn.step', 'agent.run.closed']);
     expect(runEvents(rig, runId).at(-1)?.detail).toMatchObject({ run: { cost: { modelCalls: 0 } } });
     expect(rig.model.calls()).toBe(0);
     await rig.stop();

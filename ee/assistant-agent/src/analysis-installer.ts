@@ -1,6 +1,7 @@
 import './tracing-guard-load.js';
 import type { StarterOptions } from '@neburyx-kit/agent-kit';
 import type { AnalysisRoles } from '@neburyx/contracts';
+import { analysisFindings } from './analysis-findings.js';
 import { analysisOffer } from './analysis-offer.js';
 import type { HostDispatch } from './host-dispatch.js';
 import type { ReadRecord } from './read-record.js';
@@ -37,6 +38,8 @@ export interface AnalysisInstallOptions {
   readonly clock?: () => number;
   readonly runner?: StarterAnalysisOptions['runner'];
   readonly onCollision?: StarterOptions['onCollision'];
+  /** Each installed tool also gives its result's typed, value-free findings on the step's answer, as an agent run's plan reads them; a turn of the Assistant has none. */
+  readonly findings?: boolean;
 }
 
 export interface AnalysisInstall {
@@ -72,6 +75,6 @@ export function installAnalysisTools(options: AnalysisInstallOptions): AnalysisI
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.runner === undefined ? {} : { runner: options.runner }),
   });
-  const installed = NAMES.filter((name) => offer[name] && dispatch.addTool(tools[name], options.onCollision === undefined ? {} : { onCollision: options.onCollision }));
+  const installed = NAMES.filter((name) => offer[name] && dispatch.addTool(options.findings === true ? { ...tools[name], findings: analysisFindings(name) } : tools[name], options.onCollision === undefined ? {} : { onCollision: options.onCollision }));
   return { tools, installed };
 }

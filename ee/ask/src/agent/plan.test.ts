@@ -12,29 +12,32 @@ describe('the plan of a start', () => {
     expectTypeOf(lookForMePlan).returns.toEqualTypeOf<RunPlan>();
     expectTypeOf<RunPlan>().parameters.toEqualTypeOf<[RunHandle]>();
     // the plan's constants hold no limit of the run, and the selection bound is the contract's
-    expectTypeOf<keyof PlanConstants>().toEqualTypeOf<'selectionMax' | 'patternsMax' | 'widenHops' | 'widenPage' | 'widenWindowsDays' | 'readsReserve' | 'patternPage' | 'anchorsPerPattern'>();
+    expectTypeOf<keyof PlanConstants>().toEqualTypeOf<'selectionMax' | 'patternsMax' | 'widenHops' | 'widenPage' | 'widenWindowsDays' | 'readsReserve' | 'patternPage' | 'anchorsPerPattern' | 'cycleLength' | 'rankTop' | 'rankSeed' | 'flowMinLinks' | 'flowMaxDelaySeconds'>();
     expect(PLAN_CONSTANTS.selectionMax).toBe(AGENT_RUN_SELECTION_MAX);
     expect(lookForMePlan(selection, [], PLAN_CONSTANTS)).toHaveLength(1);
   });
 
-  it('reaches the run only through its handle, and of the handle only its step, with the selection as the read\'s arguments', async () => {
+  it('reaches the run only through its handle, and of the handle only its step, its notes, its signal and what it has left, with the selection as the read\'s arguments', async () => {
     const touched: string[] = [];
     const calls: unknown[] = [];
+    const signal = new AbortController().signal;
     const handle = new Proxy({} as RunHandle, {
       get: (_target, name) => {
         touched.push(String(name));
         if (name === 'note') return async () => ({ ok: true });
+        if (name === 'signal') return signal;
+        if (name === 'remaining') return () => ({ reads: 40, entries: 20, references: 2000, held: 1, analyses: [] });
         return name === 'step' ? async (...given: unknown[]) => (calls.push(given), { ok: true, text: '', stepId: 's', outcome: 'ok', references: [], findings: [] }) : undefined;
       },
     });
     const plan = lookForMePlan(selection, [], PLAN_CONSTANTS);
     expect(await (plan as (...given: unknown[]) => Promise<unknown>)(handle, 'an extra argument')).toBe('finished');
-    expect(touched).toEqual(['step', 'note']);
+    expect(new Set(touched)).toEqual(new Set(['step', 'note', 'signal', 'remaining']));
     expect(calls).toEqual([['read-selection', { callId: 'read-selection', name: 'get_elements', args: { entities: selection.entities, relationships: [] } }]]);
   });
 
   it('declares found-nothing when the read of the selection did not complete', async () => {
-    const refused = { signal: new AbortController().signal, step: async () => ({ ok: true, text: '', stepId: 's', outcome: 'refused', references: [], findings: [] }), note: async () => ({ ok: true }) } as unknown as RunHandle;
+    const refused = { signal: new AbortController().signal, step: async () => ({ ok: true, text: '', stepId: 's', outcome: 'refused', references: [], findings: [] }), note: async () => ({ ok: true }), remaining: () => ({ reads: 40, entries: 20, references: 2000, held: 0, analyses: [] }) } as unknown as RunHandle;
     expect(await lookForMePlan(selection, [], PLAN_CONSTANTS)(refused)).toBe('found-nothing');
   });
 
@@ -67,9 +70,10 @@ function recorder(answerOf: (position: number) => string = () => 'not-offered') 
       // the selection read returns the selected entity, so each pattern of its type has a start
       return { ok: true, text: '', stepId: `s${log.length}`, outcome: (tag === undefined ? 'ok' : answerOf(tag.position)) as 'ok', references: key === 'read-selection' ? [JSON.stringify(['node', 'demo', 'widget', 'W-1'])] : [], findings: [] };
     },
-    note: async (key, outcome) => (log.push(['note', key, outcome]), { ok: true }),
+    // the notes of the steps before the analyses: the analysis step notes its own tools, which this recorder does not install
+    note: async (key, outcome) => (key !== 'run-patterns' && key !== 'read-selection' && key !== 'widen' ? undefined : log.push(['note', key, outcome]), { ok: true }),
     setLeads: async () => ({ ok: true }),
-    remaining: () => ({ reads: 40, entries: 20, references: 2000 }),
+    remaining: () => ({ reads: 40, entries: 20, references: 2000, held: 0, analyses: [] }),
   };
   return { handle, log };
 }

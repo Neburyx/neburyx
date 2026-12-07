@@ -1,15 +1,20 @@
 import { createHash } from 'node:crypto';
-import { AGENT_PLAN_PATTERNS_MAX, AGENT_RUN_SELECTION_MAX, patternDefinitionSchema, PRESET_TEMPLATES, readViewKeys, type AgentStepOutcomeCode, type AnalysisRoles, type ElementRef, type PackPattern, type RelationshipEnds, type TypeDescriptions } from '@neburyx/contracts';
+import { AGENT_PLAN_PATTERNS_MAX, AGENT_RUN_SELECTION_MAX, MAX_READ_REFS, patternDefinitionSchema, PRESET_TEMPLATES, readViewKeys, type AgentStepOutcomeCode, type AnalysisRoles, type ElementRef, type PackPattern, type RelationshipEnds, type TypeDescriptions } from '@neburyx/contracts';
 import { EXPAND_GATE_READS, PACK_PATTERN_GATE_READS, PACK_PATTERN_MATCH_KEYS } from '@neburyx/ee-assistant-agent';
-import type { PlanResult, RunHandle, RunPlan } from '../agent-run/lifecycle.js';
+import type { PlanResult, RunHandle, RunPlan, StepAnswer } from '../agent-run/lifecycle.js';
 import type { PlanDescriptor, PlanStep } from '../agent-run/model.js';
 
 const READ_SELECTION = 'read-selection';
 const WIDEN = 'widen';
 const RUN_PATTERNS = 'run-patterns';
 
+/** The analysis tools in the order the plan runs them, each under its own step key. */
+const ANALYSES = ['find_cycles', 'rank_and_group', 'flow_summary', 'shared_identifiers'] as const;
+type AnalysisName = (typeof ANALYSES)[number];
+const analysisKeyOf = (name: AnalysisName): string => name.replaceAll('_', '-');
+
 /** The plan's steps in order. The step that produces the leads is marked when the plan has one. */
-const PLAN_STEPS: readonly PlanStep[] = Object.freeze([READ_SELECTION, WIDEN, RUN_PATTERNS].map((key) => Object.freeze({ key, producesLeads: false })));
+const PLAN_STEPS: readonly PlanStep[] = Object.freeze([READ_SELECTION, WIDEN, RUN_PATTERNS, ...ANALYSES.map(analysisKeyOf)].map((key) => Object.freeze({ key, producesLeads: false })));
 
 /** The analysis tools the plan reserves an entry each for, `rank_and_group` among them and counted once. */
 const ANALYSIS_STEPS = 4;
@@ -32,9 +37,17 @@ export interface PlanConstants {
   readonly patternPage: number;
   /** The most start entities one pattern is run from, so the calls of the pattern step and their outcomes stay bounded for any pack. */
   readonly anchorsPerPattern: number;
+  /** The longest cycle the cycle analysis looks for. */
+  readonly cycleLength: number;
+  /** How many of the most central entities the ranking lists, and the seed of its grouping, so the same input gives the same groups. */
+  readonly rankTop: number;
+  readonly rankSeed: number;
+  /** The flow analysis: the fewest relationships that make a fan, and the longest delay between two relationships of a rapid movement, in seconds; its window is the widening's longest. */
+  readonly flowMinLinks: number;
+  readonly flowMaxDelaySeconds: number;
 }
 
-export const PLAN_CONSTANTS: PlanConstants = Object.freeze({ selectionMax: AGENT_RUN_SELECTION_MAX, patternsMax: 8, widenHops: 2, widenPage: 25, widenWindowsDays: Object.freeze([90, 365]), readsReserve: 10, patternPage: 25, anchorsPerPattern: 3 });
+export const PLAN_CONSTANTS: PlanConstants = Object.freeze({ selectionMax: AGENT_RUN_SELECTION_MAX, patternsMax: 8, widenHops: 2, widenPage: 25, widenWindowsDays: Object.freeze([90, 365]), readsReserve: 10, patternPage: 25, anchorsPerPattern: 3, cycleLength: 4, rankTop: 10, rankSeed: 1, flowMinLinks: 3, flowMaxDelaySeconds: 86_400 });
 
 /** The version of the function that ranks the leads; it is part of the plan's version. */
 export const RANKING_VERSION = 'rank.1';
@@ -145,6 +158,8 @@ export function lookForMePlan(selection: PlanSelection, patterns: readonly PlanP
     if (patterns.length === 0) await run.note(RUN_PATTERNS, { code: 'no-pattern-defined' });
     else if (patterns.length > considered) await run.note(RUN_PATTERNS, { code: 'over-plan-limit', count: { quality: 'exact', value: patterns.length - considered } });
     await runPatterns(run, list, read, constants, boundOf);
+    if (run.signal.aborted) return found ? 'finished' : 'found-nothing';
+    await analyse(run, constants, widen.today);
     return found ? 'finished' : 'found-nothing';
   };
 }
@@ -200,6 +215,55 @@ async function runPatterns(run: RunHandle, list: readonly PlanPattern[], read: r
       }
     }
   }
+}
+
+/** The constant arguments of each analysis: the plan's own, never the model's or the request's. */
+function analysisArgs(name: AnalysisName, constants: PlanConstants, today: string): Readonly<Record<string, unknown>> {
+  switch (name) {
+    case 'find_cycles':
+      return { maxLength: constants.cycleLength, increasingTime: false };
+    case 'rank_and_group':
+      return { measure: 'degree', top: constants.rankTop, seed: constants.rankSeed };
+    case 'flow_summary':
+      return { windowStart: instantOf(today, Math.max(...constants.widenWindowsDays)), windowEnd: instantOf(today, 0), minLinks: constants.flowMinLinks, maxDelaySeconds: constants.flowMaxDelaySeconds };
+    case 'shared_identifiers':
+      return {};
+  }
+}
+
+/** The outcomes of an answer whose result the plan does not use: refused by the analysis or by the dispatch. */
+const NOT_USED: ReadonlySet<string> = new Set(['refused', 'denied', 'not-offered', 'over-ceiling', 'invalid-arguments']);
+
+/**
+ * The analysis step: each analysis tool in the plan's order, under its own step key, with the plan's constant arguments, on what the run has read (the dispatch reads the input from the run's checked record). A tool the source's roles do
+ * not allow is not installed on the run's dispatch: it is noted `not-mapped` and never called. A call is admitted only while the run has left a read for each chunk of the input, an entry and the keys the input can add; otherwise it is
+ * noted `over-allowance`. A result refused by the analysis or the dispatch is noted `result-not-used`; a failed one is the step's own state. A run that ended or waits takes no further call. The findings of the answers are returned for the
+ * leads, in the plan's order.
+ */
+async function analyse(run: RunHandle, constants: PlanConstants, today: string): Promise<readonly StepAnswer[]> {
+  const answers: StepAnswer[] = [];
+  for (const name of ANALYSES) {
+    if (run.signal.aborted) return answers;
+    const key = analysisKeyOf(name);
+    const left = run.remaining();
+    if (!left.analyses.includes(name)) {
+      await run.note(key, { code: 'not-mapped' });
+      continue;
+    }
+    const chunks = Math.max(1, Math.ceil(left.held / MAX_READ_REFS));
+    if (left.reads < chunks || left.entries < 1 || left.references < left.held) {
+      await run.note(key, { code: 'over-allowance' });
+      continue;
+    }
+    const answer = await run.step(key, { callId: key, name, args: analysisArgs(name, constants, today) });
+    if (!answer.ok) {
+      if (answer.code === 'run-stopped' || answer.code === 'run-waiting') return answers;
+      continue;
+    }
+    if (NOT_USED.has(answer.outcome)) await run.note(key, { code: 'result-not-used' });
+    answers.push(answer);
+  }
+  return answers;
 }
 
 /** The widening's answer when the run ended or waits: nothing after it runs. */

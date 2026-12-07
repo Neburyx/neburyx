@@ -46,7 +46,7 @@ function budgeted(left: Left, answerOf: (call: number, args: Record<string, unkn
     },
     note: async (stepKey, outcome) => (notes.push([stepKey, outcome]), { ok: true }),
     setLeads: async () => ({ ok: true }),
-    remaining: () => ({ ...left }),
+    remaining: () => ({ ...left, held: 0, analyses: [] }),
   };
   return { handle, calls, notes, controller };
 }

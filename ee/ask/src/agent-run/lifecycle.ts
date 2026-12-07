@@ -72,6 +72,10 @@ export interface RunRemaining {
   readonly reads: number;
   readonly entries: number;
   readonly references: number;
+  /** The distinct element keys the run's record holds so far: the most an analysis of what the run read takes as its input. */
+  readonly held: number;
+  /** The analysis tools installed on the run's dispatch, by name: the ones the source's roles allow. Value-free. */
+  readonly analyses: readonly string[];
 }
 
 /** The request of the person who starts a run, without the signal of that request: a run outlives it and has a signal of its own. */
@@ -111,7 +115,7 @@ export interface AgentRunDeps {
   /** Writes a loss-tolerant event: it returns at once and a failed write never changes an answer. */
   readonly queue: (event: AuditEvent) => void;
   readonly resolveScope: (request: StartRequest, investigationId: string) => Promise<ScopeResolution>;
-  readonly createDispatch: (context: RunDispatchContext) => Pick<HostDispatch, 'run' | 'counts' | 'takeFailedStep'>;
+  readonly createDispatch: (context: RunDispatchContext) => Pick<HostDispatch, 'run' | 'counts' | 'takeFailedStep'> & { /** The analysis tools the dispatch installed, by name; none when absent. */ readonly analyses?: readonly string[] };
   readonly limits: RunLimits;
   readonly waitExpiryMs?: number;
   readonly ownerId?: string;
@@ -182,6 +186,9 @@ const countOf = (state: StepState, rows: number, coverage: readonly (typeof QUAL
   const weakest = coverage.reduce<(typeof QUALITY_RANK)[number]>((worst, each) => (QUALITY_RANK.indexOf(each) > QUALITY_RANK.indexOf(worst) ? each : worst), state === 'partial' ? 'lowerBound' : 'exact');
   return weakest === 'unknown' ? { quality: 'unknown' } : { value: rows, quality: weakest };
 };
+
+/** The count of an analysis step: its findings, exact when it ran to the end, a lower bound when it was partial; none when nothing was counted. */
+const findingsCountOf = (state: StepState, findings: number): StepCount | undefined => (state === 'done' ? { value: findings, quality: 'exact' } : state === 'partial' ? { value: findings, quality: 'lowerBound' } : undefined);
 
 /** Raised inside a plan when the run has ended under it, so the plan stops where it is. */
 class RunEnded extends Error {
@@ -826,7 +833,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
         const stopped = controller.signal.aborted || limitHit === 'time';
         const finalState = stepStateOf(answer.outcome, stopped);
         const rowsRead = after.rows - before.rows;
-        const count = countOf(finalState, rowsRead, appended.kept.coverage);
+        // an analysis counts its findings, never the rows its input read: a measured zero is exact, a partial result a lower bound
+        const count = appended.kept.kind === 'analysis' ? findingsCountOf(finalState, answer.findings?.length ?? 0) : countOf(finalState, rowsRead, appended.kept.coverage);
         calls.set(key, settled.map((call, at) => (at === index ? { state: finalState, ...(count === undefined ? {} : { count }) } : call)));
         await persist(writeFailed);
         writesDone();
@@ -847,7 +855,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
         chain = next.catch(() => undefined);
         return next;
       },
-      remaining: () => ({ reads: Math.max(0, deps.limits.reads - usage.reads), entries: Math.max(0, deps.limits.steps - entries.length), references: Math.max(0, deps.limits.references - referenceCount) }),
+      remaining: () => ({ reads: Math.max(0, deps.limits.reads - usage.reads), entries: Math.max(0, deps.limits.steps - entries.length), references: Math.max(0, deps.limits.references - referenceCount), held: recorded.size, analyses: [...(dispatch.analyses ?? [])] }),
       note: (key, outcome) => {
         const next = chain.then(async (): Promise<NoteAnswer> => {
           if (!declared.has(key)) return { ok: false, code: 'undeclared-key' };
