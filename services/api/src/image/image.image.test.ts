@@ -234,13 +234,26 @@ describe('the enterprise code in the one image', () => {
     expect(JSON.parse(await dockerOk(['inspect', '--format', '{{json .Config.Entrypoint}}', TAG]))).toEqual(['node', 'entrypoint.mjs']);
   });
 
-  it('starts as Community with no profile and no provider key: no feature available, community edition, and the extension is never loaded', async () => {
+  it('starts as Community with no profile, no provider key and the agent off: no feature available, community edition, and the extension is never loaded', async () => {
     const database = await migratedDatabase();
-    const api = await startApi(database);
-    expect(await (await fetch(`${api.url}/v1/ai/status`)).json()).toEqual({ ask: { available: false }, summary: { available: false }, assistant: { available: false } });
+    const api = await startWith(database, ['-e', 'NEBURYX_AGENT_ENABLED=off']);
+    // the agent's entry is the Community route's own answer from the setting, with no extension loaded
+    expect(await (await fetch(`${api.url}/v1/ai/status`)).json()).toEqual({ ask: { available: false }, summary: { available: false }, assistant: { available: false }, agent: { available: false, reason: 'switched off' } });
     expect(await (await fetch(`${api.url}/v1/me`)).json()).toMatchObject({ edition: 'community' });
     const logs = await docker(['logs', api.name]);
     expect(logs.stdout + logs.stderr).not.toContain('profile.extension_loaded');
+  });
+
+  it('starts with no profile, no provider key and the agent setting unset: the extension loads for the agent alone, the provider features stay off, the edition stays community, and with no source the agent says it is not configured', async () => {
+    const database = await migratedDatabase();
+    const api = await startApi(database);
+    expect(await (await fetch(`${api.url}/v1/ai/status`)).json()).toEqual({ ask: { available: false }, summary: { available: false }, assistant: { available: false }, agent: { available: false, reason: 'not configured' } });
+    expect(await (await fetch(`${api.url}/v1/me`)).json()).toMatchObject({ edition: 'community' });
+    const logs = await docker(['logs', api.name]);
+    const text = logs.stdout + logs.stderr;
+    expect(text).toContain('profile.extension_loaded');
+    expect(text.match(/"event":"agent\.not_configured"/g)).toHaveLength(1);
+    expect(text).toContain('"cause":"no-source"');
   });
 
   it('migrates and starts as the preview with both parts set: the AI status route answers and the edition is enterprise', async () => {
@@ -250,7 +263,7 @@ describe('the enterprise code in the one image', () => {
     expect(migrated.code, migrated.stderr).toBe(0);
     expect(await rows(database.ownerUrl, `SELECT to_regclass('public.kysely_migration_ee') IS NOT NULL AS found`)).toEqual([{ found: true }]);
     const api = await startWith(database, [...withMapping(file, 'enterprise'), ...ASK_ENV]);
-    expect(await (await fetch(`${api.url}/v1/ai/status`)).json()).toEqual({ ask: { available: true }, summary: { available: false }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' } });
+    expect(await (await fetch(`${api.url}/v1/ai/status`)).json()).toEqual({ ask: { available: true }, summary: { available: false }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' }, agent: { available: false, reason: 'not configured' } });
     expect(await (await fetch(`${api.url}/v1/me`)).json()).toMatchObject({ edition: 'enterprise' });
     const logs = await docker(['logs', api.name]);
     expect(logs.stdout + logs.stderr).toContain('profile.extension_loaded');
