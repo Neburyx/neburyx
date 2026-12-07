@@ -1,6 +1,6 @@
-import { ExtensionRefusal, agentRunAuditDetailSchema, type AuditEvent, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
+import { ExtensionRefusal, agentRunAuditDetailSchema, type AuditEvent, type AuditSink } from '@neburyx/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HEAVY_READS, heavyRig, INVESTIGATION, PATTERN_READS, PERSON, preset, SELECTED_ID, SOURCE, type Script } from '../agent/heavy-test-rig.js';
+import { HEAVY_READS, heavyRig, INVESTIGATION, PATTERN_READS, PERSON, preset, refusalOf, routeRequest, SELECTED_ID, SOURCE, type Script } from '../agent/heavy-test-rig.js';
 import { packPatternToolName } from '../agent/plan.js';
 import { createAgentRunDecisionRoute, RUN_DECISION_ACTION, RUN_DECISION_REFUSED_ACTION } from './continuation.js';
 import { createAgentRuns, type RunPlan } from './lifecycle.js';
@@ -44,21 +44,9 @@ async function rigWith(script: Script = {}) {
   return { ...r, log, decide, accessLost, route };
 }
 
-const request = (runId: string, body: unknown): ExtensionRequest => ({ principalId: PERSON, principalRole: 'investigator', params: { id: INVESTIGATION, runId }, investigation: { id: INVESTIGATION }, body }) as unknown as ExtensionRequest;
-
 /** The host's order: the body is parsed by the route's strict schema before the handler runs. */
 async function post(route: ReturnType<typeof createAgentRunDecisionRoute>, runId: string, body: unknown): Promise<unknown> {
-  return route.handler(request(runId, route.requestSchema?.parse(body)));
-}
-
-async function refusalOf(promise: Promise<unknown>): Promise<{ code: string; reason: unknown }> {
-  try {
-    await promise;
-  } catch (error) {
-    if (error instanceof ExtensionRefusal) return { code: error.code, reason: error.reason };
-    throw error;
-  }
-  throw new Error('the route did not refuse');
+  return route.handler(routeRequest(runId, route.requestSchema?.parse(body)));
 }
 
 const actions = (log: Audit) => log.events.map((event) => event.action);
@@ -105,7 +93,7 @@ describe('a confirm of a waiting step (failure cases first)', () => {
     await r.waiting();
     r.log.failing.add(RUN_DECISION_ACTION);
     const waitId = r.row().wait?.id;
-    expect(await refusalOf(post(r.route, r.runId, { waitId, decision: 'confirm' }))).toEqual({ code: 'AUDIT_UNAVAILABLE', reason: undefined });
+    expect(await refusalOf(post(r.route, r.runId, { waitId, decision: 'confirm' }))).toEqual({ code: 'AUDIT_UNAVAILABLE', reason: undefined, message: '' });
     expect(r.row()).toMatchObject({ state: 'waiting', waitDecision: undefined, wait: { id: waitId } });
     expect(r.patternCalls()).toEqual([]);
     expect(actions(r.log)).not.toContain(RUN_DECISION_ACTION);
@@ -124,11 +112,11 @@ describe('a confirm of a waiting step (failure cases first)', () => {
     expect(await post(r.route, r.runId, { waitId: first, decision: 'decline' })).toEqual({ accepted: true });
     await vi.waitFor(() => expect(r.row().wait?.position).toBe(1));
     const second = r.row().wait?.id;
-    expect(await refusalOf(post(r.route, r.runId, { waitId: first, decision: 'confirm' }))).toEqual({ code: 'CONTINUATION_UNAVAILABLE', reason: undefined });
+    expect(await refusalOf(post(r.route, r.runId, { waitId: first, decision: 'confirm' }))).toEqual({ code: 'CONTINUATION_UNAVAILABLE', reason: undefined, message: '' });
     expect(r.row()).toMatchObject({ state: 'waiting', waitDecision: undefined, wait: { id: second } });
     // a decision already written by another copy, not yet applied by the owner
     expect(await createAgentRuns({ ...r.deps, ownerId: 'owner-2' }).decide(r.runId, second ?? 'none', 'decline')).toEqual({ won: true });
-    expect(await refusalOf(post(r.route, r.runId, { waitId: second, decision: 'confirm' }))).toEqual({ code: 'CONTINUATION_UNAVAILABLE', reason: undefined });
+    expect(await refusalOf(post(r.route, r.runId, { waitId: second, decision: 'confirm' }))).toEqual({ code: 'CONTINUATION_UNAVAILABLE', reason: undefined, message: '' });
     expect(r.row().waitDecision).toBe('decline');
     expect(r.log.events.filter((event) => event.action === RUN_DECISION_REFUSED_ACTION).map(runDetail)).toEqual([
       { phase: 'decision-refused', runId: r.runId, cause: 'unavailable' },
@@ -152,10 +140,10 @@ describe('a confirm of a waiting step', () => {
     expect(decided[0]).toMatchObject({ actorId: PERSON, result: 'success', sourceId: SOURCE, investigationId: INVESTIGATION, traceId: `run-${r.runId}` });
     expect(runDetail(decided[0])).toEqual({ phase: 'decision', runId: r.runId, waitId, stepKey: 'run-patterns', decision: 'confirm' });
     const status = createAgentRunStatusRoute({ store: r.store, currentBinding: () => ({ policyVersion: 'p1', mappingVersion: 'm1', mask: false }) });
-    expect(await status.handler(request(r.runId, undefined))).toMatchObject({ state: 'running' });
+    expect(await status.handler(routeRequest(r.runId, undefined))).toMatchObject({ state: 'running' });
     await r.settled;
     expect(r.stepOf('run-patterns')).toMatchObject({ state: 'done', outcomes: [{ code: 'pattern-called', position: 0 }] });
-    expect(await status.handler(request(r.runId, undefined))).toMatchObject({ steps: expect.arrayContaining([expect.objectContaining({ key: 'run-patterns', state: 'done' })]) });
+    expect(await status.handler(routeRequest(r.runId, undefined))).toMatchObject({ steps: expect.arrayContaining([expect.objectContaining({ key: 'run-patterns', state: 'done' })]) });
   });
 
   it('runs the confirmed call of the fixed plan once, on the run\'s own remaining reads, after the decision event, through the run\'s scope, and makes no earlier read again', async () => {

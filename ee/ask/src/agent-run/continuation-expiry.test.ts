@@ -1,6 +1,6 @@
-import { ExtensionRefusal, agentRunAuditDetailSchema, type AuditEvent, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
+import { agentRunAuditDetailSchema, type AuditEvent, type AuditSink } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HEAVY_READS, heavyRig, INVESTIGATION, PERSON, RIG_SCOPE, SELECTED, SELECTED_ID, type Script } from '../agent/heavy-test-rig.js';
+import { HEAVY_READS, heavyRig, INVESTIGATION, PERSON, refusalOf, RIG_SCOPE, routeRequest, SELECTED, SELECTED_ID, type Script } from '../agent/heavy-test-rig.js';
 import { createAgentRunContinuationRoute, createAgentRunDecisionRoute, RUN_DECISION_ACTION, RUN_DECISION_REFUSED_ACTION } from './continuation.js';
 import { createAgentRuns, RUN_CLOSED_ACTION, type ScopeResolution } from './lifecycle.js';
 import { HEARTBEAT_MS, LEASE_MS, STATUS_WINDOW_MS, type RunRow } from './model.js';
@@ -22,23 +22,12 @@ async function rigWith(script: Script = {}) {
   });
   const routes = routesOn(r.agent);
   const other = createAgentRuns({ ...r.deps, ownerId: 'owner-2' });
-  const decideBy = (waitId: string | undefined, decision: 'confirm' | 'decline' = 'confirm', on = routes) => on.decision.handler(request(r.runId, { waitId, decision }));
-  const describeBy = (on = routes) => on.description.handler(request(r.runId, undefined));
+  const decideBy = (waitId: string | undefined, decision: 'confirm' | 'decline' = 'confirm', on = routes) => on.decision.handler(routeRequest(r.runId, { waitId, decision }));
+  const describeBy = (on = routes) => on.description.handler(routeRequest(r.runId, undefined));
   return { ...r, events, routes, other, otherRoutes: routesOn(other), decideBy, describeBy };
 }
 
-const request = (runId: string, body: unknown): ExtensionRequest =>
-  ({ principalId: PERSON, principalRole: 'investigator', params: { id: INVESTIGATION, runId }, query: {}, investigation: { id: INVESTIGATION }, body }) as unknown as ExtensionRequest;
 
-async function refusalOf(promise: Promise<unknown>): Promise<{ code: string; reason: unknown; message: string }> {
-  try {
-    await promise;
-  } catch (error) {
-    if (error instanceof ExtensionRefusal) return { code: error.code, reason: error.reason, message: error.message };
-    throw error;
-  }
-  throw new Error('the route did not refuse');
-}
 
 /** Time passes on the store's clock and the process's timers together, one heartbeat at a time. */
 async function pass(r: { readonly store: { advance(ms: number): void } }, ms: number): Promise<void> {

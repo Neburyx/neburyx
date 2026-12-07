@@ -1,4 +1,4 @@
-import { entityViewKey, type AuditEvent, type AuditSink, type PackPattern } from '@neburyx/contracts';
+import { entityViewKey, ExtensionRefusal, type AuditEvent, type AuditSink, type ExtensionRequest, type PackPattern } from '@neburyx/contracts';
 import { PACK_PATTERN_GATE_READS, PACK_PATTERN_MATCH_KEYS } from '@neburyx/ee-assistant-agent';
 import { createAgentRuns, type RunDispatchContext, type RunPlan, type ScopeResolution, type StartRequest } from '../agent-run/lifecycle.js';
 import { DEFAULT_RUN_LIMITS, type RunLimits, type RunRow } from '../agent-run/model.js';
@@ -125,4 +125,26 @@ export async function heavyRig(script: Script = {}, store: MemoryAgentRunStore =
   const stepOf = (stepKey: string) => row().summary.find((step) => step.key === stepKey);
   const patternCalls = () => gate.filter((name) => name.startsWith('pack_pattern_'));
   return { agent, store, deps, scopes, runId: started.runId, settled: started.settled, gate, resumes, row, waiting, stepOf, patternCalls, reads: () => reads };
+}
+
+/** A request of the person to a route of the run: the host has resolved the investigation of the path, unless `investigationId` is `null` (the person may not see it). */
+export const routeRequest = (runId: string, body: unknown, over: { readonly principalId?: string; readonly investigationId?: string | null } = {}): ExtensionRequest =>
+  ({
+    principalId: over.principalId ?? PERSON,
+    principalRole: 'investigator',
+    params: { id: over.investigationId ?? INVESTIGATION, runId },
+    query: {},
+    ...(over.investigationId === null ? {} : { investigation: { id: over.investigationId ?? INVESTIGATION } }),
+    body,
+  }) as unknown as ExtensionRequest;
+
+/** The refusal a route answered, as the host would send it; a route that answered is an error. */
+export async function refusalOf(promise: Promise<unknown>): Promise<{ readonly code: string; readonly reason: unknown; readonly message: string }> {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof ExtensionRefusal) return { code: error.code, reason: error.reason, message: error.message };
+    throw error;
+  }
+  throw new Error('the route did not refuse');
 }

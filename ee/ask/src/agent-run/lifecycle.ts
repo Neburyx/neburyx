@@ -598,9 +598,16 @@ export function createAgentRuns(deps: AgentRunDeps) {
 
     /** The transition out of a wait that is in progress: a close waits for it, so it never finalizes from a summary older than the one the row already holds. */
     let leaving: Promise<unknown> = Promise.resolve();
-    const endRun = async (intended: EndedState, intendedCause: RunCause | undefined, withinLeave = false): Promise<EndedState | undefined> => {
-      if (ending) return undefined;
+    /** The end in progress, whichever path started it: `settled` waits for it, so a run ended by its heartbeat or Cancel while the plan returns is reported only once its row holds the final state. */
+    let ended: Promise<unknown> = Promise.resolve();
+    const endRun = (intended: EndedState, intendedCause: RunCause | undefined, withinLeave = false): Promise<EndedState | undefined> => {
+      if (ending) return Promise.resolve(undefined);
       ending = true;
+      const end = closeRun(intended, intendedCause, withinLeave);
+      ended = end.catch(() => undefined);
+      return end;
+    };
+    const closeRun = async (intended: EndedState, intendedCause: RunCause | undefined, withinLeave: boolean): Promise<EndedState | undefined> => {
       stopHeartbeat();
       live.delete(id);
       endWaiter('stopped');
@@ -1162,9 +1169,9 @@ export function createAgentRuns(deps: AgentRunDeps) {
         // a plan that found nothing while one of its steps gave no usable answer did not check everything: it ends finished, partial by its steps; a step that answered in part leaves found nothing, partial by that step
         await endRun(result === 'found-nothing' && summaryNow().some((entry) => FAILED_STEP_STATES.has(entry.state)) ? 'finished' : result, undefined);
       } catch (error) {
-        if (error instanceof RunEnded) return;
-        await endRun('failed', isAuditFailure(error) ? 'audit' : 'plan-error');
+        if (!(error instanceof RunEnded)) await endRun('failed', isAuditFailure(error) ? 'audit' : 'plan-error');
       }
+      await ended;
     })();
     return { ok: true, runId: id, settled };
   }

@@ -731,6 +731,118 @@ describe('the wait a run is in, on its row', () => {
     });
   });
 
+  it('takes a decision or a refusal on a copy that does not own the run, audited once, and leaves the run to its owner: applied at the owner\'s heartbeat, ended access-lost by it, or settled with Cancel and the reaper by one winner', async () => {
+    const database = await seeded();
+    const pool = new pg.Pool({ connectionString: database.appUrl, max: 4 });
+    const insertEvent = 'INSERT INTO audit_events (id, actor_id, actor_role, action, result, source_id, investigation_id, trace_id, detail) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)';
+    const sink = {
+      record: async (event: AuditEvent, options?: { readonly transaction?: { query(text: string, values?: readonly unknown[]): Promise<unknown> } }) => {
+        await (options?.transaction ?? pool).query(insertEvent, [randomUUID(), OWNER, event.actorRole, event.action, event.result, 'alpha', FIRST, event.traceId, event.detail === undefined ? null : JSON.stringify(event.detail)]);
+      },
+    };
+    const reader = createPgRunAuditReader(contextOf(database));
+    const store = createPgAgentRunStore(contextOf(database));
+    const bound = { sourceId: 'alpha', mask: false, policyVersion: 'p1', mappingVersion: 'm1' };
+    const now = { scope: bound };
+    const agentOf = (ownerId: string) =>
+      createAgentRuns({
+        store,
+        durable: () => sink as never,
+        queue: () => undefined,
+        resolveScope: () => Promise.resolve({ status: 'ok', scope: now.scope }),
+        createDispatch: (context) => {
+          const rig = hostRig({ signal: context.request.signal, traceId: context.request.traceId }, { deadline: context.deadline, runCeilings: context.runCeilings, usage: context.usage, durable: () => sink as never });
+          return { run: (toolRequest, control) => rig.dispatch.run(toolRequest, control), counts: () => rig.dispatch.counts(), takeFailedStep: () => rig.dispatch.takeFailedStep() };
+        },
+        limits: LIMITS,
+        ownerId,
+        runEvents: reader.read,
+      });
+    const request = { principalId: OWNER, principalRole: 'investigator', previewOn: true, traceId: 't', audit: { record: () => undefined } } as never;
+    const descriptor = { version: 'plan.1', steps: [{ key: 'look', producesLeads: false }, { key: 'dig', producesLeads: false }] };
+    const read = { callId: 'c1', name: 'get_elements', args: { entities: [ELEMENT], relationships: [] } };
+    const plan: RunPlan = async (handle) => {
+      await handle.step('look', read);
+      await handle.wait('dig', { call: { ...read, callId: 'c2' }, fits: () => true, description: { reads: 'get_elements', maxReads: 1 } });
+      return 'finished';
+    };
+    const actions = async (runId: string) => (await rows(database.ownerUrl, `SELECT action FROM audit_events WHERE trace_id = '${runTraceOf(runId)}' ORDER BY at, id`)).map((row) => String(row['action']));
+    const times = (list: readonly string[], action: string) => list.filter((each) => each === action).length;
+    const owner = agentOf('owner-a');
+    const other = agentOf('owner-b');
+    const third = agentOf('owner-c');
+    const waitingRun = async () => {
+      const started = await owner.start({ request, investigationId: FIRST, descriptor, plan });
+      if (!started.ok) throw new Error(`start ${started.code}`);
+      for (let turn = 0; turn < 200 && (await store.get(started.runId))?.state !== 'waiting'; turn += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+      const waitId = (await store.get(started.runId))?.wait?.id;
+      if (waitId === undefined) throw new Error('the run never waited');
+      return { runId: started.runId, waitId, settled: started.settled };
+    };
+    /** The decision's event, written as the route writes it: in the transaction of the compare-and-set. */
+    const decisionEvent = (runId: string, waitId: string, decision: 'confirm' | 'decline') => (transaction?: never) =>
+      sink.record({ actorId: OWNER, actorRole: 'investigator', action: 'agent.run.decision', result: 'success', sourceId: 'alpha', investigationId: FIRST, traceId: runTraceOf(runId), detail: { run: { phase: 'decision', runId, waitId, stepKey: 'dig', decision } } }, transaction === undefined ? undefined : { transaction });
+    try {
+      // a stale binding found on the copy that does not own the run: it records the refusal and ends nothing; the owner ends the run at its heartbeat
+      const stale = await waitingRun();
+      now.scope = { ...bound, mappingVersion: 'm2' };
+      await sink.record({ actorId: OWNER, actorRole: 'investigator', action: 'agent.run.decision-refused', result: 'denied', sourceId: 'alpha', investigationId: FIRST, traceId: runTraceOf(stale.runId), detail: { run: { phase: 'decision-refused', runId: stale.runId, cause: 'binding' } } });
+      expect(await other.accessLost(stale.runId)).toBe(false);
+      expect(await store.get(stale.runId)).toMatchObject({ state: 'waiting', ownerId: 'owner-a' });
+      await stale.settled;
+      now.scope = bound;
+      expect(await store.get(stale.runId)).toMatchObject({ state: 'cancelled', cause: 'access-lost' });
+      expect(await actions(stale.runId)).toEqual(['agent.run.started', 'assistant.turn.step', 'agent.run.decision-refused', 'agent.run.closed', 'agent.run.expired']);
+
+      // a decision against Cancel on a third copy, the decision's compare-and-set first and then Cancel's first
+      for (const first of ['decision', 'cancel'] as const) {
+        const run = await waitingRun();
+        const decide = () => other.decide(run.runId, run.waitId, 'confirm', decisionEvent(run.runId, run.waitId, 'confirm') as never);
+        const cancel = () => third.cancel(run.runId);
+        const won = first === 'decision' ? (await decide()).won : (await cancel(), (await decide()).won);
+        if (first === 'decision') await cancel();
+        expect(won, first).toBe(first === 'decision');
+        await run.settled;
+        const events = await actions(run.runId);
+        expect((await store.get(run.runId))?.state, first).toBe('cancelled');
+        expect(times(events, 'agent.run.decision'), first).toBe(won ? 1 : 0);
+        expect(times(events, 'agent.run.closed'), first).toBe(1);
+        expect(times(events, 'assistant.turn.step'), first).toBeLessThanOrEqual(won ? 2 : 1);
+      }
+
+      // a decision against the reaper on a third copy once the owner is gone: one end, no read of the waiting step
+      for (const first of ['decision', 'reaper'] as const) {
+        const run = await waitingRun();
+        await rows(database.ownerUrl, `UPDATE agent_runs SET owner_id = 'dead', lease_until = now() - interval '1 second' WHERE id = $1`, [run.runId]);
+        const decide = () => other.decide(run.runId, run.waitId, 'confirm', decisionEvent(run.runId, run.waitId, 'confirm') as never);
+        const [answer] = first === 'decision' ? [await decide(), await third.reap()] : (await third.reap(), [await decide()]);
+        expect(answer.won, first).toBe(first === 'decision');
+        const events = await actions(run.runId);
+        expect(await store.get(run.runId), first).toMatchObject({ state: 'failed', cause: 'restart' });
+        expect(times(events, 'agent.run.decision'), first).toBe(answer.won ? 1 : 0);
+        expect(times(events, 'agent.run.closed'), first).toBe(1);
+        expect(times(events, 'assistant.turn.step'), first).toBe(1);
+      }
+
+      // a confirm and a decline taken by the copy that does not own the run: one event each in the decision's transaction, applied by the owner at its heartbeat
+      for (const decision of ['confirm', 'decline'] as const) {
+        const run = await waitingRun();
+        expect(await other.decide(run.runId, run.waitId, decision, decisionEvent(run.runId, run.waitId, decision) as never), decision).toEqual({ won: true });
+        expect(await store.get(run.runId), decision).toMatchObject({ state: 'waiting', waitDecision: decision, ownerId: 'owner-a' });
+        await run.settled;
+        const ended = await store.get(run.runId);
+        expect(ended?.state, decision).toBe('finished');
+        expect(ended?.summary.find((step) => step.key === 'dig'), decision).toMatchObject(decision === 'confirm' ? { state: 'done' } : { state: 'not run', reason: 'declined' });
+        expect(await actions(run.runId), decision).toEqual(['agent.run.started', 'assistant.turn.step', 'agent.run.decision', ...(decision === 'confirm' ? ['assistant.turn.step'] : []), 'agent.run.closed']);
+      }
+      const stored = JSON.stringify(await rows(database.ownerUrl, `SELECT detail FROM audit_events WHERE action LIKE 'agent.run.%'`));
+      expect(stored).not.toContain(JSON.stringify(ELEMENT.stableId));
+    } finally {
+      await Promise.all([owner.shutdown(1_000), other.shutdown(1_000), third.shutdown(1_000)]);
+      await Promise.all([store.close(), reader.close(), pool.end()]);
+    }
+  });
+
   it('adds the wait\'s columns nullable, with no default and no index, and an upgrade from the folder before them keeps the existing runs', async () => {
     const before = readdirSync(PREVIEW_MIGRATIONS).filter((name) => name.endsWith('.sql') && name < '0019').sort();
     const folder = mkdtempSync(join(tmpdir(), 'agent-wait-'));

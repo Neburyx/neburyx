@@ -1,6 +1,6 @@
-import { ExtensionRefusal, agentRunAuditDetailSchema, type AuditEvent, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
+import { agentRunAuditDetailSchema, type AuditEvent, type AuditSink } from '@neburyx/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HEAVY_READS, heavyRig, INVESTIGATION, PERSON, RIG_SCOPE, SELECTED, SELECTED_ID, type Script } from '../agent/heavy-test-rig.js';
+import { HEAVY_READS, heavyRig, INVESTIGATION, PERSON, refusalOf, RIG_SCOPE, routeRequest, SELECTED, SELECTED_ID, type Script } from '../agent/heavy-test-rig.js';
 import { createAgentRunDecisionRoute, RUN_DECISION_ACTION, RUN_DECISION_REFUSED_ACTION } from './continuation.js';
 import { createAgentRuns, RUN_CLOSED_ACTION, type ScopeResolution } from './lifecycle.js';
 import { HEARTBEAT_MS } from './model.js';
@@ -35,24 +35,7 @@ async function rigWith(script: Script = {}, options: { readonly owner?: boolean;
   return { ...r, now, events, failing, decide, accessLost, route };
 }
 
-const request = (runId: string, body: unknown, over: { principalId?: string; investigationId?: string | null } = {}): ExtensionRequest =>
-  ({
-    principalId: over.principalId ?? PERSON,
-    principalRole: 'investigator',
-    params: { id: over.investigationId ?? INVESTIGATION, runId },
-    ...(over.investigationId === null ? {} : { investigation: { id: over.investigationId ?? INVESTIGATION } }),
-    body,
-  }) as unknown as ExtensionRequest;
 
-async function refusalOf(promise: Promise<unknown>): Promise<{ code: string; reason: unknown; message: string }> {
-  try {
-    await promise;
-  } catch (error) {
-    if (error instanceof ExtensionRefusal) return { code: error.code, reason: error.reason, message: error.message };
-    throw error;
-  }
-  throw new Error('the route did not refuse');
-}
 
 const refusedCauses = (events: readonly AuditEvent[]) => events.filter((event) => event.action === RUN_DECISION_REFUSED_ACTION).map((event) => agentRunAuditDetailSchema.parse((event.detail as { run: unknown }).run));
 const DATA = [SELECTED_ID, SELECTED, PATTERN_LABEL];
@@ -68,7 +51,7 @@ describe('a decision on a waiting step refused (failure cases first)', () => {
         const r = await rigWith();
         await r.waiting();
         r.now.scope = scope;
-        const answer = await refusalOf(r.route.handler(request(r.runId, { waitId: r.row().wait?.id, decision })));
+        const answer = await refusalOf(r.route.handler(routeRequest(r.runId, { waitId: r.row().wait?.id, decision })));
         expect(answer, `${name} ${decision}`).toEqual({ code: 'CONTINUATION_UNAVAILABLE', reason: undefined, message: '' });
         expect(r.decide).not.toHaveBeenCalled();
         expect(refusedCauses(r.events)).toEqual([{ phase: 'decision-refused', runId: r.runId, cause: 'binding' }]);
@@ -86,7 +69,7 @@ describe('a decision on a waiting step refused (failure cases first)', () => {
     const r = await rigWith({}, { owner: false });
     await r.waiting();
     r.now.scope = CHANGED[0]?.[1] ?? { status: 'not-available' };
-    expect((await refusalOf(r.route.handler(request(r.runId, { waitId: r.row().wait?.id, decision: 'confirm' })))).code).toBe('CONTINUATION_UNAVAILABLE');
+    expect((await refusalOf(r.route.handler(routeRequest(r.runId, { waitId: r.row().wait?.id, decision: 'confirm' })))).code).toBe('CONTINUATION_UNAVAILABLE');
     expect(r.accessLost).toHaveBeenCalledWith(r.runId);
     expect(r.row().state).toBe('waiting');
     await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
@@ -100,7 +83,7 @@ describe('a decision on a waiting step refused (failure cases first)', () => {
     const r = await rigWith({}, { scope: masked });
     await r.waiting();
     expect(r.row().mask).toBe(true);
-    expect(await r.route.handler(request(r.runId, { waitId: r.row().wait?.id, decision: 'decline' }))).toEqual({ accepted: true });
+    expect(await r.route.handler(routeRequest(r.runId, { waitId: r.row().wait?.id, decision: 'decline' }))).toEqual({ accepted: true });
     await r.settled;
     expect(r.stepOf('run-patterns')).toMatchObject({ state: 'not run', reason: 'declined' });
   });
@@ -111,7 +94,7 @@ describe('a decision on a waiting step refused (failure cases first)', () => {
     r.now.scope = { status: 'not-available' };
     // a wait ID that is not the run's: the answer is the same, so it says nothing about the wait
     for (const waitId of [r.row().wait?.id, '0192f000-0000-7000-8000-00000000dddd']) {
-      expect(await refusalOf(r.route.handler(request(r.runId, { waitId, decision: 'confirm' })))).toEqual({ code: 'SOURCE_UNAVAILABLE', reason: 'run-source-unavailable', message: '' });
+      expect(await refusalOf(r.route.handler(routeRequest(r.runId, { waitId, decision: 'confirm' })))).toEqual({ code: 'SOURCE_UNAVAILABLE', reason: 'run-source-unavailable', message: '' });
       if (r.row().state !== 'waiting') break;
     }
     expect(r.decide).not.toHaveBeenCalled();
@@ -128,7 +111,7 @@ describe('a decision on a waiting step refused (failure cases first)', () => {
     const waitId = lost.row().wait?.id;
     lost.now.scope = { status: 'not-available' };
     // the host resolved no investigation for the person: the route answers before it reads the run
-    expect(await refusalOf(lost.route.handler(request(lost.runId, { waitId, decision: 'confirm' }, { investigationId: null })))).toEqual({ code: 'NOT_FOUND', reason: undefined, message: '' });
+    expect(await refusalOf(lost.route.handler(routeRequest(lost.runId, { waitId, decision: 'confirm' }, { investigationId: null })))).toEqual({ code: 'NOT_FOUND', reason: undefined, message: '' });
     expect(lost.events.map((event) => event.action)).not.toContain(RUN_DECISION_REFUSED_ACTION);
     await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
     await lost.settled;
@@ -141,7 +124,7 @@ describe('a decision on a waiting step refused (failure cases first)', () => {
     const closedWait = closed.row().wait?.id;
     // the close trigger of the investigation removes its runs; the store's drop is the same removal
     closed.store.drop(closed.runId);
-    expect(await refusalOf(closed.route.handler(request(closed.runId, { waitId: closedWait, decision: 'confirm' })))).toEqual({ code: 'NOT_FOUND', reason: undefined, message: '' });
+    expect(await refusalOf(closed.route.handler(routeRequest(closed.runId, { waitId: closedWait, decision: 'confirm' })))).toEqual({ code: 'NOT_FOUND', reason: undefined, message: '' });
     expect(closed.events.map((event) => event.action)).not.toContain(RUN_DECISION_REFUSED_ACTION);
     expect(closed.patternCalls()).toEqual([]);
     await closed.agent.shutdown();
@@ -154,7 +137,7 @@ describe('a decision on a waiting step refused (failure cases first)', () => {
       await r.waiting();
       r.failing.add(RUN_DECISION_REFUSED_ACTION);
       r.now.scope = scope ?? { status: 'not-available' };
-      expect(await refusalOf(r.route.handler(request(r.runId, { waitId: r.row().wait?.id, decision: 'confirm' })))).toEqual({ code: 'AUDIT_UNAVAILABLE', reason: undefined, message: '' });
+      expect(await refusalOf(r.route.handler(routeRequest(r.runId, { waitId: r.row().wait?.id, decision: 'confirm' })))).toEqual({ code: 'AUDIT_UNAVAILABLE', reason: undefined, message: '' });
       expect(r.accessLost).not.toHaveBeenCalled();
       expect(r.row()).toMatchObject({ state: 'waiting', waitDecision: undefined });
       await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
@@ -170,9 +153,9 @@ describe('a decision on a waiting step refused (failure cases first)', () => {
     const body = { waitId: r.row().wait?.id, decision: 'confirm' };
     const before = { row: JSON.stringify(r.row()), events: r.events.length };
     const answers = await Promise.all([
-      refusalOf(r.route.handler(request(r.runId, body, { principalId: OTHER }))),
-      refusalOf(r.route.handler(request(r.runId, body, { investigationId: ELSEWHERE }))),
-      refusalOf(r.route.handler(request('0192f000-0000-7000-8000-00000000ffff', body))),
+      refusalOf(r.route.handler(routeRequest(r.runId, body, { principalId: OTHER }))),
+      refusalOf(r.route.handler(routeRequest(r.runId, body, { investigationId: ELSEWHERE }))),
+      refusalOf(r.route.handler(routeRequest('0192f000-0000-7000-8000-00000000ffff', body))),
     ]);
     for (const answer of answers) expect(answer).toEqual({ code: 'NOT_FOUND', reason: undefined, message: '' });
     expect(JSON.stringify(r.row())).toBe(before.row);
@@ -191,23 +174,23 @@ describe('a refusal given to the owner of the run', () => {
     const stale = await rigWith();
     await stale.waiting();
     stale.now.scope = CHANGED[1]?.[1] ?? { status: 'not-available' };
-    answers.push(await refusalOf(stale.route.handler(request(stale.runId, { waitId: stale.row().wait?.id, decision: 'confirm' }))));
+    answers.push(await refusalOf(stale.route.handler(routeRequest(stale.runId, { waitId: stale.row().wait?.id, decision: 'confirm' }))));
     await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
     await stale.settled;
     // another wait, a decided wait, a lapsed wait and an ended run, for an owner who still has access
     const live = await rigWith({ waitExpiryMs: 60_000 });
     await live.waiting();
     const waitId = live.row().wait?.id ?? 'none';
-    answers.push(await refusalOf(live.route.handler(request(live.runId, { waitId: '0192f000-0000-7000-8000-00000000eeee', decision: 'confirm' }))));
+    answers.push(await refusalOf(live.route.handler(routeRequest(live.runId, { waitId: '0192f000-0000-7000-8000-00000000eeee', decision: 'confirm' }))));
     expect(await createAgentRuns({ ...live.deps, ownerId: 'owner-2' }).decide(live.runId, waitId, 'decline')).toEqual({ won: true });
-    answers.push(await refusalOf(live.route.handler(request(live.runId, { waitId, decision: 'confirm' }))));
+    answers.push(await refusalOf(live.route.handler(routeRequest(live.runId, { waitId, decision: 'confirm' }))));
     await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
     await live.settled;
-    answers.push(await refusalOf(live.route.handler(request(live.runId, { waitId, decision: 'confirm' }))));
+    answers.push(await refusalOf(live.route.handler(routeRequest(live.runId, { waitId, decision: 'confirm' }))));
     const lapsing = await rigWith({ waitExpiryMs: 5_000 });
     await lapsing.waiting();
     lapsing.store.advance(5_000);
-    answers.push(await refusalOf(lapsing.route.handler(request(lapsing.runId, { waitId: lapsing.row().wait?.id, decision: 'confirm' }))));
+    answers.push(await refusalOf(lapsing.route.handler(routeRequest(lapsing.runId, { waitId: lapsing.row().wait?.id, decision: 'confirm' }))));
     await lapsing.agent.cancel(lapsing.runId);
 
     expect(new Set(answers.map((answer) => JSON.stringify(answer)))).toEqual(new Set([JSON.stringify({ code: 'CONTINUATION_UNAVAILABLE', message: '' })]));
