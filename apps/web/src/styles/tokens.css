@@ -574,4 +574,22 @@
   --lookup-skeleton-field: 60px;
   --lookup-skeleton-value: 200px;
   --lookup-choice-gap: 10px;
+  --lead-border: #e3e6ec;
+  --lead-quiet: #646d80;
+  --lead-control-border: #cad0da;
+  --lead-failed: #b82626;
+  --lead-chip-off-surface: #f0f2f7;
+  --lead-chip-off-text: #4a5261;
+  --lead-skeleton: #eef0f4;
+  --lead-title-size: 12.5px;
+  --lead-rank-size: 20px;
+  --lead-bar-height: 11px;
+  --lead-bar-rank: 20px;
+  --lead-bar-title: 90px;
+  --lead-bar-type: 56px;
+  --lead-bar-long: 250px;
+  --lead-bar-mid: 200px;
+  --lead-bar-short: 140px;
+  --lead-prop-label: 104px;
+  --lead-pop-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
 }

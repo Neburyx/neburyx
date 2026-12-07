@@ -32,6 +32,7 @@ import { registerBuiltInSlots } from './workspace/built-in-slots.js';
 import { registerTable } from './table/register-table.js';
 import { registerAiControls } from './ai/register-ai-controls.js';
 import { bindAgentRun, browserAgentRunOptions } from './agent-run/agent-binder.js';
+import { LeadsBody, LeadsFoot } from './leads/leads-view.js';
 import { registerExport } from './exports/register-export.js';
 import { registerInvestigationMenu } from './lifecycle/register-menu.js';
 import { registerBuiltInTools } from './workspace/built-in-tools.js';
@@ -84,6 +85,7 @@ import './styles/views.css';
 import './styles/investigations.css';
 import './styles/ask.css';
 import './styles/agent-run.css';
+import './styles/leads.css';
 import './styles/assistant.css';
 import './styles/new-chat.css';
 import './styles/summary.css';
@@ -135,11 +137,23 @@ const client = createApiClient();
 registerInvestigationMenu(slots, client);
 registerExport(slots, client);
 registerAiControls(slots);
-bindAgentRun(state, panels, slots, client, browserAgentRunOptions());
+const agentRun = bindAgentRun(state, panels, slots, client, browserAgentRunOptions());
+agentRun.entries.register('leads', LeadsBody, LeadsFoot);
 const router = createBrowserRouter(appRoutes(client, state, banner));
 registerLookup({ menus, panels, state, navigation: router, client: withoutReadsWhileSourceChanged(client, state) });
 createRoot(root).render(
   <StrictMode>
-    <App router={router} state={state} banner={banner} slots={slots} selectionActions={selectionActions} tools={tools} menus={menus} panels={panels} keyBindings={keyBindings} createRenderer={createCytoscapeRenderer} />
+    <App
+      router={router}
+      state={state}
+      banner={banner}
+      slots={slots}
+      selectionActions={selectionActions}
+      tools={tools}
+      menus={menus}
+      panels={panels}
+      keyBindings={keyBindings}
+      createRenderer={createCytoscapeRenderer}
+    />
   </StrictMode>,
 );
