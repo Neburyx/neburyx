@@ -159,14 +159,16 @@ async function packRig(pack: Pack, env: Readonly<Record<string, string>> = {}, h
 
 type PackRig = Awaited<ReturnType<typeof packRig>>;
 
-/** No persisted row, event, status, log line or error body holds a title value, and the pack's pattern name is only in the result's label fields. */
+/** No persisted row, event, status, log line or error body holds a title value, and the pack's pattern name is only in the label fields of the result's leads and patterns and of the status's calls that did not run. */
 async function expectNoValue(rig: PackRig, runId: string): Promise<void> {
   const label = rig.shape.preset.name;
   const answer = await rig.result(runId);
   const body: unknown = answer.json();
   const parsed = agentRunResultResponseSchema.safeParse(body);
   const unlabelled = parsed.success ? { ...parsed.data, leads: parsed.data.leads.map(({ label: _label, ...rest }) => rest), patterns: parsed.data.patterns.map(({ label: _label, ...rest }) => rest) } : body;
-  const everything = JSON.stringify([rig.store.rows.get(runId), rig.events(runId), await rig.status(runId), rig.app.lines, unlabelled]);
+  const status = await rig.status(runId);
+  const unlabelledStatus = { ...status, steps: status.steps.map((step) => (step.notRun === undefined ? step : { ...step, notRun: step.notRun.map(({ label: _label, ...rest }) => rest) })) };
+  const everything = JSON.stringify([rig.store.rows.get(runId), rig.events(runId), unlabelledStatus, rig.app.lines, unlabelled]);
   expect(everything).not.toContain(TITLE_VALUE);
   expect(everything).not.toContain(label);
 }
@@ -238,6 +240,8 @@ describe.each(PACKS.map((pack) => [pack] as const))('a full run of the fixed pla
     expect(rig.events(runId).filter((event) => event.action === 'agent.run.decision').length).toBeGreaterThan(0);
     expect(status.usage.modelCalls).toBe(0);
     expect(rig.model.calls()).toBe(0);
+    // while the pack's list is the run's, the declined call is named by its pattern
+    expect(status.steps.find((step) => step.key === 'run-patterns')?.notRun?.find((call) => call.position === 0)).toEqual({ position: 0, reason: 'declined', label: rig.shape.preset.name });
     await expectOneEventPerCall(rig, runId);
     await expectNoValue(rig, runId);
     await rig.stop();
