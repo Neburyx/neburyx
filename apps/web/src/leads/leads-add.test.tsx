@@ -182,4 +182,24 @@ describe('adding a lead to the canvas', () => {
     await settle();
     expect(getAgentRunResult).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps the out-of-date mark and its words after Refresh, until the source matches again', async () => {
+    const getAgentRunResult = vi.fn(async () => ({ ok: true, value: ONE }) as const);
+    const rig = await renderLeads(getAgentRunResult, { state: stateWith([], { ...RECORD, sourceState: 'removed' }) });
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await settle();
+    expect(getAgentRunResult).toHaveBeenCalledTimes(2);
+    const button = screen.getByRole('button', { name: 'Add to canvas' });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Out of date. Refresh the leads to add.');
+    expect(screen.getByText(/These leads were read before something changed\./)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy();
+    act(() => rig.state.describeInvestigation(RECORD));
+    await settle();
+    const matched = screen.getByRole('button', { name: 'Add to canvas' });
+    expect(matched.getAttribute('aria-disabled')).toBeNull();
+    expect(matched.getAttribute('aria-describedby')).toBeNull();
+    expect(screen.queryByText(/These leads were read before something changed\./)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+  });
 });
