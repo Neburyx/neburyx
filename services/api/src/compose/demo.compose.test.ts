@@ -178,8 +178,8 @@ describe('the demo stack', () => {
 
   it('shows both demo sources as connected and synthetic', sourcesAreConnected);
 
-  it('answers the AI status route with no feature available, since no provider key is given unless the override is added', async () => {
-    expect(await (await fetch(`${stack.url}/v1/ai/status`)).json()).toEqual({ ask: { available: false }, summary: { available: false }, assistant: { available: false } });
+  it('answers the AI status route with no provider feature available, since no provider key is given unless the override is added, and the agent available, since it is on by default and the demo sources configure it', async () => {
+    expect(await (await fetch(`${stack.url}/v1/ai/status`)).json()).toEqual({ ask: { available: false }, summary: { available: false }, assistant: { available: false }, agent: { available: true } });
   });
 
   it('finishes the config container and both loaders with exit code 0 before the api container starts', async () => {

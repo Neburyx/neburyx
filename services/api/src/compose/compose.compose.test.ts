@@ -224,11 +224,18 @@ describe('the mapping and the source login', () => {
     });
   });
 
-  it('applies no extension migration when no provider key is given', async () => {
-    const stack = await newStack();
+  it('applies no extension migration when no provider key is given and the agent is off', async () => {
+    const stack = await newStack({ settings: { NEBURYX_AGENT_ENABLED: 'off' } });
     expect((await stack.up()).code).toBe(0);
     const tables = await stack.psql("select count(*) from information_schema.tables where table_name in ('summary_runs', 'assistant_runs', 'assistant_threads', 'assistant_turns', 'assistant_investigation_epochs', 'assistant_thread_clears')");
     expect(tables.stdout.trim()).toBe('0');
+  });
+
+  it('applies the extension migrations when no provider key is given and the agent setting is unset, since the agent is on by default', async () => {
+    const stack = await newStack();
+    expect((await stack.up()).code).toBe(0);
+    const tables = await stack.psql("select count(*) from information_schema.tables where table_name in ('summary_runs', 'assistant_runs', 'assistant_threads', 'assistant_turns', 'assistant_investigation_epochs', 'assistant_thread_clears')");
+    expect(tables.stdout.trim()).toBe('6');
   });
 
   it('starts without a source.env, and logs that the source has no credentials without logging a value', async () => {
