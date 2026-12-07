@@ -1,4 +1,5 @@
 import { useEffect, useState, type ComponentType } from 'react';
+import { createStore, useStoreSelector } from '../state/store.js';
 import { AGENT_CHECK_STATES, type AgentCheckedListResponse } from '@neburyx/contracts';
 import { isServerFailure, type ApiClient, type ApiFailure } from '../api/client.js';
 import { useRunSession, useRunSessionState } from './agent-context.js';
@@ -108,12 +109,6 @@ function List({ list, limits }: { readonly list: AgentCheckedListResponse; reado
           );
         })}
       </ol>
-      <footer className="checked-list-foot">
-        <p>{CHECKED_LIST_COPY.fixedLine}</p>
-        <p>
-          Built from the record of run <span className="checked-list-id">{runIdOf(list.runId)}</span>, plan <span className="checked-list-id">{planIdOf(list.planVersion)}</span>. Not saved.
-        </p>
-      </footer>
     </>
   );
 }
@@ -138,20 +133,41 @@ function announcementOf(shown: Shown): string {
   }
 }
 
-/** The Checked list tab's body: one read of the route each time it is shown, under the viewer's masking now; Try again reads once more. Every figure is the server's; nothing is kept between reads. */
-export function createCheckedListView(client: Client): ComponentType<RunViewEntryProps> {
-  return function CheckedListView({ investigationId, runId, mask }: RunViewEntryProps) {
+/** The list the body shows now, for the foot; cleared while a read is under way, after a failed one and when the body goes. */
+type ShownList = { readonly runId: string; readonly list: AgentCheckedListResponse } | undefined;
+
+/** The Checked list tab: its body, one read of the route each time it is shown, under the viewer's masking now (Try again reads once more), and its note in the panel's foot. Every figure is the server's; nothing is kept between reads. */
+export function createCheckedList(client: Client): { readonly body: ComponentType<RunViewEntryProps>; readonly foot: ComponentType<RunViewEntryProps> } {
+  const current = createStore<ShownList>(undefined);
+  function CheckedListFoot({ runId }: RunViewEntryProps) {
+    const shown = useStoreSelector(current, (value) => (value?.runId === runId ? value.list : undefined));
+    if (shown === undefined) return <p className="agent-note">{AGENT_COPY.nothingAdded}</p>;
+    return (
+      <div className="checked-list-foot">
+        <p>{CHECKED_LIST_COPY.fixedLine}</p>
+        <p>
+          Built from the record of run <span className="checked-list-id">{runIdOf(shown.runId)}</span>, plan <span className="checked-list-id">{planIdOf(shown.planVersion)}</span>. Not saved.
+        </p>
+      </div>
+    );
+  }
+  function CheckedListView({ investigationId, runId, mask }: RunViewEntryProps) {
     const [shown, setShown] = useState<Shown>({ kind: 'loading' });
     const [attempt, setAttempt] = useState(0);
     const limits = useLimitFigures(runId);
     useEffect(() => {
       const controller = new AbortController();
       setShown({ kind: 'loading' });
+      current.setState(undefined);
       void client.getAgentRunCheckedList(investigationId, runId, controller.signal).then((result) => {
         if (controller.signal.aborted) return;
         setShown(result.ok ? { kind: 'list', list: result.value } : shownOfFailure(result.failure));
+        current.setState(result.ok ? { runId, list: result.value } : undefined);
       });
-      return () => controller.abort();
+      return () => {
+        controller.abort();
+        current.setState(undefined);
+      };
     }, [investigationId, runId, mask, attempt]);
     return (
       <div className="checked-list" aria-busy={shown.kind === 'loading'}>
@@ -165,5 +181,6 @@ export function createCheckedListView(client: Client): ComponentType<RunViewEntr
         {shown.kind === 'list' ? <List list={shown.list} limits={limits} /> : null}
       </div>
     );
-  };
+  }
+  return { body: CheckedListView, foot: CheckedListFoot };
 }

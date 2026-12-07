@@ -33,7 +33,7 @@ import { registerTable } from './table/register-table.js';
 import { registerAiControls } from './ai/register-ai-controls.js';
 import { bindAgentRun, browserAgentRunOptions } from './agent-run/agent-binder.js';
 import { LeadsBody, LeadsFoot } from './leads/leads-view.js';
-import { createCheckedListView } from './agent-run/checked-list-view.js';
+import { createCheckedList } from './agent-run/checked-list-view.js';
 import { registerExport } from './exports/register-export.js';
 import { registerInvestigationMenu } from './lifecycle/register-menu.js';
 import { registerBuiltInTools } from './workspace/built-in-tools.js';
@@ -140,7 +140,8 @@ registerExport(slots, client);
 registerAiControls(slots);
 const agentRun = bindAgentRun(state, panels, slots, client, browserAgentRunOptions());
 agentRun.entries.register('leads', LeadsBody, LeadsFoot);
-agentRun.entries.register('checked-list', createCheckedListView(client));
+const checkedList = createCheckedList(client);
+agentRun.entries.register('checked-list', checkedList.body, checkedList.foot);
 const router = createBrowserRouter(appRoutes(client, state, banner));
 registerLookup({ menus, panels, state, navigation: router, client: withoutReadsWhileSourceChanged(client, state) });
 createRoot(root).render(

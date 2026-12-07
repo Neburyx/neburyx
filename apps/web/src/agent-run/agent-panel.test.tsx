@@ -11,7 +11,7 @@ import { aiStatus, clientWith, me } from '../test-utils.js';
 import { AgentRunProvider } from './agent-context.js';
 import { AgentPanel } from './agent-panel.js';
 import { manualTimers, OTHER_RUN_ID, PLAN, RUN_ID, settle, statusOf } from './agent-test-kit.js';
-import { createCheckedListView } from './checked-list-view.js';
+import { createCheckedList } from './checked-list-view.js';
 import { AGENT_COPY, CAUSE_WORDS, GENERIC_STEP_NAME, REFUSAL_WORDS } from './copy.js';
 import { LookForMeControl } from './look-for-me-control.js';
 import { createRunSessions, runMemoryKey, type KeyValueStorage } from './run-sessions.js';
@@ -530,9 +530,10 @@ describe('the Checked list in each of its states, from the keyboard', () => {
     ['a list of an earlier plan', async () => ok(earlier), [], '.checked-list-card'],
   ];
 
-  it.each(STATES)('%s: focus moves to the tab, the body adds no stop but its retry, and Escape closes the panel and gives the focus back to the header button', async (_, answer, stops, drawn) => {
+  it.each(STATES)("%s: the foot holds the list's lines only under a list; focus moves to the tab, the body adds no stop but its retry, and Escape closes the panel and gives the focus back to the header button", async (_, answer, stops, drawn) => {
     const { state, entries } = draw({ getAgentRunStatus: async () => ok(ended({ state: 'finished' })), getAgentRunCheckedList: answer }, { remembered: RUN_ID });
-    entries.register('checked-list', createCheckedListView({ getAgentRunCheckedList: answer }));
+    const checkedList = createCheckedList({ getAgentRunCheckedList: answer });
+    entries.register('checked-list', checkedList.body, checkedList.foot);
     act(() => state.presentation.setAgentOpen(true));
     (await within(panel()).findByRole('button', { name: AGENT_COPY.checkedList })).focus();
     await userEvent.keyboard('{Enter}');
@@ -541,6 +542,8 @@ describe('the Checked list in each of its states, from the keyboard', () => {
     expect(document.activeElement).toBe(tab);
     const body = document.querySelector<HTMLElement>('.checked-list');
     expect(body?.querySelector(drawn)).not.toBeNull();
+    expect(document.querySelector('.agent-foot .checked-list-foot') !== null).toBe(drawn === '.checked-list-card');
+    expect(within(document.querySelector<HTMLElement>('.agent-foot') ?? document.body).queryByText(AGENT_COPY.nothingAdded) !== null).toBe(drawn !== '.checked-list-card');
     const visited: string[] = [];
     for (let step = 0; step < 12; step++) {
       await userEvent.tab();

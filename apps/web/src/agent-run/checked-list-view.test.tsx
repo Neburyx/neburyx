@@ -5,7 +5,9 @@ import { AGENT_CHECK_NOT_RUN_REASONS, agentCheckedListResponseSchema, type Agent
 import type { AgentCallResult, ApiClient, ApiFailure } from '../api/client.js';
 import { RUN_ID, settle } from './agent-test-kit.js';
 import { CHECKED_LIST_COPY, NOT_RUN_WORDS } from './checked-list-copy.js';
-import { createCheckedListView } from './checked-list-view.js';
+import { AGENT_COPY } from './copy.js';
+import { createCheckedList } from './checked-list-view.js';
+import type { RunViewEntryProps } from './run-view-entries.js';
 
 afterEach(cleanup);
 
@@ -50,8 +52,21 @@ function clientOf(...answers: AgentCallResult<AgentCheckedListResponse>[]) {
 const ok = (list: AgentCheckedListResponse): AgentCallResult<AgentCheckedListResponse> => ({ ok: true, value: list });
 const failed = (failure: ApiFailure): AgentCallResult<AgentCheckedListResponse> => ({ ok: false, failure });
 
+/** The tab's body with its note in the foot, as the run panel mounts them. */
+function bodyAndFoot(client: Pick<ApiClient, 'getAgentRunCheckedList'>) {
+  const { body: Body, foot: Foot } = createCheckedList(client);
+  return function View(props: RunViewEntryProps) {
+    return (
+      <>
+        <Body {...props} />
+        <Foot {...props} />
+      </>
+    );
+  };
+}
+
 async function shown(client: Pick<ApiClient, 'getAgentRunCheckedList'>, mask = false) {
-  const View = createCheckedListView(client);
+  const View = bodyAndFoot(client);
   const view = render(<View investigationId={INVESTIGATION} runId={RUN_ID} mask={mask} />);
   await act(settle);
   return { View, view };
@@ -117,7 +132,7 @@ describe('Checked list: figures as the API gives them', () => {
 
 describe('Checked list: the states of the view', () => {
   it('shows three skeleton cards while the one read is in flight, and the list is busy', async () => {
-    const View = createCheckedListView({ getAgentRunCheckedList: () => new Promise(() => undefined) });
+    const View = bodyAndFoot({ getAgentRunCheckedList: () => new Promise(() => undefined) });
     const { container } = render(<View investigationId={INVESTIGATION} runId={RUN_ID} mask={false} />);
     await act(settle);
     expect(container.querySelectorAll('.checked-list-card-skeleton')).toHaveLength(3);
@@ -149,6 +164,7 @@ describe('Checked list: the states of the view', () => {
     expect(screen.queryByRole('list')).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByText(CHECKED_LIST_COPY.fixedLine)).toBeNull();
+    expect(screen.getByText(AGENT_COPY.nothingAdded)).toBeTruthy();
   });
 
   it('says the list is available when the run ends for a run that has not ended', async () => {
