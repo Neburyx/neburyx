@@ -310,7 +310,9 @@ describe('how a run ended', () => {
     expect(screen.getByRole('tab', { name: AGENT_COPY.checkedList }).getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: AGENT_COPY.checkedList }));
     await userEvent.keyboard('{End}');
-    expect(screen.getByRole('tab', { name: AGENT_COPY.steps }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Phases' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('list', { name: 'Phases' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Steps' })).toBeNull();
     await userEvent.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: AGENT_COPY.leads }).getAttribute('aria-selected')).toBe('true');
   });
