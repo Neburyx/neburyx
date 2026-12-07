@@ -1,8 +1,8 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AgentRunStatusResponse } from '@neburyx/contracts';
-import type { AgentCallResult, ApiClient } from '../api/client.js';
+import { agentCheckedListResponseSchema, type AgentCheckedListItem, type AgentCheckedListResponse, type AgentRunStatusResponse } from '@neburyx/contracts';
+import type { AgentCallResult, ApiClient, ApiFailure } from '../api/client.js';
 import { createShellData, ShellDataProvider } from '../shell/shell-data.js';
 import { createClientState, type ClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
@@ -11,6 +11,7 @@ import { aiStatus, clientWith, me } from '../test-utils.js';
 import { AgentRunProvider } from './agent-context.js';
 import { AgentPanel } from './agent-panel.js';
 import { manualTimers, OTHER_RUN_ID, PLAN, RUN_ID, settle, statusOf } from './agent-test-kit.js';
+import { createCheckedListView } from './checked-list-view.js';
 import { AGENT_COPY, CAUSE_WORDS, GENERIC_STEP_NAME, REFUSAL_WORDS } from './copy.js';
 import { LookForMeControl } from './look-for-me-control.js';
 import { createRunSessions, runMemoryKey, type KeyValueStorage } from './run-sessions.js';
@@ -499,5 +500,59 @@ describe('how a run ended', () => {
     await userEvent.click(await within(panel()).findByRole('button', { name: AGENT_COPY.runAgain }));
     expect(await screen.findByRole('button', { name: AGENT_COPY.start })).toBeTruthy();
     expect(held.items.size).toBe(0);
+  });
+});
+
+describe('the Checked list in each of its states, from the keyboard', () => {
+  const version = { plan: PLAN.version };
+  const items: readonly AgentCheckedListItem[] = [
+    { checkId: 'read-selection', version, state: 'completed', figures: [{ kind: 'read', unit: 'entities', count: { value: 10, quality: 'exact' } }] },
+    { checkId: 'widen', version, state: 'partial', notDone: ['read-budget'], figures: [] },
+    { checkId: 'rank-and-group', version, state: 'not-run', reason: 'not-reached', reasonClass: 'execution', figures: [] },
+  ];
+  const listOf = (extra: Partial<AgentCheckedListResponse> = {}): AgentCheckedListResponse =>
+    agentCheckedListResponseSchema.parse({ runId: RUN_ID, runState: 'finished', planVersion: PLAN.version, counts: { completed: 1, partial: 1, 'not-run': 1 }, items: extra.source === 'audit' ? items.map((item) => ({ ...item, figures: [] })) : items, ...extra });
+  const audit = listOf({ runState: 'cancelled', source: 'audit' });
+  const incomplete = listOf({ runState: 'failed', source: 'audit', incomplete: true });
+  const full = listOf();
+  const partial = listOf({ runState: 'limit-reached', resultKind: 'partial', limit: 'time' });
+  const earlier = listOf({ planChanged: true, patternsChanged: true });
+  const failure = (body: Record<string, unknown>): AgentCallResult<AgentCheckedListResponse> => ({ ok: false, failure: { retryable: false, traceId: 't', message: 'm', ...body } as unknown as ApiFailure });
+  const STATES: readonly (readonly [string, () => Promise<AgentCallResult<AgentCheckedListResponse>>, readonly string[], string])[] = [
+    ['loading', () => new Promise(() => undefined), [], '.checked-list-card-skeleton'],
+    ['an error', async () => failure({ code: 'INTERNAL_ERROR' }), [AGENT_COPY.tryAgain], '.agent-banner-red'],
+    ['not available', async () => failure({ code: 'NOT_FOUND' }), [], '.checked-list-unavailable'],
+    ['not ended', async () => failure({ code: 'CONFLICT', retryable: true, details: { reason: 'run-not-ended' } }), [], '.checked-list-not-ended'],
+    ['a list', async () => ok(full), [], '.checked-list-card'],
+    ['a partial list', async () => ok(partial), [], '.checked-list-card'],
+    ['an audit list', async () => ok(audit), [], '.checked-list-card'],
+    ['an incomplete audit list', async () => ok(incomplete), [], '.checked-list-card'],
+    ['a list of an earlier plan', async () => ok(earlier), [], '.checked-list-card'],
+  ];
+
+  it.each(STATES)('%s: focus moves to the tab, the body adds no stop but its retry, and Escape closes the panel and gives the focus back to the header button', async (_, answer, stops, drawn) => {
+    const { state, entries } = draw({ getAgentRunStatus: async () => ok(ended({ state: 'finished' })), getAgentRunCheckedList: answer }, { remembered: RUN_ID });
+    entries.register('checked-list', createCheckedListView({ getAgentRunCheckedList: answer }));
+    act(() => state.presentation.setAgentOpen(true));
+    (await within(panel()).findByRole('button', { name: AGENT_COPY.checkedList })).focus();
+    await userEvent.keyboard('{Enter}');
+    await act(settle);
+    const tab = screen.getByRole('tab', { name: AGENT_COPY.checkedList });
+    expect(document.activeElement).toBe(tab);
+    const body = document.querySelector<HTMLElement>('.checked-list');
+    expect(body?.querySelector(drawn)).not.toBeNull();
+    const visited: string[] = [];
+    for (let step = 0; step < 12; step++) {
+      await userEvent.tab();
+      const active = document.activeElement as HTMLElement | null;
+      if (active === null || active === tab || !panel().contains(active)) break;
+      if (body?.contains(active) === true) visited.push(active.textContent);
+    }
+    expect(visited).toEqual(stops);
+    const last = stops.length === 0 ? tab : within(body as HTMLElement).getByRole('button', { name: stops[stops.length - 1] });
+    last.focus();
+    await userEvent.keyboard('{Escape}');
+    expect(state.presentation.view.getState().agentOpen).toBe(false);
+    expect(document.activeElement).toBe(document.querySelector('.header-agent'));
   });
 });
