@@ -1464,7 +1464,7 @@
             }
           },
           "503": {
-            "description": "The references cannot be read again through the gate now, or the scope cannot be resolved (SOURCE_UNAVAILABLE), or the audit events of a run whose record was not kept cannot be read (AUDIT_UNAVAILABLE); no list is returned",
+            "description": "The references cannot be read again through the gate now, or the scope cannot be resolved (SOURCE_UNAVAILABLE), or the audit events of a run whose record was not kept cannot be read, or name no plan version when the record kept none either (AUDIT_UNAVAILABLE); no list is returned",
             "content": {
               "application/json": {
                 "schema": {

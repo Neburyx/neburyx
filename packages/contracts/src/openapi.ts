@@ -467,7 +467,7 @@ export function buildOpenApiDocument(
             '404': { description: 'The run is not the caller\'s, is on another investigation, is unknown or has expired: NOT_FOUND', content: jsonBody('ErrorResponse') },
             '409': { description: 'The run is still in progress or waiting: CONFLICT with the reason run-not-ended', content: jsonBody('ErrorResponse') },
             '500': { description: 'INTERNAL_ERROR, also when the run cannot be read (no text of the failure)', content: jsonBody('ErrorResponse') },
-            '503': { description: 'The references cannot be read again through the gate now, or the scope cannot be resolved (SOURCE_UNAVAILABLE), or the audit events of a run whose record was not kept cannot be read (AUDIT_UNAVAILABLE); no list is returned', content: jsonBody('ErrorResponse') },
+            '503': { description: 'The references cannot be read again through the gate now, or the scope cannot be resolved (SOURCE_UNAVAILABLE), or the audit events of a run whose record was not kept cannot be read, or name no plan version when the record kept none either (AUDIT_UNAVAILABLE); no list is returned', content: jsonBody('ErrorResponse') },
           },
         },
       },
