@@ -63,7 +63,6 @@ export function LeadCardView({
         <div className="lead-titles">
           <span className={heading.available ? 'lead-title' : 'lead-title lead-title-gone'}>{title}</span>
           {noneAvailable ? <span className="lead-type">{LEADS_COPY.noElement}</span> : heading.type === undefined ? null : <span className="lead-type">{heading.type}</span>}
-          {card.reason.label === undefined ? null : <span className="lead-type">{`${LEADS_COPY.pattern} · ${card.reason.label}`}</span>}
         </div>
         {noneAvailable ? null : allDrawn ? (
           <span className="lead-chip lead-chip-on">{LEADS_COPY.onCanvas}</span>
@@ -71,6 +70,7 @@ export function LeadCardView({
           <AddButton label={LEADS_COPY.addToCanvas} state={addState} block={block} onAdd={onAdd} />
         )}
       </div>
+      {card.reason.label === undefined ? null : <p className="lead-quiet">{`${LEADS_COPY.pattern} · ${card.reason.label}`}</p>}
       <div className="lead-reason">
         <span className="lead-bullet" aria-hidden="true">
           •

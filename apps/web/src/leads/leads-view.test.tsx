@@ -22,7 +22,7 @@ describe('the leads view', () => {
     const cards = screen.getAllByRole('article');
     expect(cards.map((card) => card.getAttribute('aria-label'))).toEqual(['Lead 1, ACC-100', 'Lead 2, ACC-200']);
     const first = within(cards[0] as HTMLElement);
-    expect(first.getByText('Pattern · Shared device')).toBeTruthy();
+    expect(first.getByText('Pattern · Shared device').closest('.lead-heading')).toBeNull();
     expect(first.getByText('1 cited element · exact')).toBeTruthy();
     expect(first.getByRole('button', { name: 'Citation 1, ACC-100' }).textContent).toBe('[1]');
     const second = within(cards[1] as HTMLElement);
