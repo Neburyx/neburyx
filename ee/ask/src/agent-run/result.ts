@@ -5,7 +5,7 @@ import { leadTextOf } from './lead-text.js';
 import { STOPPED_SHORT, type StartRequest } from './lifecycle.js';
 import type { RunRow, SummaryEntry } from './model.js';
 import type { RunRecordAnswer } from './record.js';
-import { statusOf } from './status.js';
+import { shownLabel, statusOf } from './status.js';
 
 type Result = AgentRunResultResponse;
 type ResultStep = Result['steps'][number];
@@ -67,7 +67,7 @@ function stepOf(entry: SummaryEntry, own: readonly AgentRunEntry[], whole: boole
 
 function patternOf(outcome: Outcome & { readonly position: number }, entries: ReadonlyMap<string, AgentRunEntry>, labels: readonly string[] | undefined): ResultPattern {
   const call = outcome.code === 'pattern-called' && outcome.stepId !== undefined ? entries.get(outcome.stepId) : undefined;
-  const label = labels?.[outcome.position];
+  const label = shownLabel(labels?.[outcome.position]);
   return { position: outcome.position, ...(label === undefined ? {} : { label }), code: outcome.code, ...(call === undefined ? {} : { call: { outcome: call.outcome, coverage: [...call.coverage], cost: { ...call.cost } } }) };
 }
 
@@ -79,7 +79,7 @@ function leadsOf(leads: readonly AgentRunLead[], readable: ReadonlySet<string>, 
     const subject = references[0];
     if (subject === undefined) continue;
     const position = lead.finding?.position;
-    const label = position === undefined ? undefined : labels?.[position];
+    const label = position === undefined ? undefined : shownLabel(labels?.[position]);
     const partial = limitReached || lead.finding?.partial === true;
     // a lead is counted exactly only when its finding was read whole and every element of it is shown; anything else is a lower bound of what is shown
     const exact = !partial && lead.finding?.size.quality === 'exact' && lead.finding.size.value === references.length && references.length === lead.references.length;

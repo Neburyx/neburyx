@@ -1,13 +1,13 @@
 import { z } from 'zod';
 import { AGENT_LEAD_NOT_DONE_CODES, AGENT_LEAD_REASONS, AGENT_RUN_MAX_LEAD_REFERENCES, AGENT_RUN_MAX_LEADS } from './agent-run-record.js';
-import { AGENT_COUNT_QUALITIES, AGENT_FINDING_NOT_DONE_MAX, AGENT_PLAN_PATTERNS_MAX, AGENT_STEP_OUTCOME_CODES, AGENT_STEP_OUTCOMES_MAX, AGENT_STEP_STATES, agentRunCountSchema } from './agent-runs.js';
+import { AGENT_COUNT_QUALITIES, AGENT_FINDING_NOT_DONE_MAX, AGENT_PATTERN_LABEL_MAX, AGENT_PLAN_PATTERNS_MAX, AGENT_STEP_OUTCOME_CODES, AGENT_STEP_OUTCOMES_MAX, AGENT_STEP_STATES, agentRunCountSchema } from './agent-runs.js';
 import { ASSISTANT_STEP_OUTCOMES } from './audit.js';
 
 const wholeCount = z.number().int().nonnegative();
 const reference = z.string().min(1).max(512);
 const position = wholeCount.max(AGENT_PLAN_PATTERNS_MAX - 1);
 /** A pattern's label as the pack names it: rendered at the route from the list the run was bound to, never stored. */
-const label = z.string().min(1).max(200);
+const label = z.string().min(1).max(AGENT_PATTERN_LABEL_MAX);
 
 /** The states of a run that has a result. */
 export const AGENT_RESULT_STATES = ['finished', 'found-nothing', 'limit-reached'] as const;

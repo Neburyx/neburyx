@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { AGENT_LEAD_REASONS, ExtensionRefusal, agentRunResultResponseSchema, entityViewKey, type AgentRunEntry, type AgentRunLead, type AgentRunResultResponse, type ElementRefs, type ExtensionRequest, type PackPatternList, type SummaryReading } from '@neburyx/contracts';
+import { AGENT_LEAD_REASONS, AGENT_PATTERN_LABEL_MAX, ExtensionRefusal, agentRunResultResponseSchema, entityViewKey, type AgentRunEntry, type AgentRunLead, type AgentRunResultResponse, type ElementRefs, type ExtensionRequest, type PackPatternList, type SummaryReading } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { leadTextOf } from './lead-text.js';
 import type { ScopeResolution } from './lifecycle.js';
@@ -273,6 +273,14 @@ describe('the result route', () => {
     const relabelled = await rig(storeWith(row()), { patterns: other }).call();
     expect(relabelled.leads[0]?.label).toBe('Another pack pattern');
     expect(relabelled.patterns[0]?.label).toBe('Another pack pattern');
+  });
+
+  it('gives no label past the contract\'s length, on the lead or the pattern, and the answer still holds to its schema', async () => {
+    const long: PackPatternList = { version: LIST, patterns: [{ id: 'q0', label: 'x'.repeat(AGENT_PATTERN_LABEL_MAX + 1), anchorType: 'Thing', form: { kind: 'preset', template: 'linked-entities', parameters: {} } }] };
+    const answer = await rig(storeWith(row()), { patterns: long }).call();
+    expect(agentRunResultResponseSchema.safeParse(answer).success).toBe(true);
+    expect(answer.leads[0]).not.toHaveProperty('label');
+    expect(answer.patterns[0]).not.toHaveProperty('label');
   });
 
   it('answers each pattern outcome by its position, a call with its entry outcome, coverage and cost', async () => {
