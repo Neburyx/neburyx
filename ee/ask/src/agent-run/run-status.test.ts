@@ -222,6 +222,18 @@ describe('what the status says of a run', () => {
     expect(statusOf(row('failed', none), 100, true)).toMatchObject({ partial: false, notRead: 'unknown' });
     expect(statusOf(row('finished', done), 100, true)).not.toHaveProperty('notRead');
   });
+
+  it('says a finished run is partial when a step of it failed, was refused, stopped or ended partial, and names that step in its list', () => {
+    const row = (summary: RunRow['summary']): RunRow => ({ id: 'x', state: 'finished', summary, userId: PERSON, investigationId: INVESTIGATION, startedAtMs: 0, waitedMs: 0, endedAtMs: 10, limits: DEFAULT_RUN_LIMITS, usage: { steps: 2, reads: 2, rows: 3, refusedSteps: 0, modelCalls: 0, completedCalls: 1 } }) as unknown as RunRow;
+    const read = { key: 'look', producesLeads: false, state: 'done' as const };
+    for (const state of ['failed', 'refused', 'stopped', 'partial'] as const) {
+      const status = statusOf(row([read, { key: 'rank', producesLeads: true, state }]), 100, true);
+      expect(status.partial, state).toBe(true);
+      expect(status.steps.find((step) => step.key === 'rank')?.state).toBe(state);
+    }
+    expect(statusOf(row([read, { key: 'rank', producesLeads: true, state: 'not run' }]), 100, true).partial).toBe(false);
+    expect(statusOf(row([read, { key: 'rank', producesLeads: true, state: 'done' }]), 100, true).partial).toBe(false);
+  });
 });
 
 describe('a summary write that fails', () => {

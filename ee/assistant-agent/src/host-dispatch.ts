@@ -146,6 +146,8 @@ export interface HostDispatchOptions {
   readonly hash?: (text: string) => string;
   readonly now?: () => number;
   readonly continuation?: Parameters<typeof createGateReader>[0]['continuation'];
+  /** Told of a step that failed for no reason a code names, so the operator can find it: the tool, its kind and the error's kind. Never the message or a value. A stop, a denial and an audit failure are not faults. */
+  readonly onFault?: (fault: { readonly tool: string; readonly kind: HostTool['kind']; readonly error: string }) => void;
 }
 
 /** What the host resolved of the references a tool named, for the tool of this step only: the keys it was asked about and what the gate returned for each that resolved. */
@@ -673,6 +675,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     const gateCode = gateCodeOf(error);
     if (gateCode === 'AUDIT_UNAVAILABLE') return;
     const denied = gateCode === 'NOT_FOUND';
+    if (!denied && !stopped) options.onFault?.({ tool: at.toolName, kind: tool.kind, error: error instanceof Error ? error.name : typeof error });
     const why = stopOf();
     // a step the turn stopped after it began is recorded by the turn's reason, whatever its kind: it ran, so it is never a refusal before dispatch; an analysis stopped for no named reason is cancelled, as its code says
     const outcome: AssistantStepOutcome = denied ? 'denied' : !stopped ? 'failed' : (why ?? (tool.kind === 'analysis' ? 'cancelled' : 'failed'));

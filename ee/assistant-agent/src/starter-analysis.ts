@@ -112,6 +112,8 @@ export interface AnalysisInputOk {
     readonly maskedValues: readonly KeyCount[];
     readonly unavailableValues: readonly KeyCount[];
     readonly omittedAmounts: readonly KeyCount[];
+    /** The relationships read that the projection left out because an end of theirs was not read: absent or zero when none was. */
+    readonly edgesWithoutEnd?: CountLabel;
     /** The identifier nodes left out of `shared_identifiers`' input because the gate marked them on the mapping's stop list: exact when every reference was read, a lower bound otherwise; absent when none was left out. */
     readonly stopListedIdentifiers?: CountLabel;
   };
@@ -344,12 +346,33 @@ export function analysisInputSizeOf(sentences: readonly string[]): { readonly no
   return undefined;
 }
 
-/** A usable result over an input the reads did not finish because a read limit ended them: partial, with the budget named, so the findings stand as what was found in the part that was read. */
+const EDGES_WITHOUT_END_CODE = 'edges-without-end';
+/** The count of the relationships read that the projection left out for an end not read, when there are any. */
+const droppedOf = (input: AnalysisInputOk): CountLabel | undefined => {
+  const dropped = input.report.edgesWithoutEnd;
+  return dropped === undefined || ('value' in dropped && dropped.value === 0) ? undefined : dropped;
+};
+
+/**
+ * A usable result over an input that is not the whole of what was asked for: partial, with what is missing named, so the findings stand as what was found in the part that was analysed and no count reads as complete. The budget is named when a read limit ended the reads, and
+ * `edges-without-end`, with its count, when the projection left out relationships whose ends were not read.
+ */
 function withInputStop(result: ToolResult, input: AnalysisInputOk): ToolResult {
-  if (input.retrieval.stoppedBy !== 'budget' || !isUsable(result)) return result;
+  if (!isUsable(result)) return result;
   const held = result.status === 'partial' ? result.omitted : [];
-  return held.some((entry) => entry.code === BUDGET_CODE) ? result : { ...result, status: 'partial', omitted: [...held, { code: BUDGET_CODE }] };
+  const dropped = droppedOf(input);
+  const added = [
+    ...(input.retrieval.stoppedBy === 'budget' && !held.some((entry) => entry.code === BUDGET_CODE) ? [{ code: BUDGET_CODE }] : []),
+    ...(dropped !== undefined && !held.some((entry) => entry.code === EDGES_WITHOUT_END_CODE) ? [{ code: EDGES_WITHOUT_END_CODE, count: dropped }] : []),
+  ];
+  return added.length === 0 ? result : { ...result, status: 'partial', omitted: [...held, ...added] };
 }
+
+/** What the model reads of the relationships the projection left out, when it left any out. */
+const droppedSentence = (input: AnalysisInputOk): readonly string[] => {
+  const dropped = droppedOf(input);
+  return dropped === undefined ? [] : [`Relationships read but left out of the analysis because an end of theirs was not read: ${labelText(dropped)}. The findings are of the rest only, and none of them shows that the left-out relationships hold nothing.`];
+};
 
 /**
  * The four starter analysis tools, as host tools of the kind `analysis`, built over the kit's tools and the process's one runner. Each reads the turn's input only when it is about to analyse, so a call refused for its arguments reads nothing; the projection is never an argument.
@@ -456,7 +479,7 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
       };
       const made = await make(projection).run(prepared.args, control);
       const result = finish(held.input === undefined ? made : withInputStop(made, held.input));
-      const said = held.input === undefined ? undefined : sentencesOf(held.input, result, extra(held.input, result));
+      const said = held.input === undefined ? undefined : sentencesOf(held.input, result, [...extra(held.input, result), ...droppedSentence(held.input)]);
       return { result, sentences: said?.all ?? [], ...(said === undefined ? {} : { inputSentences: said.input }) };
     });
 
@@ -545,7 +568,7 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
     const result: ToolResult = runs.length === 0 ? { status: 'refused', code: 'deadline' } : withInputStop(mergeRuns(runs, notStarted, keys.length > 0), input);
     const scopes = input.report.identifierKeys.map((entry) => `${entry.key} (${entry.scope === 'class' ? 'one data class' : 'one entity type'}: ${entry.entityTypes.join(', ')})`);
     const valueSentence = runs.length === 0 ? [] : keys.length === 0 ? [NO_VALUE_KEY] : [`${KEY_SCOPES_OPENING}${scopes.join(KEY_SCOPES_JOIN)}${KEY_SCOPES_CLOSING}`];
-    const said = sentencesOf(input, result, [...stopSentence, ...valueSentence]);
+    const said = sentencesOf(input, result, [...stopSentence, ...valueSentence, ...droppedSentence(input)]);
     return { result, sentences: said.all, inputSentences: said.input, scopes: keyScopes };
   });
 

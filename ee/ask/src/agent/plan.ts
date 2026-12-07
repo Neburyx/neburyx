@@ -398,11 +398,12 @@ function entitiesOf(keys: readonly string[], sourceId: string): ElementRef[] {
  * The widening: from the entities the gate returned to the selection read, one hop at a time up to the plan's hops, one `expand` per neighbour type along the relationship types that join the entity to it, then again in each time window
  * over those that carry a time; a neighbour type no listed relationship type joins is not read. Each call
  * is admitted only while the widening's own reads stay within the plan's share, the run has left its declared reads plus the reads reserved for the phases after it, one entry plus the entries reserved for them (one start for each
- * pattern and each analysis), and the keys one page can add; when one is short the widening stops and says so. Each key a call returns is noted in `hops` with the hop it was first reached at, for the ranking.
+ * pattern and each analysis), and the keys one page can add; when one is short the widening stops and says so, and when it makes no call at all it says why. Each key a call returns is noted in `hops` with the hop it was first reached at, for the ranking.
  */
 async function widenFrom(run: RunHandle, selected: readonly string[], sourceId: string, scope: WidenScope, constants: PlanConstants, reservedEntries: number, hops: Map<string, number>): Promise<readonly ElementRef[] | typeof STOPPED> {
   const read = entitiesOf(selected, sourceId).filter((entity, index, all) => all.findIndex((other) => JSON.stringify(other) === JSON.stringify(entity)) === index);
-  if (scope.neighbourTypes.length === 0) return read;
+  if (scope.neighbourTypes.length === 0) return noteNotWidened(run, read, 'nothing-to-widen-along');
+  if (read.length === 0) return noteNotWidened(run, read, 'no-entity-to-widen-from');
   const windows = scope.timedRelationshipTypes.length === 0 ? [] : constants.widenWindowsDays;
   const keysPerCall = 1 + 2 * constants.widenPage;
   const admitted = (): boolean => {
@@ -455,5 +456,12 @@ async function widenFrom(run: RunHandle, selected: readonly string[], sourceId: 
     }
     frontier = next;
   }
+  // every neighbour type was one no listed relationship type joins to an entity read
+  return calls === 0 ? noteNotWidened(run, read, 'nothing-to-widen-along') : read;
+}
+
+/** A widening that makes no call says why on its step: the mapping and the pack name nothing to widen along from the entities read, or the selection read returned no entity to widen from. */
+async function noteNotWidened(run: RunHandle, read: ElementRef[], code: 'nothing-to-widen-along' | 'no-entity-to-widen-from'): Promise<ElementRef[]> {
+  await run.note(WIDEN, { code });
   return read;
 }

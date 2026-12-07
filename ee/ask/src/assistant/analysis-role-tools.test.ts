@@ -95,9 +95,11 @@ describe.each(SHAPES)('flow_summary, $name', (s) => {
     const rig = make(flows, {
       reader: (refs) => {
         const held = (ref: GraphNode['ref']) => ref.stableId !== z.ref.stableId && refs.entities.some((asked) => asked.stableId === ref.stableId);
-        returned.nodes = nodes.filter((entity) => held(entity.ref));
-        returned.edges = flows.filter((edge) => 'stableId' in edge.ref && edge.ref.from !== z.ref.stableId && edge.ref.to !== z.ref.stableId && refs.edges.some((asked) => asked.stableId === ('stableId' in edge.ref ? edge.ref.stableId : '')));
-        return { nodes: returned.nodes, edges: returned.edges, unresolved: 0, omitted: true, notRetrieved: { quality: 'exact', value: 0, scope: 'page' }, uncounted: 0 };
+        // every read of the step: the references, then the ends of the relationships they returned that they did not
+        const page = { nodes: nodes.filter((entity) => held(entity.ref)), edges: flows.filter((edge) => 'stableId' in edge.ref && edge.ref.from !== z.ref.stableId && edge.ref.to !== z.ref.stableId && refs.edges.some((asked) => asked.stableId === ('stableId' in edge.ref ? edge.ref.stableId : ''))) };
+        returned.nodes.push(...page.nodes);
+        returned.edges.push(...page.edges);
+        return { nodes: page.nodes, edges: page.edges, unresolved: 0, omitted: true, notRetrieved: { quality: 'exact', value: 0, scope: 'page' }, uncounted: 0 };
       },
     });
     const ran = await rig.dispatch.run({ callId: 'c-1', name: 'flow_summary', args: WINDOW }, { stop: false, calls: 0, extra: 0, answerOnly: false, answered: false });

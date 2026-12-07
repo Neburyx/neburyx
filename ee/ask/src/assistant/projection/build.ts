@@ -1,4 +1,4 @@
-import { INSTANT_PATTERN, compareDateTimes, parseProjection, isValidInstant, type CountLabel, type Coverage, type IncompleteLink, type Projection, type ProjectionEdge, type ProjectionNode, type PropertyValue } from '@neburyx-kit/contracts';
+import { COUNT_SCOPES, INSTANT_PATTERN, compareDateTimes, parseProjection, isValidInstant, type CountLabel, type Coverage, type IncompleteLink, type Projection, type ProjectionEdge, type ProjectionNode, type PropertyValue } from '@neburyx-kit/contracts';
 import type { GraphEdge, GraphNode, StoredEdgeRef } from '@neburyx/contracts';
 import { EDGE_ROLE, NODE_ROLES, identifierValueKey, type IntermediaryRole, type ProjectionRoles, type UnitRole, type ValueRelationshipRole } from './roles.js';
 import { amountOf, instantOf, rekey, valueOf, type WithCut } from './values.js';
@@ -50,7 +50,7 @@ export interface ProjectionInput {
 
 export type ProjectionOutcome =
   | { readonly status: 'ok'; readonly projection: Projection; readonly report: ProjectionReport }
-  | { readonly status: 'refused'; readonly code: 'unexpected-error' }
+  | { readonly status: 'refused'; readonly code: 'unexpected-error'; readonly issues: readonly { readonly path: string; readonly code: string }[] }
   | { readonly status: 'refused'; readonly code: 'over-limit'; readonly counts: { readonly nodes: CountLabel; readonly edges: CountLabel; readonly maxElements: number; readonly maxEdges: number } };
 
 const exact = (value: number): CountLabel => ({ quality: 'exact', value, scope: 'input' });
@@ -58,9 +58,12 @@ const INSTANT = new RegExp(INSTANT_PATTERN);
 /** A time as a UTC instant of the contract, or none: a text that is not one is left out, never repaired. */
 const instantText = (value: string | undefined): string | undefined => (value !== undefined && INSTANT.test(value) && isValidInstant(value) ? value : undefined);
 
-/** The count of an aggregate as the gate gave it: its quality and scope unchanged, and no value when the quality is `unknown`. An estimate keeps its date only when that is a valid instant. */
+/**
+ * The count of an aggregate as the gate gave it, in the library's scope of members: its quality unchanged, and no value when the quality is `unknown`. The gate names the scope in its own words (`aggregate:members`), which the library's
+ * projection refuses. An estimate keeps its date only when that is a valid instant.
+ */
 function membersLabel(count: GraphEdge['memberCount']): CountLabel {
-  const scope = count?.scope ?? 'members';
+  const scope = COUNT_SCOPES.members;
   if (count === undefined || count.quality === 'unknown' || count.value === undefined) return { quality: 'unknown', scope };
   if (count.quality === 'estimated') {
     const observedAt = instantText(count.observedAt);
@@ -71,8 +74,8 @@ function membersLabel(count: GraphEdge['memberCount']): CountLabel {
 
 const WEAKNESS: Record<CountLabel['quality'], number> = { exact: 0, lowerBound: 1, estimated: 2, unknown: 3 };
 
-/** The physical relationships the projection rests on, by the kit's rule: a stored edge counts 1, an aggregate its member count, a link through an intermediary its two legs, an incomplete link none. The weakest quality of any part is the quality of the whole, and an unknown part makes the whole unknown. What the loaded entities have beyond that is what the reads counted, plus the legs an incomplete link lacks, as a lower bound: never an exact total. */
-function coverageOf(read: ProjectionInput['read'], edges: readonly ProjectionEdge[], missingLegs: number): Coverage {
+/** The physical relationships the projection rests on, by the kit's rule: a stored edge counts 1, an aggregate its member count, a link through an intermediary its two legs, an incomplete link none. The weakest quality of any part is the quality of the whole, and an unknown part makes the whole unknown. What the loaded entities have beyond that is what the reads counted, plus the legs an incomplete link lacks and one for each relationship read whose end was not, as a lower bound: never an exact total. */
+function coverageOf(read: ProjectionInput['read'], edges: readonly ProjectionEdge[], notProjected: number): Coverage {
   let total = 0;
   let weakest: CountLabel['quality'] = 'exact';
   for (const edge of edges) {
@@ -89,7 +92,7 @@ function coverageOf(read: ProjectionInput['read'], edges: readonly ProjectionEdg
   const notRetrieved: CountLabel =
     beyond.quality === 'unknown' || beyond.value === undefined
       ? { quality: 'unknown', scope: 'not-retrieved' }
-      : { quality: beyond.quality === 'estimated' ? 'estimated' : beyond.quality === 'exact' && missingLegs === 0 ? 'exact' : 'lowerBound', value: beyond.value + missingLegs, scope: 'not-retrieved' };
+      : { quality: beyond.quality === 'estimated' ? 'estimated' : beyond.quality === 'exact' && notProjected === 0 ? 'exact' : 'lowerBound', value: beyond.value + notProjected, scope: 'not-retrieved' };
   return { scope: read.scope, retrieved, notRetrieved, uncounted: read.uncounted };
 }
 
@@ -321,7 +324,7 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
     edges.set(JSON.stringify(ref), link);
   }
 
-  const coverage = coverageOf(input.read, [...edges.values()], missingLegs);
+  const coverage = coverageOf(input.read, [...edges.values()], missingLegs + withoutEnd);
   const byKey = <T>(items: readonly T[], keyOf: (item: T) => string): T[] => [...items].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
   const projection = {
     coverage,
@@ -330,7 +333,7 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
     incompleteLinks: byKey(incompleteLinks, (l) => refKey(l.intermediary)),
   };
   const parsed = parseProjection(projection);
-  if (!parsed.ok) return { status: 'refused', code: 'unexpected-error' };
+  if (!parsed.ok) return { status: 'refused', code: 'unexpected-error', issues: parsed.issues.map((issue) => ({ path: issue.path, code: issue.code })) };
   const { limits } = input;
   const nodeCount = parsed.value.nodes.length;
   const edgeCount = parsed.value.edges.length;

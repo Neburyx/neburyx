@@ -20,6 +20,8 @@ const LISTS: Readonly<Record<AnalysisToolName, readonly { readonly field: string
 };
 
 const CODE = /^[a-z][a-z0-9-]{0,47}$/;
+/** The codes of what the input lacked, which concern every part of a result, whatever its prefix. */
+const INPUT_CODES: ReadonlySet<string> = new Set(['budget', 'edges-without-end']);
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 
@@ -64,8 +66,8 @@ export function analysisFindings(tool: AnalysisToolName): NonNullable<HostTool['
     return LISTS[tool].flatMap(({ field, kind, codes }) => {
       const items = output[field];
       if (!Array.isArray(items)) return [];
-      const notDone = [...new Set(codes === undefined ? omitted : omitted.filter((code) => code.startsWith(codes)))].slice(0, AGENT_FINDING_NOT_DONE_MAX);
-      // a part of a result is partial when the result is and, for a tool of several parts, when a code of its own part says what it did not do
+      const notDone = [...new Set(codes === undefined ? omitted : omitted.filter((code) => code.startsWith(codes) || INPUT_CODES.has(code)))].slice(0, AGENT_FINDING_NOT_DONE_MAX);
+      // a part of a result is partial when the result is and, for a tool of several parts, when a code of its own part, or of the input every part read, says what it did not do
       const partial = result.status === 'partial' && (codes === undefined || notDone.length > 0);
       return items.flatMap((item): AgentStepFinding[] => {
         const members = keysOf(item);

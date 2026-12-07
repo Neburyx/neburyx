@@ -183,6 +183,49 @@ describe.each(SHAPES)('the authorized input of an analysis, %s', (s) => {
     expect(await readAnalysisInput({ request: unknown.request, scope: INVESTIGATION, viewKeys: entities(1), roles: rolesOf(s), limits: LIMITS })).toMatchObject({ retrieval: { notRetrieved: { quality: 'unknown' } } });
   });
 
+  it('reports an unexpected failure to its fault hook as a value-free line: where it failed, the error\'s kind or the projection\'s issues, never a message or a value', async () => {
+    const faults: unknown[] = [];
+    const broken = rigOf(() => {
+      throw new TypeError('a message that holds V-0042');
+    });
+    expect(await readAnalysisInput({ request: broken.request, scope: INVESTIGATION, viewKeys: entities(1), roles: rolesOf(s), limits: LIMITS, onFault: (fault) => void faults.push(fault) })).toMatchObject({ status: 'failed', code: 'unexpected-error' });
+    expect(faults).toEqual([{ at: 'read', error: 'TypeError' }]);
+    const a = node(s.party, 'a1');
+    const b = node(s.party, 'b1');
+    const bad: GraphEdge = { ...edge(s.rel, a, b, 'x'), ref: { sourceId: SOURCE, aggregate: { type: s.rel, from: a.ref, to: b.ref } }, memberCount: { quality: 'exact', value: -1, scope: 'aggregate:members' } };
+    const refused = rigOf(() => reading([a, b], [bad]));
+    expect(await readAnalysisInput({ request: refused.request, scope: INVESTIGATION, viewKeys: [entityKey(s.party, 'a1'), entityKey(s.party, 'b1')], roles: rolesOf(s), limits: LIMITS, onFault: (fault) => void faults.push(fault) })).toMatchObject({ status: 'failed', code: 'unexpected-error' });
+    expect(faults[1]).toMatchObject({ at: 'projection', issues: expect.arrayContaining([{ path: 'edges.0.memberCount.value', code: expect.any(String) }]) });
+    expect(JSON.stringify(faults)).not.toMatch(/V-0042|a1|b1/);
+  });
+
+  describe('a relationship whose ends the reads did not return', () => {
+    const a = node(s.party, 'a1');
+    const b = node(s.party, 'b1');
+    const aggregateOf = (from: GraphNode, to: GraphNode): GraphEdge => ({ ...edge(s.rel, from, to, 'x'), ref: { sourceId: SOURCE, aggregate: { type: s.rel, from: from.ref, to: to.ref } }, memberCount: { quality: 'exact', value: 2, scope: 'aggregate:members' } });
+    const aggregateKey = (from: GraphNode, to: GraphNode) => JSON.stringify(['edge', SOURCE, 'aggregate', s.rel, entityKey(s.party, from.ref.stableId), entityKey(s.party, to.ref.stableId)]);
+    // the gate answers each read with what it was asked for: the aggregate, or the entities by their IDs
+    const gate = () => rigOf((refs) => reading(refs.entities.flatMap((ref) => [a, b].filter((each) => each.ref.stableId === ref.stableId)), refs.aggregates.length > 0 ? [aggregateOf(a, b), aggregateOf(b, a)] : []));
+
+    it('brings them: its ends are read through the gate, charged as one more read, and the relationship is projected', async () => {
+      const rig = gate();
+      const charge = vi.fn(() => true);
+      const result = await readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: [aggregateKey(a, b), aggregateKey(b, a)], roles: rolesOf(s), limits: LIMITS, charge });
+      expect(rig.asked.map((refs) => [refs.aggregates.length, refs.entities.map((ref) => ref.stableId).sort()])).toEqual([[2, []], [0, ['a1', 'b1']]]);
+      expect(charge).toHaveBeenCalledTimes(2);
+      expect(result).toMatchObject({ status: 'ok', retrieval: { reads: 2, nodes: 2, edges: 2 }, report: { edgesWithoutEnd: { quality: 'exact', value: 0 } } });
+      expect(result.status === 'ok' ? result.projection.edges : []).toHaveLength(2);
+    });
+
+    it('counts what it could not project when the budget left no read for its ends, never as none', async () => {
+      const rig = gate();
+      const result = await readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: [aggregateKey(a, b), aggregateKey(b, a)], roles: rolesOf(s), limits: LIMITS, charge: vi.fn().mockReturnValueOnce(true).mockReturnValue(false) });
+      expect(rig.asked).toHaveLength(1);
+      expect(result).toMatchObject({ retrieval: { reads: 1, unread: 2, stoppedBy: 'budget' } });
+      expect(result.status === 'ok' ? result.report.edgesWithoutEnd : undefined).toEqual({ quality: 'exact', value: 2, scope: 'input' });
+    });
+  });
+
   it('projects the relationships the gate returned, from the same read as the nodes', async () => {
     const a = node(s.party, 'a1');
     const i = node(s.ident, 'i1');

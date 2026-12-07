@@ -86,7 +86,8 @@ describe.each(SHAPES)('the coverage, limits and report, $name', (s) => {
 
   it('refuses a defective projection with no value in the outcome, and uses no repaired one', () => {
     const outcome = run([node(s.party, '')], []);
-    expect(outcome).toEqual({ status: 'refused', code: 'unexpected-error' });
+    expect(outcome).toEqual({ status: 'refused', code: 'unexpected-error', issues: [expect.objectContaining({ path: expect.stringMatching(/^nodes\.0\./) })] });
+    expect(JSON.stringify(outcome)).not.toContain(s.party);
   });
 
   it('holds in the report no entity value, property value or question text', () => {

@@ -56,6 +56,15 @@ describe('the findings of an analysis', () => {
     ]);
   });
 
+  it.each(['budget', 'edges-without-end'])('of a result over an input that is not whole (%s) carry the code on every part of a flow, not only on the part of its prefix', (code) => {
+    const flowOutput = { fanIn: [{ node: node('hub'), links: [stored('x-hub')] }], fanOut: [], rapidMovement: [{ path: [node('p'), node('q')], links: [stored('p-q')] }], skipped: { fan: [] } };
+    const flows = analysisFindings('flow_summary')({}, partial(flowOutput, ['rapid-movement-time', code]));
+    expect(flows.map((finding) => [finding.partial, finding.notDone, finding.size.quality])).toEqual([
+      [true, [code], 'lowerBound'],
+      [true, ['rapid-movement-time', code], 'lowerBound'],
+    ]);
+  });
+
   it('count a finding\'s members before they are cut, and label the size a lower bound when they were cut or the part is partial', () => {
     const members = Array.from({ length: AGENT_FINDING_REFERENCES_MAX + 50 }, (_unused, index) => node(`m-${index}`));
     const [cut] = analysisFindings('rank_and_group')({}, ok({ groups: [{ id: 'g1', size: members.length, members }] }));

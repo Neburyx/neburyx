@@ -71,6 +71,8 @@ export const AGENT_STEP_OUTCOME_CODES = [
   'cost-unknown',
   'over-allowance',
   'wait-not-held',
+  'nothing-to-widen-along',
+  'no-entity-to-widen-from',
 ] as const;
 export type AgentStepOutcomeCode = (typeof AGENT_STEP_OUTCOME_CODES)[number];
 

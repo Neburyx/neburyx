@@ -133,7 +133,7 @@ function runRequestOf(request: ExtensionRequest): ExtensionRequest {
  * The dispatch of one run: bound to the run's scope, request (the run's own trace and signal, the gate members built again for them), deadline and ceilings, its run ceilings the run's limits. The per-read bounds (pages, concurrent reads,
  * references a call) are the assistant's defaults, which the agent's own tools keep. It holds the plan's tools: the read of elements.
  */
-function createRunDispatch(durable: () => AuditSink | undefined, analysis: AnalysisSettings): AgentRunDeps['createDispatch'] {
+function createRunDispatch(durable: () => AuditSink | undefined, analysis: AnalysisSettings, logger: () => ExtensionLogger | undefined): AgentRunDeps['createDispatch'] {
   return (context: RunDispatchContext) => {
     const { sourceId } = context.scope;
     const request = runRequestOf(context.request);
@@ -162,6 +162,8 @@ function createRunDispatch(durable: () => AuditSink | undefined, analysis: Analy
       record,
       checkedRecord: true,
       referencesLeft: context.referencesLeft,
+      // a step that failed for no reason a code names leaves a value-free line to find it by
+      onFault: (fault) => logger()?.warn({ event: 'agent.step_unexpected_error', traceId: request.traceId, ...fault }, 'a step of an agent run failed for a reason no code names'),
     });
     const implementation = dispatch.readTool(elements.spec);
     const added = implementation !== undefined && dispatch.addTool({ implementation: elements.wrap(implementation), kind: 'read', operation: 'get_elements', rowsAtMost: elements.rowsAtMost, counts: elements.counts });
@@ -186,7 +188,7 @@ function createRunDispatch(durable: () => AuditSink | undefined, analysis: Analy
       settings: analysis,
       policy: ANALYSIS_POLICY,
       runner: analysisRunnerOf(analysis),
-      readInput: (access) => readAnalysisInput({ request, scope: inputScope, viewKeys: [], recorded: access.recorded, roles: access.roles, limits: { maxElements: limits.maxElements, maxEdges: limits.maxEdges }, charge: access.charge, release: access.release, signal: access.signal, tool: access.tool }),
+      readInput: (access) => readAnalysisInput({ request, scope: inputScope, viewKeys: [], recorded: access.recorded, roles: access.roles, limits: { maxElements: limits.maxElements, maxEdges: limits.maxEdges }, charge: access.charge, release: access.release, signal: access.signal, tool: access.tool, onFault: (fault) => logger()?.warn({ event: 'agent.analysis_input_unexpected_error', traceId: request.traceId, tool: access.tool, ...fault }, 'the input of an analysis of an agent run failed for a reason no code names') }),
       record,
       coverage,
       roles: { actorRole: NODE_ROLES.actor, identifierRole: NODE_ROLES.identifier, linkRole: EDGE_ROLE },
@@ -221,7 +223,7 @@ export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
     durable: parts.durable,
     queue,
     resolveScope: resolveRunScope,
-    createDispatch: createRunDispatch(parts.durable, configuration.analysis),
+    createDispatch: createRunDispatch(parts.durable, configuration.analysis, parts.logger),
     limits: configuration.settings.limits,
     waitExpiryMs: configuration.settings.waitExpiryMs,
     ownerId: context.newId(),

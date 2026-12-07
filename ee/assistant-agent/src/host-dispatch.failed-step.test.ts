@@ -40,6 +40,19 @@ describe('a step that ends in an error', () => {
     expect(JSON.stringify(events)).not.toContain('zqsecret739184');
   });
 
+  it('tells its fault hook of an unexpected failure with the tool, its kind and the error\'s kind, never the message; a stop, a denial and an audit failure are not faults', async () => {
+    const faults: unknown[] = [];
+    const { dispatch } = hostRig({}, { onFault: (fault) => void faults.push(fault) });
+    dispatch.addTool(throwing(() => new TypeError('the secret detail zqsecret739184')));
+    await expect(dispatch.dispatch({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toThrow();
+    expect(faults).toEqual([{ tool: 'breaks', kind: 'analysis', error: 'TypeError' }]);
+    const denied = hostRig({}, { onFault: (fault) => void faults.push(fault) });
+    denied.dispatch.addTool(throwing(() => new ExtensionRefusal({ code: 'NOT_FOUND' })));
+    await expect(denied.dispatch.dispatch({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toThrow();
+    expect(faults).toHaveLength(1);
+    expect(JSON.stringify(faults)).not.toContain('zqsecret739184');
+  });
+
   it('writes one denied event with a zero cost for a source the person may not read', async () => {
     const { dispatch, events } = hostRig();
     dispatch.addTool(throwing(() => new ExtensionRefusal({ code: 'NOT_FOUND' })));

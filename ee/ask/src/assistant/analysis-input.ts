@@ -29,7 +29,15 @@ export interface AnalysisInputOptions {
   readonly signal?: AbortSignal;
   /** The tool the input is for: `shared_identifiers` leaves out the identifier nodes the gate marked on the mapping's stop list, and the links that end at them. */
   readonly tool?: AnalysisToolName;
+  /** Told of a failure no code names, so the operator can find it: where it failed and the error's kind, or the projection's issues by path and code. Never a message, a value or a key. */
+  readonly onFault?: (fault: AnalysisInputFault) => void;
 }
+
+/** A failure of the input that no code names, as its fault hook is told of it: value-free. */
+type AnalysisInputFault = { readonly at: 'read'; readonly error: string } | { readonly at: 'projection'; readonly issues: readonly { readonly path: string; readonly code: string }[] };
+
+/** The kind of a thrown value, never its message: an error's name, or the type of anything else. */
+const kindOf = (error: unknown): string => (error instanceof Error ? error.name : typeof error);
 
 const KINDS = ['entities', 'edges', 'aggregates', 'derived'] as const;
 
@@ -111,6 +119,18 @@ function splitAcrossCalls(nodeCalls: ReadonlyMap<string, ReadonlySet<number>>, e
   return false;
 }
 
+/** The entities of this source at the ends of the relationships read that no read returned, each once. */
+function endsNotRead(sourceId: string, nodes: ReadonlyMap<string, GraphNode>, edges: ReadonlyMap<string, GraphEdge>): ElementRefs {
+  const missing = new Map<string, GraphNode['ref']>();
+  for (const edge of edges.values()) {
+    for (const end of [edge.from, edge.to]) {
+      const key = canonical(end);
+      if (end.sourceId === sourceId && !nodes.has(key)) missing.set(key, { sourceId: end.sourceId, entityType: end.entityType, stableId: end.stableId });
+    }
+  }
+  return { entities: [...missing.values()], edges: [], aggregates: [], derived: [] };
+}
+
 /** For `shared_identifiers`, the input without the identifier nodes the gate marked on the stop list and the links that end at them, as patterns skip them; every other tool keeps the whole input. */
 function withoutStopListed(options: Pick<AnalysisInputOptions, 'tool' | 'roles'>, nodes: readonly GraphNode[], edges: readonly GraphEdge[]): { readonly nodes: readonly GraphNode[]; readonly edges: readonly GraphEdge[]; readonly left: number } {
   if (options.tool !== 'shared_identifiers') return { nodes, edges, left: 0 };
@@ -134,7 +154,9 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
   const reader = options.request.readElements;
   if (investigationId === undefined || reader === undefined) return { status: 'failed', code: 'not-readable' };
   const references = sizeOf(refs);
-  const chunks = chunksOf(refs);
+  // the chunks of the references named, then, once, the chunks of the ends of the relationships they returned that no read returned, so a relationship named alone comes with its ends
+  const chunks = [...chunksOf(refs)];
+  let endsAsked = false;
   const isAborted = (): boolean => options.signal?.aborted === true;
   const nodes = new Map<string, GraphNode>();
   const edges = new Map<string, GraphEdge>();
@@ -153,7 +175,8 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
     const joined = splitAcrossCalls(nodeCalls, edgeCalls) ? ({ quality: 'unknown', scope: 'not-retrieved' } as CountLabel) : notRetrievedOf(notRetrieved, incomplete);
     return { references, reads, nodes: nodes.size, edges: edges.size, unresolved, leftOutForExport: omitted, unread, failed, notRetrieved: joined, uncounted, ...(stoppedBy === undefined ? {} : { stoppedBy }) };
   };
-  for (const [call, chunk] of chunks.entries()) {
+  for (let call = 0; call < chunks.length; call += 1) {
+    const chunk = chunks[call] as ElementRefs;
     if (isAborted()) stoppedBy = 'cancelled';
     else if (!options.charge()) stoppedBy = 'budget';
     if (stoppedBy !== undefined) {
@@ -170,6 +193,7 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
       failed += sizeOf(chunk);
       unread += chunks.slice(call + 1).reduce((total, rest) => total + sizeOf(rest), 0);
       if (isAborted()) return { status: 'stopped', reason: 'cancelled', retrieval: { ...retrievalOf(), stoppedBy: 'cancelled' } };
+      options.onFault?.({ at: 'read', error: kindOf(error) });
       return { status: 'failed', code: 'unexpected-error', retrieval: retrievalOf() };
     } finally {
       options.release?.();
@@ -190,6 +214,10 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
     uncounted += reading.uncounted;
     unresolved += reading.unresolved;
     omitted ||= reading.omitted;
+    if (call === chunks.length - 1 && !endsAsked) {
+      endsAsked = true;
+      chunks.push(...chunksOf(endsNotRead(options.scope.sourceId, nodes, edges)));
+    }
   }
   const retrieval = retrievalOf();
   const incomplete = unread > 0 || unresolved > 0 || omitted;
@@ -208,5 +236,6 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
   const stopListed: CountLabel | undefined = kept.left === 0 ? undefined : { quality: incomplete ? 'lowerBound' : 'exact', value: kept.left, scope: 'input' };
   if (built.status === 'ok') return { status: 'ok', projection: built.projection, report: { ...built.report, ...(stopListed === undefined ? {} : { stopListedIdentifiers: stopListed }) }, retrieval };
   if (built.code === 'over-limit') return { status: 'refused', code: built.counts.nodes.quality !== 'unknown' && built.counts.nodes.value !== undefined && built.counts.nodes.value > built.counts.maxElements ? 'limit-elements' : 'limit-edges', counts: built.counts, retrieval };
+  options.onFault?.({ at: 'projection', issues: built.issues });
   return { status: 'failed', code: 'unexpected-error', retrieval };
 }

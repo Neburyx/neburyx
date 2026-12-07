@@ -10,6 +10,7 @@ import {
   LEASE_MS,
   HEARTBEAT_MS,
   initialSummary,
+  FAILED_STEP_STATES,
   sumCounts,
   RETENTION_MS,
   STATUS_WINDOW_MS,
@@ -1137,7 +1138,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
           await endRun('failed', 'plan-error');
           return;
         }
-        await endRun(result, undefined);
+        // a plan that found nothing while one of its steps gave no usable answer did not check everything: it ends finished, partial by its steps; a step that answered in part leaves found nothing, partial by that step
+        await endRun(result === 'found-nothing' && summaryNow().some((entry) => FAILED_STEP_STATES.has(entry.state)) ? 'finished' : result, undefined);
       } catch (error) {
         if (error instanceof RunEnded) return;
         await endRun('failed', isAuditFailure(error) ? 'audit' : 'plan-error');

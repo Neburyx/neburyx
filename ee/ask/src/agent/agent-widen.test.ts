@@ -72,12 +72,12 @@ describe('the widening\'s names', () => {
     expect(read).toEqual({ neighbourTypes: [first, second, third].sort(), relationshipTypes: [plain, timed].sort(), timedRelationshipTypes: [timed], ends: ends.slice(0, 2), today: '2026-03-31' });
   });
 
-  it('are none without a mapping, and the plan then neither widens nor notes it', async () => {
+  it('are none without a mapping, and the plan then does not widen and says why', async () => {
     expect(widenScopeOf(undefined, undefined, undefined, [], '2026-03-31')).toEqual({ neighbourTypes: [], relationshipTypes: [], timedRelationshipTypes: [], ends: [], today: '2026-03-31' });
     const run = budgeted(plenty());
     await lookForMePlan(selection, [], PLAN_CONSTANTS, widenScopeOf(undefined, undefined, undefined, [], '2026-03-31'))(run.handle);
     expect(run.calls).toEqual([]);
-    expect(run.notes.filter(([stepKey]) => stepKey === 'widen' )).toEqual([]);
+    expect(run.notes.filter(([stepKey]) => stepKey === 'widen')).toEqual([['widen', { code: 'nothing-to-widen-along' }]]);
   });
 });
 
@@ -100,6 +100,22 @@ describe('the widening', () => {
     const none = budgeted(plenty());
     await lookForMePlan(selection, [], PLAN_CONSTANTS, scope({ ends: [] }))(none.handle);
     expect(none.calls).toEqual([]);
+    expect(none.notes.filter(([stepKey]) => stepKey === 'widen')).toEqual([['widen', { code: 'nothing-to-widen-along' }]]);
+  });
+
+  it('says it had no entity to widen from when the selection read returned none, and makes no call', async () => {
+    const run = budgeted(plenty());
+    const relationshipsOnly: PlanSelection = { entities: [], relationships: [{ sourceId: SOURCE, type: 'LINKS', from: 'Alpha', to: 'Beta', stableId: 'l-1' }] as never };
+    await lookForMePlan(relationshipsOnly, [], PLAN_CONSTANTS, scope())({ ...run.handle, step: async (stepKey, request) => (stepKey === 'read-selection' ? { ok: true, text: '', stepId: 's0', outcome: 'ok', references: [], findings: [] } : run.handle.step(stepKey, request)) });
+    expect(run.calls).toEqual([]);
+    expect(run.notes.filter(([stepKey]) => stepKey === 'widen')).toEqual([['widen', { code: 'no-entity-to-widen-from' }]]);
+  });
+
+  it('notes no reason when it made a call, even one that returned nothing', async () => {
+    const run = budgeted(plenty());
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope())(run.handle);
+    expect(run.calls.length).toBeGreaterThan(0);
+    expect(run.notes.filter(([stepKey]) => stepKey === 'widen')).toEqual([]);
   });
 
   it('reads again in each time window over the relationship types that carry a time, the window ending on the run\'s day', async () => {

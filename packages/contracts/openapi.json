@@ -7071,7 +7071,9 @@
                       "rapid-movement-cancelled",
                       "rapid-movement-deadline",
                       "groups-cut",
-                      "members-cut"
+                      "members-cut",
+                      "budget",
+                      "edges-without-end"
                     ]
                   }
                 },
@@ -7248,7 +7250,9 @@
                           "confirmation-expired",
                           "cost-unknown",
                           "over-allowance",
-                          "wait-not-held"
+                          "wait-not-held",
+                          "nothing-to-widen-along",
+                          "no-entity-to-widen-from"
                         ]
                       },
                       "position": {
@@ -7362,7 +7366,9 @@
                     "confirmation-expired",
                     "cost-unknown",
                     "over-allowance",
-                    "wait-not-held"
+                    "wait-not-held",
+                    "nothing-to-widen-along",
+                    "no-entity-to-widen-from"
                   ]
                 },
                 "call": {

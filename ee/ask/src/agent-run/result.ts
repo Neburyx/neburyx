@@ -116,7 +116,7 @@ export function resultOf(row: RunRow, leads: readonly AgentRunLead[], readable: 
     runId: row.id,
     state: row.state as Result['state'],
     planVersion: row.planVersion,
-    partial: limitReached && status.partial,
+    partial: status.partial,
     ...(limitReached && status.notRead !== undefined ? { notRead: status.notRead } : {}),
     usage: { reads: { ...status.usage.reads } },
     bounds: { hops: bounds.hops, windowsDays: [...bounds.windowsDays] },

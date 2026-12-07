@@ -131,6 +131,11 @@ export function descriptorFault(descriptor: PlanDescriptor, maxSteps: number): D
   return undefined;
 }
 
+/** The states of a step that gave no usable answer: a run that holds one never found nothing, since that step checked nothing. */
+export const FAILED_STEP_STATES: ReadonlySet<SummaryEntry['state']> = new Set(['failed', 'refused', 'stopped']);
+/** The states of a step that did not complete its check: those that gave no usable answer, and one that answered for part of what it checked. A run that holds one is partial. */
+export const INCOMPLETE_STEP_STATES: ReadonlySet<SummaryEntry['state']> = new Set([...FAILED_STEP_STATES, 'partial']);
+
 export const initialSummary = (descriptor: PlanDescriptor): readonly SummaryEntry[] => descriptor.steps.map((step) => ({ key: step.key, producesLeads: step.producesLeads, state: 'not run' }));
 
 /** The one state of a plan step from the states of its calls: running if any is in flight, else waiting, failed, stopped, refused (all refused), partial (any partial, or refused mixed with others), else done. */

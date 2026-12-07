@@ -51,8 +51,9 @@ export const agentRunResultPatternSchema = z.strictObject({
 });
 
 /**
- * The result of a run for the person who started it, every reference re-authorized now for the viewer: the leads, the plan's version and the configured bounds of its widening, the steps and the patterns, the charged read units, and, for a
- * retained result of a run that reached a limit, `partial` and `notRead` as the status gives them. When more leads were found than shown, `leadsNotShown` says so with no number. No value, no title.
+ * The result of a run for the person who started it, every reference re-authorized now for the viewer: the leads, the plan's version and the configured bounds of its widening, the steps and the patterns, the charged read units, `partial`
+ * as the status gives it (a retained result of a run that reached a limit after a completed step, or a run one of whose steps failed, was refused, stopped or ended partial, that step named in `steps`), and `notRead` for the retained result
+ * of a run that reached a limit. When more leads were found than shown, `leadsNotShown` says so with no number. No value, no title.
  */
 export const agentRunResultResponseSchema = z.strictObject({
   runId: z.uuid(),

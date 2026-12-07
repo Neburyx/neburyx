@@ -117,13 +117,14 @@ describe('the pack\'s patterns in the plan', () => {
   it('notes no-pattern-defined for a pack with none, makes no pattern call and still finishes', async () => {
     const { handle, log } = recorder();
     expect(await lookForMePlan(selection, [], PLAN_CONSTANTS)(handle)).toBe('finished');
-    expect(log).toEqual([['step', 'read-selection', 'get_elements', undefined], ['note', 'run-patterns', { code: 'no-pattern-defined' }]]);
+    expect(log).toEqual([['step', 'read-selection', 'get_elements', undefined], ['note', 'widen', { code: 'nothing-to-widen-along' }], ['note', 'run-patterns', { code: 'no-pattern-defined' }]]);
   });
 
   it('calls each pattern in the pack\'s order with its position, and notes not-offered with the position for one the run does not offer', async () => {
     const { handle, log } = recorder((position) => (position === 1 ? 'not-offered' : 'ok'));
     await lookForMePlan(selection, [preset('a'), definition('b'), preset('c')], PLAN_CONSTANTS)(handle);
     expect(log.slice(1)).toEqual([
+      ['note', 'widen', { code: 'nothing-to-widen-along' }],
       ['step', 'run-patterns', packPatternToolName(0), { position: 0 }],
       ['step', 'run-patterns', packPatternToolName(1), { position: 1 }],
       ['note', 'run-patterns', { code: 'not-offered', position: 1 }],
@@ -136,7 +137,7 @@ describe('the pack\'s patterns in the plan', () => {
     const { handle, log } = recorder((position) => (position === 4 ? 'invalid-arguments' : 'ok'));
     const unknownTemplate: PackPattern = { ...preset('x'), form: { kind: 'preset', template: 'no-such-template' as never, parameters: { anchor: 'widget' } } };
     await lookForMePlan(selection, [definition('bad', []), unknownTemplate, preset('noStart', ''), preset('good'), definition('refused')], PLAN_CONSTANTS)(handle);
-    const notes = log.filter((entry) => (entry as unknown[])[0] === 'note');
+    const notes = log.filter((entry) => (entry as unknown[])[0] === 'note' && (entry as unknown[])[1] === 'run-patterns');
     expect(notes).toEqual([0, 1, 2, 4].map((position) => ['note', 'run-patterns', { code: position === 2 ? 'no-anchor-parameter' : 'invalid-definition', position }]));
     expect(log.filter((entry) => (entry as unknown[])[0] === 'step').map((entry) => (entry as unknown[])[3])).toEqual([undefined, { position: 3 }, { position: 4 }]);
   });

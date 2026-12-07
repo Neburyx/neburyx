@@ -130,13 +130,14 @@ describe.each(SHAPES)('the projection from the roles, $name', (s) => {
     expect(projection.edges[0]).not.toHaveProperty('observedAt');
   });
 
-  it('holds no placeholder for an element the gate did not return, and counts an edge whose end is missing', () => {
+  it('holds no placeholder for an element the gate did not return, and counts an edge whose end is missing, as a relationship not in the projection: never an exact coverage', () => {
     const far = node(s.ident, 'F');
     const edge = stored(s.plainRel, a, far, 'E1');
-    const { projection, report } = project({ nodes: [a], edges: [edge] }, rolesOf(s));
+    const { projection, report } = project({ nodes: [a], edges: [edge], read: { ...READ, notRetrieved: { quality: 'exact', value: 0, scope: 'not-retrieved' } } }, rolesOf(s));
     expect(projection.nodes).toHaveLength(1);
     expect(projection.edges).toEqual([]);
     expect(report.edgesWithoutEnd).toEqual({ quality: 'exact', value: 1, scope: 'input' });
+    expect(projection.coverage.notRetrieved).toEqual({ quality: 'lowerBound', value: 1, scope: 'not-retrieved' });
   });
 
   it('leaves out and counts an element of another source, and counts derived edges as not projected', () => {
@@ -179,6 +180,7 @@ describe.each(SHAPES)('the projection from the roles, $name', (s) => {
 
   it('refuses a projection the library does not accept, rather than cutting it', () => {
     const outcome = buildProjection({ sourceId: SOURCE }, { nodes: [node(s.party, '')], edges: [], roles: rolesOf(s), read: READ, limits: LIMITS });
-    expect(outcome).toEqual({ status: 'refused', code: 'unexpected-error' });
+    expect(outcome).toEqual({ status: 'refused', code: 'unexpected-error', issues: [expect.objectContaining({ path: expect.stringMatching(/^nodes\.0\./) })] });
+    expect(JSON.stringify(outcome)).not.toContain(s.party);
   });
 });

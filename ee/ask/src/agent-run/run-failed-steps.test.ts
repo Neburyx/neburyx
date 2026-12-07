@@ -15,7 +15,7 @@ const call = { callId: 'c1', name: 'a_tool', args: {} };
 const PAST_SETTLEMENT_MS = 5_000;
 
 /** How the scripted step ends: it answers, fails after reads, or runs until the run's signal stops it; `audit-refused` is a step whose own event was not stored. */
-type Ending = 'answers' | 'fails' | 'until-stopped' | 'audit-refused';
+type Ending = 'answers' | 'answers-failed' | 'fails' | 'until-stopped' | 'audit-refused';
 
 interface World {
   readonly store: MemoryAgentRunStore;
@@ -83,9 +83,9 @@ function agentOf(w: World, limits = DEFAULT_RUN_LIMITS) {
         failed = undefined;
         steps += 1;
         const stepId = `step-${steps}`;
-        if (w.ending === 'answers') {
+        if (w.ending === 'answers' || w.ending === 'answers-failed') {
           reads += 1;
-          return { text: 't', stepId, outcome: 'ok' as const, entry: { tool: 'a_tool', kind: 'read' as const, coverage: ['exact' as const], cost: { reads: 1, pages: 1, rows: 1, timeMs: 1 }, references: [`ref-${steps}`] } };
+          return { text: 't', stepId, outcome: w.ending === 'answers' ? ('ok' as const) : ('failed' as const), entry: { tool: 'a_tool', kind: 'read' as const, coverage: ['exact' as const], cost: { reads: 1, pages: 1, rows: 1, timeMs: 1 }, references: [`ref-${steps}`] } };
         }
         if (w.ending === 'audit-refused') throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
         reads += 2;
@@ -192,6 +192,22 @@ describe('a step that ends in an error after it ran', () => {
     const id = await startOn(agentOf(w), oneStep);
     expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'store' });
     expect(closedOf(w)).toHaveLength(1);
+  });
+});
+
+describe('a step whose tool answered failed while the run went on', () => {
+  it('turns the plan\'s found-nothing into finished, since the check did not complete, and the status says partial with the step failed', async () => {
+    const w = world();
+    const plan: RunPlan = async (run) => {
+      await run.step('look', call);
+      w.ending = 'answers-failed';
+      await run.step('dig', call);
+      return 'found-nothing';
+    };
+    const id = await startOn(agentOf(w), plan);
+    const row = rowOf(w, id);
+    expect(row.state).toBe('finished');
+    expect(row.summary.map((entry) => entry.state)).toEqual(['done', 'failed']);
   });
 });
 

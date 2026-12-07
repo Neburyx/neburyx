@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphNode } from '@neburyx/contracts';
+import { AGGREGATE_MEMBERS_SCOPE, type GraphEdge, type GraphNode } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { buildProjection } from './build.js';
 import { NO_ROLES } from './roles.js';
@@ -52,6 +52,15 @@ describe.each(SHAPES)('an aggregate in the projection, $name', (s) => {
     expect(projection.edges[0]).toMatchObject({ ref: { form: 'aggregate', type: s.rel, from: a.ref, to: b.ref }, memberCount: count, memberData: 'none', observedFirst: '2026-01-01T00:00:00Z', observedLast: '2026-02-01T00:00:00Z' });
     expect(projection.edges[0]).not.toHaveProperty('members');
     expect((projection.edges[0] as { amount?: unknown }).amount).toBeUndefined();
+  });
+
+  it.each([
+    ['exact', { quality: 'exact', value: 7, scope: AGGREGATE_MEMBERS_SCOPE }],
+    ['unknown', { quality: 'unknown', scope: AGGREGATE_MEMBERS_SCOPE }],
+  ] as const)('builds the projection from an aggregate whose %s count carries the scope the gate gives it, in the scope of members the library reads', (_name, count) => {
+    const { projection } = project([aggregate(s.rel, a, b, count), aggregate(s.rel, b, a, count)]);
+    expect(projection.edges).toHaveLength(2);
+    for (const edge of projection.edges) expect(edge && 'memberCount' in edge ? edge.memberCount.scope : undefined).toBe('members');
   });
 
   it('keeps an unknown count unknown with no value, and never turns it into a number', () => {

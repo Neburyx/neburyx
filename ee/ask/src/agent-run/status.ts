@@ -1,5 +1,5 @@
 import { ExtensionRefusal, agentRunStatusParamsSchema, agentRunStatusQuerySchema, agentRunStatusResponseSchema, type AgentRunStatusParams, type AgentRunStatusResponse, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
-import type { RunRow } from './model.js';
+import { INCOMPLETE_STEP_STATES, type RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
 
 /** What the host holds for a source and a person now: the versions a run is bound to. */
@@ -36,7 +36,7 @@ export function statusOf(row: RunRow, nowMs: number, matches: boolean): AgentRun
     runId: row.id,
     state: row.state,
     ...(row.cause === undefined ? {} : { cause: row.cause }),
-    partial: row.state === 'limit-reached' && completed,
+    partial: (row.state === 'limit-reached' && completed) || ((row.state === 'finished' || row.state === 'found-nothing') && row.summary.some((entry) => INCOMPLETE_STEP_STATES.has(entry.state))),
     elapsedMs,
     usage: {
       reads: { used: row.usage.reads, limit: row.limits.reads },

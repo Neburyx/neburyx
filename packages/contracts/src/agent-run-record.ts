@@ -26,9 +26,12 @@ export const agentRunEntrySchema = z.strictObject({
 });
 export type AgentRunEntry = z.infer<typeof agentRunEntrySchema>;
 
-/** What an analysis did not do, as the library names it: a limit it stopped at, a cancel or a deadline, the same for each part of a flow summary, and a list the ranking cut. A closed list of codes; none names a value. */
+/**
+ * What an analysis did not do, as the library names it: a limit it stopped at, a cancel or a deadline, the same for each part of a flow summary, and a list the ranking cut; and what its input lacked, as the host names it: the reads ended by the run's read budget
+ * (`budget`), and relationships read but left out because an end of theirs was not read (`edges-without-end`). A closed list of codes; none names a value.
+ */
 const STOPS = ['limit-path-length', 'limit-cycles', 'limit-steps', 'cancelled', 'deadline'] as const;
-export const AGENT_LEAD_NOT_DONE_CODES = [...STOPS, ...STOPS.map((code) => `fan-${code}` as const), ...STOPS.map((code) => `rapid-movement-${code}` as const), 'groups-cut', 'members-cut'] as const;
+export const AGENT_LEAD_NOT_DONE_CODES = [...STOPS, ...STOPS.map((code) => `fan-${code}` as const), ...STOPS.map((code) => `rapid-movement-${code}` as const), 'groups-cut', 'members-cut', 'budget', 'edges-without-end'] as const;
 
 /** A labelled count of a finding's own size: a number with its quality, or `unknown` with none. */
 const leadSizeSchema = z.discriminatedUnion('quality', [z.strictObject({ quality: z.enum(['exact', 'estimated', 'lowerBound']), value: wholeCount }), z.strictObject({ quality: z.literal('unknown') })]);
