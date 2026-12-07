@@ -1,0 +1,487 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { randomUUID } from 'node:crypto';
+import { readFileSync, rmSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { AGENT_RUN_SELECTION_MAX, agentRunStatusResponseSchema, entityViewKey, errorBodySchema, errorResponseSchema, ExtensionRefusal, type AuditEvent, type ExtensionRequest, type ExtensionRoute, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
+import { createAgentRunStartRoute, createEnterpriseExtension, createMemoryAgentRunStore, RUN_ANSWER_NOT_KEPT_ACTION, runTraceOf, type RunAuditReader, type StartResult } from '@neburyx/ee-ask';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { registeredRoutesOf } from '../app.js';
+import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
+import { exportWebRoot, startExportRig } from '../testing/export-rig.js';
+
+afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
+
+const SOURCE = 'demo';
+const W1 = entityViewKey({ sourceId: SOURCE, entityType: 'widget', stableId: 'W-1' });
+const W2 = entityViewKey({ sourceId: SOURCE, entityType: 'widget', stableId: 'W-2' });
+const GONE = entityViewKey({ sourceId: SOURCE, entityType: 'widget', stableId: 'W-404' });
+const reader: RunAuditReader = async () => ({ started: undefined, closed: undefined, steps: 0, refusedSteps: 0, duplicateSteps: 0 });
+let sequence = 0;
+const newKey = (): string => `agent-start-${String((sequence += 1)).padStart(8, '0')}`;
+
+/** A model service that fails the test if it is ever called: the agent's plan makes no model call. */
+async function countingModel(): Promise<{ readonly server: Server; readonly url: string; readonly calls: () => number }> {
+  let calls = 0;
+  const server = createServer((_request, response) => {
+    calls += 1;
+    response.writeHead(500).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, calls: () => calls };
+}
+
+interface RigOptions {
+  readonly answer?: (call: ExecuteCall) => ExecuteOutcome | Promise<ExecuteOutcome> | undefined;
+  readonly deny?: () => boolean;
+  readonly policyVersion?: () => string;
+  /** The durable writer refuses the events of these actions. */
+  readonly failDurable?: (action: string) => boolean;
+  /** Changes the extension's routes before the application mounts them. */
+  readonly wrapRoute?: (route: ExtensionRoute) => ExtensionRoute;
+  /** The person the application answers for, by id; absent, the local one. */
+  readonly principalId?: () => string | undefined;
+}
+
+/** The real application with the real enterprise extension, the agent alone on (no provider, every AI feature off), over the real gate and a scripted source. */
+async function agentRig(options: RigOptions = {}) {
+  const model = await countingModel();
+  const durable: AuditEvent[] = [];
+  const runs = createMemoryAgentRunStore();
+  const extension = createEnterpriseExtension({
+    modelBaseUrl: model.url,
+    agentStores: { runStore: () => Object.assign(Object.create(runs) as typeof runs, { close: async () => undefined }), auditReader: () => ({ read: reader, close: async () => undefined }) },
+  });
+  const configured = await extension.configure?.({}, {}, { sourceIds: [SOURCE], features: { ask: false, summary: false, assistant: false }, agent: { wanted: true, explicit: true, only: true } });
+  expect(configured).toEqual({ ok: true });
+  const stores = extension.openStores?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => randomUUID(), onConnectionError: () => undefined });
+  const sink = { record: async (event: AuditEvent) => {
+    if (options.failDurable?.(event.action) === true) throw new Error('the durable writer is down');
+    durable.push(event);
+  } };
+  extension.attachAudit?.(sink);
+  extension.attachDurableAudit?.(sink);
+  const wrapped = extension.routeGroups.map((group) => ({ routes: group.routes.map((route) => options.wrapRoute?.(route) ?? route) }));
+  const mounted = options.wrapRoute === undefined ? extension : new Proxy(extension, { get: (target, name) => (name === 'routeGroups' ? wrapped : Reflect.get(target, name, target)) });
+  const rig = await startExportRig({ extension: mounted, previewOn: true, directAudit: true, ...(options.answer === undefined ? {} : { answer: options.answer }), ...(options.deny === undefined ? {} : { deny: options.deny }), ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }), ...(options.principalId === undefined ? {} : { principal: () => { const id = options.principalId?.(); return id === undefined ? {} : { id }; } }) });
+  const investigation = await rig.open();
+  const url = `/v1/agent/investigations/${investigation.id}/runs`;
+  const start = (payload: unknown = { sourceId: SOURCE, selection: [W1] }, key: string | null = newKey(), id = investigation.id) =>
+    rig.app.inject({ method: 'POST', url: `/v1/agent/investigations/${id}/runs`, headers: { 'content-type': 'application/json', ...(key === null ? {} : { 'idempotency-key': key }) }, payload: payload as object });
+  const runCount = () => runs.rows.size;
+  /** The source reads the run made, by the gate's own events of the run's trace. */
+  const runReads = () => rig.events.filter((event) => event.traceId.startsWith('run-') && event.action === 'graph.read_refs');
+  const status = async (runId: string) => agentRunStatusResponseSchema.parse((await rig.app.inject({ url: `${url}/${runId}` })).json());
+  const ended = async (runId: string) => {
+    await vi.waitFor(async () => expect(['running', 'waiting']).not.toContain((await status(runId)).state), { timeout: 5_000, interval: 10 });
+    return status(runId);
+  };
+  const stop = async (): Promise<void> => {
+    await stores?.stopRuns?.();
+    await rig.stop();
+    await stores?.close();
+    model.server.closeAllConnections();
+    await new Promise<void>((resolve) => model.server.close(() => resolve()));
+  };
+  return { rig, investigation, url, start, status, ended, durable, runs, runCount, runReads, model, stop };
+}
+
+type Rig = Awaited<ReturnType<typeof agentRig>>;
+
+const errorOf = (answer: { json: () => unknown }) => errorBodySchema.parse(answer.json()).error;
+const runEvents = (rig: Rig, runId: string) => rig.durable.filter((event) => event.traceId === runTraceOf(runId));
+const actions = (rig: Rig, runId: string) => runEvents(rig, runId).map((event) => event.action);
+
+
+/** A release the scripted source waits for before it answers a read of elements (with nothing found): a run that reads is held in progress until the test lets it go. */
+function heldReads() {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const answer = (call: ExecuteCall): Promise<ExecuteOutcome> | undefined => (call.templateId === 'entity-load-many' ? gate.then(() => ({ status: 'rows', rows: [] })) : undefined);
+  return { release, answer };
+}
+
+const expectRefusal = (answer: { statusCode: number; json: () => unknown }, status: number, code: string, retryable: boolean, details?: Record<string, unknown>) => {
+  expect(answer.statusCode).toBe(status);
+  // the strict schema the web client reads errors with takes the body too
+  expect(errorResponseSchema.safeParse(answer.json()).success).toBe(true);
+  const error = errorOf(answer);
+  expect(error.code).toBe(code);
+  expect(error.retryable).toBe(retryable);
+  if (details === undefined) expect(error.details).toBeUndefined();
+  else expect(error.details).toEqual(details);
+};
+
+describe('the body of a start (failure cases first)', () => {
+  it.each([
+    ['a limit', { limits: { reads: 1 } }],
+    ['a read limit', { reads: 100 }],
+    ['a plan', { plan: { version: 'mine', steps: [] } }],
+    ['a prompt', { prompt: 'look harder' }],
+    ['a tool name', { tool: 'get_elements' }],
+    ['an unknown field', { extra: true }],
+  ])('refuses %s with INVALID_REQUEST, and nothing starts or is read', async (_name, extra) => {
+    const rig = await agentRig();
+    const answer = await rig.start({ sourceId: SOURCE, selection: [W1], ...extra });
+    expectRefusal(answer, 400, 'INVALID_REQUEST', false);
+    expect(rig.runCount()).toBe(0);
+    expect(rig.runReads()).toEqual([]);
+    await rig.stop();
+  });
+
+  it('refuses an empty selection and one above the plan\'s bound, never cutting it', async () => {
+    const rig = await agentRig();
+    const keys = Array.from({ length: AGENT_RUN_SELECTION_MAX + 1 }, (_unused, index) => entityViewKey({ sourceId: SOURCE, entityType: 'widget', stableId: `W-${index}` }));
+    expectRefusal(await rig.start({ sourceId: SOURCE, selection: [] }), 400, 'INVALID_REQUEST', false);
+    expectRefusal(await rig.start({ sourceId: SOURCE, selection: keys }), 400, 'INVALID_REQUEST', false);
+    expect((await rig.start({ sourceId: SOURCE, selection: keys.slice(0, AGENT_RUN_SELECTION_MAX) })).statusCode).toBe(200);
+    await rig.stop();
+  });
+
+  it('refuses a key of another source, a repeated key and a derived relationship as INVALID_REQUEST', async () => {
+    const rig = await agentRig();
+    const derived = JSON.stringify(['edge', SOURCE, 'derived', 'rule-1', W1, W2]);
+    for (const selection of [[entityViewKey({ sourceId: 'other', entityType: 'widget', stableId: 'W-1' })], [W1, W1], [derived], ['not a key']]) expectRefusal(await rig.start({ sourceId: SOURCE, selection }), 400, 'INVALID_REQUEST', false);
+    expect(rig.runCount()).toBe(0);
+    await rig.stop();
+  });
+
+  it('refuses a source other than the investigation\'s with agent-source-mismatch before the start and before any read', async () => {
+    const rig = await agentRig();
+    const before = rig.rig.events.length;
+    const answer = await rig.start({ sourceId: 'other', selection: [entityViewKey({ sourceId: 'other', entityType: 'widget', stableId: 'W-1' })] });
+    expectRefusal(answer, 400, 'INVALID_REQUEST', false, { reason: 'agent-source-mismatch' });
+    expect(errorOf(answer).message).toBe('The source named is not the source of this investigation.');
+    expect(rig.runCount()).toBe(0);
+    expect(rig.durable).toEqual([]);
+    expect(rig.rig.events.slice(before)).toEqual([]);
+    await rig.stop();
+  });
+});
+
+describe('the investigation and the source of a start (failure cases first)', () => {
+  it('answers NOT_FOUND for an unknown, a deleted and another person\'s investigation before the handler, and nothing starts', async () => {
+    const person = { id: undefined as string | undefined };
+    const rig = await agentRig({ principalId: () => person.id });
+    expectRefusal(await rig.start(undefined, newKey(), '0192f000-0000-7000-8000-00000000dead'), 404, 'NOT_FOUND', false);
+    person.id = '0192f000-0000-7000-8000-0000000000b2';
+    expectRefusal(await rig.start(), 404, 'NOT_FOUND', false);
+    person.id = undefined;
+    const removed = await rig.rig.app.inject({ method: 'DELETE', url: `/v1/investigations/${rig.investigation.id}`, headers: { 'if-match': `"${rig.investigation.version}"` } });
+    expect(removed.statusCode).toBe(200);
+    expectRefusal(await rig.start(), 404, 'NOT_FOUND', false);
+    expect(rig.runCount()).toBe(0);
+    expect(rig.durable).toEqual([]);
+    await rig.stop();
+  });
+
+  it('answers the same SOURCE_UNAVAILABLE run-source-unavailable body for a source the person lost and for one that cannot be read, saying nothing of the login', async () => {
+    const denied = { now: false };
+    const lost = await agentRig({ deny: () => denied.now });
+    denied.now = true;
+    const lostAnswer = await lost.start();
+    const unreadable = await agentRig({
+      wrapRoute: (route) => ({ ...route, handler: (request) => route.handler({ ...request, investigationReadable: () => Promise.reject(new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' })) }) }),
+    });
+    const unreadableAnswer = await unreadable.start();
+    for (const answer of [lostAnswer, unreadableAnswer]) {
+      expectRefusal(answer, 503, 'SOURCE_UNAVAILABLE', false, { reason: 'run-source-unavailable' });
+      expect(errorOf(answer).message).toBe('The source cannot be read for this run.');
+      expect(JSON.stringify(answer.json())).not.toMatch(/login|access|permission/i);
+    }
+    const { traceId: _one, ...first } = errorOf(lostAnswer);
+    const { traceId: _two, ...second } = errorOf(unreadableAnswer);
+    expect(first).toEqual(second);
+    expect(lost.runCount() + unreadable.runCount()).toBe(0);
+    await lost.stop();
+    await unreadable.stop();
+  });
+
+  it.each(['closed', 'archived'])('answers CONFLICT investigation-read-only with no status for a %s investigation, and nothing starts', async (state) => {
+    const rig = await agentRig();
+    const changed = await rig.rig.app.inject({ method: 'POST', url: `/v1/investigations/${rig.investigation.id}/status`, payload: { status: state, expectedVersion: rig.investigation.version } });
+    expect(changed.statusCode).toBe(200);
+    // the run store reads the investigation's status in the same statement as the insert; the memory store is told
+    rig.runs.closedInvestigations.add(rig.investigation.id);
+    const answer = await rig.start();
+    expectRefusal(answer, 409, 'CONFLICT', false, { reason: 'investigation-read-only' });
+    expect(rig.runCount()).toBe(0);
+    await rig.stop();
+  });
+
+  it('counts a selection reference the gate does not return as not read, and it is no error', async () => {
+    const rig = await agentRig();
+    const answer = await rig.start({ sourceId: SOURCE, selection: [W1, GONE] });
+    expect(answer.statusCode).toBe(200);
+    const { runId } = answer.json() as { runId: string };
+    expect((await rig.ended(runId)).state).toBe('finished');
+    expect(rig.runReads().map((event) => event.detail)).toEqual([{ counts: { nodes: 1, edges: 0, missing: 1 } }]);
+    const step = runEvents(rig, runId).find((event) => event.action === 'assistant.turn.step');
+    expect(step).toMatchObject({ result: 'partial', detail: { step: { outcome: 'partial' } } });
+    await rig.stop();
+  });
+});
+
+describe('who may start, and one run at a time', () => {
+  it('declares the principal permission, so a call with no person is refused before the handler as every route of a person is', async () => {
+    const rig = await agentRig();
+    expect(registeredRoutesOf(rig.rig.app).filter((route) => route.url === '/v1/agent/investigations/:id/runs')).toEqual([{ method: 'POST', url: '/v1/agent/investigations/:id/runs', permission: 'principal' }]);
+    await rig.stop();
+  });
+
+  it('refuses a second run of a person with CONFLICT run-in-progress and only that person\'s run ID; the 409 replays under its key and a fresh key is needed', async () => {
+    const held = heldReads();
+    const rig = await agentRig({ answer: held.answer });
+    const first = await rig.start();
+    const { runId } = first.json() as { runId: string };
+    const key = newKey();
+    const second = await rig.start({ sourceId: SOURCE, selection: [W2] }, key);
+    expectRefusal(second, 409, 'CONFLICT', false, { reason: 'run-in-progress', runId });
+    expect(Object.keys(errorOf(second).details ?? {})).toEqual(['reason', 'runId']);
+    expect(rig.runCount()).toBe(1);
+    held.release();
+    await rig.ended(runId);
+    const replayed = await rig.start({ sourceId: SOURCE, selection: [W2] }, key);
+    expect(replayed.headers['idempotent-replay']).toBe('true');
+    expectRefusal(replayed, 409, 'CONFLICT', false, { reason: 'run-in-progress', runId });
+    expect(rig.runCount()).toBe(1);
+    expect((await rig.start({ sourceId: SOURCE, selection: [W2] }, newKey())).statusCode).toBe(200);
+    expect(rig.runCount()).toBe(2);
+    await rig.stop();
+  });
+});
+
+describe('a run reads through gate members built for the run, never the start request\'s', () => {
+  it('reads with the bound actor, investigation, source and mask and the run\'s trace after the request\'s signal was aborted and its answer sent', async () => {
+    const calledOnRequest: string[] = [];
+    const gateCalls: { traceId: string; aborted: boolean; scope?: unknown }[] = [];
+    const aborted = new AbortController();
+    aborted.abort();
+    const held = heldReads();
+    const poisoned = (name: string) => () => {
+      calledOnRequest.push(name);
+      return Promise.reject(new Error(`the start request's ${name} was called`));
+    };
+    const rig = await agentRig({
+      answer: held.answer,
+      wrapRoute: (route) =>
+        route.url !== '/v1/agent/investigations/:id/runs'
+          ? route
+          : {
+              ...route,
+              handler: (request: ExtensionRequest) => {
+                const gateFor = request.gateFor;
+                const watched: ExtensionRequest['gateFor'] = gateFor === undefined ? undefined : (context) => {
+                  const gate: RequestGate = gateFor(context);
+                  const readElements = gate.readElements;
+                  return { ...gate, ...(readElements === undefined ? {} : { readElements: (scope, refs) => (gateCalls.push({ traceId: context.traceId, aborted: context.signal.aborted, scope: { investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask } }), readElements(scope, refs)) }) };
+                };
+                return route.handler({ ...request, signal: aborted.signal, readElements: poisoned('readElements'), readSourceElements: poisoned('readSourceElements'), askRunner: poisoned('askRunner') as unknown as ExtensionRequest['askRunner'], ...(watched === undefined ? {} : { gateFor: watched }) });
+              },
+            },
+    });
+    const answer = await rig.start({ sourceId: SOURCE, selection: [W1], mask: true });
+    expect(answer.statusCode).toBe(200);
+    const { runId } = answer.json() as { runId: string };
+    // the answer is sent and the request's signal is aborted; only now does the source answer the run's read
+    held.release();
+    const status = await rig.ended(runId);
+    expect(status.state).toBe('finished');
+    expect(calledOnRequest).toEqual([]);
+    expect(gateCalls).toEqual([{ traceId: runTraceOf(runId), aborted: false, scope: { investigationId: rig.investigation.id, sourceId: SOURCE, mask: true } }]);
+    const principal = rig.durable[0]?.actorId;
+    expect(rig.runReads().map((event) => [event.actorId, event.sourceId, event.traceId])).toEqual([[principal, SOURCE, runTraceOf(runId)]]);
+    const step = runEvents(rig, runId).find((event) => event.action === 'assistant.turn.step');
+    // the held read answers with nothing found, so the step is partial: the durable step event is there with the bound actor, investigation, source and the run's trace
+    expect(step).toMatchObject({ actorId: principal, investigationId: rig.investigation.id, sourceId: SOURCE, traceId: runTraceOf(runId), result: 'partial' });
+    expect(runEvents(rig, runId).find((event) => event.action === 'agent.run.started')?.detail).toMatchObject({ run: { versions: { mask: true } } });
+    await rig.stop();
+  });
+});
+
+describe('a retried start never runs twice (failure cases first)', () => {
+  it('refuses a missing and a malformed key with INVALID_REQUEST, and nothing starts', async () => {
+    const rig = await agentRig();
+    expectRefusal(await rig.start(undefined, null), 400, 'INVALID_REQUEST', false);
+    expectRefusal(await rig.start(undefined, 'short'), 400, 'INVALID_REQUEST', false);
+    expectRefusal(await rig.start(undefined, 'not a key at all, it has spaces'), 400, 'INVALID_REQUEST', false);
+    expect(rig.runCount()).toBe(0);
+    await rig.stop();
+  });
+
+  it('answers CONFLICT for the same key with another body and for a repeat while the first call is still running', async () => {
+    const rig = await agentRig();
+    const key = newKey();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const insert = rig.runs.insert.bind(rig.runs);
+    const inserting = vi.spyOn(rig.runs, 'insert').mockImplementationOnce(async (...args) => {
+      await held;
+      return insert(...args);
+    });
+    const first = rig.start(undefined, key);
+    await vi.waitFor(() => expect(inserting).toHaveBeenCalled());
+    expectRefusal(await rig.start(undefined, key), 409, 'CONFLICT', false);
+    release();
+    expect((await first).statusCode).toBe(200);
+    expectRefusal(await rig.start({ sourceId: SOURCE, selection: [W2] }, key), 409, 'CONFLICT', false);
+    expect(rig.runCount()).toBe(1);
+    await rig.stop();
+  });
+
+  it('replays the first answer with Idempotent-Replay, also after the run has ended, and one run is stored', async () => {
+    const rig = await agentRig();
+    const key = newKey();
+    const first = await rig.start(undefined, key);
+    const { runId } = first.json() as { runId: string };
+    await rig.ended(runId);
+    const again = await rig.start(undefined, key);
+    expect(again.statusCode).toBe(200);
+    expect(again.headers['idempotent-replay']).toBe('true');
+    expect(again.json()).toEqual({ runId });
+    expect(rig.runCount()).toBe(1);
+    await rig.stop();
+  });
+
+  it('keeps apart a replay after the investigation was lost (NOT_FOUND), after the source was lost (ACCESS_DENIED) and after the policy changed (CONFLICT), and runs nothing', async () => {
+    const denied = { now: false };
+    const policy = { now: 'policy-1' };
+    const lostSource = await agentRig({ deny: () => denied.now, policyVersion: () => policy.now });
+    const key = newKey();
+    await lostSource.start(undefined, key);
+    denied.now = true;
+    expectRefusal(await lostSource.start(undefined, key), 403, 'ACCESS_DENIED', false);
+    denied.now = false;
+    policy.now = 'policy-2';
+    expectRefusal(await lostSource.start(undefined, key), 409, 'CONFLICT', false);
+    expect(lostSource.runCount()).toBe(1);
+    await lostSource.stop();
+
+    const lostInvestigation = await agentRig();
+    const other = newKey();
+    const { runId } = (await lostInvestigation.start(undefined, other)).json() as { runId: string };
+    await lostInvestigation.ended(runId);
+    const removed = await lostInvestigation.rig.app.inject({ method: 'DELETE', url: `/v1/investigations/${lostInvestigation.investigation.id}`, headers: { 'if-match': `"${lostInvestigation.investigation.version}"` } });
+    expect(removed.statusCode).toBe(200);
+    expectRefusal(await lostInvestigation.start(undefined, other), 404, 'NOT_FOUND', false);
+    expect(lostInvestigation.runCount()).toBe(1);
+    await lostInvestigation.stop();
+  });
+
+  it('does not keep an answer of 500 when no run was accepted, so a retry with the key starts', async () => {
+    const rig = await agentRig();
+    const key = newKey();
+    vi.spyOn(rig.runs, 'insert').mockRejectedValueOnce(new Error('the run store is down'));
+    expectRefusal(await rig.start(undefined, key), 500, 'INTERNAL_ERROR', false);
+    expect(rig.runCount()).toBe(0);
+    const retried = await rig.start(undefined, key);
+    expect(retried.statusCode).toBe(200);
+    expect(retried.headers['idempotent-replay']).toBeUndefined();
+    expect(rig.runCount()).toBe(1);
+    await rig.stop();
+  });
+
+  it('records on the first run that its answer was not kept, and a retry with the key while that run is in progress is its run-in-progress refusal', async () => {
+    const held = heldReads();
+    const rig = await agentRig({ answer: held.answer });
+    const key = newKey();
+    vi.spyOn(rig.rig.store, 'finishIdempotent').mockRejectedValueOnce(new Error('the store of keys is down'));
+    expectRefusal(await rig.start(undefined, key), 500, 'INTERNAL_ERROR', false);
+    const [firstRun] = [...rig.runs.rows.keys()];
+    if (firstRun === undefined) throw new Error('the first run was accepted');
+    const notKept = rig.durable.filter((event) => event.action === RUN_ANSWER_NOT_KEPT_ACTION);
+    expect(notKept).toEqual([expect.objectContaining({ traceId: runTraceOf(firstRun), investigationId: rig.investigation.id, sourceId: SOURCE, result: 'failed', detail: { run: { phase: 'answer-not-kept', runId: firstRun, reason: 'idempotency-save-failed' } } })]);
+    expect(JSON.stringify(notKept)).not.toContain(key);
+    expectRefusal(await rig.start(undefined, key), 409, 'CONFLICT', false, { reason: 'run-in-progress', runId: firstRun });
+    expect(rig.runCount()).toBe(1);
+    held.release();
+    await rig.ended(firstRun);
+    await rig.stop();
+  });
+
+  it('may start a second run on a retry with the key once the first run has ended, when the first answer was not kept, and the audit tells the two apart', async () => {
+    const rig = await agentRig();
+    const key = newKey();
+    vi.spyOn(rig.rig.store, 'finishIdempotent').mockRejectedValueOnce(new Error('the store of keys is down'));
+    expectRefusal(await rig.start(undefined, key), 500, 'INTERNAL_ERROR', false);
+    const [firstRun] = [...rig.runs.rows.keys()];
+    if (firstRun === undefined) throw new Error('the first run was accepted');
+    await rig.ended(firstRun);
+    const second = await rig.start(undefined, key);
+    expect(second.statusCode).toBe(200);
+    expect(second.headers['idempotent-replay']).toBeUndefined();
+    const { runId: secondRun } = second.json() as { runId: string };
+    expect(secondRun).not.toBe(firstRun);
+    expect(rig.runCount()).toBe(2);
+    expect(rig.durable.filter((event) => event.action === RUN_ANSWER_NOT_KEPT_ACTION).map((event) => event.traceId)).toEqual([runTraceOf(firstRun)]);
+    // the second answer was kept: a further retry replays it
+    const third = await rig.start(undefined, key);
+    expect(third.headers['idempotent-replay']).toBe('true');
+    expect(third.json()).toEqual({ runId: secondRun });
+    await rig.stop();
+  });
+
+  it('cancels the first run when its answer was not kept and that record cannot be written either', async () => {
+    const held = heldReads();
+    const rig = await agentRig({ answer: held.answer, failDurable: (action) => action === RUN_ANSWER_NOT_KEPT_ACTION });
+    vi.spyOn(rig.rig.store, 'finishIdempotent').mockRejectedValueOnce(new Error('the store of keys is down'));
+    expectRefusal(await rig.start(), 500, 'INTERNAL_ERROR', false);
+    const [firstRun] = [...rig.runs.rows.keys()];
+    if (firstRun === undefined) throw new Error('the first run was accepted');
+    held.release();
+    expect((await rig.ended(firstRun)).state).toBe('cancelled');
+    await rig.stop();
+  });
+});
+
+describe('the public error contract of a start', () => {
+  /** The real application over a start route whose lifecycle answers what the test says. */
+  async function mapped(result: StartResult) {
+    const route = createAgentRunStartRoute({ start: async () => result, cancel: async () => undefined, descriptor: { version: 'look-for-me.1', steps: [{ key: 'read-selection', producesLeads: false }] }, planOf: () => async () => 'finished', durable: () => undefined });
+    const extension: ProfileExtension = { name: 'agent-start-contract', routeGroups: [{ routes: [route] }] };
+    const rig = await startExportRig({ extension, previewOn: true });
+    const investigation = await rig.open();
+    const answer = await rig.app.inject({ method: 'POST', url: `/v1/agent/investigations/${investigation.id}/runs`, headers: { 'idempotency-key': newKey() }, payload: { sourceId: SOURCE, selection: [W1] } });
+    await rig.stop();
+    return answer;
+  }
+  const RUN = '0192f000-0000-7000-8000-0000000000c3';
+
+  it.each([
+    [{ ok: false, code: 'NOT_AVAILABLE' }, 503, 'SOURCE_UNAVAILABLE', false, { reason: 'run-source-unavailable' }],
+    [{ ok: false, code: 'INVESTIGATION_CLOSED' }, 409, 'CONFLICT', false, { reason: 'investigation-read-only' }],
+    [{ ok: false, code: 'RUN_IN_PROGRESS', runId: RUN }, 409, 'CONFLICT', false, { reason: 'run-in-progress', runId: RUN }],
+    [{ ok: false, code: 'AUDIT_UNAVAILABLE' }, 503, 'AUDIT_UNAVAILABLE', true, undefined],
+    [{ ok: false, code: 'INVALID_PLAN' }, 500, 'INTERNAL_ERROR', false, undefined],
+    [{ ok: false, code: 'STORE_UNAVAILABLE' }, 500, 'INTERNAL_ERROR', false, undefined],
+  ] as const)('maps the lifecycle\'s %o to its exact public answer, whose body passes the error schema and holds no value', async (result, status, code, retryable, details) => {
+    const answer = await mapped(result as StartResult);
+    expectRefusal(answer, status, code, retryable, details);
+    expect(errorBodySchema.safeParse(answer.json()).success).toBe(true);
+    expect(JSON.stringify(answer.json())).not.toMatch(/W-1|widget/);
+  });
+
+  it('names the new reasons and the run detail in the error table of the docs', () => {
+    const docs = readFileSync(fileURLToPath(new URL('../../../../docs/api-conventions.md', import.meta.url)), 'utf8');
+    for (const reason of ['agent-source-mismatch', 'run-in-progress', 'run-source-unavailable']) expect(docs).toContain(`\`${reason}\``);
+    expect(docs).toContain('details.runId');
+  });
+});
+
+describe('a start with no AI provider and every AI feature off', () => {
+  it('runs, takes its step and ends with zero model calls, and the run record says none were made', async () => {
+    const rig = await agentRig();
+    const answer = await rig.start({ sourceId: SOURCE, selection: [W1, W2] });
+    expect(answer.statusCode).toBe(200);
+    const { runId } = answer.json() as { runId: string };
+    const status = await rig.ended(runId);
+    expect(status.state).toBe('finished');
+    expect(status.usage.reads.used).toBeGreaterThan(0);
+    expect(status.usage.modelCalls).toBe(0);
+    expect(status.steps).toEqual([expect.objectContaining({ key: 'read-selection', state: 'done' })]);
+    expect(actions(rig, runId)).toEqual(['agent.run.started', 'assistant.turn.step', 'agent.run.closed']);
+    expect(runEvents(rig, runId).at(-1)?.detail).toMatchObject({ run: { cost: { modelCalls: 0 } } });
+    expect(rig.model.calls()).toBe(0);
+    await rig.stop();
+  });
+});

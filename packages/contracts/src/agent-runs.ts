@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AGENT_RUN_CAUSES, AGENT_RUN_ENDED_STATES, agentRunCauseFits } from './audit.js';
+import { readViewKeys } from './view-keys.js';
 
 const wholeCount = z.number().int().nonnegative();
 
@@ -7,6 +8,33 @@ export const AGENT_RUN_STATES = ['running', 'waiting', ...AGENT_RUN_ENDED_STATES
 export const AGENT_STEP_STATES = ['not run', 'waiting', 'running', 'done', 'partial', 'refused', 'failed', 'stopped'] as const;
 export const AGENT_STEP_NOT_RUN_REASONS = ['confirmation-expired', 'declined'] as const;
 export const AGENT_COUNT_QUALITIES = ['exact', 'estimated', 'lowerBound', 'unknown'] as const;
+
+/** The most elements one start may name as its selection: the most references one read of elements takes. */
+export const AGENT_RUN_SELECTION_MAX = 25;
+
+/** `POST /v1/agent/investigations/{id}/runs`: the investigation by id. */
+export const agentRunStartParamsSchema = z.strictObject({ id: z.uuid() });
+export type AgentRunStartParams = z.infer<typeof agentRunStartParamsSchema>;
+
+/**
+ * The start of a run: the source of the investigation (checked against the investigation's own record), the keys of the selected elements as the view writes them, and whether the run reads with the mask on. Nothing else: no limit, plan, prompt or tool,
+ * which the strict schema refuses. Every key is an entity or a relationship of that source, each once; a derived relationship is not one, since its key does not name the version of its rule that a read needs.
+ */
+export const agentRunStartRequestSchema = z
+  .strictObject({
+    sourceId: z.string().min(1),
+    selection: z.array(z.string().min(1)).min(1).max(AGENT_RUN_SELECTION_MAX),
+    mask: z.boolean().optional(),
+  })
+  .refine((body) => {
+    const read = readViewKeys(body.selection, body.sourceId);
+    return read.ok && read.refs.derived.length === 0;
+  }, { message: 'every key is an entity or a stored or aggregated relationship of the source, each once' });
+export type AgentRunStartRequest = z.infer<typeof agentRunStartRequestSchema>;
+
+/** What a start answers: the ID of the run it started. */
+export const agentRunStartResponseSchema = z.strictObject({ runId: z.uuid() });
+export type AgentRunStartResponse = z.infer<typeof agentRunStartResponseSchema>;
 
 /** `GET /v1/agent/investigations/{id}/runs/{runId}`: the investigation and the run, both by id. */
 export const agentRunStatusParamsSchema = z.strictObject({ id: z.uuid(), runId: z.uuid() });

@@ -17,6 +17,7 @@ export const SOURCE_UNAVAILABLE_ENTRIES: Readonly<Record<SourceUnavailableReason
   'index-failed': { message: 'A needed index failed, so the read was not run.', retryable: false },
   'index-list-unreadable': { message: "The source's indexes could not be listed, so the read was not run.", retryable: false },
   'repeated-timeouts': { message: 'The source has timed out repeatedly and is being left to recover. Try again shortly.', retryable: true },
+  'run-source-unavailable': { message: 'The source cannot be read for this run.', retryable: false },
 };
 
 /** The sentence of each reason of `QUERY_BUDGET_EXCEEDED`; one with no reason keeps the entry of `ERROR_TABLE`. A refused ranking is not retried as it is: the same request would be refused again. */
@@ -36,6 +37,7 @@ export const CONFLICT_ENTRIES: Readonly<Record<ConflictReason, Omit<ErrorEntry, 
   'lookup-changed': { message: 'Something changed since this lookup was prepared, so it was not sent. Prepare it again to see what would be sent now.', retryable: false },
   'pattern-unavailable': { message: 'The saved pattern can no longer run against the source. Ask the question again.', retryable: false },
   'lookup-running': { message: 'Another outside lookup of yours is still running. Wait for it to finish, then try again.', retryable: true },
+  'run-in-progress': { message: 'You already have a run in progress or waiting. Wait for it to end or cancel it, then start again.', retryable: false },
 };
 
 /** The sentence of each reason of `ACCESS_DENIED`; a changed access is never said in more than that. */
@@ -69,6 +71,7 @@ export const INVALID_REQUEST_ENTRIES: Readonly<Record<InvalidRequestReason, Omit
   'file-query-values': { message: 'The values of this question do not match its query.', retryable: false },
   'file-query-result': { message: 'This query returned something that cannot be drawn on the graph.', retryable: false },
   'file-query-masked': { message: 'This query uses personal data and cannot run while masking is on.', retryable: false },
+  'agent-source-mismatch': { message: 'The source named is not the source of this investigation.', retryable: false },
 };
 
 export const ERROR_TABLE: Readonly<Record<ErrorCode, ErrorEntry>> = {

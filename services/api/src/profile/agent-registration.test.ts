@@ -272,7 +272,7 @@ describe('the agent is composed inside the one extension and loaded by its own r
     const runtime = booted.extension.agentRuntime();
     if (runtime === undefined) throw new Error('no agent');
     const ended = runtime.runs.start({
-      request: { principalId: 'p1', principalRole: 'investigator', previewOn: true, traceId: 't', audit: { record: async () => undefined }, investigation: { id: UNKNOWN_INVESTIGATION, sourceId: 'demo' }, policyVersion: () => 'none', mappingVersion: () => 'm', investigationReadable: async () => undefined } as never,
+      request: { principalId: 'p1', principalRole: 'investigator', previewOn: true, traceId: 't', audit: { record: async () => undefined }, investigation: { id: UNKNOWN_INVESTIGATION, sourceId: 'demo' }, policyVersion: () => 'none', mappingVersion: () => 'm', investigationReadable: async () => undefined, sourceReadable: async () => true, gateFor: () => ({}) } as never,
       investigationId: UNKNOWN_INVESTIGATION,
       descriptor: { version: 'probe.1', steps: [{ key: 'wait', producesLeads: false }] },
       plan: (run) => new Promise((resolve) => run.signal.addEventListener('abort', () => resolve('finished'))),

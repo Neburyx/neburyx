@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { agentRunAuditDetailSchema } from './audit.js';
-import { agentRunCancelRequestSchema, agentRunCancelResponseSchema, agentRunStatusParamsSchema, agentRunStatusResponseSchema } from './agent-runs.js';
+import { AGENT_RUN_SELECTION_MAX, agentRunCancelRequestSchema, agentRunCancelResponseSchema, agentRunStartParamsSchema, agentRunStartRequestSchema, agentRunStartResponseSchema, agentRunStatusParamsSchema, agentRunStatusResponseSchema } from './agent-runs.js';
+import { entityViewKey } from './view-keys.js';
 
 const ID = '0192f000-0000-7000-8000-000000000001';
 const usage = { reads: { used: 1, limit: 40 }, timeMs: { used: 5, limit: 60000 }, steps: { used: 1, limit: 20 }, rows: { used: 3, limit: 2000 }, refusedSteps: 0, modelCalls: 0 };
@@ -51,5 +52,45 @@ describe('the expiry event of an agent run', () => {
     expect(agentRunAuditDetailSchema.safeParse({ phase: 'expired', runId: ID, reason: 'retention', title: 'x' }).success).toBe(false);
     expect(agentRunAuditDetailSchema.safeParse({ phase: 'removal-failed' }).success).toBe(true);
     expect(agentRunAuditDetailSchema.safeParse({ phase: 'removal-failed', runId: ID }).success).toBe(false);
+  });
+});
+
+describe('the start of an agent run', () => {
+  const key = (id: string, sourceId = 'demo') => entityViewKey({ sourceId, entityType: 'widget', stableId: id });
+  const stored = JSON.stringify(['edge', 'demo', 'stored', 'MADE_FROM', 'W-1', 'P-1', 'L-1']);
+  const aggregate = JSON.stringify(['edge', 'demo', 'aggregate', 'MADE_FROM', key('W-1'), key('W-2')]);
+  const derived = JSON.stringify(['edge', 'demo', 'derived', 'rule-1', key('W-1'), key('W-2')]);
+
+  it('takes the source, 1 to 25 keys of entities, stored and aggregated relationships of it, and the mask, and nothing else', () => {
+    expect(agentRunStartRequestSchema.safeParse({ sourceId: 'demo', selection: [key('W-1'), stored, aggregate], mask: true }).success).toBe(true);
+    expect(agentRunStartRequestSchema.safeParse({ sourceId: 'demo', selection: Array.from({ length: AGENT_RUN_SELECTION_MAX }, (_unused, index) => key(`W-${index}`)) }).success).toBe(true);
+    for (const body of [
+      { sourceId: 'demo', selection: [] },
+      { sourceId: 'demo', selection: Array.from({ length: AGENT_RUN_SELECTION_MAX + 1 }, (_unused, index) => key(`W-${index}`)) },
+      { sourceId: 'demo', selection: [key('W-1'), key('W-1')] },
+      { sourceId: 'demo', selection: [key('W-1', 'other')] },
+      { sourceId: 'demo', selection: [derived] },
+      { sourceId: 'demo', selection: ['W-1'] },
+      { sourceId: 'demo', selection: [key('W-1')], limits: { reads: 1 } },
+      { sourceId: 'demo', selection: [key('W-1')], plan: 'mine' },
+      { sourceId: 'demo', selection: [key('W-1')], prompt: 'look' },
+      { sourceId: 'demo', selection: [key('W-1')], tool: 'get_elements' },
+      { sourceId: '', selection: [key('W-1')] },
+    ]) expect(agentRunStartRequestSchema.safeParse(body).success, JSON.stringify(body)).toBe(false);
+  });
+
+  it('names the investigation by a UUID and answers the run ID alone', () => {
+    expect(agentRunStartParamsSchema.safeParse({ id: ID }).success).toBe(true);
+    expect(agentRunStartParamsSchema.safeParse({ id: 'inv-1' }).success).toBe(false);
+    expect(agentRunStartResponseSchema.safeParse({ runId: ID }).success).toBe(true);
+    expect(agentRunStartResponseSchema.safeParse({ runId: ID, state: 'running' }).success).toBe(false);
+  });
+});
+
+describe('the event of a start whose answer was not kept', () => {
+  it('holds the run ID and the reason only', () => {
+    expect(agentRunAuditDetailSchema.safeParse({ phase: 'answer-not-kept', runId: ID, reason: 'idempotency-save-failed' }).success).toBe(true);
+    expect(agentRunAuditDetailSchema.safeParse({ phase: 'answer-not-kept', runId: ID, reason: 'idempotency-save-failed', key: 'agent-start-00000001' }).success).toBe(false);
+    expect(agentRunAuditDetailSchema.safeParse({ phase: 'answer-not-kept', runId: ID, reason: 'other' }).success).toBe(false);
   });
 });

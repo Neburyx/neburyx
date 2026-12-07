@@ -36,12 +36,12 @@ export const partialDetailsSchema = z
   .refine(({ retained, requested }) => retained < requested, { message: 'retained must be below requested' });
 
 /** Why a source is unavailable, sent in the details of `SOURCE_UNAVAILABLE`; each has its own sentence and says whether a retry can help (`SOURCE_UNAVAILABLE_ENTRIES`). */
-export const SOURCE_UNAVAILABLE_REASONS = ['unreachable', 'authentication', 'refused', 'index-unavailable', 'index-building', 'index-failed', 'index-list-unreadable', 'repeated-timeouts'] as const;
+export const SOURCE_UNAVAILABLE_REASONS = ['unreachable', 'authentication', 'refused', 'index-unavailable', 'index-building', 'index-failed', 'index-list-unreadable', 'repeated-timeouts', 'run-source-unavailable'] as const;
 
 export type SourceUnavailableReason = (typeof SOURCE_UNAVAILABLE_REASONS)[number];
 
 /** Why an update was refused with `CONFLICT`; a `CONFLICT` with no reason means the item was changed elsewhere. */
-export const CONFLICT_REASONS = ['status-change-not-allowed', 'investigation-read-only', 'source-changed', 'pattern-name-taken', 'pattern-changed', 'pattern-unavailable', 'lookup-running', 'lookup-approval-expired', 'lookup-approval-used', 'lookup-changed'] as const;
+export const CONFLICT_REASONS = ['status-change-not-allowed', 'investigation-read-only', 'source-changed', 'pattern-name-taken', 'pattern-changed', 'pattern-unavailable', 'lookup-running', 'lookup-approval-expired', 'lookup-approval-used', 'lookup-changed', 'run-in-progress'] as const;
 
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];
 
@@ -64,7 +64,7 @@ export type RankedReadOffer = (typeof RANKED_READ_OFFERS)[number];
 export const FILE_QUERY_REASONS = ['file-query-text', 'file-query-intent', 'file-query-values', 'file-query-result', 'file-query-masked'] as const;
 
 /** Why an `INVALID_REQUEST` is more than a malformed body: an export names more elements than one export holds, or a file query is refused (its text, its intent, its values, its result or the mask). */
-export const INVALID_REQUEST_REASONS = ['export-too-large', 'export-view-changed', 'pattern-limit', 'pattern-personal-condition', ...FILE_QUERY_REASONS, 'continue-invalid', 'ai-notes-full', 'ai-notes-entry-too-large', 'lookup-entity-not-taken', 'lookup-nothing-to-send', 'lookup-approval-invalid'] as const;
+export const INVALID_REQUEST_REASONS = ['export-too-large', 'export-view-changed', 'pattern-limit', 'pattern-personal-condition', ...FILE_QUERY_REASONS, 'continue-invalid', 'ai-notes-full', 'ai-notes-entry-too-large', 'lookup-entity-not-taken', 'lookup-nothing-to-send', 'lookup-approval-invalid', 'agent-source-mismatch'] as const;
 
 /** The three limits of one export: entities, stored relationships, and aggregated or derived relationships. */
 const EXPORT_LIMIT_NAMES = ['entities', 'relationships', 'aggregates'] as const;
@@ -112,6 +112,8 @@ export const errorDetailsSchema = z.strictObject({
   sent: z.boolean().optional(),
   /** Whether the request left, as the host knows it (`no`, `unknown` or `yes`; see `LOOKUP_DISPATCH_STATES`); only with `AUDIT_UNAVAILABLE`, and only `no` when `sent` is false. */
   dispatched: z.enum(['no', 'unknown', 'yes']).optional(),
+  /** The caller's own run that is still in progress or waiting; only with the reason `run-in-progress`. */
+  runId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).optional(),
 });
 
 export type ErrorDetails = z.infer<typeof errorDetailsSchema>;
@@ -131,7 +133,8 @@ export const errorBodySchema = z.object({
     .refine(({ code, details }) => details?.approvalMinutes === undefined || (code === 'CONFLICT' && details.reason === 'lookup-approval-expired'), { message: 'only an expired lookup approval names its lifetime' })
     .refine(({ code, details }) => details?.sent === undefined || code === 'AUDIT_UNAVAILABLE', { message: 'only an unrecorded action says whether it was sent' })
     .refine(({ code, details }) => details?.dispatched === undefined || (code === 'AUDIT_UNAVAILABLE' && (details.sent === true || details.dispatched === 'no')), { message: 'only an unrecorded action says whether it was dispatched, and only as no when it was not sent' })
-    .refine(({ code, details }) => details?.status === undefined || (code === 'CONFLICT' && details.reason === 'investigation-read-only'), { message: 'only a read-only refusal names the status' }),
+    .refine(({ code, details }) => details?.status === undefined || (code === 'CONFLICT' && details.reason === 'investigation-read-only'), { message: 'only a read-only refusal names the status' })
+    .refine(({ code, details }) => (code === 'CONFLICT' && details?.reason === 'run-in-progress') === (details?.runId !== undefined), { message: 'a run-in-progress refusal names the run, and nothing else does' }),
 });
 
 export type ErrorResponse = z.infer<typeof errorBodySchema>;

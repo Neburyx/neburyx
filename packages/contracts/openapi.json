@@ -1071,6 +1071,125 @@
         }
       }
     },
+    "/v1/agent/investigations/{id}/runs": {
+      "post": {
+        "operationId": "startAgentRun",
+        "summary": "Start an agent run on the caller's selection",
+        "description": "With no AI provider, with every AI feature off or with the assistant off this path answers 403 with the reason ai-off. Starts a run of the fixed plan on the investigation, over the elements the body selects (the keys of the view, at most 25), and answers the run's ID at once; the run goes on after the answer, reads only through the gate and makes no model call, and its status and Cancel are the two paths below. `sourceId` must be the source of the investigation (INVALID_REQUEST with the reason agent-source-mismatch otherwise, before anything starts); a limit, a plan, a prompt, a tool or any other member is refused. Requires an `Idempotency-Key` header: a retry with the same key and body answers the first answer with `Idempotent-Replay: true` and starts nothing; once a run was accepted a retry answers its ID, unless the answer could not be stored, in which case the caller got INTERNAL_ERROR and a retry after the first run has ended may start another run (the first run's audit says its answer was not kept). One run per person at a time.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{16,64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentRunStartRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The run started; with `Idempotent-Replay: true`, the answer of the first call with this key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunStartResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a UUID, the key is missing or malformed, the body holds a member that is not allowed, an empty selection, more than 25 keys or a key that is not of the source, or the source is not the investigation's (reason agent-source-mismatch): INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off), or a retry with the key after the caller lost the source: ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The investigation is deleted, unknown or not the caller's: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The investigation is closed or archived (reason investigation-read-only, no details beyond it); the caller has a run in progress or waiting (reason run-in-progress, with that run's ID as `details.runId` and nothing else); or the key was used with another body, is still running, or the policy changed since: CONFLICT, not retryable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON: UNSUPPORTED_MEDIA_TYPE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR, also when the run cannot be stored or its answer cannot be kept (no text of the failure)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The source cannot be read for this run, whether it is unreachable or the caller may no longer read it (SOURCE_UNAVAILABLE with the reason run-source-unavailable, the same body for both, not retryable); or the run's start could not be recorded (AUDIT_UNAVAILABLE, retryable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/agent/investigations/{id}/runs/{runId}": {
       "get": {
         "operationId": "getAgentRunStatus",
@@ -6410,6 +6529,46 @@
   },
   "components": {
     "schemas": {
+      "AgentRunStartRequest": {
+        "type": "object",
+        "properties": {
+          "sourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "selection": {
+            "minItems": 1,
+            "maxItems": 25,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "mask": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sourceId",
+          "selection"
+        ],
+        "additionalProperties": false
+      },
+      "AgentRunStartResponse": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "runId"
+        ],
+        "additionalProperties": false
+      },
       "AgentRunStatusResponse": {
         "type": "object",
         "properties": {
@@ -28318,6 +28477,48 @@
                 "properties": {
                   "code": {
                     "type": "string",
+                    "const": "SOURCE_UNAVAILABLE"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "The source cannot be read for this run."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "run-source-unavailable"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
                     "const": "QUERY_BUDGET_EXCEEDED"
                   },
                   "message": {
@@ -28440,8 +28641,7 @@
                       }
                     },
                     "required": [
-                      "reason",
-                      "status"
+                      "reason"
                     ],
                     "additionalProperties": false
                   }
@@ -28792,6 +28992,53 @@
                     },
                     "required": [
                       "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "CONFLICT"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "You already have a run in progress or waiting. Wait for it to end or cancel it, then start again."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "run-in-progress"
+                      },
+                      "runId": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      }
+                    },
+                    "required": [
+                      "reason",
+                      "runId"
                     ],
                     "additionalProperties": false
                   }
@@ -29655,6 +29902,48 @@
                       "reason": {
                         "type": "string",
                         "const": "lookup-approval-invalid"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "INVALID_REQUEST"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "The source named is not the source of this investigation."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "agent-source-mismatch"
                       }
                     },
                     "required": [

@@ -8,7 +8,7 @@ import type { WatchlistsCapability } from './watchlists.js';
 import type { ChatInvestigation } from './investigations.js';
 import type { CaseSummarizer, SummaryReading } from './summary.js';
 import type { ASK_TEMPLATE_IDS, SAVED_PATTERN_TEMPLATE_ID, AskPatternListing, AskPatternOffer, AskClassifier, AskNarrowedSearchInput, AskNarrowedSearchResult, AskSearchableType, AskResumeInput, AskResumeResult, AskRunResult } from './ask.js';
-import { SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
+import { errorDetailsSchema, SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
 import type { AuditEvent, AuditSink } from './audit.js';
 
 export type ExtensionRoutePermission = 'public' | 'principal';
@@ -52,6 +52,8 @@ export interface ExtensionRequest {
   readonly askRunner?: (scope: AskRunScope) => AskRunner;
   /** Resolves when the caller may read the source and rejects with the `NOT_FOUND` refusal when the source is not configured or not the caller's; asked before anything is signed or sent. */
   readonly askSourceReadable?: (sourceId: string) => Promise<void>;
+  /** Whether the caller may read the source now: it is configured and the policy allows it, the rule a replay of a stored answer is checked by. Reads no source and records nothing. */
+  readonly sourceReadable?: (sourceId: string) => Promise<boolean>;
   /**
    * The elements of a view read again through the gate, for the caller and this request: the investigation must be the caller's and for the source, or the read is `NOT_FOUND`, as is a source the caller may not read. The references are
    * read through the reader the exports use, with the mask of the request: what the person may not export is left out, and the answer says how many references did not resolve, whether anything was left out and how many relationships are not yet retrieved.
@@ -93,7 +95,15 @@ export interface ExtensionRequest {
   readonly watchlists?: WatchlistsCapability;
   /** The analysis roles the mapping declares for a source, read from the live mapping: names of types and properties only, never a value. Empty lists when the mapping declares none; absent, only the analyses that need no role are offered (the two that read the projection's shape), and the two that need roles are not. */
   readonly analysisRoles?: (sourceId: string) => AnalysisRoles;
+  /**
+   * The members of this request that reach the gate, built again for the same caller with another trace ID and abort signal: for work that outlives the request, such as an agent run, whose reads carry the run's trace and stop on the run's
+   * signal, never the request's. Absent, such work cannot read.
+   */
+  readonly gateFor?: (context: { readonly traceId: string; readonly signal: AbortSignal }) => RequestGate;
 }
+
+/** The members of a request that reach the gate or read the caller's records for it, each bound to a caller, a trace ID and (for a read) an abort signal. */
+export type RequestGate = Pick<ExtensionRequest, 'readElements' | 'readSourceElements' | 'askRunner' | 'askSourceReadable' | 'investigationReadable' | 'investigationAnchor' | 'askPatterns' | 'askPatternFind'>;
 
 
 /** How a unit is given: a fixed text, or the property that holds it. */
@@ -246,6 +256,8 @@ export interface ExtensionRoute {
     readonly recheck?: (request: ExtensionRequest) => Promise<boolean>;
     /** True for an answer that must not be kept, such as the failure of a provider: a retry with the key runs again. */
     readonly retryable?: (answer: unknown) => boolean;
+    /** Called when the handler's answer was made and could not be stored for replay, before the caller is answered `INTERNAL_ERROR`: the key is forgotten, so a retry runs the handler again. A rejection is logged and changes nothing. */
+    readonly notKept?: (answer: unknown, request: ExtensionRequest) => Promise<void>;
   };
   readonly handler: (request: ExtensionRequest) => Promise<unknown>;
 }
@@ -373,9 +385,11 @@ const rateLimitedRefusalSchema = z.object({ name: named, code: z.literal('RATE_L
 const sourceUnavailableRefusalSchema = z
   .object({ name: named, code: z.literal('SOURCE_UNAVAILABLE'), reason: z.enum(SOURCE_UNAVAILABLE_REASONS), retryAfterMs: z.number().int().nonnegative().optional() })
   .refine((fields) => fields.retryAfterMs === undefined || fields.reason === 'repeated-timeouts', { message: 'only repeated-timeouts has a wait' });
-/** A refusal of a run names a reason about the saved pattern it names, no other reason of `CONFLICT`. */
-const PATTERN_CONFLICT_REASONS = ['pattern-changed', 'pattern-unavailable'] as const;
-const conflictRefusalSchema = z.object({ name: named, code: z.literal('CONFLICT'), reason: z.enum(PATTERN_CONFLICT_REASONS) });
+/** A refusal of a run names a reason about the saved pattern it names, a closed investigation or a run of the caller's still in progress (with its ID, and only then), no other reason of `CONFLICT`. */
+const EXTENSION_CONFLICT_REASONS = ['pattern-changed', 'pattern-unavailable', 'investigation-read-only', 'run-in-progress'] as const;
+const conflictRefusalSchema = z
+  .object({ name: named, code: z.literal('CONFLICT'), reason: z.enum(EXTENSION_CONFLICT_REASONS), runId: errorDetailsSchema.shape.runId })
+  .refine((fields) => (fields.reason === 'run-in-progress') === (fields.runId !== undefined), { message: 'a run-in-progress refusal names the run, and nothing else does' });
 
 const refusalSchemas = [
   aiOffRefusalSchema,
@@ -417,11 +431,12 @@ export class ExtensionRefusal extends Error {
   readonly maxPage: number | undefined;
   readonly maxHops: number | undefined;
   readonly pathResultsCap: number | undefined;
+  readonly runId: string | undefined;
 
   constructor(fields: ExtensionRefusalFields) {
     super();
     this.name = EXTENSION_REFUSAL_NAME;
-    const held: { code: string; reason?: string; audited?: boolean; timeoutMs?: number; retryAfterMs?: number; maxPage?: number; maxHops?: number; pathResultsCap?: number } = fields;
+    const held: { code: string; reason?: string; audited?: boolean; timeoutMs?: number; retryAfterMs?: number; maxPage?: number; maxHops?: number; pathResultsCap?: number; runId?: string } = fields;
     this.code = fields.code;
     this.reason = held.reason;
     this.audited = held.audited;
@@ -430,6 +445,7 @@ export class ExtensionRefusal extends Error {
     this.maxPage = held.maxPage;
     this.maxHops = held.maxHops;
     this.pathResultsCap = held.pathResultsCap;
+    this.runId = held.runId;
   }
 }
 

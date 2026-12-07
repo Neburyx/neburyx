@@ -49,12 +49,17 @@ describe('ErrorResponse', () => {
   const notAllowedMessage = 'An archived investigation must be reopened before it can be closed.';
   const changedMessage = 'This source now points to a different database or is no longer configured. This investigation is read-only.';
   const unavailable = { code: 'SOURCE_UNAVAILABLE', message: 'The source did not answer. Try again shortly.', retryable: true, traceId: 'tr-1' };
+  const runningMessage = 'You already have a run in progress or waiting. Wait for it to end or cancel it, then start again.';
+  const RUN = '0192f000-0000-7000-8000-0000000000c3';
 
   it.each([
     ['a source-unavailable reason on CONFLICT', { error: { ...conflict, message: 'This item was changed elsewhere. Reload to continue.', details: { reason: 'unreachable' } } }],
     ['a conflict reason on SOURCE_UNAVAILABLE', { error: { ...unavailable, details: { reason: 'investigation-read-only' } } }],
     ['a read-only reason with the plain message', { error: { ...conflict, message: 'This item was changed elsewhere. Reload to continue.', details: { reason: 'investigation-read-only', status: 'closed' } } }],
-    ['a read-only reason with no status', { error: { ...conflict, message: readOnlyMessage, details: { reason: 'investigation-read-only' } } }],
+    ['a run-in-progress refusal with no run', { error: { ...conflict, message: runningMessage, details: { reason: 'run-in-progress' } } }],
+    ['a run-in-progress refusal with a run that is not a UUID', { error: { ...conflict, message: runningMessage, details: { reason: 'run-in-progress', runId: 'run-1' } } }],
+    ['a run on a read-only refusal', { error: { ...conflict, message: readOnlyMessage, details: { reason: 'investigation-read-only', runId: RUN } } }],
+    ['a retryable run-in-progress refusal', { error: { ...conflict, retryable: true, message: runningMessage, details: { reason: 'run-in-progress', runId: RUN } } }],
     ['a status on a not-allowed reason', { error: { ...conflict, message: notAllowedMessage, details: { reason: 'status-change-not-allowed', status: 'closed' } } }],
     ['a status of open', { error: { ...conflict, message: readOnlyMessage, details: { reason: 'investigation-read-only', status: 'open' } } }],
     ['a status with no reason', { error: { ...conflict, message: 'This item was changed elsewhere. Reload to continue.', details: { status: 'closed' } } }],
@@ -72,6 +77,11 @@ describe('ErrorResponse', () => {
     expect(errorResponseSchema.safeParse({ error: { ...conflict, message: 'This item was changed elsewhere. Reload to continue.' } }).success).toBe(true);
     expect(errorResponseSchema.safeParse({ error: { ...conflict, message: notAllowedMessage, details: { reason: 'status-change-not-allowed' } } }).success).toBe(true);
     expect(errorResponseSchema.safeParse({ error: { ...conflict, message: readOnlyMessage, details: { reason: 'investigation-read-only', status: 'archived' } } }).success).toBe(true);
+    // a refused run start names no status: the investigation's own page shows it
+    expect(errorResponseSchema.safeParse({ error: { ...conflict, message: readOnlyMessage, details: { reason: 'investigation-read-only' } } }).success).toBe(true);
+    expect(errorResponseSchema.safeParse({ error: { ...conflict, message: runningMessage, details: { reason: 'run-in-progress', runId: RUN } } }).success).toBe(true);
+    expect(errorResponseSchema.safeParse({ error: { code: 'SOURCE_UNAVAILABLE', message: 'The source cannot be read for this run.', retryable: false, traceId: 'tr-1', details: { reason: 'run-source-unavailable' } } }).success).toBe(true);
+    expect(errorResponseSchema.safeParse({ error: { code: 'INVALID_REQUEST', message: 'The source named is not the source of this investigation.', retryable: false, traceId: 'tr-1', details: { reason: 'agent-source-mismatch' } } }).success).toBe(true);
     for (const sourceState of ['repointed', 'removed']) expect(errorResponseSchema.safeParse({ error: { ...conflict, message: changedMessage, details: { reason: 'source-changed', sourceState } } }).success).toBe(true);
   });
 

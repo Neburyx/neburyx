@@ -124,6 +124,7 @@ evidence group; a full request adds it with `startsWith: true`.
 | `index-building` | A needed index is still building, so the read is slow. Try again later. | `true` |
 | `index-failed` | A needed index failed, so the read was not run. | `false` |
 | `index-list-unreadable` | The source's indexes could not be listed, so the read was not run. | `false` |
+| `run-source-unavailable` | The source cannot be read for this run. | `false` |
 
 `unreachable` covers a source that did not answer for any reason that a retry can cure, and an answer that names no reason.
 A read that needs several indexes that are not online names the least recoverable: `index-failed`, then
@@ -140,8 +141,24 @@ A read that needs several indexes that are not online names the least recoverabl
 | `status-change-not-allowed` | none | An archived investigation must be reopened before it can be closed. | `false` |
 | `investigation-read-only` | `closed` or `archived` | This investigation is closed or archived. Reopen it to make changes. | `false` |
 | `source-changed` | `details.sourceState`: `repointed` or `removed` | This source now points to a different database or is no longer configured. This investigation is read-only. | `false` |
+| `run-in-progress` | `details.runId`: the caller's own run that is in progress or waiting | You already have a run in progress or waiting. Wait for it to end or cancel it, then start again. | `false` |
 
 A reason of `SOURCE_UNAVAILABLE` is not valid on `CONFLICT`, and a reason of `CONFLICT` is not valid on `SOURCE_UNAVAILABLE`.
+
+## A start of an agent run
+
+`POST /v1/agent/investigations/{id}/runs` takes `{ sourceId, selection, mask? }` and the `Idempotency-Key` header, and answers `{ runId }` while the run goes on. `selection` is 1 to 25 keys of the view, each an entity or a stored or aggregated relationship of the source, each once; any other member of the body (a limit, a plan, a prompt, a tool) is `INVALID_REQUEST`. Its refusals are exactly these:
+
+| Answer | When |
+|---|---|
+| `INVALID_REQUEST` (400) | the body, the key or a selection key does not fit; with `details.reason` `agent-source-mismatch` ("The source named is not the source of this investigation.") when `sourceId` is not the investigation's own, checked before anything starts or is read |
+| `NOT_FOUND` (404) | the investigation is deleted, unknown or another person's |
+| `SOURCE_UNAVAILABLE` (503) | `details.reason` `run-source-unavailable`, not retryable: the same answer whether the source cannot be reached or the caller may no longer read it |
+| `CONFLICT` (409) | `investigation-read-only` with no `details.status` (the investigation is closed or archived); `run-in-progress` with `details.runId`, the caller's own run, and nothing else (one run in progress or waiting per person); or, with no reason, the key's rules below |
+| `AUDIT_UNAVAILABLE` (503) | the start of the run could not be recorded; retryable |
+| `INTERNAL_ERROR` (500) | the run could not be stored, or the server failed; not kept by the key, so a retry with it starts again |
+
+A retry with the same key and body answers the first answer with `Idempotent-Replay: true` and starts nothing, also once the run has ended; a `run-in-progress` refusal is kept like any other answer, so a later start needs a fresh key. If the stored answer could not be saved, the caller gets `INTERNAL_ERROR` and a retry after the first run has ended may start a new run; the first run's audit records `agent.run.answer-not-kept` (reason `idempotency-save-failed`) so the two runs can be told apart, and a run whose record of that cannot be written is cancelled.
 
 ## A call to an AI route of a feature that is off
 

@@ -1,6 +1,7 @@
-import { AGENT_ENABLED_VARIABLE, PATHS_HOPS_MAX, RUN_RANGES, RUN_VARIABLES, type AuditEvent, type AuditSink, type ConfigureContext, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, type StoreContext } from '@neburyx/contracts';
-import { createHostDispatch, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { AGENT_ENABLED_VARIABLE, PATHS_HOPS_MAX, RUN_RANGES, RUN_VARIABLES, type AuditEvent, type AuditSink, type ConfigureContext, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, type RequestGate, type StoreContext } from '@neburyx/contracts';
+import { createEvidenceStore, createHostDispatch, getElementsOperation, getElementsTool, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
 import { createAgentRunCancelRoute } from '../agent-run/cancel.js';
+import { createAgentRunStartRoute } from '../agent-run/start.js';
 import { createAgentRuns, type AgentRunDeps, type RunDispatchContext, type ScopeResolution, type StartRequest } from '../agent-run/lifecycle.js';
 import { descriptorFault, type PlanDescriptor } from '../agent-run/model.js';
 import { createPgAgentRunStore } from '../agent-run/pg-run-store.js';
@@ -10,7 +11,7 @@ import { readRunSettings, type RunSettings } from '../agent-run/settings.js';
 import { createAgentRunStatusRoute } from '../agent-run/status.js';
 import { CEILING_LIMITS } from '../assistant/host-ceilings.js';
 import { DEFAULTS as ASSISTANT_DEFAULTS, readAnalysisSettings } from '../assistant/settings.js';
-import { AGENT_PLAN_DESCRIPTOR } from './plan.js';
+import { AGENT_PLAN_DESCRIPTOR, lookForMePlan, PLAN_CONSTANTS, selectionOf } from './plan.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -79,12 +80,13 @@ export interface AgentRuntime {
   readonly stop: () => Promise<void>;
 }
 
-/** The scope of a run from its start request: the investigation the route bound, the caller's policy and the mapping's versions now, and the mask the start asked for; any part that cannot be read is the one identical not-available. */
+/** The scope of a run from its start request: the investigation the route bound, the caller's policy and the mapping's versions now, and the mask the start asked for; an investigation or a source the caller may no longer read, and any part that cannot be read, is the one identical not-available. */
 async function resolveRunScope(request: StartRequest, investigationId: string): Promise<ScopeResolution> {
   const bound = request.investigation;
-  if (bound === undefined || bound.id !== investigationId || request.policyVersion === undefined || request.mappingVersion === undefined || request.investigationReadable === undefined) return { status: 'not-available' };
+  if (bound === undefined || bound.id !== investigationId || request.policyVersion === undefined || request.mappingVersion === undefined || request.investigationReadable === undefined || request.sourceReadable === undefined) return { status: 'not-available' };
   try {
     await request.investigationReadable(investigationId, bound.sourceId);
+    if (!(await request.sourceReadable(bound.sourceId))) return { status: 'not-available' };
   } catch {
     return { status: 'not-available' };
   }
@@ -96,14 +98,31 @@ async function resolveRunScope(request: StartRequest, investigationId: string): 
 /** The ceilings the run's dispatch checks: the steps are the run's own setting and range, the per-read bounds the assistant's. */
 const RUN_CEILING_LIMITS = { ...CEILING_LIMITS, steps: { setting: RUN_VARIABLES.steps, max: RUN_RANGES.steps.max } };
 
+/** Every member of a request that reaches the gate: none of the start request's own is ever called by a run. */
+const GATE_MEMBERS: readonly (keyof RequestGate)[] = ['readElements', 'readSourceElements', 'askRunner', 'askSourceReadable', 'investigationReadable', 'investigationAnchor', 'askPatterns', 'askPatternFind'];
+
 /**
- * The dispatch of one run: bound to the run's scope, request (the run's own signal), deadline and ceilings, its run ceilings the run's limits. The per-read bounds (pages, concurrent reads, references a call) are the assistant's defaults,
- * which the agent's own tools keep; the tools of the plan are registered by the plan's stories.
+ * The request a run's tools read through: the start request with its gate members built again for the same caller with the run's own trace and signal, so a read of the run carries the run's trace and stops on the run's signal, never the
+ * request's. A request that cannot build them again gives a run that cannot read, which ends as a dispatch error.
+ */
+function runRequestOf(request: ExtensionRequest): ExtensionRequest {
+  const gate = request.gateFor?.({ traceId: request.traceId, signal: request.signal });
+  if (gate === undefined) throw new Error('the request cannot build its gate members for a run');
+  const kept: Record<string, unknown> = { ...request };
+  for (const member of GATE_MEMBERS) delete kept[member];
+  delete kept['gateFor'];
+  return { ...(kept as unknown as ExtensionRequest), ...gate };
+}
+
+/**
+ * The dispatch of one run: bound to the run's scope, request (the run's own trace and signal, the gate members built again for them), deadline and ceilings, its run ceilings the run's limits. The per-read bounds (pages, concurrent reads,
+ * references a call) are the assistant's defaults, which the agent's own tools keep. It holds the plan's tools: the read of elements.
  */
 function createRunDispatch(durable: () => AuditSink | undefined): AgentRunDeps['createDispatch'] {
-  return (context: RunDispatchContext) =>
-    createHostDispatch({
-      request: context.request,
+  return (context: RunDispatchContext) => {
+    const elements = getElementsTool({ sourceId: context.scope.sourceId, record: createEvidenceStore(durable).record });
+    const dispatch = createHostDispatch({
+      request: runRequestOf(context.request),
       scope: context.scope,
       durable,
       ceilings: { steps: context.limits.steps, reads: context.limits.reads, pages: ASSISTANT_DEFAULTS.maxPages, concurrentReads: ASSISTANT_DEFAULTS.concurrentReads, references: ASSISTANT_DEFAULTS.maxReferences, hops: PATHS_HOPS_MAX, rows: context.limits.rows },
@@ -111,10 +130,23 @@ function createRunDispatch(durable: () => AuditSink | undefined): AgentRunDeps['
       deadline: context.deadline,
       runCeilings: context.runCeilings,
       usage: context.usage,
+      operations: [getElementsOperation()],
+      bindings: { get_elements: { operation: 'get_elements' } },
     });
+    const implementation = dispatch.readTool(elements.spec);
+    const added = implementation !== undefined && dispatch.addTool({ implementation: elements.wrap(implementation), kind: 'read', operation: 'get_elements', rowsAtMost: elements.rowsAtMost, counts: elements.counts });
+    if (!added) throw new Error('the read of elements cannot be registered for the run');
+    return dispatch;
+  };
 }
 
-/** Opens the agent's own stores (the run store and the run audit reader, each with its pool), composes the lifecycle over the attached audit writers and builds the status and Cancel routes. */
+/** The plan of one start, for the keys of the selection on the investigation's source. The pack's patterns are not read by this version of the plan. */
+const planOf = (selection: readonly string[], sourceId: string) => {
+  const read = selectionOf(selection, sourceId);
+  return read === undefined ? undefined : lookForMePlan(read, [], PLAN_CONSTANTS);
+};
+
+/** Opens the agent's own stores (the run store and the run audit reader, each with its pool), composes the lifecycle over the attached audit writers and builds the start, status and Cancel routes. */
 export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
   const { configuration, context } = parts;
   const store = (parts.stores?.runStore ?? createPgAgentRunStore)(context);
@@ -142,7 +174,11 @@ export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
   // a run's mask is the caller's choice at start, and no policy masks a run more: the current mask of a run is the one it was bound to
   const currentBinding = (request: ExtensionRequest, sourceId: string, boundMask: boolean) =>
     request.policyVersion === undefined || request.mappingVersion === undefined ? undefined : { policyVersion: request.policyVersion(sourceId), mappingVersion: request.mappingVersion(sourceId), mask: boundMask };
-  const routes = [createAgentRunStatusRoute({ store, reap: runs.reap, expire: runs.expire, currentBinding }), createAgentRunCancelRoute({ store, cancel: runs.cancel, reap: runs.reap })];
+  const routes = [
+    createAgentRunStartRoute({ start: runs.start, cancel: runs.cancel, descriptor: configuration.descriptor, planOf, durable: parts.durable }),
+    createAgentRunStatusRoute({ store, reap: runs.reap, expire: runs.expire, currentBinding }),
+    createAgentRunCancelRoute({ store, cancel: runs.cancel, reap: runs.reap }),
+  ];
   let stopping: Promise<void> | undefined;
   const stop = (): Promise<void> =>
     (stopping ??= runs.shutdown().then(() =>

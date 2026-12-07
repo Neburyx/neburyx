@@ -289,6 +289,8 @@ const AGENT_RUN_CAUSES_OF: Readonly<Record<(typeof AGENT_RUN_ENDED_STATES)[numbe
 export const agentRunCauseFits = (state: (typeof AGENT_RUN_ENDED_STATES)[number], cause: (typeof AGENT_RUN_CAUSES)[number] | undefined): boolean => (cause === undefined ? AGENT_RUN_CAUSES_OF[state].length === 0 : AGENT_RUN_CAUSES_OF[state].includes(cause));
 
 export const AGENT_RUN_EXPIRY_REASONS = ['cancelled', 'time-limit', 'restart', 'limit', 'failed', 'retention'] as const;
+/** Why the answer of a run's start was not kept for a retry. */
+export const AGENT_RUN_ANSWER_NOT_KEPT_REASONS = ['idempotency-save-failed'] as const;
 /** Why a start was refused before anything was read. */
 export const AGENT_RUN_REFUSALS = ['not-available', 'closed', 'already-running', 'invalid-plan'] as const;
 
@@ -321,6 +323,8 @@ export const agentRunAuditDetailSchema = z.discriminatedUnion('phase', [
   z.strictObject({ phase: z.literal('expired'), runId: z.string().uuid(), reason: z.enum(AGENT_RUN_EXPIRY_REASONS) }),
   /** A removal of expired runs that failed and was rolled back: it will be retried; nothing else is said. */
   z.strictObject({ phase: z.literal('removal-failed') }),
+  /** The answer of a run's start could not be kept for a retry with the same key: a retry after the run has ended may start another run, which this event tells apart. The run ID and why only, never the key. */
+  z.strictObject({ phase: z.literal('answer-not-kept'), runId: z.string().uuid(), reason: z.enum(AGENT_RUN_ANSWER_NOT_KEPT_REASONS) }),
 ]);
 export type AgentRunAuditDetail = z.infer<typeof agentRunAuditDetailSchema>;
 

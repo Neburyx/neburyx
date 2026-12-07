@@ -1,5 +1,5 @@
 import { markAskRunner, markReadElements } from './ai-reads.js';
-import { EXTENSION_STREAM_RESERVED_EVENTS, parseExtensionRefusal, type AskClassifier, type CaseSummarizer, type ExtensionRefusalFields, type AuditSink, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
+import { EXTENSION_STREAM_RESERVED_EVENTS, parseExtensionRefusal, type AskClassifier, type CaseSummarizer, type ExtensionRefusalFields, type AuditSink, type ExtensionRequest, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppStore } from '../app-store.js';
 import { AppError, errorResponse, errorStatus } from '../errors.js';
@@ -116,21 +116,35 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               }
             }
           }
-          const build = (): ExtensionRequest => {
-            const askSourceReadable = mount.askSourceReadableFor?.({ principal, traceId: request.id });
-            const unmarkedElements = mount.signalOf === undefined ? undefined : mount.readElementsFor?.({ principal, traceId: request.id, signal: mount.signalOf(request) });
+          /** The members that reach the gate or read the caller's records, bound to this caller and to a trace and a signal: the request's own, or those of work that outlives it (`gateFor`). */
+          const gateOf = (traceId: string, signal: AbortSignal | undefined): RequestGate => {
+            const askSourceReadable = mount.askSourceReadableFor?.({ principal, traceId });
+            const unmarkedElements = signal === undefined ? undefined : mount.readElementsFor?.({ principal, traceId, signal });
             const readElements = unmarkedElements === undefined ? undefined : markReadElements(unmarkedElements);
-            const unmarkedSourceElements = mount.signalOf === undefined ? undefined : mount.readSourceElementsFor?.({ principal, traceId: request.id, signal: mount.signalOf(request) });
+            const unmarkedSourceElements = signal === undefined ? undefined : mount.readSourceElementsFor?.({ principal, traceId, signal });
             const readSourceElements = unmarkedSourceElements === undefined ? undefined : markReadElements(unmarkedSourceElements);
-            const investigationReadable = mount.investigationReadableFor?.({ principal, traceId: request.id });
-            const investigationAnchor = mount.investigationAnchorFor?.({ principal, traceId: request.id });
+            const investigationReadable = mount.investigationReadableFor?.({ principal, traceId });
+            const investigationAnchor = mount.investigationAnchorFor?.({ principal, traceId });
+            const askPatterns = mount.askPatternsFor?.({ principal, traceId });
+            const askPatternFind = mount.askPatternFindFor?.({ principal, traceId });
+            const unmarkedRunner = signal === undefined ? undefined : mount.askRunnerFor?.({ principal, traceId, signal });
+            const askRunner = unmarkedRunner === undefined ? undefined : markAskRunner(unmarkedRunner);
+            return {
+              ...(askSourceReadable === undefined ? {} : { askSourceReadable }),
+              ...(askPatterns === undefined ? {} : { askPatterns }),
+              ...(askPatternFind === undefined ? {} : { askPatternFind }),
+              ...(askRunner === undefined ? {} : { askRunner }),
+              ...(readElements === undefined ? {} : { readElements }),
+              ...(readSourceElements === undefined ? {} : { readSourceElements }),
+              ...(investigationReadable === undefined ? {} : { investigationReadable }),
+              ...(investigationAnchor === undefined ? {} : { investigationAnchor }),
+            };
+          };
+          const build = (): ExtensionRequest => {
             const chatInvestigations = mount.chatInvestigationsFor?.({ principal, traceId: request.id });
             const watchlists = mount.watchlistsFor?.({ signal: mount.signalOf?.(request) ?? NEVER_ABORTED.signal });
             const aiNotes = mount.aiNotesFor?.({ principal, traceId: request.id });
-            const askPatterns = mount.askPatternsFor?.({ principal, traceId: request.id });
-            const askPatternFind = mount.askPatternFindFor?.({ principal, traceId: request.id });
-            const unmarkedRunner = mount.signalOf === undefined ? undefined : mount.askRunnerFor?.({ principal, traceId: request.id, signal: mount.signalOf(request) });
-            const askRunner = unmarkedRunner === undefined ? undefined : markAskRunner(unmarkedRunner);
+            const gate = gateOf(request.id, mount.signalOf?.(request));
             return {
               principalId: principal.id,
               principalRole: principal.role,
@@ -140,11 +154,9 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               askClassifier: mount.askClassifier !== communityAskClassifier ? mount.askClassifier : (extension.askClassifier?.() ?? mount.askClassifier),
               caseSummarizer: mount.caseSummarizer !== communityCaseSummarizer ? mount.caseSummarizer : (extension.caseSummarizer?.() ?? mount.caseSummarizer),
               signal: mount.signalOf?.(request) ?? NEVER_ABORTED.signal,
-              ...(mount.idempotency === undefined ? {} : { policyVersion: mount.idempotency.policyVersion }),
+              ...(mount.idempotency === undefined ? {} : { policyVersion: mount.idempotency.policyVersion, sourceReadable: sourceReadableOf(mount.idempotency, principal) }),
               ...(mount.signText === undefined ? {} : { signText: mount.signText }),
-              ...(askSourceReadable === undefined ? {} : { askSourceReadable }),
-              ...(askPatterns === undefined ? {} : { askPatterns }),
-              ...(askPatternFind === undefined ? {} : { askPatternFind }),
+              ...gate,
               ...(mount.typeDescriptions === undefined ? {} : { typeDescriptions: mount.typeDescriptions }),
               ...(mount.sensitiveKeys === undefined ? {} : { sensitiveKeys: mount.sensitiveKeys }),
               ...(mount.sensitivityVersion === undefined ? {} : { sensitivityVersion: mount.sensitivityVersion }),
@@ -152,11 +164,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               ...(mount.screeningRoles === undefined ? {} : { screeningRoles: mount.screeningRoles }),
               ...(watchlists === undefined ? {} : { watchlists }),
               ...(mount.analysisRoles === undefined ? {} : { analysisRoles: mount.analysisRoles }),
-              ...(askRunner === undefined ? {} : { askRunner }),
-              ...(readElements === undefined ? {} : { readElements }),
-              ...(readSourceElements === undefined ? {} : { readSourceElements }),
-              ...(investigationReadable === undefined ? {} : { investigationReadable }),
-              ...(investigationAnchor === undefined ? {} : { investigationAnchor }),
+              gateFor: ({ traceId, signal }) => gateOf(traceId, signal),
               ...(chatInvestigations === undefined ? {} : { chatInvestigations }),
               ...(aiNotes === undefined ? {} : { aiNotes }),
               setResponseHeader: (name, value) => void replyOut.header(name, value),
@@ -223,6 +231,8 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
           if (key === undefined) throw new AppError('INVALID_REQUEST');
           const sourceId = route.idempotent.sourceOf(body);
           const { recheck, retryable } = route.idempotent;
+          // the answer the handler made, so a failure after it (the answer could not be stored) is told apart from a failure of the handler
+          let made: { readonly value: unknown } | undefined;
           const answer = await runOnce(
             { store: idempotency.store, policy: idempotency.policy, policyVersion: idempotency.policyVersion },
             {
@@ -234,11 +244,18 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               onReplay: replayDelivery({ sink: idempotency.replayAudit, logger: request.log, route: route.url, traceId: request.id, principal, sourceId }),
             },
             async () => {
-              const made = await produce();
-              return { statusCode: 200, body: made, replayed: false, forget: retryable?.(made) === true };
+              const value = await produce();
+              made = { value };
+              return { statusCode: 200, body: value, replayed: false, forget: retryable?.(value) === true };
             },
             (error) => (error instanceof AppError && error.code !== 'RATE_LIMITED' ? { statusCode: errorStatus(error.code), body: errorResponse(error.code, request.id, error.details) } : undefined),
-          );
+          ).catch(async (error: unknown) => {
+            const { notKept } = route.idempotent ?? {};
+            if (made !== undefined && notKept !== undefined) {
+              await notKept(made.value, build()).catch(() => request.log.error({ event: 'extension.not_kept_failed', extension: extension.name }, 'the hook of an answer that was not kept failed'));
+            }
+            throw error;
+          });
           if (answer.replayed) replyOut.header(IDEMPOTENT_REPLAY_HEADER, 'true');
           return replyOut.code(answer.statusCode).send(answer.body);
         },
@@ -247,9 +264,16 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
   }
 }
 
+/** Whether the person may read a source now, by the rule a replay is checked by: the source is configured and the policy allows it. */
+function sourceReadableOf(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<boolean> {
+  return async (sourceId) => (await idempotency.stillReadable(sourceId)) && (await idempotency.policy.authorizeSource({ principal, sourceId })).allowed;
+}
+
 /** The details a refusal names: only the reason and the figures it holds, which `errorResponse` then cuts to what the error model allows for its code. */
 function detailsOfRefusal(refusal: ExtensionRefusalFields): Record<string, unknown> | undefined {
   const details: Record<string, unknown> = {};
   for (const key of ['reason', 'timeoutMs', 'retryAfterMs', 'maxPage', 'maxHops', 'pathResultsCap'] as const) if (key in refusal) details[key] = (refusal as Record<string, unknown>)[key];
+  // a run's ID leaves only with the refusal of a second run of the same person, and that refusal always names it
+  if (refusal.code === 'CONFLICT' && refusal.reason === 'run-in-progress') details['runId'] = refusal.runId;
   return Object.keys(details).length === 0 ? undefined : details;
 }

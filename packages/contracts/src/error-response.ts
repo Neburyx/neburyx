@@ -51,14 +51,17 @@ const unavailableVariants = SOURCE_UNAVAILABLE_REASONS.map((reason) =>
   }),
 );
 
-/** A refused update says why: the reason in its details, with that reason's sentence; only a read-only refusal names the status, and only a source-changed refusal names the source state. */
+/**
+ * A refused update says why: the reason in its details, with that reason's sentence; only a read-only refusal names the status (a refused run start names none: the investigation's own page shows it), only a source-changed refusal names the
+ * source state, and only the refusal of a second run of a person names that person's run.
+ */
 const conflictVariants = CONFLICT_REASONS.map((reason) =>
   z.strictObject({
     code: z.literal('CONFLICT'),
     message: z.literal(CONFLICT_ENTRIES[reason].message),
     retryable: z.literal(CONFLICT_ENTRIES[reason].retryable),
     traceId: z.string().min(1),
-    details: z.strictObject({ reason: z.literal(reason), ...(reason === 'investigation-read-only' ? { status: z.enum(READ_ONLY_STATUSES) } : {}), ...(reason === 'source-changed' ? { sourceState: z.enum(SOURCE_CHANGED_STATES) } : {}), ...(reason === 'lookup-approval-expired' ? { approvalMinutes: errorDetailsSchema.shape.approvalMinutes.unwrap() } : {}) }),
+    details: z.strictObject({ reason: z.literal(reason), ...(reason === 'investigation-read-only' ? { status: z.enum(READ_ONLY_STATUSES).optional() } : {}), ...(reason === 'source-changed' ? { sourceState: z.enum(SOURCE_CHANGED_STATES) } : {}), ...(reason === 'lookup-approval-expired' ? { approvalMinutes: errorDetailsSchema.shape.approvalMinutes.unwrap() } : {}), ...(reason === 'run-in-progress' ? { runId: errorDetailsSchema.shape.runId.unwrap() } : {}) }),
   }),
 );
 
