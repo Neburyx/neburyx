@@ -19,16 +19,23 @@ const row = (n: number, daysBefore: number, over: Record<string, unknown> = {}, 
   ...over,
 });
 const chatsAt = (now: Date) => [row(1, 0, {}, now), row(2, 0, {}, now), row(3, 3, {}, now), row(4, 4, {}, now), row(5, 30, {}, now), row(6, 40, { sourceState: 'removed' }, now)];
-const CHATS = chatsAt(new Date());
+type Chat = ReturnType<typeof row>;
 
-async function routes(page: Page, pages: readonly { readonly items: readonly unknown[]; readonly nextCursor: string | null }[] = [{ items: CHATS, nextCursor: null }], asked: string[] = []): Promise<void> {
+/** The chats dated from the page's own clock, fixed at the start of the test: a run that crosses midnight cannot move a chat into another group between the data and the page. */
+async function frozenChats(page: Page): Promise<Chat[]> {
+  const now = new Date();
+  await page.clock.setFixedTime(now);
+  return chatsAt(now);
+}
+
+async function routes(page: Page, chats: readonly Chat[], pages: readonly { readonly items: readonly unknown[]; readonly nextCursor: string | null }[] = [{ items: chats, nextCursor: null }], asked: string[] = []): Promise<void> {
   await page.route((url) => url.pathname === '/v1/ai/status', (route) => route.fulfill({ json: STATUS }));
   await page.route((url) => /^\/v1\/assistant\/investigations\/[^/]+\/thread$/.test(url.pathname), (route) => route.fulfill({ json: EMPTY }));
   await page.route((url) => url.pathname === '/v1/assistant/threads', (route) => {
     const url = new URL(route.request().url());
     asked.push(url.search);
     const at = url.searchParams.get('cursor') === null ? 0 : Number(url.searchParams.get('cursor'));
-    const found = url.searchParams.get('q') === null ? pages[at] : { items: CHATS.filter((chat) => chat.title.includes(url.searchParams.get('q') ?? '')), nextCursor: null };
+    const found = url.searchParams.get('q') === null ? pages[at] : { items: chats.filter((chat) => chat.title.includes(url.searchParams.get('q') ?? '')), nextCursor: null };
     return route.fulfill({ json: found ?? { items: [], nextCursor: null } });
   });
 }
@@ -53,7 +60,7 @@ const box = async (page: Page, selector: string) => {
 
 test.describe('The chat list column of the Assistant page', () => {
   test('is drawn as the frame draws it: a 288 px column beside the sidebar with New chat, the search, the groups, the rows and the footnote', async ({ page }) => {
-    await routes(page);
+    await routes(page, await frozenChats(page));
     await openPage(page);
     await expect(page.getByRole('list', { name: 'Today' })).toBeVisible();
     const sidebar = await box(page, '.sidebar');
@@ -84,7 +91,7 @@ test.describe('The chat list column of the Assistant page', () => {
   });
 
   test('selects the chat of the shown investigation, opens another chat by a click, and draws the pill of a removed source on its own row', async ({ page }) => {
-    await routes(page);
+    await routes(page, await frozenChats(page));
     await openPage(page);
     await expect(page.getByRole('link', { name: /Chat title 1/ })).toBeVisible();
     await expect(page.locator('.chat-list-chip')).toHaveCount(1);
@@ -94,7 +101,7 @@ test.describe('The chat list column of the Assistant page', () => {
   });
 
   test('is reached by keyboard: the search field first, then the rows, with the arrow keys between them', async ({ page }) => {
-    await routes(page);
+    await routes(page, await frozenChats(page));
     await openPage(page);
     await page.getByRole('searchbox', { name: 'Search chats' }).focus();
     await page.keyboard.press('Tab');
@@ -104,7 +111,7 @@ test.describe('The chat list column of the Assistant page', () => {
   });
 
   test('narrows the list by the search, says when nothing matches, and Escape shows the list again', async ({ page }) => {
-    await routes(page);
+    await routes(page, await frozenChats(page));
     await openPage(page);
     const field = page.getByRole('searchbox', { name: 'Search chats' });
     await field.fill('title 5');
@@ -117,7 +124,8 @@ test.describe('The chat list column of the Assistant page', () => {
 
   test('reads the next page by Show more and keeps the groups under one heading each', async ({ page }) => {
     const asked: string[] = [];
-    await routes(page, [{ items: CHATS.slice(0, 2), nextCursor: '1' }, { items: CHATS.slice(2), nextCursor: null }], asked);
+    const chats = await frozenChats(page);
+    await routes(page, chats, [{ items: chats.slice(0, 2), nextCursor: '1' }, { items: chats.slice(2), nextCursor: null }], asked);
     await openPage(page);
     await page.getByRole('button', { name: 'Show more' }).click();
     await expect(page.getByRole('link', { name: /Chat title 6/ })).toBeVisible();
@@ -127,8 +135,10 @@ test.describe('The chat list column of the Assistant page', () => {
   });
 
   test('reads the list again when the pointer enters the column after a chat was cleared in another tab, with no click and with no window event (a browser tab switch may send none)', async ({ context }) => {
-    let chats = [...CHATS];
+    const now = new Date();
+    let chats = chatsAt(now);
     const wire = async (page: Page): Promise<void> => {
+      await page.clock.setSystemTime(now);
       await page.route((url) => url.pathname === '/v1/ai/status', (route) => route.fulfill({ json: STATUS }));
       await page.route((url) => /^\/v1\/assistant\/investigations\/[^/]+\/thread$/.test(url.pathname), (route) => route.fulfill({ json: EMPTY }));
       await page.route((url) => url.pathname === '/v1/assistant/threads', (route) => route.fulfill({ json: { items: chats, nextCursor: null } }));
@@ -154,9 +164,9 @@ test.describe('The chat list column of the Assistant page', () => {
   };
   for (const [when, clock] of [['at the hour of the run', undefined], ['half an hour after midnight', justAfterMidnight]] as const) {
     test(`names a list for each group, so the rows are announced as list items, ${when}`, async ({ page }) => {
-      const now = clock?.();
-      if (now !== undefined) await page.clock.setFixedTime(now);
-      await routes(page, [{ items: now === undefined ? CHATS : chatsAt(now), nextCursor: null }]);
+      const now = clock?.() ?? new Date();
+      await page.clock.setFixedTime(now);
+      await routes(page, chatsAt(now));
       await openPage(page);
       await expect(page.getByRole('list', { name: 'Today' }).getByRole('listitem')).toHaveCount(3);
       await expect(page.getByRole('list', { name: 'Previous 7 days' }).getByRole('listitem')).toHaveCount(2);
@@ -165,7 +175,8 @@ test.describe('The chat list column of the Assistant page', () => {
   }
 
   test('moves the focus to the first new row after Show more by the keyboard, and does not scroll a pointer away', async ({ page }) => {
-    await routes(page, [{ items: CHATS.slice(0, 2), nextCursor: '1' }, { items: CHATS.slice(2), nextCursor: null }]);
+    const chats = await frozenChats(page);
+    await routes(page, chats, [{ items: chats.slice(0, 2), nextCursor: '1' }, { items: chats.slice(2), nextCursor: null }]);
     await openPage(page);
     await page.getByRole('button', { name: 'Show more' }).focus();
     await page.keyboard.press('Enter');
@@ -173,7 +184,8 @@ test.describe('The chat list column of the Assistant page', () => {
   });
 
   test('keeps the pages that were loaded when a search is cleared', async ({ page }) => {
-    await routes(page, [{ items: CHATS.slice(0, 2), nextCursor: '1' }, { items: CHATS.slice(2), nextCursor: null }]);
+    const chats = await frozenChats(page);
+    await routes(page, chats, [{ items: chats.slice(0, 2), nextCursor: '1' }, { items: chats.slice(2), nextCursor: null }]);
     await openPage(page);
     await page.getByRole('button', { name: 'Show more' }).click();
     await expect(page.getByRole('link', { name: /Chat title 6/ })).toBeVisible();
@@ -186,13 +198,14 @@ test.describe('The chat list column of the Assistant page', () => {
   });
 
   test('says "Loading chats…" while the list is read, then shows it', async ({ page }) => {
+    const chats = await frozenChats(page);
     await page.route((url) => url.pathname === '/v1/ai/status', (route) => route.fulfill({ json: STATUS }));
     await page.route((url) => /^\/v1\/assistant\/investigations\/[^/]+\/thread$/.test(url.pathname), (route) => route.fulfill({ json: EMPTY }));
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
     await page.route((url) => url.pathname === '/v1/assistant/threads', async (route) => {
       await held;
-      await route.fulfill({ json: { items: CHATS, nextCursor: null } });
+      await route.fulfill({ json: { items: chats, nextCursor: null } });
     });
     await openPage(page);
     await expect(page.getByRole('status').filter({ hasText: 'Loading chats…' })).toBeVisible();
@@ -202,10 +215,11 @@ test.describe('The chat list column of the Assistant page', () => {
   });
 
   test('says the server could not be reached in a sentence, and Try again brings the list back', async ({ page }) => {
+    const chats = await frozenChats(page);
     await page.route((url) => url.pathname === '/v1/ai/status', (route) => route.fulfill({ json: STATUS }));
     await page.route((url) => /^\/v1\/assistant\/investigations\/[^/]+\/thread$/.test(url.pathname), (route) => route.fulfill({ json: EMPTY }));
     let down = true;
-    await page.route((url) => url.pathname === '/v1/assistant/threads', (route) => (down ? route.abort('connectionrefused') : route.fulfill({ json: { items: CHATS, nextCursor: null } })));
+    await page.route((url) => url.pathname === '/v1/assistant/threads', (route) => (down ? route.abort('connectionrefused') : route.fulfill({ json: { items: chats, nextCursor: null } })));
     await openPage(page);
     await expect(page.locator('.chat-list-failure').getByRole('alert')).toHaveText('The server could not be reached.');
     await expect(page.getByText('NETWORK_UNAVAILABLE')).toHaveCount(0);
@@ -218,7 +232,7 @@ test.describe('The chat list column of the Assistant page', () => {
   test('shows the full title and question of a row whose text is cut, on hover and on focus, and no tip on a row that fits', async ({ page }) => {
     const long = 'A question that is long enough to be cut by the ellipsis of the row because it has far more words than the column has room for';
     const chats = [row(1, 0, { lastQuestion: long }), row(2, 0, { lastQuestion: 'Short one' })];
-    await routes(page, [{ items: chats, nextCursor: null }]);
+    await routes(page, chats);
     await openPage(page);
     const tip = page.locator('.assistant-table-tip');
     await page.getByRole('link', { name: /Chat title 2/ }).hover();
@@ -237,7 +251,7 @@ test.describe('The chat list column of the Assistant page', () => {
   });
 
   test('gives each group list the accessible name of its group, as the browser computes it', async ({ page }) => {
-    await routes(page);
+    await routes(page, await frozenChats(page));
     await openPage(page);
     await expect(page.getByRole('list', { name: 'Today' })).toBeVisible();
     await expect(page.locator('.chat-list-body').getByRole('list')).toHaveCount(3);
@@ -249,7 +263,7 @@ test.describe('The chat list column of the Assistant page', () => {
 
   test('ends the second line and the tip with an ellipsis when the server cut the stored question, at a word of the stored text', async ({ page }) => {
     const cutText = 'Please look at this customer and tell me which accounts they hold and whether any o';
-    await routes(page, [{ items: [row(1, 0, { lastQuestion: cutText, lastQuestionCut: true }), row(2, 0, { lastQuestion: 'A whole question that is long enough to be cut by the ellipsis of the row only because of the width', lastQuestionCut: false })], nextCursor: null }]);
+    await routes(page, [row(1, 0, { lastQuestion: cutText, lastQuestionCut: true }), row(2, 0, { lastQuestion: 'A whole question that is long enough to be cut by the ellipsis of the row only because of the width', lastQuestionCut: false })]);
     await openPage(page);
     await expect(page.getByRole('link', { name: /Chat title 1/ }).locator('.chat-list-row-question')).toHaveText(`${cutText}…`);
     await expect(page.getByRole('link', { name: /Chat title 2/ }).locator('.chat-list-row-question')).not.toContainText('…');
@@ -258,7 +272,7 @@ test.describe('The chat list column of the Assistant page', () => {
   });
 
   const manyChats = Array.from({ length: 33 }, (_, index) => row(index + 1, index < 10 ? 0 : index < 20 ? 3 : 30));
-  const pagedRoutes = (page: Page) => routes(page, [{ items: manyChats.slice(0, 25), nextCursor: '1' }, { items: manyChats.slice(25), nextCursor: null }]);
+  const pagedRoutes = (page: Page) => routes(page, manyChats, [{ items: manyChats.slice(0, 25), nextCursor: '1' }, { items: manyChats.slice(25), nextCursor: null }]);
   const focusedRow = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.closest('.chat-list-row')?.querySelector('.chat-list-row-name')?.textContent ?? `none:${document.activeElement?.tagName}`);
 
   for (const how of ['mouse click', 'Enter']) {
