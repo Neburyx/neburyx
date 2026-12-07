@@ -164,6 +164,10 @@
   color: var(--color-state-banner-text);
 }
 
+.agent-panel [role='alert'] {
+  font-family: var(--font-family);
+}
+
 .agent-banner-amber {
   background: var(--color-caution-surface);
   color: var(--color-caution-text);
@@ -554,7 +558,6 @@
   border-radius: var(--radius-panel);
   background: var(--color-check-failed-surface);
   color: var(--color-check-failed-text);
-  font-family: var(--font-family);
 }
 
 .checked-list .agent-banner-red .link-button {
