@@ -58,7 +58,7 @@ const MODEL_CALL_ACTION_PREFIXES = ['ai.', 'ask.', 'assistant.'] as const;
 const TOOL_STEP_ACTION = 'assistant.turn.step';
 /** The members of an event's detail that only a model-backed feature writes. */
 const MODEL_CALL_DETAIL_MEMBERS = ['ai', 'summary', 'askRun', 'turn'] as const;
-/** The kinds of tool an agent run's step may have; a tool step of any other kind belongs to a model-backed turn. */
+/** Tool step kinds that make no model call; a tool step of any other kind, or of none, is a model-call signal. */
 const AGENT_STEP_KINDS = ['read', 'analysis', 'pattern', 'screening'] as const;
 
 export interface AuditRowOf {
