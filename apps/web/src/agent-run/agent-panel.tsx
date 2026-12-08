@@ -10,6 +10,7 @@ import { SearchMark } from './search-mark.js';
 import { ReadyView } from './ready-view.js';
 import { ENDED_STATES, type RunSessionState } from './run-session.js';
 import { RunView } from './run-view.js';
+import { SavedListPanel } from './saved-list-view.js';
 
 const NO_ENTRIES = new Map();
 
@@ -34,9 +35,17 @@ function announcementOf(held: RunSessionState): string {
   }
 }
 
-/** The header's Look for me control, to give the focus back to when the panel is closed from inside. */
-function focusControl(): void {
-  document.querySelector<HTMLElement>('.header-agent')?.focus();
+/** The header control that opened the panel, Look for me or the saved list's entry, to give the focus back to when the panel is closed from inside. */
+function focusControl(showingSaved: boolean): void {
+  document.querySelector<HTMLElement>(showingSaved ? '.header-saved-list' : '.header-agent')?.focus();
+}
+
+const NOT_SHOWING = { getState: () => false, subscribe: () => () => undefined };
+
+/** Whether the panel shows the caller's saved list in place of the run. */
+function useShowingSaved(): boolean {
+  const context = useAgentRunContext();
+  return useStoreSelector(context?.saved?.view ?? NOT_SHOWING, (showing) => showing);
 }
 
 function Body() {
@@ -45,11 +54,13 @@ function Body() {
   const held = useRunSessionState(session);
   const entries = useStoreSelector(context?.entries.view ?? { getState: () => NO_ENTRIES, subscribe: () => () => undefined }, (view) => view);
   const feet = useStoreSelector(context?.entries.feet ?? { getState: () => NO_ENTRIES, subscribe: () => () => undefined }, (view) => view);
+  const showingSaved = useShowingSaved();
   const { stage } = held;
   const ended = stage.kind === 'following' && stage.status !== undefined && ENDED_STATES.has(stage.status.state);
   useEffect(() => {
-    if (ended) session?.markSeen();
-  }, [ended, session]);
+    if (ended && !showingSaved) session?.markSeen();
+  }, [ended, session, showingSaved]);
+  if (showingSaved && context?.saved !== undefined) return <SavedListPanel binding={context.saved} />;
   if (session === undefined) return null;
   switch (stage.kind) {
     case 'ready':
@@ -97,7 +108,12 @@ export function AgentPanel({ onClose }: { readonly onClose: () => void }) {
   const session = useRunSession();
   const held = useRunSessionState(session);
   const heading = useRef<HTMLHeadingElement>(null);
-  const view = held.stage.kind === 'following' ? `following:${held.stage.status !== undefined && ENDED_STATES.has(held.stage.status.state) ? 'ended' : 'going'}` : held.stage.kind;
+  const showingSaved = useShowingSaved();
+  const view = showingSaved
+    ? 'saved'
+    : held.stage.kind === 'following'
+      ? `following:${held.stage.status !== undefined && ENDED_STATES.has(held.stage.status.state) ? 'ended' : 'going'}`
+      : held.stage.kind;
   useEffect(() => {
     // The control that had the focus (Start, Cancel, Run again) leaves with the view it was in; the focus then goes to the panel's heading, so Escape and the keyboard still reach the panel.
     const active = document.activeElement;
@@ -105,7 +121,7 @@ export function AgentPanel({ onClose }: { readonly onClose: () => void }) {
   }, [view]);
   const close = (): void => {
     onClose();
-    focusControl();
+    focusControl(showingSaved);
   };
   return (
     <section

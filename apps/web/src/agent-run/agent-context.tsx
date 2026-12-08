@@ -5,10 +5,13 @@ import { useStoreSelector } from '../state/store.js';
 import type { RunSession, RunSessionState } from './run-session.js';
 import type { RunSessions } from './run-sessions.js';
 import type { RunViewEntryRegistry } from './run-view-entries.js';
+import type { SavedListBinding } from './saved-list-view.js';
 
 export interface AgentRunContextValue {
   readonly sessions: RunSessions;
   readonly entries: RunViewEntryRegistry;
+  /** The caller's saved list, shown in the panel in place of the run when its entry opens it. */
+  readonly saved?: SavedListBinding;
 }
 
 const AgentRunContext = createContext<AgentRunContextValue | undefined>(undefined);

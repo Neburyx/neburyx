@@ -13,13 +13,12 @@ import {
   checksCountText,
   partialBanner,
   planChangedBanner,
-  planIdOf,
-  runIdOf,
   stateCountText,
 } from './checked-list-copy.js';
+import { SaveFoot, type SaveClient } from './checked-list-save.js';
 import type { RunViewEntryProps } from './run-view-entries.js';
 
-type Client = Pick<ApiClient, 'getAgentRunCheckedList'>;
+type Client = Pick<ApiClient, 'getAgentRunCheckedList'> & SaveClient;
 
 /** Nothing is kept from a failed read. */
 type Shown = { readonly kind: 'loading' } | { readonly kind: 'list'; readonly list: AgentCheckedListResponse } | { readonly kind: 'not-ended' } | { readonly kind: 'not-available' } | { readonly kind: 'error' };
@@ -40,7 +39,8 @@ function useLimitFigures(runId: string): LimitFigures | undefined {
   return { reads: usage.reads.limit, timeMs: usage.timeMs.limit, steps: usage.steps.limit, rows: usage.rows.limit };
 }
 
-function Skeleton() {
+/** Three grey cards while a list is read. */
+export function CheckedListSkeleton() {
   return (
     <ul className="checked-list-items" aria-hidden="true">
       {[0, 1, 2].map((index) => (
@@ -53,12 +53,13 @@ function Skeleton() {
   );
 }
 
-function Counts({ list }: { readonly list: AgentCheckedListResponse }) {
+function Counts({ list, saved }: { readonly list: AgentCheckedListResponse; readonly saved: boolean }) {
+  const states = saved ? AGENT_CHECK_STATES.filter((state) => (list.counts[state] ?? 0) > 0) : AGENT_CHECK_STATES;
   return (
     <div className="checked-list-counts">
-      <span className="checked-list-total">{checksCountText(list.items.length)}</span>
+      {saved ? null : <span className="checked-list-total">{checksCountText(list.items.length)}</span>}
       <ul className="checked-list-count-chips" aria-label={CHECKED_LIST_COPY.countsLabel}>
-        {AGENT_CHECK_STATES.map((state) => {
+        {states.map((state) => {
           const count = list.counts[state] ?? 0;
           return (
             <li key={state} className={count === 0 ? 'checked-list-chip checked-list-chip-zero' : `checked-list-chip checked-list-chip-${state}`}>
@@ -89,12 +90,13 @@ function Banners({ list, limits }: { readonly list: AgentCheckedListResponse; re
   );
 }
 
-function List({ list, limits }: { readonly list: AgentCheckedListResponse; readonly limits: LimitFigures | undefined }) {
+/** A checked list as the route answered it: its banners, its counts by state unless it was read from the audit (a saved list shows only the states it has, without the total), its check cards in order, and the fixed line after them. */
+export function CheckedListItems({ list, limits, saved = false }: { readonly list: AgentCheckedListResponse; readonly limits: LimitFigures | undefined; readonly saved?: boolean }) {
   const fromAudit = list.source === 'audit';
   return (
     <>
       <Banners list={list} limits={limits} />
-      {fromAudit ? null : <Counts list={list} />}
+      {fromAudit ? null : <Counts list={list} saved={saved} />}
       <ol className="checked-list-items" aria-label={CHECKED_LIST_COPY.listLabel}>
         {list.items.map((item) => {
           const sentence = checkSentenceOf(item, { fromAudit, incomplete: list.incomplete === true, planChanged: list.planChanged === true });
@@ -109,6 +111,7 @@ function List({ list, limits }: { readonly list: AgentCheckedListResponse; reado
           );
         })}
       </ol>
+      <p className="checked-list-fixed">{CHECKED_LIST_COPY.fixedLine}</p>
     </>
   );
 }
@@ -136,20 +139,13 @@ function announcementOf(shown: Shown): string {
 /** The list the body shows now, for the foot; cleared while a read is under way, after a failed one and when the body goes. */
 type ShownList = { readonly runId: string; readonly list: AgentCheckedListResponse } | undefined;
 
-/** The Checked list tab: its body, one read of the route each time it is shown, under the viewer's masking now (Try again reads once more), and its note in the panel's foot. Every figure is the server's; nothing is kept between reads. */
-export function createCheckedList(client: Client): { readonly body: ComponentType<RunViewEntryProps>; readonly foot: ComponentType<RunViewEntryProps> } {
+/** The Checked list tab: its body, one read of the route each time it is shown, under the viewer's masking now (Try again reads once more), and its Save footer. Every figure is the server's; nothing is kept between reads. */
+export function createCheckedList(client: Client, now: () => Date = () => new Date()): { readonly body: ComponentType<RunViewEntryProps>; readonly foot: ComponentType<RunViewEntryProps> } {
   const current = createStore<ShownList>(undefined);
-  function CheckedListFoot({ runId }: RunViewEntryProps) {
+  function CheckedListFoot({ investigationId, runId, mask }: RunViewEntryProps) {
     const shown = useStoreSelector(current, (value) => (value?.runId === runId ? value.list : undefined));
     if (shown === undefined) return <p className="agent-note">{AGENT_COPY.nothingAdded}</p>;
-    return (
-      <div className="checked-list-foot">
-        <p>{CHECKED_LIST_COPY.fixedLine}</p>
-        <p>
-          Built from the record of run <span className="checked-list-id">{runIdOf(shown.runId)}</span>, plan <span className="checked-list-id">{planIdOf(shown.planVersion)}</span>. Not saved.
-        </p>
-      </div>
-    );
+    return <SaveFoot client={client} investigationId={investigationId} runId={runId} mask={mask} list={shown} now={now} />;
   }
   function CheckedListView({ investigationId, runId, mask }: RunViewEntryProps) {
     const [shown, setShown] = useState<Shown>({ kind: 'loading' });
@@ -174,11 +170,11 @@ export function createCheckedList(client: Client): { readonly body: ComponentTyp
         <p className="visually-hidden" role="status" aria-live="polite">
           {announcementOf(shown)}
         </p>
-        {shown.kind === 'loading' ? <Skeleton /> : null}
+        {shown.kind === 'loading' ? <CheckedListSkeleton /> : null}
         {shown.kind === 'error' ? <AgentAlert tone="red" text={CHECKED_LIST_COPY.couldNotRead} action={{ label: AGENT_COPY.tryAgain, onPress: () => setAttempt((count) => count + 1) }} /> : null}
         {shown.kind === 'not-available' ? <p className="checked-list-unavailable">{CHECKED_LIST_COPY.notAvailable}</p> : null}
         {shown.kind === 'not-ended' ? <p className="checked-list-not-ended">{CHECKED_LIST_COPY.notEnded}</p> : null}
-        {shown.kind === 'list' ? <List list={shown.list} limits={limits} /> : null}
+        {shown.kind === 'list' ? <CheckedListItems list={shown.list} limits={limits} /> : null}
       </div>
     );
   }

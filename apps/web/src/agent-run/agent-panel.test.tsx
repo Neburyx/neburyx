@@ -532,7 +532,7 @@ describe('the Checked list in each of its states, from the keyboard', () => {
 
   it.each(STATES)("%s: the foot holds the list's lines only under a list; focus moves to the tab, the body adds no stop but its retry, and Escape closes the panel and gives the focus back to the header button", async (_, answer, stops, drawn) => {
     const { state, entries } = draw({ getAgentRunStatus: async () => ok(ended({ state: 'finished' })), getAgentRunCheckedList: answer }, { remembered: RUN_ID });
-    const checkedList = createCheckedList({ getAgentRunCheckedList: answer });
+    const checkedList = createCheckedList({ getAgentRunCheckedList: answer, saveCheckedList: () => Promise.reject(new Error('no save is pressed here')), getSavedCheckedList: async () => ({ ok: false, failure: { code: 'NOT_FOUND', retryable: false, traceId: 't', message: 'm' } as unknown as ApiFailure }) });
     entries.register('checked-list', checkedList.body, checkedList.foot);
     act(() => state.presentation.setAgentOpen(true));
     (await within(panel()).findByRole('button', { name: AGENT_COPY.checkedList })).focus();

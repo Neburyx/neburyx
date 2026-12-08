@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { agentCheckedListResponseSchema, agentPlanResponseSchema, agentRunStatusResponseSchema, CONFLICT_ENTRIES, type AgentCheckedListItem, type AgentCheckedListResponse, type AgentRunStatusResponse } from '@neburyx/contracts';
+import { agentCheckedListResponseSchema, agentPlanResponseSchema, agentRunStatusResponseSchema, CONFLICT_ENTRIES, savedCheckedListResponseSchema, type AgentCheckedListItem, type AgentCheckedListResponse, type AgentRunStatusResponse } from '@neburyx/contracts';
 import { boxOf, expectContained, expectInsideViewport } from './support/regions.ts';
 import { openFixture } from './support/states.ts';
 import { canvasOf } from './support/workspace.ts';
@@ -200,18 +200,27 @@ test.describe('Look for me, the agent run view', () => {
   });
 });
 
+const SAVED_LIST = savedCheckedListResponseSchema.parse({
+  savedAt: '2026-12-03T22:14:00.000Z',
+  saverName: 'Saver One',
+  runShortId: RUN_ID.slice(0, 8),
+  list: agentCheckedListResponseSchema.parse({ runId: RUN_ID, runState: 'finished', planVersion: 'plan-1', counts: { completed: 1 }, items: [{ checkId: 'widen', version: { plan: 'plan-1' }, state: 'completed', figures: [] }] }),
+});
+
 test.describe('Look for me below a state banner', () => {
   // a fixture stays on the source until a reset, and the specs that open an entity by hand read from it
   test.afterEach(async ({ page }) => void (await page.request.post('/__support/reset')));
 
-  test('keeps the whole panel and its foot inside the window and 16 px above the canvas bottom', async ({ page }) => {
+  test('keeps the whole panel and its foot inside the window and 16 px above the canvas bottom, opened on the saved list where Look for me is greyed', async ({ page }) => {
     await routeAgent(page, true);
     const id = await openFixture(page, 'T3');
     expect((await page.request.post('/__support/set-status', { data: { id, status: 'closed' } })).status()).toBe(200);
+    await page.route((url) => /^\/v1\/investigations\/[^/]+\/checked-list$/.test(url.pathname), (route) => route.fulfill({ json: SAVED_LIST }));
     await page.reload();
     await expect(page.getByRole('region', { name: 'Request status' })).toBeVisible();
-    await lookForMe(page).click();
-    await expect(panel(page).getByRole('button', { name: 'Start' })).toBeVisible();
+    await expect(lookForMe(page)).toHaveAttribute('aria-disabled', 'true');
+    await header(page).getByRole('button', { name: 'Saved checked list' }).click();
+    await expect(panel(page).locator('.saved-list-head')).toBeVisible();
     await expectInsideViewport(page, { panel: panel(page), foot: panel(page).locator('.agent-foot') }, { bottom: true });
     await expectContained('foot', panel(page).locator('.agent-foot'), page.locator('.floating-panel', { has: panel(page) }));
     const [layer, frame] = [await page.locator('.panel-layer').boundingBox(), await page.locator('.floating-panel', { has: panel(page) }).boundingBox()];

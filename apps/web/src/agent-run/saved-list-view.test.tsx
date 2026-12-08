@@ -1,0 +1,327 @@
+import { useSyncExternalStore } from 'react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  ERROR_TABLE,
+  agentCheckedListResponseSchema,
+  savedCheckedListResponseSchema,
+  type AgentCheckedListItem,
+  type AgentCheckedListResponse,
+  type ErrorCode,
+  type SavedCheckedListResponse,
+} from '@neburyx/contracts';
+import type { AgentCallResult, ApiClient, ApiFailure } from '../api/client.js';
+import { createShellData, ShellDataProvider } from '../shell/shell-data.js';
+import { createClientState, type ClientState } from '../state/client-state.js';
+import { ClientStateProvider } from '../state/context.js';
+import { createStore } from '../state/store.js';
+import { aiStatus, clientWith, me } from '../test-utils.js';
+import { AgentRunProvider } from './agent-context.js';
+import { AgentPanel } from './agent-panel.js';
+import { manualTimers, PLAN, RUN_ID, settle } from './agent-test-kit.js';
+import { CHECKED_LIST_COPY, NOT_RUN_WORDS, SAVE_COPY } from './checked-list-copy.js';
+import { AGENT_COPY } from './copy.js';
+import { LookForMeControl } from './look-for-me-control.js';
+import { createRunSessions } from './run-sessions.js';
+import { createRunViewEntryRegistry } from './run-view-entries.js';
+import { SavedListEntry, type SavedListBinding } from './saved-list-view.js';
+
+afterEach(cleanup);
+
+const INVESTIGATION = 'inv-1';
+const PLAN_VERSION = 'look-for-me:3c9e1f0a1b2c3d4e5f607182';
+const NOW = new Date('2026-12-07T23:30:00.000Z');
+const version = { plan: PLAN_VERSION };
+
+const ITEMS: readonly AgentCheckedListItem[] = [
+  { checkId: 'widen', version, state: 'completed', figures: [{ kind: 'read', unit: 'relationships', count: { value: 18, quality: 'exact' } }] },
+  { checkId: 'run-patterns:0', version: { ...version, patternList: 'list.1' }, label: 'Pattern one', state: 'completed', figures: [] },
+  { checkId: 'run-patterns:1', version: { ...version, patternList: 'list.1' }, label: 'Pattern two', state: 'not-run', reason: 'declined', reasonClass: 'execution', figures: [] },
+  { checkId: 'run-patterns:2', version: { ...version, patternList: 'list.1' }, label: 'Pattern three', state: 'not-run', reason: 'confirmation-expired', reasonClass: 'execution', figures: [] },
+];
+
+function listOf(items: readonly AgentCheckedListItem[] = ITEMS, extra: Partial<AgentCheckedListResponse> = {}): AgentCheckedListResponse {
+  const counts: Record<string, number> = {};
+  for (const item of items) counts[item.state] = (counts[item.state] ?? 0) + 1;
+  return agentCheckedListResponseSchema.parse({ runId: RUN_ID, runState: 'finished', planVersion: PLAN_VERSION, counts, items, ...extra });
+}
+
+const savedOf = (extra: Partial<SavedCheckedListResponse> = {}, list = listOf()): AgentCallResult<SavedCheckedListResponse> => ({
+  ok: true,
+  value: savedCheckedListResponseSchema.parse({ savedAt: '2026-12-03T22:14:00.000Z', saverName: 'Saver One', runShortId: RUN_ID.slice(0, 8), list, ...extra }),
+});
+const failure = (code: ErrorCode): ApiFailure => ({ code, message: ERROR_TABLE[code].message, retryable: ERROR_TABLE[code].retryable, traceId: 't-1' }) as unknown as ApiFailure;
+const refused = (value: ApiFailure): AgentCallResult<SavedCheckedListResponse> => ({ ok: false, failure: value });
+
+function stateOf(status: 'open' | 'closed'): ClientState {
+  const state = createClientState();
+  state.show(
+    {
+      id: INVESTIGATION,
+      sourceId: 'a',
+      record: { title: 'Linked accounts', caseRef: null, status, readOnly: status !== 'open', version: 1, save: { kind: 'unsaved' } },
+      resultKeys: [],
+      nodeRefs: [],
+      edgeRefs: [],
+    },
+    [],
+  );
+  return state;
+}
+
+interface Drawn {
+  readonly state: ClientState;
+  readonly reads: string[];
+  readonly starts: number[];
+}
+
+/** The header's Look for me and Saved checked list, and the panel, over a client whose read route answers each call with the next answer. */
+type Answer = AgentCallResult<SavedCheckedListResponse> | Promise<AgentCallResult<SavedCheckedListResponse>>;
+
+function draw(answers: readonly Answer[], status: 'open' | 'closed' = 'closed', agentAvailable = true): Drawn {
+  const reads: string[] = [];
+  const starts: number[] = [];
+  const base = clientWith({ me: me(), aiStatus: { ...aiStatus({}), agent: agentAvailable ? { available: true } : { available: false, reason: 'switched off' } } });
+  const client: ApiClient = {
+    ...base,
+    getAgentPlan: async () => ({ ok: true, value: PLAN }),
+    startAgentRun: async () => {
+      starts.push(1);
+      return refused(failure('INTERNAL_ERROR')) as never;
+    },
+    getSavedCheckedList: async (investigationId, mask) => {
+      reads.push(`${investigationId} ${String(mask)}`);
+      const answer = answers[Math.min(reads.length - 1, answers.length - 1)];
+      if (answer === undefined) throw new Error('no answer');
+      return answer;
+    },
+  };
+  const state = stateOf(status);
+  const saved: SavedListBinding = { view: createStore(false), client, now: () => NOW };
+  const sessions = createRunSessions({ client, storage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined }, timers: manualTimers(), newKey: () => 'k' });
+  state.presentation.view.subscribe(() => {
+    if (!state.presentation.view.getState().agentOpen) saved.view.setState(false);
+  });
+  render(
+    <ShellDataProvider store={createShellData(client)}>
+      <ClientStateProvider state={state}>
+        <AgentRunProvider value={{ sessions, entries: createRunViewEntryRegistry(), saved }}>
+          <LookForMeControl />
+          <SavedListEntry binding={saved} />
+          <PanelWhenOpen state={state} />
+        </AgentRunProvider>
+      </ClientStateProvider>
+    </ShellDataProvider>,
+  );
+  return { state, reads, starts };
+}
+
+/** The panel while it is open, as the binder registers it. */
+function PanelWhenOpen({ state }: { readonly state: ClientState }) {
+  const open = useSyncExternalStore(state.presentation.view.subscribe, () => state.presentation.view.getState().agentOpen);
+  return open ? <AgentPanel onClose={() => state.presentation.setAgentOpen(false)} /> : null;
+}
+
+const entry = () => screen.queryByRole('button', { name: SAVE_COPY.entry });
+const panel = () => screen.getByRole('region', { name: AGENT_COPY.title });
+
+async function opened(answers: readonly Answer[], status: 'open' | 'closed' = 'closed'): Promise<Drawn> {
+  const drawn = draw(answers, status);
+  await act(settle);
+  await userEvent.click(entry() ?? document.body);
+  await act(settle);
+  return drawn;
+}
+
+describe('the Saved checked list entry', () => {
+  it('is shown beside a greyed Look for me on a closed investigation when the caller has a saved list, and opens the panel on it with no Save, no Run again and no tabs', async () => {
+    const { reads, starts } = await opened([savedOf()]);
+    const look = screen.getByRole('button', { name: AGENT_COPY.title });
+    expect(look.getAttribute('aria-disabled')).toBe('true');
+    expect(look.getAttribute('title')).toBe(SAVE_COPY.closedTip);
+    expect(entry()?.getAttribute('aria-expanded')).toBe('true');
+    expect(reads).toHaveLength(2);
+    const region = panel();
+    expect(within(region).queryByRole('button', { name: SAVE_COPY.save })).toBeNull();
+    expect(within(region).queryByRole('button', { name: AGENT_COPY.runAgain })).toBeNull();
+    expect(within(region).queryByRole('tab')).toBeNull();
+    expect(starts).toEqual([]);
+  });
+
+  it('is not shown when there is no list to open, or the read of it failed; Look for me stays greyed and opens nothing', async () => {
+    for (const answer of [refused(failure('NOT_FOUND')), refused(failure('INTERNAL_ERROR'))]) {
+      const { state } = draw([answer]);
+      await act(settle);
+      expect(entry()).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: AGENT_COPY.title }));
+      expect(state.presentation.view.getState().agentOpen).toBe(false);
+      cleanup();
+    }
+  });
+
+  it('is shown and opens the saved list while the agent is switched off, with no Look for me', async () => {
+    const { reads, starts } = draw([savedOf()], 'open', false);
+    await act(settle);
+    expect(screen.queryByRole('button', { name: AGENT_COPY.title })).toBeNull();
+    await userEvent.click(entry() ?? document.body);
+    await act(settle);
+    expect(panel().querySelector('.saved-list-head')).not.toBeNull();
+    expect(reads).toHaveLength(2);
+    expect(starts).toEqual([]);
+  });
+
+  it('closes the panel on a second press, and gives the focus back to the entry on Escape', async () => {
+    const { state } = await opened([savedOf()]);
+    within(panel()).getByRole('heading', { name: AGENT_COPY.title }).focus();
+    await userEvent.keyboard('{Escape}');
+    expect(state.presentation.view.getState().agentOpen).toBe(false);
+    await act(settle);
+    expect(document.activeElement).toBe(entry());
+    await userEvent.click(entry() ?? document.body);
+    await act(settle);
+    await userEvent.click(entry() ?? document.body);
+    expect(state.presentation.view.getState().agentOpen).toBe(false);
+  });
+  it('on an open investigation Look for me is not greyed and turns the panel from the saved list to the run', async () => {
+    const { state } = await opened([savedOf()], 'open');
+    expect(panel().querySelector('.saved-list')).not.toBeNull();
+    const look = screen.getByRole('button', { name: AGENT_COPY.title });
+    expect(look.getAttribute('aria-disabled')).toBeNull();
+    expect(look.getAttribute('aria-expanded')).toBe('false');
+    await userEvent.click(look);
+    await act(settle);
+    expect(state.presentation.view.getState().agentOpen).toBe(true);
+    expect(panel().querySelector('.saved-list')).toBeNull();
+    expect(entry()?.getAttribute('aria-expanded')).toBe('false');
+  });
+});
+
+describe('a saved list in the panel', () => {
+  it('ClosedInvestigationFrameOpenedInATest: the Saved list chip with the time and the saver, only the states it has without a total, the cards in order, the fixed line and the closed sentence', async () => {
+    await opened([savedOf({ savedAt: '2026-12-07T22:14:00.000Z' })]);
+    const region = panel();
+    expect(region.querySelector('.saved-list-head')?.textContent).toBe('Saved list22:14 UTC · Saver One');
+    expect([...region.querySelectorAll('.checked-list-count-chips li')].map((chip) => chip.textContent)).toEqual(['2 completed', '2 not run']);
+    expect(region.querySelector('.checked-list-total')).toBeNull();
+    expect([...region.querySelectorAll('.checked-list-name')].map((name) => name.textContent)).toEqual(['Widen to related elements', 'Pattern one', 'Pattern two', 'Pattern three']);
+    expect(region.querySelector('.checked-list-items + .checked-list-fixed')?.textContent).toBe(CHECKED_LIST_COPY.fixedLine);
+    expect(region.querySelector('.agent-foot')?.textContent).toBe(SAVE_COPY.closed);
+  });
+
+  it('OpenInvestigationVariant: on an open investigation the header has the date and the footer is the saved chip and its two sentences', async () => {
+    await opened([savedOf()], 'open');
+    const region = panel();
+    expect(region.querySelector('.saved-list-head')?.textContent).toBe('Saved list3 Dec, 22:14 UTC · Saver One');
+    expect(region.querySelector('.agent-foot .checked-list-chip')?.textContent).toBe('Saved 3 Dec, 22:14 UTC');
+    expect(region.querySelector('.agent-foot')?.textContent).toBe(`Saved 3 Dec, 22:14 UTC${SAVE_COPY.kept}${SAVE_COPY.follows}`);
+    expect(within(region).queryByRole('button', { name: SAVE_COPY.save })).toBeNull();
+  });
+
+  it('CardsFromTheRouteAnswer: figures with their labels as returned, and the reasons of the copy table, declined and confirmation expired included', async () => {
+    await opened([savedOf()]);
+    const region = panel();
+    expect(within(region).getByText('18 relationships read · exact')).toBeTruthy();
+    expect(within(region).getByText(`Not run · ${NOT_RUN_WORDS.declined.chip}`)).toBeTruthy();
+    expect(within(region).getByText(NOT_RUN_WORDS['confirmation-expired'].sentence)).toBeTruthy();
+  });
+
+  it('WithheldLooksLikeAbsent: a check whose figure the route withheld is drawn as a check with no figure', async () => {
+    await opened([savedOf()]);
+    const cards = [...panel().querySelectorAll('.checked-list-card:not(.checked-list-card-skeleton)')];
+    const withheld = cards[1];
+    expect(withheld?.querySelector('.checked-list-sentence')).toBeNull();
+    expect(withheld?.textContent).toBe('CompletedPattern one');
+    expect(panel().textContent).not.toMatch(/hidden|withheld|removed|redacted|masked/i);
+  });
+
+  it('SaverNameFromTheRoute: the name as the route returned it, and the chip alone when the route names no saver', async () => {
+    await opened([savedOf({ saverName: undefined })]);
+    expect(panel().querySelector('.saved-list-by')?.textContent).toBe('3 Dec, 22:14 UTC');
+  });
+
+  it('FixedLineAndPlanChangedLine: a plan that changed adds its line, and neither line says anything was removed', async () => {
+    await opened([savedOf({}, listOf(ITEMS, { planChanged: true }))]);
+    expect(panel().querySelector('.checked-list-banner')?.textContent).toBe('The plan has changed since this run. This list shows the run’s own plan, 3c9e1f.');
+    expect(panel().querySelector('.checked-list-fixed')?.textContent).toBe(CHECKED_LIST_COPY.fixedLine);
+    expect(panel().textContent).not.toMatch(/removed/i);
+  });
+
+  it('NewestOnlyNoSwitcher: one list, with no control to choose another', async () => {
+    await opened([savedOf()]);
+    expect(within(panel()).queryByRole('combobox')).toBeNull();
+    expect(within(panel()).queryByRole('listbox')).toBeNull();
+    expect(
+      within(panel())
+        .queryAllByRole('button')
+        .map((button) => button.getAttribute('aria-label') ?? button.textContent),
+    ).toEqual([AGENT_COPY.close]);
+  });
+});
+
+describe('a saved list that cannot be shown', () => {
+  it.each<[string, ApiFailure]>([
+    ['the audit could not be written', failure('AUDIT_UNAVAILABLE')],
+    ['the source could not be read', failure('SOURCE_UNAVAILABLE')],
+    ['the server failed', failure('INTERNAL_ERROR')],
+    ['the network failed', { code: 'NETWORK_UNAVAILABLE' }],
+  ])('ErrorsAndNotFound (%s): the heading stays, one red line, Try again asks once more, no part of a list, a polite announcement', async (_, answer) => {
+    const { reads } = await opened([savedOf(), refused(answer), savedOf()]);
+    const region = panel();
+    expect(within(region).getByRole('heading', { name: AGENT_COPY.title })).toBeTruthy();
+    expect(region.textContent).toContain(SAVE_COPY.couldNotShow);
+    expect(region.querySelector('.saved-list [aria-live="polite"]')?.textContent).toBe(SAVE_COPY.couldNotShow);
+    expect(region.querySelectorAll('.checked-list-card:not(.checked-list-card-skeleton)')).toHaveLength(0);
+    expect(region.querySelector('.agent-foot')).toBeNull();
+    await userEvent.click(within(region).getByRole('button', { name: AGENT_COPY.tryAgain }));
+    await act(settle);
+    expect(reads).toHaveLength(3);
+    expect(panel().querySelectorAll('.checked-list-card:not(.checked-list-card-skeleton)')).toHaveLength(4);
+  });
+
+  it('ErrorsAndNotFound (not found): one neutral sentence and no part of a list', async () => {
+    await opened([savedOf(), refused(failure('NOT_FOUND'))]);
+    expect(panel().querySelector('.checked-list-unavailable')?.textContent).toBe(CHECKED_LIST_COPY.notAvailable);
+    expect(panel().querySelectorAll('.checked-list-card:not(.checked-list-card-skeleton)')).toHaveLength(0);
+    expect(within(panel()).queryByRole('button', { name: AGENT_COPY.tryAgain })).toBeNull();
+  });
+});
+
+describe('reading a saved list again', () => {
+  it('RefetchesEveryOpenAndOnMaskChange: each open reads it again, and a mask change while it is open clears it and reads it under the new masking', async () => {
+    let answer: (result: AgentCallResult<SavedCheckedListResponse>) => void = () => undefined;
+    const later = new Promise<AgentCallResult<SavedCheckedListResponse>>((resolve) => {
+      answer = resolve;
+    });
+    const { state, reads } = await opened([savedOf(), savedOf(), later, savedOf()]);
+    expect(reads).toEqual([`${INVESTIGATION} false`, `${INVESTIGATION} false`]);
+    act(() => state.setMask(true));
+    await act(settle);
+    expect(panel().querySelectorAll('.checked-list-card:not(.checked-list-card-skeleton)')).toHaveLength(0);
+    expect(panel().querySelector('.saved-list')?.getAttribute('aria-busy')).toBe('true');
+    await act(async () => answer(savedOf()));
+    await act(settle);
+    expect(reads.at(-1)).toBe(`${INVESTIGATION} true`);
+    expect(panel().querySelectorAll('.checked-list-card:not(.checked-list-card-skeleton)')).toHaveLength(4);
+    within(panel()).getByRole('heading', { name: AGENT_COPY.title }).focus();
+    await userEvent.keyboard('{Escape}');
+    await act(settle);
+    const before = reads.length;
+    await userEvent.click(entry() ?? document.body);
+    await act(settle);
+    expect(reads.length).toBe(before + 1);
+  });
+
+  it('ReadingOrderAndText: Tab skips the cards, which have no action, and the chips say their state in words', async () => {
+    await opened([savedOf()]);
+    const region = panel();
+    expect([...region.querySelectorAll('.checked-list-card:not(.checked-list-card-skeleton)')].every((card) => card.getAttribute('tabindex') === null)).toBe(true);
+    expect([...region.querySelectorAll('.checked-list-card .checked-list-chip')].map((chip) => chip.textContent)).toEqual([
+      'Completed',
+      'Completed',
+      'Not run · declined',
+      'Not run · confirmation expired',
+    ]);
+    expect(region.querySelector('ol.checked-list-items')).not.toBeNull();
+  });
+});

@@ -25,6 +25,10 @@ button.header-ai-unavailable {
   color: var(--color-text-muted);
 }
 
+button.header-ai-unavailable.header-agent {
+  color: var(--color-menu-disabled);
+}
+
 button.header-ai:hover {
   background: var(--color-surface-muted);
 }
@@ -56,4 +60,13 @@ button.header-ai[aria-disabled='true'] {
 
 button.header-ai-active {
   background: var(--color-accent-surface);
+}
+
+button.header-saved-list {
+  align-self: center;
+  height: auto;
+  padding: var(--space-5) var(--space-10);
+  background: var(--color-accent-surface);
+  color: var(--color-accent);
+  font-weight: var(--font-weight-medium);
 }

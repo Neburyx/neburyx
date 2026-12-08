@@ -1,6 +1,7 @@
 import type { ApiClient } from '../api/client.js';
 import { INSPECTOR_PANEL_TOP } from '../inspector/inspector-layout.js';
 import type { ClientState } from '../state/client-state.js';
+import { createStore } from '../state/store.js';
 import type { PanelRegistry } from '../workspace/panel-registry.js';
 import type { SlotRegistry } from '../workspace/slots.js';
 import { AgentRunProvider, type AgentRunContextValue } from './agent-context.js';
@@ -10,6 +11,7 @@ import { LookForMeControl } from './look-for-me-control.js';
 import type { Timers } from './run-session.js';
 import { createRunSessions, type KeyValueStorage } from './run-sessions.js';
 import { createRunViewEntryRegistry, type RunViewEntryRegistry } from './run-view-entries.js';
+import { SavedListEntry, type SavedListBinding } from './saved-list-view.js';
 
 export const AGENT_PANEL_ID = 'agent-run';
 const AGENT_PANEL_WIDTH = 380;
@@ -41,7 +43,8 @@ export function bindAgentRun(
 ): { readonly entries: RunViewEntryRegistry; readonly unbind: () => void } {
   const entries = createRunViewEntryRegistry();
   const sessions = createRunSessions({ client, storage: options.storage, timers: options.timers, newKey: options.newKey });
-  const context: AgentRunContextValue = { sessions, entries };
+  const saved: SavedListBinding = { view: createStore(false), client, now: () => new Date() };
+  const context: AgentRunContextValue = { sessions, entries, saved };
   const close = (): void => state.presentation.setAgentOpen(false);
   const content = () => (
     <AgentRunProvider value={context}>
@@ -57,11 +60,13 @@ export function bindAgentRun(
       remove();
       remove = undefined;
     }
+    if (!open) saved.view.setState(false);
   };
   const unsubscribe = state.presentation.view.subscribe(sync);
   const removeControl = slots.register('look-for-me', () => (
     <AgentRunProvider value={context}>
       <LookForMeControl />
+      <SavedListEntry binding={saved} />
     </AgentRunProvider>
   ));
   sync();

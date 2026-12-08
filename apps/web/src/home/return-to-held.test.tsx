@@ -69,6 +69,8 @@ function recording(client: ApiClient) {
     getAgentRunStatus: (investigationId, runId, signal) => client.getAgentRunStatus(investigationId, runId, signal),
     getAgentRunResult: (investigationId, runId, signal) => client.getAgentRunResult(investigationId, runId, signal),
     getAgentRunCheckedList: (investigationId, runId, signal) => client.getAgentRunCheckedList(investigationId, runId, signal),
+    saveCheckedList: (investigationId, runId, signal) => client.saveCheckedList(investigationId, runId, signal),
+    getSavedCheckedList: (investigationId, mask, signal) => client.getSavedCheckedList(investigationId, mask, signal),
     cancelAgentRun: (investigationId, runId, signal) => client.cancelAgentRun(investigationId, runId, signal),
     getAgentRunContinuation: (investigationId, runId, signal) => client.getAgentRunContinuation(investigationId, runId, signal),
     decideAgentRun: (investigationId, runId, body, signal) => client.decideAgentRun(investigationId, runId, body, signal),

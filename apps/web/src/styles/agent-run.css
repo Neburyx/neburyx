@@ -686,6 +686,88 @@
   font-size: var(--font-size-small);
 }
 
-.checked-list-id {
-  font-family: var(--font-mono);
+.checked-list-fixed {
+  color: var(--color-workspace-muted);
+  font-size: var(--font-size-small);
+}
+
+.checked-list-save {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding-bottom: var(--space-2);
+  outline-offset: var(--space-2);
+}
+
+.checked-list-save-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+}
+
+.checked-list-save-row button.primary {
+  flex: none;
+  height: auto;
+  padding: calc(var(--space-6) + var(--border-width)) var(--space-12);
+  font-weight: var(--font-weight-medium);
+}
+
+.checked-list-save-row button.primary[aria-disabled='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-surface);
+  opacity: 0.5;
+  cursor: default;
+}
+
+.checked-list-save-row button.primary[aria-busy='true'] {
+  cursor: progress;
+}
+
+.checked-list-save-lead {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.checked-list-saved .checked-list-save-lead {
+  color: var(--color-text);
+}
+
+.checked-list-save-failed {
+  color: var(--color-check-failed-text);
+}
+
+.checked-list-tip-host {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.checked-list-tip {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + var(--space-8));
+  z-index: var(--layer-tip);
+  display: none;
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-small);
+  background: var(--color-text);
+  color: var(--color-surface);
+  font-size: var(--font-size-small);
+  white-space: nowrap;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.checked-list-tip-host:hover .checked-list-tip,
+.checked-list-tip-host:focus-within .checked-list-tip {
+  display: block;
+}
+
+.saved-list-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--color-workspace-muted);
+  font-size: var(--font-size-small);
 }

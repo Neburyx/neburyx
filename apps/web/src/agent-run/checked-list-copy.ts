@@ -177,6 +177,45 @@ export const partialBanner = (limit: AgentCheckLimit, figures: LimitFigures | un
 
 /** Six characters of the plan's version: its derived identifier after the name of the plan, never a number. */
 export const planIdOf = (planVersion: string): string => planVersion.slice(planVersion.indexOf(':') + 1, planVersion.indexOf(':') + 7);
-export const runIdOf = (runId: string): string => runId.slice(0, 6);
 
 export const planChangedBanner = (list: Pick<AgentCheckedListResponse, 'planVersion'>): string => `The plan has changed since this run. This list shows the run’s own plan, ${planIdOf(list.planVersion)}.`;
+
+/** Every sentence of saving a checked list, as the product writes them. None says or implies that anyone or anything is suspect or cleared. */
+export const SAVE_COPY = {
+  save: 'Save checked list',
+  saving: 'Saving…',
+  untilSaved: 'Until you save, the list ends with this run.',
+  whatIsSaved: 'Saves check versions, run ids, outcomes, coverage and references to evidence. No source values are saved.',
+  savedAsPartial: 'It is saved as partial.',
+  replaces: 'Saving replaces your earlier saved list of this investigation. You keep one saved list for each investigation.',
+  kept: 'Kept with this investigation.',
+  follows: 'It follows this investigation’s permissions and retention.',
+  notSaved: 'Not saved. The list is still here and nothing was kept.',
+  stale: 'This list can no longer be saved because something it depends on changed. Run again to get a new one.',
+  recordEnded: 'This list can no longer be saved because the record of this run has ended. Run again to get a new one.',
+  notSaveable: 'This list is built from the run’s record, so it cannot be saved. Run again to get a list you can save.',
+  closedTip: 'This investigation is closed',
+  closed: 'This investigation is closed, so nothing new can be saved and no run can start. Reopen it to change that.',
+  entry: 'Saved checked list',
+  savedListChip: 'Saved list',
+  loadingSaved: 'Reading the saved list',
+  couldNotShow: 'The saved list could not be shown. Nothing from it is shown.',
+} as const;
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+const twoDigits = (value: number): string => String(value).padStart(2, '0');
+
+/** A saved time in UTC, always labelled: the time alone on the same UTC day as `now`, with day and month on an earlier day of this year, and with the year too for an earlier year. */
+function savedTimeText(savedAt: string, now: Date): string {
+  const at = new Date(savedAt);
+  const time = `${twoDigits(at.getUTCHours())}:${twoDigits(at.getUTCMinutes())} UTC`;
+  const day = `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()] ?? ''}`;
+  if (at.getUTCFullYear() !== now.getUTCFullYear()) return `${day} ${at.getUTCFullYear()}, ${time}`;
+  if (at.getUTCMonth() !== now.getUTCMonth() || at.getUTCDate() !== now.getUTCDate()) return `${day}, ${time}`;
+  return time;
+}
+
+export const savedChipText = (savedAt: string, now: Date): string => `Saved ${savedTimeText(savedAt, now)}`;
+
+/** The line beside the saved list's chip: when it was saved, and by whom where the route names the saver. */
+export const savedByText = (savedAt: string, now: Date, saverName: string | undefined): string => (saverName === undefined ? savedTimeText(savedAt, now) : `${savedTimeText(savedAt, now)} · ${saverName}`);

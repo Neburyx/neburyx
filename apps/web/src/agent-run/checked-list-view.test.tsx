@@ -4,10 +4,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AGENT_CHECK_NOT_RUN_REASONS, agentCheckedListResponseSchema, type AgentCheckedListItem, type AgentCheckedListResponse } from '@neburyx/contracts';
 import type { AgentCallResult, ApiClient, ApiFailure } from '../api/client.js';
 import { RUN_ID, settle } from './agent-test-kit.js';
-import { CHECKED_LIST_COPY, NOT_RUN_WORDS } from './checked-list-copy.js';
+import { CHECKED_LIST_COPY, NOT_RUN_WORDS, SAVE_COPY } from './checked-list-copy.js';
 import { AGENT_COPY } from './copy.js';
 import { createCheckedList } from './checked-list-view.js';
 import type { RunViewEntryProps } from './run-view-entries.js';
+import { createClientState } from '../state/client-state.js';
+import { ClientStateProvider } from '../state/context.js';
 
 afterEach(cleanup);
 
@@ -35,16 +37,20 @@ const notFound = { code: 'NOT_FOUND', message: 'Not found.', retryable: false, t
 const notEnded = { code: 'CONFLICT', message: 'Not ended.', retryable: true, traceId: 't-2', details: { reason: 'run-not-ended' } } as unknown as ApiFailure;
 const internal = { code: 'INTERNAL_ERROR', message: 'Error.', retryable: true, traceId: 't-3' } as unknown as ApiFailure;
 
+type Client = Pick<ApiClient, 'getAgentRunCheckedList' | 'saveCheckedList' | 'getSavedCheckedList'>;
+
 /** A client whose route answers each call with the next answer, the last one for the rest; it counts the calls. */
 function clientOf(...answers: AgentCallResult<AgentCheckedListResponse>[]) {
   const calls: string[] = [];
-  const client: Pick<ApiClient, 'getAgentRunCheckedList'> = {
+  const client: Client = {
     getAgentRunCheckedList: (investigationId, runId) => {
       calls.push(`${investigationId} ${runId}`);
       const answer = answers[Math.min(calls.length - 1, answers.length - 1)];
       if (answer === undefined) throw new Error('no answer');
       return Promise.resolve(answer);
     },
+    saveCheckedList: () => Promise.reject(new Error('no save is pressed here')),
+    getSavedCheckedList: () => Promise.resolve({ ok: false, failure: notFound }),
   };
   return { client, calls };
 }
@@ -53,19 +59,21 @@ const ok = (list: AgentCheckedListResponse): AgentCallResult<AgentCheckedListRes
 const failed = (failure: ApiFailure): AgentCallResult<AgentCheckedListResponse> => ({ ok: false, failure });
 
 /** The tab's body with its note in the foot, as the run panel mounts them. */
-function bodyAndFoot(client: Pick<ApiClient, 'getAgentRunCheckedList'>) {
+function bodyAndFoot(client: Client) {
   const { body: Body, foot: Foot } = createCheckedList(client);
+  const state = createClientState();
+  state.show({ id: INVESTIGATION, sourceId: 'source-a', record: { title: 'T', caseRef: null, status: 'open', readOnly: false, version: 1, save: { kind: 'unsaved' }, sourceState: 'available' }, resultKeys: [], nodeRefs: [], edgeRefs: [] }, []);
   return function View(props: RunViewEntryProps) {
     return (
-      <>
+      <ClientStateProvider state={state}>
         <Body {...props} />
         <Foot {...props} />
-      </>
+      </ClientStateProvider>
     );
   };
 }
 
-async function shown(client: Pick<ApiClient, 'getAgentRunCheckedList'>, mask = false) {
+async function shown(client: Client, mask = false) {
   const View = bodyAndFoot(client);
   const view = render(<View investigationId={INVESTIGATION} runId={RUN_ID} mask={mask} />);
   await act(settle);
@@ -132,7 +140,7 @@ describe('Checked list: figures as the API gives them', () => {
 
 describe('Checked list: the states of the view', () => {
   it('shows three skeleton cards while the one read is in flight, and the list is busy', async () => {
-    const View = bodyAndFoot({ getAgentRunCheckedList: () => new Promise(() => undefined) });
+    const View = bodyAndFoot({ ...clientOf().client, getAgentRunCheckedList: () => new Promise(() => undefined) });
     const { container } = render(<View investigationId={INVESTIGATION} runId={RUN_ID} mask={false} />);
     await act(settle);
     expect(container.querySelectorAll('.checked-list-card-skeleton')).toHaveLength(3);
@@ -195,9 +203,8 @@ describe('Checked list: a finished run', () => {
     expect(screen.getByRole('status').textContent).toBe('5 checks');
     expect(cards().map((card) => card.querySelector('.checked-list-chip')?.textContent)).toEqual(['Completed', 'Completed', 'Partial', 'Failed', 'Not run · no anchor found']);
     expect(cards().map((card) => card.querySelector('.checked-list-name')?.textContent)).toEqual(['Read the selection', 'Widen to related elements', 'Pattern one', 'Find cycles', 'Pattern two']);
-    const ids = [...document.querySelectorAll('.checked-list-foot .checked-list-id')].map((id) => id.textContent);
-    expect(ids).toEqual([RUN_ID.slice(0, 6), '3c9e1f']);
-    expect(document.querySelector('.checked-list-foot')?.textContent).toBe(`${CHECKED_LIST_COPY.fixedLine}Built from the record of run ${RUN_ID.slice(0, 6)}, plan 3c9e1f. Not saved.`);
+    expect(document.querySelector('.checked-list .checked-list-items + .checked-list-fixed')?.textContent).toBe(CHECKED_LIST_COPY.fixedLine);
+    expect(document.querySelector('.checked-list-foot')?.textContent).toBe(`${SAVE_COPY.save}${SAVE_COPY.untilSaved}${SAVE_COPY.whatIsSaved}`);
   });
 
   it('reads again under the viewer’s masking when the mask changes, and keeps no list between reads', async () => {
