@@ -92,7 +92,10 @@ export function SavedListPanel({ binding }: { readonly binding: SavedListBinding
       </div>
       {shown.kind === 'shown' ? (
         <div className="agent-foot">
-          <div className="checked-list-foot">{readOnly ? <p className="checked-list-save">{SAVE_COPY.closed}</p> : <SavedFooter savedAt={shown.saved.savedAt} now={now} />}</div>
+          <div className="checked-list-foot">
+            <p className="checked-list-fixed">{CHECKED_LIST_COPY.fixedLine}</p>
+            {readOnly ? <p className="checked-list-save">{SAVE_COPY.closed}</p> : <SavedFooter savedAt={shown.saved.savedAt} now={now} />}
+          </div>
         </div>
       ) : null}
     </>

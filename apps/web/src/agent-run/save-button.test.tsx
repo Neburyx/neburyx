@@ -108,7 +108,8 @@ async function drawn({ list = listOf(), saves = [saved(TODAY)], earlier = { ok: 
 
 const foot = (): HTMLElement => document.querySelector<HTMLElement>('.checked-list-foot') ?? document.body;
 const saveButton = (): HTMLElement | null => screen.queryByRole('button', { name: SAVE_COPY.save });
-const footText = (): string => [...foot().querySelectorAll('p:not(.visually-hidden)')].map((line) => line.textContent).join(' | ');
+const footText = (): string => [...foot().querySelectorAll('p:not(.visually-hidden):not(.checked-list-fixed)')].map((line) => line.textContent).join(' | ');
+const firstFootLine = (): string | null | undefined => foot().querySelector('p:not(.visually-hidden)')?.textContent;
 const announced = (): string => foot().querySelector('[aria-live="polite"]')?.textContent ?? '';
 
 /** A save the test answers when it chooses. */
@@ -352,14 +353,17 @@ describe('Save checked list: which lists can be saved', () => {
     expect(footText()).toBe(`${SAVE_COPY.save}${SAVE_COPY.untilSaved} | ${SAVE_COPY.whatIsSaved}`);
   });
 
-  it('shows the fixed line after the checks, above the footer, in every state', async () => {
-    const lineAfterChecks = () => document.querySelector('.checked-list .checked-list-items + .checked-list-fixed')?.textContent;
+  it("FixedLineFirstInTheFoot: the fixed line is the foot's first line, above the Save row or the Saved chip, in every state, and not in the body", async () => {
+    const inBody = () => document.querySelector('.checked-list')?.textContent ?? '';
     await drawn();
-    expect(lineAfterChecks()).toBe(CHECKED_LIST_COPY.fixedLine);
+    expect(firstFootLine()).toBe(CHECKED_LIST_COPY.fixedLine);
+    expect(foot().querySelector('.checked-list-fixed + .visually-hidden + .checked-list-save .checked-list-save-row button')?.textContent).toBe(SAVE_COPY.save);
+    expect(inBody()).not.toContain(CHECKED_LIST_COPY.fixedLine);
     await userEvent.click(saveButton() ?? document.body);
     await act(settle);
-    expect(lineAfterChecks()).toBe(CHECKED_LIST_COPY.fixedLine);
-    expect(foot().textContent).not.toContain(CHECKED_LIST_COPY.fixedLine);
+    expect(firstFootLine()).toBe(CHECKED_LIST_COPY.fixedLine);
+    expect(foot().querySelector('.checked-list-fixed + .visually-hidden + .checked-list-saved .checked-list-chip')?.textContent).toBe('Saved 22:14 UTC');
+    expect(inBody()).not.toContain(CHECKED_LIST_COPY.fixedLine);
     for (const rig of [
       { readOnly: true },
       { saves: [refused(NOT_FOUND)] },
@@ -372,7 +376,12 @@ describe('Save checked list: which lists can be saved', () => {
     ]) {
       cleanup();
       await drawn(rig);
-      expect(lineAfterChecks()).toBe(CHECKED_LIST_COPY.fixedLine);
+      if (rig.saves !== undefined) {
+        await userEvent.click(saveButton() ?? document.body);
+        await act(settle);
+      }
+      expect(firstFootLine()).toBe(CHECKED_LIST_COPY.fixedLine);
+      expect(inBody()).not.toContain(CHECKED_LIST_COPY.fixedLine);
     }
   });
 });

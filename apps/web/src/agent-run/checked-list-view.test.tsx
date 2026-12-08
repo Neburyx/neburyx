@@ -203,8 +203,7 @@ describe('Checked list: a finished run', () => {
     expect(screen.getByRole('status').textContent).toBe('5 checks');
     expect(cards().map((card) => card.querySelector('.checked-list-chip')?.textContent)).toEqual(['Completed', 'Completed', 'Partial', 'Failed', 'Not run · no anchor found']);
     expect(cards().map((card) => card.querySelector('.checked-list-name')?.textContent)).toEqual(['Read the selection', 'Widen to related elements', 'Pattern one', 'Find cycles', 'Pattern two']);
-    expect(document.querySelector('.checked-list .checked-list-items + .checked-list-fixed')?.textContent).toBe(CHECKED_LIST_COPY.fixedLine);
-    expect(document.querySelector('.checked-list-foot')?.textContent).toBe(`${SAVE_COPY.save}${SAVE_COPY.untilSaved}${SAVE_COPY.whatIsSaved}`);
+    expect(document.querySelector('.checked-list-foot')?.textContent).toBe(`${CHECKED_LIST_COPY.fixedLine}${SAVE_COPY.save}${SAVE_COPY.untilSaved}${SAVE_COPY.whatIsSaved}`);
   });
 
   it('reads again under the viewer’s masking when the mask changes, and keeps no list between reads', async () => {

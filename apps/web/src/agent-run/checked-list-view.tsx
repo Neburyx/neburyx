@@ -90,7 +90,7 @@ function Banners({ list, limits }: { readonly list: AgentCheckedListResponse; re
   );
 }
 
-/** A checked list as the route answered it: its banners, its counts by state unless it was read from the audit (a saved list shows only the states it has, without the total), its check cards in order, and the fixed line after them. */
+/** A checked list as the route answered it: its banners, its counts by state unless it was read from the audit (a saved list shows only the states it has, without the total), its check cards in order, the fixed line being the foot's. */
 export function CheckedListItems({ list, limits, saved = false }: { readonly list: AgentCheckedListResponse; readonly limits: LimitFigures | undefined; readonly saved?: boolean }) {
   const fromAudit = list.source === 'audit';
   return (
@@ -111,7 +111,6 @@ export function CheckedListItems({ list, limits, saved = false }: { readonly lis
           );
         })}
       </ol>
-      <p className="checked-list-fixed">{CHECKED_LIST_COPY.fixedLine}</p>
     </>
   );
 }

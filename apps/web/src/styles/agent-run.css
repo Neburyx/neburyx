@@ -686,11 +686,6 @@
   font-size: var(--font-size-small);
 }
 
-.checked-list-fixed {
-  color: var(--color-workspace-muted);
-  font-size: var(--font-size-small);
-}
-
 .checked-list-save {
   display: flex;
   flex-direction: column;

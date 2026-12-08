@@ -4,7 +4,7 @@ import { isServerFailure, type ApiClient, type ApiFailure } from '../api/client.
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { AGENT_COPY } from './copy.js';
-import { SAVE_COPY, savedChipText } from './checked-list-copy.js';
+import { CHECKED_LIST_COPY, SAVE_COPY, savedChipText } from './checked-list-copy.js';
 
 export type SaveClient = Pick<ApiClient, 'saveCheckedList' | 'getSavedCheckedList'>;
 
@@ -69,7 +69,7 @@ export function SavedFooter({ savedAt, now, focusRef }: { readonly savedAt: stri
   );
 }
 
-/** The foot of a shown checked list: one Save button that only a press sends, and the sentence of every state it can be in. */
+/** The foot of a shown checked list: the fixed line first, then one Save button that only a press sends, and the sentence of every state it can be in. */
 export function SaveFoot({
   client,
   investigationId,
@@ -130,6 +130,7 @@ export function SaveFoot({
 
   return (
     <div className="checked-list-foot" ref={footRef}>
+      <p className="checked-list-fixed">{CHECKED_LIST_COPY.fixedLine}</p>
       <p className="visually-hidden" aria-live="polite">
         {announced}
       </p>

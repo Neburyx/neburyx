@@ -198,15 +198,16 @@ describe('the Saved checked list entry', () => {
 });
 
 describe('a saved list in the panel', () => {
-  it('ClosedInvestigationFrameOpenedInATest: the Saved list chip with the time and the saver, only the states it has without a total, the cards in order, the fixed line and the closed sentence', async () => {
+  it('ClosedInvestigationFrameOpenedInATest: the Saved list chip with the time and the saver, only the states it has without a total, the cards in order, and in the foot the fixed line first, then the closed sentence', async () => {
     await opened([savedOf({ savedAt: '2026-12-07T22:14:00.000Z' })]);
     const region = panel();
     expect(region.querySelector('.saved-list-head')?.textContent).toBe('Saved list22:14 UTC · Saver One');
     expect([...region.querySelectorAll('.checked-list-count-chips li')].map((chip) => chip.textContent)).toEqual(['2 completed', '2 not run']);
     expect(region.querySelector('.checked-list-total')).toBeNull();
     expect([...region.querySelectorAll('.checked-list-name')].map((name) => name.textContent)).toEqual(['Widen to related elements', 'Pattern one', 'Pattern two', 'Pattern three']);
-    expect(region.querySelector('.checked-list-items + .checked-list-fixed')?.textContent).toBe(CHECKED_LIST_COPY.fixedLine);
-    expect(region.querySelector('.agent-foot')?.textContent).toBe(SAVE_COPY.closed);
+    expect(region.querySelector('.agent-body')?.textContent).not.toContain(CHECKED_LIST_COPY.fixedLine);
+    expect(region.querySelector('.agent-foot .checked-list-foot > p:first-child')?.textContent).toBe(CHECKED_LIST_COPY.fixedLine);
+    expect(region.querySelector('.agent-foot')?.textContent).toBe(`${CHECKED_LIST_COPY.fixedLine}${SAVE_COPY.closed}`);
   });
 
   it('OpenInvestigationVariant: on an open investigation the header has the date and the footer is the saved chip and its two sentences', async () => {
@@ -214,7 +215,8 @@ describe('a saved list in the panel', () => {
     const region = panel();
     expect(region.querySelector('.saved-list-head')?.textContent).toBe('Saved list3 Dec, 22:14 UTC · Saver One');
     expect(region.querySelector('.agent-foot .checked-list-chip')?.textContent).toBe('Saved 3 Dec, 22:14 UTC');
-    expect(region.querySelector('.agent-foot')?.textContent).toBe(`Saved 3 Dec, 22:14 UTC${SAVE_COPY.kept}${SAVE_COPY.follows}`);
+    expect(region.querySelector('.agent-foot')?.textContent).toBe(`${CHECKED_LIST_COPY.fixedLine}Saved 3 Dec, 22:14 UTC${SAVE_COPY.kept}${SAVE_COPY.follows}`);
+    expect(region.querySelector('.checked-list-foot > .checked-list-fixed + .checked-list-saved .checked-list-chip')?.textContent).toBe('Saved 3 Dec, 22:14 UTC');
     expect(within(region).queryByRole('button', { name: SAVE_COPY.save })).toBeNull();
   });
 
