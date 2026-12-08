@@ -1,5 +1,5 @@
 import { defineConfig } from '@playwright/test';
-import { BENCHMARK, NARROW, ONLY_1280, patternOf, WIDE, WIDTH_DEPENDENT } from './src/widths.ts';
+import { AGENT_IMAGE, BENCHMARK, NARROW, ONLY_1280, patternOf, WIDE, WIDTH_DEPENDENT } from './src/widths.ts';
 
 const UX_PORT = 4173;
 const PRODUCTION_PORT = 4174;
@@ -15,6 +15,9 @@ const serve = (folder: string, port: number, mode = '') => ({
 
 /** The browser: the one Playwright installs, or an installed Chrome when `NEBURYX_UX_CHROME` names it. */
 const chrome = process.env['NEBURYX_UX_CHROME'];
+
+/** The address of a running image of the product: given, the agent-image project checks it in its own folder and no local server starts; absent, the project does not exist. */
+const image = process.env['NEBURYX_UX_IMAGE_URL'];
 
 export default defineConfig({
   testDir: 'tests',
@@ -33,6 +36,7 @@ export default defineConfig({
     { name: NARROW, testMatch: [...WIDTH_DEPENDENT, ...ONLY_1280].map(patternOf), use: { viewport: { width: 1280, height: 720 } } },
     // alone and last, so nothing else runs while a measurement is taken
     { name: BENCHMARK, testMatch: /benchmark/, dependencies: [WIDE, NARROW], use: { viewport: { width: 1280, height: 720 } } },
+    ...(image === undefined ? [] : [{ name: AGENT_IMAGE, testDir: 'image-tests', timeout: 300_000, use: { baseURL: image, viewport: { width: 1440, height: 900 } } }]),
   ],
-  webServer: [serve('../../apps/web/dist-ux', UX_PORT), serve('../../apps/web/dist', PRODUCTION_PORT), serve('../../apps/web/dist-ux', TWO_SOURCES_PORT, 'two-sources'), serve('../../apps/web/dist-ux', INSURANCE_PORT, 'insurance')],
+  webServer: image !== undefined ? [] : [serve('../../apps/web/dist-ux', UX_PORT), serve('../../apps/web/dist', PRODUCTION_PORT), serve('../../apps/web/dist-ux', TWO_SOURCES_PORT, 'two-sources'), serve('../../apps/web/dist-ux', INSURANCE_PORT, 'insurance')],
 });

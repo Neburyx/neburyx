@@ -82,8 +82,8 @@
       "entry": ["src/runner/main.ts", "src/runner/bundle-size.ts", "src/bundles/*.ts"]
     },
     "tools/ux": {
-      // Run by hand to regenerate the fixtures; its README names it.
-      "entry": ["scripts/make-profile.mjs"]
+      // Run by hand to regenerate the fixtures; its README names it. The image specs run only in the agent-image project, which exists when an image address is given.
+      "entry": ["scripts/make-profile.mjs", "image-tests/*.spec.ts"]
     }
   },
   // Fixture trees of the workspace checks hold deliberate violations and are read as text, not built.

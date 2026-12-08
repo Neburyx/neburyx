@@ -34,6 +34,16 @@ A spec joins a list when it reads the window size, checks a region against the w
 
 CI runs the specs as three shards (`--shard=<n>/3` over `laptop-1440` and `laptop-1280`) on separate jobs, and the benchmark project alone in a fourth (`--project=benchmark --no-deps`). The ports 4173 to 4176 are fixed and the support servers keep their state in memory, so shards must run on separate machines, never two on one.
 
+## The check of a running image
+
+`image-tests/agent-image.spec.ts` drives "Look for me" on a running image of the product, against its real source, with no model: it cancels one run, runs one to its end, reads the leads and the checked list, and fails on any request off the product's origin or any browser error. It is not in `pnpm test:ux` or CI. Its project, `agent-image`, exists only when `NEBURYX_UX_IMAGE_URL` gives the image's address, reads only `image-tests/`, and starts none of the local servers:
+
+```bash
+NEBURYX_UX_IMAGE_URL=http://127.0.0.1:<port> NEBURYX_UX_IMAGE_START=<stable id> NEBURYX_UX_IMAGE_START_TYPE=<entity type> NEBURYX_UX_IMAGE_CREATED=<file outside the repository> pnpm --filter @neburyx/ux-tests exec playwright test --project=agent-image
+```
+
+It opens one investigation, writes its ID to the `NEBURYX_UX_IMAGE_CREATED` file and removes it through the product's delete at the end. `NEBURYX_UX_IMAGE_SHOTS` names a folder outside the repository for its screenshots. `src/image-project.test.ts` checks what each project runs with and without the address.
+
 ## The check of the browser's default look
 
 `tests/default-look.spec.ts` visits every product page and the states of it that hold controls (the list is `tests/support/product-pages.json`, and `tests/support/product-pages.ts` says how to reach each state), at both sizes, and fails when a visible button, selector or text field still has the browser's own look: its fill, border and radius are all equal to those of a fresh control of the same kind in an empty frame. A plain control gets the shared look from `apps/web/src/styles/controls.css` with nothing to do on the page's side; a control that has a class of its own and no look in that class is what the check finds, and its message says that a class used for layout only belongs on a wrapper. `class=""` counts as no class. The development pages (`dev/`) and checkboxes are not in the check.

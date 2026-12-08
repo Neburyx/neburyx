@@ -2,6 +2,8 @@
 export const WIDE = 'laptop-1440';
 export const NARROW = 'laptop-1280';
 export const BENCHMARK = 'benchmark';
+/** The check of a running image of the product, in its own folder; it exists only when the image's address is given. */
+export const AGENT_IMAGE = 'agent-image';
 
 /** Specs whose result depends on the width of the window (a region inside the window, boxes that must not overlap): they run at both widths. */
 export const WIDTH_DEPENDENT: readonly string[] = [
