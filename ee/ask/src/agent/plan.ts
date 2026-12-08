@@ -106,7 +106,7 @@ export interface WidenScope {
 
 /**
  * The widening's names: the relationship types the mapping gives a role (a value relationship, a leg of an intermediary) and those the pack's patterns walk or bind, and the entity types that carry a role or that a pattern starts from, reaches
- * or binds; each only where the source's mapping lists it. When neither names a relationship type, which is a plain mapping with a pack of no pattern, they are every relationship type the mapping lists and the entity types it joins, timed where the
+ * or binds, and the entity types those relationship types join, so each is read; each only where the source's mapping lists it. When neither names a relationship type, which is a plain mapping with a pack of no pattern, they are every relationship type the mapping lists and the entity types it joins, timed where the
  * mapping gives an observed time. A relationship carries a time when the mapping gives it one (its time-window configuration); the gate reads the window on the mapping's own time property.
  */
 export function widenScopeOf(roles: AnalysisRoles | undefined, descriptions: TypeDescriptions | undefined, ends: readonly RelationshipEnds[] | undefined, patterns: readonly PlanPattern[], today: string): WidenScope {
@@ -127,7 +127,8 @@ export function widenScopeOf(roles: AnalysisRoles | undefined, descriptions: Typ
   }
   const along = byRoles;
   const timed = only(roles?.relationships.filter((relationship) => relationship.hasTime).map((relationship) => relationship.type) ?? [], relationshipTypes).filter((type) => along.includes(type));
-  return { neighbourTypes: only([...roleEntities, ...named], entityTypes), relationshipTypes: along, timedRelationshipTypes: timed, ends: (ends ?? []).filter((end) => along.includes(end.type)).map((end) => ({ type: end.type, from: end.from, to: end.to })), mappedEnds, today };
+  const alongEnds = (ends ?? []).filter((end) => along.includes(end.type)).map((end) => ({ type: end.type, from: end.from, to: end.to }));
+  return { neighbourTypes: only([...roleEntities, ...named, ...alongEnds.flatMap((end) => [end.from, end.to])], entityTypes), relationshipTypes: along, timedRelationshipTypes: timed, ends: alongEnds, mappedEnds, today };
 }
 
 /** How many of the pack's patterns a run considers: never more than the plan's limit, nor than the contract's. */

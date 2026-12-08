@@ -93,7 +93,45 @@ describe('the widening\'s names', () => {
 
   it('keep to the roles and the patterns when they name a relationship type, and do not add the others the mapping lists', () => {
     const ends = [{ type: 'LINKS', from: 'Alpha', to: 'Beta' }, { type: 'MOVES', from: 'Alpha', to: 'Gamma', timed: true as const }];
-    expect(widenScopeOf(roles(['Beta'], [{ type: 'LINKS', hasTime: false }]), descriptions(['Alpha', 'Beta', 'Gamma'], ['LINKS', 'MOVES']), ends, [], '2026-03-31')).toMatchObject({ neighbourTypes: ['Beta'], relationshipTypes: ['LINKS'], timedRelationshipTypes: [] });
+    expect(widenScopeOf(roles(['Beta'], [{ type: 'LINKS', hasTime: false }]), descriptions(['Alpha', 'Beta', 'Gamma'], ['LINKS', 'MOVES']), ends, [], '2026-03-31')).toMatchObject({ neighbourTypes: ['Alpha', 'Beta'], relationshipTypes: ['LINKS'], timedRelationshipTypes: [] });
+  });
+
+  it.each([
+    ['one mapping', ['Alpha', 'Beta', 'Gamma'], ['LINKS', 'MOVES']],
+    ['another mapping', ['Uno', 'Dos', 'Tres'], ['JOINS', 'SENDS']],
+  ])('go to the entity types a role relationship of %s joins when no role and no pattern names an entity type', (_name, entities, relationships) => {
+    const [first, , third] = entities as [string, string, string];
+    const [valued, other] = relationships as [string, string];
+    const ends = [{ type: valued, from: first, to: first, timed: true as const }, { type: other, from: first, to: third }];
+    expect(widenScopeOf(roles([], [{ type: valued, hasTime: true }]), descriptions(entities, relationships), ends, [], '2026-03-31')).toEqual({ neighbourTypes: [first], relationshipTypes: [valued], timedRelationshipTypes: [valued], ends: [{ type: valued, from: first, to: first }], mappedEnds: ends.map(({ type, from, to }) => ({ type, from, to })), today: '2026-03-31' });
+  });
+
+  it('go also to the entity types a role relationship joins when a role names another entity type, and the plan reads that relationship', async () => {
+    const ends = [{ type: 'LINKS', from: 'Alpha', to: 'Alpha', timed: true as const }, { type: 'MOVES', from: 'Alpha', to: 'Gamma' }];
+    const read = widenScopeOf(roles(['Beta'], [{ type: 'LINKS', hasTime: true }]), descriptions(['Alpha', 'Beta', 'Gamma'], ['LINKS', 'MOVES']), ends, [], '2026-03-31');
+    expect(read).toEqual({ neighbourTypes: ['Alpha', 'Beta'], relationshipTypes: ['LINKS'], timedRelationshipTypes: ['LINKS'], ends: [{ type: 'LINKS', from: 'Alpha', to: 'Alpha' }], mappedEnds: ends.map(({ type, from, to }) => ({ type, from, to })), today: '2026-03-31' });
+    const run = budgeted(plenty());
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, read)(run.handle);
+    expect(run.calls).toContainEqual({ entity: { entityType: 'Alpha', stableId: 'alpha-1' }, neighbourTypes: ['Alpha'], direction: 'any', relationshipTypes: ['LINKS'] });
+  });
+
+  it('keep the widening\'s reads within the plan\'s share when a role relationship adds the entity types it joins and a pack pattern is to run', async () => {
+    const ends = [{ type: 'LINKS', from: 'Alpha', to: 'Alpha', timed: true as const }, { type: 'LINKS', from: 'Alpha', to: 'Beta' }];
+    const read = widenScopeOf(roles(['Beta'], [{ type: 'LINKS', hasTime: true }]), descriptions(['Alpha', 'Beta'], ['LINKS']), ends, [PATTERN] as never, '2026-03-31');
+    const run = budgeted(plenty(), (call) => [key('Alpha', `alpha-${call + 2}`)]);
+    await lookForMePlan(selection, [PATTERN], PLAN_CONSTANTS, read)(run.handle);
+    const made = Math.floor(PLAN_CONSTANTS.widenReads / EXPAND_GATE_READS);
+    expect(run.calls).toHaveLength(made);
+    expect(run.calls.length * EXPAND_GATE_READS).toBeLessThanOrEqual(PLAN_CONSTANTS.widenReads);
+    expect(run.notes).toContainEqual(['widen', { code: 'widening-stopped-at-budget', count: { quality: 'exact', value: made } }]);
+  });
+
+  it('let the plan expand along a role relationship when the mapping\'s only role is on relationships and no pattern names an entity type', async () => {
+    const ends = [{ type: 'LINKS', from: 'Alpha', to: 'Alpha', timed: true as const }, { type: 'MOVES', from: 'Alpha', to: 'Beta' }];
+    const run = budgeted(plenty());
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, widenScopeOf(roles([], [{ type: 'LINKS', hasTime: true }]), descriptions(['Alpha', 'Beta'], ['LINKS', 'MOVES']), ends, [], '2026-03-31'))(run.handle);
+    expect(run.calls[0]).toEqual({ entity: { entityType: 'Alpha', stableId: 'alpha-1' }, neighbourTypes: ['Alpha'], direction: 'any', relationshipTypes: ['LINKS'] });
+    expect(run.notes.filter(([stepKey]) => stepKey === 'widen')).not.toContainEqual(['widen', { code: 'nothing-to-widen-along' }]);
   });
 
   it('are none without a mapping, and the plan then does not widen and says why', async () => {
