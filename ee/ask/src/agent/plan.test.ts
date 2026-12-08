@@ -12,7 +12,7 @@ describe('the plan of a start', () => {
     expectTypeOf(lookForMePlan).returns.toEqualTypeOf<RunPlan>();
     expectTypeOf<RunPlan>().parameters.toEqualTypeOf<[RunHandle]>();
     // the plan's constants hold no limit of the run, and the selection bound is the contract's
-    expectTypeOf<keyof PlanConstants>().toEqualTypeOf<'selectionMax' | 'patternsMax' | 'widenHops' | 'widenPage' | 'widenWindowsDays' | 'widenReads' | 'readsReserve' | 'patternPage' | 'anchorsPerPattern' | 'cycleLength' | 'rankTop' | 'rankSeed' | 'flowMinLinks' | 'flowMaxDelaySeconds' | 'leadsShown'>();
+    expectTypeOf<keyof PlanConstants>().toEqualTypeOf<'selectionMax' | 'patternsMax' | 'widenHops' | 'widenPage' | 'widenWindowsDays' | 'widenReads' | 'readsReserve' | 'patternPage' | 'anchorsPerPattern' | 'cycleLength' | 'rankTop' | 'rankSeed' | 'flowWindow' | 'flowMinLinks' | 'flowMaxDelaySeconds' | 'leadsShown'>();
     expect(PLAN_CONSTANTS.selectionMax).toBe(AGENT_RUN_SELECTION_MAX);
     expect(lookForMePlan(selection, [], PLAN_CONSTANTS)).toHaveLength(1);
   });

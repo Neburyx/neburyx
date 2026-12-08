@@ -136,9 +136,9 @@ describe('a run of the fixed plan over cycles of aggregate relationships, with n
   it('finds the two-cycle of two selected holders and the two aggregates between them, and leads with it', async () => {
     const rig = await cycleRig();
     const done = await rig.run([entityKey('h-1'), entityKey('h-2'), aggregateKey('h-1', 'h-2'), aggregateKey('h-2', 'h-1')]);
-    // the widening stops at the run's budget, so the analyses over it count a lower bound and say why
-    for (const key of ['find-cycles', 'rank-and-group']) expect(done.result?.steps.find((step) => step.key === key)).toMatchObject({ state: 'partial', count: { quality: 'lowerBound' } });
-    expect(done.events.filter((step) => step.tool === 'find_cycles').flatMap((step) => step.codes ?? [])).toContain('widening-cut');
+    // with no windowed re-reads the widening fits the run's budget, so the analyses over it are whole and exact
+    for (const key of ['find-cycles', 'rank-and-group']) expect(done.result?.steps.find((step) => step.key === key)).toMatchObject({ state: 'done', count: { quality: 'exact' } });
+    expect(done.events.filter((step) => step.tool === 'find_cycles').flatMap((step) => step.codes ?? [])).not.toContain('widening-cut');
     expect(done.status.state).toBe('finished');
     expect(done.result?.leads.some((lead) => lead.reason === 'cycle')).toBe(true);
     expect(done.events.filter((step) => step.outcome === 'failed').map((step) => step.codes)).toEqual([]);

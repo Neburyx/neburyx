@@ -32,7 +32,7 @@ export interface PlanConstants {
   readonly widenHops: number;
   /** The page size of one widening read: the most neighbours, and relationships, one page shows. */
   readonly widenPage: number;
-  /** The time windows the widening reads again, in days back from the run's day. */
+  /** The time windows the widening reads again, in days back from the run's day; none, so no read of the plan counts back from today. */
   readonly widenWindowsDays: readonly number[];
   /** The most charged read units the widening spends, so the patterns after it keep the rest of the budget. */
   readonly widenReads: number;
@@ -47,14 +47,15 @@ export interface PlanConstants {
   /** How many of the most central entities the ranking lists, and the seed of its grouping, so the same input gives the same groups. */
   readonly rankTop: number;
   readonly rankSeed: number;
-  /** The flow analysis: the fewest relationships that make a fan, and the longest delay between two relationships of a rapid movement, in seconds; its window is the widening's longest. */
+  /** The flow analysis: its window (every date read, up to the end of the run's day), the fewest relationships that make a fan, and the longest delay between two relationships of a rapid movement, in seconds. */
+  readonly flowWindow: 'all-dates';
   readonly flowMinLinks: number;
   readonly flowMaxDelaySeconds: number;
   /** The most leads a run stores and shows, by rank; never above the record's most leads. */
   readonly leadsShown: number;
 }
 
-export const PLAN_CONSTANTS: PlanConstants = Object.freeze({ selectionMax: AGENT_RUN_SELECTION_MAX, patternsMax: 8, widenHops: 2, widenPage: 25, widenWindowsDays: Object.freeze([90, 365]), widenReads: 12, readsReserve: 10, patternPage: 25, anchorsPerPattern: 3, cycleLength: 4, rankTop: 10, rankSeed: 1, flowMinLinks: 3, flowMaxDelaySeconds: 86_400, leadsShown: 10 });
+export const PLAN_CONSTANTS: PlanConstants = Object.freeze({ selectionMax: AGENT_RUN_SELECTION_MAX, patternsMax: 8, widenHops: 2, widenPage: 25, widenWindowsDays: Object.freeze([]), widenReads: 12, readsReserve: 10, patternPage: 25, anchorsPerPattern: 3, cycleLength: 4, rankTop: 10, rankSeed: 1, flowWindow: 'all-dates', flowMinLinks: 3, flowMaxDelaySeconds: 86_400, leadsShown: 10 });
 
 /** The version of the function that ranks the leads; it is part of the plan's version. */
 export const RANKING_VERSION = 'rank.4';
@@ -296,7 +297,8 @@ function analysisArgs(name: AnalysisName, constants: PlanConstants, today: strin
     case 'rank_and_group':
       return { measure: 'degree', top: constants.rankTop, seed: constants.rankSeed };
     case 'flow_summary':
-      return { windowStart: instantOf(today, Math.max(...constants.widenWindowsDays)), windowEnd: instantOf(today, 0), minLinks: constants.flowMinLinks, maxDelaySeconds: constants.flowMaxDelaySeconds };
+      // every date read up to the end of the run's day: no start, so the window never ends before data whatever its age
+      return { windowEnd: instantOf(today, -1), minLinks: constants.flowMinLinks, maxDelaySeconds: constants.flowMaxDelaySeconds };
     case 'shared_identifiers':
       return {};
   }

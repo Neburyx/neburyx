@@ -51,7 +51,7 @@ export const agentRunResultPatternSchema = z.strictObject({
 });
 
 /**
- * The result of a run for the person who started it, every reference re-authorized now for the viewer: the leads, the plan's version and the configured bounds of its widening, the steps and the patterns, the charged read units, `partial`
+ * The result of a run for the person who started it, every reference re-authorized now for the viewer: the leads, the plan's version and the configured bounds of its widening and of its flow analysis's window (`flowWindow` `all-dates`: every date read up to the end of the run's day), the steps and the patterns, the charged read units, `partial`
  * as the status gives it (a retained result of a run that reached a limit after a completed step, or a run one of whose steps failed, was refused, stopped or ended partial, that step named in `steps`), and `notRead` for the retained result
  * of a run that reached a limit. When more leads were found than shown, `leadsNotShown` says so with no number. No value, no title.
  */
@@ -62,7 +62,7 @@ export const agentRunResultResponseSchema = z.strictObject({
   partial: z.boolean(),
   notRead: z.enum(['lowerBound', 'unknown']).optional(),
   usage: z.strictObject({ reads: z.strictObject({ used: wholeCount, limit: wholeCount }) }),
-  bounds: z.strictObject({ hops: wholeCount, windowsDays: z.array(wholeCount).max(8) }),
+  bounds: z.strictObject({ hops: wholeCount, windowsDays: z.array(wholeCount).max(8), flowWindow: z.literal('all-dates').optional() }),
   leads: z.array(agentRunResultLeadSchema).max(AGENT_RUN_MAX_LEADS),
   leadsNotShown: z.strictObject({ quality: z.literal('unknown') }).optional(),
   steps: z.array(agentRunResultStepSchema).max(100),

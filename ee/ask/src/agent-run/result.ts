@@ -12,10 +12,11 @@ type ResultStep = Result['steps'][number];
 type ResultPattern = Result['patterns'][number];
 type Outcome = NonNullable<SummaryEntry['outcomes']>[number];
 
-/** The plan's configured bounds of its widening, reported as configured: no call's arguments are stored. */
+/** The plan's configured bounds of its widening and of its flow analysis's window, reported as configured: no call's arguments are stored. A result is only served for a run of the current plan version, so these are the run's own. */
 export interface ResultBounds {
   readonly hops: number;
   readonly windowsDays: readonly number[];
+  readonly flowWindow?: 'all-dates';
 }
 
 export interface AgentRunResultOptions {
@@ -124,7 +125,7 @@ export function resultOf(row: RunRow, leads: readonly AgentRunLead[], readable: 
     partial: status.partial,
     ...(limitReached && status.notRead !== undefined ? { notRead: status.notRead } : {}),
     usage: { reads: { ...status.usage.reads } },
-    bounds: { hops: bounds.hops, windowsDays: [...bounds.windowsDays] },
+    bounds: { hops: bounds.hops, windowsDays: [...bounds.windowsDays], ...(bounds.flowWindow === undefined ? {} : { flowWindow: bounds.flowWindow }) },
     leads: leadsOf(leads, readable, labels, limitReached),
     ...(cut ? { leadsNotShown: { quality: 'unknown' as const } } : {}),
     steps,

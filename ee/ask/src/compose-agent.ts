@@ -251,7 +251,7 @@ export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
     createAgentRunContinuationRoute({ store, resolveScope: resolveRecordScope }),
     createAgentRunDecisionRoute({ store, resolveScope: resolveRecordScope, decide: runs.decide, accessLost: runs.accessLost, durable: parts.durable }),
     createAgentRunCheckedListRoute({ store, expire: runs.expire, reap: runs.reap, bindingsOf: createRunListBindings({ resolveScope: resolveRecordScope, planVersion: configuration.descriptor.version }), ...(reader.events === undefined ? {} : { runEvents: reader.events }) }),
-    createAgentRunResultRoute({ readRecord, bounds: { hops: PLAN_CONSTANTS.widenHops, windowsDays: PLAN_CONSTANTS.widenWindowsDays } }),
+    createAgentRunResultRoute({ readRecord, bounds: { hops: PLAN_CONSTANTS.widenHops, windowsDays: PLAN_CONSTANTS.widenWindowsDays, flowWindow: PLAN_CONSTANTS.flowWindow } }),
     ...(parts.savedLists === undefined ? [] : [createSaveCheckedListRoute({ runs: store, readRecord, lists: parts.savedLists, durable: parts.durable, newId: context.newId })]),
   ];
   let stopping: Promise<void> | undefined;
