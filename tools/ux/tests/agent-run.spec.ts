@@ -228,3 +228,62 @@ test.describe('Look for me below a state banner', () => {
     expect(frame === null || layer === null ? Number.NaN : layer.y + layer.height - (frame.y + frame.height)).toBeGreaterThanOrEqual(16 - 0.5);
   });
 });
+
+const SAVED_LIST_READ = /^\/v1\/investigations\/[^/]+\/checked-list$/;
+
+/** Opens the workspace on a path the test fixes: the open's answer says whether the investigation was made just now, and the read that follows a resumed one says what it says of a saved list. */
+async function openOnPath(page: Page, created: boolean, said: boolean | undefined): Promise<{ readonly probes: string[]; readonly errors: string[] }> {
+  const probes: string[] = [];
+  const errors: string[] = [];
+  page.on('request', (request) => {
+    if (SAVED_LIST_READ.test(new URL(request.url()).pathname)) probes.push(request.url());
+  });
+  page.on('console', (message) => {
+    // the synthetic API has no coverage read on this open path; the product's API does
+    if (message.type() === 'error' && new URL(message.location().url || 'about:blank').pathname !== '/v1/graph/coverage') errors.push(`${message.text()} at ${new URL(message.location().url || 'about:blank').pathname}`);
+  });
+  await page.route(
+    (url) => url.pathname === '/v1/investigations',
+    async (route) => (route.request().method() === 'POST' ? route.fulfill({ json: { ...(await (await route.fetch()).json()), created } }) : route.fallback()),
+  );
+  await page.route(
+    (url) => /^\/v1\/investigations\/[^/]+$/.test(url.pathname),
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const { savedCheckedList: _dropped, ...read } = await (await route.fetch()).json();
+      return route.fulfill({ json: said === undefined ? read : { ...read, savedCheckedList: said } });
+    },
+  );
+  await page.route(SAVED_LIST_READ, (route) => route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'Not found.', retryable: false, traceId: 't' } } }));
+  await page.route((url) => /^\/v1\/agent\/investigations\/[^/]+\/runs\/[^/]+\/checked-list$/.test(url.pathname), (route) => route.fulfill({ json: SAVED_LIST.list }));
+  await page.route((url) => /^\/v1\/agent\/investigations\/[^/]+\/runs\/[^/]+\/result$/.test(url.pathname), (route) =>
+    route.fulfill({ json: { runId: RUN_ID, state: 'finished', planVersion: 'plan-1', partial: false, usage: { reads: { used: 6, limit: 40 } }, bounds: { hops: 2, windowsDays: [] }, leads: [], steps: [], patterns: [] } }),
+  );
+  const script = await openWorkspace(page, true);
+  script.statuses = [FINISHED];
+  await lookForMe(page).click();
+  await panel(page).getByRole('button', { name: 'Start' }).click();
+  await expect(chip(page)).toHaveText('Finished', { timeout: 10000 });
+  await panel(page).getByRole('button', { name: 'Checked list' }).first().click();
+  await expect(panel(page).getByRole('button', { name: 'Save checked list' })).toBeVisible();
+  return { probes, errors };
+}
+
+test.describe('Look for me where the investigation has no saved checked list', () => {
+  test('makes no read of a saved list and logs no error after a run on an investigation made just now', async ({ page }) => {
+    const { probes, errors } = await openOnPath(page, true, undefined);
+    expect(probes).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test('makes no read of a saved list and logs no error after a run on a resumed investigation whose read says there is none', async ({ page }) => {
+    const { probes, errors } = await openOnPath(page, false, false);
+    expect(probes).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test('reads the saved list once where the read of a resumed investigation does not say', async ({ page }) => {
+    const { probes } = await openOnPath(page, false, undefined);
+    await expect.poll(() => probes.length).toBe(1);
+  });
+});
