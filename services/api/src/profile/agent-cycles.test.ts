@@ -82,7 +82,7 @@ const expansionRowsOf = (pairs: readonly (readonly [string, string])[], call: Ex
 };
 
 /** The source: every holder asked for exists, a pair of the cycles has its aggregate (one member, one time), any other read answers nothing. */
-const respondOf = (pairs: readonly (readonly [string, string])[]) => async (call: ExecuteCall): Promise<ExecuteOutcome> => {
+const respondOf = (pairs: readonly (readonly [string, string])[], timed = false) => async (call: ExecuteCall): Promise<ExecuteOutcome> => {
   const held = (pair: readonly [string, string] | undefined): boolean => pair !== undefined && pairs.some(([from, to]) => from === pair[0] && to === pair[1]);
   const expansionRows = (): Readonly<Record<string, unknown>>[] => expansionRowsOf(pairs, call);
   if (call.templateId === 'entity-load') return { status: 'rows', rows: [{ n: holder(String(call.parameters['stableId'])) }] };
@@ -92,12 +92,13 @@ const respondOf = (pairs: readonly (readonly [string, string])[]) => async (call
   }
   if (call.templateId === 'expand-neighbors') return { status: 'rows', rows: expansionRows() };
   if (call.templateId === 'expand-count') return { status: 'rows', rows: [{ total: expansionRows().length }] };
-  if (call.templateId === 'aggregate-summary') return held(endsOf(call)) ? { status: 'rows', rows: [{ members: 1, first: WHEN, last: WHEN }] } : { status: 'rows', rows: [] };
+  const at = timed ? { $type: 'dateTime', value: WHEN } : WHEN;
+  if (call.templateId === 'aggregate-summary') return held(endsOf(call)) ? { status: 'rows', rows: [{ members: 1, first: at, last: at }] } : { status: 'rows', rows: [] };
   return { status: 'rows', rows: [] };
 };
 
 /** The real application with the real enterprise extension and the agent alone on, over the real gate and the scripted source. */
-async function cycleRig(source = mapping, pairs = PAIRS) {
+async function cycleRig(source = mapping, pairs = PAIRS, timed = false) {
   const durable: AuditEvent[] = [];
   const store = createMemoryAgentRunStore();
   const extension = createEnterpriseExtension({
@@ -109,7 +110,7 @@ async function cycleRig(source = mapping, pairs = PAIRS) {
   const sink = { record: async (event: AuditEvent) => void durable.push(event) };
   extension.attachAudit?.(sink);
   extension.attachDurableAudit?.(sink);
-  const app = await startSearchApp({ mapping: source, respond: respondOf(pairs), appOptions: { extension, previewOn: true } });
+  const app = await startSearchApp({ mapping: source, respond: respondOf(pairs, timed), appOptions: { extension, previewOn: true } });
   const opened = await app.app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: SOURCE, entity: ref('h-1') } });
   const investigation = openInvestigationResponseSchema.parse(opened.json()).investigation;
   const url = `/v1/agent/investigations/${investigation.id}/runs`;
@@ -241,6 +242,27 @@ describe('a run of the fixed plan over cycles of aggregate relationships, with n
     expect(widen?.state).toBe('not run');
     expect(widen?.codes).toEqual(['no-entity-to-widen-from']);
     expect(done.result?.steps.find((step) => step.key === 'widen')).toMatchObject({ state: 'not run', outcomes: [{ code: 'no-entity-to-widen-from' }] });
+    await rig.stop();
+  });
+});
+
+describe('a run of the fixed plan over a fan of aggregate relationships with an analysis role', () => {
+  const FAN: readonly (readonly [string, string])[] = [
+    ['f-1', 'f-0'],
+    ['f-2', 'f-0'],
+    ['f-3', 'f-0'],
+  ];
+
+  it('leads with the fan, naming its centre and its counterparties, at no model call, with the run record', async () => {
+    const rig = await cycleRig(roleMapping, FAN, true);
+    const done = await rig.run([entityKey('f-0')]);
+    expect(done.status.state).toBe('finished');
+    expect(done.status.usage.modelCalls).toBe(0);
+    expect(done.row?.planVersion).toBe('look-for-me:e56d72d7211ebfda28273b28');
+    expect(done.result?.bounds).toEqual({ hops: 2, windowsDays: [], flowWindow: 'all-dates' });
+    expect(done.result?.leads[0]).toMatchObject({ rank: 1, reason: 'connecting-path', subject: entityKey('f-0'), count: { quality: 'exact', value: 4 }, partial: false });
+    expect(done.result?.leads[0]?.references).toEqual(['f-0', 'f-1', 'f-2', 'f-3'].map(entityKey));
+    expect(done.events.filter((step) => step.tool === 'flow_summary').flatMap((step) => step.codes ?? [])).not.toContain('member-data-unavailable');
     await rig.stop();
   });
 });

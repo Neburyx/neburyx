@@ -105,6 +105,21 @@ describe('the version of the plan', () => {
     expect(new Set(changed).size).toBe(changed.length);
   });
 
+  it('changes when any one of its constants changes', () => {
+    const base = planVersionOf(steps, PLAN_CONSTANTS, RANKING_VERSION);
+    const changedOf = (value: unknown): unknown => (typeof value === 'number' ? value + 1 : typeof value === 'string' ? `${value}.next` : Array.isArray(value) ? [...(value as readonly number[]), 1] : value);
+    const keys = Object.keys(PLAN_CONSTANTS) as (keyof PlanConstants)[];
+    const versions = keys.map((key) => planVersionOf(steps, { ...PLAN_CONSTANTS, [key]: changedOf(PLAN_CONSTANTS[key]) } as PlanConstants, RANKING_VERSION));
+    for (const version of versions) expect(version).not.toBe(base);
+    expect(new Set(versions).size).toBe(keys.length);
+  });
+
+  it('is pinned with its step keys, so no constant, step or ranking changes without this test, and is not the version of the first attempt', () => {
+    expect(AGENT_PLAN_DESCRIPTOR.version).toBe('look-for-me:e56d72d7211ebfda28273b28');
+    expect(AGENT_PLAN_DESCRIPTOR.version).not.toBe('look-for-me:5fbdfbcba8334b8954ca7bff');
+    expect(steps.map((step) => [step.key, step.producesLeads])).toEqual([["read-selection", false], ["widen", false], ["run-patterns", false], ["find-cycles", false], ["rank-and-group", true], ["flow-summary", false], ["shared-identifiers", false]]);
+  });
+
   it('is the same for two packs: no list of patterns goes into it', () => {
     const first = lookForMePlan(selection, [preset('a'), definition('b')], PLAN_CONSTANTS);
     const second = lookForMePlan(selection, [preset('c')], PLAN_CONSTANTS);
