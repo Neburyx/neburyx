@@ -30,13 +30,16 @@ export default defineConfig({
     trace: 'retain-on-failure',
     launchOptions: chrome === undefined ? {} : { executablePath: chrome },
   },
-  projects: [
-    // every spec at the wide size, except the benchmarks and the specs made for the narrow one; the lists are in src/widths.ts
-    { name: WIDE, testIgnore: [/benchmark/, ...ONLY_1280.map(patternOf)], use: { viewport: { width: 1440, height: 900 } } },
-    { name: NARROW, testMatch: [...WIDTH_DEPENDENT, ...ONLY_1280].map(patternOf), use: { viewport: { width: 1280, height: 720 } } },
-    // alone and last, so nothing else runs while a measurement is taken
-    { name: BENCHMARK, testMatch: /benchmark/, dependencies: [WIDE, NARROW], use: { viewport: { width: 1280, height: 720 } } },
-    ...(image === undefined ? [] : [{ name: AGENT_IMAGE, testDir: 'image-tests', timeout: 300_000, use: { baseURL: image, viewport: { width: 1440, height: 900 } } }]),
-  ],
+  // with an image address only the check of that image runs, so a run never mixes the live check with the specs that need the local servers
+  projects:
+    image === undefined
+      ? [
+          // every spec at the wide size, except the benchmarks and the specs made for the narrow one; the lists are in src/widths.ts
+          { name: WIDE, testIgnore: [/benchmark/, ...ONLY_1280.map(patternOf)], use: { viewport: { width: 1440, height: 900 } } },
+          { name: NARROW, testMatch: [...WIDTH_DEPENDENT, ...ONLY_1280].map(patternOf), use: { viewport: { width: 1280, height: 720 } } },
+          // alone and last, so nothing else runs while a measurement is taken
+          { name: BENCHMARK, testMatch: /benchmark/, dependencies: [WIDE, NARROW], use: { viewport: { width: 1280, height: 720 } } },
+        ]
+      : [{ name: AGENT_IMAGE, testDir: 'image-tests', timeout: 300_000, use: { baseURL: image, viewport: { width: 1440, height: 900 } } }],
   webServer: image !== undefined ? [] : [serve('../../apps/web/dist-ux', UX_PORT), serve('../../apps/web/dist', PRODUCTION_PORT), serve('../../apps/web/dist-ux', TWO_SOURCES_PORT, 'two-sources'), serve('../../apps/web/dist-ux', INSURANCE_PORT, 'insurance')],
 });

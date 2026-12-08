@@ -49,6 +49,8 @@ describe('the scan of the audit for a model call', () => {
       { action: 'assistant.turn.closed', detail: { turn: {} } },
       { action: 'investigation.x', detail: { ai: { modelRef: 'm-1' } } },
       { action: 'assistant.turn.step', detail: { step: { kind: 'ai-summary' } } },
+      { action: 'assistant.turn.step', detail: { step: { kind: 'template' } } },
+      { action: 'assistant.turn.step', detail: { step: {} } },
       { action: 'agent.run.closed', detail: { run: { cost: { modelCalls: 1 } } } },
     ];
     for (const row of planted) expect(modelCallSignals([row]).length, row.action).toBeGreaterThan(0);

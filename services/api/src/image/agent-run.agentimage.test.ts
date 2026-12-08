@@ -195,8 +195,8 @@ beforeAll(async () => {
   try {
     await client.query('BEGIN READ ONLY');
     const found = await client.query<{ action: string; detail: unknown; investigation_id: string | null; resource_ref: string | null }>(
-      'SELECT action, detail, investigation_id::text, resource_ref FROM audit_events WHERE at >= $1 AND investigation_id = ANY($2::uuid[]) ORDER BY at LIMIT $3',
-      [sittingStart, created, AUDIT_ROWS_MAX],
+      'SELECT action, detail, investigation_id::text, resource_ref FROM audit_events WHERE investigation_id = ANY($1::uuid[]) ORDER BY at LIMIT $2',
+      [created, AUDIT_ROWS_MAX],
     );
     await client.query('COMMIT');
     auditRows = found.rows.map((row) => ({ action: row.action, detail: row.detail, investigationId: row.investigation_id, resourceRef: row.resource_ref }));

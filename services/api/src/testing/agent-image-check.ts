@@ -58,8 +58,8 @@ const MODEL_CALL_ACTION_PREFIXES = ['ai.', 'ask.', 'assistant.'] as const;
 const TOOL_STEP_ACTION = 'assistant.turn.step';
 /** The members of an event's detail that only a model-backed feature writes. */
 const MODEL_CALL_DETAIL_MEMBERS = ['ai', 'summary', 'askRun', 'turn'] as const;
-/** The kinds of an assistant step that call a model or exist only beside one. */
-const MODEL_CALL_STEP_KINDS = ['ai-summary', 'ai-notes', 'intent'] as const;
+/** The kinds of tool an agent run's step may have; a tool step of any other kind belongs to a model-backed turn. */
+const AGENT_STEP_KINDS = ['read', 'analysis', 'pattern', 'screening'] as const;
 
 export interface AuditRowOf {
   readonly action: string;
@@ -122,7 +122,7 @@ export function modelCallSignals(rows: readonly AuditRowOf[]): readonly string[]
     for (const member of MODEL_CALL_DETAIL_MEMBERS) if (member in detail) signals.push(`detail.${member} present`);
     const step = detail['step'];
     const kind = typeof step === 'object' && step !== null ? (step as Record<string, unknown>)['kind'] : undefined;
-    if (typeof kind === 'string' && (MODEL_CALL_STEP_KINDS as readonly string[]).includes(kind)) signals.push(`detail.step.kind = ${kind}`);
+    if (row.action === TOOL_STEP_ACTION && !(typeof kind === 'string' && (AGENT_STEP_KINDS as readonly string[]).includes(kind))) signals.push(`detail.step.kind = ${String(kind)}`);
     signals.push(...nestedSignals(detail, 'detail'));
     return signals.map((signal) => `${row.action}: ${signal}`);
   });

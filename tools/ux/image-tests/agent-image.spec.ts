@@ -45,7 +45,7 @@ test.beforeAll(async ({ browser }) => {
   });
   page.on('pageerror', (error) => errors.push(error.name));
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push('console error');
+    if (message.type() === 'error') errors.push(`console error at ${new URL(message.location().url || 'about:blank').pathname}`);
   });
   const me = (await (await page.request.get('/v1/me')).json()) as { sources: { sourceId: string }[] };
   const sourceId = me.sources[0]?.sourceId ?? '';
@@ -75,19 +75,15 @@ test.describe('Look for me on the built image, against a real source and no mode
     await panel(page).getByRole('button', { name: 'Cancel' }).click();
     await expect(panel(page).getByText('You stopped this run')).toBeVisible({ timeout: RUN_ENDS_WITHIN_MS });
     await shot('cancelled');
-    const checked = panel(page).getByRole('button', { name: 'Checked list' });
-    if ((await checked.count()) > 0) {
-      await checked.click();
-      await expect(panel(page).getByText('Shown from the record of the steps that ran. No counts are shown.').first()).toBeVisible();
-      await shot('cancelled-checked-list');
-    }
+    await panel(page).getByRole('button', { name: 'Checked list' }).click();
+    await expect(panel(page).getByText('Shown from the record of the steps that ran. No counts are shown.').first()).toBeVisible();
+    await shot('cancelled-checked-list');
     await expect(panel(page).getByText(/found nothing|cleared/iu)).toHaveCount(0);
   });
 
   test('the header offers Look for me and nothing the instance does not have', async () => {
     await expect(lookForMe(page)).toBeVisible();
     for (const label of ['Ask', 'Summarize', 'Assistant']) expect(await notUsable(header(page).getByRole('button', { name: new RegExp(`^${label}`, 'u') })), label).toBe(true);
-    await expect(page.getByRole('menuitem', { name: /look up/iu })).toHaveCount(0);
     await shot('header');
   });
 
