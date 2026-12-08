@@ -7,6 +7,7 @@ import { CHECKED_LIST_COPY, SAVE_COPY, savedByText } from './checked-list-copy.j
 import { SavedFooter } from './checked-list-save.js';
 import { CheckedListItems, CheckedListSkeleton } from './checked-list-view.js';
 import { AGENT_COPY } from './copy.js';
+import { savedListPresenceOf } from '../investigations/saved-list-presence.js';
 
 type SavedListClient = Pick<ApiClient, 'getSavedCheckedList'>;
 
@@ -102,24 +103,15 @@ export function SavedListPanel({ binding }: { readonly binding: SavedListBinding
   );
 }
 
-/** Whether the caller has a saved list of the investigation they can open: read when the investigation, its status or the masking changes and when the panel closes (a save may have happened in it), and kept as it was while the panel is open; a failed read shows no entry. */
+const NONE_KNOWN: ReadonlySet<string> = new Set();
+const NO_PRESENCE = { getState: () => NONE_KNOWN, subscribe: () => () => undefined };
+
+/** Whether the caller has a saved list of the investigation they can open, as the read of the investigation said or a save on this page added: the entry reads nothing of its own. */
 function useSavedListExists(binding: SavedListBinding | undefined): boolean {
   const state = useClientStateWhenProvided();
   const investigationId = useStoreSelector(state?.investigation ?? NO_INVESTIGATION, (held) => (held === null ? null : held.id));
-  const status = useStoreSelector(state?.investigation ?? NO_INVESTIGATION, (held) => (held === null ? undefined : held.record?.status));
-  const mask = useStoreSelector(state?.mask ?? { getState: () => false, subscribe: () => () => undefined }, (held) => held);
-  const open = useStoreSelector(state?.presentation.view ?? NO_PRESENTATION, (view) => view.agentOpen);
-  const [exists, setExists] = useState(false);
-  useEffect(() => setExists(false), [binding, investigationId]);
-  useEffect(() => {
-    if (open || binding === undefined || investigationId === null) return undefined;
-    const controller = new AbortController();
-    void binding.client.getSavedCheckedList(investigationId, mask, controller.signal).then((result) => {
-      if (!controller.signal.aborted) setExists(result.ok);
-    });
-    return () => controller.abort();
-  }, [binding, investigationId, status, mask, open]);
-  return exists;
+  const known = useStoreSelector(state === undefined ? NO_PRESENCE : savedListPresenceOf(state).held, (held) => held);
+  return binding !== undefined && investigationId !== null && known.has(investigationId);
 }
 
 /** The header's read-only entry `Saved checked list`: shown beside Look for me whenever the caller can open a saved list of the investigation, open or closed, and whether or not the agent is available; it opens the run panel on that list and never starts a run. */

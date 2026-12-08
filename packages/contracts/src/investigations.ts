@@ -281,8 +281,11 @@ export const unmappedItemsSchema = z.strictObject({ nodes: z.array(refEntry), ed
 
 export const mappingChangeSchema = z.strictObject({ droppedFilters: z.array(droppedFilterSchema) });
 
-/** `unmapped` is present whenever the source is as it was; `mappingChange` only when the mapping changed since the draft was written; `save` is whether the draft equals a named view, with the time of that view. */
-export const investigationResponseSchema = z.strictObject({ investigation: investigationSchema, draft: draftSchema, save: investigationSaveSchema, unmapped: unmappedItemsSchema.optional(), mappingChange: mappingChangeSchema.optional() });
+/**
+ * `unmapped` is present whenever the source is as it was; `mappingChange` only when the mapping changed since the draft was written; `save` is whether the draft equals a named view, with the time of that view;
+ * `savedCheckedList` is whether the caller has a saved checked list of the investigation, present only where the build can tell, and never more than that.
+ */
+export const investigationResponseSchema = z.strictObject({ investigation: investigationSchema, draft: draftSchema, save: investigationSaveSchema, unmapped: unmappedItemsSchema.optional(), mappingChange: mappingChangeSchema.optional(), savedCheckedList: z.boolean().optional() });
 
 export type Investigation = z.infer<typeof investigationSchema>;
 export type OpenInvestigationRequest = z.infer<typeof openInvestigationRequestSchema>;

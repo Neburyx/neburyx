@@ -86,6 +86,9 @@ function memoryLists(log: string[], investigation: HeldInvestigation | undefined
     async readOwn() {
       return undefined;
     },
+    async hasOwn() {
+      return false;
+    },
     async close() {},
   };
   return { lists, rows, state, transactionAudit };

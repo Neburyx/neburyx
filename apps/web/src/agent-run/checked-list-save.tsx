@@ -3,6 +3,7 @@ import type { AgentCheckedListResponse } from '@neburyx/contracts';
 import { isServerFailure, type ApiClient, type ApiFailure } from '../api/client.js';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
+import { savedListPresenceOf } from '../investigations/saved-list-presence.js';
 import { AGENT_COPY } from './copy.js';
 import { CHECKED_LIST_COPY, SAVE_COPY, savedChipText } from './checked-list-copy.js';
 
@@ -85,7 +86,8 @@ export function SaveFoot({
   readonly list: AgentCheckedListResponse;
   readonly now: () => Date;
 }) {
-  const readOnly = useStoreSelector(useClientState().investigation, (investigation) => investigation.record?.readOnly === true);
+  const state = useClientState();
+  const readOnly = useStoreSelector(state.investigation, (investigation) => investigation.record?.readOnly === true);
   const [outcome, setOutcome] = useState<Outcome>({ kind: 'idle' });
   const pressing = useRef(false);
   const pressToken = useRef<object | undefined>(undefined);
@@ -121,7 +123,9 @@ export function SaveFoot({
     void client.saveCheckedList(investigationId, runId).then((result) => {
       if (pressToken.current !== token) return;
       pressing.current = false;
-      setOutcome(result.ok ? { kind: 'saved', savedAt: result.value.savedAt } : outcomeOfFailure(result.failure));
+      const next = result.ok ? { kind: 'saved' as const, savedAt: result.value.savedAt } : outcomeOfFailure(result.failure);
+      if (next.kind === 'saved') savedListPresenceOf(state).saved(investigationId);
+      setOutcome(next);
     });
   };
 

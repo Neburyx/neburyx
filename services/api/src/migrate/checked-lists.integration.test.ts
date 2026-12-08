@@ -160,6 +160,22 @@ describe('the table of the saved checked lists', () => {
     expect((await rows(database.ownerUrl, 'SELECT content_hash FROM checked_lists'))[0]?.['content_hash']).toBe(contentHashOf(document));
   });
 
+  it('says the person has a list exactly where it reads one back, closed or archived included, and that no one else has one', async () => {
+    const database = await seeded();
+    await withStore(database, async (store) => {
+      const before = await store.hasOwn(FIRST, OWNER);
+      await save(store, documentOf());
+      const found = [await store.hasOwn(FIRST, OWNER), await store.hasOwn(FIRST, OTHER), await store.hasOwn(SECOND, OWNER)];
+      for (const status of ['closed', 'archived']) {
+        await rows(database.ownerUrl, `UPDATE investigations SET status = '${status}' WHERE id = '${FIRST}'`);
+        found.push(await store.hasOwn(FIRST, OWNER));
+      }
+      await rows(database.ownerUrl, `UPDATE investigations SET deleted_at = now() WHERE id = '${FIRST}'`);
+      found.push(await store.hasOwn(FIRST, OWNER));
+      expect([before, ...found]).toEqual([false, true, false, false, true, true, false]);
+    });
+  });
+
   it('reads the person\'s own list back while the investigation is closed or archived', async () => {
     const database = await seeded();
     const document = documentOf();

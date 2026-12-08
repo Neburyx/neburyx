@@ -23,6 +23,8 @@ describe('a list saved anywhere but the save route', () => {
     expect(check("const q = 'SELECT count(*) FROM checked_lists WHERE investigation_id = $1';", 'services/api/src/investigations/investigation-service.ts')).toMatchObject([{ specifier: 'checked_lists' }]);
     expect(check("app.get('/v1/investigations/:id/checked-lists', handler);", 'services/api/src/app.ts')).toMatchObject([{ specifier: 'checked-lists' }]);
     expect(check('details.savedListId = refusal.savedListId;', 'services/api/src/profile/mount.ts')).toEqual([]);
+    expect(check('const has = await extension.hasSavedCheckedList?.(id, principalId);\nreturn { ...answer, savedCheckedList: has };', 'services/api/src/app.ts')).toMatchObject([{ specifier: 'SavedCheckedList', line: 1 }, { specifier: 'savedCheckedList', line: 2 }]);
+    expect(check('return { ...answer, savedCheckedList: await extension.hasSavedCheckedList?.(id, principalId) };', 'services/api/src/profile/mount.ts')).toEqual([]);
     expect(check('SELECT * FROM checked_lists', 'services/api/src/migrate/save-route.integration.test.ts')).toEqual([]);
   });
 

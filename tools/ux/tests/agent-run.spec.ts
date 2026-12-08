@@ -216,6 +216,7 @@ test.describe('Look for me below a state banner', () => {
     const id = await openFixture(page, 'T3');
     expect((await page.request.post('/__support/set-status', { data: { id, status: 'closed' } })).status()).toBe(200);
     await page.route((url) => /^\/v1\/investigations\/[^/]+\/checked-list$/.test(url.pathname), (route) => route.fulfill({ json: SAVED_LIST }));
+    await page.route((url) => url.pathname === `/v1/investigations/${id}`, async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), savedCheckedList: true } }));
     await page.reload();
     await expect(page.getByRole('region', { name: 'Request status' })).toBeVisible();
     await expect(lookForMe(page)).toHaveAttribute('aria-disabled', 'true');

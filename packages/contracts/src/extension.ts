@@ -392,6 +392,8 @@ export interface ProfileExtension {
   readonly openStores?: (context: StoreContext) => MountedStores;
   /** Which AI features can be used now, as `GET /v1/ai/status` says; absent, none can. */
   readonly aiAvailability?: () => AiStatusResponse;
+  /** Whether the person has a saved checked list of the investigation, answered with the read of the investigation so that the page needs no read of its own; undefined when it cannot tell. It reads no list and returns nothing of one. */
+  readonly hasSavedCheckedList?: (investigationId: string, principalId: string) => Promise<boolean | undefined>;
 }
 
 const EXTENSION_REFUSAL_NAME = 'ExtensionRefusal';

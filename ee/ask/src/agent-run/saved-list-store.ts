@@ -75,6 +75,8 @@ export interface SavedListStore {
   readInvestigation(investigationId: string, ownerId: string): Promise<HeldInvestigation | undefined>;
   /** The person's own saved list of an investigation that is theirs and not deleted; the same undefined for every other case. */
   readOwn(investigationId: string, savedBy: string): Promise<StoredSavedList | undefined>;
+  /** Whether `readOwn` would find a list, with no read of the list itself. */
+  hasOwn(investigationId: string, savedBy: string): Promise<boolean>;
   close(): Promise<void>;
 }
 
@@ -100,6 +102,8 @@ const DELETE_OWN = 'DELETE FROM checked_lists WHERE investigation_id = $1 AND sa
 const INSERT = `INSERT INTO checked_lists (id, investigation_id, source_id, saved_by, run_id, policy_version, mask, mapping_version, plan_version, source_identity_hash, document, content_hash)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12)`;
 const READ_OWN = `SELECT c.document, u.display_name FROM checked_lists c JOIN investigations i ON i.id = c.investigation_id JOIN users u ON u.id = c.saved_by
+  WHERE c.investigation_id = $1 AND c.saved_by = $2 AND i.owner_id = $2 AND i.deleted_at IS NULL`;
+const HAS_OWN = `SELECT 1 FROM checked_lists c JOIN investigations i ON i.id = c.investigation_id JOIN users u ON u.id = c.saved_by
   WHERE c.investigation_id = $1 AND c.saved_by = $2 AND i.owner_id = $2 AND i.deleted_at IS NULL`;
 
 const statusOf = z.enum(['open', 'closed', 'archived']);
@@ -213,6 +217,14 @@ export function createPgSavedListStore(context: StoreContext, deps: Deps = defau
         const document = savedCheckedListDocumentSchema.safeParse(found['document']);
         if (!document.success) throw new SavedListStoreError();
         return { document: document.data, saverName: String(found['display_name']) };
+      } finally {
+        client.release();
+      }
+    },
+    async hasOwn(investigationId, savedBy) {
+      const client = await connect();
+      try {
+        return (await statement(client, HAS_OWN, [investigationId, savedBy])).length > 0;
       } finally {
         client.release();
       }

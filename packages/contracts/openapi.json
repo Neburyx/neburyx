@@ -36913,6 +36913,9 @@
               "droppedFilters"
             ],
             "additionalProperties": false
+          },
+          "savedCheckedList": {
+            "type": "boolean"
           }
         },
         "required": [

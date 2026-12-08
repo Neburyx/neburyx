@@ -1,5 +1,5 @@
 import { markAskRunner, markReadElements } from './ai-reads.js';
-import { EXTENSION_STREAM_RESERVED_EVENTS, parseExtensionRefusal, type AskClassifier, type CaseSummarizer, type ExtensionRefusalFields, type AuditSink, type ExtensionRequest, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
+import { EXTENSION_STREAM_RESERVED_EVENTS, parseExtensionRefusal, type AskClassifier, type CaseSummarizer, type ExtensionRefusalFields, type AuditSink, type ExtensionLogger, type ExtensionRequest, type InvestigationResponse, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppStore } from '../app-store.js';
 import { AppError, errorResponse, errorStatus } from '../errors.js';
@@ -67,6 +67,18 @@ export interface ExtensionMount {
   readonly signalOf?: (request: FastifyRequest) => AbortSignal;
   /** Aborts the signal of a request, as a client that gives up does; used when a stream outlives its limit. */
   readonly abortOf?: (request: FastifyRequest) => void;
+}
+
+/**
+ * The read of an investigation with what the extension adds to it: whether the caller has a saved checked list, as a yes or a no and nothing of the list; left out when there is no extension or it cannot tell, and, logged, when its store fails.
+ * The investigation is answered all the same.
+ */
+export async function withExtensionAnswer(extension: ProfileExtension | undefined, answer: InvestigationResponse, principalId: string, logger: ExtensionLogger): Promise<InvestigationResponse> {
+  const has = await extension?.hasSavedCheckedList?.(answer.investigation.id, principalId).catch(() => {
+    logger.warn({ event: 'saved-list.presence_failed' }, 'whether the caller has a saved checked list could not be read; the investigation is answered without it');
+    return undefined;
+  });
+  return has === undefined ? answer : { ...answer, savedCheckedList: has };
 }
 
 export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExtension, store: Pick<AppStore, 'current'>, mount: ExtensionMount): void {

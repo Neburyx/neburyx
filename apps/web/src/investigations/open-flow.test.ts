@@ -5,6 +5,7 @@ import { elementKey } from '../state/keys.js';
 import { edge } from '../state/test-data.js';
 import { INVESTIGATION_A, INVESTIGATION_B, investigationOf, knowing, nodeOf, openedOf, type KnownInvestigation } from './test-data.js';
 import { openById, openEntity, openedKey } from './open-flow.js';
+import { savedListPresenceOf } from './saved-list-presence.js';
 
 const CONTEXT = { principalId: 'principal-1', mask: false };
 const MASKED = { principalId: 'principal-1', mask: true };
@@ -96,6 +97,66 @@ describe('opening an investigation by its identifier', () => {
     controller.abort();
     expect(await pending).toMatchObject({ kind: 'failed', failure: { code: 'ABORTED' } });
     expect(state.investigation.getState().id).toBeNull();
+  });
+});
+
+describe('what the read of an investigation says of a saved checked list', () => {
+  it('is kept for each investigation read, and Back to one the session holds keeps it with no read; a read that says nothing says there is none', async () => {
+    const { client: base, calls } = knowing([A, B]);
+    const said = new Map<string, boolean | undefined>([[INVESTIGATION_A, true], [INVESTIGATION_B, undefined]]);
+    const client = {
+      ...base,
+      getInvestigation: async (id: string, signal?: AbortSignal) => {
+        const read = await base.getInvestigation(id, signal);
+        const has = said.get(id);
+        return read.ok && has !== undefined ? { ...read, value: { ...read.value, savedCheckedList: has } } : read;
+      },
+    };
+    const state = createClientState();
+    const known = () => [...savedListPresenceOf(state).held.getState()];
+    await openById(client, state, INVESTIGATION_A, CONTEXT);
+    await openById(client, state, INVESTIGATION_B, CONTEXT);
+    expect(known()).toEqual([INVESTIGATION_A]);
+    await openById(client, state, INVESTIGATION_A, CONTEXT);
+    expect(calls.getInvestigation).toEqual([INVESTIGATION_A, INVESTIGATION_B]);
+    expect(known()).toEqual([INVESTIGATION_A]);
+    said.set(INVESTIGATION_A, false);
+    const fresh = createClientState();
+    const presence = savedListPresenceOf(fresh);
+    presence.fromRead(INVESTIGATION_A, true, presence.readStarted());
+    await openById(client, fresh, INVESTIGATION_A, CONTEXT);
+    expect([...presence.held.getState()]).toEqual([]);
+  });
+
+  it('never takes away a list saved on this page while a read that began before the save was out', async () => {
+    const { client: base } = knowing([A]);
+    let release: () => void = () => undefined;
+    let asked: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const reading = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    const client = {
+      ...base,
+      getInvestigation: async (id: string, signal?: AbortSignal) => {
+        asked();
+        const read = await base.getInvestigation(id, signal);
+        await held;
+        return read.ok ? { ...read, value: { ...read.value, savedCheckedList: false } } : read;
+      },
+    };
+    const state = createClientState();
+    const presence = savedListPresenceOf(state);
+    const opening = openById(client, state, INVESTIGATION_A, CONTEXT);
+    await reading;
+    presence.saved(INVESTIGATION_A);
+    release();
+    await opening;
+    expect([...presence.held.getState()]).toEqual([INVESTIGATION_A]);
+    presence.fromRead(INVESTIGATION_A, false, presence.readStarted());
+    expect([...presence.held.getState()]).toEqual([]);
   });
 });
 

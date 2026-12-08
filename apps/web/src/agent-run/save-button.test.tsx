@@ -13,6 +13,7 @@ import {
   type SavedCheckedListResponse,
 } from '@neburyx/contracts';
 import type { AgentCallResult, ApiClient, ApiFailure } from '../api/client.js';
+import { savedListPresenceOf } from '../investigations/saved-list-presence.js';
 import { createClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
 import { RUN_ID, settle } from './agent-test-kit.js';
@@ -103,7 +104,7 @@ async function drawn({ list = listOf(), saves = [saved(TODAY)], earlier = { ok: 
   }
   const view = render(<View />);
   await act(settle);
-  return { saveCalls, readCalls, view, View };
+  return { saveCalls, readCalls, view, View, state };
 }
 
 const foot = (): HTMLElement => document.querySelector<HTMLElement>('.checked-list-foot') ?? document.body;
@@ -280,6 +281,20 @@ describe('Save checked list: what an answer shows', () => {
     expect(footText()).toContain(SAVE_COPY.closed);
     await userEvent.click(saveButton() ?? document.body);
     expect(saveCalls).toHaveLength(1);
+  });
+});
+
+describe('Save checked list: the header entry', () => {
+  it('a save, or an answer that the run is saved already, makes the investigation one with a saved list; a refused save does not', async () => {
+    const outcomes: boolean[] = [];
+    for (const answer of [saved(TODAY), refused(serverFailure('CONFLICT', { reason: 'already-saved', savedListId: LIST_ID, savedAt: EARLIER_THIS_YEAR })), refused(serverFailure('INTERNAL_ERROR'))]) {
+      const { state } = await drawn({ saves: [answer] });
+      await userEvent.click(saveButton() ?? document.body);
+      await act(settle);
+      outcomes.push(savedListPresenceOf(state).held.getState().has(INVESTIGATION));
+      cleanup();
+    }
+    expect(outcomes).toEqual([true, true, false]);
   });
 });
 

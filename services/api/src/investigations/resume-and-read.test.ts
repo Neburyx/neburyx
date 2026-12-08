@@ -286,3 +286,65 @@ describe('GET /v1/investigations/{id}', () => {
     await app.close();
   });
 });
+
+describe('GET /v1/investigations/{id} and whether the caller has a saved checked list', () => {
+  async function openedWith(hasSavedCheckedList?: (investigationId: string, principalId: string) => Promise<boolean | undefined>, store: MemoryAppStore = memoryAppStore(), logged: string[] = []) {
+    const executor = new TestExecutor(withOnlineIndexes(demo, () => Promise.resolve(entityRows(WIDGET))));
+    const extension = { name: 'saved-lists', routeGroups: [], ...(hasSavedCheckedList === undefined ? {} : { hasSavedCheckedList }) };
+    const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void logged.push(String(line)) }), store, mapping, gate: testSourceGate(mapping, { executor }).gate, extension });
+    const created = openInvestigationResponseSchema.parse((await post(app, body())).json());
+    return { app, store, id: created.investigation.id };
+  }
+  const read = async (app: Awaited<ReturnType<typeof openedWith>>['app'], id: string) => app.inject({ method: 'GET', url: `/v1/investigations/${id}` });
+
+  it('says so, as the extension answers it for the caller, and says nothing more', async () => {
+    const asked: string[] = [];
+    for (const has of [true, false]) {
+      const { app, id } = await openedWith(async (investigationId, principalId) => {
+        asked.push(`${investigationId === id}/${principalId}`);
+        return has;
+      });
+      const response = await read(app, id);
+      expect(response.statusCode).toBe(200);
+      expect(investigationResponseSchema.parse(response.json()).savedCheckedList).toBe(has);
+      await app.close();
+    }
+    expect(asked).toEqual([`true/${ME}`, `true/${ME}`]);
+  });
+
+  it('leaves the field out with no extension, an extension that cannot tell, or one whose store fails, which is logged, and answers the investigation all the same', async () => {
+    const plain = await started();
+    const id = openInvestigationResponseSchema.parse((await post(plain.app, body())).json()).investigation.id;
+    const answers = [await plain.app.inject({ method: 'GET', url: `/v1/investigations/${id}` })];
+    await plain.app.close();
+    const warnings: number[] = [];
+    for (const hook of [undefined, async () => undefined, async () => Promise.reject(new Error('down'))]) {
+      const logged: string[] = [];
+      const rig = await openedWith(hook, memoryAppStore(), logged);
+      answers.push(await read(rig.app, rig.id));
+      await rig.app.close();
+      warnings.push(logged.filter((line) => line.includes('saved-list.presence_failed')).length);
+    }
+    expect(warnings).toEqual([0, 0, 1]);
+    expect(answers.map((response) => response.statusCode)).toEqual([200, 200, 200, 200]);
+    expect(answers.map((response) => 'savedCheckedList' in response.json())).toEqual([false, false, false, false]);
+  });
+
+  it('asks nothing for an investigation the caller cannot read', async () => {
+    const asked: string[] = [];
+    const { app, store, id } = await openedWith(async (investigationId) => {
+      asked.push(investigationId);
+      return true;
+    });
+    await app.close();
+    const other = await openedWith(async (investigationId) => {
+      asked.push(investigationId);
+      return true;
+    }, asOther(store));
+    asked.length = 0;
+    const response = await read(other.app, id);
+    expect(response.statusCode).toBe(404);
+    expect(asked).toEqual([]);
+    await other.app.close();
+  });
+});

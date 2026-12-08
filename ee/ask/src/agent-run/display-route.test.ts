@@ -150,7 +150,13 @@ describe('showing a saved checked list to its saver', () => {
 
   it("is mounted with the extension's stores, the agent off, not configured or on", async () => {
     const extension = createEnterpriseExtension({
-      savedListStore: () => ({ transaction: async () => undefined as never, readInvestigation: async () => undefined, readOwn: async () => undefined, close: async () => undefined }),
+      savedListStore: () => ({
+        transaction: async () => undefined as never,
+        readInvestigation: async () => undefined,
+        readOwn: async () => undefined,
+        hasOwn: async () => false,
+        close: async () => undefined,
+      }),
     });
     const before = extension.routeGroups.flatMap((group) => group.routes).some((route) => route.url === '/v1/investigations/:id/checked-list');
     const stores = extension.openStores?.({
@@ -165,6 +171,40 @@ describe('showing a saved checked list to its saver', () => {
     const after = extension.routeGroups.flatMap((group) => group.routes).filter((route) => route.url === '/v1/investigations/:id/checked-list');
     expect([before, after.map((route) => [route.method, route.permission])]).toEqual([false, [['GET', 'principal']]]);
     expect(extension.agentState().status).toBe('off');
+    await stores?.close();
+  });
+
+  it('says whether the person has a saved list from its stores, and cannot tell before they are open or when they fail', async () => {
+    const asked: string[] = [];
+    const extension = createEnterpriseExtension({
+      savedListStore: () => ({
+        transaction: async () => undefined as never,
+        readInvestigation: async () => undefined,
+        readOwn: async () => {
+          throw new Error('a list is never read to say it is there');
+        },
+        hasOwn: async (investigationId, savedBy) => {
+          asked.push(`${investigationId}/${savedBy}`);
+          if (savedBy === 'broken') throw new Error('down');
+          return savedBy === PERSON;
+        },
+        close: async () => undefined,
+      }),
+    });
+    const before = await extension.hasSavedCheckedList?.(INVESTIGATION, PERSON);
+    const stores = extension.openStores?.({
+      databaseUrl: 'postgres://app@db.example.test:5432/neburyx',
+      poolSize: 1,
+      connectionTimeoutMs: 100,
+      statementTimeoutMs: 100,
+      queryTimeoutMs: 100,
+      newId: () => 'id',
+      onConnectionError: () => undefined,
+    });
+    const answers = [await extension.hasSavedCheckedList?.(INVESTIGATION, PERSON), await extension.hasSavedCheckedList?.(INVESTIGATION, 'someone-else')];
+    await expect(extension.hasSavedCheckedList?.(INVESTIGATION, 'broken')).rejects.toThrow('down');
+    expect([before, ...answers]).toEqual([undefined, true, false]);
+    expect(asked).toEqual([`${INVESTIGATION}/${PERSON}`, `${INVESTIGATION}/someone-else`, `${INVESTIGATION}/broken`]);
     await stores?.close();
   });
 });

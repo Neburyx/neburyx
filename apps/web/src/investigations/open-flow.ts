@@ -14,6 +14,7 @@ import { carriedOf, type CarriedContext, type KeptItems } from '../draft/draft-d
 import { isOpeningDraft, readDraftItems } from '../draft/restore.js';
 import { isUnmappedStart, notReadEdge, notReadNode } from '../draft/unmapped.js';
 import { mappingNoticesOf } from '../draft/mapping-notice.js';
+import { savedListPresenceOf } from './saved-list-presence.js';
 
 export type OpenOutcome =
   | { readonly kind: 'shown'; readonly id: string; readonly activation: Activation; readonly someMissing?: true }
@@ -105,8 +106,11 @@ export async function openById(client: ApiClient, state: ClientState, id: string
   if (state.investigation.getState().id !== id && !(await draftSyncOf(state, client).settle(signal))) return { kind: 'held' };
   const held = state.resume(id, context.mask);
   if (held !== undefined) return { kind: 'shown', id, activation: held };
+  const presence = savedListPresenceOf(state);
+  const started = presence.readStarted();
   const read = await client.getInvestigation(id, signal);
   if (!read.ok) return { kind: 'failed', failure: read.failure };
+  presence.fromRead(id, read.value.savedCheckedList === true, started);
   const { investigation, draft, unmapped } = read.value;
   const save: SaveState = read.value.save.state === 'saved' ? { kind: 'saved', at: read.value.save.savedAt } : { kind: 'unsaved' };
   if (investigation.sourceState !== 'available') return openSavedLayout(state, read.value, save, context, signal);
@@ -165,6 +169,7 @@ export async function replaceWithRead(client: ApiClient, state: ClientState, ans
   const principalId = resultKeys[0]?.principalId;
   if (id === null || sourceId === null || record === null || principalId === undefined || answer.investigation.id !== id) return { kind: 'failed', failure: { code: 'SCHEMA_MISMATCH' } };
   const mask = state.mask.getState();
+  const started = savedListPresenceOf(state).readStarted();
   const read = await readDraftItems(client, sourceId, mask, draft, unmapped, signal);
   if (!read.ok) return { kind: 'failed', failure: read.failure };
   // another investigation may have taken the place of this one while it was read
@@ -178,6 +183,7 @@ export async function replaceWithRead(client: ApiClient, state: ClientState, ans
     if (error instanceof StateError) return { kind: 'failed', failure: { code: error.code === 'MASK_CHANGED' ? 'ABORTED' : 'SCHEMA_MISMATCH' } };
     throw error;
   }
+  if (answer.savedCheckedList !== undefined) savedListPresenceOf(state).fromRead(id, answer.savedCheckedList, started);
   applyPresentation(state, draft, nodes);
   // the drawing that stays mounted has no new graph to fit itself to, so a draft that holds no viewport asks for the view to be fitted
   if (draft.layout.viewport === undefined) state.presentation.applyLayout(new Map());

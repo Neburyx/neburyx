@@ -78,7 +78,7 @@ import { createFileQueryRunner } from './ask/file-query-run.js';
 import { createAskRunnerFactory } from './ask/ask-runner.js';
 import { createSigner, deriveSigningKey } from './ask/signing-key.js';
 import { COMMUNITY_POLICY_VERSION } from './investigations/draft.js';
-import { mountExtensionRoutes, type ExtensionMount } from './profile/mount.js';
+import { mountExtensionRoutes, withExtensionAnswer, type ExtensionMount } from './profile/mount.js';
 import { privilegedAuditOf, readAuditOf, type AuditSink, type Seams } from './seams/seams.js';
 import type { RegisteredRoute } from './permissions.js';
 import { allUnknown, type ReachabilityView } from './source-ping/cache.js';
@@ -923,7 +923,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = restoreInvestigationRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success) throw new AppError('INVALID_REQUEST');
       const identity = await options.store.current();
-      const answer = await investigations.restore({ traceId: request.id, id: params.data.id, principal: identity.principal, expectedVersion: body.data.expectedVersion });
+      const answer = await withExtensionAnswer(options.extension, await investigations.restore({ traceId: request.id, id: params.data.id, principal: identity.principal, expectedVersion: body.data.expectedVersion }), identity.principal.id, request.log);
       return reply.header('etag', `"${answer.investigation.version}"`).send(investigationResponseSchema.parse(answer));
     });
 
@@ -1052,7 +1052,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const params = profileParamsSchema.safeParse(request.params);
       if (!noQuerySchema.safeParse(request.query).success || !params.success) throw new AppError('INVALID_REQUEST');
       const identity = await options.store.current();
-      const answer = await investigations.read({ id: params.data.id, principal: identity.principal });
+      const answer = await withExtensionAnswer(options.extension, await investigations.read({ id: params.data.id, principal: identity.principal }), identity.principal.id, request.log);
       return reply.header('etag', `"${answer.investigation.version}"`).send(investigationResponseSchema.parse(answer));
     });
   }

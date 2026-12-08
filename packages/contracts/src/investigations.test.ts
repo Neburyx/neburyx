@@ -210,6 +210,13 @@ describe('the answer to reading an investigation', () => {
   ])('refuses %s', (_name, body) => {
     expect(investigationResponseSchema.safeParse(body).success).toBe(false);
   });
+
+  it('says whether there is a saved checked list with a yes or a no, or not at all, and with nothing of the list', () => {
+    const save = { state: 'unsaved', savedAt: null };
+    const accepted = [true, false, undefined].map((savedCheckedList) => investigationResponseSchema.safeParse({ investigation, draft, save, ...(savedCheckedList === undefined ? {} : { savedCheckedList }) }).success);
+    const refused = ['yes', 1, null, { savedAt: '2026-11-08T09:30:00.000Z' }].map((savedCheckedList) => investigationResponseSchema.safeParse({ investigation, draft, save, savedCheckedList }).success);
+    expect([accepted, refused]).toEqual([[true, true, true], [false, false, false, false]]);
+  });
 });
 
 describe('the viewport of a layout document', () => {

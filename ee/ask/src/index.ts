@@ -210,6 +210,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   let agentRuntime: AgentRuntime | undefined;
   /** The read of a saved checked list: mounted once the stores are open, whether or not the agent is available. */
   let savedListRoute: ExtensionRoute | undefined;
+  let savedListsOpen: SavedListStore | undefined;
   const reportFailure = createFailureReporter(() => logger);
   /** The text model of the model runtime as the provider the audited call takes. */
   const textProviderOf = (given: Parameters<typeof createTextModel>[0]): ModelProvider => productProviderOf(createTextModel(given));
@@ -387,6 +388,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     model: modelOf,
     agentState: () => agentState,
     agentRuntime: () => agentRuntime,
+    hasSavedCheckedList: async (investigationId, principalId) => savedListsOpen?.hasOwn(investigationId, principalId),
     aiAvailability: () => ({
       ask: { available: features.ask && askClassifier() !== undefined },
       summary: { available: features.summary && caseSummarizer()?.availability().available === true },
@@ -405,6 +407,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       assistantPending = features.assistant ? (options.assistantPendingStore ?? createPgAssistantPendingStore)(context) : undefined;
       // saved lists stay readable wherever the extension loads, the agent on or off
       const savedLists = (options.savedListStore ?? createPgSavedListStore)(context);
+      savedListsOpen = savedLists;
       savedListRoute = createShowSavedListRoute({ lists: savedLists, planVersion: () => (agentState.status === 'configured' ? agentState.configuration.descriptor.version : AGENT_PLAN_DESCRIPTOR.version) });
       agentRuntime =
         agentState.status === 'configured'
