@@ -133,8 +133,8 @@ export function SaveFoot({
       if (pressToken.current !== token) return;
       pressing.current = false;
       const next = result.ok ? { kind: 'saved' as const, savedAt: result.value.savedAt } : outcomeOfFailure(result.failure);
-      if (next.kind === 'saved') savedListPresenceOf(state).saved(investigationId);
       setOutcome(next);
+      if (next.kind === 'saved') savedListPresenceOf(state).saved(investigationId);
     });
   };
 
