@@ -356,6 +356,12 @@
   --assistant-head-icon-size: 10px;
   --assistant-intro-icon-width: 16.667px;
   --assistant-intro-icon-height: 16px;
+  --assistant-intro-inset-top: 8px;
+  --assistant-intro-inset-x: 6px;
+  --assistant-intro-title-line: 20px;
+  --assistant-intro-text-line: 18px;
+  --assistant-intro-hint-line: 16px;
+  --assistant-intro-example-line: 17px;
   --assistant-input-max-height: 120px;
   --source-status-max-width: 320px;
   --scope-left: 24px;
