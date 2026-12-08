@@ -30,7 +30,7 @@ import {
   type ChosenStarts,
   type StartCandidate,
   type StartEnd,
-} from './agent-image-check.js';
+} from '../testing/agent-image-check.js';
 import { docker } from './docker.js';
 
 const MAX_STARTS = 50;

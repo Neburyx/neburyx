@@ -1,7 +1,7 @@
 import { parse } from 'yaml';
 import { z } from 'zod';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { containerUrl } from './agent-image-check.js';
+import { containerUrl } from '../testing/agent-image-check.js';
 import { dockerOk } from './docker.js';
 
 const CONTAINER = process.env['NEBURYX_AGENT_IMAGE_CONTAINER'] ?? '';

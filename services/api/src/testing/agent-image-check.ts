@@ -1,5 +1,5 @@
 import type { AGENT_RUN_ENDED_STATES } from '@neburyx/contracts';
-import { dockerOk } from './docker.js';
+import { dockerOk } from '../image/docker.js';
 
 /** The loopback address of a running container's API, from the host port its 8080 is published on. */
 export async function containerUrl(container: string): Promise<string> {
