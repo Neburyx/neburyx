@@ -35,6 +35,7 @@
     "@neburyx-kit/llm-runtime": "file:../../vendor/neburyx-kit/neburyx-kit-llm-runtime-0.2.1.tgz",
     "@neburyx/ee-ai-runtime": "workspace:*",
     "@neburyx/ee-ask": "workspace:*",
+    "@neburyx/ee-assistant-agent": "workspace:*",
     "@neburyx/ee-audit": "workspace:*",
     "@neburyx/test-containers": "workspace:*",
     "@neburyx/test-neo4j": "workspace:*",
