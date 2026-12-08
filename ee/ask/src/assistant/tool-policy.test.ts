@@ -128,6 +128,23 @@ describe('the tool policy check fails a planted tool with the reason', () => {
   });
 });
 
+describe('a pattern tool of the host dispatch', () => {
+  const pattern = (operation?: string): HostTool => ({ ...keysTool(), kind: 'pattern', ...(operation === undefined ? {} : { operation }) });
+
+  it('fails when it is bound to no operation', () => {
+    expect(reasons(policyToolOf('pack_pattern_0', pattern()))).toContain('a read tool is bound to no operation');
+  });
+
+  it('fails when its operation is one the gate has not registered', () => {
+    expect(reasons(policyToolOf('pack_pattern_0', pattern('pattern_unregistered')))).toContain('a read tool is bound to an operation the gate has not registered');
+  });
+
+  it('passes as a read when its operation is registered, with the read ceilings', () => {
+    const [result] = checkToolRegistry([policyToolOf('pack_pattern_0', pattern('byId'))], CONTEXT);
+    expect(result).toEqual({ name: 'pack_pattern_0', kind: 'read', ok: true, ceilings: { turn: ['steps', 'reads', 'pages', 'concurrentReads'], run: ['steps'] }, failures: [] });
+  });
+});
+
 describe('the check run over a whole registry', () => {
   it('takes a registry and a context only, and returns one result per tool in order', () => {
     const results = checkToolRegistry([read({ name: 'a_tool' }), read({ name: 'b_tool', operation: 'byId' })], CONTEXT);

@@ -130,11 +130,12 @@ export function checkToolRegistry(tools: readonly PolicyTool[], context: PolicyC
   });
 }
 
+/** The policy view of a tool of the host dispatch: a pattern tool runs through its registered pattern operation, so it is held to the rules of a read. */
 export function policyToolOf(name: string, tool: HostTool): PolicyTool {
   const descriptor = tool.implementation.descriptor as { readonly inputSchema?: PolicyTool['inputSchema'] };
   return {
     name,
-    kinds: [tool.kind],
+    kinds: [tool.kind === 'pattern' ? 'read' : tool.kind],
     schema: tool.implementation.schema,
     ...(descriptor.inputSchema === undefined ? {} : { inputSchema: descriptor.inputSchema }),
     ...(tool.operation === undefined ? {} : { operation: tool.operation }),
