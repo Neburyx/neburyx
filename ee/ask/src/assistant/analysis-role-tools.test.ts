@@ -6,6 +6,7 @@ import { ANALYSIS_LIMIT_DEFAULTS, starterAnalysisTools } from '@neburyx/ee-assis
 import { describe, expect, it } from 'vitest';
 import { SHAPES, analysisRig, link, node, prop, rolesOf, runnerFor, type Shape } from '../testing/analysis-rig.js';
 import { EDGE_ROLE, NODE_ROLES } from './projection/roles.js';
+import { analysisReadOf } from './starter-read.js';
 import { checkToolPolicy, policyToolOf } from './tool-policy.js';
 
 const POLICY = { operations: [], ceilings: { steps: 12 } };
@@ -50,6 +51,21 @@ describe.each(SHAPES)('flow_summary, $name', (s) => {
       expect(result).toEqual({ status: 'failed', code });
       expect(rig.reads).toHaveLength(0);
     });
+  });
+
+  it('counts an aggregate of the value link by its span, so a fan of aggregates is a fan; the flow line names the centre with its labelled counts', async () => {
+    const folded = (from: GraphNode, first: string, last: string): GraphEdge => ({ ...link(s.rel, from, z, `X${from.ref.stableId}`), ref: { sourceId: 'src', aggregate: { type: s.rel, from: from.ref, to: z.ref } }, memberCount: { quality: 'exact', value: 2, scope: 'members' }, observedFirst: first, observedLast: last });
+    const inside = [a, b, c].map((from) => folded(from, '2026-03-01T01:00:00Z', '2026-03-01T02:00:00Z'));
+    const { result } = await make(inside).call('flow_summary', WINDOW);
+    expect(result.status).toBe('partial');
+    expect(listOf(result.omitted).map((entry) => entry.code)).toEqual(['rapid-movement-member-data-unavailable']);
+    const [fan, ...others] = listOf(outputOf(result).fanIn);
+    expect(others).toEqual([]);
+    expect(fan).toMatchObject({ node: z.ref, status: 'fan', counterparts: [a.ref, b.ref, c.ref] });
+    const read = analysisReadOf('flow_summary', JSON.stringify(result), ['The input read holds 4 nodes and 3 links; the result lists 1 findings.']);
+    expect(read?.findings.map((finding) => [finding.words, finding.nodes])).toEqual([['fan-in: links 6, counterparts 3', [z.ref]], ...[a, b, c].map((from) => ['fan-out: links 2, counterparts 1', [from.ref]])]);
+    const before = await make([a, b, c].map((from) => folded(from, '2026-01-01T00:00:00Z', '2026-02-01T00:00:00Z'))).call('flow_summary', WINDOW);
+    expect(listOf(outputOf(before.result).fanIn)).toEqual([]);
   });
 
   it('pins the link role: given as the projection\'s role or left out, the answer is the same', async () => {
