@@ -239,9 +239,10 @@ async function openOnPath(page: Page, created: boolean, said: boolean | undefine
     if (SAVED_LIST_READ.test(new URL(request.url()).pathname)) probes.push(request.url());
   });
   page.on('console', (message) => {
-    // the synthetic API has no coverage read on this open path; the product's API does
-    if (message.type() === 'error' && new URL(message.location().url || 'about:blank').pathname !== '/v1/graph/coverage') errors.push(`${message.text()} at ${new URL(message.location().url || 'about:blank').pathname}`);
+    if (message.type() === 'error') errors.push(`${message.text()} at ${new URL(message.location().url || 'about:blank').pathname}`);
   });
+  // the synthetic API answers coverage only from a fixture; the product's API answers it on this path
+  await page.route((url) => url.pathname === '/v1/graph/coverage', (route) => route.fulfill({ json: { notRetrieved: { value: 0, quality: 'exact', scope: 'not yet retrieved' }, uncounted: 0 } }));
   await page.route(
     (url) => url.pathname === '/v1/investigations',
     async (route) => (route.request().method() === 'POST' ? route.fulfill({ json: { ...(await (await route.fetch()).json()), created } }) : route.fallback()),
@@ -285,5 +286,7 @@ test.describe('Look for me where the investigation has no saved checked list', (
   test('reads the saved list once where the read of a resumed investigation does not say', async ({ page }) => {
     const { probes } = await openOnPath(page, false, undefined);
     await expect.poll(() => probes.length).toBe(1);
+    await page.waitForLoadState('networkidle');
+    expect(probes).toHaveLength(1);
   });
 });
