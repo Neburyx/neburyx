@@ -286,7 +286,7 @@ test.describe('Look for me where the investigation has no saved checked list', (
   test('reads the saved list once where the read of a resumed investigation does not say', async ({ page }) => {
     const { probes } = await openOnPath(page, false, undefined);
     await expect.poll(() => probes.length).toBe(1);
-    await page.waitForLoadState('networkidle');
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     expect(probes).toHaveLength(1);
   });
 });
