@@ -377,6 +377,18 @@ describe('Save checked list: which lists can be saved', () => {
     expect(footText()).toBe(`${SAVE_COPY.save}${SAVE_COPY.untilSaved} | ${SAVE_COPY.whatIsSaved}`);
   });
 
+  it('follows a later read of the investigation while the foot is open: none makes no read, then a yes reads the list once', async () => {
+    const { readCalls, state } = await drawn({ told: false, earlier: savedList(OTHER_RUN) });
+    expect(readCalls).toEqual([]);
+    const presence = savedListPresenceOf(state);
+    await act(async () => {
+      presence.fromRead(INVESTIGATION, true, presence.readStarted());
+      await settle();
+    });
+    expect(readCalls).toEqual([`${INVESTIGATION} false`]);
+    expect(footText()).toBe(`${SAVE_COPY.save}${SAVE_COPY.untilSaved} | ${SAVE_COPY.whatIsSaved} | ${SAVE_COPY.replaces}`);
+  });
+
   it('reads the saved list once where nothing said whether there is one, and a not-found answer reads as none', async () => {
     const { readCalls } = await drawn();
     expect(readCalls).toEqual([`${INVESTIGATION} false`]);
