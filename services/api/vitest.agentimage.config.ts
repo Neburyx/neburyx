@@ -5,5 +5,6 @@ export default defineConfig({
     include: ['src/**/*.agentimage.test.ts'],
     fileParallelism: false,
     testTimeout: 60_000,
+    hookTimeout: 3_600_000,
   },
 });

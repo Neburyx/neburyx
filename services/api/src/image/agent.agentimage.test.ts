@@ -1,6 +1,7 @@
 import { parse } from 'yaml';
 import { z } from 'zod';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { containerUrl } from './agent-image-check.js';
 import { dockerOk } from './docker.js';
 
 const CONTAINER = process.env['NEBURYX_AGENT_IMAGE_CONTAINER'] ?? '';
@@ -24,9 +25,7 @@ let url = '';
 let envNames: readonly string[] = [];
 
 beforeAll(async () => {
-  if (CONTAINER === '') throw new Error('NEBURYX_AGENT_IMAGE_CONTAINER names no container: start the built image first, then run this check against it');
-  const port = await dockerOk(['port', CONTAINER, '8080/tcp']);
-  url = `http://127.0.0.1:${port.split('\n')[0]?.split(':').pop()}`;
+  url = await containerUrl(CONTAINER);
   const names = await dockerOk(['inspect', CONTAINER, '--format', '{{range .Config.Env}}{{println .}}{{end}}']);
   envNames = names
     .split('\n')
