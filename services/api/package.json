@@ -15,6 +15,7 @@
     "bench:refined": "vitest run --config vitest.refined.config.ts --reporter=verbose",
     "bench:existing": "vitest run --config vitest.existing.config.ts --reporter=verbose",
     "test:image": "vitest run --config vitest.image.config.ts",
+    "test:image:agent": "vitest run --config vitest.agentimage.config.ts",
     "test:compose": "vitest run --config vitest.compose.config.ts"
   },
   "dependencies": {

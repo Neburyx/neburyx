@@ -1,4 +1,6 @@
+import { matchesGlob } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import agentImageConfig from '../vitest.agentimage.config.js';
 import unitConfig from '../vitest.config.js';
 import composeConfig from '../vitest.compose.config.js';
 import imageConfig from '../vitest.image.config.js';
@@ -32,6 +34,15 @@ describe('the unit and integration test configurations', () => {
     expect(imageConfig.test?.include).toEqual(['src/**/*.image.test.ts']);
     expect(imageConfig.test?.fileParallelism).toBe(false);
     expect(imageConfig.test?.hookTimeout).toBeGreaterThanOrEqual(600_000);
+  });
+
+  it('runs the agent-mode image check only by its own config, never by the unit run or the image test', () => {
+    const file = 'src/image/agent.agentimage.test.ts';
+    expect(agentImageConfig.test?.include).toEqual(['src/**/*.agentimage.test.ts']);
+    expect(agentImageConfig.test?.include?.some((glob) => matchesGlob(file, glob))).toBe(true);
+    expect(imageConfig.test?.include?.some((glob) => matchesGlob(file, glob))).toBe(false);
+    expect(unitConfig.test?.exclude?.some((glob) => matchesGlob(file, glob))).toBe(true);
+    expect(agentImageConfig.test?.include?.some((glob) => matchesGlob('src/image/image.image.test.ts', glob))).toBe(false);
   });
 
   it('runs only compose tests, one file at a time, with long timeouts', () => {
