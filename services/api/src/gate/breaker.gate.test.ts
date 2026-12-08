@@ -116,7 +116,8 @@ describe('the trial read of a recovering source', () => {
       allowlistFor: () => allowlistFromMapping(source),
       seams: { coordinator },
     });
-    const load = () => parts.gate.run(gateRequest({ sourceId: source.id, templateId: ENTITY_LOAD_ID, params: { entityType: 'widget', stableId: 'W-1' }, limit: 1 }));
+    let requests = 0;
+    const load = () => parts.gate.run(gateRequest({ traceId: `tr-${(requests += 1)}`, sourceId: source.id, templateId: ENTITY_LOAD_ID, params: { entityType: 'widget', stableId: 'W-1' }, limit: 1 }));
     for (let i = 0; i < 3; i += 1) await expect(load()).rejects.toMatchObject({ code: 'QUERY_TIMEOUT' });
     await expect(load()).rejects.toMatchObject({ reason: 'repeated-timeouts' });
     clock.advance(30_000);

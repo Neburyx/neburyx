@@ -26,6 +26,17 @@ describe('the audit detail of an agent run', () => {
     expect(() => agentRunAuditDetailSchema.parse({ phase: 'refused', reason: 'some other reason' })).toThrow();
   });
 
+  it('takes the schema reads of a closed run as an exact whole count or as unknown, and an event from before they were counted with none', () => {
+    const counted = (schemaReads: unknown) => ({ ...closed, cost: { ...closed.cost, schemaReads } });
+    expect(agentRunAuditDetailSchema.parse(counted({ quality: 'exact', value: 1 }))).toEqual(counted({ quality: 'exact', value: 1 }));
+    expect(agentRunAuditDetailSchema.parse(counted({ quality: 'exact', value: 0 }))).toEqual(counted({ quality: 'exact', value: 0 }));
+    expect(agentRunAuditDetailSchema.parse(counted({ quality: 'unknown' }))).toEqual(counted({ quality: 'unknown' }));
+    expect(agentRunAuditDetailSchema.parse(closed)).toEqual(closed);
+    for (const wrong of [{ quality: 'exact', value: -1 }, { quality: 'exact', value: 1.5 }, { quality: 'exact' }, { quality: 'unknown', value: 0 }, { quality: 'estimated', value: 1 }, { quality: 'lowerBound', value: 1 }, 1]) {
+      expect(() => agentRunAuditDetailSchema.parse(counted(wrong))).toThrow();
+    }
+  });
+
   it('takes a decision and a refused decision with identifiers and closed lists only, and refuses anything more', () => {
     const decision = { phase: 'decision', runId: RUN_ID, waitId: '0192f000-0000-7000-8000-0000000000d1', stepKey: 'run-patterns', decision: 'confirm' };
     const refused = { phase: 'decision-refused', runId: RUN_ID, cause: 'binding' };

@@ -61,6 +61,7 @@ import { createSourceAccess } from './investigations/source-access.js';
 import { createRequestLimiter, type RequestLimiter } from './rate/request-limiter.js';
 import { defaultCatalog } from './gate/default-catalog.js';
 import type { Gate, IndexReader, TemplateCatalog } from './gate/types.js';
+import type { SchemaReadTally } from './gate/schema-read-tally.js';
 import type { JobRunner } from './jobs/runner.js';
 import type { MappingModel } from './mapping/model.js';
 import { buildSourceProfile, typeDescriptionsOf } from './registry/profile.js';
@@ -118,6 +119,8 @@ export interface AppOptions {
   readonly sourceTester?: SourceTester | undefined;
   readonly gate?: Gate | undefined;
   readonly indexes?: IndexReader | undefined;
+  /** The process's count of schema reads by trace, which the extension's long work reads for its own trace. */
+  readonly schemaReads?: SchemaReadTally | undefined;
   /** The keys of the reference tokens of keyed entity types; the source summary carries a demo case's keyed starting entity as a token. */
   readonly referenceKeys?: ReferenceKeys | undefined;
   /** Signs and checks the cursors of the lists of the application database; absent, a key made for this copy alone. */
@@ -472,6 +475,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       analysisRoles: (sourceId) => analysisRolesOf(mapping.sources.find((source) => source.id === sourceId)),
       packPatterns: (sourceId) => packPatternsOf(mapping.sources.find((source) => source.id === sourceId)),
       relationshipEnds: (sourceId) => relationshipEndsOf(mapping.sources.find((source) => source.id === sourceId)),
+      ...(options.schemaReads === undefined ? {} : { schemaReadsFor: options.schemaReads.track }),
       readElementsFor: (context) => elementReaders.current?.(context),
       readSourceElementsFor: (context) => elementReaders.source?.(context),
       investigationReadableFor: (context) => investigationChecks.current?.(context),

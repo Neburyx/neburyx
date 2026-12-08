@@ -30,6 +30,8 @@ export interface ExtensionMount {
   readonly caseSummarizer: CaseSummarizer;
   /** Signs a text (the Continue token); absent, a route that needs it refuses. */
   readonly signText?: ExtensionRequest['signText'];
+  /** Counts the schema reads of a trace; absent, the extension counts none. */
+  readonly schemaReadsFor?: ExtensionRequest['schemaReadsFor'];
   /** Reads the elements of a view again for one request, bound to its caller, its trace ID and its abort signal; absent, a route that reads elements refuses. */
   readonly readElementsFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly signal: AbortSignal }) => ExtensionRequest['readElements'];
   /** Reads the elements of a source again for one request with no investigation (Ask's route), bound to its caller, its trace ID and its abort signal; absent, a route that reads them refuses. */
@@ -181,6 +183,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               ...(mount.packPatterns === undefined ? {} : { packPatterns: mount.packPatterns }),
               ...(mount.relationshipEnds === undefined ? {} : { relationshipEnds: mount.relationshipEnds }),
               gateFor: ({ traceId, signal }) => gateOf(traceId, signal),
+              ...(mount.schemaReadsFor === undefined ? {} : { schemaReadsFor: mount.schemaReadsFor }),
               ...(chatInvestigations === undefined ? {} : { chatInvestigations }),
               ...(aiNotes === undefined ? {} : { aiNotes }),
               setResponseHeader: (name, value) => void replyOut.header(name, value),

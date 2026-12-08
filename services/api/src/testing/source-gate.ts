@@ -18,6 +18,8 @@ export function testSourceGate(mapping: MappingModel, overrides: Partial<Omit<As
     ...(overrides.redact === undefined ? {} : { redact: overrides.redact }),
     ...(overrides.referenceKeys === undefined ? {} : { referenceKeys: overrides.referenceKeys }),
     ...(overrides.fileQueries === undefined ? {} : { fileQueries: overrides.fileQueries }),
+    ...(overrides.schemaReadReuseMs === undefined ? {} : { schemaReadReuseMs: overrides.schemaReadReuseMs }),
+    ...(overrides.schemaReadTally === undefined ? {} : { schemaReadTally: overrides.schemaReadTally }),
   });
   return { ...parts, executor, logs };
 }

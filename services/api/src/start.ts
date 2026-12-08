@@ -22,6 +22,7 @@ import { loadMappingFile } from './mapping/load.js';
 import { createDevReloader, type DevReloader } from './mapping/dev-reload.js';
 import { createLiveMapping } from './mapping/live.js';
 import { createSwitchableGate } from './gate/switchable-gate.js';
+import { createSchemaReadTally } from './gate/schema-read-tally.js';
 import { causeOf, EXTENSION_CONFIGURE_FAILED_MESSAGE, EXTENSION_LOGGER_FAILED_MESSAGE, loadProfileExtension, registeredExtensionLoader, type ExtensionLoader } from './profile/extension.js';
 import { decidePreviewSwitch, previewInputsOf } from './profile/switch.js';
 import type { MappingModel } from './mapping/model.js';
@@ -417,7 +418,8 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     const queues = [...[auditQueue, audit.copyQueue, historyQueue, recordQueue].flatMap((queue) => (queue === undefined ? [] : [queue.counts])), auditStore.counts];
     const seams = { ...community, audit: audit.audit, readAudit: audit.readAudit, privilegedAudit: audit.privilegedAudit };
     copyQueue = audit.copyQueue;
-    sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams, logger: io.logger, cursors, referenceKeys, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) });
+    const schemaReadTally = createSchemaReadTally();
+    sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams, logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) });
     const initialGate = sourceGate;
     // in dev mode the mapping and the gate can be replaced by a reload, so what the app, the checks and the ping hold is a live mapping and a switchable gate; otherwise it is the model and the gate made here
     const switchable = config.dev ? createSwitchableGate(initialGate) : undefined;
@@ -468,6 +470,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       exportFiles,
       degreeVerdicts: usability,
       indexes: gate.indexes,
+      schemaReads: schemaReadTally,
       reachability,
       stopPing: () => {
         devReloader?.stop();
@@ -516,7 +519,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
           path: config.mappingPath,
           live,
           gate: switchable,
-          openGate: (next) => (io.openSourceGate ?? createSourceGate)({ mapping: next, env, seams, logger: io.logger, cursors, referenceKeys, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) }),
+          openGate: (next) => (io.openSourceGate ?? createSourceGate)({ mapping: next, env, seams, logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) }),
           syncSources: (sources) => openedStore.syncSources(sources),
           reachability,
           pause: async () => {

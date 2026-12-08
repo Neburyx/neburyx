@@ -5,6 +5,7 @@ import { createNeo4jExecutor } from '../sources/executor.js';
 import { assembleGate } from './assemble.js';
 import type { CursorCodec } from './cursor/codec.js';
 import type { FileQueryDeps } from './file-query.js';
+import type { SchemaReadTally } from './schema-read-tally.js';
 import type { Clock, Gate, GateLogger, GateObserver, IndexReader, SystemRunner, TemplateCatalog } from './types.js';
 
 export interface SourceGateOptions {
@@ -20,6 +21,8 @@ export interface SourceGateOptions {
   readonly referenceKeys?: ReferenceKeys;
   /** Where file queries get their text, from the Ask folder of the enterprise extension; absent, every file query is refused. */
   readonly fileQueries?: FileQueryDeps;
+  /** The process's count of schema reads by trace. */
+  readonly schemaReadTally?: SchemaReadTally;
 }
 
 export interface SourceGate {
@@ -50,6 +53,7 @@ export function createSourceGate(options: SourceGateOptions): SourceGate {
       ...(options.clock === undefined ? {} : { clock: options.clock }),
       ...(options.observer === undefined ? {} : { observer: options.observer }),
       ...(options.fileQueries === undefined ? {} : { fileQueries: options.fileQueries }),
+      ...(options.schemaReadTally === undefined ? {} : { schemaReadTally: options.schemaReadTally }),
     });
     return { gate, system, indexes, catalog, close: () => executor.close() };
   } catch (error) {

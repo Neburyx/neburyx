@@ -187,6 +187,19 @@ describe('a process that dies mid-run', () => {
     expect(closed(w).map((event) => event.detail)).toMatchObject([{ run: { phase: 'closed', runId: id, state: 'failed', cause: 'restart' } }]);
   });
 
+  it('writes the schema reads of a run it takes over as unknown, never 0: the copy that closes it did not count them', async () => {
+    const w = world();
+    const counted = { count: () => 3, release: () => undefined };
+    const a = copy(w, 'owner-a');
+    const started = await a.start({ request: { ...requestOf(), schemaReadsFor: () => counted }, investigationId: INVESTIGATION, descriptor: DESCRIPTOR, plan: holding });
+    if (!started.ok) throw new Error('the run starts');
+    await vi.advanceTimersByTimeAsync(0);
+    die();
+    w.store.advance(LEASE_MS + 1_000);
+    await copy(w, 'owner-b').reap();
+    expect(closed(w).map((event) => event.detail)).toMatchObject([{ run: { phase: 'closed', runId: started.runId, cause: 'restart', cost: { schemaReads: { quality: 'unknown' } } } }]);
+  });
+
   it('is ended by a read of the lapsed run and by an expiry pass', async () => {
     for (const how of ['pass', 'read'] as const) {
       const w = world();

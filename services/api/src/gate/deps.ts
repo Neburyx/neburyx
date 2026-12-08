@@ -4,6 +4,7 @@ import type { ReadExecutor } from './executor.js';
 import type { CursorCodec } from './cursor/codec.js';
 import type { NormalizeModel } from './normalize/model.js';
 import type { FileQueryDeps } from './file-query.js';
+import type { SchemaReadTally } from './schema-read-tally.js';
 import type { Budgets, Clock, GateContext, GateLogger, GateObserver, Item, SourceAllowlist, TemplateCatalog } from './types.js';
 
 export interface GateDeps {
@@ -23,4 +24,8 @@ export interface GateDeps {
   readonly observer?: GateObserver | undefined;
   /** Where a file query's text comes from, and how it is checked again; absent, every file query is refused. */
   readonly fileQueries?: FileQueryDeps | undefined;
+  /** How long a trace reuses its schema read of a source; absent, the gate's own time. 0 makes every read its own, as the canary of the tests that count schema reads. */
+  readonly schemaReadReuseMs?: number | undefined;
+  /** Where each schema read that settles is counted for its trace; absent, none is counted. */
+  readonly schemaReadTally?: SchemaReadTally | undefined;
 }

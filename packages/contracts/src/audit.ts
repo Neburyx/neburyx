@@ -298,6 +298,10 @@ export const AGENT_RUN_DECISION_REFUSAL_CAUSES = ['access', 'binding', 'unavaila
 /** Why a start was refused before anything was read. */
 export const AGENT_RUN_REFUSALS = ['not-available', 'closed', 'already-running', 'invalid-plan'] as const;
 
+/** The reads of the source's schema a run made, which its reads do not count: exact, or unknown when the process that closed the run did not count them; never a low number. */
+const schemaReadsCostSchema = z.discriminatedUnion('quality', [z.strictObject({ quality: z.literal('exact'), value: wholeCount }), z.strictObject({ quality: z.literal('unknown') })]);
+export type SchemaReadsCost = z.infer<typeof schemaReadsCostSchema>;
+
 /** What a run's start and end leave in the audit log: identifiers, closed lists and counts only, never a value, a title or a text. */
 export const agentRunAuditDetailSchema = z.discriminatedUnion('phase', [
   z.strictObject({
@@ -317,7 +321,8 @@ export const agentRunAuditDetailSchema = z.discriminatedUnion('phase', [
       refusedSteps: wholeCount,
       /** Steps stopped by the signal whose own event could not be stored: present only when there was one, so a reader knows the step events of this run are incomplete. */
       unconfirmedSteps: wholeCount.optional(),
-      cost: z.strictObject({ reads: wholeCount, rows: wholeCount, timeMs: wholeCount, modelCalls: wholeCount }),
+      /** `schemaReads` is absent from the events of runs closed before it was counted. */
+      cost: z.strictObject({ reads: wholeCount, rows: wholeCount, timeMs: wholeCount, modelCalls: wholeCount, schemaReads: schemaReadsCostSchema.optional() }),
     })
     .refine((detail) => agentRunCauseFits(detail.state, detail.cause), { message: 'a run with a result has no cause; every other ended state names one of its own causes' }),
   z.strictObject({ phase: z.literal('refused'), reason: z.enum(AGENT_RUN_REFUSALS) }),

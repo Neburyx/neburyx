@@ -117,8 +117,8 @@ describe.each(EXPAND_PACKS)('expand at the source on the %s', (_label, names) =>
       const result = await reader.read({ operation: 'expand_neighbours', parameters: { entity: { sourceId: 'demo', entityType: names.hub, stableId: 'H-1' }, neighbourTypes: [names.leaf], direction: 'out', ...(windowed ? { from: '2026-01-01T00:00:00Z', to: '2026-02-01T00:00:00Z' } : {}) }, limits: { pageSize: 2 }, ...(continuation === undefined ? {} : { continuation }) }, never);
       expect(result).toMatchObject({ status: expect.stringMatching(/^(ok|partial)$/u) });
       expect(executor.calls.length - before).toBeLessThanOrEqual(EXPAND_GATE_READS);
-      // a cut page of a window also reads the count: its schema read and its statement are inside the charge
-      if (windowed && page === 0) expect(executor.calls.slice(before).map((call) => call.templateId)).toEqual(['schema-indexes', 'expand-neighbors', 'schema-indexes', 'expand-count']);
+      // a cut page of a window also reads the count, which reuses the schema read of its trace: its statement is inside the charge
+      if (windowed && page === 0) expect(executor.calls.slice(before).map((call) => call.templateId)).toEqual(['schema-indexes', 'expand-neighbors', 'expand-count']);
       expect(charges[page]).toEqual({ units: EXPAND_GATE_READS - 1, statementsBefore: before });
       continuation = result.status === 'ok' || result.status === 'partial' ? result.continuation : undefined;
       if (continuation === undefined) break;

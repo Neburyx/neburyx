@@ -82,7 +82,7 @@ describe('the index guard where it cannot say', () => {
     const parts = rig(() => ({ status: 'unavailable', reason: 'refused' }));
     expect(await codeOf(parts.gate.run(load()))).toBe('ok');
     expect(ids(parts)).toEqual(['schema-indexes', 'entity-load']);
-    expect(await codeOf(parts.gate.run(load()))).toBe('ok');
+    expect(await codeOf(parts.gate.run(load({ traceId: 'tr-next' })))).toBe('ok');
     expect(ids(parts)).toEqual(['schema-indexes', 'entity-load', 'schema-indexes', 'entity-load']);
   });
 

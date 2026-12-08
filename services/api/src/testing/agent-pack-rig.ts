@@ -10,7 +10,7 @@ import type { EntityModel, PresetModel, SourceModel } from '../mapping/model.js'
 import { lookupAnswer } from './held-elements.js';
 import { plainNode, plainRelationship } from './normalize-fixtures.js';
 import { packMappingText, type Pack } from './pack-fixtures.js';
-import { startSearchApp } from './search-app.js';
+import { startSearchApp, type SearchAppOptions } from './search-app.js';
 
 export const STEP_ACTION = 'assistant.turn.step';
 /** A value of a title property: it must never appear in a row, an event, a status, a log, an error body or the result. */
@@ -78,7 +78,8 @@ function shapeOf(source: SourceModel) {
  * exists, and the pack's first shared-attribute pattern matches the selected start and one other start through one shared element. Everything else the source is asked for answers nothing.
  */
 /** `compose` sees the lifecycle's members and runs as they are composed, after the rig takes them: a test hook of the extension's own. */
-export async function packRig(pack: Pack, env: Readonly<Record<string, string>> = {}, hold?: Promise<void>, compose?: (deps: AgentRunDeps, runs: RunsOf) => void) {
+/** `gate` sets the gate's own options: the schema read reuse and the count of schema reads, which a canary switches off. */
+export async function packRig(pack: Pack, env: Readonly<Record<string, string>> = {}, hold?: Promise<void>, compose?: (deps: AgentRunDeps, runs: RunsOf) => void, gate: Pick<SearchAppOptions, 'schemaReadReuseMs' | 'schemaReadTally'> = {}) {
   const model = await countingModel();
   const durable: AuditEvent[] = [];
   const memory = createMemoryAgentRunStore();
@@ -158,7 +159,7 @@ export async function packRig(pack: Pack, env: Readonly<Record<string, string>> 
     if (hold !== undefined && armed) await hold;
     return (await lookupAnswer(call, mapping, scripted)) ?? scripted(call);
   };
-  const app = await startSearchApp({ mapping, respond, appOptions: { extension, previewOn: true } });
+  const app = await startSearchApp({ mapping, respond, ...gate, appOptions: { extension, previewOn: true } });
   const opened = await app.app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: source.id, entity: { sourceId: source.id, entityType: shape.anchor.type, stableId: 'S-1' } } });
   const investigation = openInvestigationResponseSchema.parse(opened.json()).investigation;
   const url = `/v1/agent/investigations/${investigation.id}/runs`;

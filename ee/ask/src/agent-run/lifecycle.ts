@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AGENT_COUNT_QUALITIES, AGENT_RUN_EXPIRY_REASONS, type AgentStepOutcomeCode, AGENT_STEP_OUTCOMES_MAX, type AgentStepFinding, SYSTEM_ACTOR_ID, agentRunEntrySchema, agentRunStepOutcomeSchema, type AgentRunStepOutcome, agentRunLeadsSchema, AGENT_RUN_MAX_LEADS, ExtensionRefusal, type AgentRunEntry, type AgentRunLead, type AuditEvent, type AuditResult, type AuditSink, type AuditTransaction, type ExtensionRequest } from '@neburyx/contracts';
+import { AGENT_COUNT_QUALITIES, AGENT_RUN_EXPIRY_REASONS, type AgentStepOutcomeCode, AGENT_STEP_OUTCOMES_MAX, type AgentStepFinding, SYSTEM_ACTOR_ID, agentRunEntrySchema, agentRunStepOutcomeSchema, type AgentRunStepOutcome, agentRunLeadsSchema, AGENT_RUN_MAX_LEADS, ExtensionRefusal, type AgentRunEntry, type AgentRunLead, type AuditEvent, type AuditResult, type AuditSink, type AuditTransaction, type ExtensionRequest, type SchemaReadsCost } from '@neburyx/contracts';
 import type { createHostDispatch } from '@neburyx/ee-assistant-agent';
 import { z } from 'zod';
 import {
@@ -317,7 +317,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
     let cause = marker.cause;
     if (!marker.closeLogged) {
       try {
-        const closedEvent = systemEvent(row, RUN_CLOSED_ACTION, RESULT_OF_STATE[state], { phase: 'closed', runId: row.id, state, ...(cause === undefined ? {} : { cause }), steps: usage.steps, refusedSteps: usage.refusedSteps, cost: { reads: usage.reads, rows: usage.rows, timeMs: Math.max(0, at - row.startedAtMs - row.waitedMs), modelCalls: usage.modelCalls } });
+        const closedEvent = systemEvent(row, RUN_CLOSED_ACTION, RESULT_OF_STATE[state], { phase: 'closed', runId: row.id, state, ...(cause === undefined ? {} : { cause }), steps: usage.steps, refusedSteps: usage.refusedSteps, cost: { reads: usage.reads, rows: usage.rows, timeMs: Math.max(0, at - row.startedAtMs - row.waitedMs), modelCalls: usage.modelCalls, schemaReads: { quality: 'unknown' } } });
         // the event and its mark are one commit: a run taken over again after it writes nothing a second time
         if ((await store.logClose(row.id, ownerId, logged(closedEvent))) === 'lost') return false;
       } catch {
@@ -488,6 +488,12 @@ export function createAgentRuns(deps: AgentRunDeps) {
       deps.queue(refusedEvent(request, 'already-running', binding));
       return { ok: false, code: 'RUN_IN_PROGRESS', runId: inserted.runId };
     }
+    // counted before any read of the run, and released however the run ends
+    const schemaReads = request.schemaReadsFor?.(runTraceOf(id));
+    const schemaReadsNow = (): SchemaReadsCost => {
+      const value = schemaReads?.count();
+      return value === undefined ? { quality: 'unknown' } : { quality: 'exact', value };
+    };
     const record = async (detail: AuditEvent['detail'], action: string, result: AuditResult, transaction?: AuditTransaction): Promise<void> => {
       const writer = deps.durable();
       if (writer === undefined) throw new Error('no durable audit writer is attached');
@@ -499,6 +505,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       await record({ run: { phase: 'started', runId: id, planVersion: descriptor.version, limits: deps.limits, versions: { policy: binding.policyVersion, mapping: binding.mappingVersion, mask: binding.mask, ...(binding.patternListVersion === '' ? {} : { patternList: binding.patternListVersion }) } } }, RUN_STARTED_ACTION, 'success');
     } catch {
       await store.remove(id, ownerId).catch(() => false);
+      schemaReads?.release();
       return { ok: false, code: 'AUDIT_UNAVAILABLE' };
     }
     let released = false;
@@ -510,10 +517,12 @@ export function createAgentRuns(deps: AgentRunDeps) {
     if (!released) {
       const vanished = await store.get(id).then((found) => found === undefined, () => false);
       if (vanished) {
-        await record({ run: { phase: 'closed', runId: id, state: 'cancelled', cause: 'access-lost', steps: 0, refusedSteps: 0, cost: { reads: 0, rows: 0, timeMs: 0, modelCalls: 0 } } }, RUN_CLOSED_ACTION, 'partial').catch(() => undefined);
+        await record({ run: { phase: 'closed', runId: id, state: 'cancelled', cause: 'access-lost', steps: 0, refusedSteps: 0, cost: { reads: 0, rows: 0, timeMs: 0, modelCalls: 0, schemaReads: schemaReadsNow() } } }, RUN_CLOSED_ACTION, 'partial').catch(() => undefined);
+        schemaReads?.release();
         return { ok: false, code: 'NOT_AVAILABLE' };
       }
-      await record({ run: { phase: 'closed', runId: id, state: 'failed', cause: 'store', steps: 0, refusedSteps: 0, cost: { reads: 0, rows: 0, timeMs: 0, modelCalls: 0 } } }, RUN_CLOSED_ACTION, 'failed').catch(() => undefined);
+      await record({ run: { phase: 'closed', runId: id, state: 'failed', cause: 'store', steps: 0, refusedSteps: 0, cost: { reads: 0, rows: 0, timeMs: 0, modelCalls: 0, schemaReads: schemaReadsNow() } } }, RUN_CLOSED_ACTION, 'failed').catch(() => undefined);
+      schemaReads?.release();
       return { ok: false, code: 'STORE_UNAVAILABLE' };
     }
 
@@ -574,7 +583,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       // only a confirmed closing or deletion of the investigation is an access loss; a row the reaper removed or a store that cannot answer is not
       const current = await deps.resolveScope(request, input.investigationId).catch(() => ({ status: 'unreachable' as const }));
       if (current.status === 'ok' || current.status === 'unreachable') return;
-      await record({ run: { phase: 'closed', runId: id, state: 'cancelled', cause: 'access-lost', steps: usage.steps, refusedSteps: usage.refusedSteps, ...(unconfirmedSteps > 0 ? { unconfirmedSteps } : {}), cost: { reads: usage.reads, rows: usage.rows, timeMs: Math.max(0, now() - started), modelCalls: usage.modelCalls } } }, RUN_CLOSED_ACTION, 'partial').catch(() => undefined);
+      await record({ run: { phase: 'closed', runId: id, state: 'cancelled', cause: 'access-lost', steps: usage.steps, refusedSteps: usage.refusedSteps, ...(unconfirmedSteps > 0 ? { unconfirmedSteps } : {}), cost: { reads: usage.reads, rows: usage.rows, timeMs: Math.max(0, now() - started), modelCalls: usage.modelCalls, schemaReads: schemaReadsNow() } } }, RUN_CLOSED_ACTION, 'partial').catch(() => undefined);
     };
 
     /** Gives a step stopped by the signal the time to store its own event before the closing event is written, so the closing event can say whether it was stored. */
@@ -596,7 +605,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       if (ending) return Promise.resolve(undefined);
       ending = true;
       const end = closeRun(intended, intendedCause, withinLeave);
-      ended = end.catch(() => undefined);
+      ended = end.catch(() => undefined).finally(() => schemaReads?.release());
       return end;
     };
     const closeRun = async (intended: EndedState, intendedCause: RunCause | undefined, withinLeave: boolean): Promise<EndedState | undefined> => {
@@ -622,7 +631,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       let finalState = state;
       let finalCause = cause;
       try {
-        const closed = (transaction?: AuditTransaction) => record({ run: { phase: 'closed', runId: id, state, ...(cause === undefined ? {} : { cause }), steps: usage.steps, refusedSteps: usage.refusedSteps, ...(unconfirmedSteps > 0 ? { unconfirmedSteps } : {}), cost: { reads: usage.reads, rows: usage.rows, timeMs: Math.max(0, now() - started), modelCalls: usage.modelCalls } } }, RUN_CLOSED_ACTION, RESULT_OF_STATE[state], transaction);
+        const closed = (transaction?: AuditTransaction) => record({ run: { phase: 'closed', runId: id, state, ...(cause === undefined ? {} : { cause }), steps: usage.steps, refusedSteps: usage.refusedSteps, ...(unconfirmedSteps > 0 ? { unconfirmedSteps } : {}), cost: { reads: usage.reads, rows: usage.rows, timeMs: Math.max(0, now() - started), modelCalls: usage.modelCalls, schemaReads: schemaReadsNow() } } }, RUN_CLOSED_ACTION, RESULT_OF_STATE[state], transaction);
         // the event and its mark are one commit, so a reaper that takes the run over after it writes nothing a second time
         if ((await store.logClose(id, ownerId, closed)) === 'lost') return undefined;
       } catch {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { SchemaReadTally } from '../gate/schema-read-tally.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { Principal, Seams } from '../seams/seams.js';
 import { DEFAULT_BUDGETS } from '../gate/budgets.js';
@@ -129,6 +130,7 @@ export interface HarnessOptions {
   readonly policyVersion?: GateDeps['policyVersion'];
   readonly redact?: GateDeps['redact'];
   readonly clock?: () => number;
+  readonly schemaReadTally?: SchemaReadTally;
 }
 
 export function harness(options: HarnessOptions = {}): Harness {
@@ -150,6 +152,7 @@ export function harness(options: HarnessOptions = {}): Harness {
     clock: options.clock ?? (() => 1_000_000),
     logger: { warn: (fields, message) => void logs.push({ fields, message }) },
     observer,
+    schemaReadTally: options.schemaReadTally,
   });
   return { gate, system, indexes, executor, observer, logs };
 }

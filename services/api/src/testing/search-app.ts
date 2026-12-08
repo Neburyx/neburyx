@@ -1,4 +1,5 @@
 import { rmSync } from 'node:fs';
+import { createSchemaReadTally, type SchemaReadTally } from '../gate/schema-read-tally.js';
 import { afterAll } from 'vitest';
 import { buildApp } from '../app.js';
 import type { AssembleOptions } from '../gate/assemble.js';
@@ -63,6 +64,9 @@ export interface SearchAppOptions {
   readonly redact?: AssembleOptions['redact'];
   readonly catalog?: AssembleOptions['catalog'];
   readonly fileQueries?: AssembleOptions['fileQueries'];
+  readonly schemaReadReuseMs?: AssembleOptions['schemaReadReuseMs'];
+  /** The count of schema reads by trace the gate and the application share; absent, one of the rig's own. */
+  readonly schemaReadTally?: SchemaReadTally;
   /** Puts a stand-in between the application and the gate's reads, which the application then calls. */
   readonly between?: (parts: { readonly gate: Gate; readonly indexes: IndexReader }) => { readonly gate: Gate; readonly indexes: IndexReader };
   /** Further options of the application, which win over the ones this rig sets. */
@@ -83,17 +87,20 @@ export async function startSearchApp(options: SearchAppOptions = {}) {
   const lines: string[] = [];
   const audit = options.audit ?? { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) };
   const seams = { policy: options.policy ?? defaults.policy, coordinator: options.coordinator ?? defaults.coordinator, audit, readAudit: options.readAudit ?? audit };
+  const schemaReads = options.schemaReadTally ?? createSchemaReadTally();
   const parts = testSourceGate(mapping, {
     executor,
     seams,
     ...(options.redact === undefined ? {} : { redact: options.redact }),
     ...(options.catalog === undefined ? {} : { catalog: options.catalog }),
     ...(options.fileQueries === undefined ? {} : { fileQueries: options.fileQueries }),
+    ...(options.schemaReadReuseMs === undefined ? {} : { schemaReadReuseMs: options.schemaReadReuseMs }),
+    schemaReadTally: schemaReads,
     referenceKeys: TEST_REFERENCE_KEYS,
   });
   const store = memoryAppStore();
   const used = options.between?.(parts) ?? parts;
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line: string) => void lines.push(line) }), store, mapping, seams: { ...defaults, ...seams }, gate: used.gate, indexes: used.indexes, referenceKeys: TEST_REFERENCE_KEYS, ...options.appOptions });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line: string) => void lines.push(line) }), store, mapping, seams: { ...defaults, ...seams }, gate: used.gate, indexes: used.indexes, schemaReads, referenceKeys: TEST_REFERENCE_KEYS, ...options.appOptions });
   return { app, executor, events, lines, gate: parts.gate, mapping, store };
 }
 

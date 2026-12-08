@@ -8,14 +8,20 @@ import { auditResultFor, FALLBACK_AUDIT_ACTION } from './audit.js';
 import { authorizeRequest } from './authorize.js';
 import { acquireLease, executeRead, releaseWhenClosed, type ExecuteResult, type SharedLease } from './execute.js';
 import { gapOf, readIndexSnapshot, worstGapOf, type IndexGap } from './index-guard.js';
+import { createSchemaReadReuse, type SchemaReadReuse } from './schema-read-reuse.js';
 import { exhaustive } from './exhaustive.js';
 import type { GateDeps } from './deps.js';
 import { styledItems } from './style-rules.js';
 import { boundItems, positionFitsBound } from './bound.js';
 import { SYSTEM_PRINCIPAL } from './system-principal.js';
 import { FILE_QUERY_ID, fileQueryAuditDetail, type FileQueryAuditDetail } from './file-query.js';
-import type { FileQueryRequest, Gate, GateContext, IndexReader, GatePage, GateRequest, GateStage, Params, SystemRunner, Template } from './types.js';
+import type { FileQueryRequest, Gate, GateContext, IndexReader, IndexSnapshot, GatePage, GateRequest, GateStage, Params, SystemRunner, Template } from './types.js';
 import { findTemplate, HELD_FIELD, namedStableIds, PAGE_FIELD, validateRequest, type Validated } from './validate.js';
+
+/** The deps of one gate, and the schema reads its traces share. */
+interface Runtime extends GateDeps {
+  readonly schemaReads: SchemaReadReuse;
+}
 
 interface Progress {
   stage: GateStage;
@@ -60,14 +66,30 @@ function resolveContext(deps: GateDeps, request: GateRequest, system: boolean, r
   };
 }
 
-/** Finds out, before the data read, that the indexes a template needs are online: from the snapshot the caller gave or from one fresh read of the schema; a refusal that names why when one is not. */
-async function guardIndexes(deps: GateDeps, request: GateRequest, context: GateContext, template: Template, params: Params, progress: Progress): Promise<void> {
+function readSchema(runtime: Runtime, request: { readonly traceId: string; readonly sourceId: string; readonly signal?: AbortSignal }, deferred?: Promise<void>[]): Promise<IndexSnapshot | 'unverified'> {
+  return readIndexSnapshot(async (read) => {
+    try {
+      return await runGate(runtime, { ...read, principal: SYSTEM_PRINCIPAL }, true, 'index', deferred);
+    } finally {
+      runtime.schemaReadTally?.settled(read.traceId);
+    }
+  }, request);
+}
+
+/** The schema read of the trace and source: one the trace made a short time ago, or a new one, whose event the data read waits for with its own. */
+function sharedSchemaRead(runtime: Runtime, request: { readonly traceId: string; readonly sourceId: string; readonly signal?: AbortSignal }, progress: Progress): Promise<IndexSnapshot | 'unverified'> {
+  const key = { traceId: request.traceId, sourceId: request.sourceId, policyVersion: runtime.policyVersion(request.sourceId) };
+  return runtime.schemaReads.read(key, request.signal, (events) => readSchema(runtime, request, events), (progress.deferred ??= []));
+}
+
+/** Finds out, before the data read, that the indexes a template needs are online: from the snapshot the caller gave or from the trace's schema read; a refusal that names why when one is not. */
+async function guardIndexes(deps: Runtime, request: GateRequest, context: GateContext, template: Template, params: Params, progress: Progress): Promise<void> {
   const needs = template.indexNeeds?.(params, context.allowlist) ?? [];
   if (needs.length === 0) return;
   if (request.indexes === 'unverified') return;
   if (request.indexes !== undefined && 'failure' in request.indexes) throw request.indexes.failure;
   const given = request.indexes !== undefined && request.indexes.sourceId === request.sourceId ? request.indexes : undefined;
-  const snapshot = given ?? (await readIndexSnapshot((read) => runGate(deps, { ...read, principal: SYSTEM_PRINCIPAL }, true, 'index', (progress.deferred ??= [])), { traceId: request.traceId, sourceId: request.sourceId, ...(request.signal === undefined ? {} : { signal: request.signal }) }));
+  const snapshot = given ?? (await sharedSchemaRead(deps, { traceId: request.traceId, sourceId: request.sourceId, ...(request.signal === undefined ? {} : { signal: request.signal }) }, progress));
   if (snapshot === 'unverified') return;
   const gap = worstGapOf(needs.flatMap((need): IndexGap[] => {
     const found = gapOf(snapshot, need, context.allowlist);
@@ -110,7 +132,7 @@ async function finishPage(deps: GateDeps, progress: Progress, request: GateReque
   });
 }
 
-async function runStages(deps: GateDeps, request: GateRequest, system: boolean, role: ReadRole, progress: Progress): Promise<GatePage> {
+async function runStages(deps: Runtime, request: GateRequest, system: boolean, role: ReadRole, progress: Progress): Promise<GatePage> {
   const context = await inStage(deps, progress, 'resolve', () => resolveContext(deps, request, system, role));
   const validated = await inStage(deps, progress, 'validate', () => {
     const found = findTemplate(deps.catalog, request);
@@ -130,7 +152,7 @@ async function runStages(deps: GateDeps, request: GateRequest, system: boolean, 
 }
 
 /** One read of a request that reads several pages: the stages of each page, and the one lease its reads share. */
-async function runManyStages(deps: GateDeps, requests: readonly GateRequest[], progress: Progress): Promise<readonly GatePage[]> {
+async function runManyStages(deps: Runtime, requests: readonly GateRequest[], progress: Progress): Promise<readonly GatePage[]> {
   const [first] = requests;
   if (first === undefined) return [];
   // one authorize stage covers the request, so every page of it is read with the same template, for the same source, person and masking
@@ -152,11 +174,11 @@ async function runManyStages(deps: GateDeps, requests: readonly GateRequest[], p
     const reads = validated.filter((entry) => entry.template.readsNothing?.(entry.params, context.allowlist) !== true);
     const executeDeps = { coordinator: deps.seams.coordinator, executor: deps.executor, clock: deps.clock, logger: deps.logger };
     if (reads.length > 0 && context.signal?.aborted === true) throw new RequestCancelled();
-    // the schema is read once for the request, before the data lease is taken, so that no two leases are held at once
+    // the schema is read once for the request, or taken from the trace's, before the data lease is taken, so that no two leases are held at once
     let indexes = first.indexes;
     for (const entry of reads) {
       if (indexes === undefined && (entry.template.indexNeeds?.(entry.params, context.allowlist) ?? []).length > 0) {
-        indexes = await readIndexSnapshot((read) => runGate(deps, { ...read, principal: SYSTEM_PRINCIPAL }, true, 'index', (progress.deferred ??= [])), { traceId: first.traceId, sourceId: first.sourceId, ...(first.signal === undefined ? {} : { signal: first.signal }) });
+        indexes = await sharedSchemaRead(deps, { traceId: first.traceId, sourceId: first.sourceId, ...(first.signal === undefined ? {} : { signal: first.signal }) }, progress);
       }
     }
     if (reads.length === 0) return validated.map(() => ({ rows: [], hasMore: false }));
@@ -238,7 +260,7 @@ function asAppError(deps: GateDeps, error: unknown, stage: GateStage): AppError 
 
 type Attempt = { readonly status: 'page'; readonly page: GatePage } | { readonly status: 'failure'; readonly failure: AppError | RequestCancelled };
 
-async function attempt(deps: GateDeps, request: GateRequest, system: boolean, role: ReadRole, progress: Progress): Promise<Attempt> {
+async function attempt(deps: Runtime, request: GateRequest, system: boolean, role: ReadRole, progress: Progress): Promise<Attempt> {
   try {
     return { status: 'page', page: await runStages(deps, request, system, role, progress) };
   } catch (error) {
@@ -247,7 +269,7 @@ async function attempt(deps: GateDeps, request: GateRequest, system: boolean, ro
 }
 
 /** `deferred`, for the index read a data read makes for itself: the event of a successful read is started and put in the list, and the data read awaits it with its own event. */
-async function runGate(deps: GateDeps, request: GateRequest, system: boolean, role: ReadRole, deferred?: Promise<void>[]): Promise<GatePage> {
+async function runGate(deps: Runtime, request: GateRequest, system: boolean, role: ReadRole, deferred?: Promise<void>[]): Promise<GatePage> {
   const progress: Progress = { stage: 'resolve', action: FALLBACK_AUDIT_ACTION };
   const outcome = await attempt(deps, request, system, role, progress);
   // decided from the catalog entry of the requested template, so it holds whatever stage the run fails in
@@ -280,7 +302,7 @@ async function runGate(deps: GateDeps, request: GateRequest, system: boolean, ro
 }
 
 /** A request that reads several pages under one lease: every page or the failure, and one audit event for the whole. */
-async function runManyGate(deps: GateDeps, requests: readonly GateRequest[]): Promise<readonly GatePage[]> {
+async function runManyGate(deps: Runtime, requests: readonly GateRequest[]): Promise<readonly GatePage[]> {
   const [first] = requests;
   if (first === undefined) return [];
   const progress: Progress = { stage: 'resolve', action: FALLBACK_AUDIT_ACTION };
@@ -312,7 +334,8 @@ function fileQueryRequestOf(deps: GateDeps, request: FileQueryRequest): GateRequ
   };
 }
 
-export function createGates(deps: GateDeps): { readonly gate: Gate; readonly system: SystemRunner; readonly indexes: IndexReader } {
+export function createGates(gateDeps: GateDeps): { readonly gate: Gate; readonly system: SystemRunner; readonly indexes: IndexReader } {
+  const deps: Runtime = { ...gateDeps, schemaReads: createSchemaReadReuse(gateDeps.clock, gateDeps.schemaReadReuseMs) };
   return {
     gate: {
       run: (request) => runGate(deps, request, false, 'data'),
@@ -335,7 +358,7 @@ export function createGates(deps: GateDeps): { readonly gate: Gate; readonly sys
       async read(request) {
         const decision = await deps.seams.policy.authorizeSource({ principal: request.principal, sourceId: request.sourceId });
         if (!decision.allowed) return 'unverified';
-        return readIndexSnapshot((read) => runGate(deps, { ...read, principal: SYSTEM_PRINCIPAL }, true, 'index'), request);
+        return readSchema(deps, request);
       },
     },
     system: {

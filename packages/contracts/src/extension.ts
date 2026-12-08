@@ -106,6 +106,14 @@ export interface ExtensionRequest {
    * signal, never the request's. Absent, such work cannot read.
    */
   readonly gateFor?: (context: { readonly traceId: string; readonly signal: AbortSignal }) => RequestGate;
+  /** Counts the reads of a source's schema the gate makes in a trace, from now until the count is released. Absent, nothing is counted. */
+  readonly schemaReadsFor?: (traceId: string) => SchemaReadCount;
+}
+
+/** The schema reads of one trace since it was counted: `undefined` when the application could not count them, never a low number; released when the work that asked is done. */
+export interface SchemaReadCount {
+  count(): number | undefined;
+  release(): void;
 }
 
 /** The members of a request that reach the gate or read the caller's records for it, each bound to a caller, a trace ID and (for a read) an abort signal. */
