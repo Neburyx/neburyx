@@ -1,8 +1,7 @@
 import './tracing-guard-load.js';
 import { createFindCyclesTool, createFlowSummaryTool, createRankAndGroupTool, createSharedIdentifiersTool, createStarterAnalysisRunner, DEFAULT_LIMITS, DEFAULT_MAX_WORKERS, LIMIT_CEILINGS, type AgentControl, type AnalysisRunner, type Limits, type ToolImplementation } from '@neburyx-kit/agent-kit';
-import { isValidInstant, type CountLabel, type Coverage, type ElementRef, type Projection, type ToolResult } from '@neburyx-kit/contracts';
+import { isValidInstant, type CountLabel, type Coverage, type Projection, type ToolResult } from '@neburyx-kit/contracts';
 import { mergeRuns } from './analysis-merge.js';
-import { fanKey, fanMembersOf, type FanMembers, type FanSide } from './fan-members.js';
 import { MAX_NAMES, StepSlot, gateCodeOf, recordStepCounts, type HostTool } from './host-dispatch.js';
 
 /** The parts of the sentence that gives the input's size, which `analysisInputSizeOf` reads back. */
@@ -200,13 +199,6 @@ interface StepNotes {
 }
 
 const stepNotes = new StepSlot<StepNotes>();
-/** Kept apart from the notes, which are cleared once the step is recorded: the step's findings are made after that. */
-const stepFans = new StepSlot<FanMembers>();
-
-/** The counterparties of a fan the current step's flow summary found, as the projection it ran on joins them to its centre. */
-export const fanCounterparties = (side: FanSide, centre: ElementRef): readonly ElementRef[] => stepFans.get()?.get(fanKey(side, centre)) ?? [];
-
-const textOf = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 
 const isUsable = (result: ToolResult): result is Extract<ToolResult, { status: 'ok' | 'partial' }> => result.status === 'ok' || result.status === 'partial';
 const WEAKNESS: Readonly<Record<CountLabel['quality'], number>> = { exact: 0, lowerBound: 1, estimated: 2, unknown: 3 };
@@ -498,7 +490,6 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
       };
       const made = await make(projection).run(prepared.args, control);
       const result = finish(held.input === undefined ? made : withInputStop(made, held.input));
-      if (tool === 'flow_summary' && held.input !== undefined) stepFans.set(fanMembersOf(held.input.projection, result, { start: textOf(prepared.args['windowStart']), end: textOf(prepared.args['windowEnd']) }));
       const said = held.input === undefined ? undefined : sentencesOf(held.input, result, [...extra(held.input, result), ...droppedSentence(held.input)]);
       return { result, sentences: said?.all ?? [], ...(said === undefined ? {} : { inputSentences: said.input }) };
     });

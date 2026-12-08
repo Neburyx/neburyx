@@ -3,18 +3,17 @@ import type { ToolResult } from '@neburyx-kit/contracts';
 import { AGENT_FINDING_NOT_DONE_MAX, AGENT_FINDING_REFERENCES_MAX, type AgentStepFinding } from '@neburyx/contracts';
 import type { HostTool } from './host-dispatch.js';
 import { refsOfCitations, viewKeysOf } from './read-record.js';
-import type { FanSide } from './fan-members.js';
-import { fanCounterparties, type AnalysisToolName } from './starter-analysis.js';
+import type { AnalysisToolName } from './starter-analysis.js';
 
 type FindingKind = AgentStepFinding['kind'];
 
 /** Where each analysis tool lists its findings in its output, the kind each is, and the prefix of the not-done codes that concern it (none: every code of the result does). */
-const LISTS: Readonly<Record<AnalysisToolName, readonly { readonly field: string; readonly kind: FindingKind; readonly codes?: string; readonly side?: FanSide }[]>> = {
+const LISTS: Readonly<Record<AnalysisToolName, readonly { readonly field: string; readonly kind: FindingKind; readonly codes?: string; readonly counted?: string }[]>> = {
   find_cycles: [{ field: 'cycles', kind: 'cycle' }],
   rank_and_group: [{ field: 'groups', kind: 'group' }],
   flow_summary: [
-    { field: 'fanIn', kind: 'flow', codes: 'fan-', side: 'in' },
-    { field: 'fanOut', kind: 'flow', codes: 'fan-', side: 'out' },
+    { field: 'fanIn', kind: 'flow', codes: 'fan-', counted: 'counterparts' },
+    { field: 'fanOut', kind: 'flow', codes: 'fan-', counted: 'counterparts' },
     { field: 'rapidMovement', kind: 'flow', codes: 'rapid-movement-' },
   ],
   shared_identifiers: [{ field: 'groups', kind: 'shared-identifier' }],
@@ -48,13 +47,14 @@ function refsIn(value: unknown, into: unknown[]): void {
   for (const member of Object.values(value)) refsIn(member, into);
 }
 
-/** A fan names its centre, then the counterparties its windowed links join it to on its side. */
-function withCounterparties(item: unknown, side: FanSide): string[] {
-  const centre = isRecord(item) ? item['node'] : undefined;
-  if (!isRecord(centre)) return keysOf(item);
-  const { sourceId, entityType, stableId } = centre;
-  if (!isText(sourceId) || !isText(entityType) || !isText(stableId)) return keysOf(item);
-  return keysOf([item, ...fanCounterparties(side, { sourceId, entityType, stableId })]);
+/** Whether the tool counted the members it names exactly: a fan names its certain counterparts, and its `counterparts` count says whether an uncertain one was left out. */
+function countedExactly(item: unknown, counted: string | undefined): boolean {
+  if (counted === undefined) return true;
+  const counts = isRecord(item) ? item['counts'] : undefined;
+  if (!Array.isArray(counts)) return false;
+  const entry = counts.find((each): each is Record<string, unknown> => isRecord(each) && each['name'] === counted);
+  const count = entry === undefined ? undefined : entry['count'];
+  return isRecord(count) && count['quality'] === 'exact';
 }
 
 /** The view keys of one finding's references, each once, in the order the library listed them. */
@@ -73,17 +73,17 @@ export function analysisFindings(tool: AnalysisToolName): NonNullable<HostTool['
     if (result.status !== 'ok' && result.status !== 'partial') return [];
     const output = result.output as Record<string, unknown>;
     const omitted = result.status === 'partial' ? result.omitted.map((entry) => entry.code).filter((code) => CODE.test(code)) : [];
-    return LISTS[tool].flatMap(({ field, kind, codes, side }) => {
+    return LISTS[tool].flatMap(({ field, kind, codes, counted }) => {
       const items = output[field];
       if (!Array.isArray(items)) return [];
       const notDone = [...new Set(codes === undefined ? omitted : omitted.filter((code) => code.startsWith(codes) || INPUT_CODES.has(code)))].slice(0, AGENT_FINDING_NOT_DONE_MAX);
       // a part of a result is partial when the result is and, for a tool of several parts, when a code of its own part, or of the input every part read, says what it did not do
       const partial = result.status === 'partial' && (codes === undefined || notDone.length > 0);
       return items.flatMap((item): AgentStepFinding[] => {
-        const members = side === undefined ? keysOf(item) : withCounterparties(item, side);
+        const members = keysOf(item);
         const references = members.slice(0, AGENT_FINDING_REFERENCES_MAX);
         if (references.length === 0) return [];
-        const whole = !partial && members.length === references.length;
+        const whole = !partial && members.length === references.length && countedExactly(item, counted);
         return [{ kind, references, partial, notDone, size: { quality: whole ? 'exact' : 'lowerBound', value: members.length } }];
       });
     });

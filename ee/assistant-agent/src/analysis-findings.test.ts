@@ -65,6 +65,21 @@ describe('the findings of an analysis', () => {
     ]);
   });
 
+  it('name a fan by its centre and the counterparties the tool counted, its size exact only when the tool counted them exactly, and invent none', () => {
+    const counted = (quality: string) => [{ name: 'links', count: { quality: 'exact', value: 3, scope: 'members' } }, { name: 'counterparts', count: { quality, value: 2, scope: 'input' } }];
+    const output = {
+      fanIn: [{ node: node('hub'), direction: 'in', status: 'fan', counterparts: [node('a'), node('b')], counts: counted('exact') }],
+      fanOut: [{ node: node('src'), direction: 'out', status: 'fan', counterparts: [node('c'), node('d')], counts: counted('lowerBound') }],
+      rapidMovement: [],
+      skipped: { fan: [] },
+    };
+    const [fanIn, fanOut] = analysisFindings('flow_summary')({}, ok(output));
+    expect(fanIn).toEqual({ kind: 'flow', references: [nodeKey('hub'), nodeKey('a'), nodeKey('b')], partial: false, notDone: [], size: { quality: 'exact', value: 3 } });
+    expect(fanOut).toEqual({ kind: 'flow', references: [nodeKey('src'), nodeKey('c'), nodeKey('d')], partial: false, notDone: [], size: { quality: 'lowerBound', value: 3 } });
+    const none = analysisFindings('flow_summary')({}, ok({ ...output, fanIn: [{ node: node('hub'), direction: 'in', status: 'undetermined', counterparts: [], counts: counted('lowerBound') }], fanOut: [] }));
+    expect(none).toEqual([{ kind: 'flow', references: [nodeKey('hub')], partial: false, notDone: [], size: { quality: 'lowerBound', value: 1 } }]);
+  });
+
   it('count a finding\'s members before they are cut, and label the size a lower bound when they were cut or the part is partial', () => {
     const members = Array.from({ length: AGENT_FINDING_REFERENCES_MAX + 50 }, (_unused, index) => node(`m-${index}`));
     const [cut] = analysisFindings('rank_and_group')({}, ok({ groups: [{ id: 'g1', size: members.length, members }] }));

@@ -240,6 +240,15 @@ describe('the rapid movement part of flow_summary, through the checked answer', 
     expect(covered.kept('No rapid movement was found in the input.')).toBe(true);
   });
 
+  it('gives a fan entry that names its counterparts the same line as one that does not, naming the centre only', () => {
+    const named = fanIn.map((entry) => ({ ...entry, counterparts: [{ sourceId: SOURCE, entityType: party, stableId: 'A' }, { sourceId: SOURCE, entityType: party, stableId: 'B' }] }));
+    const without = analysisReadOf('flow_summary', resultOf('ok', { fan: [], rapidMovement: [] }), [SIZE]);
+    const withNames = analysisReadOf('flow_summary', resultOf('ok', { fan: [], rapidMovement: [] }, [], named), [SIZE]);
+    expect(withNames).toEqual(without);
+    expect(withNames?.findings.map((finding) => finding.nodes)).toEqual([[z]]);
+    expect(judgedOf(resultOf('ok', { fan: [], rapidMovement: [] }, [], named)).line).toBe(judgedOf(resultOf('ok', { fan: [], rapidMovement: [] })).line);
+  });
+
   it('names fan-in and fan-out apart: an absence of either is kept when they were examined in full and refused when they were not', () => {
     const covered = judgedOf(resultOf('ok', { fan: [], rapidMovement: [] }, [], []));
     expect(covered.kept('No fan-in was found in the input.')).toBe(true);
