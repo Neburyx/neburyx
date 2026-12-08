@@ -59,6 +59,7 @@ export const WIDTH_DEPENDENT: readonly string[] = [
   'table-states.spec.ts',
   'tour.spec.ts',
   'workspace-shell.spec.ts',
+  'zoom-beside-panels.spec.ts',
   'zoomed-out.spec.ts',
 ];
 

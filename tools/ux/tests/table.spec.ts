@@ -202,7 +202,7 @@ test.describe('the table drawer', () => {
     await expect(drawer(page).locator('[role="row"][aria-rowindex="11"] [role="rowheader"]')).toBeFocused();
   });
 
-  test('keeps the toggles right of an open left panel and the zoom control left of a right-hand one, and covers nothing', async ({ page }) => {
+  test('keeps the toggles right of an open left panel and the zoom control in its corner below the Legend at 1440, left of it where it reaches down at 1280, and covers nothing', async ({ page }) => {
     await openTable(page, '?dock=none');
     await page.getByRole('button', { name: 'Filters', exact: true }).click();
     await page.getByRole('button', { name: 'Legend' }).click();
@@ -214,7 +214,10 @@ test.describe('the table drawer', () => {
     }
     await expect.poll(async () => (await boxOf(toggle(page))).x).toBeCloseTo((await boxOf(filters)).x + (await boxOf(filters)).width + 20, 0);
     const zoom = await boxOf(page.locator('.region-zoom-controls'));
-    expect(zoom.x + zoom.width).toBeCloseTo((await boxOf(legend)).x - EDGE, 0);
+    const legendBox = await boxOf(legend);
+    const reaches = legendBox.y + legendBox.height > zoom.y;
+    expect(reaches, 'the Legend reaches down to the zoom control only at 1280').toBe(size(page).width === 1280);
+    expect(zoom.x + zoom.width, 'the zoom control: left of the Legend where it reaches down, in its corner where it ends above').toBeCloseTo(reaches ? legendBox.x - EDGE : size(page).width - EDGE, 0);
     await expectApart(page, { filters, legend, toggles: page.locator('.region-toggles'), zoom: page.locator('.region-zoom-controls'), drawer: drawer(page) });
   });
 
@@ -323,12 +326,12 @@ const DRAWER = 332;
 const TOGGLE_HEIGHT = 36;
 
 /**
- * The drawer's widths beside each dock, and where the zoom controls stand beside two panels (their place in the canvas region). The comparison keeps at least half of the workspace
+ * The drawer's widths beside each dock. The comparison keeps at least half of the workspace
  * for the canvas, so its panel is 580 px at 1280. One width is not the design's: the evidence dock keeps its approved 320 px panel, so the drawer beside it is 16 px wider than drawn.
  */
 const FRAMES = [
-  { width: 1440, compare: 752, comparisonPanel: 600, evidence: 1032, zoom: { end: 1032, y: 468 } },
-  { width: 1280, compare: 612, comparisonPanel: 580, evidence: 872, zoom: { end: 872, y: 424 } },
+  { width: 1440, compare: 752, comparisonPanel: 600, evidence: 1032 },
+  { width: 1280, compare: 612, comparisonPanel: 580, evidence: 872 },
 ] as const;
 
 for (const frame of FRAMES) {
@@ -358,11 +361,9 @@ for (const frame of FRAMES) {
       await expect.poll(async () => (await boxOf(toggle(page))).x).toBeCloseTo(RAIL + 392, 0);
       await expectBox('table toggle', toggle(page), { x: RAIL + 392, y: panelBottom - TOGGLE_HEIGHT });
       const zoom = page.locator('.region-zoom-controls');
-      await expect.poll(async () => (await boxOf(zoom)).y).toBeCloseTo(HEADER + frame.zoom.y, 0);
-      await expectBox('zoom controls', zoom, { y: HEADER + frame.zoom.y });
-      const box = await boxOf(zoom);
-      expect(box.x + box.width, 'the zoom controls end where the design ends them').toBeCloseTo(RAIL + frame.zoom.end, 0);
-      expect(box.x + box.width).toBeCloseTo((await boxOf(inspector)).x - EDGE, 0);
+      await expect.poll(async () => (await boxOf(zoom)).x + (await boxOf(zoom)).width, 'the zoom controls keep their corner below the inspector').toBeCloseTo(frame.width - EDGE, 0);
+      await expectBox('zoom controls', zoom, { y: panelBottom - TOGGLE_HEIGHT });
+      expect(await bottomOf(inspector), 'the inspector ends above the zoom controls').toBeLessThanOrEqual((await boxOf(zoom)).y);
       await expectApart(page, { filters, inspector, toggles: page.locator('.region-toggles'), zoom, drawer: drawer(page) });
     });
 

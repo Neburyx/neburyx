@@ -172,7 +172,6 @@
   --table-scrollbar-strip: 11px;
   --table-scrollbar-thumb: 4px;
   --table-scrollbar-color: #cad0da;
-  --table-zoom-raised: 60px;
   --table-line-height: 17px;
   --table-cell-height: 31px;
   --table-head-cell-height: 26px;
@@ -434,6 +433,7 @@
   --selection-separator-height: 18px;
   --selection-box-border-width: 1.2px;
   --zoom-gap: 12px;
+  --zoom-raised: 60px;
   --layout-popup-min-width: 120px;
   --zoom-divider-width: 12px;
   --zoom-icon-size: 14px;

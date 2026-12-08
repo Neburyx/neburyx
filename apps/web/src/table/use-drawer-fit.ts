@@ -1,10 +1,9 @@
 import { useLayoutEffect, useState, type RefObject } from 'react';
-import { DRAWER_HEIGHT, drawerHeight, zoomMustRise } from './drawer-size.js';
+import { DRAWER_HEIGHT, drawerHeight } from './drawer-size.js';
 
-const RAISED_ZOOM = 'data-zoom-raised';
-const WATCHED = '.region-tool-strip, .region-toggles, .region-zoom-controls';
+const WATCHED = '.region-tool-strip';
 
-/** Fits the open drawer into its column: measures the column and the tool strip for the drawer's height, and raises the zoom control where open panels leave it no room beside the toggles. Measured again whenever those change size or place. */
+/** Fits the open drawer into its column: measures the column and the tool strip for the drawer's height. Measured again whenever those change size or place. */
 export function useDrawerFit(drawer: RefObject<HTMLElement | null>): number {
   const [height, setHeight] = useState(DRAWER_HEIGHT);
   useLayoutEffect(() => {
@@ -15,9 +14,6 @@ export function useDrawerFit(drawer: RefObject<HTMLElement | null>): number {
       const columnBox = column.getBoundingClientRect();
       const strip = region.querySelector('.region-tool-strip')?.getBoundingClientRect();
       setHeight(drawerHeight(columnBox.height || undefined, strip && strip.height > 0 ? strip.bottom - columnBox.top : undefined));
-      const toggles = region.querySelector('.region-toggles')?.getBoundingClientRect();
-      const zoom = region.querySelector('.region-zoom-controls')?.getBoundingClientRect();
-      region.toggleAttribute(RAISED_ZOOM, toggles !== undefined && zoom !== undefined && toggles.width > 0 && zoomMustRise(toggles, zoom));
     };
     const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
     const watch = (): void => {
@@ -25,18 +21,17 @@ export function useDrawerFit(drawer: RefObject<HTMLElement | null>): number {
       sizes?.observe(column);
       for (const element of region.querySelectorAll(WATCHED)) sizes?.observe(element);
     };
-    // the panels and the scope lines write what they reach as styles and attributes of the region, which moves the regions without resizing them
+    // the scope lines write what they reach as styles of the region, which moves the regions without resizing them
     const changes = new MutationObserver((records) => {
       if (records.some((record) => record.type === 'childList')) watch();
       measure();
     });
-    changes.observe(region, { childList: true, attributes: true, attributeFilter: ['style', 'data-panels-left', 'data-panels-right'] });
+    changes.observe(region, { childList: true, attributes: true, attributeFilter: ['style'] });
     watch();
     measure();
     return () => {
       changes.disconnect();
       sizes?.disconnect();
-      region.removeAttribute(RAISED_ZOOM);
     };
   }, [drawer]);
   return height;

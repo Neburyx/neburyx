@@ -1009,6 +1009,11 @@
   bottom: var(--space-16);
 }
 
+/* above the toggles' line, when open panels leave the two no room side by side */
+.canvas-region[data-zoom-raised] .region-zoom-controls {
+  bottom: var(--zoom-raised);
+}
+
 .selection-bar {
   position: absolute;
   top: var(--selection-bar-place-top, var(--selection-bar-top));

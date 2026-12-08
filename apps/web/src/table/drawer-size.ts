@@ -9,14 +9,3 @@ export function drawerHeight(column: number | undefined, stripBottom: number | u
   if (column === undefined || stripBottom === undefined) return DRAWER_HEIGHT;
   return Math.min(DRAWER_HEIGHT, Math.max(DRAWER_LEAST, column - (stripBottom + UNDER_STRIP)));
 }
-
-interface Span {
-  readonly left: number;
-  readonly right: number;
-}
-
-/** The room the toggles and the zoom control need between them to stand on one line. */
-const SIDE_BY_SIDE = 8;
-
-/** Whether the zoom control has to stand above the toggles' line, because open panels leave the two no room side by side. */
-export const zoomMustRise = (toggles: Span, zoom: Span): boolean => zoom.left < toggles.right + SIDE_BY_SIDE && toggles.left < zoom.right;
