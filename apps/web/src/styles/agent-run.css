@@ -540,6 +540,11 @@
   font-size: var(--font-size-small);
 }
 
+.saved-list-line {
+  padding: 0;
+  color: var(--color-text);
+}
+
 .checked-list-banner-blue {
   background: var(--color-accent-surface);
   color: var(--color-text);
@@ -570,6 +575,10 @@
   color: var(--color-text);
   font-size: var(--font-size-body);
   font-weight: 500;
+}
+
+.saved-list .checked-list-unavailable {
+  font-size: var(--font-size-small);
 }
 
 .checked-list-not-ended {
@@ -757,6 +766,17 @@
 .checked-list-tip-host:hover .checked-list-tip,
 .checked-list-tip-host:focus-within .checked-list-tip {
   display: block;
+}
+
+.saved-list-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.saved-list-reading {
+  color: var(--color-workspace-muted);
+  font-size: var(--font-size-small);
 }
 
 .saved-list-head {

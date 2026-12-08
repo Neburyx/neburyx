@@ -83,10 +83,10 @@ function memoryLists(log: string[], investigation: HeldInvestigation | undefined
         state.holding = false;
       }
     },
-    async readOwn() {
+    async readShown() {
       return undefined;
     },
-    async hasOwn() {
+    async hasShown() {
       return false;
     },
     async close() {},
@@ -208,11 +208,15 @@ export interface ShowOptions {
   readonly unreadable?: unknown;
   /** What the gate's read throws. */
   readonly failure?: unknown;
+  /** How many of the gate's first reads throw `failure`; every read when absent. */
+  readonly failures?: number;
+  /** The readers the host binds the investigation for, as it does for one who may open it; its owner alone when absent. */
+  readonly readers?: readonly string[];
 }
 
 export function showRig(options: ShowOptions) {
   const reads: { calls: number; keys: number; masks: boolean[] } = { calls: 0, keys: 0, masks: [] };
-  const lists: Pick<SavedListStore, 'readOwn'> = { readOwn: async (_investigationId, savedBy) => (savedBy === PERSON ? options.stored : undefined) };
+  const lists: Pick<SavedListStore, 'readShown'> = { readShown: async () => options.stored };
   const route = createShowSavedListRoute({ lists, planVersion: () => options.planVersion ?? CURRENT_PLAN });
   const hidden = options.hidden ?? new Set<string>();
   const request = (principalId = PERSON) =>
@@ -222,7 +226,8 @@ export function showRig(options: ShowOptions) {
       traceId: 'trace-1',
       params: { id: INVESTIGATION },
       query: options.query ?? {},
-      investigation: { id: INVESTIGATION, sourceId: SOURCE },
+      // the host binds the investigation only for a reader who may open it: today, its owner
+      ...((options.readers ?? [PERSON]).includes(principalId) ? { investigation: { id: INVESTIGATION, sourceId: SOURCE } } : {}),
       audit: { record: async () => undefined },
       investigationReadable: async () => {
         if (options.unreadable !== undefined) throw options.unreadable;
@@ -233,7 +238,7 @@ export function showRig(options: ShowOptions) {
         reads.calls += 1;
         reads.masks.push(scope.mask);
         reads.keys += viewKeysOf(refs).length;
-        if (options.failure !== undefined) throw options.failure;
+        if (options.failure !== undefined && (options.failures === undefined || reads.calls <= options.failures)) throw options.failure;
         const nodes = refs.entities.filter((ref) => !hidden.has(viewKeysOf({ ...EMPTY_REFS, entities: [ref] })[0] ?? '')).map((ref) => ({ ref, properties: SEEDED_PROPERTIES }));
         return { nodes, edges: [], unresolved: 0, omitted: false, notRetrieved: { quality: 'exact', value: 0 }, uncounted: 0 } as unknown as SummaryReading;
       },

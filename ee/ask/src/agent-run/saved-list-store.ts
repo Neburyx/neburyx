@@ -73,10 +73,13 @@ export interface SavedListStore {
   transaction<T>(work: (transaction: SavedListTransaction) => Promise<T>): Promise<T>;
   /** The person's investigation as it is now, with no lock: its status and source identity, or undefined when it is not theirs or is deleted. */
   readInvestigation(investigationId: string, ownerId: string): Promise<HeldInvestigation | undefined>;
-  /** The person's own saved list of an investigation that is theirs and not deleted; the same undefined for every other case. */
-  readOwn(investigationId: string, savedBy: string): Promise<StoredSavedList | undefined>;
-  /** Whether `readOwn` would find a list, with no read of the list itself. */
-  hasOwn(investigationId: string, savedBy: string): Promise<boolean>;
+  /**
+   * The saved list a reader of an investigation that is not deleted is shown: their own, else the investigation's newest; undefined when it has none or is deleted. Whether the reader may open the investigation is not asked here: the
+   * host's binding of the investigation decides it, the one rule for every route of an investigation.
+   */
+  readShown(investigationId: string, readerId: string): Promise<StoredSavedList | undefined>;
+  /** Whether `readShown` would find a list for any reader, with no read of the list itself. */
+  hasShown(investigationId: string): Promise<boolean>;
   close(): Promise<void>;
 }
 
@@ -101,10 +104,10 @@ const FIND_OWN = `SELECT id, run_id, document->>'savedAt' AS saved_at FROM check
 const DELETE_OWN = 'DELETE FROM checked_lists WHERE investigation_id = $1 AND saved_by = $2 RETURNING id';
 const INSERT = `INSERT INTO checked_lists (id, investigation_id, source_id, saved_by, run_id, policy_version, mask, mapping_version, plan_version, source_identity_hash, document, content_hash)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12)`;
-const READ_OWN = `SELECT c.document, u.display_name FROM checked_lists c JOIN investigations i ON i.id = c.investigation_id JOIN users u ON u.id = c.saved_by
-  WHERE c.investigation_id = $1 AND c.saved_by = $2 AND i.owner_id = $2 AND i.deleted_at IS NULL`;
-const HAS_OWN = `SELECT 1 FROM checked_lists c JOIN investigations i ON i.id = c.investigation_id JOIN users u ON u.id = c.saved_by
-  WHERE c.investigation_id = $1 AND c.saved_by = $2 AND i.owner_id = $2 AND i.deleted_at IS NULL`;
+const READ_SHOWN = `SELECT c.document, u.display_name FROM checked_lists c JOIN investigations i ON i.id = c.investigation_id JOIN users u ON u.id = c.saved_by
+  WHERE c.investigation_id = $1 AND i.deleted_at IS NULL ORDER BY (c.saved_by = $2) DESC, c.created_at DESC, c.id DESC LIMIT 1`;
+const HAS_SHOWN = `SELECT 1 FROM checked_lists c JOIN investigations i ON i.id = c.investigation_id JOIN users u ON u.id = c.saved_by
+  WHERE c.investigation_id = $1 AND i.deleted_at IS NULL LIMIT 1`;
 
 const statusOf = z.enum(['open', 'closed', 'archived']);
 const isUniqueViolation = (error: unknown): boolean => typeof error === 'object' && error !== null && (error as { code?: unknown }).code === UNIQUE_VIOLATION;
@@ -154,7 +157,7 @@ function transactionOf(client: ThreadClient): SavedListTransaction {
   };
 }
 
-/** Keeps the saved checked lists through the application's own database login, on a pool of its own. It has no read by a list's identifier and no update: a list is reached by its investigation and its saver only. */
+/** Keeps the saved checked lists through the application's own database login, on a pool of its own. It has no read by a list's identifier and no update: a list is reached by its investigation, and by its saver to replace it. */
 export function createPgSavedListStore(context: StoreContext, deps: Deps = defaultDeps): SavedListStore {
   const pool = deps.createPool({
     connectionString: context.databaseUrl,
@@ -209,10 +212,10 @@ export function createPgSavedListStore(context: StoreContext, deps: Deps = defau
         client.release();
       }
     },
-    async readOwn(investigationId, savedBy) {
+    async readShown(investigationId, readerId) {
       const client = await connect();
       try {
-        const found = (await statement(client, READ_OWN, [investigationId, savedBy]))[0];
+        const found = (await statement(client, READ_SHOWN, [investigationId, readerId]))[0];
         if (found === undefined) return undefined;
         const document = savedCheckedListDocumentSchema.safeParse(found['document']);
         if (!document.success) throw new SavedListStoreError();
@@ -221,10 +224,10 @@ export function createPgSavedListStore(context: StoreContext, deps: Deps = defau
         client.release();
       }
     },
-    async hasOwn(investigationId, savedBy) {
+    async hasShown(investigationId) {
       const client = await connect();
       try {
-        return (await statement(client, HAS_OWN, [investigationId, savedBy])).length > 0;
+        return (await statement(client, HAS_SHOWN, [investigationId])).length > 0;
       } finally {
         client.release();
       }

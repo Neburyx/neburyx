@@ -3,15 +3,15 @@ import type { SavedCheckedListResponse } from '@neburyx/contracts';
 import { isServerFailure, type ApiClient } from '../api/client.js';
 import { useClientState, useClientStateWhenProvided } from '../state/context.js';
 import { useStoreSelector, type Store } from '../state/store.js';
-import { CHECKED_LIST_COPY, SAVE_COPY, savedByText } from './checked-list-copy.js';
+import { SAVE_COPY, savedByText } from './checked-list-copy.js';
 import { SavedFooter } from './checked-list-save.js';
-import { CheckedListItems, CheckedListSkeleton } from './checked-list-view.js';
+import { CheckedListItems } from './checked-list-view.js';
 import { AGENT_COPY } from './copy.js';
 import { savedListPresenceOf } from '../investigations/saved-list-presence.js';
 
 type SavedListClient = Pick<ApiClient, 'getSavedCheckedList'>;
 
-/** What the run panel needs to show the caller's saved list in place of the run: whether it shows it, the client that reads it, and the clock its times are read against. */
+/** What the run panel needs to show the saved list of the investigation in place of the run: whether it shows it, the client that reads it, and the clock its times are read against. */
 export interface SavedListBinding {
   readonly view: Store<boolean>;
   readonly client: SavedListClient;
@@ -31,9 +31,9 @@ function announcementOf(shown: Shown): string {
     case 'shown':
       return SAVE_COPY.savedListChip;
     case 'not-found':
-      return CHECKED_LIST_COPY.notAvailable;
+      return SAVE_COPY.notAvailable;
     case 'error':
-      return SAVE_COPY.couldNotShow;
+      return '';
     default: {
       const unreachable: never = shown;
       return unreachable;
@@ -41,7 +41,22 @@ function announcementOf(shown: Shown): string {
   }
 }
 
-/** The caller's saved list in the run panel, on a closed investigation and on an open one: read once each time it is shown and again when the masking changes, with no Save, no Run again, no tabs and no switcher. */
+/** Four placeholder bars and the line that the saved list is being read, with no count and no line of the list. */
+function SavedListSkeleton() {
+  return (
+    <div className="saved-list-skeleton">
+      <span className="skeleton-bar" data-width="150" aria-hidden="true" />
+      <span className="skeleton-bar" data-width="330" aria-hidden="true" />
+      <span className="skeleton-bar" data-width="260" aria-hidden="true" />
+      <span className="skeleton-bar" data-width="330" aria-hidden="true" />
+      <p className="saved-list-reading" aria-hidden="true">
+        {SAVE_COPY.loadingSaved}
+      </p>
+    </div>
+  );
+}
+
+/** The saved list of the investigation in the run panel, the reader's own else its newest, as the route answers it, on a closed investigation and on an open one: read once each time it is shown and again when the masking changes, with no Save, no Run again, no tabs and no switcher. */
 export function SavedListPanel({ binding }: { readonly binding: SavedListBinding }) {
   const state = useClientState();
   const investigationId = useStoreSelector(state.investigation, (held) => held.id);
@@ -68,10 +83,12 @@ export function SavedListPanel({ binding }: { readonly binding: SavedListBinding
           <p className="visually-hidden" aria-live="polite">
             {announcementOf(shown)}
           </p>
-          {shown.kind === 'loading' ? <CheckedListSkeleton /> : null}
+          {shown.kind === 'loading' ? <SavedListSkeleton /> : null}
           {shown.kind === 'error' ? (
             <div className="checked-list-save">
-              <p className="checked-list-save-failed">{SAVE_COPY.couldNotShow}</p>
+              <p className="checked-list-save-failed" role="alert">
+                {SAVE_COPY.couldNotShow}
+              </p>
               <p>
                 <button type="button" className="secondary" onClick={() => setAttempt((count) => count + 1)}>
                   {AGENT_COPY.tryAgain}
@@ -79,7 +96,7 @@ export function SavedListPanel({ binding }: { readonly binding: SavedListBinding
               </p>
             </div>
           ) : null}
-          {shown.kind === 'not-found' ? <p className="checked-list-unavailable">{CHECKED_LIST_COPY.notAvailable}</p> : null}
+          {shown.kind === 'not-found' ? <p className="checked-list-unavailable">{SAVE_COPY.notAvailable}</p> : null}
           {shown.kind === 'shown' ? (
             <>
               <p className="saved-list-head">
@@ -94,7 +111,7 @@ export function SavedListPanel({ binding }: { readonly binding: SavedListBinding
       {shown.kind === 'shown' ? (
         <div className="agent-foot">
           <div className="checked-list-foot">
-            <p className="checked-list-fixed">{CHECKED_LIST_COPY.fixedLine}</p>
+            <p className="checked-list-fixed">{SAVE_COPY.fixedLine}</p>
             {readOnly ? <p className="checked-list-save">{SAVE_COPY.closed}</p> : <SavedFooter savedAt={shown.saved.savedAt} now={now} />}
           </div>
         </div>

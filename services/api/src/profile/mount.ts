@@ -70,12 +70,12 @@ export interface ExtensionMount {
 }
 
 /**
- * The read of an investigation with what the extension adds to it: whether the caller has a saved checked list, as a yes or a no and nothing of the list; left out when there is no extension or it cannot tell, and, logged, when its store fails.
- * The investigation is answered all the same.
+ * The read of an investigation, which only a reader of it may make, with what the extension adds to it: whether it has a saved checked list its readers are shown, as a yes or a no and nothing of the list; left out when there is no
+ * extension or it cannot tell, and, logged, when its store fails. The investigation is answered all the same.
  */
-export async function withExtensionAnswer(extension: ProfileExtension | undefined, answer: InvestigationResponse, principalId: string, logger: ExtensionLogger): Promise<InvestigationResponse> {
-  const has = await extension?.hasSavedCheckedList?.(answer.investigation.id, principalId).catch(() => {
-    logger.warn({ event: 'saved-list.presence_failed' }, 'whether the caller has a saved checked list could not be read; the investigation is answered without it');
+export async function withExtensionAnswer(extension: ProfileExtension | undefined, answer: InvestigationResponse, logger: ExtensionLogger): Promise<InvestigationResponse> {
+  const has = await extension?.hasSavedCheckedList?.(answer.investigation.id).catch(() => {
+    logger.warn({ event: 'saved-list.presence_failed' }, 'whether the investigation has a saved checked list could not be read; the investigation is answered without it');
     return undefined;
   });
   return has === undefined ? answer : { ...answer, savedCheckedList: has };

@@ -20,7 +20,7 @@ import { aiStatus, clientWith, me } from '../test-utils.js';
 import { AgentRunProvider } from './agent-context.js';
 import { AgentPanel } from './agent-panel.js';
 import { manualTimers, PLAN, RUN_ID, settle } from './agent-test-kit.js';
-import { CHECKED_LIST_COPY, NOT_RUN_WORDS, SAVE_COPY } from './checked-list-copy.js';
+import { NOT_RUN_WORDS, SAVE_COPY } from './checked-list-copy.js';
 import { AGENT_COPY } from './copy.js';
 import { LookForMeControl } from './look-for-me-control.js';
 import { createRunSessions } from './run-sessions.js';
@@ -219,9 +219,9 @@ describe('a saved list in the panel', () => {
     expect([...region.querySelectorAll('.checked-list-count-chips li')].map((chip) => chip.textContent)).toEqual(['2 completed', '2 not run']);
     expect(region.querySelector('.checked-list-total')).toBeNull();
     expect([...region.querySelectorAll('.checked-list-name')].map((name) => name.textContent)).toEqual(['Widen to related elements', 'Pattern one', 'Pattern two', 'Pattern three']);
-    expect(region.querySelector('.agent-body')?.textContent).not.toContain(CHECKED_LIST_COPY.fixedLine);
-    expect(region.querySelector('.agent-foot .checked-list-foot > p:first-child')?.textContent).toBe(CHECKED_LIST_COPY.fixedLine);
-    expect(region.querySelector('.agent-foot')?.textContent).toBe(`${CHECKED_LIST_COPY.fixedLine}${SAVE_COPY.closed}`);
+    expect(region.querySelector('.agent-body')?.textContent).not.toContain(SAVE_COPY.fixedLine);
+    expect(region.querySelector('.agent-foot .checked-list-foot > p:first-child')?.textContent).toBe(SAVE_COPY.fixedLine);
+    expect(region.querySelector('.agent-foot')?.textContent).toBe(`${SAVE_COPY.fixedLine}${SAVE_COPY.closed}`);
   });
 
   it('OpenInvestigationVariant: on an open investigation the header has the date and the footer is the saved chip and its two sentences', async () => {
@@ -229,7 +229,7 @@ describe('a saved list in the panel', () => {
     const region = panel();
     expect(region.querySelector('.saved-list-head')?.textContent).toBe('Saved list3 Dec, 22:14 UTC · Saver One');
     expect(region.querySelector('.agent-foot .checked-list-chip')?.textContent).toBe('Saved 3 Dec, 22:14 UTC');
-    expect(region.querySelector('.agent-foot')?.textContent).toBe(`${CHECKED_LIST_COPY.fixedLine}Saved 3 Dec, 22:14 UTC${SAVE_COPY.kept}${SAVE_COPY.follows}`);
+    expect(region.querySelector('.agent-foot')?.textContent).toBe(`${SAVE_COPY.fixedLine}Saved 3 Dec, 22:14 UTC${SAVE_COPY.kept}${SAVE_COPY.follows}`);
     expect(region.querySelector('.checked-list-foot > .checked-list-fixed + .checked-list-saved .checked-list-chip')?.textContent).toBe('Saved 3 Dec, 22:14 UTC');
     expect(within(region).queryByRole('button', { name: SAVE_COPY.save })).toBeNull();
   });
@@ -248,7 +248,7 @@ describe('a saved list in the panel', () => {
     const withheld = cards[1];
     expect(withheld?.querySelector('.checked-list-sentence')).toBeNull();
     expect(withheld?.textContent).toBe('CompletedPattern one');
-    expect(panel().textContent).not.toMatch(/hidden|withheld|removed|redacted|masked/i);
+    expect(panel().textContent?.replace(SAVE_COPY.fixedLine, '')).not.toMatch(/hidden|withheld|removed|redacted|masked/i);
   });
 
   it('SaverNameFromTheRoute: the name as the route returned it, and the chip alone when the route names no saver', async () => {
@@ -256,11 +256,26 @@ describe('a saved list in the panel', () => {
     expect(panel().querySelector('.saved-list-by')?.textContent).toBe('3 Dec, 22:14 UTC');
   });
 
+  it('PartialHeadline: a saved partial list names the time limit in a plain line, with no figure the saved list does not hold, and the cards follow', async () => {
+    const items: readonly AgentCheckedListItem[] = [
+      { checkId: 'widen', version, state: 'completed', figures: [] },
+      { checkId: 'run-patterns:0', version: { ...version, patternList: 'list.1' }, label: 'Pattern one', state: 'partial', notDone: ['deadline'], figures: [] },
+    ];
+    await opened([savedOf({}, listOf(items, { resultKind: 'partial', limit: 'time' }))]);
+    const line = panel().querySelector('.saved-list-line');
+    expect(line?.textContent).toBe('Partial: the run stopped at the time limit. What it checked is listed below.');
+    expect(line?.classList.contains('checked-list-banner-amber')).toBe(false);
+    expect(line?.textContent).not.toMatch(/\d/);
+    expect(panel().querySelectorAll('.checked-list-card:not(.checked-list-card-skeleton)')).toHaveLength(2);
+  });
+
   it('FixedLineAndPlanChangedLine: a plan that changed adds its line, and neither line says anything was removed', async () => {
     await opened([savedOf({}, listOf(ITEMS, { planChanged: true }))]);
-    expect(panel().querySelector('.checked-list-banner')?.textContent).toBe('The plan has changed since this run. This list shows the run’s own plan, 3c9e1f.');
-    expect(panel().querySelector('.checked-list-fixed')?.textContent).toBe(CHECKED_LIST_COPY.fixedLine);
+    expect(panel().querySelector('.checked-list-banner')?.textContent).toBe('The plan has changed since this list was saved. It shows the saved plan, 3c9e1f.');
+    expect(panel().querySelector('.checked-list-counts + .checked-list-banner')).not.toBeNull();
+    expect(panel().querySelector('.checked-list-fixed')?.textContent).toBe(SAVE_COPY.fixedLine);
     expect(panel().textContent).not.toMatch(/removed/i);
+    expect(SAVE_COPY.fixedLine).toBe('Some checks or results may be hidden because of your access.');
   });
 
   it('NewestOnlyNoSwitcher: one list, with no control to choose another', async () => {
@@ -286,7 +301,8 @@ describe('a saved list that cannot be shown', () => {
     const region = panel();
     expect(within(region).getByRole('heading', { name: AGENT_COPY.title })).toBeTruthy();
     expect(region.textContent).toContain(SAVE_COPY.couldNotShow);
-    expect(region.querySelector('.saved-list [aria-live="polite"]')?.textContent).toBe(SAVE_COPY.couldNotShow);
+    expect(region.querySelector('.saved-list [aria-live="polite"]')?.textContent).toBe('');
+    expect(within(region).getByRole('alert').textContent).toBe(SAVE_COPY.couldNotShow);
     expect(region.querySelectorAll('.checked-list-card:not(.checked-list-card-skeleton)')).toHaveLength(0);
     expect(region.querySelector('.agent-foot')).toBeNull();
     await userEvent.click(within(region).getByRole('button', { name: AGENT_COPY.tryAgain }));
@@ -297,9 +313,41 @@ describe('a saved list that cannot be shown', () => {
 
   it('ErrorsAndNotFound (not found): one neutral sentence and no part of a list', async () => {
     await opened([refused(failure('NOT_FOUND'))]);
-    expect(panel().querySelector('.checked-list-unavailable')?.textContent).toBe(CHECKED_LIST_COPY.notAvailable);
+    expect(panel().querySelector('.checked-list-unavailable')?.textContent).toBe(SAVE_COPY.notAvailable);
     expect(panel().querySelectorAll('.checked-list-card:not(.checked-list-card-skeleton)')).toHaveLength(0);
     expect(within(panel()).queryByRole('button', { name: AGENT_COPY.tryAgain })).toBeNull();
+  });
+});
+
+describe('the states of a saved list in the panel', () => {
+  it('BeingRequested: four placeholder bars and the reading line, with no count, no card and no fixed line', async () => {
+    const pending = new Promise<AgentCallResult<SavedCheckedListResponse>>(() => undefined);
+    await opened([pending]);
+    const region = panel();
+    expect(region.querySelectorAll('.saved-list-skeleton .skeleton-bar')).toHaveLength(4);
+    expect(region.querySelector('.saved-list-reading')?.textContent).toBe('Reading the saved list…');
+    expect(region.querySelector('.checked-list-counts')).toBeNull();
+    expect(region.querySelector('.checked-list-fixed')).toBeNull();
+  });
+
+  it('NoChecks: the line that there are no checks, the fixed line and the foot, with no chips and nothing that says a check was removed', async () => {
+    await opened([savedOf({}, listOf([]))]);
+    const region = panel();
+    expect(region.querySelector('.checked-list-unavailable')?.textContent).toBe('There are no checks to show.');
+    expect(region.querySelector('.checked-list-counts')).toBeNull();
+    expect(region.querySelector('.checked-list-fixed')?.textContent).toBe(SAVE_COPY.fixedLine);
+    expect(region.textContent?.replace(SAVE_COPY.fixedLine, '')).not.toMatch(/removed|dropped|hidden/i);
+  });
+
+  it('NarrowedForTheSaver: after the masking is switched on, the figures are those the route answers now, the withheld one drawn as absent, and the fixed line stands', async () => {
+    const narrowed = listOf([{ checkId: 'widen', version, state: 'completed', figures: [{ kind: 'read', unit: 'relationships', count: { value: 7, quality: 'exact' } }] }, ...ITEMS.slice(1)]);
+    const { state } = await opened([savedOf(), savedOf({}, narrowed)]);
+    act(() => state.setMask(true));
+    await act(settle);
+    const region = panel();
+    expect(within(region).getByText('7 relationships read · exact')).toBeTruthy();
+    expect(within(region).queryByText('18 relationships read · exact')).toBeNull();
+    expect(region.querySelector('.checked-list-fixed')?.textContent).toBe('Some checks or results may be hidden because of your access.');
   });
 });
 

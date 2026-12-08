@@ -153,8 +153,8 @@ describe('showing a saved checked list to its saver', () => {
       savedListStore: () => ({
         transaction: async () => undefined as never,
         readInvestigation: async () => undefined,
-        readOwn: async () => undefined,
-        hasOwn: async () => false,
+        readShown: async () => undefined,
+        hasShown: async () => false,
         close: async () => undefined,
       }),
     });
@@ -174,24 +174,24 @@ describe('showing a saved checked list to its saver', () => {
     await stores?.close();
   });
 
-  it('says whether the person has a saved list from its stores, and cannot tell before they are open or when they fail', async () => {
+  it('says whether the investigation has a saved list to show from its stores, and cannot tell before they are open or when they fail', async () => {
     const asked: string[] = [];
     const extension = createEnterpriseExtension({
       savedListStore: () => ({
         transaction: async () => undefined as never,
         readInvestigation: async () => undefined,
-        readOwn: async () => {
+        readShown: async () => {
           throw new Error('a list is never read to say it is there');
         },
-        hasOwn: async (investigationId, savedBy) => {
-          asked.push(`${investigationId}/${savedBy}`);
-          if (savedBy === 'broken') throw new Error('down');
-          return savedBy === PERSON;
+        hasShown: async (investigationId) => {
+          asked.push(investigationId);
+          if (investigationId === 'broken') throw new Error('down');
+          return investigationId === INVESTIGATION;
         },
         close: async () => undefined,
       }),
     });
-    const before = await extension.hasSavedCheckedList?.(INVESTIGATION, PERSON);
+    const before = await extension.hasSavedCheckedList?.(INVESTIGATION);
     const stores = extension.openStores?.({
       databaseUrl: 'postgres://app@db.example.test:5432/neburyx',
       poolSize: 1,
@@ -201,10 +201,10 @@ describe('showing a saved checked list to its saver', () => {
       newId: () => 'id',
       onConnectionError: () => undefined,
     });
-    const answers = [await extension.hasSavedCheckedList?.(INVESTIGATION, PERSON), await extension.hasSavedCheckedList?.(INVESTIGATION, 'someone-else')];
-    await expect(extension.hasSavedCheckedList?.(INVESTIGATION, 'broken')).rejects.toThrow('down');
+    const answers = [await extension.hasSavedCheckedList?.(INVESTIGATION), await extension.hasSavedCheckedList?.('another')];
+    await expect(extension.hasSavedCheckedList?.('broken')).rejects.toThrow('down');
     expect([before, ...answers]).toEqual([undefined, true, false]);
-    expect(asked).toEqual([`${INVESTIGATION}/${PERSON}`, `${INVESTIGATION}/someone-else`, `${INVESTIGATION}/broken`]);
+    expect(asked).toEqual([INVESTIGATION, 'another', 'broken']);
     await stores?.close();
   });
 });

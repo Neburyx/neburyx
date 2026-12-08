@@ -13,6 +13,8 @@ import {
   checksCountText,
   partialBanner,
   planChangedBanner,
+  SAVE_COPY,
+  savedPlanChangedBanner,
   stateCountText,
 } from './checked-list-copy.js';
 import { SaveFoot, type SaveClient } from './checked-list-save.js';
@@ -40,7 +42,7 @@ function useLimitFigures(runId: string): LimitFigures | undefined {
 }
 
 /** Three grey cards while a list is read. */
-export function CheckedListSkeleton() {
+function CheckedListSkeleton() {
   return (
     <ul className="checked-list-items" aria-hidden="true">
       {[0, 1, 2].map((index) => (
@@ -72,17 +74,14 @@ function Counts({ list, saved }: { readonly list: AgentCheckedListResponse; read
   );
 }
 
-function Banners({ list, limits }: { readonly list: AgentCheckedListResponse; readonly limits: LimitFigures | undefined }) {
-  const lines: Array<{ readonly text: string; readonly tone: 'amber' | 'blue' }> = [];
-  if (list.resultKind === 'partial' && list.limit !== undefined) lines.push({ text: partialBanner(list.limit, limits), tone: 'amber' });
-  if (list.source === 'audit') lines.push({ text: CHECKED_LIST_COPY.fromAudit, tone: 'blue' });
-  if (list.incomplete === true) lines.push({ text: CHECKED_LIST_COPY.incomplete, tone: 'amber' });
-  if (list.planChanged === true) lines.push({ text: planChangedBanner(list), tone: 'blue' });
-  else if (list.patternsChanged === true) lines.push({ text: CHECKED_LIST_COPY.patternsChanged, tone: 'blue' });
+type Line = { readonly text: string; readonly tone: 'amber' | 'blue' };
+
+/** The lines of a list: a run's as tinted banners, a saved list's as plain lines. */
+function Banners({ lines, saved }: { readonly lines: readonly Line[]; readonly saved: boolean }) {
   return (
     <>
       {lines.map(({ text, tone }) => (
-        <p key={text} className={`checked-list-banner checked-list-banner-${tone}`}>
+        <p key={text} className={saved ? 'checked-list-banner saved-list-line' : `checked-list-banner checked-list-banner-${tone}`}>
           {text}
         </p>
       ))}
@@ -90,13 +89,37 @@ function Banners({ list, limits }: { readonly list: AgentCheckedListResponse; re
   );
 }
 
-/** A checked list as the route answered it: its banners, its counts by state unless it was read from the audit (a saved list shows only the states it has, without the total), its check cards in order, the fixed line being the foot's. */
+/** The lines above a list's counts, and below them the line of a saved list's changed plan. */
+function linesOf(list: AgentCheckedListResponse, limits: LimitFigures | undefined, saved: boolean): { readonly above: Line[]; readonly below: Line[] } {
+  const above: Line[] = [];
+  const below: Line[] = [];
+  if (list.resultKind === 'partial' && list.limit !== undefined) above.push({ text: partialBanner(list.limit, limits), tone: 'amber' });
+  if (list.source === 'audit') above.push({ text: CHECKED_LIST_COPY.fromAudit, tone: 'blue' });
+  if (list.incomplete === true) above.push({ text: CHECKED_LIST_COPY.incomplete, tone: 'amber' });
+  if (list.planChanged === true) (saved ? below : above).push({ text: saved ? savedPlanChangedBanner(list) : planChangedBanner(list), tone: 'blue' });
+  else if (list.patternsChanged === true) above.push({ text: CHECKED_LIST_COPY.patternsChanged, tone: 'blue' });
+  return { above, below };
+}
+
+/**
+ * A checked list as the route answered it: its banners, its counts by state unless it was read from the audit (a saved list shows only the states it has, without the total, and its changed plan below them), its check cards in order, the
+ * fixed line being the foot's. A saved list with no check says so in place of the counts and cards.
+ */
 export function CheckedListItems({ list, limits, saved = false }: { readonly list: AgentCheckedListResponse; readonly limits: LimitFigures | undefined; readonly saved?: boolean }) {
   const fromAudit = list.source === 'audit';
+  const { above, below } = linesOf(list, limits, saved);
+  if (saved && list.items.length === 0)
+    return (
+      <>
+        <Banners lines={[...above, ...below]} saved />
+        <p className="checked-list-unavailable">{SAVE_COPY.noChecks}</p>
+      </>
+    );
   return (
     <>
-      <Banners list={list} limits={limits} />
+      <Banners lines={above} saved={saved} />
       {fromAudit ? null : <Counts list={list} saved={saved} />}
+      <Banners lines={below} saved={saved} />
       <ol className="checked-list-items" aria-label={CHECKED_LIST_COPY.listLabel}>
         {list.items.map((item) => {
           const sentence = checkSentenceOf(item, { fromAudit, incomplete: list.incomplete === true, planChanged: list.planChanged === true });

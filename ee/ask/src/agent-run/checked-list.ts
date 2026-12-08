@@ -31,6 +31,7 @@ import type { RunListBindings } from './record.js';
 import { readableKeys } from './result.js';
 import type { AgentRunStore } from './run-store.js';
 import { answerable, shownLabel } from './status.js';
+import { asShownToOthers, isLimitShownToOthers, isShownToOthers, type SavedListAudience } from './shown-to-others.js';
 
 /** The plan step whose calls are the pack's patterns: it is not a check itself, each pattern is one. */
 const RUN_PATTERNS = 'run-patterns';
@@ -309,25 +310,36 @@ const countsOf = (items: readonly AgentCheckedListItem[]): AgentCheckedListRespo
     return count === 0 ? [] : [[state, count]];
   }));
 
+/** A saved check as the display allows, and whether a figure was withheld from it because of what the reader may read. */
+function shownSavedCheck(document: SavedCheckedListDocument, { check, refs }: SavedCheckedListDocument['items'][number], display: SavedListDisplay): { readonly check: AgentCheckedListItem; readonly withheld: boolean } {
+  const fixed = check.figures.filter((figure) => figure.kind === 'fixed');
+  // a stale binding withholds the same figures from every reader: nothing of it depends on what the reader may read
+  if (display.bindings === 'stale') return { check: { ...check, figures: fixed }, withheld: false };
+  const keys = refs.flatMap((at) => document.references[at] ?? []);
+  if (keys.every((key) => display.readable.has(key))) return { check, withheld: false };
+  const read = check.figures.some((figure) => figure.kind === 'read') ? readFiguresOf(keys.filter((key) => display.readable.has(key)), document.sourceId) : [];
+  const figures = [...read, ...fixed];
+  const kept = new Set(figures.map((figure) => `${figure.kind}:${figure.unit}`));
+  return { check: { ...check, figures }, withheld: check.figures.some((figure) => !kept.has(`${figure.kind}:${figure.unit}`)) };
+}
+
 /**
  * The checked list of a saved document as the reader may see it now, from the document alone: its checks with their stored IDs, versions, labels, states and reasons, never the current plan's. A check all of whose references are readable keeps
  * every figure; one with any withheld keeps its fixed figures and its `read` figures counted again from the readable references, and no other; a stale display keeps only the fixed figures. Nothing says a figure was withheld.
+ * For `other`, a reader who is not the saver, a check is listed only when no figure of it is withheld for the reader's access and its state and codes tell nothing of the saver's (`shown-to-others.ts`), a check that did not run without its
+ * reason, and a partial result's limit only when it is time or steps. The counts are the listed checks' own.
  */
-export function savedListOf(document: SavedCheckedListDocument, display: SavedListDisplay, planChanged: boolean): AgentCheckedListResponse {
-  const items = document.items.map(({ check, refs }): AgentCheckedListItem => {
-    const fixed = check.figures.filter((figure) => figure.kind === 'fixed');
-    if (display.bindings === 'stale') return { ...check, figures: fixed };
-    const keys = refs.flatMap((at) => document.references[at] ?? []);
-    if (keys.every((key) => display.readable.has(key))) return check;
-    const read = check.figures.some((figure) => figure.kind === 'read') ? readFiguresOf(keys.filter((key) => display.readable.has(key)), document.sourceId) : [];
-    return { ...check, figures: [...read, ...fixed] };
-  });
+export function savedListOf(document: SavedCheckedListDocument, display: SavedListDisplay, planChanged: boolean, audience: SavedListAudience): AgentCheckedListResponse {
+  const shown = document.items.map((item) => shownSavedCheck(document, item, display));
+  const items = audience === 'saver' ? shown.map(({ check }) => check) : shown.filter(({ check, withheld }) => !withheld && isShownToOthers(check)).map(({ check }) => asShownToOthers(check));
+  const limit = document.limit === undefined || (audience === 'other' && !isLimitShownToOthers(document.limit)) ? undefined : document.limit;
   return {
     runId: document.runId,
     runState: document.runState,
     planVersion: document.bindings.planVersion,
     ...(planChanged ? { planChanged: true as const } : {}),
-    ...(document.resultKind === undefined || document.limit === undefined ? {} : { resultKind: document.resultKind, limit: document.limit }),
+    ...(document.resultKind === undefined ? {} : { resultKind: document.resultKind }),
+    ...(limit === undefined ? {} : { limit }),
     counts: countsOf(items),
     items,
   };

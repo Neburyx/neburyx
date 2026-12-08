@@ -2,14 +2,14 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { aiStatusResponseSchema, AGENT_ENABLED_VARIABLE, type AuditEvent, type ConfigureContext, type StoreContext } from '@neburyx/contracts';
-import { createEnterpriseExtension, createMemoryAgentRunStore, type AgentRunDeps, type AgentRunStore, type RunAuditReader } from '@neburyx/ee-ask';
+import { createEnterpriseExtension, createMemoryAgentRunStore, type AgentRunDeps, type AgentRunStore, type RunAuditReader, type SavedListStore } from '@neburyx/ee-ask';
 import pino from 'pino';
 import { stringify } from 'yaml';
 import { registeredRoutesOf } from '../app.js';
 import { AppError } from '../errors.js';
 import type { SourceGate } from '../gate/source-gate.js';
 import { start, type StartIo } from '../start.js';
-import { memoryAppStore } from './app-store.js';
+import { memoryAppStore, type MemoryAppStore } from './app-store.js';
 import { makeAskFolder, removeAskFolders } from './ask-folder.js';
 import { makeExportDirectory } from './export-directory.js';
 import { baseSource } from './mapping.js';
@@ -52,7 +52,7 @@ const sourceGate = (closed: string[]): SourceGate => ({
 });
 
 /** One start with the real extension over stores that open no connection: whether it was loaded, what it configured, which stores it opened, what it logged, and the order things closed in. */
-export async function boot(env: Record<string, string>, options: { readonly plan?: Parameters<typeof createEnterpriseExtension>[0] extends infer O ? O extends { agentPlan?: infer P } ? P : never : never; readonly build?: 'with-extension' | 'without-extension'; readonly modelBaseUrl?: string } = {}) {
+export async function boot(env: Record<string, string>, options: { readonly plan?: Parameters<typeof createEnterpriseExtension>[0] extends infer O ? O extends { agentPlan?: infer P } ? P : never : never; readonly build?: 'with-extension' | 'without-extension'; readonly modelBaseUrl?: string; readonly appStore?: MemoryAppStore; readonly savedListStore?: (context: StoreContext) => SavedListStore } = {}) {
   const lines: { event?: string; level?: number }[] = [];
   const errors: string[] = [];
   const opened: string[] = [];
@@ -69,6 +69,7 @@ export async function boot(env: Record<string, string>, options: { readonly plan
   const extension = createEnterpriseExtension({
     ...(options.plan === undefined ? {} : { agentPlan: options.plan }),
     ...(options.modelBaseUrl === undefined ? {} : { modelBaseUrl: options.modelBaseUrl }),
+    ...(options.savedListStore === undefined ? {} : { savedListStore: options.savedListStore }),
     agentStores: {
       runStore: (_context: StoreContext) => (opened.push('agent-run-store'), { ...memoryRuns, close: async () => void order.push('agent-run-store') }),
       auditReader: (_context: StoreContext) => (opened.push('agent-audit-reader'), { read: reader, close: async () => void order.push('agent-audit-reader') }),
@@ -83,13 +84,14 @@ export async function boot(env: Record<string, string>, options: { readonly plan
     configure: configure === undefined ? undefined : async (settings: Parameters<typeof configure>[0], given: Parameters<typeof configure>[1], context: ConfigureContext) => (contexts.push(context), configure(settings, given, context)),
   });
   const closed: string[] = [];
+  const appStore = options.appStore;
   let loads = 0;
   const io: StartIo = {
     stderr: { write: (text) => errors.push(text) },
     logger: pino({ level: 'info' }, { write: (line: string) => void lines.push(JSON.parse(line) as (typeof lines)[number]) }),
     defaultWebRoot: webRoot,
     defaultExportDirectory: exportDirectory,
-    openStore: memoryAppStore,
+    openStore: appStore === undefined ? memoryAppStore : () => appStore,
     openAuditStore: () => {
       const store = createMemoryAuditStore();
       return { ...store, sink: { record: async (event: AuditEvent, writeOptions?: Parameters<typeof store.sink.record>[1]) => (audits.push(event), event.action === 'agent.run.closed' && order.push('closing-event'), store.sink.record(event, writeOptions)) }, close: async (limit?: number) => (order.push('audit-store'), store.close(limit)) } as typeof store;

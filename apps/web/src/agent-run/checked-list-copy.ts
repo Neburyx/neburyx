@@ -198,9 +198,15 @@ export const SAVE_COPY = {
   closed: 'This investigation is closed, so nothing new can be saved and no run can start. Reopen it to change that.',
   entry: 'Saved checked list',
   savedListChip: 'Saved list',
-  loadingSaved: 'Reading the saved list',
+  loadingSaved: 'Reading the saved list…',
   couldNotShow: 'The saved list could not be shown. Nothing from it is shown.',
+  notAvailable: 'This saved list is not available.',
+  noChecks: 'There are no checks to show.',
+  /** One line on every saved list for every reader, whether or not anything was withheld: it says nothing of what was. */
+  fixedLine: 'Some checks or results may be hidden because of your access.',
 } as const;
+
+export const savedPlanChangedBanner = (list: Pick<AgentCheckedListResponse, 'planVersion'>): string => `The plan has changed since this list was saved. It shows the saved plan, ${planIdOf(list.planVersion)}.`;
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 const twoDigits = (value: number): string => String(value).padStart(2, '0');

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { savedCheckedListDocumentSchema, saveCheckedListRequestSchema } from './agent-saved-list.js';
+import { agentCheckedListResponseSchema } from './agent-checked-list.js';
+import { savedCheckedListDocumentSchema, savedCheckedListResponseSchema, saveCheckedListRequestSchema } from './agent-saved-list.js';
 import { entityViewKey } from './view-keys.js';
 
 const RUN = '0192f000-0000-7000-8000-00000000c0de';
@@ -76,5 +77,32 @@ describe('the save request', () => {
     expect(saveCheckedListRequestSchema.safeParse({ runId: RUN }).success).toBe(true);
     for (const extra of [{ document: {} }, { items: [] }, { figures: [] }, { references: [KEY_A] }, { list: {} }, { other: 1 }]) expect(saveCheckedListRequestSchema.safeParse({ runId: RUN, ...extra }).success).toBe(false);
     expect(saveCheckedListRequestSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe('a saved list as a reader is shown it', () => {
+  const notRun = { checkId: 'widen', version: { plan: 'plan.1' }, state: 'not-run', figures: [] };
+  const list = (over: Record<string, unknown> = {}) => ({ runId: RUN, runState: 'limit-reached', planVersion: 'plan.1', counts: { 'not-run': 1 }, items: [notRun], ...over });
+  const answer = (shown: unknown) => ({ savedAt: '2026-12-03T22:14:00.000Z', runShortId: RUN.slice(0, 8), list: shown });
+
+  it('allows another reader a check not run with no reason, and a partial result with no limit; a run\'s own list allows neither', () => {
+    expect(savedCheckedListResponseSchema.safeParse(answer(list())).success).toBe(true);
+    expect(savedCheckedListResponseSchema.safeParse(answer(list({ resultKind: 'partial' }))).success).toBe(true);
+    expect(agentCheckedListResponseSchema.safeParse(list()).success).toBe(false);
+    expect(agentCheckedListResponseSchema.safeParse(list({ items: [{ ...notRun, reason: 'not-mapped', reasonClass: 'plan' }], resultKind: 'partial' })).success).toBe(false);
+  });
+
+  it('refuses, in every list, a limit with no partial result and a reason on a check that ran', () => {
+    expect(savedCheckedListResponseSchema.safeParse(answer(list({ limit: 'time' }))).success).toBe(false);
+    const ran = { ...notRun, state: 'completed', reason: 'not-mapped', reasonClass: 'plan' };
+    expect(savedCheckedListResponseSchema.safeParse(answer(list({ counts: { completed: 1 }, items: [ran] }))).success).toBe(false);
+  });
+
+  it('refuses a stored check not run without its reason: the document keeps what the saver saw', () => {
+    const base = document();
+    const [first, second] = base.items;
+    if (first === undefined || second === undefined) throw new Error('the fixture has two checks');
+    const { reason: _reason, reasonClass: _reasonClass, ...bare } = second.check;
+    expect(parses({ ...base, items: [first, { ...second, check: bare }] })).toBe(false);
   });
 });

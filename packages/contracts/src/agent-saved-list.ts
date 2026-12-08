@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AGENT_CHECK_LIMITS, AGENT_CHECKED_LIST_MAX, agentCheckedListItemSchema, agentCheckedListResponseSchema } from './agent-checked-list.js';
+import { AGENT_CHECK_LIMITS, AGENT_CHECKED_LIST_MAX, agentCheckedListItemSchema, hasNotRunReason, shownSavedCheckedListSchema } from './agent-checked-list.js';
 import { RUN_RANGES } from './agent-settings.js';
 import { readViewKeys } from './view-keys.js';
 
@@ -48,6 +48,7 @@ export const savedCheckedListDocumentSchema = z
   .refine((document) => document.runShortId === runShortIdOf(document.runId), { message: 'the short identifier is the run\'s own' })
   .refine((document) => (document.resultKind === undefined) === (document.limit === undefined) && (document.resultKind === undefined || document.runState === 'limit-reached'), { message: 'a partial result names its limit, and only a run that reached one' })
   .refine((document) => document.items.every((item) => item.check.version.plan === document.bindings.planVersion), { message: 'every check is of the plan the list was saved under' })
+  .refine((document) => document.items.every((item) => hasNotRunReason(item.check)), { message: 'a saved check that did not run keeps its reason' })
   .refine((document) => document.items.every((item) => new Set(item.refs).size === item.refs.length && item.refs.every((at) => at < document.references.length)), { message: 'a check names each of its references once, from the list' })
   .refine((document) => readViewKeys(document.references, document.sourceId).ok, { message: 'every reference is an element key of the list\'s source, once' });
 export type SavedCheckedListDocument = z.infer<typeof savedCheckedListDocumentSchema>;
@@ -69,5 +70,5 @@ export const savedCheckedListQuerySchema = z.strictObject({ mask: z.enum(['true'
  * The reader's saved list as they may see it now: when it was saved, the saver's display name as it is now and the run's short identifier, and the list built from the document with its figures recomputed or withheld for the reader. No
  * list identifier and no reference.
  */
-export const savedCheckedListResponseSchema = z.strictObject({ savedAt: z.iso.datetime(), saverName: z.string().min(1).optional(), runShortId: runShortIdSchema, list: agentCheckedListResponseSchema });
+export const savedCheckedListResponseSchema = z.strictObject({ savedAt: z.iso.datetime(), saverName: z.string().min(1).optional(), runShortId: runShortIdSchema, list: shownSavedCheckedListSchema });
 export type SavedCheckedListResponse = z.infer<typeof savedCheckedListResponseSchema>;

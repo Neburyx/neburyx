@@ -363,7 +363,7 @@ const noop = async (): Promise<void> => undefined;
 async function ownList(database: TestDatabase): Promise<unknown> {
   const lists = createPgSavedListStore(contextOf(database));
   try {
-    return await lists.readOwn(INVESTIGATION, OWNER);
+    return await lists.readShown(INVESTIGATION, OWNER);
   } finally {
     await lists.close();
   }

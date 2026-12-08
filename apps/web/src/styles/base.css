@@ -506,6 +506,10 @@ h1[tabindex='-1']:focus-visible,
   width: var(--bar-240);
 }
 
+.skeleton-bar[data-width='260'] {
+  width: var(--bar-260);
+}
+
 .skeleton-bar[data-width='262'] {
   width: var(--bar-262);
 }

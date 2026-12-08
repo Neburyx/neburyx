@@ -388,7 +388,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     model: modelOf,
     agentState: () => agentState,
     agentRuntime: () => agentRuntime,
-    hasSavedCheckedList: async (investigationId, principalId) => savedListsOpen?.hasOwn(investigationId, principalId),
+    hasSavedCheckedList: async (investigationId) => savedListsOpen?.hasShown(investigationId),
     aiAvailability: () => ({
       ask: { available: features.ask && askClassifier() !== undefined },
       summary: { available: features.summary && caseSummarizer()?.availability().available === true },

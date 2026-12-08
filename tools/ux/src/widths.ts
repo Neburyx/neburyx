@@ -41,6 +41,7 @@ export const WIDTH_DEPENDENT: readonly string[] = [
   'patterns-keyboard.spec.ts',
   'patterns-library.spec.ts',
   'patterns-panel.spec.ts',
+  'saved-list.spec.ts',
   'saved-patterns.spec.ts',
   'sources-enterprise.spec.ts',
   'starting-hint.spec.ts',

@@ -146,34 +146,52 @@ describe('the table of the saved checked lists', () => {
     expect((await rows(database.ownerUrl, 'SELECT content_hash FROM checked_lists'))[0]?.['content_hash']).toBe(contentHashOf(document));
   });
 
-  it('reads the person\'s own list back equal, and the same nothing for another person, another investigation and a deleted one', async () => {
+  it('reads the list back equal, and the same nothing for an investigation with no list, an unknown one and a deleted one', async () => {
     const database = await seeded();
     const document = documentOf();
     await withStore(database, async (store) => {
       await save(store, document);
-      expect(await store.readOwn(FIRST, OWNER)).toEqual({ document, saverName: 'One' });
-      const misses = [await store.readOwn(FIRST, OTHER), await store.readOwn(SECOND, OWNER)];
+      expect(await store.readShown(FIRST, OWNER)).toEqual({ document, saverName: 'One' });
+      const misses = [await store.readShown(SECOND, OWNER), await store.readShown(randomUUID(), OWNER)];
       await rows(database.ownerUrl, `UPDATE investigations SET deleted_at = now() WHERE id = '${FIRST}'`);
-      misses.push(await store.readOwn(FIRST, OWNER));
+      misses.push(await store.readShown(FIRST, OWNER));
       expect(misses).toEqual([undefined, undefined, undefined]);
     });
     expect((await rows(database.ownerUrl, 'SELECT content_hash FROM checked_lists'))[0]?.['content_hash']).toBe(contentHashOf(document));
   });
 
-  it('says the person has a list exactly where it reads one back, closed or archived included, and that no one else has one', async () => {
+  it('says an investigation has a list to show exactly where a reader is shown one, closed or archived included, and none once it is deleted', async () => {
     const database = await seeded();
     await withStore(database, async (store) => {
-      const before = await store.hasOwn(FIRST, OWNER);
+      const before = await store.hasShown(FIRST);
       await save(store, documentOf());
-      const found = [await store.hasOwn(FIRST, OWNER), await store.hasOwn(FIRST, OTHER), await store.hasOwn(SECOND, OWNER)];
+      const found = [await store.hasShown(FIRST), (await store.readShown(FIRST, OTHER)) !== undefined, await store.hasShown(SECOND)];
       for (const status of ['closed', 'archived']) {
         await rows(database.ownerUrl, `UPDATE investigations SET status = '${status}' WHERE id = '${FIRST}'`);
-        found.push(await store.hasOwn(FIRST, OWNER));
+        found.push(await store.hasShown(FIRST));
       }
       await rows(database.ownerUrl, `UPDATE investigations SET deleted_at = now() WHERE id = '${FIRST}'`);
-      found.push(await store.hasOwn(FIRST, OWNER));
-      expect([before, ...found]).toEqual([false, true, false, false, true, true, false]);
+      found.push(await store.hasShown(FIRST));
+      expect([before, ...found]).toEqual([false, true, true, false, true, true, false]);
     });
+  });
+
+  it('reads a reader their own list of an investigation that holds several, else its newest, never one replaced and never by its identifier', async () => {
+    const database = await seeded();
+    const THIRD = '0192f000-0000-7000-8000-000000000003';
+    await rows(database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name) VALUES ('${THIRD}', 'issuer', 'three', 'Three')`);
+    const owners = documentOf();
+    const replaced = documentOf({ savedBy: OTHER });
+    const others = documentOf({ savedBy: OTHER });
+    await withStore(database, async (store) => {
+      await save(store, owners);
+      await save(store, replaced);
+      await save(store, others);
+      expect(await store.readShown(FIRST, OWNER)).toEqual({ document: owners, saverName: 'One' });
+      expect(await store.readShown(FIRST, OTHER)).toEqual({ document: others, saverName: 'Two' });
+      expect(await store.readShown(FIRST, THIRD)).toEqual({ document: others, saverName: 'Two' });
+    });
+    expect(JSON.stringify(await withStore(database, (store) => store.readShown(FIRST, THIRD)))).not.toContain(replaced.listId);
   });
 
   it('reads the person\'s own list back while the investigation is closed or archived', async () => {
@@ -183,7 +201,7 @@ describe('the table of the saved checked lists', () => {
       await save(store, document);
       for (const status of ['closed', 'archived']) {
         await rows(database.ownerUrl, `UPDATE investigations SET status = '${status}' WHERE id = '${FIRST}'`);
-        expect(await store.readOwn(FIRST, OWNER)).toEqual({ document, saverName: 'One' });
+        expect(await store.readShown(FIRST, OWNER)).toEqual({ document, saverName: 'One' });
       }
     });
   });

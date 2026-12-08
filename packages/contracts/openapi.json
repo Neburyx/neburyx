@@ -1569,8 +1569,8 @@
     "/v1/investigations/{id}/checked-list": {
       "get": {
         "operationId": "getSavedCheckedList",
-        "summary": "The caller's own saved checked list of their investigation",
-        "description": "A read: no Idempotency-Key. Addressed by the investigation, never by a list's ID. Built from the stored document alone, so it is shown after the run's record has expired, while the investigation is closed or archived, and after the plan changed (planChanged). Its references are read again through the gate for the caller under the mask the query asks for (the saved mask when it asks for none), and its figures follow what the caller may read now. When the policy or the mapping changed since the save, or the source was re-pointed or removed, only the states, the reasons and the fixed figures are shown, with nothing that says so; a changed source is never read. No value and no title.",
+        "summary": "The saved checked list of an investigation the caller may open: their own, else its newest",
+        "description": "A read: no Idempotency-Key. Addressed by the investigation, never by a list's ID; whoever may open the investigation may read it. Built from the stored document alone, so it is shown after the run's record has expired, while the investigation is closed or archived, and after the plan changed (planChanged). Its references are read again through the gate for the caller under the mask the query asks for (when it asks for none, the saved mask for the saver and masked for any other reader), and its figures follow what the caller may read now. When the policy or the mapping changed since the save, or the source was re-pointed or removed (before or during the read), only the states, the reasons and the fixed figures are shown, with nothing that says so; a changed source is never read. A reader who is not the saver is shown less: a check that did not run carries no reason; a check with a figure withheld from them, or whose state or code tells of the saver's access or data, is left out; the counts are over the checks listed; and the limit of a partial result is named only when it is time or steps. No value and no title.",
         "parameters": [
           {
             "name": "id",
@@ -1616,7 +1616,17 @@
             }
           },
           "404": {
-            "description": "The caller saved no list of the investigation, or the investigation is not theirs, deleted or unknown: NOT_FOUND, all the same",
+            "description": "The investigation has no saved list, or the caller may not open it, or it is deleted or unknown, or the caller lost it during the read: NOT_FOUND, all the same",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The person has asked too often: RATE_LIMITED; nothing is read again",
             "content": {
               "application/json": {
                 "schema": {
@@ -1636,7 +1646,7 @@
             }
           },
           "503": {
-            "description": "The references cannot be read again through the gate now (SOURCE_UNAVAILABLE), or the audit record of that read cannot be written (AUDIT_UNAVAILABLE); no part of the list is returned",
+            "description": "The references cannot be read again through the gate now, after one more try of the part that failed (SOURCE_UNAVAILABLE, with the gate's reason), or the audit record of a read cannot be written (AUDIT_UNAVAILABLE, never tried again); no part of the list is returned",
             "content": {
               "application/json": {
                 "schema": {

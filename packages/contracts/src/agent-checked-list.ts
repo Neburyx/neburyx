@@ -100,18 +100,21 @@ export const agentCheckedListItemSchema = z
     failure: z.string().refine((code) => ASSISTANT_STEP_CODES.includes(code), { message: 'a failure is one of the listed completion codes' }).optional(),
     figures: z.array(agentCheckFigureSchema).max(8),
   })
-  .refine((item) => (item.state === 'not-run') === (item.reason !== undefined) && (item.reason === undefined) === (item.reasonClass === undefined), { message: 'a check that did not run has a reason and its class, and only such a check' })
+  .refine((item) => (item.reason === undefined || item.state === 'not-run') && (item.reason === undefined) === (item.reasonClass === undefined), { message: 'only a check that did not run has a reason, and a reason has its class' })
   .refine((item) => item.label === undefined || item.checkId.startsWith('run-patterns:'), { message: 'only a pattern carries the pack\'s label' })
   .refine((item) => (item.state === 'partial') === (item.notDone !== undefined), { message: 'a partial check says what it did not do, and only a partial check' })
   .refine((item) => (item.state === 'failed') === (item.failure !== undefined) && (item.state !== 'failed' || item.figures.length === 0), { message: 'a failed check carries its tool\'s code and no figure: it has no result' })
   .refine((item) => item.state !== 'not-run' || item.figures.every((figure) => figure.kind === 'fixed'), { message: 'a check that did not run carries no figure of what it did' });
 export type AgentCheckedListItem = z.infer<typeof agentCheckedListItemSchema>;
 
+/** Whether a check that did not run says why: every list says it, but a saved list shown to a reader other than its saver, where the reason is the saver's alone. */
+export const hasNotRunReason = (item: AgentCheckedListItem): boolean => item.state !== 'not-run' || item.reason !== undefined;
+
 /** The most checks one list holds: the plan's own steps and one for each pattern it may consider, with the patterns past its limit. */
 export const AGENT_CHECKED_LIST_MAX = 100;
 
-/** The checked list of a run that ended, for the person who started it: the run's state and plan version, and one item per check in the plan's order. Built from the run's record when it is displayed; stored nowhere. */
-export const agentCheckedListResponseSchema = z.strictObject({
+/** A checked list as any reader is shown it: the rules every list keeps. */
+const shownCheckedListSchema = z.strictObject({
   runId: z.uuid(),
   runState: z.enum(AGENT_RUN_ENDED_STATES),
   planVersion: z.string().min(1).max(64),
@@ -130,9 +133,20 @@ export const agentCheckedListResponseSchema = z.strictObject({
   counts: z.strictObject(Object.fromEntries(AGENT_CHECK_STATES.map((state) => [state, z.number().int().positive().optional()])) as Record<AgentCheckState, z.ZodOptional<z.ZodNumber>>),
   items: z.array(agentCheckedListItemSchema).max(AGENT_CHECKED_LIST_MAX),
 })
-  .refine((list) => (list.resultKind === undefined) === (list.limit === undefined), { message: 'a partial result names the limit that ended it, and only a partial result' })
+  .refine((list) => list.resultKind !== undefined || list.limit === undefined, { message: 'only a partial result names a limit' })
   .refine((list) => list.resultKind === undefined || list.source === undefined, { message: 'a partial result is read from its record, never from the audit' })
   .refine((list) => list.incomplete === undefined || list.source === 'audit', { message: 'only a list read from the audit can be incomplete' })
   .refine((list) => list.source === undefined || list.items.every((item) => item.figures.every((figure) => figure.kind === 'fixed')), { message: 'a list read from the audit has no figure but the fixed ones' })
   .refine((list) => AGENT_CHECK_STATES.every((state) => (list.counts[state] ?? 0) === list.items.filter((item) => item.state === state).length), { message: 'the counts by state are the items\' own' });
+
+/** The checked list of a run that ended, for the person who started it: the run's state and plan version, and one item per check in the plan's order. Built from the run's record when it is displayed; stored nowhere. */
+export const agentCheckedListResponseSchema = shownCheckedListSchema
+  .refine((list) => (list.resultKind === undefined) === (list.limit === undefined), { message: 'a partial result names the limit that ended it' })
+  .refine((list) => list.items.every(hasNotRunReason), { message: 'a check that did not run has a reason' });
 export type AgentCheckedListResponse = z.infer<typeof agentCheckedListResponseSchema>;
+
+/**
+ * A saved checked list as a reader is shown it. To any other reader than its saver a check that did not run carries no reason and a partial result names its limit only when the limit is time or steps: the rest tells of the saver's
+ * access or data. The answer does not say which reader it is for, so it holds only what both share: the run list's rules that every not-run check has a reason and every partial result a limit are not checked here.
+ */
+export const shownSavedCheckedListSchema = shownCheckedListSchema;

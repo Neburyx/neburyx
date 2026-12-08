@@ -22,7 +22,7 @@ function isExempt(path: string): boolean {
 
 /** The host's code: its close, delete, purge and jobs and its own routes never read, count or name a saved list; the purge removes one by the table's cascade. */
 const HOST_ZONE = 'services/api/src/';
-/** The host's mapping of an extension's answers: the details of an already-saved refusal, and the extension's yes or no to whether the caller has a saved list of their own, which the read of an investigation carries. */
+/** The host's mapping of an extension's answers: the details of an already-saved refusal, and the extension's yes or no to whether the investigation has a saved list its readers are shown, which the read of an investigation carries. */
 const HOST_ALLOWED: ReadonlySet<string> = new Set(['services/api/src/profile/mount.ts']);
 const HOST_MENTION = /checked_lists|checked-lists?\b|saved-list|savedList|SavedList|savedCheckedList|SavedCheckedList/g;
 
@@ -30,7 +30,7 @@ const lineOf = (text: string, index: number): number => text.slice(0, index).spl
 
 /**
  * A checked list is saved by one route and nothing else: no run end, no close, no read and no job stores one. The insert lives in the store alone, the store's replace is called by the route alone, and the store is named only where
- * the route and its composition need it. The host's own code never names one, so no close, purge, job or route of its own can depend on one, and it reveals nothing of one but the caller's own yes or no, passed on from the extension in its mapping alone.
+ * the route and its composition need it. The host's own code never names one, so no close, purge, job or route of its own can depend on one, and it reveals nothing of one but the extension's yes or no to whether there is one, passed on to a reader of the investigation in its mapping alone.
  */
 export function checkSavedLists(files: readonly SourceFile[]): Violation[] {
   const violations: Violation[] = [];

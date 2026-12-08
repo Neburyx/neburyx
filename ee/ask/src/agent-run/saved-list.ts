@@ -52,7 +52,7 @@ export interface SaveCheckedListOptions {
   readonly runs: Pick<AgentRunStore, 'get'>;
   /** The record's accessor in its strict, all-or-nothing form: any binding that changed is one identical answer. */
   readonly readRecord: (request: ExtensionRequest, investigationId: string, runId: string) => Promise<RunRecordAnswer>;
-  readonly lists: Omit<SavedListStore, 'readOwn' | 'close'>;
+  readonly lists: Omit<SavedListStore, 'readShown' | 'close'>;
   /** The application's durable audit writer; absent, nothing is saved. */
   readonly durable: () => AuditSink | undefined;
   readonly newId: () => string;
@@ -223,13 +223,37 @@ export function createSaveCheckedListRoute(options: SaveCheckedListOptions): Ext
 }
 
 export interface ShowSavedListOptions {
-  readonly lists: Pick<SavedListStore, 'readOwn'>;
+  readonly lists: Pick<SavedListStore, 'readShown'>;
   /** The plan version the server runs now: the configured plan's, or the plan it ships when the agent is not configured. */
   readonly planVersion: () => string;
 }
 
 /** The gate could not answer, other than with a refusal of its own: the one stable answer, and no part of the list. */
 const UNREADABLE = (): ExtensionRefusal => new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' });
+
+/** The code an answer of the host or of the gate carries; an error with none is one the gate could not answer at all. */
+const codeOf = (error: unknown): unknown => (typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined);
+
+/**
+ * The request with each chunk's read of the gate tried once more, that chunk alone, when the source could not be reached or the read failed with no answer. A refusal (the audit not written, the rate spent, access lost, the source
+ * changed) is never read again: it is answered as it is.
+ */
+function withChunkRetried(request: ExtensionRequest): ExtensionRequest {
+  const read = request.readElements;
+  if (read === undefined) return request;
+  return {
+    ...request,
+    readElements: async (scope, refs) => {
+      try {
+        return await read(scope, refs);
+      } catch (error) {
+        const code = codeOf(error);
+        if (code !== undefined && code !== 'SOURCE_UNAVAILABLE') throw error;
+        return await read(scope, refs);
+      }
+    },
+  };
+}
 
 /** How the saved list may be shown now: stale when the source changed or the policy or mapping it was saved under is no longer the source's; else current, with the references the gate returns to the reader under their mask now. */
 async function displayOf(request: ExtensionRequest, document: SavedCheckedListDocument, investigationId: string, sourceId: string, mask: boolean): Promise<SavedListDisplay> {
@@ -247,16 +271,19 @@ async function displayOf(request: ExtensionRequest, document: SavedCheckedListDo
   const { bindings } = document;
   if (document.sourceId !== sourceId || request.policyVersion(sourceId) !== bindings.policyVersion || request.mappingVersion(sourceId) !== bindings.mappingVersion) return { bindings: 'stale' };
   try {
-    return { bindings: 'current', readable: await readableKeys(request, { sourceId, investigationId, mask }, document.references) };
+    return { bindings: 'current', readable: await readableKeys(withChunkRetried(request), { sourceId, investigationId, mask }, document.references) };
   } catch (caught) {
-    throw caught instanceof ExtensionRefusal ? caught : UNREADABLE();
+    if (sourceChangedSchema.safeParse(caught).success) return { bindings: 'stale' };
+    if (isNotFound(caught)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+    throw codeOf(caught) === undefined ? UNREADABLE() : caught;
   }
 }
 
 /**
- * `GET /v1/investigations/{id}/checked-list`: the person's own saved checked list of their investigation, addressed by the investigation and never by a list's identifier. It is built from the stored document alone, so it stays readable when
- * the run's record has expired, the investigation is closed or the plan has changed; its references are read again through the gate for the reader under the mask they ask for now, and its figures follow what they may see. A list that
- * is not the person's, of an investigation that is not theirs, deleted or unknown, is the one identical NOT_FOUND. It is mounted wherever the extension is loaded, whether or not the agent is available.
+ * `GET /v1/investigations/{id}/checked-list`: the saved checked list of an investigation the reader may open (the host's binding of the investigation, the one rule every route of an investigation follows): the reader's own, else the
+ * investigation's newest, addressed by the investigation and never by a list's identifier. Its saver is shown it whole; any other reader as `audience: other` allows. It is built from the stored document alone, so it stays readable when
+ * the run's record has expired, the investigation is closed or the plan has changed; its references are read again through the gate for the reader under the mask they ask for now, and its figures follow what they may see. An
+ * investigation the reader may not open, deleted, unknown or with no saved list is the one identical NOT_FOUND. It is mounted wherever the extension is loaded, whether or not the agent is available.
  */
 export function createShowSavedListRoute(options: ShowSavedListOptions): ExtensionRoute {
   return {
@@ -270,17 +297,19 @@ export function createShowSavedListRoute(options: ShowSavedListOptions): Extensi
     async handler(request: ExtensionRequest): Promise<SavedCheckedListResponse> {
       const bound = request.investigation;
       if (bound === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
-      const stored = await options.lists.readOwn(bound.id, request.principalId);
+      const stored = await options.lists.readShown(bound.id, request.principalId);
       if (stored === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       const { document } = stored;
+      const audience = document.savedBy === request.principalId ? 'saver' : 'other';
       const asked = savedCheckedListQuerySchema.parse(request.query ?? {}).mask;
-      const mask = asked === undefined ? document.bindings.mask : asked === 'true';
+      // a reader who asks for no masking is masked, never given the saver's choice; the saver gets the mask they saved under
+      const mask = asked === undefined ? audience === 'other' || document.bindings.mask : asked === 'true';
       const display = await displayOf(request, document, bound.id, bound.sourceId, mask);
       return {
         savedAt: document.savedAt,
         ...(stored.saverName === '' ? {} : { saverName: stored.saverName }),
         runShortId: document.runShortId,
-        list: savedListOf(document, display, document.bindings.planVersion !== options.planVersion()),
+        list: savedListOf(document, display, document.bindings.planVersion !== options.planVersion(), audience),
       };
     },
   };

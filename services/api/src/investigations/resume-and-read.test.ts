@@ -288,7 +288,7 @@ describe('GET /v1/investigations/{id}', () => {
 });
 
 describe('GET /v1/investigations/{id} and whether the caller has a saved checked list', () => {
-  async function openedWith(hasSavedCheckedList?: (investigationId: string, principalId: string) => Promise<boolean | undefined>, store: MemoryAppStore = memoryAppStore(), logged: string[] = []) {
+  async function openedWith(hasSavedCheckedList?: (investigationId: string) => Promise<boolean | undefined>, store: MemoryAppStore = memoryAppStore(), logged: string[] = []) {
     const executor = new TestExecutor(withOnlineIndexes(demo, () => Promise.resolve(entityRows(WIDGET))));
     const extension = { name: 'saved-lists', routeGroups: [], ...(hasSavedCheckedList === undefined ? {} : { hasSavedCheckedList }) };
     const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void logged.push(String(line)) }), store, mapping, gate: testSourceGate(mapping, { executor }).gate, extension });
@@ -297,11 +297,11 @@ describe('GET /v1/investigations/{id} and whether the caller has a saved checked
   }
   const read = async (app: Awaited<ReturnType<typeof openedWith>>['app'], id: string) => app.inject({ method: 'GET', url: `/v1/investigations/${id}` });
 
-  it('says so, as the extension answers it for the caller, and says nothing more', async () => {
-    const asked: string[] = [];
+  it('says so, as the extension answers it for the investigation read, and says nothing more', async () => {
+    const asked: boolean[] = [];
     for (const has of [true, false]) {
-      const { app, id } = await openedWith(async (investigationId, principalId) => {
-        asked.push(`${investigationId === id}/${principalId}`);
+      const { app, id } = await openedWith(async (investigationId) => {
+        asked.push(investigationId === id);
         return has;
       });
       const response = await read(app, id);
@@ -309,7 +309,7 @@ describe('GET /v1/investigations/{id} and whether the caller has a saved checked
       expect(investigationResponseSchema.parse(response.json()).savedCheckedList).toBe(has);
       await app.close();
     }
-    expect(asked).toEqual([`true/${ME}`, `true/${ME}`]);
+    expect(asked).toEqual([true, true]);
   });
 
   it('leaves the field out with no extension, an extension that cannot tell, or one whose store fails, which is logged, and answers the investigation all the same', async () => {
