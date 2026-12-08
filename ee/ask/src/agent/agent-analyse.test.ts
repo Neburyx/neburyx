@@ -116,7 +116,7 @@ describe('the analysis step', () => {
     expect(calls.map((call) => call.args)).toEqual([
       { maxLength: PLAN_CONSTANTS.cycleLength, increasingTime: false },
       { measure: 'degree', top: PLAN_CONSTANTS.rankTop, seed: PLAN_CONSTANTS.rankSeed },
-      { windowEnd: '2026-04-01T00:00:00Z', minLinks: PLAN_CONSTANTS.flowMinLinks, maxDelaySeconds: PLAN_CONSTANTS.flowMaxDelaySeconds },
+      { windowEnd: '2026-03-31T23:59:59.999999999Z', minLinks: PLAN_CONSTANTS.flowMinLinks, maxDelaySeconds: PLAN_CONSTANTS.flowMaxDelaySeconds },
       {},
     ]);
     const again = handleOf({ held: 7 });

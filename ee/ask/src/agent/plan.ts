@@ -297,8 +297,8 @@ function analysisArgs(name: AnalysisName, constants: PlanConstants, today: strin
     case 'rank_and_group':
       return { measure: 'degree', top: constants.rankTop, seed: constants.rankSeed };
     case 'flow_summary':
-      // every date read up to the end of the run's day: no start, so the window never ends before data whatever its age
-      return { windowEnd: instantOf(today, -1), minLinks: constants.flowMinLinks, maxDelaySeconds: constants.flowMaxDelaySeconds };
+      // every date read up to the last instant of the run's day (the end is inclusive): no start, so the window never ends before data whatever its age
+      return { windowEnd: `${today}T23:59:59.999999999Z`, minLinks: constants.flowMinLinks, maxDelaySeconds: constants.flowMaxDelaySeconds };
     case 'shared_identifiers':
       return {};
   }
