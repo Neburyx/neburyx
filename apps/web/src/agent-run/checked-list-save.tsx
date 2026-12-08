@@ -106,7 +106,7 @@ export function SaveFoot({
   const retryRef = useRef<HTMLButtonElement>(null);
   const tipId = useId();
   const saveable = list.source !== 'audit';
-  const earlier = useEarlier(client, investigationId, runId, mask, saveable && !readOnly);
+  const earlier = useEarlier(client, investigationId, runId, mask, saveable && !readOnly && outcome.kind !== 'saved');
 
   useEffect(() => {
     setOutcome({ kind: 'idle' });

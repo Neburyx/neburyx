@@ -389,6 +389,15 @@ describe('Save checked list: which lists can be saved', () => {
     expect(footText()).toBe(`${SAVE_COPY.save}${SAVE_COPY.untilSaved} | ${SAVE_COPY.whatIsSaved} | ${SAVE_COPY.replaces}`);
   });
 
+  it('makes no read after a save from a foot that knew there was none', async () => {
+    const { readCalls, saveCalls } = await drawn({ told: false });
+    await userEvent.click(saveButton() ?? document.body);
+    await act(settle);
+    expect(saveCalls).toEqual([`${INVESTIGATION} ${RUN_ID}`]);
+    expect(readCalls).toEqual([]);
+    expect(foot().querySelector('.checked-list-chip')?.textContent).toBe('Saved 22:14 UTC');
+  });
+
   it('reads the saved list once where nothing said whether there is one, and a not-found answer reads as none', async () => {
     const { readCalls } = await drawn();
     expect(readCalls).toEqual([`${INVESTIGATION} false`]);
