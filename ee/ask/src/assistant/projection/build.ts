@@ -245,6 +245,7 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
         from: edge.from,
         to: edge.to,
         direction: 'directed',
+        ...(relationshipRoles.get(type)?.valueProperty === undefined ? {} : { role: EDGE_ROLE }),
         ...(first === undefined ? {} : { observedFirst: first }),
         ...(last === undefined ? {} : { observedLast: last }),
         memberCount: membersLabel(edge.memberCount),

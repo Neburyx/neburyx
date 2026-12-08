@@ -2,7 +2,7 @@ import { createAlgorithmRegistry, createAnalysisRunner, fanInOutWindowed } from 
 import { AGGREGATE_MEMBERS_SCOPE, type GraphEdge, type GraphNode } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { buildProjection } from './build.js';
-import { NO_ROLES } from './roles.js';
+import { EDGE_ROLE, NO_ROLES } from './roles.js';
 
 const SHAPES = [
   { name: 'first shape', party: 'node_a', other: 'node_b', rel: 'TOUCHES' },
@@ -64,21 +64,23 @@ describe.each(SHAPES)('an aggregate in the projection, $name', (s) => {
     for (const edge of projection.edges) expect(edge && 'memberCount' in edge ? edge.memberCount.scope : undefined).toBe('members');
   });
 
-  it('brings an aggregate with no member data to the windowed fan with its span, where it is counted by that span and never left out', async () => {
+  it('brings an aggregate with no member data to the windowed fan with its span and the link role of its value type, where it is counted by that span and never left out', async () => {
     const c = node(s.party, 'C');
+    const valueRoles = { ...NO_ROLES, relationships: [{ type: s.rel, valueProperty: 'quantity', unit: { kind: 'text' as const, text: 'u' } }] };
     const outcome = buildProjection({ sourceId: SOURCE }, {
       nodes: [a, b, c],
       edges: [
         aggregate(s.rel, a, b, { quality: 'exact', value: 4, scope: 'members' }, { observedFirst: '2026-03-05T00:00:00Z', observedLast: '2026-03-20T00:00:00Z' }),
         aggregate(s.rel, c, b, { quality: 'exact', value: 9, scope: 'members' }, { observedFirst: '2026-01-01T00:00:00Z', observedLast: '2026-03-02T00:00:00Z' }),
       ],
-      roles: NO_ROLES,
+      roles: valueRoles,
       read: READ,
       limits: LIMITS,
     });
     if (outcome.status !== 'ok') throw new Error('expected a projection');
+    expect(outcome.projection.edges.map((edge) => edge.role)).toEqual([EDGE_ROLE, EDGE_ROLE]);
     const runner = createAnalysisRunner({ registry: createAlgorithmRegistry([fanInOutWindowed]) });
-    const run = (windowStart: string, windowEnd: string) => runner.run({ algorithm: 'fan_in_out_windowed', version: '1.1.0', settings: { minLinks: 1, direction: 'in', windowStart, windowEnd }, projection: outcome.projection });
+    const run = (windowStart: string, windowEnd: string) => runner.run({ algorithm: 'fan_in_out_windowed', version: '1.1.0', settings: { minLinks: 1, direction: 'in', linkRole: EDGE_ROLE, windowStart, windowEnd }, projection: outcome.projection });
     const inside = await run('2026-03-01T00:00:00Z', '2026-03-31T23:59:59Z');
     expect(inside.completion).toEqual({ status: 'complete' });
     expect(inside.findings[0]?.counts).toEqual([
@@ -89,6 +91,11 @@ describe.each(SHAPES)('an aggregate in the projection, $name', (s) => {
     const before = await run('2025-01-01T00:00:00Z', '2025-12-31T23:59:59Z');
     expect(before.completion).toEqual({ status: 'complete' });
     expect(before.findings).toEqual([]);
+  });
+
+  it('gives an aggregate no link role when its type has no value role', () => {
+    const { projection } = project([aggregate(s.rel, a, b, { quality: 'exact', value: 2, scope: 'members' })]);
+    expect(projection.edges[0]).not.toHaveProperty('role');
   });
 
   it('keeps an unknown count unknown with no value, and never turns it into a number', () => {
