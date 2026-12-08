@@ -6,9 +6,14 @@ export interface SavedListPresence {
   readonly held: ReadableStore<ReadonlySet<string>>;
   /** Taken before a read of an investigation and handed back with its answer, so that a read that began before a save on this page never takes that save's list away. */
   readStarted(): number;
-  fromRead(investigationId: string, has: boolean, started: number): void;
+  /** What a read said: yes or no, or nothing where the server could not tell, which leaves the investigation unknown. */
+  fromRead(investigationId: string, has: boolean | undefined, started: number): void;
   saved(investigationId: string): void;
+  /** Saved where a read or a save on this page said so, none where a read said no, unknown where nothing has said. */
+  statusOf(investigationId: string): SavedListStatus;
 }
+
+type SavedListStatus = 'saved' | 'none' | 'unknown';
 
 const presences = new WeakMap<ClientState, SavedListPresence>();
 
@@ -18,6 +23,7 @@ export function savedListPresenceOf(state: ClientState): SavedListPresence {
   if (presence === undefined) {
     const store = createStore<ReadonlySet<string>>(new Set());
     const savedAt = new Map<string, number>();
+    const told = new Set<string>();
     let tick = 0;
     const set = (investigationId: string, has: boolean): void => {
       const now = store.getState();
@@ -31,14 +37,18 @@ export function savedListPresenceOf(state: ClientState): SavedListPresence {
       held: readable(store),
       readStarted: () => tick,
       fromRead: (investigationId, has, started) => {
-        if (!has && (savedAt.get(investigationId) ?? -1) > started) return;
-        set(investigationId, has);
+        if (has !== true && (savedAt.get(investigationId) ?? -1) > started) return;
+        if (has === undefined) told.delete(investigationId);
+        else told.add(investigationId);
+        set(investigationId, has === true);
       },
       saved: (investigationId) => {
         tick += 1;
         savedAt.set(investigationId, tick);
+        told.add(investigationId);
         set(investigationId, true);
       },
+      statusOf: (investigationId) => (store.getState().has(investigationId) ? 'saved' : told.has(investigationId) ? 'none' : 'unknown'),
     };
     presences.set(state, presence);
   }

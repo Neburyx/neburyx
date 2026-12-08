@@ -42,10 +42,16 @@ function outcomeOfFailure(failure: ApiFailure): Outcome {
 
 /** Reads the caller's saved list of the investigation once, to say that a save replaces it, or that this run's list is saved already; a failed read claims nothing. */
 function useEarlier(client: SaveClient, investigationId: string, runId: string, mask: boolean, enabled: boolean): Earlier {
+  const state = useClientState();
   const [earlier, setEarlier] = useState<Earlier>({ kind: 'unknown' });
   useEffect(() => {
     setEarlier({ kind: 'unknown' });
     if (!enabled) return undefined;
+    // a read that would only answer that there is no saved list is not made
+    if (savedListPresenceOf(state).statusOf(investigationId) === 'none') {
+      setEarlier({ kind: 'none' });
+      return undefined;
+    }
     const controller = new AbortController();
     void client.getSavedCheckedList(investigationId, mask, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
@@ -53,7 +59,7 @@ function useEarlier(client: SaveClient, investigationId: string, runId: string, 
       else if (isServerFailure(result.failure) && result.failure.code === 'NOT_FOUND') setEarlier({ kind: 'none' });
     });
     return () => controller.abort();
-  }, [client, investigationId, runId, mask, enabled]);
+  }, [state, client, investigationId, runId, mask, enabled]);
   return earlier;
 }
 

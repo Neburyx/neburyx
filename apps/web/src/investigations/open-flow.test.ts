@@ -117,6 +117,7 @@ describe('what the read of an investigation says of a saved checked list', () =>
     await openById(client, state, INVESTIGATION_A, CONTEXT);
     await openById(client, state, INVESTIGATION_B, CONTEXT);
     expect(known()).toEqual([INVESTIGATION_A]);
+    expect(savedListPresenceOf(state).statusOf(INVESTIGATION_B)).toBe('unknown');
     await openById(client, state, INVESTIGATION_A, CONTEXT);
     expect(calls.getInvestigation).toEqual([INVESTIGATION_A, INVESTIGATION_B]);
     expect(known()).toEqual([INVESTIGATION_A]);
@@ -172,6 +173,25 @@ describe('opening an entity', () => {
     expect(await openById(client, state, INVESTIGATION_A, CONTEXT)).toMatchObject({ kind: 'shown', activation: 'current' });
     expect(calls.getEntity).toEqual([]);
     expect(calls.getInvestigation).toEqual([]);
+  });
+
+  it('knows that an investigation made just now has no saved checked list, and leaves one that was resumed to its read', async () => {
+    const { client } = knowing([A]);
+    const state = createClientState();
+    await openEntity(client, state, request, CONTEXT);
+    expect(savedListPresenceOf(state).statusOf(INVESTIGATION_A)).toBe('none');
+    const { client: resumedBase, calls } = knowing([A], { openInvestigation: async () => ({ ok: true, value: openedOf(A.investigation, A.node, false) }) });
+    const resumed = {
+      ...resumedBase,
+      getInvestigation: async (id: string, signal?: AbortSignal) => {
+        const read = await resumedBase.getInvestigation(id, signal);
+        return read.ok ? { ...read, value: { ...read.value, savedCheckedList: true } } : read;
+      },
+    };
+    const other = createClientState();
+    await openEntity(resumed, other, request, CONTEXT);
+    expect(calls.getInvestigation).toEqual([INVESTIGATION_A]);
+    expect(savedListPresenceOf(other).statusOf(INVESTIGATION_A)).toBe('saved');
   });
 
   it('reports a resumed investigation as not created', async () => {

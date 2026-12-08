@@ -62,10 +62,12 @@ interface Rig {
   readonly saves?: readonly (AgentCallResult<SaveCheckedListResponse> | Promise<AgentCallResult<SaveCheckedListResponse>>)[];
   readonly earlier?: AgentCallResult<SavedCheckedListResponse>;
   readonly readOnly?: boolean;
+  /** What the read of the investigation said of a saved list before the foot is drawn; absent, nothing said it. */
+  readonly told?: boolean;
 }
 
 /** The Checked list tab's body and foot over a counting client, under an investigation that is open or read-only; the clock is fixed. */
-async function drawn({ list = listOf(), saves = [saved(TODAY)], earlier = { ok: false, failure: NOT_FOUND }, readOnly = false }: Rig = {}) {
+async function drawn({ list = listOf(), saves = [saved(TODAY)], earlier = { ok: false, failure: NOT_FOUND }, readOnly = false, told }: Rig = {}) {
   const saveCalls: string[] = [];
   const readCalls: string[] = [];
   const client: Pick<ApiClient, 'getAgentRunCheckedList' | 'saveCheckedList' | 'getSavedCheckedList'> = {
@@ -94,6 +96,7 @@ async function drawn({ list = listOf(), saves = [saved(TODAY)], earlier = { ok: 
     },
     [],
   );
+  if (told !== undefined) savedListPresenceOf(state).fromRead(INVESTIGATION, told, savedListPresenceOf(state).readStarted());
   function View({ mask = false }: { readonly mask?: boolean }) {
     return (
       <ClientStateProvider state={state}>
@@ -366,6 +369,24 @@ describe('Save checked list: which lists can be saved', () => {
     cleanup();
     await drawn({ earlier: { ok: false, failure: serverFailure('INTERNAL_ERROR') } });
     expect(footText()).toBe(`${SAVE_COPY.save}${SAVE_COPY.untilSaved} | ${SAVE_COPY.whatIsSaved}`);
+  });
+
+  it('reads no saved list where the read of the investigation said there is none, and shows Save as for none', async () => {
+    const { readCalls } = await drawn({ told: false });
+    expect(readCalls).toEqual([]);
+    expect(footText()).toBe(`${SAVE_COPY.save}${SAVE_COPY.untilSaved} | ${SAVE_COPY.whatIsSaved}`);
+  });
+
+  it('reads the saved list once where nothing said whether there is one, and a not-found answer reads as none', async () => {
+    const { readCalls } = await drawn();
+    expect(readCalls).toEqual([`${INVESTIGATION} false`]);
+    expect(footText()).toBe(`${SAVE_COPY.save}${SAVE_COPY.untilSaved} | ${SAVE_COPY.whatIsSaved}`);
+  });
+
+  it('reads the saved list once where the read of the investigation said there is one, and shows this run’s as saved', async () => {
+    const { readCalls } = await drawn({ told: true, earlier: savedList(RUN_ID) });
+    expect(readCalls).toEqual([`${INVESTIGATION} false`]);
+    expect(footText()).toBe(`Saved 3 Dec, 22:14 UTC${SAVE_COPY.kept} | ${SAVE_COPY.follows}`);
   });
 
   it("FixedLineFirstInTheFoot: the fixed line is the foot's first line, above the Save row or the Saved chip, in every state, and not in the body", async () => {

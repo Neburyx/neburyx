@@ -110,7 +110,7 @@ export async function openById(client: ApiClient, state: ClientState, id: string
   const started = presence.readStarted();
   const read = await client.getInvestigation(id, signal);
   if (!read.ok) return { kind: 'failed', failure: read.failure };
-  presence.fromRead(id, read.value.savedCheckedList === true, started);
+  presence.fromRead(id, read.value.savedCheckedList, started);
   const { investigation, draft, unmapped } = read.value;
   const save: SaveState = read.value.save.state === 'saved' ? { kind: 'saved', at: read.value.save.savedAt } : { kind: 'unsaved' };
   if (investigation.sourceState !== 'available') return openSavedLayout(state, read.value, save, context, signal);
@@ -143,6 +143,7 @@ export type OpenEntityOutcome = OpenOutcome & { readonly created?: boolean };
 /** Opens an entity as an investigation: the entity the answer carries is shown, so the page that follows reads nothing. */
 export async function openEntity(client: ApiClient, state: ClientState, request: OpenEntityRequest, context: OpenContext, signal?: AbortSignal): Promise<OpenEntityOutcome> {
   if (!(await draftSyncOf(state, client).settle(signal))) return { kind: 'held' };
+  const started = savedListPresenceOf(state).readStarted();
   const answer = await client.openInvestigation({ ...request, mask: context.mask }, signal);
   if (!answer.ok) return failedIn(request.sourceId, answer.failure);
   const body = answer.value;
@@ -153,7 +154,11 @@ export async function openEntity(client: ApiClient, state: ClientState, request:
   // an investigation that was resumed has a draft of its own, which is restored whole; one that was just made holds its first entity only
   if (!body.created) return { ...(await openById(client, state, body.investigation.id, context, signal)), created: false };
   const shown = show(state, body.investigation, { nodes: [body.entity], edges: [] }, context, signal);
-  if (shown.kind === 'shown') draftSyncOf(state, client).adopt(body.investigation.id, { version: body.draft.version, notes: body.draft.notes, basedOnViewId: body.draft.basedOnViewId, writable: true });
+  if (shown.kind === 'shown') {
+    // an investigation made just now has no saved checked list yet
+    savedListPresenceOf(state).fromRead(body.investigation.id, false, started);
+    draftSyncOf(state, client).adopt(body.investigation.id, { version: body.draft.version, notes: body.draft.notes, basedOnViewId: body.draft.basedOnViewId, writable: true });
+  }
   return { ...shown, created: true };
 }
 
