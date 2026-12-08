@@ -192,6 +192,11 @@ describe('opening an entity', () => {
     await openEntity(resumed, other, request, CONTEXT);
     expect(calls.getInvestigation).toEqual([INVESTIGATION_A]);
     expect(savedListPresenceOf(other).statusOf(INVESTIGATION_A)).toBe('saved');
+    const silent = knowing([A], { openInvestigation: async () => ({ ok: true, value: openedOf(A.investigation, A.node, false) }) });
+    const third = createClientState();
+    await openEntity(silent.client, third, request, CONTEXT);
+    expect(silent.calls.getInvestigation).toEqual([INVESTIGATION_A]);
+    expect(savedListPresenceOf(third).statusOf(INVESTIGATION_A)).toBe('unknown');
   });
 
   it('reports a resumed investigation as not created', async () => {
