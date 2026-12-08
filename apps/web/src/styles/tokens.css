@@ -354,6 +354,8 @@
   --assistant-empty-lift: 96px;
   --assistant-input-line-height: 17px;
   --assistant-head-icon-size: 10px;
+  --assistant-intro-icon-width: 16.667px;
+  --assistant-intro-icon-height: 16px;
   --assistant-input-max-height: 120px;
   --source-status-max-width: 320px;
   --scope-left: 24px;

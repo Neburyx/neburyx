@@ -28,6 +28,17 @@ describe('the Assistant panel: the intro and the read of the earlier chat', () =
     expect(screen.queryByText(ASSISTANT_COPY.storedLoading)).toBeNull();
   });
 
+  it('draws the speech-bubble icon above the intro title, hidden from assistive technology', async () => {
+    const h = harness(async () => ({ ok: true, value: REFUSE }), 800);
+    render(h.tree());
+    const title = await screen.findByText(ASSISTANT_COPY.introTitle);
+    const icon = title.previousElementSibling;
+    expect(icon?.tagName.toLowerCase()).toBe('svg');
+    expect(icon?.getAttribute('class')).toBe('assistant-intro-icon');
+    expect(icon?.getAttribute('aria-hidden')).toBe('true');
+    expect(icon?.getAttribute('stroke-width')).toBe('1.5');
+  });
+
   it('shows the intro when no read of the earlier chat will start because the source has changed', async () => {
     const h = harness(async () => ({ ok: true, value: REFUSE }), 800, () => new Promise(() => undefined));
     h.state.describeInvestigation({ ...RECORD, sourceState: 'removed' });

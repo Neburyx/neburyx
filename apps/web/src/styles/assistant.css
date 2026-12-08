@@ -4,6 +4,14 @@
   gap: var(--space-12);
 }
 
+.assistant-intro-icon {
+  display: block;
+  width: var(--assistant-intro-icon-width);
+  height: var(--assistant-intro-icon-height);
+  margin-bottom: var(--space-10);
+  color: var(--color-accent);
+}
+
 .assistant-intro h3 {
   margin: 0 0 var(--space-8);
   font-size: var(--font-size-body);

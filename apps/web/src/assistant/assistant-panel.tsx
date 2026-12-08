@@ -44,6 +44,14 @@ function Chat() {
   );
 }
 
+function IntroIcon() {
+  return (
+    <svg aria-hidden="true" className="assistant-intro-icon" viewBox="0 0 16.667 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" overflow="visible">
+      <path d="M1.667 0h13.333c1.111 0 1.667 0.556 1.667 1.667v8.333c0 1.111-0.556 1.667-1.667 1.667h-6.333l-4.5 4.333v-4.333h-2.5c-1.111 0-1.667-0.556-1.667-1.667v-8.333c0-1.111 0.556-1.667 1.667-1.667z" />
+    </svg>
+  );
+}
+
 function WideIcon() {
   return (
     <svg aria-hidden="true" className="assistant-wide-icon" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2">
@@ -96,6 +104,7 @@ function Intro({ limit }: { readonly limit: number | undefined }) {
   const suggestions = useSuggestions(limit);
   return (
     <div className="assistant-intro">
+      <IntroIcon />
       <h3>{ASSISTANT_COPY.introTitle}</h3>
       <p>{ASSISTANT_COPY.intro}</p>
       <div className="assistant-examples">
