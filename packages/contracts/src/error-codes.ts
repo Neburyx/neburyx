@@ -42,7 +42,7 @@ export const SOURCE_UNAVAILABLE_REASONS = ['unreachable', 'authentication', 'ref
 export type SourceUnavailableReason = (typeof SOURCE_UNAVAILABLE_REASONS)[number];
 
 /** Why an update was refused with `CONFLICT`; a `CONFLICT` with no reason means the item was changed elsewhere. */
-export const CONFLICT_REASONS = ['status-change-not-allowed', 'investigation-read-only', 'source-changed', 'pattern-name-taken', 'pattern-changed', 'pattern-unavailable', 'lookup-running', 'lookup-approval-expired', 'lookup-approval-used', 'lookup-changed', 'run-in-progress', 'record-no-longer-valid', 'run-not-ended'] as const;
+export const CONFLICT_REASONS = ['status-change-not-allowed', 'investigation-read-only', 'source-changed', 'pattern-name-taken', 'pattern-changed', 'pattern-unavailable', 'lookup-running', 'lookup-approval-expired', 'lookup-approval-used', 'lookup-changed', 'run-in-progress', 'record-no-longer-valid', 'run-not-ended', 'already-saved'] as const;
 
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];
 
@@ -115,6 +115,9 @@ export const errorDetailsSchema = z.strictObject({
   dispatched: z.enum(['no', 'unknown', 'yes']).optional(),
   /** The caller's own run that is still in progress or waiting; only with the reason `run-in-progress`. */
   runId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).optional(),
+  /** The caller's own saved list of the same run, and when it was saved; only with the reason `already-saved`. */
+  savedListId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).optional(),
+  savedAt: z.iso.datetime().optional(),
 });
 
 export type ErrorDetails = z.infer<typeof errorDetailsSchema>;
@@ -135,7 +138,8 @@ export const errorBodySchema = z.object({
     .refine(({ code, details }) => details?.sent === undefined || code === 'AUDIT_UNAVAILABLE', { message: 'only an unrecorded action says whether it was sent' })
     .refine(({ code, details }) => details?.dispatched === undefined || (code === 'AUDIT_UNAVAILABLE' && (details.sent === true || details.dispatched === 'no')), { message: 'only an unrecorded action says whether it was dispatched, and only as no when it was not sent' })
     .refine(({ code, details }) => details?.status === undefined || (code === 'CONFLICT' && details.reason === 'investigation-read-only'), { message: 'only a read-only refusal names the status' })
-    .refine(({ code, details }) => (code === 'CONFLICT' && details?.reason === 'run-in-progress') === (details?.runId !== undefined), { message: 'a run-in-progress refusal names the run, and nothing else does' }),
+    .refine(({ code, details }) => (code === 'CONFLICT' && details?.reason === 'run-in-progress') === (details?.runId !== undefined), { message: 'a run-in-progress refusal names the run, and nothing else does' })
+    .refine(({ code, details }) => (code === 'CONFLICT' && details?.reason === 'already-saved') === (details?.savedListId !== undefined && details.savedAt !== undefined) && (details?.savedListId === undefined) === (details?.savedAt === undefined), { message: 'an already-saved refusal names the saved list and its time, and nothing else does' }),
 });
 
 export type ErrorResponse = z.infer<typeof errorBodySchema>;

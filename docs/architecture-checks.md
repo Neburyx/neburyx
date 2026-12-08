@@ -3,7 +3,7 @@
 Several checks run with the unit tests (`pnpm test`, and in CI the `unit` job, which runs the same tests as three jobs, `pnpm test:unit:web`, `pnpm test:unit:api` and `pnpm test:unit:rest`, so each has the cores of its runner) and fail the build when code breaks a structural rule.
 The first lives in `tools/workspace-checks/src/architecture/` and reports the file, line and import that breaks the
 rule. The second, [no domain words in code](#no-domain-words-in-code), lives in `tools/workspace-checks/src/domain-words/`
-and reports the file, line and word. The [web client rules](#the-web-client) are a third group, in the same folder as the first. A fourth, [test containers](#test-containers), reports a container started without the retry helper. A fifth, [pattern events](#pattern-events), reports a statement that changes or removes one. A sixth, [audit routing](#audit-routing), reports an audit event or sink that is not accounted for. A seventh, [the assistant sends no traces](#the-assistant-sends-no-traces), reports a way around the guard on the tracing variables. An eighth, [no schema changes of a source](#no-schema-changes-of-a-source), reports a statement that creates, changes or drops an index or a constraint.
+and reports the file, line and word. The [web client rules](#the-web-client) are a third group, in the same folder as the first. A fourth, [test containers](#test-containers), reports a container started without the retry helper. A fifth, [pattern events](#pattern-events), reports a statement that changes or removes one. A sixth, [audit routing](#audit-routing), reports an audit event or sink that is not accounted for. A seventh, [the assistant sends no traces](#the-assistant-sends-no-traces), reports a way around the guard on the tracing variables. An eighth, [no schema changes of a source](#no-schema-changes-of-a-source), reports a statement that creates, changes or drops an index or a constraint. A ninth, [saved checked lists](#saved-checked-lists), reports a list saved anywhere but its route.
 
 ## No way around the gate
 
@@ -224,6 +224,12 @@ error (three attempts in all) and removes the containers of a failed attempt fir
 The `pattern_events` table is append-only: the database refuses an update, a delete and a truncate (the application role has no right to them, and a trigger stops the owner), and no code may try one.
 The check (`tools/workspace-checks/src/architecture/pattern-events.ts`) reads every source file under `services/`, `apps/`, `packages/`, `tools/` and `ee/` and reports the file and line of an `UPDATE`, a `DELETE FROM` or a `TRUNCATE` of that table, written in any case, with or without the `public` schema or quotes.
 Test files and `services/api/src/testing/` are not read, because they prove that the table refuses these statements; the migration is SQL and is not read. A statement assembled from fragments is for review.
+
+## Saved checked lists
+
+A checked list is saved by one route, `POST /v1/investigations/{id}/checked-lists`, and nothing else: no run end, no close, no read and no job stores one.
+The check (`tools/workspace-checks/src/architecture/saved-lists.ts`) reads every source file under `services/`, `apps/`, `packages/`, `tools/` and `ee/` and reports the file and line of an `INSERT INTO checked_lists` outside the store (`ee/ask/src/agent-run/saved-list-store.ts`), a call of the store's `replaceOwn` outside the route (`ee/ask/src/agent-run/saved-list.ts`), an import of the store or a use of its factory outside the route, the composition that opens it and the extension's entries, and any mention of a saved list in the host's own code under `services/api/src/` (its close, delete, purge, jobs and routes), which leaves a list to the table's cascade; the host's mapping of an extension's refusal (`services/api/src/profile/mount.ts`) passes an already-saved refusal's details on and is the one exception.
+Test files, their `-test-support` modules and `services/api/src/testing/` are not read, because they drive the store to prove its rules.
 
 ## Audit routing
 

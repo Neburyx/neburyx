@@ -280,5 +280,7 @@ function detailsOfRefusal(refusal: ExtensionRefusalFields): Record<string, unkno
   for (const key of ['reason', 'timeoutMs', 'retryAfterMs', 'maxPage', 'maxHops', 'pathResultsCap'] as const) if (key in refusal) details[key] = (refusal as Record<string, unknown>)[key];
   // a run's ID leaves only with the refusal of a second run of the same person, and that refusal always names it
   if (refusal.code === 'CONFLICT' && refusal.reason === 'run-in-progress') details['runId'] = refusal.runId;
+  // a saved list's ID and time leave only with the refusal of a second save of the same run, which is the caller's own list
+  if (refusal.code === 'CONFLICT' && refusal.reason === 'already-saved') Object.assign(details, { savedListId: refusal.savedListId, savedAt: refusal.savedAt });
   return Object.keys(details).length === 0 ? undefined : details;
 }

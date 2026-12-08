@@ -77,6 +77,13 @@ describe('allowedDetails', () => {
     expect(allowedDetails('NOT_FOUND', { maxPage: 50 })).toBeUndefined();
   });
 
+  it('keeps the saved list and its time of an already-saved refusal, and drops them with any other reason', () => {
+    const saved = { savedListId: '00000000-0000-4000-8000-000000000001', savedAt: '2026-12-03T22:14:00.000Z' };
+    expect(allowedDetails('CONFLICT', { reason: 'already-saved', ...saved, runId: '00000000-0000-4000-8000-000000000002' })).toEqual({ reason: 'already-saved', ...saved });
+    expect(allowedDetails('CONFLICT', { reason: 'run-not-ended', ...saved })).toEqual({ reason: 'run-not-ended' });
+    expect(allowedDetails('CONFLICT', { reason: 'already-saved', savedListId: 'not-an-id', savedAt: 'yesterday' })).toEqual({ reason: 'already-saved' });
+  });
+
   it('names a field list for every code', () => {
     expect(Object.keys(ERROR_DETAIL_KEYS).sort()).toEqual([...ERROR_CODES].sort());
   });

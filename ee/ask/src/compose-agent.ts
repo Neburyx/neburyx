@@ -13,6 +13,8 @@ import { createAgentPlanRoute } from './agent-run/plan-route.js';
 import { createAgentRunCheckedListRoute } from './agent-run/checked-list.js';
 import { createAgentRunResultRoute } from './agent-run/result.js';
 import { createRunListBindings, createRunRecordReader } from './agent-run/record.js';
+import { createSaveCheckedListRoute } from './agent-run/saved-list.js';
+import type { SavedListStore } from './agent-run/saved-list-store.js';
 import { createAgentRunStatusRoute } from './agent-run/status.js';
 import { CEILING_LIMITS } from './assistant/host-ceilings.js';
 import { readAnalysisInput } from './assistant/analysis-input.js';
@@ -75,6 +77,8 @@ export interface AgentRuntimeParts {
   readonly queued: () => AuditSink | undefined;
   readonly logger: () => ExtensionLogger | undefined;
   readonly stores?: AgentStoreFactories;
+  /** The saved checked lists, opened with the extension's stores; absent, no list can be saved. */
+  readonly savedLists?: SavedListStore;
   readonly now?: () => number;
   /** A test hook: the lifecycle's own members, to see each is the configured one, and the runs it composed, to decide a wait and verify a run as the owner. */
   readonly onCompose?: (deps: AgentRunDeps, runs: ReturnType<typeof createAgentRuns>) => void;
@@ -238,6 +242,7 @@ export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
   // a run's mask is the caller's choice at start, and no policy masks a run more: the current mask of a run is the one it was bound to
   const currentBinding = (request: ExtensionRequest, sourceId: string, boundMask: boolean) =>
     request.policyVersion === undefined || request.mappingVersion === undefined ? undefined : { policyVersion: request.policyVersion(sourceId), mappingVersion: request.mappingVersion(sourceId), mask: boundMask };
+  const readRecord = createRunRecordReader({ store, resolveScope: resolveRecordScope, expire: runs.expire, planVersion: configuration.descriptor.version });
   const routes = [
     createAgentPlanRoute({ descriptor: configuration.descriptor, limits: configuration.settings.limits }),
     createAgentRunStartRoute({ start: runs.start, cancel: runs.cancel, descriptor: configuration.descriptor, planOf: planOfWith(configuration.settings.heavyStepPercent), durable: parts.durable }),
@@ -246,7 +251,8 @@ export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
     createAgentRunContinuationRoute({ store, resolveScope: resolveRecordScope }),
     createAgentRunDecisionRoute({ store, resolveScope: resolveRecordScope, decide: runs.decide, accessLost: runs.accessLost, durable: parts.durable }),
     createAgentRunCheckedListRoute({ store, expire: runs.expire, reap: runs.reap, bindingsOf: createRunListBindings({ resolveScope: resolveRecordScope, planVersion: configuration.descriptor.version }), ...(reader.events === undefined ? {} : { runEvents: reader.events }) }),
-    createAgentRunResultRoute({ readRecord: createRunRecordReader({ store, resolveScope: resolveRecordScope, expire: runs.expire, planVersion: configuration.descriptor.version }), bounds: { hops: PLAN_CONSTANTS.widenHops, windowsDays: PLAN_CONSTANTS.widenWindowsDays } }),
+    createAgentRunResultRoute({ readRecord, bounds: { hops: PLAN_CONSTANTS.widenHops, windowsDays: PLAN_CONSTANTS.widenWindowsDays } }),
+    ...(parts.savedLists === undefined ? [] : [createSaveCheckedListRoute({ runs: store, readRecord, lists: parts.savedLists, durable: parts.durable, newId: context.newId })]),
   ];
   let stopping: Promise<void> | undefined;
   const stop = (): Promise<void> =>

@@ -252,6 +252,13 @@ describe('the reason of an unavailable source', () => {
     expect(validateErrorResponse(notAllowed)).toBe(true);
   });
 
+  it('answers an already-saved CONFLICT with the saved list and its time, valid in the committed document', () => {
+    const saved = { savedListId: '00000000-0000-4000-8000-000000000001', savedAt: '2026-12-03T22:14:00.000Z' };
+    const body = errorResponse('CONFLICT', 'tr-8', { reason: 'already-saved', ...saved });
+    expect(body).toEqual({ error: { code: 'CONFLICT', ...CONFLICT_ENTRIES['already-saved'], traceId: 'tr-8', details: { reason: 'already-saved', ...saved } } });
+    expect(validateErrorResponse(body)).toBe(true);
+  });
+
   it('answers a CONFLICT with no reason, or one that is not its own, with the plain message and no details', () => {
     for (const details of [undefined, {}, { reason: 'unreachable' }]) {
       const body = errorResponse('CONFLICT', 'tr-7', details);

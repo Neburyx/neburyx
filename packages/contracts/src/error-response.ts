@@ -61,7 +61,7 @@ const conflictVariants = CONFLICT_REASONS.map((reason) =>
     message: z.literal(CONFLICT_ENTRIES[reason].message),
     retryable: z.literal(CONFLICT_ENTRIES[reason].retryable),
     traceId: z.string().min(1),
-    details: z.strictObject({ reason: z.literal(reason), ...(reason === 'investigation-read-only' ? { status: z.enum(READ_ONLY_STATUSES).optional() } : {}), ...(reason === 'source-changed' ? { sourceState: z.enum(SOURCE_CHANGED_STATES) } : {}), ...(reason === 'lookup-approval-expired' ? { approvalMinutes: errorDetailsSchema.shape.approvalMinutes.unwrap() } : {}), ...(reason === 'run-in-progress' ? { runId: errorDetailsSchema.shape.runId.unwrap() } : {}) }),
+    details: z.strictObject({ reason: z.literal(reason), ...(reason === 'investigation-read-only' ? { status: z.enum(READ_ONLY_STATUSES).optional() } : {}), ...(reason === 'source-changed' ? { sourceState: z.enum(SOURCE_CHANGED_STATES) } : {}), ...(reason === 'lookup-approval-expired' ? { approvalMinutes: errorDetailsSchema.shape.approvalMinutes.unwrap() } : {}), ...(reason === 'run-in-progress' ? { runId: errorDetailsSchema.shape.runId.unwrap() } : {}), ...(reason === 'already-saved' ? { savedListId: errorDetailsSchema.shape.savedListId.unwrap(), savedAt: errorDetailsSchema.shape.savedAt.unwrap() } : {}) }),
   }),
 );
 

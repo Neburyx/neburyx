@@ -175,7 +175,8 @@ function checkExtensionRows(inventory: readonly InventoryRow[], byPath: Readonly
   for (const [path, rows] of rowsOfFile) {
     const file = byPath.get(path);
     if (file === undefined) continue;
-    const durable = rows.filter((row) => row.path === 'durable');
+    // a privileged event of the extension is written on the attached durable writer, through the transaction of its change: held to the durable writer's rules too
+    const durable = rows.filter((row) => row.path === 'durable' || row.path === 'privileged');
     const queued = rows.filter((row) => row.path === 'queued');
     const calls = extensionRecordCalls(file.text);
     for (const row of queued) {

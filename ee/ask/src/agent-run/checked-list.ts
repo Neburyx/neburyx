@@ -21,6 +21,7 @@ import {
   type AgentStepOutcomeCode,
   type ExtensionRequest,
   type ExtensionRoute,
+  type SavedCheckedListDocument,
 } from '@neburyx/contracts';
 import { hasResultOf, stepStateOf, type EndedState, type RunRow, type StepCount, type StepState, type SummaryEntry } from './model.js';
 import type { StartRequest } from './lifecycle.js';
@@ -89,6 +90,9 @@ const REASON_OF_STEP: Readonly<Record<NonNullable<SummaryEntry['reason']>, Agent
 
 /** The state of a stored call: the run's own mapping, with a call that a cancel or a deadline stopped read as stopped. */
 const callStateOf = (entry: AgentRunEntry): StepState => stepStateOf(entry.outcome, entry.outcome === 'cancelled' || entry.outcome === 'deadline', entry.reached);
+
+/** The distinct keys a check's calls hold, in the order they were read. */
+const keysOf = (calls: readonly AgentRunEntry[]): string[] => [...new Set(calls.flatMap((entry) => entry.references))];
 
 interface CheckState {
   readonly state: AgentCheckState;
@@ -171,7 +175,11 @@ const countOf = (count: StepCount): AgentCheckFigure['count'] => (count.quality 
 
 /** The `read` figures of a read check: the distinct keys its calls hold, counted per element kind (an entity, or a relationship of any form); a kind with none has no figure. Starting points are among them. */
 function readFigures(calls: readonly AgentRunEntry[], sourceId: string, display: Display): AgentCheckFigure[] {
-  const keys = [...new Set(calls.flatMap((entry) => entry.references))].filter((each) => display.bindings !== 'current' || display.readable.has(each));
+  return readFiguresOf(keysOf(calls).filter((each) => display.bindings !== 'current' || display.readable.has(each)), sourceId);
+}
+
+/** The `read` figures of distinct keys: one per element kind that has any, entities before relationships. */
+function readFiguresOf(keys: readonly string[], sourceId: string): AgentCheckFigure[] {
   let entities = 0;
   let relationships = 0;
   for (const key of keys) {
@@ -208,7 +216,7 @@ const STORED: Display = { bindings: 'stored' };
 function shownFigures(calls: readonly AgentRunEntry[], figures: readonly AgentCheckFigure[], display: Display): AgentCheckFigure[] {
   if (display.bindings === 'stored') return [...figures];
   if (display.bindings === 'stale') return figures.filter((figure) => figure.kind === 'fixed');
-  const whole = calls.every((entry) => entry.references.every((each) => display.readable.has(each)));
+  const whole = keysOf(calls).every((each) => display.readable.has(each));
   return whole ? [...figures] : figures.filter((figure) => figure.kind === 'fixed' || figure.kind === 'read');
 }
 
@@ -241,6 +249,8 @@ export interface ListOptions {
   readonly patternsChanged?: boolean;
   /** The list is read from the run's audit events, not its record; `incomplete` when the audit does not hold the whole run. */
   readonly audit?: { readonly incomplete: boolean };
+  /** Given each check's ID with the distinct keys of its calls, in the list's order: the references a saved list keeps with the check. */
+  readonly collect?: (checkId: string, keys: readonly string[]) => void;
 }
 
 /** A run that ended before its plan did: a check it has no call and no note of was not reached, rather than not recorded. */
@@ -266,18 +276,16 @@ export function checkedListOf(row: Pick<RunRow, 'id' | 'state' | 'cause' | 'sour
   for (const step of row.summary) {
     const outcomes = step.outcomes ?? [];
     if (step.key === RUN_PATTERNS) {
-      items.push(...patternItems(outcomes, byStep.get(RUN_PATTERNS) ?? [], byId, patternVersion, labels, row.sourceId, leads, display, { considered: row.patternsConsidered ?? 0, early }));
+      items.push(...patternItems(outcomes, byStep.get(RUN_PATTERNS) ?? [], byId, patternVersion, labels, row.sourceId, leads, display, { considered: row.patternsConsidered ?? 0, early }, options.collect));
       continue;
     }
     const codes = outcomes.map((outcome) => outcome.code);
     const calls = byStep.get(step.key) ?? [];
     const fallback = step.reason !== undefined ? REASON_OF_STEP[step.reason] : early && step.state === 'not run' ? 'not-reached' : step.key === WIDEN ? 'not-mapped' : 'not-recorded';
     items.push(itemOf(step.key, plan, built(calls, codes, fallback, display, (state) => stepFigures(step, calls, state, row.sourceId, leads, display))));
+    options.collect?.(step.key, keysOf(calls));
   }
-  const counts = Object.fromEntries(AGENT_CHECK_STATES.flatMap((state) => {
-    const count = items.filter((item) => item.state === state).length;
-    return count === 0 ? [] : [[state, count]];
-  }));
+  const counts = countsOf(items);
   const limit = options.audit === undefined && row.state === 'limit-reached' && row.cause !== undefined && LIMITS.has(row.cause) ? (row.cause as AgentCheckLimit) : undefined;
   return {
     runId: row.id,
@@ -288,6 +296,39 @@ export function checkedListOf(row: Pick<RunRow, 'id' | 'state' | 'cause' | 'sour
     ...(limit === undefined ? {} : { resultKind: 'partial' as const, limit }),
     ...(options.audit === undefined ? {} : { source: 'audit' as const, ...(options.audit.incomplete ? { incomplete: true as const } : {}) }),
     counts,
+    items,
+  };
+}
+
+/** What a reader may see of a saved list's figures: `stale` when the policy, the mapping or the source changed since the save, else `current` with the keys the gate returned to the reader now. */
+export type SavedListDisplay = Exclude<Display, { readonly bindings: 'stored' }>;
+
+const countsOf = (items: readonly AgentCheckedListItem[]): AgentCheckedListResponse['counts'] =>
+  Object.fromEntries(AGENT_CHECK_STATES.flatMap((state) => {
+    const count = items.filter((item) => item.state === state).length;
+    return count === 0 ? [] : [[state, count]];
+  }));
+
+/**
+ * The checked list of a saved document as the reader may see it now, from the document alone: its checks with their stored IDs, versions, labels, states and reasons, never the current plan's. A check all of whose references are readable keeps
+ * every figure; one with any withheld keeps its fixed figures and its `read` figures counted again from the readable references, and no other; a stale display keeps only the fixed figures. Nothing says a figure was withheld.
+ */
+export function savedListOf(document: SavedCheckedListDocument, display: SavedListDisplay, planChanged: boolean): AgentCheckedListResponse {
+  const items = document.items.map(({ check, refs }): AgentCheckedListItem => {
+    const fixed = check.figures.filter((figure) => figure.kind === 'fixed');
+    if (display.bindings === 'stale') return { ...check, figures: fixed };
+    const keys = refs.flatMap((at) => document.references[at] ?? []);
+    if (keys.every((key) => display.readable.has(key))) return check;
+    const read = check.figures.some((figure) => figure.kind === 'read') ? readFiguresOf(keys.filter((key) => display.readable.has(key)), document.sourceId) : [];
+    return { ...check, figures: [...read, ...fixed] };
+  });
+  return {
+    runId: document.runId,
+    runState: document.runState,
+    planVersion: document.bindings.planVersion,
+    ...(planChanged ? { planChanged: true as const } : {}),
+    ...(document.resultKind === undefined || document.limit === undefined ? {} : { resultKind: document.resultKind, limit: document.limit }),
+    counts: countsOf(items),
     items,
   };
 }
@@ -334,7 +375,7 @@ function stepFigures(step: SummaryEntry, calls: readonly AgentRunEntry[], state:
  * Each pattern the plan considered, by its position, with the calls its `pattern-called` links name and the codes noted with its position; then the patterns past the plan's limit, as one check of the plan with their number. A pattern
  * that returned a result has its elements read, the starting points it searched, one call each (of those it had, when the plan noted those it could not afford), and its findings among the leads shown.
  */
-function patternItems(outcomes: readonly Outcome[], stepCalls: readonly AgentRunEntry[], byId: ReadonlyMap<string, AgentRunEntry>, version: AgentCheckedListItem['version'], labels: readonly string[] | undefined, sourceId: string, leads: Leads, display: Display, plan: { readonly considered: number; readonly early: boolean }): AgentCheckedListItem[] {
+function patternItems(outcomes: readonly Outcome[], stepCalls: readonly AgentRunEntry[], byId: ReadonlyMap<string, AgentRunEntry>, version: AgentCheckedListItem['version'], labels: readonly string[] | undefined, sourceId: string, leads: Leads, display: Display, plan: { readonly considered: number; readonly early: boolean }, collect?: ListOptions['collect']): AgentCheckedListItem[] {
   const byTool = (position: number): AgentRunEntry[] => stepCalls.filter((entry) => entry.tool === packPatternToolName(position));
   const called = stepCalls.flatMap((entry) => {
     const position = positionOfTool(entry.tool);
@@ -357,12 +398,14 @@ function patternItems(outcomes: readonly Outcome[], stepCalls: readonly AgentRun
         ...(state === 'partial' ? [UNREAD] : []),
       ];
     };
+    collect?.(`${RUN_PATTERNS}:${position}`, keysOf(calls));
     return itemOf(`${RUN_PATTERNS}:${position}`, version, built(calls, own.map((outcome) => outcome.code), plan.early ? 'not-reached' : 'not-recorded', display, figuresOf), shownLabel(labels?.[position]));
   });
   const past = outcomes.find((outcome) => outcome.code === 'over-plan-limit');
   if (past !== undefined) {
     const figures: AgentCheckFigure[] = past.count === undefined ? [] : [{ kind: 'fixed', unit: 'patterns', count: countOf(past.count) }];
     items.push({ checkId: AGENT_CHECK_PAST_LIMIT, version, state: 'not-run', reason: 'over-limit', reasonClass: 'plan', figures });
+    collect?.(AGENT_CHECK_PAST_LIMIT, []);
   }
   return items;
 }
@@ -374,9 +417,8 @@ const UNREADABLE = (): ExtensionRefusal => new ExtensionRefusal({ code: 'SOURCE_
  * is not charged. A refusal of the gate is the answer; any other failure is the one stable answer. Nothing is cached: each display reads again.
  */
 async function reauthorized(request: ExtensionRequest, row: RunRow): Promise<ReadonlySet<string>> {
-  const keys = [...new Set(row.entries.flatMap((entry) => entry.references))];
   try {
-    return await readableKeys(request, row, keys);
+    return await readableKeys(request, row, keysOf(row.entries));
   } catch (caught) {
     throw caught instanceof ExtensionRefusal ? caught : UNREADABLE();
   }

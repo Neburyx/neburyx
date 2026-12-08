@@ -14,7 +14,7 @@ export const ERROR_DETAIL_KEYS: Readonly<Record<ErrorCode, readonly DetailKey[]>
   PARTIAL_RESULT: ['retained', 'requested'],
   EVIDENCE_NOT_AVAILABLE: [],
   CONFLICTED_VIEW_VERSION: [],
-  CONFLICT: ['reason', 'status', 'sourceState', 'approvalMinutes', 'runId'],
+  CONFLICT: ['reason', 'status', 'sourceState', 'approvalMinutes', 'runId', 'savedListId', 'savedAt'],
   EXPORT_FAILED: [],
   ASK_UNSUPPORTED: ['reason'],
   ASK_INTENT_INVALID: [],
@@ -56,6 +56,7 @@ export function allowedDetails(code: ErrorCode, details: unknown): ErrorDetails 
   if (code === 'CONFLICT' && allowed['reason'] !== 'source-changed') delete allowed['sourceState'];
   if (code === 'CONFLICT' && allowed['reason'] !== 'lookup-approval-expired') delete allowed['approvalMinutes'];
   if (code === 'CONFLICT' && allowed['reason'] !== 'run-in-progress') delete allowed['runId'];
+  if (code === 'CONFLICT' && allowed['reason'] !== 'already-saved') for (const key of ['savedListId', 'savedAt']) delete allowed[key];
   if (code === 'INVALID_REQUEST' && allowed['reason'] !== 'export-too-large') for (const key of ['maxEntities', 'maxRelationships', 'maxAggregates', 'exceeded']) delete allowed[key];
   if (Object.keys(allowed).length === 0) return undefined;
   const parsed = errorDetailsSchema.safeParse(allowed);

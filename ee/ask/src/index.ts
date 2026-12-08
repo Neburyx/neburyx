@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { SUMMARY_DEFAULTS, THREAD_READ_TURNS_DEFAULT, type AskClassifier, type ConfigureContext, type ConfigureOutcome, type ConfigureWarning, type AskFolder, type CaseSummarizer, type AuditSink, type StoreContext, type ExtensionLogger, type MountedStores, type ProfileExtension, type RecordQueue } from '@neburyx/contracts';
+import { SUMMARY_DEFAULTS, THREAD_READ_TURNS_DEFAULT, type AskClassifier, type ConfigureContext, type ConfigureOutcome, type ConfigureWarning, type AskFolder, type CaseSummarizer, type AuditSink, type StoreContext, type ExtensionLogger, type ExtensionRoute, type MountedStores, type ProfileExtension, type RecordQueue } from '@neburyx/contracts';
 import { createCheckRunner, type CheckRunner } from '@neburyx-kit/grounded-answers';
 import { createAuditedModelCall, createProductAuditAdapter, createFailureReporter, configureProvider, createTextModel, featureSwitches, productProviderOf, type AiFeatureSwitches, type AuditedModelCall, type ModelProvider, type ProviderConfiguration } from '@neburyx/ee-ai-runtime';
 import { configureAsk, optionalFolderChoice, type AskConfiguration } from './configure.js';
@@ -15,6 +15,9 @@ import { queuedAssistantRunStore } from './assistant/queued-run-store.js';
 import { createPgAssistantRunStore, type AssistantRunStore } from './assistant/run-store.js';
 import { createPgAssistantThreadStore, type AssistantThreadStore } from './assistant/thread-store.js';
 import { createPgAssistantPendingStore, type AssistantPendingStore } from './assistant/pending-store.js';
+import { createPgSavedListStore, type SavedListStore } from './agent-run/saved-list-store.js';
+import { createShowSavedListRoute } from './agent-run/saved-list.js';
+import { AGENT_PLAN_DESCRIPTOR } from './agent/plan.js';
 import { createAssistantThreadRoute } from './assistant/thread-route.js';
 import { ceilingsOf } from './assistant/host-ceilings.js';
 import { createScreeningRoute } from './assistant/screening-route.js';
@@ -74,6 +77,8 @@ export { AssistantRunGuardError, createMemoryAssistantRunStore, createPgAssistan
 export { createMemoryAssistantThreadStore, createPgAssistantThreadStore, type AssistantThreadStore } from './assistant/thread-store.js';
 /** @public The lifecycle of an agent run: the module the agent's start route calls, its stores and its limits. */
 export { AgentRunStoreError, DecisionNotRecordedError, DEFAULT_RUN_LIMITS, DEFAULT_WAIT_EXPIRY_MS, RUN_RANGES, RUN_VARIABLES, readRunSettings, type RunSettings, RUN_CLOSED_ACTION, RUN_EXPIRED_ACTION, RUN_REFUSED_ACTION, RUN_REMOVAL_FAILED_ACTION, RUN_STARTED_ACTION, RUN_UNCONFIRMED_ACTION, createAgentRuns, createAgentRunStatusRoute, createAgentRunCancelRoute, type AgentRunCancelOptions, createAgentRunStartRoute, RUN_ANSWER_NOT_KEPT_ACTION, type AgentRunStartOptions, createRunRecordReader, type RunRecordAnswer, type RunRecordOptions, type AgentRunStatusOptions, type CurrentBinding, createMemoryAgentRunStore, createPgAgentRunStore, createPgRunAuditReader, runEventsOf, runTraceOf, type RunAuditEvidence, type RunAuditReader, type RunEventsReader, descriptorFault, type AgentRunDeps, type AgentRunStore, type RemovalHook, type PlanDescriptor, type PlanResult, type RunDispatchContext, type RunHandle, type RunLimits, type RunPlan, type ScopeResolution, type StartInput, type StartRequest, type StartResult, type StepAnswer } from './agent-run/index.js';
+/** @public Test hooks for the saved checked lists: the services/api integration tests run the real store and the save route on a Postgres. */
+export { contentHashOf, createPgSavedListStore, createSaveCheckedListRoute, SavedListTakenError, type SavedListStore } from './agent-run/index.js';
 /** @public Test hooks for the confirmations that wait for the analyst: the services/api tests and the suites build the assistant with the in-memory store, and the integration test runs the real store on a Postgres. */
 export { createMemoryAssistantPendingStore, createPgAssistantPendingStore, type AssistantPendingStore, type MemoryAssistantPendingStore } from './assistant/pending-store.js';
 /** @public The instructions of that test. */
@@ -158,6 +163,8 @@ interface EnterpriseExtensionOptions {
   readonly agentStores?: AgentStoreFactories;
   /** Only a test sets this: sees the lifecycle's members as they are composed. */
   readonly onAgentCompose?: AgentRuntimeParts['onCompose'];
+  /** Only a test sets this: the saved checked lists' store, in place of the one over the application's database. */
+  readonly savedListStore?: (context: StoreContext) => SavedListStore;
 }
 
 export function createEnterpriseExtension(options: EnterpriseExtensionOptions = {}): EnterpriseExtension {
@@ -201,6 +208,8 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   /** The extension is loaded for the agent alone: the provider features' routes are not mounted. */
   let agentOnly = false;
   let agentRuntime: AgentRuntime | undefined;
+  /** The read of a saved checked list: mounted once the stores are open, whether or not the agent is available. */
+  let savedListRoute: ExtensionRoute | undefined;
   const reportFailure = createFailureReporter(() => logger);
   /** The text model of the model runtime as the provider the audited call takes. */
   const textProviderOf = (given: Parameters<typeof createTextModel>[0]): ModelProvider => productProviderOf(createTextModel(given));
@@ -394,9 +403,12 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       assistantRuns = assistantStore === undefined ? undefined : queuedAssistantRunStore(assistantStore, () => recordQueue);
       assistantThreads = features.assistant ? (options.assistantThreadStore ?? createPgAssistantThreadStore)(context) : undefined;
       assistantPending = features.assistant ? (options.assistantPendingStore ?? createPgAssistantPendingStore)(context) : undefined;
+      // saved lists stay readable wherever the extension loads, the agent on or off
+      const savedLists = (options.savedListStore ?? createPgSavedListStore)(context);
+      savedListRoute = createShowSavedListRoute({ lists: savedLists, planVersion: () => (agentState.status === 'configured' ? agentState.configuration.descriptor.version : AGENT_PLAN_DESCRIPTOR.version) });
       agentRuntime =
         agentState.status === 'configured'
-          ? openAgentRuntime({ configuration: agentState.configuration, context, durable: () => durableAudit, queued: () => queuedAudit, logger: () => logger, ...(options.agentStores === undefined ? {} : { stores: options.agentStores }), ...(options.now === undefined ? {} : { now: options.now }), ...(options.onAgentCompose === undefined ? {} : { onCompose: options.onAgentCompose }) })
+          ? openAgentRuntime({ configuration: agentState.configuration, context, savedLists, durable: () => durableAudit, queued: () => queuedAudit, logger: () => logger, ...(options.agentStores === undefined ? {} : { stores: options.agentStores }), ...(options.now === undefined ? {} : { now: options.now }), ...(options.onAgentCompose === undefined ? {} : { onCompose: options.onAgentCompose }) })
           : undefined;
       const openedAgent = agentRuntime;
       const removals: (() => void)[] = [];
@@ -429,7 +441,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
           await openedAgent?.stop();
         },
         close: () =>
-          (closing ??= (retentionTimer === undefined ? undefined : clearInterval(retentionTimer), Promise.allSettled([store?.close(), summaryStore?.close(), assistantStore?.close(), assistantThreads?.close(), assistantPending?.close(), openedAgent?.stop()]).then((results) => {
+          (closing ??= (retentionTimer === undefined ? undefined : clearInterval(retentionTimer), Promise.allSettled([store?.close(), summaryStore?.close(), assistantStore?.close(), assistantThreads?.close(), assistantPending?.close(), openedAgent?.stop(), savedLists.close()]).then((results) => {
             const failed = results.find((result) => result.status === 'rejected');
             if (failed?.status === 'rejected') throw failed.reason;
           }))),
@@ -437,7 +449,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     },
     // read when the application mounts the routes, after `configure` and `openStores`: an agent-only load mounts no route of the provider features, and the agent's routes only once its stores are open
     get routeGroups() {
-      return [{ routes: [...(agentOnly ? [] : guarded.flatMap((group) => group.routes)), ...(agentRuntime?.routes ?? [])] }];
+      return [{ routes: [...(agentOnly ? [] : guarded.flatMap((group) => group.routes)), ...(agentRuntime?.routes ?? []), ...(savedListRoute === undefined ? [] : [savedListRoute])] }];
     },
   };
 }

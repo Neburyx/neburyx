@@ -215,6 +215,15 @@ describe('the rows of the extension', () => {
     expect(run(durableFile('await storeNotesRead(durable, request, scope).catch(() => undefined);'), rows(DURABLE_PATH, 'durable'))).toMatchObject([{ specifier: 'storeNotesRead', reason: expect.stringContaining('swallows') }]);
   });
 
+  it('holds a privileged row of the extension to the durable writer, awaited and through the transaction, next to a queued refusal', () => {
+    const SAVE_PATH = 'ee/ask/src/lists/save.ts';
+    const inventory = `${INVENTORY}\n| \`list.save\` | success | privileged | \`${SAVE_PATH}\` | privileged |\n| \`list.save.refused\` | refused | queued | \`${SAVE_PATH}\` | a refusal |`;
+    const saveFile = (body: string) => ({ path: SAVE_PATH, text: `const LIST_SAVE_ACTION = 'list.save';\nconst LIST_SAVE_REFUSED_ACTION = 'list.save.refused';\n${body}\nrefusalAudit.record(refused).catch(() => undefined);` });
+    expect(run(saveFile('await writer.record(event, { transaction });'), inventory)).toEqual([]);
+    expect(run(saveFile('writer.record(event, { transaction });'), inventory)).toMatchObject([{ specifier: 'writer', reason: expect.stringContaining('awaited') }]);
+    expect(run(saveFile('await writer.record(event);'), inventory)).toMatchObject([{ specifier: 'list.save', reason: expect.stringContaining('{ transaction }') }]);
+  });
+
   it('reports an event of the extension that has no row, and a row whose file is not the one that writes it', () => {
     expect(run(durableFile('await writer.record(event);'), INVENTORY)).toMatchObject([{ file: DURABLE_PATH, specifier: 'notes.read', reason: expect.stringContaining('not in docs/audit-events.md') }]);
     expect(run(durableFile('await writer.record(event);'), rows('ee/ask/src/notes/other.ts', 'durable'))).toMatchObject([{ file: AUDIT_INVENTORY_PATH, specifier: 'notes.read' }, { file: DURABLE_PATH, reason: expect.stringContaining('not among the writers') }]);

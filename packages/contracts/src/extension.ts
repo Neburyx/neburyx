@@ -276,8 +276,8 @@ export interface ExtensionRoute {
   /** Required for a `POST` route and refused on a `GET` route: the strict schema of the body. */
   readonly requestSchema?: ZodType;
   readonly responseSchema: ZodType;
-  /** The HTTP status of the route's answer when it is not 200: 202 for a request that was accepted and is carried out after the answer. */
-  readonly successStatus?: 202;
+  /** The HTTP status of the route's answer when it is not 200: 201 for a request that created what it names, 202 for a request that was accepted and is carried out after the answer. */
+  readonly successStatus?: 201 | 202;
   /** A route that may send events before its answer to a client that asked for a stream. Never together with `idempotent`: the application refuses to start. */
   readonly stream?: ExtensionRouteStream;
   /** False when the feature of the route is switched off: the application then reads nothing of the request, as with the switch off, and the handler gives the refusal. Absent, the route is live. */
@@ -420,11 +420,12 @@ const rateLimitedRefusalSchema = z.object({ name: named, code: z.literal('RATE_L
 const sourceUnavailableRefusalSchema = z
   .object({ name: named, code: z.literal('SOURCE_UNAVAILABLE'), reason: z.enum(SOURCE_UNAVAILABLE_REASONS), retryAfterMs: z.number().int().nonnegative().optional() })
   .refine((fields) => fields.retryAfterMs === undefined || fields.reason === 'repeated-timeouts', { message: 'only repeated-timeouts has a wait' });
-/** A refusal of a run names a reason about the saved pattern it names, a closed investigation or a run of the caller's still in progress (with its ID, and only then), no other reason of `CONFLICT`. */
-const EXTENSION_CONFLICT_REASONS = ['pattern-changed', 'pattern-unavailable', 'investigation-read-only', 'run-in-progress', 'record-no-longer-valid', 'run-not-ended'] as const;
+/** A refusal of a run names a reason about the saved pattern it names, a closed investigation, a run of the caller's still in progress (with its ID, and only then) or a list already saved (with the list and its time, and only then), no other reason of `CONFLICT`. */
+const EXTENSION_CONFLICT_REASONS = ['pattern-changed', 'pattern-unavailable', 'investigation-read-only', 'run-in-progress', 'record-no-longer-valid', 'run-not-ended', 'already-saved'] as const;
 const conflictRefusalSchema = z
-  .object({ name: named, code: z.literal('CONFLICT'), reason: z.enum(EXTENSION_CONFLICT_REASONS), runId: errorDetailsSchema.shape.runId })
-  .refine((fields) => (fields.reason === 'run-in-progress') === (fields.runId !== undefined), { message: 'a run-in-progress refusal names the run, and nothing else does' });
+  .object({ name: named, code: z.literal('CONFLICT'), reason: z.enum(EXTENSION_CONFLICT_REASONS), runId: errorDetailsSchema.shape.runId, savedListId: errorDetailsSchema.shape.savedListId, savedAt: errorDetailsSchema.shape.savedAt })
+  .refine((fields) => (fields.reason === 'run-in-progress') === (fields.runId !== undefined), { message: 'a run-in-progress refusal names the run, and nothing else does' })
+  .refine((fields) => (fields.reason === 'already-saved') === (fields.savedListId !== undefined) && (fields.savedListId === undefined) === (fields.savedAt === undefined), { message: 'an already-saved refusal names the saved list and its time, and nothing else does' });
 
 const refusalSchemas = [
   aiOffRefusalSchema,
@@ -468,11 +469,13 @@ export class ExtensionRefusal extends Error {
   readonly maxHops: number | undefined;
   readonly pathResultsCap: number | undefined;
   readonly runId: string | undefined;
+  readonly savedListId: string | undefined;
+  readonly savedAt: string | undefined;
 
   constructor(fields: ExtensionRefusalFields) {
     super();
     this.name = EXTENSION_REFUSAL_NAME;
-    const held: { code: string; reason?: string; audited?: boolean; timeoutMs?: number; retryAfterMs?: number; maxPage?: number; maxHops?: number; pathResultsCap?: number; runId?: string } = fields;
+    const held: { code: string; reason?: string; audited?: boolean; timeoutMs?: number; retryAfterMs?: number; maxPage?: number; maxHops?: number; pathResultsCap?: number; runId?: string; savedListId?: string; savedAt?: string } = fields;
     this.code = fields.code;
     this.reason = held.reason;
     this.audited = held.audited;
@@ -482,6 +485,8 @@ export class ExtensionRefusal extends Error {
     this.maxHops = held.maxHops;
     this.pathResultsCap = held.pathResultsCap;
     this.runId = held.runId;
+    this.savedListId = held.savedListId;
+    this.savedAt = held.savedAt;
   }
 }
 
