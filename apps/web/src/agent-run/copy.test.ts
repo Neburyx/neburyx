@@ -69,9 +69,16 @@ describe('the words of the run view', () => {
     expect(stepsRanLine('1:12', 'finished', steps, true)).toBe('1:12 · 2 of 5 phases ran · partial');
     expect(stepsRanLine('0:31', 'cancelled', steps, true)).toBe('0:31 · 2 of 5 phases ran');
     expect(stepsRanLine('0:58', 'failed', steps, true)).toBe('0:58 · 2 of 5 phases ran');
-    expect(endCountsLine([...steps, { key: 'x', producesLeads: false, state: 'stopped' }], true)).toBe('1 phases completed, 1 partial, 1 failed, 2 not run. See what was checked.');
-    expect(endCountsLine(steps, false)).toBe('1 phases completed, 1 partial, 1 failed, 1 not run.');
+    expect(endCountsLine([...steps, { key: 'x', producesLeads: false, state: 'stopped' }], true)).toBe('1 phase completed, 1 partial, 1 failed, 2 not run. See what was checked.');
+    expect(endCountsLine(steps, false)).toBe('1 phase completed, 1 partial, 1 failed, 1 not run.');
     expect(planLine('3c9e1f', 7)).toBe('Plan 3c9e1f · 7 phases');
+  });
+
+  it('say phase for one completed phase and phases for none or more', () => {
+    const done = (n: number) => Array.from({ length: n }, (_, index) => ({ key: `p${index}`, producesLeads: false, state: 'done' as const }));
+    expect(endCountsLine(done(0), false)).toBe('0 phases completed, 0 partial, 0 not run.');
+    expect(endCountsLine(done(1), false)).toBe('1 phase completed, 0 partial, 0 not run.');
+    expect(endCountsLine(done(2), false)).toBe('2 phases completed, 0 partial, 0 not run.');
   });
 
   it('count a phase in its unit, the rows a read phase read and what an analysis phase found, with the label after the number', () => {

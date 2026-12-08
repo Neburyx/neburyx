@@ -159,7 +159,7 @@ export const stepsRanLine = (time: string, state: RunState, steps: StepsOfRun, p
 export function endCountsLine(steps: StepsOfRun, checkedListShown: boolean): string {
   const count = (...states: StepState[]): number => steps.filter((step) => states.includes(step.state)).length;
   const others = (['refused', 'failed'] as const).filter((state) => count(state) > 0).map((state) => `${count(state)} ${state}`);
-  return `${[`${count('done')} phases completed`, `${count('partial')} partial`, ...others, `${count('not run', 'stopped')} not run`].join(', ')}.${checkedListShown ? ' See what was checked.' : ''}`;
+  return `${[`${count('done')} ${count('done') === 1 ? 'phase' : 'phases'} completed`, `${count('partial')} partial`, ...others, `${count('not run', 'stopped')} not run`].join(', ')}.${checkedListShown ? ' See what was checked.' : ''}`;
 }
 
 /** The name of each phase of the plan by its key, in the server's order. A key the table lacks shows the generic name. */
