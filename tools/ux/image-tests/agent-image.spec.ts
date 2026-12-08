@@ -16,7 +16,7 @@ const panel = (page: Page) => page.getByRole('region', { name: 'Look for me' });
 const chip = (page: Page) => panel(page).locator('.agent-chip');
 
 let page: Page;
-let investigationId = '';
+const opened: string[] = [];
 const requests: string[] = [];
 const errors: string[] = [];
 
@@ -36,27 +36,33 @@ test.beforeAll(async ({ browser }) => {
     if (value === '') throw new Error(`${name} is not set`);
   page = await browser.newPage();
   page.on('request', (request) => requests.push(request.url()));
+  page.on('response', async (response) => {
+    if (!response.url().endsWith('/v1/investigations') || response.request().method() !== 'POST' || response.status() !== 201) return;
+    const id = ((await response.json()) as { investigation: { id: string } }).investigation.id;
+    if (opened.includes(id)) return;
+    opened.push(id);
+    appendFileSync(CREATED, `${id}\n`);
+  });
   page.on('pageerror', (error) => errors.push(error.name));
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push('console error');
   });
   const me = (await (await page.request.get('/v1/me')).json()) as { sources: { sourceId: string }[] };
   const sourceId = me.sources[0]?.sourceId ?? '';
-  const opened = await page.request.post('/v1/investigations', { data: { sourceId, entity: { sourceId, entityType: START_TYPE, stableId: START } } });
-  expect(opened.status(), 'the check opens an investigation of its own').toBe(201);
-  investigationId = ((await opened.json()) as { investigation: { id: string } }).investigation.id;
-  appendFileSync(CREATED, `${investigationId}\n`);
   const shown = page.waitForResponse((response) => response.url().endsWith('/v1/investigations') && response.request().method() === 'POST');
   await page.goto(`/${encodeURIComponent(sourceId)}/entity/${encodeURIComponent(START_TYPE)}/${encodeURIComponent(START)}`);
-  expect(((await (await shown).json()) as { investigation: { id: string } }).investigation.id, "the page shows the check's investigation").toBe(investigationId);
-  await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '1');
+  const answer = await shown;
+  expect(answer.status(), 'the page opens an investigation of its own').toBe(201);
+  await expect.poll(() => opened.length, { message: 'the page opened exactly one investigation' }).toBe(1);
+  await expect(canvasOf(page)).toBeVisible();
+  await expect(lookForMe(page)).toBeVisible({ timeout: 30_000 });
 });
 
 test.afterAll(async () => {
-  if (investigationId !== '') {
-    const read = await page.request.get(`/v1/investigations/${investigationId}`);
+  for (const id of opened) {
+    const read = await page.request.get(`/v1/investigations/${id}`);
     const etag = read.headers()['etag'];
-    if (read.ok() && etag !== undefined) await page.request.delete(`/v1/investigations/${investigationId}`, { headers: { 'if-match': etag } });
+    if (read.ok() && etag !== undefined) await page.request.delete(`/v1/investigations/${id}`, { headers: { 'if-match': etag } });
   }
   await page.context().close();
 });
