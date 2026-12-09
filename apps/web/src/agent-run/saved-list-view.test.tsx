@@ -284,6 +284,16 @@ describe('a saved list in the panel', () => {
     expect(panel().querySelectorAll('.checked-list-window')).toHaveLength(0);
   });
 
+  it('RankedFigure: a saved list writes the ranked leads figure as "4 leads ranked · exact", and a found figure keeps "within the input"', async () => {
+    const items: readonly AgentCheckedListItem[] = [
+      { checkId: 'rank-and-group', version, state: 'completed', figures: [{ kind: 'finding', unit: 'leads', count: { value: 4, quality: 'exact' }, withinInput: true }] },
+      { checkId: 'find-cycles', version, state: 'completed', figures: [{ kind: 'finding', unit: 'findings', count: { value: 2, quality: 'exact' }, withinInput: true }] },
+    ];
+    await opened([savedOf({}, listOf(items))]);
+    expect(within(panel()).getByText('4 leads ranked · exact')).toBeTruthy();
+    expect(within(panel()).getByText('2 found · exact within the input')).toBeTruthy();
+  });
+
   it('FixedLineAndPlanChangedLine: a plan that changed adds its line, and neither line says anything was removed', async () => {
     await opened([savedOf({}, listOf(ITEMS, { planChanged: true }))]);
     expect(panel().querySelector('.checked-list-banner')?.textContent).toBe('The plan has changed since this list was saved. It shows the saved plan, 3c9e1f.');

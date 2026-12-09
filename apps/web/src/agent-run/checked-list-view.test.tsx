@@ -121,6 +121,17 @@ describe('Checked list: figures as the API gives them', () => {
     expect(screen.getByText(CHECKED_LIST_COPY.fixedLine)).toBeTruthy();
   });
 
+  it('writes the ranked leads figure as "4 leads ranked · exact", with no "within the input", while a found figure keeps it (frames FR-3, FR-4a)', async () => {
+    const items: AgentCheckedListItem[] = [
+      { checkId: 'rank-and-group', version, state: 'completed', figures: [{ kind: 'finding', unit: 'leads', count: { value: 4, quality: 'exact' }, withinInput: true }] },
+      { checkId: 'find-cycles', version, state: 'completed', figures: [{ kind: 'finding', unit: 'findings', count: { value: 2, quality: 'exact' }, withinInput: true }] },
+    ];
+    await shown(clientOf(ok(listOf(items))).client);
+    expect(screen.getByText('4 leads ranked · exact')).toBeTruthy();
+    expect(screen.getByText('2 found · exact within the input')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/ranked · exact within the input/);
+  });
+
   it('says that the entities a widening or a pattern read include its starting points, and the selection read\'s do not need saying', async () => {
     const items: AgentCheckedListItem[] = [
       { checkId: 'read-selection', version, state: 'completed', figures: [{ kind: 'read', unit: 'entities', count: { value: 2, quality: 'exact' } }] },

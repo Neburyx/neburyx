@@ -101,13 +101,13 @@ const STARTS_INCLUDED = ', starting points included';
 const unitOf = (figure: AgentCheckFigure, value: number, checkId: string): string =>
   `${UNIT_WORDS[figure.unit][value === 1 ? 0 : 1]}${figure.unit === 'entities' && checkId !== 'read-selection' ? STARTS_INCLUDED : ''}`;
 
-/** A figure as the API gave it, with its label after it; a work figure with its total ("3 of 4 starting points searched"); no number when its quality is unknown. The web computes no figure. */
+/** A figure as the API gave it, with its label after it; a count of findings inside an analysis or a pattern adds "within the input", the ranked leads figure never does; a work figure with its total ("3 of 4 starting points searched"); no number when its quality is unknown. The web computes no figure. */
 function figureText(figure: AgentCheckFigure, checkId: string): string {
   const { count } = figure;
   if (count.quality === 'unknown') return figure.unit === 'unread' ? 'how much was left unread is not known' : `the number of ${unitOf(figure, 2, checkId)} is not known`;
   if (figure.of !== undefined && count.quality === 'exact') return `${formatNumber(count.value)} of ${formatNumber(figure.of)} ${unitOf(figure, figure.of, checkId)}`;
   const text = agentCountText(count, unitOf(figure, count.value, checkId));
-  return figure.withinInput === true && count.quality === 'exact' ? `${text} within the input` : text;
+  return figure.withinInput === true && figure.unit !== 'leads' && count.quality === 'exact' ? `${text} within the input` : text;
 }
 
 const sentenceCase = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
