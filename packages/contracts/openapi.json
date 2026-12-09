@@ -8238,6 +8238,10 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "flowWindow": {
+                  "type": "string",
+                  "const": "all-dates"
                 }
               },
               "required": [

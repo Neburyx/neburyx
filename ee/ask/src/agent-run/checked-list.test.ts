@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CHECK_OF_CODE, checkStateOf, checkedListOf } from './checked-list.js';
 import { PERSON, OTHER, INVESTIGATION, ELSEWHERE, RUN, UNKNOWN, PLAN, LIST, call, step, finishedRun, PACK_A, PACK_B, storeWith, rig, states } from './checked-list-test-support.js';
 import { stepStateOf } from './model.js';
+import { AGENT_PLAN_DESCRIPTOR } from '../agent/plan.js';
 
 describe('the checked list keeps the four states apart and says why a check did not run', () => {
   it('refuses another person\'s run, one on another investigation, an unknown, expired or unreleased run with the one identical not found', async () => {
@@ -118,6 +119,18 @@ describe('the checked list keeps the four states apart and says why a check did 
     expect(states(checkedListOf(finishedRun({ summary: [step('widen', 'not run', [{ code: 'nothing-to-widen-along' }])], entries: [] }), undefined))).toEqual({ widen: 'not-run/not-mapped' });
     expect(states(checkedListOf(finishedRun({ summary: [step('widen', 'not run', [{ code: 'no-entity-to-widen-from' }])], entries: [] }), undefined))).toEqual({ widen: 'not-run/no-anchor-found' });
     expect(states(checkedListOf(finishedRun({ summary: [step('widen', 'not run', [{ code: 'widening-stopped-at-budget', count: { quality: 'exact', value: 0 } }])], entries: [] }), undefined))).toEqual({ widen: 'not-run/over-limit' });
+  });
+
+  it('says the flow summary read all dates up to the run\'s day for the plan version the server runs, on its item alone, and nothing for an earlier version', () => {
+    const summary = [step('read-selection', 'done'), step('flow-summary', 'done')];
+    const entries = [call('step-1', 'read-selection'), call('step-2', 'flow-summary')];
+    const current = checkedListOf(finishedRun({ planVersion: AGENT_PLAN_DESCRIPTOR.version, summary, entries }), undefined);
+    expect(current.items.map((item) => [item.checkId, item.flowWindow])).toEqual([['read-selection', undefined], ['flow-summary', 'all-dates']]);
+    expect(agentCheckedListResponseSchema.safeParse(current).success).toBe(true);
+    const notRun = checkedListOf(finishedRun({ planVersion: AGENT_PLAN_DESCRIPTOR.version, summary: [step('flow-summary', 'not run', [{ code: 'over-allowance' }])], entries: [] }), undefined);
+    expect(notRun.items[0]).toMatchObject({ state: 'not-run', flowWindow: 'all-dates' });
+    const earlier = checkedListOf(finishedRun({ planVersion: PLAN, summary, entries }), undefined);
+    expect(earlier.items.every((item) => !('flowWindow' in item))).toBe(true);
   });
 
   it('keeps a run that found nothing and a check that did not run as two facts, never one', () => {

@@ -2,6 +2,7 @@ import {
   AGENT_CHECK_LIMITS,
   AGENT_CHECK_NOT_DONE_CODES,
   agentRunEntrySchema,
+  AGENT_CHECK_FLOW_SUMMARY,
   AGENT_CHECK_PAST_LIMIT,
   AGENT_CHECK_REASON_CLASS,
   AGENT_CHECK_STATES,
@@ -26,7 +27,7 @@ import {
 import { hasResultOf, stepStateOf, type EndedState, type RunRow, type StepCount, type StepState, type SummaryEntry } from './model.js';
 import type { StartRequest } from './lifecycle.js';
 import { foundCountsOf, isAuditComplete, type RunEvents, type RunEventsReader } from './audit-reader.js';
-import { packPatternToolName } from '../agent/plan.js';
+import { AGENT_PLAN_DESCRIPTOR, packPatternToolName, PLAN_CONSTANTS } from '../agent/plan.js';
 import type { RunListBindings } from './record.js';
 import { readableKeys } from './result.js';
 import type { AgentRunStore } from './run-store.js';
@@ -229,6 +230,9 @@ function built(calls: readonly AgentRunEntry[], codes: readonly Code[], fallback
   return { state, figures: shownFigures(calls, figuresOf(state.state), display), ...(state.state === 'partial' ? { notDone: notDoneOf(calls, codes) } : {}) };
 }
 
+/** The dates the flow summary reads under a plan version: the plan's own bound for the version the server runs, and none for any other version. */
+const flowWindowOf = (planVersion: string): AgentCheckedListItem['flowWindow'] => (planVersion === AGENT_PLAN_DESCRIPTOR.version ? PLAN_CONSTANTS.flowWindow : undefined);
+
 const itemOf = (checkId: string, version: AgentCheckedListItem['version'], check: Built, label?: string): AgentCheckedListItem => ({
   checkId,
   version,
@@ -283,7 +287,9 @@ export function checkedListOf(row: Pick<RunRow, 'id' | 'state' | 'cause' | 'sour
     const codes = outcomes.map((outcome) => outcome.code);
     const calls = byStep.get(step.key) ?? [];
     const fallback = step.reason !== undefined ? REASON_OF_STEP[step.reason] : early && step.state === 'not run' ? 'not-reached' : step.key === WIDEN ? 'not-mapped' : 'not-recorded';
-    items.push(itemOf(step.key, plan, built(calls, codes, fallback, display, (state) => stepFigures(step, calls, state, row.sourceId, leads, display))));
+    const item = itemOf(step.key, plan, built(calls, codes, fallback, display, (state) => stepFigures(step, calls, state, row.sourceId, leads, display)));
+    const window = step.key === AGENT_CHECK_FLOW_SUMMARY ? flowWindowOf(row.planVersion) : undefined;
+    items.push(window === undefined ? item : { ...item, flowWindow: window });
     options.collect?.(step.key, keysOf(calls));
   }
   const counts = countsOf(items);
