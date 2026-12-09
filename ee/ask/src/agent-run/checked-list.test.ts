@@ -121,7 +121,7 @@ describe('the checked list keeps the four states apart and says why a check did 
     expect(states(checkedListOf(finishedRun({ summary: [step('widen', 'not run', [{ code: 'widening-stopped-at-budget', count: { quality: 'exact', value: 0 } }])], entries: [] }), undefined))).toEqual({ widen: 'not-run/over-limit' });
   });
 
-  it('says the flow summary read all dates up to the run\'s day for the plan version the server runs, on its item alone, and nothing for an earlier version', () => {
+  it('says the flow summary read all dates up to the run\'s day for the plan version the server runs, on its item alone, and nothing for an earlier version or a list read from the audit', () => {
     const summary = [step('read-selection', 'done'), step('flow-summary', 'done')];
     const entries = [call('step-1', 'read-selection'), call('step-2', 'flow-summary')];
     const current = checkedListOf(finishedRun({ planVersion: AGENT_PLAN_DESCRIPTOR.version, summary, entries }), undefined);
@@ -131,6 +131,8 @@ describe('the checked list keeps the four states apart and says why a check did 
     expect(notRun.items[0]).toMatchObject({ state: 'not-run', flowWindow: 'all-dates' });
     const earlier = checkedListOf(finishedRun({ planVersion: PLAN, summary, entries }), undefined);
     expect(earlier.items.every((item) => !('flowWindow' in item))).toBe(true);
+    const fromAudit = checkedListOf(finishedRun({ state: 'cancelled', planVersion: AGENT_PLAN_DESCRIPTOR.version, summary, entries: [] }), undefined, { audit: { incomplete: false } });
+    expect(fromAudit.items.every((item) => !('flowWindow' in item))).toBe(true);
   });
 
   it('keeps a run that found nothing and a check that did not run as two facts, never one', () => {

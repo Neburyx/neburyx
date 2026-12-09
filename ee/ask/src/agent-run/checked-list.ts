@@ -288,7 +288,7 @@ export function checkedListOf(row: Pick<RunRow, 'id' | 'state' | 'cause' | 'sour
     const calls = byStep.get(step.key) ?? [];
     const fallback = step.reason !== undefined ? REASON_OF_STEP[step.reason] : early && step.state === 'not run' ? 'not-reached' : step.key === WIDEN ? 'not-mapped' : 'not-recorded';
     const item = itemOf(step.key, plan, built(calls, codes, fallback, display, (state) => stepFigures(step, calls, state, row.sourceId, leads, display)));
-    const window = step.key === AGENT_CHECK_FLOW_SUMMARY ? flowWindowOf(row.planVersion) : undefined;
+    const window = step.key === AGENT_CHECK_FLOW_SUMMARY && options.audit === undefined ? flowWindowOf(row.planVersion) : undefined;
     items.push(window === undefined ? item : { ...item, flowWindow: window });
     options.collect?.(step.key, keysOf(calls));
   }
