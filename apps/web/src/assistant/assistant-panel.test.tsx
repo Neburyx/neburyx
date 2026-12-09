@@ -28,6 +28,18 @@ describe('the Assistant panel: the intro and the read of the earlier chat', () =
     expect(screen.queryByText(ASSISTANT_COPY.storedLoading)).toBeNull();
   });
 
+  it('draws the heading\'s speech bubble to the frame\'s box, 1.5 px stroke with round joins', async () => {
+    const h = harness(async () => ({ ok: true, value: REFUSE }), 800);
+    render(h.tree());
+    await screen.findByText(ASSISTANT_COPY.introTitle);
+    const icon = document.querySelector('.assistant-head-icon');
+    expect(icon?.getAttribute('viewBox')).toBe('0 0 10 9.6');
+    expect(icon?.querySelector('path')?.getAttribute('d')).toBe('M1 0h8c0.667 0 1 0.333 1 1v5c0 0.667-0.333 1-1 1h-3.8l-2.7 2.6v-2.6h-1.5c-0.667 0-1-0.333-1-1v-5c0-0.667 0.333-1 1-1z');
+    expect(icon?.getAttribute('stroke-width')).toBe('1.5');
+    expect(icon?.getAttribute('stroke-linejoin')).toBe('round');
+    expect(icon?.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('draws the speech-bubble icon above the intro title, hidden from assistive technology', async () => {
     const h = harness(async () => ({ ok: true, value: REFUSE }), 800);
     render(h.tree());

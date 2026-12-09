@@ -536,8 +536,8 @@
 }
 
 .assistant-panel .ask-sparkle {
-  width: var(--assistant-head-icon-size);
-  height: var(--assistant-head-icon-size);
+  width: var(--assistant-head-icon-width);
+  height: var(--assistant-head-icon-height);
 }
 
 .assistant-panel .ask-close {

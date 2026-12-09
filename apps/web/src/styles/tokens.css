@@ -353,7 +353,8 @@
   --assistant-empty-text-max: 480px;
   --assistant-empty-lift: 96px;
   --assistant-input-line-height: 17px;
-  --assistant-head-icon-size: 10px;
+  --assistant-head-icon-width: 10px;
+  --assistant-head-icon-height: 9.6px;
   --assistant-intro-icon-width: 16.667px;
   --assistant-intro-icon-height: 16px;
   --assistant-intro-inset-top: 8px;

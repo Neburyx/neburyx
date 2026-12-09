@@ -59,3 +59,13 @@ describe('the intro of the panel, as frame AS1a draws it', () => {
     expect(tokens).toContain('--assistant-intro-example-line: 17px;');
   });
 });
+
+describe('the icon of the panel heading, as frame AS16 draws it', () => {
+  it('is 10 x 9.6 px', () => {
+    const rule = ruleOf('.assistant-panel .ask-sparkle');
+    expect(rule).toContain('width: var(--assistant-head-icon-width);');
+    expect(rule).toContain('height: var(--assistant-head-icon-height);');
+    expect(tokens).toContain('--assistant-head-icon-width: 10px;');
+    expect(tokens).toContain('--assistant-head-icon-height: 9.6px;');
+  });
+});

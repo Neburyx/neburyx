@@ -38,8 +38,8 @@ import { IconLabel } from '../shell/ui-icon.js';
 
 function Chat() {
   return (
-    <svg aria-hidden="true" className="ask-sparkle" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2">
-      <path d="M1.5 2h9v6h-5L3 10.5V8H1.5z" />
+    <svg aria-hidden="true" className="ask-sparkle assistant-head-icon" viewBox="0 0 10 9.6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" overflow="visible">
+      <path d="M1 0h8c0.667 0 1 0.333 1 1v5c0 0.667-0.333 1-1 1h-3.8l-2.7 2.6v-2.6h-1.5c-0.667 0-1-0.333-1-1v-5c0-0.667 0.333-1 1-1z" />
     </svg>
   );
 }
