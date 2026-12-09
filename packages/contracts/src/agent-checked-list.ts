@@ -102,7 +102,7 @@ export const agentCheckedListItemSchema = z
     /** The code of a failed check's tool, from its event's closed list; `unknown` when the tool named none. Only a failed check has it: it has no result. */
     failure: z.string().refine((code) => ASSISTANT_STEP_CODES.includes(code), { message: 'a failure is one of the listed completion codes' }).optional(),
     figures: z.array(agentCheckFigureSchema).max(8),
-    /** The dates the flow summary reads, from the bounds of the run's plan version: all dates up to the day of the run. Absent for a plan version that does not set it. */
+    /** The dates the flow summary read, from the bounds of the run's plan version: all dates up to the day of the run. Only a flow summary that completed or answered in part carries it, under a plan version that sets it. */
     flowWindow: z.literal('all-dates').optional(),
   })
   .refine((item) => (item.reason === undefined || item.state === 'not-run') && (item.reason === undefined) === (item.reasonClass === undefined), { message: 'only a check that did not run has a reason, and a reason has its class' })
@@ -110,7 +110,7 @@ export const agentCheckedListItemSchema = z
   .refine((item) => (item.state === 'partial') === (item.notDone !== undefined), { message: 'a partial check says what it did not do, and only a partial check' })
   .refine((item) => (item.state === 'failed') === (item.failure !== undefined) && (item.state !== 'failed' || item.figures.length === 0), { message: 'a failed check carries its tool\'s code and no figure: it has no result' })
   .refine((item) => item.state !== 'not-run' || item.figures.every((figure) => figure.kind === 'fixed'), { message: 'a check that did not run carries no figure of what it did' })
-  .refine((item) => item.flowWindow === undefined || item.checkId === AGENT_CHECK_FLOW_SUMMARY, { message: 'only the flow summary carries the dates it reads' });
+  .refine((item) => item.flowWindow === undefined || (item.checkId === AGENT_CHECK_FLOW_SUMMARY && (item.state === 'completed' || item.state === 'partial')), { message: 'only a flow summary that read carries the dates it read' });
 export type AgentCheckedListItem = z.infer<typeof agentCheckedListItemSchema>;
 
 /** Whether a check that did not run says why: every list says it, but a saved list shown to a reader other than its saver, where the reason is the saver's alone. */

@@ -119,16 +119,16 @@ export interface SentenceOf {
   readonly planChanged: boolean;
 }
 
-/**
- * The sentence of a check's card: its figures, what a partial check did not do, why a failed check has no result and why a check did not run. An audit list shows each check's state and name only (the run view says how the run ended), but an
- * incomplete one says why a check did not run, so "not recorded" claims no more than the record. Under a plan that changed, a check keeps its state and reason and shows no figure: the figures belong to a plan the server no longer runs.
- */
 /** The dates the flow summary read, as frame FR-3c writes it: a fixed sentence for a check that ran under a plan version that sets it, never on a list read from the audit or of a plan that changed since the run. */
 export function flowWindowLineOf(item: AgentCheckedListItem, list: Pick<SentenceOf, 'fromAudit' | 'planChanged'>): string | undefined {
   if (item.flowWindow === undefined || list.fromAudit || list.planChanged) return undefined;
   return item.state === 'completed' || item.state === 'partial' ? CHECKED_LIST_COPY.flowWindowAllDates : undefined;
 }
 
+/**
+ * The sentence of a check's card: its figures, what a partial check did not do, why a failed check has no result and why a check did not run. An audit list shows each check's state and name only (the run view says how the run ended), but an
+ * incomplete one says why a check did not run, so "not recorded" claims no more than the record. Under a plan that changed, a check keeps its state and reason and shows no figure: the figures belong to a plan the server no longer runs.
+ */
 export function checkSentenceOf(item: AgentCheckedListItem, list: SentenceOf): string | undefined {
   const sentence = sentenceOf(item, list);
   return sentence === undefined ? undefined : sentenceCase(sentence);

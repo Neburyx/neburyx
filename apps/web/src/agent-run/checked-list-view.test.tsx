@@ -291,10 +291,10 @@ describe('Checked list: the dates the flow summary read (frame FR-3c)', () => {
     await shown(clientOf(ok(listOf(around(flow({ state: 'partial', notDone: ['read-budget'] }))))).client);
     expect(lines()).toEqual([CHECKED_LIST_COPY.flowWindowAllDates]);
     cleanup();
-    await shown(clientOf(ok(listOf(around(flow({ state: 'not-run', reason: 'not-reached', reasonClass: 'execution', figures: [] }))))).client);
+    await shown(clientOf(ok(listOf(around({ checkId: 'flow-summary', version, state: 'not-run', reason: 'not-reached', reasonClass: 'execution', figures: [] })))).client);
     expect(lines()).toEqual([]);
     cleanup();
-    await shown(clientOf(ok(listOf(around(flow({ state: 'failed', failure: 'deadline', figures: [] }))))).client);
+    await shown(clientOf(ok(listOf(around({ checkId: 'flow-summary', version, state: 'failed', failure: 'deadline', figures: [] })))).client);
     expect(lines()).toEqual([]);
   });
 

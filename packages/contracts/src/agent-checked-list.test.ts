@@ -50,10 +50,12 @@ describe('a checked list item and its header', () => {
     expect(agentCheckedListItemSchema.safeParse({ ...completed([VALID.read]), state: 'not-run', reason: 'not-mapped' }).success).toBe(false);
   });
 
-  it('takes the dates the flow summary reads on the flow summary only, and only the one window', () => {
+  it('takes the dates the flow summary read on a flow summary that read only, and only the one window', () => {
     const flow = { ...completed([]), checkId: 'flow-summary' };
     expect(agentCheckedListItemSchema.safeParse({ ...flow, flowWindow: 'all-dates' }).success).toBe(true);
-    expect(agentCheckedListItemSchema.safeParse({ ...flow, state: 'not-run', reason: 'not-reached', reasonClass: 'execution', flowWindow: 'all-dates' }).success).toBe(true);
+    expect(agentCheckedListItemSchema.safeParse({ ...flow, state: 'partial', notDone: ['read-budget'], flowWindow: 'all-dates' }).success).toBe(true);
+    expect(agentCheckedListItemSchema.safeParse({ ...flow, state: 'not-run', reason: 'not-reached', reasonClass: 'execution', flowWindow: 'all-dates' }).success).toBe(false);
+    expect(agentCheckedListItemSchema.safeParse({ ...flow, state: 'failed', failure: 'deadline', flowWindow: 'all-dates' }).success).toBe(false);
     expect(agentCheckedListItemSchema.safeParse(flow).success).toBe(true);
     expect(agentCheckedListItemSchema.safeParse({ ...flow, flowWindow: 'last-30-days' }).success).toBe(false);
     expect(agentCheckedListItemSchema.safeParse({ ...completed([]), flowWindow: 'all-dates' }).success).toBe(false);

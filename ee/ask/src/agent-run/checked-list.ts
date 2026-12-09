@@ -230,7 +230,7 @@ function built(calls: readonly AgentRunEntry[], codes: readonly Code[], fallback
   return { state, figures: shownFigures(calls, figuresOf(state.state), display), ...(state.state === 'partial' ? { notDone: notDoneOf(calls, codes) } : {}) };
 }
 
-/** The dates the flow summary reads under a plan version: the plan's own bound for the version the server runs, and none for any other version. */
+/** The dates the flow summary read under a plan version: the plan's own bound for the version the server runs, and none for any other version. */
 const flowWindowOf = (planVersion: string): AgentCheckedListItem['flowWindow'] => (planVersion === AGENT_PLAN_DESCRIPTOR.version ? PLAN_CONSTANTS.flowWindow : undefined);
 
 const itemOf = (checkId: string, version: AgentCheckedListItem['version'], check: Built, label?: string): AgentCheckedListItem => ({
@@ -289,7 +289,7 @@ export function checkedListOf(row: Pick<RunRow, 'id' | 'state' | 'cause' | 'sour
     const fallback = step.reason !== undefined ? REASON_OF_STEP[step.reason] : early && step.state === 'not run' ? 'not-reached' : step.key === WIDEN ? 'not-mapped' : 'not-recorded';
     const item = itemOf(step.key, plan, built(calls, codes, fallback, display, (state) => stepFigures(step, calls, state, row.sourceId, leads, display)));
     const window = step.key === AGENT_CHECK_FLOW_SUMMARY && options.audit === undefined ? flowWindowOf(row.planVersion) : undefined;
-    items.push(window === undefined ? item : { ...item, flowWindow: window });
+    items.push(window === undefined || item.state === 'not-run' || item.state === 'failed' ? item : { ...item, flowWindow: window });
     options.collect?.(step.key, keysOf(calls));
   }
   const counts = countsOf(items);

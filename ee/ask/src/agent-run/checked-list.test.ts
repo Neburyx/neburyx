@@ -128,7 +128,11 @@ describe('the checked list keeps the four states apart and says why a check did 
     expect(current.items.map((item) => [item.checkId, item.flowWindow])).toEqual([['read-selection', undefined], ['flow-summary', 'all-dates']]);
     expect(agentCheckedListResponseSchema.safeParse(current).success).toBe(true);
     const notRun = checkedListOf(finishedRun({ planVersion: AGENT_PLAN_DESCRIPTOR.version, summary: [step('flow-summary', 'not run', [{ code: 'over-allowance' }])], entries: [] }), undefined);
-    expect(notRun.items[0]).toMatchObject({ state: 'not-run', flowWindow: 'all-dates' });
+    expect(notRun.items[0]?.state).toBe('not-run');
+    expect(notRun.items[0]).not.toHaveProperty('flowWindow');
+    const failed = checkedListOf(finishedRun({ planVersion: AGENT_PLAN_DESCRIPTOR.version, summary, entries: [call('step-1', 'read-selection'), call('step-2', 'flow-summary', 'failed', { kind: 'analysis' })] }), undefined);
+    expect(failed.items[1]?.state).toBe('failed');
+    expect(failed.items[1]).not.toHaveProperty('flowWindow');
     const earlier = checkedListOf(finishedRun({ planVersion: PLAN, summary, entries }), undefined);
     expect(earlier.items.every((item) => !('flowWindow' in item))).toBe(true);
     const fromAudit = checkedListOf(finishedRun({ state: 'cancelled', planVersion: AGENT_PLAN_DESCRIPTOR.version, summary, entries: [] }), undefined, { audit: { incomplete: false } });
