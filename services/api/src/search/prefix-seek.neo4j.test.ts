@@ -76,7 +76,7 @@ async function pagedPage(label: string, properties: readonly string[], text: str
     const profiled = await session.run(`PROFILE ${cypher}`, parameters);
     const rows = profiled.records;
     const last = rows[LIMIT - 1];
-    const next = rows.length > LIMIT && last !== undefined ? { value: String(last.get('lowest')), after: String(last.get('n').elementId) } : undefined;
+    const next = rows.length > LIMIT && last !== undefined ? { value: String(last.get('matched')), after: String(last.get('n').elementId) } : undefined;
     return { profiled: { operators: flatten(profiled.summary.profile), rows: rows.length }, next };
   } finally {
     await session.close();

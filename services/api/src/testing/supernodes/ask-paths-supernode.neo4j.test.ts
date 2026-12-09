@@ -9,6 +9,7 @@ import { buildApp } from '../../app.js';
 import { createLogger } from '../../logger.js';
 import { communitySeams } from '../../seams/community-seams.js';
 import { memoryAppStore } from '../app-store.js';
+import { createMemoryAuditStore } from '../memory-audit-store.js';
 import { makeAskFolder, removeAskFolders } from '../ask-folder.js';
 import { ENTITIES, hubOf, RELATIONSHIPS } from '../benchmark/fixture.js';
 import { SIZES } from '../benchmark/plan.js';
@@ -46,6 +47,7 @@ beforeAll(async () => {
   const mapping = { sources: [sourceFor(rig.server, { entities: ENTITIES, relationships: RELATIONSHIPS })] };
   const { extension, outcome } = await configuredWith(makeAskFolder(['graph'], INTENTS), ['graph']);
   expect(outcome).toEqual({ ok: true });
+  extension.attachDurableAudit?.(createMemoryAuditStore().sink);
   app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: rig.parts.gate, extension, previewOn: true, seams: { ...communitySeams(), askClassifier: classifier } });
 }, 3_600_000);
 

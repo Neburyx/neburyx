@@ -110,6 +110,11 @@ export function namedStableIds(template: Template, params: Params, context: Gate
   return [...single, ...listed, ...edges].filter((id): id is string => typeof id === 'string');
 }
 
+/** The statement of a paged read with the position of its page bound as the parameter `cursor`, which is null for the first page. */
+export function withPosition(rendered: Rendered, position: CursorPosition | null): Rendered {
+  return { ...rendered, parameters: { ...rendered.parameters, cursor: position } };
+}
+
 export function validateRequest(catalog: TemplateCatalog, template: Template, request: Pick<GateRequest, 'params' | 'limit' | 'cursor'>, context: GateContext, cursors: CursorCodec, references: ReferenceKeys, fileQueries?: FileQueryDeps): Validated {
   if (!catalog.isEnabled(template.id, context.sourceId)) throw new AppError('INVALID_REQUEST');
   const parsed = template.paramsSchema.safeParse(readReferences(template, request.params, context, references));
@@ -160,5 +165,5 @@ export function validateRequest(catalog: TemplateCatalog, template: Template, re
   const verified = { ...counted, ...splitPage(template, counted.position) };
   if (verified.position !== null && template.positionFits?.(verified.position) === false) throw new AppError('CURSOR_INVALIDATED');
   const position = verified.position === null ? null : readPosition(template, verified.position, context, references);
-  return { template, params: parsed.data, rendered: { ...rendered, parameters: { ...rendered.parameters, cursor: position } }, binding, held: verified.held, ...(verified.page === undefined ? {} : { page: verified.page }) };
+  return { template, params: parsed.data, rendered: withPosition(rendered, position), binding, held: verified.held, ...(verified.page === undefined ? {} : { page: verified.page }) };
 }

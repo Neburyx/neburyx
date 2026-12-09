@@ -17,6 +17,7 @@ import { parseMapping } from '../mapping/load.js';
 import type { SourceModel } from '../mapping/model.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { memoryAppStore } from '../testing/app-store.js';
+import { createMemoryAuditStore } from '../testing/memory-audit-store.js';
 import { NEO4J_SERIES, runAdmin, runAll, startNeo4j, type RunningNeo4j } from '../testing/neo4j-server.js';
 import { makeWebRoot } from '../testing/web-root.js';
 import { configuredWith, copyOfAskFolder, demoPacks, removeDemoFolders, type DemoPack, type DemoQuestion } from '../testing/demo-packs.js';
@@ -104,6 +105,7 @@ async function started(pack: DemoPack, extra: ReadonlyMap<string, unknown> = new
   const mapping = { sources: [sourceOf(pack)] };
   const { extension, outcome } = await configuredWith(askFolder ?? copyOfAskFolder(pack), [pack.sourceId]);
   expect(outcome).toEqual({ ok: true });
+  extension.attachDurableAudit?.(createMemoryAuditStore().sink);
   const gate = createSourceGate({
     mapping,
     env: { DEMO_NEO4J_USER: server.reader.user, DEMO_NEO4J_PASSWORD: server.reader.password },

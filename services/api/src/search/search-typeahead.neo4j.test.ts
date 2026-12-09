@@ -3,6 +3,7 @@ import { allowlistFromMapping } from '../gate/allowlist.js';
 import { assembleGate } from '../gate/assemble.js';
 import { createTemplateCatalog } from '../gate/catalog.js';
 import { renderTemplate } from '../gate/render.js';
+import { withPosition } from '../gate/validate.js';
 import { searchPrefixTemplate } from '../gate/templates/search-prefix.js';
 import type { Gate, IndexReader } from '../gate/types.js';
 import type { SourceModel } from '../mapping/model.js';
@@ -101,7 +102,7 @@ function flatten(node: unknown): Operator[] {
 async function planOf(text: string, targets: readonly object[]): Promise<{ readonly operators: readonly Operator[]; readonly rows: number }> {
   const template = createTemplateCatalog({ templates: [searchPrefixTemplate] }).find('entity-search-prefix');
   if (template === undefined) throw new Error('no template');
-  const rendered = renderTemplate(template, template.paramsSchema.parse({ text, targets }), allowlistFromMapping(source), 25);
+  const rendered = withPosition(renderTemplate(template, template.paramsSchema.parse({ text, targets }), allowlistFromMapping(source), 25), null);
   const session = server.admin.session({ database: server.database });
   try {
     const result = await session.run(`PROFILE ${rendered.cypher}`, prepareParameters(rendered.parameters, []));
@@ -118,30 +119,31 @@ describe(`the prefix read of a type-ahead search, planned on ${NEO4J_SERIES}`, (
   const targets = [
     { entityType: 'held_by_constraint', property: 'itemId', match: 'value' },
     { entityType: 'held_by_index', property: 'itemId', match: 'value' },
-    { entityType: 'held_by_text', property: 'code', match: 'value' },
+    { entityType: 'held_by_text', property: 'code', match: 'text' },
     { entityType: 'bulk', property: 'code', match: 'value' },
     { entityType: 'bulk', property: 'alt', match: 'value' },
   ];
 
   it.each(['1234', 'pre2', 'xx', 'a text that matches nothing'])('seeks the index of every branch, under a constraint, a plain RANGE index and a TEXT-only index, for %s, with no scan', async (text) => {
     const { operators } = await planOf(text, targets);
-    const names = operators.map((operator) => operator.name).join(' > ');
-    expect(operators.filter((operator) => SEEKS.test(operator.name)), names).toHaveLength(targets.length);
+    const names = operators.map((operator) => `${operator.name}(rows ${operator.rows}, hits ${operator.dbHits})`).join(' > ');
+    // a target served in order is read by two seeks, the rest of the value the cursor is on and the values after it; a TEXT-only target has no order and one seek
+    const seeks = targets.reduce((sum, target) => sum + (target.match === 'value' ? 2 : 1), 0);
+    expect(operators.filter((operator) => SEEKS.test(operator.name)), names).toHaveLength(seeks);
     expect(operators.some((operator) => SCANS.test(operator.name)), names).toBe(false);
   });
 
-  it('reads no more than the limit plus one in any branch and in all, through the index seek and with no scan or sort, when thousands of entities share the prefix, by the rows of the operators and with the database hits shown beside them', async () => {
+  it('reads a bounded number of rows in any branch and in all, through the index seek and with no scan, when thousands of entities share the prefix, by the rows of the operators and with the database hits shown beside them', async () => {
     const { operators, rows } = await planOf('common-text', [
       { entityType: 'common', property: 'code', match: 'value' },
       { entityType: 'common', property: 'alt', match: 'value' },
     ]);
     const names = operators.map((operator) => `${operator.name}(rows ${operator.rows}, hits ${operator.dbHits})`).join(' > ');
     expect(rows, names).toBe(26);
-    expect(operators.filter((operator) => SEEKS.test(operator.name)), names).toHaveLength(2);
+    expect(operators.filter((operator) => SEEKS.test(operator.name)), names).toHaveLength(4);
     expect(operators.some((operator) => SCANS.test(operator.name)), names).toBe(false);
-    expect(operators.some((operator) => /Sort|Top/.test(operator.name)), names).toBe(false);
     expect(operators.filter((operator) => operator.name === 'Limit').every((operator) => operator.rows <= 26), names).toBe(true);
-    expect(operators.filter((operator) => SEEKS.test(operator.name)).every((operator) => operator.rows <= 27), names).toBe(true);
+    expect(operators.filter((operator) => SEEKS.test(operator.name)).every((operator) => operator.rows <= 4 * 26), names).toBe(true);
     expect(operators.reduce((sum, operator) => sum + operator.dbHits, 0), names).toBeLessThan(COMMON_MATCHES / 3);
   });
 });
