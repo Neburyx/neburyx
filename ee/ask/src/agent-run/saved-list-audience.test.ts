@@ -184,6 +184,17 @@ describe("a saved list's figures, recomputed for each reader", () => {
     expectNothingLeaksToOther(list, document, ['read-selection']);
   });
 
+  it('keeps the dates a saved flow summary read for the saver and for another reader, as the run\'s own fact, and under a plan that changed', () => {
+    const flow: AgentCheckedListItem = { ...completed('flow-summary', [FINDINGS(0)]), flowWindow: 'all-dates' };
+    const document = documentOf([{ check: completed('read-selection', [ENTITIES(1)]), keys: [key('a')] }, { check: flow, keys: [key('f')] }]);
+    for (const audience of ['saver', 'other'] as const) {
+      const list = shown(document, readable(document), audience);
+      expect(list.items.map((item) => [item.checkId, item.flowWindow])).toEqual([['read-selection', undefined], ['flow-summary', 'all-dates']]);
+    }
+    expect(shown(document, readable(document), 'other', true).items[1]?.flowWindow).toBe('all-dates');
+    expectNothingLeaksToOther(shown(document, readable(document), 'other'), document, ['read-selection', 'flow-summary']);
+  });
+
   it('keeps, for the saver, every check with a withheld figure absent', () => {
     const document = documentOf([
       { check: completed('run-patterns:0', [ENTITIES(1), FINDINGS(1)]), keys: [key('c')] },

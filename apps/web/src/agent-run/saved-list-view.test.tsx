@@ -20,7 +20,7 @@ import { aiStatus, clientWith, me } from '../test-utils.js';
 import { AgentRunProvider } from './agent-context.js';
 import { AgentPanel } from './agent-panel.js';
 import { manualTimers, PLAN, RUN_ID, settle } from './agent-test-kit.js';
-import { NOT_RUN_WORDS, SAVE_COPY } from './checked-list-copy.js';
+import { CHECKED_LIST_COPY, NOT_RUN_WORDS, SAVE_COPY } from './checked-list-copy.js';
 import { AGENT_COPY } from './copy.js';
 import { LookForMeControl } from './look-for-me-control.js';
 import { createRunSessions } from './run-sessions.js';
@@ -267,6 +267,21 @@ describe('a saved list in the panel', () => {
     expect(line?.classList.contains('checked-list-banner-amber')).toBe(false);
     expect(line?.textContent).not.toMatch(/\d/);
     expect(panel().querySelectorAll('.checked-list-card:not(.checked-list-card-skeleton)')).toHaveLength(2);
+  });
+
+  it('FlowDatesLine: a saved flow summary that read says all dates were read under its figure, and not under a plan that changed', async () => {
+    const items: readonly AgentCheckedListItem[] = [
+      ...ITEMS.slice(0, 1),
+      { checkId: 'flow-summary', version, state: 'completed', figures: [{ kind: 'finding', unit: 'findings', count: { value: 0, quality: 'exact' }, withinInput: true }], flowWindow: 'all-dates' },
+    ];
+    await opened([savedOf({}, listOf(items))]);
+    const card = panel().querySelectorAll('.checked-list-card')[1];
+    expect([...(card?.querySelectorAll('p') ?? [])].map((line) => line.className)).toEqual(['checked-list-sentence', 'checked-list-window']);
+    expect(panel().querySelectorAll('.checked-list-window')).toHaveLength(1);
+    expect(card?.querySelector('.checked-list-window')?.textContent).toBe(CHECKED_LIST_COPY.flowWindowAllDates);
+    cleanup();
+    await opened([savedOf({}, listOf(items, { planChanged: true }))]);
+    expect(panel().querySelectorAll('.checked-list-window')).toHaveLength(0);
   });
 
   it('FixedLineAndPlanChangedLine: a plan that changed adds its line, and neither line says anything was removed', async () => {
