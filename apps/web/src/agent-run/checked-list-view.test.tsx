@@ -272,3 +272,42 @@ describe('Checked list: the states the run panel adds', () => {
     expect(document.querySelector('.checked-list-banner')).toBeNull();
   });
 });
+
+describe('Checked list: the dates the flow summary read (frame FR-3c)', () => {
+  const found = { kind: 'finding', unit: 'findings', count: { value: 0, quality: 'exact' }, withinInput: true } as const;
+  const flow = (over: Partial<AgentCheckedListItem>): AgentCheckedListItem => ({ checkId: 'flow-summary', version, state: 'completed', figures: [found], flowWindow: 'all-dates', ...over }) as AgentCheckedListItem;
+  const around = (item: AgentCheckedListItem): AgentCheckedListItem[] => [{ checkId: 'rank-and-group', version, state: 'completed', figures: [] }, item, { checkId: 'shared-identifiers', version, state: 'completed', figures: [] }];
+  const lines = (): string[] => [...document.querySelectorAll('.checked-list-window')].map((line) => line.textContent ?? '');
+
+  it('says all dates were read under the figure of a flow summary that completed, and nowhere else on the list', async () => {
+    await shown(clientOf(ok(listOf(around(flow({}))))).client);
+    const card = cards()[1] ?? document.body;
+    expect([...card.querySelectorAll('p')].map((line) => line.className)).toEqual(['checked-list-sentence', 'checked-list-window']);
+    expect(lines()).toEqual([CHECKED_LIST_COPY.flowWindowAllDates]);
+    expect(within(cards()[0] ?? document.body).queryByText(CHECKED_LIST_COPY.flowWindowAllDates)).toBeNull();
+  });
+
+  it('says it for a partial flow summary, and not for one that did not run or failed', async () => {
+    await shown(clientOf(ok(listOf(around(flow({ state: 'partial', notDone: ['read-budget'] }))))).client);
+    expect(lines()).toEqual([CHECKED_LIST_COPY.flowWindowAllDates]);
+    cleanup();
+    await shown(clientOf(ok(listOf(around(flow({ state: 'not-run', reason: 'not-reached', reasonClass: 'execution', figures: [] }))))).client);
+    expect(lines()).toEqual([]);
+    cleanup();
+    await shown(clientOf(ok(listOf(around(flow({ state: 'failed', failure: 'deadline', figures: [] }))))).client);
+    expect(lines()).toEqual([]);
+  });
+
+  it('keeps the card of an earlier plan version as it was, and says nothing on a list from the audit or of a plan that changed', async () => {
+    const { flowWindow: _window, ...earlier } = flow({});
+    await shown(clientOf(ok(listOf(around(earlier)))).client);
+    expect(lines()).toEqual([]);
+    expect((cards()[1] ?? document.body).querySelectorAll('p')).toHaveLength(1);
+    cleanup();
+    await shown(clientOf(ok(listOf(around(flow({})), { planChanged: true }))).client);
+    expect(lines()).toEqual([]);
+    cleanup();
+    await shown(clientOf(ok(listOf(around(flow({ figures: [] })), { runState: 'cancelled', source: 'audit' }))).client);
+    expect(lines()).toEqual([]);
+  });
+});

@@ -678,6 +678,11 @@
   font-size: var(--font-size-small);
 }
 
+.checked-list-window {
+  color: var(--color-flyout-hint);
+  font-size: var(--font-size-small);
+}
+
 .checked-list-card-skeleton .checked-list-skeleton-head {
   width: 45%;
 }

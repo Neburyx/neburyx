@@ -10,6 +10,7 @@ import {
   checkChipOf,
   checkNameOf,
   checkSentenceOf,
+  flowWindowLineOf,
   checksCountText,
   partialBanner,
   planChangedBanner,
@@ -123,6 +124,7 @@ export function CheckedListItems({ list, limits, saved = false }: { readonly lis
       <ol className="checked-list-items" aria-label={CHECKED_LIST_COPY.listLabel}>
         {list.items.map((item) => {
           const sentence = checkSentenceOf(item, { fromAudit, incomplete: list.incomplete === true, planChanged: list.planChanged === true });
+          const window = flowWindowLineOf(item, { fromAudit, planChanged: list.planChanged === true });
           return (
             <li key={item.checkId} className="checked-list-card">
               <div className="checked-list-card-head">
@@ -130,6 +132,7 @@ export function CheckedListItems({ list, limits, saved = false }: { readonly lis
                 <span className="checked-list-name">{checkNameOf(item)}</span>
               </div>
               {sentence === undefined ? null : <p className="checked-list-sentence">{sentence}</p>}
+              {window === undefined ? null : <p className="checked-list-window">{window}</p>}
             </li>
           );
         })}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AGENT_CHECK_NOT_DONE_CODES, ASSISTANT_STEP_CODES, type AgentCheckedListItem } from '@neburyx/contracts';
-import { CHECK_STATE_CHIPS, CHECKED_LIST_COPY, checkSentenceOf, failureSentence, NOT_RUN_WORDS, partialBanner, planIdOf, SAVE_COPY, savedChipText } from './checked-list-copy.js';
+import { CHECK_STATE_CHIPS, CHECKED_LIST_COPY, checkSentenceOf, failureSentence, flowWindowLineOf, NOT_RUN_WORDS, partialBanner, planIdOf, SAVE_COPY, savedChipText } from './checked-list-copy.js';
 
 const LIMITS = { reads: 40, timeMs: 300000, steps: 20, rows: 2000 };
 
@@ -67,5 +67,25 @@ describe('the time of a saved list', () => {
 
   it('follows the UTC day, not the local one', () => {
     expect(savedChipText('2026-12-06T23:59:00.000Z', new Date('2026-12-07T00:01:00.000Z'))).toBe('Saved 6 Dec, 23:59 UTC');
+  });
+});
+
+describe('the dates the flow summary read', () => {
+  const item = (over: Partial<AgentCheckedListItem>): AgentCheckedListItem => ({ checkId: 'flow-summary', version: { plan: 'p' }, state: 'completed', figures: [], flowWindow: 'all-dates', ...over }) as AgentCheckedListItem;
+  const plain = { fromAudit: false, planChanged: false };
+
+  it('is one fixed sentence with no value, for a flow summary that completed or answered in part', () => {
+    expect(flowWindowLineOf(item({}), plain)).toBe('All dates were read, up to the day the run started.');
+    expect(flowWindowLineOf(item({ state: 'partial', notDone: ['read-budget'] }), plain)).toBe(CHECKED_LIST_COPY.flowWindowAllDates);
+    expect(CHECKED_LIST_COPY.flowWindowAllDates).not.toMatch(/\d/);
+  });
+
+  it('is absent for a check that did not run or failed, a version that sets no window, a list from the audit and a plan that changed', () => {
+    expect(flowWindowLineOf(item({ state: 'not-run', reason: 'not-reached', reasonClass: 'execution' }), plain)).toBeUndefined();
+    expect(flowWindowLineOf(item({ state: 'failed', failure: 'deadline' }), plain)).toBeUndefined();
+    const { flowWindow: _window, ...earlier } = item({});
+    expect(flowWindowLineOf(earlier, plain)).toBeUndefined();
+    expect(flowWindowLineOf(item({}), { fromAudit: true, planChanged: false })).toBeUndefined();
+    expect(flowWindowLineOf(item({}), { fromAudit: false, planChanged: true })).toBeUndefined();
   });
 });
