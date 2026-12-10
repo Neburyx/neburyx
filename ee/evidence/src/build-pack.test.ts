@@ -1,26 +1,30 @@
 import { PACK_NOTICE, packManifestSchema } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
-import { buildPack, PackBuildError, type PackInput } from './build-pack.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { PackBuildError, type BuiltPack, type PackInput } from './build-pack.js';
 import { sha256Hex } from './checksums.js';
-import { input, node, query } from './testing/pack-fixtures.js';
+import { buildSigned, input, node, query } from './testing/pack-fixtures.js';
 import { readPack } from './read-pack.js';
 
 const joined = (chunks: readonly Uint8Array[]): Buffer => Buffer.concat(chunks);
 
 describe('building a pack', () => {
-  const built = buildPack(input());
-  const files = readPack(joined(built.chunks)).files;
+  let built: BuiltPack;
+  let files: ReturnType<typeof readPack>['files'];
+  beforeAll(async () => {
+    built = await buildSigned(input());
+    files = readPack(joined(built.chunks)).files;
+  });
   const bytesOf = (name: string): Buffer => Buffer.from(files.find((file) => file.name === name)?.bytes ?? []);
 
-  it('holds the five files of the layout, each once', () => {
-    expect(files.map((file) => file.name)).toEqual(['manifest.json', 'elements.jsonl', 'evidence.jsonl', 'queries.jsonl', 'SHA256SUMS']);
+  it('holds the six files of the layout, each once', () => {
+    expect(files.map((file) => file.name)).toEqual(['manifest.json', 'elements.jsonl', 'evidence.jsonl', 'queries.jsonl', 'SHA256SUMS', 'SHA256SUMS.sig']);
   });
 
-  it('adds view.png when the picture is given, and lists it in the sums', () => {
+  it('adds view.png when the picture is given, and lists it in the sums', async () => {
     const picture = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
-    const withPicture = readPack(joined(buildPack(input({ viewImage: picture })).chunks)).files;
-    expect(withPicture.map((file) => file.name)).toEqual(['manifest.json', 'elements.jsonl', 'evidence.jsonl', 'queries.jsonl', 'view.png', 'SHA256SUMS']);
-    const sums = Buffer.from(withPicture.at(-1)?.bytes ?? []).toString('utf8');
+    const withPicture = readPack(joined((await buildSigned(input({ viewImage: picture }))).chunks)).files;
+    expect(withPicture.map((file) => file.name)).toEqual(['manifest.json', 'elements.jsonl', 'evidence.jsonl', 'queries.jsonl', 'view.png', 'SHA256SUMS', 'SHA256SUMS.sig']);
+    const sums = Buffer.from(withPicture.find((file) => file.name === 'SHA256SUMS')?.bytes ?? []).toString('utf8');
     expect(sums).toContain(`${sha256Hex(picture)}  view.png\n`);
   });
 
@@ -50,11 +54,11 @@ describe('building a pack', () => {
     ['elements.jsonl', { elements: [{ kind: 'node', element: { ...node('g-1'), extra: 1 } }] }, 1],
     ['evidence.jsonl', { evidence: [{ evidenceRefs: [] }] }, 1],
     ['queries.jsonl', { queries: [query, { ...query, templateSha256: 'nope' }] }, 2],
-  ])('refuses a bad line of %s, naming the file and the line', (file, override, line) => {
+  ])('refuses a bad line of %s, naming the file and the line', async (file, override, line) => {
     expect.assertions(3);
     try {
       // The lines are invalid on purpose, so the override cannot satisfy the input type.
-      buildPack(input(override as unknown as Partial<PackInput>));
+      await buildSigned(input(override as unknown as Partial<PackInput>));
     } catch (error) {
       if (!(error instanceof PackBuildError)) throw error;
       expect(error.file).toBe(file);
@@ -63,8 +67,8 @@ describe('building a pack', () => {
     }
   });
 
-  it('refuses a manifest field that does not fit, naming the field', () => {
+  it('refuses a manifest field that does not fit, naming the field', async () => {
     const base = input();
-    expect(() => buildPack({ ...base, manifest: { ...base.manifest, packId: '' } })).toThrow(/manifest\.json: does not fit the schema at packId/);
+    await expect(buildSigned({ ...base, manifest: { ...base.manifest, packId: '' } })).rejects.toThrow(/manifest\.json: does not fit the schema at packId/);
   });
 });

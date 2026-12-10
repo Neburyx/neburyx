@@ -6,3 +6,7 @@ export { PackZipError } from './zip.js';
 export type { ZipEntry } from './zip.js';
 export { checksumsText, sha256Hex } from './checksums.js';
 export { canonicalJson } from './canonical-json.js';
+export { createLocalSigner, PackKeyError, verifyPackSignature } from './signer.js';
+export type { PackSigner } from './signer.js';
+export { loadSigningKey, SIGNING_KEY_FILE_VARIABLE } from './signing-key.js';
+export type { SigningKey } from './signing-key.js';

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { edgeRefSchema, edgeSchema, nodeSchema } from './graph.js';
 
-/** The version of the pack layout. Nothing in a pack carries it yet. */
+/** The version of the pack layout; every manifest carries it as `formatVersion`. */
 export const PACK_FORMAT_VERSION = 1;
 
 export const PACK_FILE_NAMES = {
@@ -23,6 +23,9 @@ const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 
 export const packManifestSchema = z.strictObject({
   notice: z.literal(PACK_NOTICE),
+  formatVersion: z.literal(PACK_FORMAT_VERSION),
+  /** The SHA-256, in hex, of the DER encoding of the public key that signed `SHA256SUMS`. */
+  signingKeyId: sha256Hex,
   packId: text,
   investigationId: text,
   sourceId: text,

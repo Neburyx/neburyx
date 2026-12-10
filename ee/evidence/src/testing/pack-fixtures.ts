@@ -1,4 +1,6 @@
-import type { PackInput } from '../build-pack.js';
+import { generateKeyPairSync } from 'node:crypto';
+import { buildPack, type BuiltPack, type PackInput } from '../build-pack.js';
+import { createLocalSigner } from '../signer.js';
 
 const end = (stableId: string) => ({ sourceId: 'alpha', entityType: 'gadget', stableId });
 const storedRef = { sourceId: 'alpha', type: 'MADE_BY', from: 'gadget', to: 'gadget', stableId: 'r-1' };
@@ -48,3 +50,10 @@ export const input = (overrides: Partial<PackInput> = {}): PackInput => ({
   queries: [query],
   ...overrides,
 });
+
+const pair = generateKeyPairSync('ed25519');
+export const testPrivateKeyPem = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+export const testPublicKeyPem = pair.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+export const testSigner = createLocalSigner(testPrivateKeyPem);
+
+export const buildSigned = (value: PackInput): Promise<BuiltPack> => buildPack(value, testSigner);

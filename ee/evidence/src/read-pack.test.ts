@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildPack } from './build-pack.js';
-import { input } from './testing/pack-fixtures.js';
+import { buildSigned, input } from './testing/pack-fixtures.js';
 import { readPack } from './read-pack.js';
 import { PackZipError } from './zip.js';
 
-const bytes = Buffer.concat(buildPack(input()).chunks);
+const bytes = Buffer.concat((await buildSigned(input())).chunks);
 const codeOf = (action: () => unknown): string | undefined => {
   try {
     action();
@@ -15,10 +14,10 @@ const codeOf = (action: () => unknown): string | undefined => {
 };
 
 describe('reading a pack back', () => {
-  it('returns the files in the zip order and the pack hash the builder gave', () => {
-    const built = buildPack(input());
+  it('returns the files in the zip order and the pack hash the builder gave', async () => {
+    const built = await buildSigned(input());
     const read = readPack(Buffer.concat(built.chunks));
-    expect(read.files.map((file) => file.name)).toEqual(['manifest.json', 'elements.jsonl', 'evidence.jsonl', 'queries.jsonl', 'SHA256SUMS']);
+    expect(read.files.map((file) => file.name)).toEqual(['manifest.json', 'elements.jsonl', 'evidence.jsonl', 'queries.jsonl', 'SHA256SUMS', 'SHA256SUMS.sig']);
     expect(read.sha256).toBe(built.sha256);
   });
 

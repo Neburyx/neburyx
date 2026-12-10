@@ -1,13 +1,14 @@
-import { PACK_FILE_NAMES, PACK_NOTICE, packElementLineSchema, packEvidenceLineSchema, packManifestSchema, packQueryLineSchema, type PackElementLine, type PackEvidenceLine, type PackManifest, type PackQueryLine } from '@neburyx/contracts';
+import { PACK_FILE_NAMES, PACK_FORMAT_VERSION, PACK_NOTICE, packElementLineSchema, packEvidenceLineSchema, packManifestSchema, packQueryLineSchema, type PackElementLine, type PackEvidenceLine, type PackManifest, type PackQueryLine } from '@neburyx/contracts';
 import { canonicalJson } from './canonical-json.js';
 import { checksumsText, sha256Hex } from './checksums.js';
+import { SIGNATURE_LENGTH, type PackSigner } from './signer.js';
 import { zipChunks, type ZipEntry } from './zip.js';
 
 const NDJSON = 'application/x-ndjson';
 const PNG = 'image/png';
 
-/** What the caller states about the capture; the notice, the counts and the object list are the builder's, taken from the files. */
-export type PackManifestInput = Omit<PackManifest, 'notice' | 'counts' | 'objects'> & Partial<Pick<PackManifest, 'counts' | 'objects'>>;
+/** What the caller states about the capture; the notice, the format version, the signing key id, the counts and the object list are the builder's, taken from the signer and the files. */
+export type PackManifestInput = Omit<PackManifest, 'notice' | 'formatVersion' | 'signingKeyId' | 'counts' | 'objects'> & Partial<Pick<PackManifest, 'formatVersion' | 'signingKeyId' | 'counts' | 'objects'>>;
 
 export interface PackInput {
   readonly manifest: PackManifestInput;
@@ -50,7 +51,7 @@ function linesOf<T>(file: string, schema: LineSchema<T>, lines: readonly unknown
 
 const text = (value: unknown): Uint8Array => Buffer.from(`${canonicalJson(value)}\n`, 'utf8');
 
-export function buildPack(input: PackInput): BuiltPack {
+export async function buildPack(input: PackInput, signer: PackSigner): Promise<BuiltPack> {
   const elements = linesOf(PACK_FILE_NAMES.elements, packElementLineSchema, input.elements);
   const evidence = linesOf(PACK_FILE_NAMES.evidence, packEvidenceLineSchema, input.evidence);
   const queries = linesOf(PACK_FILE_NAMES.queries, packQueryLineSchema, input.queries);
@@ -61,10 +62,12 @@ export function buildPack(input: PackInput): BuiltPack {
     { path: PACK_FILE_NAMES.queries, mediaType: NDJSON },
     ...(input.viewImage === undefined ? [] : [{ path: PACK_FILE_NAMES.viewImage, mediaType: PNG }]),
   ];
-  const { counts: _counts, objects: _objects, ...stated } = input.manifest;
+  const { counts: _counts, objects: _objects, formatVersion: _formatVersion, signingKeyId: _signingKeyId, ...stated } = input.manifest;
   const candidate = {
     ...stated,
     notice: PACK_NOTICE,
+    formatVersion: PACK_FORMAT_VERSION,
+    signingKeyId: signer.keyId,
     counts: {
       nodes: input.elements.filter((line) => line.kind === 'node').length,
       edges: input.elements.filter((line) => line.kind === 'edge').length,
@@ -84,5 +87,8 @@ export function buildPack(input: PackInput): BuiltPack {
     ...(input.viewImage === undefined ? [] : [{ name: PACK_FILE_NAMES.viewImage, bytes: input.viewImage }]),
   ];
   const sums: ZipEntry = { name: PACK_FILE_NAMES.checksums, bytes: Buffer.from(checksumsText(files), 'utf8') };
-  return { chunks: zipChunks([...files, sums]), sha256: sha256Hex(sums.bytes), manifest };
+  const signature: unknown = await Promise.resolve().then(() => signer.sign(sums.bytes)).catch(() => undefined);
+  if (signature === undefined) throw new PackBuildError(PACK_FILE_NAMES.signature, undefined, 'the signer could not sign');
+  if (!(signature instanceof Uint8Array) || signature.byteLength !== SIGNATURE_LENGTH) throw new PackBuildError(PACK_FILE_NAMES.signature, undefined, `the signature is not ${SIGNATURE_LENGTH} bytes`);
+  return { chunks: zipChunks([...files, sums, { name: PACK_FILE_NAMES.signature, bytes: signature }]), sha256: sha256Hex(sums.bytes), manifest };
 }

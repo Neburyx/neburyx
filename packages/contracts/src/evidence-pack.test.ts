@@ -15,6 +15,8 @@ const edge = { ref: storedRef, from: end('a'), to: end('b'), type: 'MADE_BY', di
 
 const manifest = {
   notice: PACK_NOTICE,
+  formatVersion: 1,
+  signingKeyId: 'b'.repeat(64),
   packId: 'pack-1',
   investigationId: 'inv-1',
   sourceId: 'alpha',
@@ -40,6 +42,10 @@ describe('the pack manifest', () => {
     ['a missing field', { ...manifest, retention: undefined }],
     ['a negative count', { ...manifest, counts: { ...manifest.counts, nodes: -1 } }],
     ['a fractional count', { ...manifest, counts: { ...manifest.counts, edges: 1.5 } }],
+    ['no format version', { ...manifest, formatVersion: undefined }],
+    ['another format version', { ...manifest, formatVersion: 2 }],
+    ['no signing key id', { ...manifest, signingKeyId: undefined }],
+    ['a short signing key id', { ...manifest, signingKeyId: 'b'.repeat(63) }],
     ['another notice', { ...manifest, notice: 'A legal archive.' }],
     ['no notice', { ...manifest, notice: undefined }],
   ])('refuses %s', (_name, value) => {
