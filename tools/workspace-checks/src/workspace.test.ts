@@ -35,8 +35,8 @@ describe('workspace layout', () => {
     return pkg === undefined ? undefined : Object.entries(pkg.dependencies ?? {}).filter(([, range]) => range.startsWith('workspace:')).map(([found]) => found);
   };
 
-  it('includes the ee/ask package, whose workspace runtime dependencies are the contracts, the AI runtime, the assistant agent package, the audit package and the evidence pack package', () => {
-    expect(workspaceRuntimeOf('@neburyx/ee-ask')).toEqual(['@neburyx/contracts', '@neburyx/ee-ai-runtime', '@neburyx/ee-assistant-agent', '@neburyx/ee-audit', '@neburyx/ee-evidence']);
+  it('includes the ee/ask package, whose workspace runtime dependencies are the contracts, the AI runtime, the assistant agent package and the audit package', () => {
+    expect(workspaceRuntimeOf('@neburyx/ee-ask')).toEqual(['@neburyx/contracts', '@neburyx/ee-ai-runtime', '@neburyx/ee-assistant-agent', '@neburyx/ee-audit']);
   });
 
   it('includes the ee/ai-runtime package, whose only workspace runtime dependency is the contracts', () => {

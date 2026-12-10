@@ -1,4 +1,4 @@
-import type { AccessDeniedReason, AskUnsupportedReason, ConflictReason, ErrorCode, InvalidRequestReason, QueryBudgetExceededReason, SourceUnavailableReason } from './error-codes.js';
+import type { AccessDeniedReason, AskUnsupportedReason, ConflictReason, ErrorCode, EvidenceUnavailableReason, InvalidRequestReason, QueryBudgetExceededReason, SourceUnavailableReason } from './error-codes.js';
 import { ERROR_CODES } from './error-codes.js';
 
 export interface ErrorEntry {
@@ -57,6 +57,14 @@ export const ASK_UNSUPPORTED_ENTRIES: Readonly<Record<AskUnsupportedReason, Omit
   'not-in-this-edition': { message: 'Ask is not available in this edition.', retryable: false },
 };
 
+/** The sentence of each reason of `EVIDENCE_UNAVAILABLE`; one with no reason keeps the entry of `ERROR_TABLE`. */
+export const EVIDENCE_UNAVAILABLE_ENTRIES: Readonly<Record<EvidenceUnavailableReason, Omit<ErrorEntry, 'status'>>> = {
+  'not-in-this-edition': { message: 'Evidence packs are not available in this edition.', retryable: false },
+  'not-configured': { message: 'Evidence packs are not set up: no signing key and no store are configured.', retryable: false },
+  'key-not-configured': { message: 'Evidence packs are not set up: no signing key is configured.', retryable: false },
+  'store-not-configured': { message: 'Evidence packs are not set up: no store is configured.', retryable: false },
+};
+
 /** The sentence of each reason of `INVALID_REQUEST`; the limit itself is in the details. */
 export const INVALID_REQUEST_ENTRIES: Readonly<Record<InvalidRequestReason, Omit<ErrorEntry, 'status'>>> = {
   'export-too-large': { message: 'This view holds more than one export can. Hide some items, then export again.', retryable: false },
@@ -91,6 +99,7 @@ export const ERROR_TABLE: Readonly<Record<ErrorCode, ErrorEntry>> = {
   CONFLICT: { message: 'This item was changed elsewhere. Reload to continue.', status: 409, retryable: false },
   EXPORT_FAILED: { message: 'The export could not be created.', status: 500, retryable: true },
   ASK_UNSUPPORTED: { message: 'This question is not supported.', status: 422, retryable: false },
+  EVIDENCE_UNAVAILABLE: { message: 'Evidence packs are not available.', status: 503, retryable: false },
   ASK_INTENT_INVALID: { message: 'The values of the question do not fit what Ask can run.', status: 422, retryable: false },
   INVALID_REQUEST: { message: 'The request is not valid.', status: 400, retryable: false },
   UNSUPPORTED_MEDIA_TYPE: { message: 'The request content type is not supported.', status: 415, retryable: false },

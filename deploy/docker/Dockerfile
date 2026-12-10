@@ -6,6 +6,7 @@ RUN pnpm install --frozen-lockfile
 RUN pnpm build
 RUN pnpm --filter @neburyx/api deploy --prod /out/api
 RUN pnpm --filter @neburyx/ee-ask deploy --prod /out/ee-ask
+RUN pnpm --filter @neburyx/ee-evidence deploy --prod /out/ee-evidence
 
 FROM node:24.22.2-bookworm-slim
 ENV NODE_ENV=production \
@@ -22,6 +23,9 @@ COPY --from=builder /out/ee-ask/package.json ./ee/ask/package.json
 COPY --from=builder /out/ee-ask/node_modules ./ee/ask/node_modules
 COPY --from=builder /out/ee-ask/dist ./ee/ask/dist
 COPY --from=builder /out/ee-ask/prompts ./ee/ask/prompts
+COPY --from=builder /out/ee-evidence/package.json ./ee/evidence/package.json
+COPY --from=builder /out/ee-evidence/node_modules ./ee/evidence/node_modules
+COPY --from=builder /out/ee-evidence/dist ./ee/evidence/dist
 COPY --from=builder /repo/ee/migrations ./ee/migrations
 COPY --from=builder /repo/ee/LICENSE ./ee/LICENSE
 COPY --from=builder /repo/deploy/docker/entrypoint.mjs ./entrypoint.mjs

@@ -1,0 +1,59 @@
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AiSettings, ConfigureContext, StoreContext } from '@neburyx/contracts';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createEvidenceExtension } from './extension.js';
+import { testPrivateKeyPem } from './testing/pack-fixtures.js';
+
+const KEY = 'NEBURYX_EVIDENCE_SIGNING_KEY_FILE';
+const STORE = 'NEBURYX_EVIDENCE_STORE_DIR';
+let root = '';
+let keyFile = '';
+beforeAll(async () => {
+  root = await mkdtemp(join(tmpdir(), 'evidence-extension-'));
+  keyFile = join(root, 'key.pem');
+  await writeFile(keyFile, testPrivateKeyPem, { mode: 0o600 });
+  await chmod(keyFile, 0o600);
+});
+afterAll(() => rm(root, { recursive: true, force: true }));
+
+const configure = (extension: ReturnType<typeof createEvidenceExtension>, env: Record<string, string>) => extension.configure?.({} as AiSettings, env, { sourceIds: [] } as ConfigureContext);
+
+describe('the evidence extension', () => {
+  it('has the name, no route group, the verify-pack command and the migrations folder', () => {
+    const extension = createEvidenceExtension();
+    expect([extension.name, extension.routeGroups, extension.commands?.map((command) => command.name)]).toEqual(['evidence', [], ['verify-pack']]);
+    expect(extension.migrationsDirectory).toMatch(/ee\/migrations$/);
+  });
+
+  it('answers no store before configure, and a store that says why it is unavailable after configure with nothing set', async () => {
+    const extension = createEvidenceExtension();
+    expect(extension.evidencePacks?.()).toBeUndefined();
+    expect(await configure(extension, {})).toEqual({ ok: true });
+    const store = extension.evidencePacks?.();
+    expect(store?.availability()).toEqual({ available: false, reason: 'not-configured' });
+    await expect(store?.list({ limit: 1 })).rejects.toMatchObject({ reason: 'not-configured' });
+    const keyOnly = createEvidenceExtension();
+    await configure(keyOnly, { [KEY]: keyFile });
+    expect(keyOnly.evidencePacks?.()?.availability()).toEqual({ available: false, reason: 'store-not-configured' });
+  });
+
+  it('turns a refused setting into a problem', async () => {
+    const outcome = await configure(createEvidenceExtension(), { [KEY]: 'relative.pem' });
+    expect(outcome?.ok === false && outcome.problems).toHaveLength(1);
+  });
+
+  it('opens the local store once both settings are good, and none otherwise, and closes its pool once', async () => {
+    const extension = createEvidenceExtension();
+    await configure(extension, { [KEY]: keyFile, [STORE]: root });
+    expect(extension.evidencePacks?.()).toBeUndefined();
+    const stores = extension.openStores?.({ databaseUrl: 'postgres://nobody@127.0.0.1:1/none', connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, onConnectionError: () => undefined } as StoreContext);
+    expect(extension.evidencePacks?.()?.availability()).toEqual({ available: true });
+    await stores?.close();
+    await stores?.close();
+    const quiet = createEvidenceExtension();
+    await configure(quiet, {});
+    await expect(quiet.openStores?.({} as StoreContext).close()).resolves.toBeUndefined();
+  });
+});

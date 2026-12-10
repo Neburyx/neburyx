@@ -1,5 +1,6 @@
+import { EVIDENCE_SETTING_NAMES } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { extensionWanted, readAiEnablement, type AiEnablement } from './ai-enablement.js';
+import { evidenceSettingsPresent, extensionWanted, readAiEnablement, type AiEnablement } from './ai-enablement.js';
 
 const read = (env: Record<string, string | undefined>): AiEnablement => {
   const result = readAiEnablement(env);
@@ -51,5 +52,27 @@ describe('whether the extension is loaded', () => {
   it('is loaded when the old switch is on, whatever else holds', () => {
     expect(extensionWanted({ providerConfigured: false, ask: true, summary: true, assistant: true }, true)).toBe(true);
     expect(extensionWanted({ ...on, ask: false, summary: false }, true)).toBe(true);
+  });
+});
+
+describe('whether the evidence settings are present', () => {
+  const none = { providerConfigured: false, ask: true, summary: true, assistant: true };
+
+  it('is true when either setting is non-empty, and false when both are unset or empty', () => {
+    expect(evidenceSettingsPresent({})).toBe(false);
+    expect(evidenceSettingsPresent({ NEBURYX_EVIDENCE_SIGNING_KEY_FILE: '', NEBURYX_EVIDENCE_STORE_DIR: '' })).toBe(false);
+    expect(evidenceSettingsPresent({ NEBURYX_EVIDENCE_SIGNING_KEY_FILE: '/k' })).toBe(true);
+    expect(evidenceSettingsPresent({ NEBURYX_EVIDENCE_STORE_DIR: '/s' })).toBe(true);
+  });
+
+  it('reads the names the contracts share, which the environment example check needs as literals in the source', () => {
+    expect(evidenceSettingsPresent({ [EVIDENCE_SETTING_NAMES.signingKeyFile]: '/k' })).toBe(true);
+    expect(evidenceSettingsPresent({ [EVIDENCE_SETTING_NAMES.storeDirectory]: '/s' })).toBe(true);
+  });
+
+  it('is one more input of the load decision, and changes nothing when absent', () => {
+    expect(extensionWanted(none, false)).toBe(false);
+    expect(extensionWanted(none, false, false, true)).toBe(true);
+    expect(extensionWanted(none, false, false, false)).toBe(false);
   });
 });

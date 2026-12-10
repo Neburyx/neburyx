@@ -10,6 +10,7 @@ import type { CaseSummarizer, SummaryReading } from './summary.js';
 import type { ASK_TEMPLATE_IDS, PACK_PATTERN_TEMPLATE_ID, SAVED_PATTERN_TEMPLATE_ID, AskPatternListing, AskPatternOffer, AskClassifier, AskNarrowedSearchInput, AskNarrowedSearchResult, AskSearchableType, AskResumeInput, AskResumeResult, AskRunResult } from './ask.js';
 import { errorDetailsSchema, SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
 import type { AuditEvent, AuditSink } from './audit.js';
+import type { EvidencePackStore } from './evidence-store.js';
 import type { PresetTemplate } from './mapping.js';
 import type { PatternDefinition } from './pattern.js';
 
@@ -321,6 +322,8 @@ export interface ConfigureContext {
   readonly features?: { readonly ask: boolean; readonly summary: boolean; readonly assistant: boolean };
   /** Whether the agent is wanted (the build has it and the switch is not `off`), whether the operator set the switch `on` explicitly, which turns an agent that cannot be configured into a start-up stop, and whether the extension is loaded for the agent alone, when the provider features' routes are not mounted. Absent, no agent is composed. */
   readonly agent?: { readonly wanted: boolean; readonly explicit: boolean; readonly only: boolean };
+  /** The extension is loaded for the evidence settings alone: no provider feature wants it and the agent is not wanted. It then has nothing of its own to serve. Absent or false, it serves what it served before. */
+  readonly evidenceOnly?: boolean;
   readonly budgets?: Readonly<Record<string, ConfigureSourceBudgets>>;
   /** The types of each source with the description the mapping gives each, so that the extension can say at start-up which descriptions it will not use. */
   readonly typeDescriptions?: Readonly<Record<string, TypeDescriptions>>;
@@ -390,6 +393,8 @@ export interface ExtensionCommand {
 export interface ProfileExtension {
   readonly name: string;
   readonly routeGroups: readonly ExtensionRouteGroup[];
+  /** The store of evidence packs, once the extension has opened it; absent before that and when the settings leave packs unavailable. A store given to the application through its seams wins over it, and the Community default is used when there is none. */
+  readonly evidencePacks?: () => EvidencePackStore | undefined;
   /** Commands of the command line that this extension provides; absent, it provides none. */
   readonly commands?: readonly ExtensionCommand[];
   readonly migrationsDirectory?: string;

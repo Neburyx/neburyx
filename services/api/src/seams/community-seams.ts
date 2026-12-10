@@ -1,5 +1,6 @@
 import { withBreaker } from './breaker.js';
 import { createReadSlots } from './read-slots.js';
+import { EvidenceUnavailableError, type EvidencePackStore } from '@neburyx/contracts';
 import type { AskClassifier, AuditSink, CaseSummarizer, PolicyProvider, Seams } from './seams.js';
 
 export const communityPolicy: PolicyProvider = {
@@ -21,6 +22,15 @@ export const communityCaseSummarizer: CaseSummarizer = {
   summarize: () => Promise.reject(new Error('the case summary is not available in this edition')),
 };
 
+const notInThisEdition = (): Promise<never> => Promise.reject(new EvidenceUnavailableError('not-in-this-edition'));
+
+export const communityEvidencePacks: EvidencePackStore = {
+  availability: () => ({ available: false, reason: 'not-in-this-edition' }),
+  append: notInThisEdition,
+  read: notInThisEdition,
+  list: notInThisEdition,
+};
+
 /** The Community seams; each call has read slots of its own, so one process builds them once. `aiShare` is the share of each pool of slots that AI reads may hold. */
 export function communitySeams(options: { readonly aiShare?: number } = {}): Seams {
   return {
@@ -30,5 +40,6 @@ export function communitySeams(options: { readonly aiShare?: number } = {}): Sea
     coordinator: withBreaker(createReadSlots(options.aiShare === undefined ? {} : { aiShare: options.aiShare })),
     askClassifier: communityAskClassifier,
     caseSummarizer: communityCaseSummarizer,
+    evidencePacks: communityEvidencePacks,
   };
 }

@@ -1,7 +1,10 @@
 import type { AuditEvent, AuditSinkContext } from '@neburyx/contracts';
+import { createEvidenceExtension } from '@neburyx/ee-evidence';
+import { composeProfileExtensions } from './profile/compose.js';
 import { defaultCatalog } from './gate/default-catalog.js';
 import { seamsOf } from './app.js';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { generateKeyPairSync } from 'node:crypto';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -1624,5 +1627,119 @@ describe('the words for a start-up failure without a code', () => {
     expect(describeStartFailure(getters)).toBe('start-up failed (other, unknown)');
     const trapped = new Proxy({}, { getPrototypeOf: () => { throw new Error('SECRET prototype'); }, getOwnPropertyDescriptor: () => { throw new Error('SECRET descriptor'); } });
     expect(describeStartFailure(trapped)).toBe('start-up failed');
+  });
+});
+
+describe('the evidence settings at start', () => {
+  const KEY = 'NEBURYX_EVIDENCE_SIGNING_KEY_FILE';
+  const STORE = 'NEBURYX_EVIDENCE_STORE_DIR';
+  const AGENT_OFF = { ...DATABASE_ENV, NEBURYX_AGENT_ENABLED: 'off' };
+
+  function rig(extra: Partial<ProfileExtension> = {}) {
+    const calls: string[] = [];
+    const features: unknown[] = [];
+    const only: unknown[] = [];
+    const extension: ProfileExtension = {
+      name: 'fake',
+      routeGroups: [],
+      configure: async (_settings, _env, context) => (calls.push('configure'), features.push(context.features), only.push(context.evidenceOnly), { ok: true }),
+      ...extra,
+    };
+    const base = io({ portOverride: 0, extensionLoader: { load: async () => (calls.push('load'), extension) } });
+    return { io: base.io, errors: base.errors, calls, features, only };
+  }
+
+  it('loads the extension for either setting alone, with every provider feature off and no agent, and asks it the status', async () => {
+    for (const env of [{ ...AGENT_OFF, [KEY]: '/run/key.pem' }, { ...AGENT_OFF, [STORE]: '/var/packs' }]) {
+      const held = rig({ evidencePacks: () => ({ availability: () => ({ available: false, reason: 'not-configured' }), append: () => Promise.reject(new Error('unused')), read: () => Promise.reject(new Error('unused')), list: () => Promise.reject(new Error('unused')) }) });
+      const result = await start(env, held.io);
+      expect(result.exitCode).toBe(0);
+      expect(held.calls).toEqual(['load', 'configure']);
+      expect(held.features).toEqual([{ ask: false, summary: false, assistant: false }]);
+      expect(held.only).toEqual([true]);
+      if (result.exitCode === 0) {
+        expect((await result.app.inject({ url: '/v1/evidence-packs/status' })).json()).toEqual({ available: false, reason: 'not-configured' });
+        await result.app.close();
+      }
+    }
+  });
+
+  it('answers not-in-this-edition when the build has no extension code and not-configured when it has it but nothing asked for it', async () => {
+    const without = await start({ ...AGENT_OFF }, io({ portOverride: 0, extensionLoader: undefined }).io);
+    const withCode = await start({ ...AGENT_OFF }, rig().io);
+    for (const [result, reason] of [[without, 'not-in-this-edition'], [withCode, 'not-configured']] as const) {
+      expect(result.exitCode).toBe(0);
+      if (result.exitCode === 0) {
+        expect((await result.app.inject({ url: '/v1/evidence-packs/status' })).json()).toEqual({ available: false, reason });
+        await result.app.close();
+      }
+    }
+  });
+
+  it('loads nothing when no evidence setting is given, an empty value counting as none', async () => {
+    const held = rig();
+    const result = await start({ ...AGENT_OFF, [KEY]: '', [STORE]: '' }, held.io);
+    expect(result.exitCode).toBe(0);
+    expect(held.calls).toEqual([]);
+    if (result.exitCode === 0) await result.app.close();
+  });
+
+  it('stops before it listens, with one sentence a problem and none holding the setting\'s value, when the extension refuses the settings', async () => {
+    const held = rig({ configure: async () => ({ ok: false, problems: ['NEBURYX_EVIDENCE_SIGNING_KEY_FILE: the path must be absolute', 'NEBURYX_EVIDENCE_STORE_DIR: the folder does not exist'] }) });
+    expect(await start({ ...AGENT_OFF, [KEY]: 'SENTINEL-KEY-PATH', [STORE]: 'SENTINEL-DIR' }, held.io)).toEqual({ exitCode: 1 });
+    expect(held.errors.join('')).toBe('invalid configuration: NEBURYX_EVIDENCE_SIGNING_KEY_FILE: the path must be absolute\ninvalid configuration: NEBURYX_EVIDENCE_STORE_DIR: the folder does not exist\n');
+    expect(held.errors.join('')).not.toContain('SENTINEL');
+  });
+
+  it('stops when a setting is given and the build has no evidence code', async () => {
+    const base = io({ portOverride: 0, extensionLoader: undefined });
+    expect(await start({ ...AGENT_OFF, [STORE]: '/var/packs' }, base.io)).toEqual({ exitCode: 1 });
+    expect(base.errors.join('')).toBe('invalid configuration: evidence packs are configured but this build has no evidence code\n');
+  });
+
+  describe('with the real composed extensions', () => {
+    const composed = () => io({ portOverride: 0, extensionLoader: { load: async () => composeProfileExtensions([createEnterpriseExtension(), createEvidenceExtension()]) } });
+    const pem = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const workFolder = mkdtempSync(join(tmpdir(), 'start-evidence-'));
+    const keyFile = join(workFolder, 'key.pem');
+    writeFileSync(keyFile, pem, { mode: 0o600 });
+    chmodSync(keyFile, 0o600);
+    const storeFolder = join(workFolder, 'store');
+    mkdirSync(storeFolder);
+    afterAll(() => rmSync(workFolder, { recursive: true, force: true }));
+    const statusOf = async (env: Record<string, string>) => {
+      const held = composed();
+      const result = await start({ ...AGENT_OFF, ...env }, held.io);
+      expect(result.exitCode).toBe(0);
+      if (result.exitCode !== 0) return undefined;
+      const body = (await result.app.inject({ url: '/v1/evidence-packs/status' })).json();
+      const ai = (await result.app.inject({ url: '/v1/ai/status' })).json();
+      await result.app.close();
+      return { body, ai };
+    };
+
+    it('answers available with both settings ready, and with no AI route and no AI store', async () => {
+      const answer = await statusOf({ [KEY]: keyFile, [STORE]: storeFolder });
+      expect(answer?.body).toEqual({ available: true });
+      expect(answer?.ai).toMatchObject({ ask: { available: false }, summary: { available: false }, assistant: { available: false } });
+    });
+
+    it('starts and answers the reason when none or only one of the settings is given', async () => {
+      expect((await statusOf({}))?.body).toEqual({ available: false, reason: 'not-configured' });
+      expect((await statusOf({ [KEY]: keyFile }))?.body).toEqual({ available: false, reason: 'store-not-configured' });
+      expect((await statusOf({ [STORE]: storeFolder }))?.body).toEqual({ available: false, reason: 'key-not-configured' });
+    });
+
+    it('stops before it listens when the key is refused, with or without a store, or the folder is, holding no key text', async () => {
+      const bad = join(workFolder, 'bad.pem');
+      writeFileSync(bad, 'SENTINEL-KEY-TEXT', { mode: 0o600 });
+      for (const env of [{ [KEY]: bad }, { [KEY]: bad, [STORE]: storeFolder }, { [KEY]: keyFile, [STORE]: join(workFolder, 'absent') }]) {
+        const held = composed();
+        expect(await start({ ...AGENT_OFF, ...env }, held.io)).toEqual({ exitCode: 1 });
+        const text = held.errors.join('');
+        expect(text.split('\n').filter((line) => line !== '').every((line) => line.startsWith('invalid configuration: NEBURYX_EVIDENCE_'))).toBe(true);
+        expect(text).not.toContain('SENTINEL');
+      }
+    });
   });
 });

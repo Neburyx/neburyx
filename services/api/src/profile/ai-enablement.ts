@@ -38,6 +38,14 @@ export function providerFeaturesWanted(enablement: AiEnablement, oldSwitchOn: bo
 }
 
 /** Whether the enterprise extension is loaded: the provider features want it, or the agent does (the build has the extension and `NEBURYX_AGENT_ENABLED` is not `off`). With the agent not wanted the answer is the provider features' alone. */
-export function extensionWanted(enablement: AiEnablement, oldSwitchOn: boolean, agentWanted = false): boolean {
-  return providerFeaturesWanted(enablement, oldSwitchOn) || agentWanted;
+export function extensionWanted(enablement: AiEnablement, oldSwitchOn: boolean, agentWanted = false, evidenceWanted = false): boolean {
+  return providerFeaturesWanted(enablement, oldSwitchOn) || agentWanted || evidenceWanted;
+}
+
+/** What the start says when an evidence setting is given in a build that has no evidence code. */
+export const EVIDENCE_NOT_IN_BUILD_MESSAGE = 'invalid configuration: evidence packs are configured but this build has no evidence code';
+
+/** Whether either of the two settings that turn evidence packs on is given (an empty value counts as not given). Whether they are good is for the evidence code to say, once loaded. */
+export function evidenceSettingsPresent(env: Env): boolean {
+  return [env['NEBURYX_EVIDENCE_SIGNING_KEY_FILE'], env['NEBURYX_EVIDENCE_STORE_DIR']].some((value) => value !== undefined && value !== '');
 }

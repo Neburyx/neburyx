@@ -47,7 +47,6 @@ import { createAssistantRouter } from './assistant/router.js';
 import { createViewAnswer } from './assistant/view-answer.js';
 import { productStarterOffer } from './assistant/starter-production.js';
 import { AGENT_PROMPT_ID, AGENT_PROMPT_VERSION, createAgentTurn } from './assistant/agent-turn.js';
-import { evidenceCommands } from '@neburyx/ee-evidence';
 import { applyTracingSetting, createAuditedChatModel, readTracingOptIn, tracingNotice } from '@neburyx/ee-assistant-agent';
 import { loadViewInstructions, type ViewInstructions } from './assistant/view-instructions.js';
 import { loadOverviewInstructions, type OverviewInstructions } from './assistant/overview-instructions.js';
@@ -208,6 +207,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   let agentState: AgentState = { status: 'off' };
   /** The extension is loaded for the agent alone: the provider features' routes are not mounted. */
   let agentOnly = false;
+  let evidenceOnly = false;
   let agentRuntime: AgentRuntime | undefined;
   /** The read of a saved checked list: mounted once the stores are open, whether or not the agent is available. */
   let savedListRoute: ExtensionRoute | undefined;
@@ -275,6 +275,8 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       starter: productStarterOffer({ settings: () => assistantSettings, durable: () => durableAudit, rowsAllowed: (own, sourceId) => { const maxPage = sourceBudgets?.[sourceId]?.maxPage; return maxPage === undefined ? own.maxRows : rowsAllowed(own, maxPage); } }),
     });
   };
+  /** The extension is loaded for the evidence packs alone (no provider feature wants it, the agent is not wanted): it has nothing to serve, so it mounts no route and opens no store (it may be loaded for another extension's sake, such as the evidence packs). */
+  const quiet = (): boolean => evidenceOnly;
   const guarded = [
     guardAiRouteGroup({ routes: [createAssistantThreadRoute({ threads: () => assistantThreads, limit: () => assistantSettings?.threadReadTurns ?? THREAD_READ_TURNS_DEFAULT, logger: () => logger, durable: () => durableAudit }), createAssistantThreadClearRoute({ threads: () => assistantThreads, logger: () => logger }), createAssistantThreadListRoute({ threads: () => assistantThreads, logger: () => logger, durable: () => durableAudit }), createAssistantThreadLookupRoute({ threads: () => assistantThreads, logger: () => logger }), createScreeningRoute({ store: () => screenings }), createAssistantTurnRoute({ screeningVariant: (id) => screenings.variantOf(id), router: assistantRouter, agentTurn: assistantAgentTurn, totalTimeoutMs: () => assistantSettings?.totalTimeoutMs, contextTurns: () => assistantSettings?.contextTurns, contextTextTokens: () => (assistantSettings?.contextText === true ? textBudgetOf(assistantSettings.maxInputTokens) : undefined), typology: (sourceId) => typologyLines(sourceId), notesMaxRefs: () => summarySettings?.maxElements ?? SUMMARY_DEFAULTS.maxElements, summaryKeys: () => (features.summary ? tokenKeys : undefined), viewAnswer: assistantViewAnswer, overview: assistantOverview, runs: () => assistantRuns, runSettings: () => assistantSettings, threads: () => assistantThreads, pending: () => assistantPending, records: () => recordQueue, durable: () => durableAudit, refusals, maxMessageWords: () => assistantSettings?.maxMessageWords, folder: () => folder, logger: () => logger, ...(options.now === undefined ? {} : { now: options.now }) })] }, () => features.assistant),
     guardAiRouteGroup({ routes: [createAskQuestionRoute({ folder: () => folder, runs: () => runs, logger: () => logger, durable: () => durableAudit, refusals }), createAskContinueRoute({ folder: () => folder, runs: () => runs, logger: () => logger, durable: () => durableAudit, refusals })] }, () => features.ask),
@@ -305,6 +307,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       applyTracingSetting(false);
       if (context.features !== undefined) features = featureSwitches(context.features);
       agentOnly = context.agent?.only === true;
+      evidenceOnly = context.evidenceOnly === true;
       const agent = configureAgent(env, context, options.agentPlan);
       if (!agent.ok) return { ok: false, problems: agent.problems };
       agentState = agent.state;
@@ -398,6 +401,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       agent: agentState.status === 'off' ? { available: false, reason: 'switched off' } : agentRuntime !== undefined ? { available: true } : { available: false, reason: 'not configured' },
     }),
     openStores(context) {
+      if (quiet()) return { close: () => Promise.resolve(), stopRuns: () => Promise.resolve() };
       const store = features.ask ? (options.runStore ?? createPgRunStore)(context) : undefined;
       runs = store === undefined ? undefined : queuedRunStore(store, () => recordQueue);
       const summaryStore = features.summary ? (options.summaryRunStore ?? createPgSummaryRunStore)(context) : undefined;
@@ -451,9 +455,9 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
           }))),
       };
     },
-    commands: evidenceCommands,
     // read when the application mounts the routes, after `configure` and `openStores`: an agent-only load mounts no route of the provider features, and the agent's routes only once its stores are open
     get routeGroups() {
+      if (quiet()) return [];
       return [{ routes: [...(agentOnly ? [] : guarded.flatMap((group) => group.routes)), ...(agentRuntime?.routes ?? []), ...(savedListRoute === undefined ? [] : [savedListRoute])] }];
     },
   };

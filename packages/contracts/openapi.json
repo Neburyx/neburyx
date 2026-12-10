@@ -175,6 +175,25 @@
         }
       }
     },
+    "/v1/evidence-packs/status": {
+      "get": {
+        "operationId": "getEvidencePackStatus",
+        "summary": "Whether evidence packs can be used now",
+        "description": "Always present. Packs are available when a signing key and a store are configured; otherwise the answer says why not (not-in-this-edition, not-configured, key-not-configured or store-not-configured).",
+        "responses": {
+          "200": {
+            "description": "Whether evidence packs are available, and the reason when they are not",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidencePackStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/watchlists": {
       "get": {
         "operationId": "listWatchlists",
@@ -8670,6 +8689,46 @@
           "assistant"
         ],
         "additionalProperties": false
+      },
+      "EvidencePackStatus": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "available": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "available"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "available": {
+                "type": "boolean",
+                "const": false
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "not-in-this-edition",
+                  "not-configured",
+                  "key-not-configured",
+                  "store-not-configured"
+                ]
+              }
+            },
+            "required": [
+              "available",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        ]
       },
       "WatchlistsResponse": {
         "type": "object",
@@ -29716,6 +29775,34 @@
                 "properties": {
                   "code": {
                     "type": "string",
+                    "const": "EVIDENCE_UNAVAILABLE"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "Evidence packs are not available."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
                     "const": "INVALID_REQUEST"
                   },
                   "message": {
@@ -31899,6 +31986,174 @@
                       "reason": {
                         "type": "string",
                         "const": "not-in-this-edition"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "EVIDENCE_UNAVAILABLE"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "Evidence packs are not available in this edition."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "not-in-this-edition"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "EVIDENCE_UNAVAILABLE"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "Evidence packs are not set up: no signing key and no store are configured."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "not-configured"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "EVIDENCE_UNAVAILABLE"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "Evidence packs are not set up: no signing key is configured."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "key-not-configured"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "EVIDENCE_UNAVAILABLE"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "Evidence packs are not set up: no store is configured."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "store-not-configured"
                       }
                     },
                     "required": [

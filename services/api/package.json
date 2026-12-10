@@ -38,6 +38,7 @@
     "@neburyx/ee-ask": "workspace:*",
     "@neburyx/ee-assistant-agent": "workspace:*",
     "@neburyx/ee-audit": "workspace:*",
+    "@neburyx/ee-evidence": "workspace:*",
     "@neburyx/test-containers": "workspace:*",
     "@neburyx/test-neo4j": "workspace:*",
     "@testcontainers/neo4j": "12.2.1",

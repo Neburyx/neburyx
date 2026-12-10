@@ -1,10 +1,12 @@
 import { pathToFileURL } from 'node:url';
 import { registerProfileExtension } from '../../../services/api/dist/profile/extension.js';
+import { composeProfileExtensions } from '../../../services/api/dist/profile/compose.js';
 
 registerProfileExtension({
   load: async () => {
     const { createEnterpriseExtension } = await import('../../../ee/ask/dist/index.js');
-    return createEnterpriseExtension();
+    const { createEvidenceExtension } = await import('../../../ee/evidence/dist/index.js');
+    return composeProfileExtensions([createEnterpriseExtension(), createEvidenceExtension()]);
   },
 });
 

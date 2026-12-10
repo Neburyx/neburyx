@@ -1,5 +1,5 @@
 import type { ErrorCode } from './error-codes.js';
-import { ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_REASONS, CONFLICT_REASONS, errorDetailsSchema, INVALID_REQUEST_REASONS, partialDetailsSchema, QUERY_BUDGET_EXCEEDED_REASONS, SOURCE_UNAVAILABLE_REASONS, type ErrorDetails } from './error-codes.js';
+import { ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_REASONS, CONFLICT_REASONS, errorDetailsSchema, EVIDENCE_UNAVAILABLE_REASONS, INVALID_REQUEST_REASONS, partialDetailsSchema, QUERY_BUDGET_EXCEEDED_REASONS, SOURCE_UNAVAILABLE_REASONS, type ErrorDetails } from './error-codes.js';
 
 type DetailKey = keyof typeof errorDetailsSchema.shape;
 
@@ -18,6 +18,7 @@ export const ERROR_DETAIL_KEYS: Readonly<Record<ErrorCode, readonly DetailKey[]>
   EXPORT_FAILED: [],
   ASK_UNSUPPORTED: ['reason'],
   ASK_INTENT_INVALID: [],
+  EVIDENCE_UNAVAILABLE: ['reason'],
   INVALID_REQUEST: ['reason', 'maxEntities', 'maxRelationships', 'maxAggregates', 'exceeded'],
   UNSUPPORTED_MEDIA_TYPE: [],
   NOT_FOUND: [],
@@ -33,6 +34,7 @@ const REASONS_OF_CODE: Partial<Record<ErrorCode, readonly string[]>> = {
   CONFLICT: CONFLICT_REASONS,
   ACCESS_DENIED: ACCESS_DENIED_REASONS,
   ASK_UNSUPPORTED: ASK_UNSUPPORTED_REASONS,
+  EVIDENCE_UNAVAILABLE: EVIDENCE_UNAVAILABLE_REASONS,
   INVALID_REQUEST: INVALID_REQUEST_REASONS,
 };
 

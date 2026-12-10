@@ -1,4 +1,4 @@
-import type { AskClassifier, AuditSink, CaseSummarizer, MeResponse } from '@neburyx/contracts';
+import type { AskClassifier, AuditSink, CaseSummarizer, EvidencePackStore, MeResponse } from '@neburyx/contracts';
 
 export type Principal = MeResponse['principal'];
 
@@ -87,6 +87,8 @@ export interface Seams {
   readonly askClassifier?: AskClassifier;
   /** Where the case summary is drafted; absent, the application uses the Community default, which says the summary is unavailable. */
   readonly caseSummarizer?: CaseSummarizer;
+  /** Where evidence packs are kept; absent, the application uses the extension's store when it has one, else the Community default, which says packs are unavailable. */
+  readonly evidencePacks?: EvidencePackStore;
 }
 
 export function readAuditOf(seams: Pick<Seams, 'readAudit'>): AuditSink {

@@ -1,7 +1,8 @@
+import { EVIDENCE_SETTING_NAMES } from '@neburyx/contracts';
 import { access, constants, readFile, stat } from 'node:fs/promises';
 import { createLocalSigner, PackKeyError, type PackSigner } from './signer.js';
 
-export const SIGNING_KEY_FILE_VARIABLE = 'NEBURYX_EVIDENCE_SIGNING_KEY_FILE';
+export const SIGNING_KEY_FILE_VARIABLE = EVIDENCE_SETTING_NAMES.signingKeyFile;
 
 export type SigningKey =
   | { readonly state: 'unconfigured' }

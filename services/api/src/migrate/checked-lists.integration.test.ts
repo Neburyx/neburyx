@@ -246,7 +246,7 @@ describe('the table of the saved checked lists', () => {
     const upgrade = await migrateOn(database, loader);
     expect([upgrade.code, upgrade.stderr]).toEqual([0, '']);
     const applied = (await rows(database.ownerUrl, 'SELECT name FROM kysely_migration_ee ORDER BY name')).map((row) => String(row['name']));
-    expect(applied.at(-1)).toBe(MIGRATION.replace(/\.sql$/, ''));
+    expect(applied.indexOf(MIGRATION.replace(/\.sql$/, ''))).toBe(before.length);
     expect(await rows(database.ownerUrl, 'SELECT * FROM investigations ORDER BY id')).toEqual(kept);
     const again = await migrateOn(database, loader);
     expect([again.code, again.stderr]).toEqual([0, '']);

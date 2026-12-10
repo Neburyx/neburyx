@@ -87,7 +87,7 @@ function filesByName(entries: readonly ZipEntry[]): { files: ReadonlyMap<string,
 }
 
 /** The listed names and hashes of a `SHA256SUMS`, or undefined when it is not a well-formed `sha256sum` listing of payload files. */
-function parseChecksums(bytes: Uint8Array): ReadonlyMap<string, string> | undefined {
+export function parseChecksums(bytes: Uint8Array): ReadonlyMap<string, string> | undefined {
   const text = Buffer.from(bytes).toString('utf8');
   if (text === '' || !text.endsWith('\n')) return undefined;
   const listed = new Map<string, string>();

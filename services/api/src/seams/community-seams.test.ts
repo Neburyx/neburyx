@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
-import { communityAskClassifier, communityAudit, communityPolicy, communitySeams } from './community-seams.js';
+import { communityAskClassifier, communityAudit, communityEvidencePacks, communityPolicy, communitySeams } from './community-seams.js';
 import type { AuditEvent } from './seams.js';
 
 describe('the Community policy provider', () => {
@@ -77,5 +77,20 @@ describe('the seams of a gate', () => {
     // @ts-expect-error readAudit is required
     const missing: import('./seams.js').Seams = { policy, coordinator, audit };
     expect(missing.readAudit).toBeUndefined();
+  });
+});
+
+describe('the Community evidence pack store', () => {
+  const input = { packId: 'p-1', investigationId: 'i-1', sourceId: 'a', createdBy: 'u', createdAtUtc: '2026-12-10T10:00:00Z', sha256: 'a'.repeat(64) };
+
+  it('says it is not in this edition and rejects append, read and list with the error class, storing nothing', async () => {
+    expect(communityEvidencePacks.availability()).toEqual({ available: false, reason: 'not-in-this-edition' });
+    await expect(communityEvidencePacks.append(input, [new Uint8Array(1)])).rejects.toMatchObject({ name: 'EvidenceUnavailableError', reason: 'not-in-this-edition' });
+    await expect(communityEvidencePacks.read('p-1')).rejects.toMatchObject({ reason: 'not-in-this-edition' });
+    await expect(communityEvidencePacks.list({ limit: 10 })).rejects.toMatchObject({ reason: 'not-in-this-edition' });
+  });
+
+  it('is the default of the Community seams', () => {
+    expect(communitySeams().evidencePacks).toBe(communityEvidencePacks);
   });
 });

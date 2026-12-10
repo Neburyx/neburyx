@@ -63,6 +63,13 @@ describe('the migrate command and the AI extension', () => {
     expect(applied.calls).toEqual([{}, {}, { eeDirectory: EE_FOLDER }]);
   });
 
+  it('applies the extension migrations when either evidence setting is present, even with the agent off and no provider, and none when both are empty', async () => {
+    expect((await run({ NEBURYX_AGENT_ENABLED: 'off', NEBURYX_EVIDENCE_STORE_DIR: '/var/packs' })).loaded).toBe(1);
+    expect((await run({ NEBURYX_AGENT_ENABLED: 'off', NEBURYX_EVIDENCE_SIGNING_KEY_FILE: '/run/key.pem' })).loaded).toBe(1);
+    expect(applied.calls.slice(-2)).toEqual([{ eeDirectory: EE_FOLDER }, { eeDirectory: EE_FOLDER }]);
+    expect((await run({ NEBURYX_AGENT_ENABLED: 'off', NEBURYX_EVIDENCE_STORE_DIR: '', NEBURYX_EVIDENCE_SIGNING_KEY_FILE: '' })).loaded).toBe(0);
+  });
+
   it('applies the extension migrations as before with the old switch on, key or no key', async () => {
     const config = configFile('on.yaml', { preview: true });
     await run({ NEBURYX_CONFIG: config, NEBURYX_PROFILE: 'enterprise' });

@@ -15,6 +15,7 @@ export const ERROR_CODES = [
   'EXPORT_FAILED',
   'ASK_UNSUPPORTED',
   'ASK_INTENT_INVALID',
+  'EVIDENCE_UNAVAILABLE',
   'INVALID_REQUEST',
   'UNSUPPORTED_MEDIA_TYPE',
   'NOT_FOUND',
@@ -75,6 +76,11 @@ export const ASK_UNSUPPORTED_REASONS = ['not-in-this-edition'] as const;
 
 export type AskUnsupportedReason = (typeof ASK_UNSUPPORTED_REASONS)[number];
 
+/** Why evidence packs are unavailable: this edition has none, nothing is configured, or one of the two settings is missing. */
+export const EVIDENCE_UNAVAILABLE_REASONS = ['not-in-this-edition', 'not-configured', 'key-not-configured', 'store-not-configured'] as const;
+
+export type EvidenceUnavailableReason = (typeof EVIDENCE_UNAVAILABLE_REASONS)[number];
+
 export type InvalidRequestReason = (typeof INVALID_REQUEST_REASONS)[number];
 
 /** The status a read-only refusal names. */
@@ -84,7 +90,7 @@ export const READ_ONLY_STATUSES = ['closed', 'archived'] as const;
 export const SOURCE_CHANGED_STATES = ['repointed', 'removed'] as const;
 
 const reasonsOf = (code: ErrorCode): readonly string[] =>
-  code === 'QUERY_BUDGET_EXCEEDED' ? QUERY_BUDGET_EXCEEDED_REASONS : code === 'CONFLICT' ? CONFLICT_REASONS : code === 'SOURCE_UNAVAILABLE' ? SOURCE_UNAVAILABLE_REASONS : code === 'ACCESS_DENIED' ? ACCESS_DENIED_REASONS : code === 'INVALID_REQUEST' ? INVALID_REQUEST_REASONS : code === 'ASK_UNSUPPORTED' ? ASK_UNSUPPORTED_REASONS : [];
+  code === 'QUERY_BUDGET_EXCEEDED' ? QUERY_BUDGET_EXCEEDED_REASONS : code === 'CONFLICT' ? CONFLICT_REASONS : code === 'SOURCE_UNAVAILABLE' ? SOURCE_UNAVAILABLE_REASONS : code === 'ACCESS_DENIED' ? ACCESS_DENIED_REASONS : code === 'INVALID_REQUEST' ? INVALID_REQUEST_REASONS : code === 'ASK_UNSUPPORTED' ? ASK_UNSUPPORTED_REASONS : code === 'EVIDENCE_UNAVAILABLE' ? EVIDENCE_UNAVAILABLE_REASONS : [];
 
 export const errorDetailsSchema = z.strictObject({
   retained: retainedSchema.optional(),
@@ -96,7 +102,7 @@ export const errorDetailsSchema = z.strictObject({
   pathResultsCap: z.number().int().positive().optional(),
   retryAfterMs: z.number().int().nonnegative().optional(),
   timeoutMs: z.number().int().positive().optional(),
-  reason: z.enum([...QUERY_BUDGET_EXCEEDED_REASONS, ...SOURCE_UNAVAILABLE_REASONS, ...CONFLICT_REASONS, ...ACCESS_DENIED_REASONS, ...INVALID_REQUEST_REASONS, ...ASK_UNSUPPORTED_REASONS]).optional(),
+  reason: z.enum([...QUERY_BUDGET_EXCEEDED_REASONS, ...SOURCE_UNAVAILABLE_REASONS, ...CONFLICT_REASONS, ...ACCESS_DENIED_REASONS, ...INVALID_REQUEST_REASONS, ...ASK_UNSUPPORTED_REASONS, ...EVIDENCE_UNAVAILABLE_REASONS]).optional(),
   /** What a refused ranking offers instead; only with the reason `ranked-read-too-costly`. */
   offer: z.enum(RANKED_READ_OFFERS).optional(),
   status: z.enum(READ_ONLY_STATUSES).optional(),

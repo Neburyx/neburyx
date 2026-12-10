@@ -23,6 +23,7 @@ Public technical documentation.
 - [circuit-breaker.md](circuit-breaker.md): the rule that stops a source being asked when its reads keep timing out, how it recovers, what a person sees and the three settings.
 - [source-rebind.md](source-rebind.md): what a person sees when a source name is pointed at another database or removed, and how an operator confirms the change with `neburyx source rebind`.
 - [source-state.md](source-state.md): which stored check decides the state a source shows when several API copies run, and what stays different between copies.
+- [evidence-packs.md](evidence-packs.md): the two settings that turn evidence packs on (the signing key file and the store folder), what happens with one or none, the status route and where a pack is kept.
 - [concurrency.md](concurrency.md): the read-slot, request-rate and breaker limits with their numbers, and what the concurrency suite proves about them.
 - [layouts.md](layouts.md): the layouts, the Physics switch, how a pinned entity is treated, the limits of live physics and what was measured.
 - [benchmarks/](benchmarks/README.md): the supernode benchmark, an optional tool to run by hand (no release requires it): what it measures, how to run it and the last record.

@@ -164,6 +164,10 @@ A reason of `SOURCE_UNAVAILABLE` is not valid on `CONFLICT`, and a reason of `CO
 
 A retry with the same key and body answers the first answer with `Idempotent-Replay: true` and starts nothing, also once the run has ended; a `run-in-progress` refusal is kept like any other answer, so a later start needs a fresh key. If the stored answer could not be saved, a retry after the first run has ended may start a new run. The caller of that first start got `INTERNAL_ERROR`, and the first run's audit records `agent.run.answer-not-kept` (reason `idempotency-save-failed`) so the two runs can be told apart, and a run whose record of that cannot be written is cancelled.
 
+## Evidence packs
+
+`GET /v1/evidence-packs/status` answers `{ available: true }` or `{ available: false, reason }` and takes no query. A call that needs the store of packs and cannot have it answers `EVIDENCE_UNAVAILABLE` (503, not retryable) with `details.reason` one of `not-in-this-edition`, `not-configured`, `key-not-configured` or `store-not-configured`. See [evidence-packs.md](evidence-packs.md).
+
 ## The other routes of an agent run
 
 None of these takes an `Idempotency-Key`: each reads, or a repeat changes nothing. Each is there only where the agent is available (`GET /v1/ai/status`); elsewhere it is `404`, as any path the API does not have.

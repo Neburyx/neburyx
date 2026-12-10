@@ -51,6 +51,7 @@ const ELSEWHERE: Readonly<Record<string, string>> = {
   'GET /v1/me/preferences': 'reads no source: it reads the application database and takes no read slot',
   'PUT /v1/me/preferences': 'reads no source: it writes to the application database and takes no read slot',
   'GET /v1/ai/status': 'reads no source',
+  'GET /v1/evidence-packs/status': 'reads no source',
   'GET /v1/sources': 'reads no source',
   'GET /v1/sources/:id/profile': 'reads no source',
   'GET /v1/templates': 'reads no source',

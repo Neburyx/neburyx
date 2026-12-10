@@ -30,7 +30,7 @@ import { createAppStore, STORE_QUERY_TIMEOUT_MS, STORE_STATEMENT_TIMEOUT_MS, typ
 import { createAddressCache, lookupStream } from './db/lookup.js';
 import { POOL_SIZE } from './db/pool.js';
 import { uuidv7 } from './identity/uuid.js';
-import { AGENT_NOT_IN_BUILD_MESSAGE, extensionWanted, providerFeaturesWanted, readAiEnablement } from './profile/ai-enablement.js';
+import { AGENT_NOT_IN_BUILD_MESSAGE, EVIDENCE_NOT_IN_BUILD_MESSAGE, evidenceSettingsPresent, extensionWanted, providerFeaturesWanted, readAiEnablement } from './profile/ai-enablement.js';
 import { readAiSlotShare } from './seams/ai-share.js';
 import { communitySeams } from './seams/community-seams.js';
 import { privilegedAuditOf } from './seams/seams.js';
@@ -276,15 +276,21 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     io.stderr.write('invalid configuration: an AI provider key is set but this build has no AI code\n');
     return { exitCode: 1 };
   }
+  const evidenceWanted = evidenceSettingsPresent(env);
+  if (evidenceWanted && loader === undefined) {
+    io.stderr.write(`${EVIDENCE_NOT_IN_BUILD_MESSAGE}\n`);
+    return { exitCode: 1 };
+  }
   if (agentSettings.agent === 'on' && loader === undefined) {
     io.stderr.write(`${AGENT_NOT_IN_BUILD_MESSAGE}\n`);
     return { exitCode: 1 };
   }
   const agentWanted = agentSettings.agent !== 'off' && loader !== undefined;
-  const agentOnly = agentWanted && !providerFeaturesWanted(enablement, decision.state === 'on');
+  const providerOff = !providerFeaturesWanted(enablement, decision.state === 'on');
+  const agentOnly = agentWanted && providerOff;
   let extension: ProfileExtension | undefined;
   let aiShare: number | undefined;
-  if (extensionWanted(enablement, decision.state === 'on', agentWanted)) {
+  if (extensionWanted(enablement, decision.state === 'on', agentWanted, evidenceWanted)) {
     const loaded = await loadProfileExtension(loader);
     if (!loaded.ok) {
       if (loaded.cause !== undefined) io.logger.error({ event: 'profile.extension_load_failed', cause: loaded.cause }, 'enterprise extension could not be loaded');
@@ -303,7 +309,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     if (extension.configure !== undefined) {
       let outcome;
       try {
-        outcome = await extension.configure(mapping.ai ?? {}, env, { sourceIds: mapping.sources.map((source) => source.id), budgets: configureBudgets(mapping.sources), typeDescriptions: Object.fromEntries(mapping.sources.map((source) => [source.id, typeDescriptionsOf(source)])), features: agentOnly ? { ask: false, summary: false, assistant: false } : { ask: enablement.ask, summary: enablement.summary, assistant: enablement.providerConfigured && enablement.assistant }, ...(agentWanted ? { agent: { wanted: true, explicit: agentSettings.agent === 'on', only: agentOnly } } : {}) });
+        outcome = await extension.configure(mapping.ai ?? {}, env, { sourceIds: mapping.sources.map((source) => source.id), budgets: configureBudgets(mapping.sources), typeDescriptions: Object.fromEntries(mapping.sources.map((source) => [source.id, typeDescriptionsOf(source)])), ...(providerOff && !agentWanted ? { evidenceOnly: true } : {}), features: providerOff ? { ask: false, summary: false, assistant: false } : { ask: enablement.ask, summary: enablement.summary, assistant: enablement.providerConfigured && enablement.assistant }, ...(agentWanted ? { agent: { wanted: true, explicit: agentSettings.agent === 'on', only: agentOnly } } : {}) });
       } catch (error) {
         io.logger.error({ event: 'profile.extension_configure_failed', cause: causeOf(error) }, 'enterprise extension could not be configured');
         io.stderr.write(`${EXTENSION_CONFIGURE_FAILED_MESSAGE}\n`);
@@ -454,6 +460,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       catalog: gate.catalog,
       seams,
       extension,
+      extensionAvailable: extension === undefined && loader !== undefined,
       previewOn: extension !== undefined,
       agentOnly,
       // where no extension is loaded the status says why the agent is not there: the build has no agent code, or its switch is off

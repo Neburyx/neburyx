@@ -90,6 +90,7 @@ const TABLE: { readonly [C in FailureCode]: Entry } = {
   SOURCE_MISMATCH: said('The answer belongs to another source, so it was not used.', 'close'),
   AUDIT_UNAVAILABLE: said('The record of this could not be kept, so nothing was done. Try again later.', 'try-again'),
   CONTINUATION_UNAVAILABLE: said(CONTINUATION_UNAVAILABLE_SENTENCE, 'close'),
+  EVIDENCE_UNAVAILABLE: said('Evidence packs are not available here.', 'close'),
   NETWORK_UNAVAILABLE: said('The server could not be reached.', 'try-again'),
   UNREADABLE_RESPONSE: said('The answer could not be read.', 'try-again'),
   SCHEMA_MISMATCH: said('The answer was not in the form expected.', 'close'),

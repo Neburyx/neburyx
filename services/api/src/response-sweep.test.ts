@@ -110,6 +110,7 @@ const NOT_SWEPT_HERE: Readonly<Record<string, string>> = {
   'GET /v1/me/preferences': 'answers the person\'s display settings, not an element of the source',
   'PUT /v1/me/preferences': 'stores the person\'s display settings, not an element of the source',
   'GET /v1/ai/status': 'answers which AI features are available, not an element of the source',
+  'GET /v1/evidence-packs/status': 'answers whether evidence packs are available, not an element of the source',
   'GET /v1/sources': 'answers the registry of sources, not an element of one',
   'GET /v1/watchlists': 'answers the lists the operator approved, never an element of the source',
   'POST /v1/lookup/prepare': 'answers the payload as it would be sent to its caller, with the label of the subject and a signed approval, never an element reference',

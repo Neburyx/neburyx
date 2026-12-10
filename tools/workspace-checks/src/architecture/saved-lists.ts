@@ -23,7 +23,7 @@ function isExempt(path: string): boolean {
 /** The host's code: its close, delete, purge and jobs and its own routes never read, count or name a saved list; the purge removes one by the table's cascade. */
 const HOST_ZONE = 'services/api/src/';
 /** The host's mapping of an extension's answers: the details of an already-saved refusal, and the extension's yes or no to whether the investigation has a saved list its readers are shown, which the read of an investigation carries. */
-const HOST_ALLOWED: ReadonlySet<string> = new Set(['services/api/src/profile/mount.ts']);
+const HOST_ALLOWED: ReadonlySet<string> = new Set(['services/api/src/profile/mount.ts', 'services/api/src/profile/compose.ts']);
 const HOST_MENTION = /checked_lists|checked-lists?\b|saved-list|savedList|SavedList|savedCheckedList|SavedCheckedList/g;
 
 const lineOf = (text: string, index: number): number => text.slice(0, index).split('\n').length;

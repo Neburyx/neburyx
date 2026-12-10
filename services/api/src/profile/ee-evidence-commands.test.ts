@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildPack, createLocalSigner, readPack, zipChunks } from '@neburyx/ee-evidence';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createEnterpriseExtension } from './index.js';
+import { createEnterpriseExtension } from '@neburyx/ee-ask';
+import { createEvidenceExtension } from '@neburyx/ee-evidence';
+import { composeProfileExtensions } from './compose.js';
+import { runExtensionCommand } from './extension-command.js';
 
 const pair = generateKeyPairSync('ed25519');
 const manifest = {
@@ -37,17 +40,25 @@ beforeAll(async () => {
 });
 afterAll(() => rm(folder, { recursive: true, force: true }));
 
-describe('the commands of the enterprise extension', () => {
-  it('carries verify-pack, which checks a pack file with no database address or setting in the environment', async () => {
-    const command = createEnterpriseExtension().commands?.find((candidate) => candidate.name === 'verify-pack');
-    expect(command).toBeDefined();
-    const run = async (file: string) => {
-      const out: string[] = [];
-      const code = await (command?.run([at(file), '--public-key', at('key.pem')], {}, { stdout: { write: (text) => out.push(text) }, stderr: { write: (text) => out.push(text) } }) ?? Promise.resolve(-1));
-      return { code, out: out.join('') };
-    };
-    expect(await run('pack.zip')).toMatchObject({ code: 0 });
-    expect(await run('changed.zip')).toMatchObject({ code: 1, out: expect.stringContaining('file-changed') as string });
-    expect(await run('damaged.zip')).toMatchObject({ code: 1, out: expect.stringContaining('entry-damaged') as string });
+describe('verify-pack through the composed extension', () => {
+  const composed = composeProfileExtensions([createEnterpriseExtension(), createEvidenceExtension()]);
+  const run = async (args: string[], env: Record<string, string | undefined> = {}) => {
+    const out: string[] = [];
+    const code = await runExtensionCommand(['verify-pack', ...args], env, { stdout: { write: (text) => out.push(text) }, stderr: { write: (text) => out.push(text) } }, { load: () => Promise.resolve(composed) });
+    return { code, out: out.join('') };
+  };
+
+  it('gives 0 for a good pack, 1 for a changed or damaged one and 2 for an unreadable input, whatever the settings', async () => {
+    for (const env of [{}, { NEBURYX_EVIDENCE_SIGNING_KEY_FILE: 'relative.pem', NEBURYX_EVIDENCE_STORE_DIR: 'relative' }]) {
+      expect(await run([at('pack.zip'), '--public-key', at('key.pem')], env)).toMatchObject({ code: 0 });
+      expect(await run([at('changed.zip'), '--public-key', at('key.pem')], env)).toMatchObject({ code: 1, out: expect.stringContaining('file-changed') as string });
+      expect(await run([at('damaged.zip'), '--public-key', at('key.pem')], env)).toMatchObject({ code: 1, out: expect.stringContaining('entry-damaged') as string });
+      expect(await run([at('missing.zip'), '--public-key', at('key.pem')], env)).toMatchObject({ code: 2 });
+    }
+  });
+
+  it('is carried by the evidence extension and no longer by the Ask extension', () => {
+    expect(createEnterpriseExtension().commands).toBeUndefined();
+    expect(composed.commands?.map((command) => command.name)).toEqual(['verify-pack']);
   });
 });
