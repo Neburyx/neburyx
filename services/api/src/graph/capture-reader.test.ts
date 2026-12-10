@@ -66,6 +66,15 @@ describe('a capture read', () => {
     expect(view.reading.nodes).toHaveLength(1);
   });
 
+  it('answers the evidence state each stored edge was reported with, in the order reported, and none when the reader reports none', async () => {
+    const state = { ref: { sourceId: 'demo', type: 'MADE_FROM', from: 'widget', to: 'gadget', stableId: 'L-1' }, readable: 0, unreadableProperties: ['firstRecord'] };
+    const { reader, calls } = rig({ read: (call) => (call.evidenceStates?.(state), call.readLog?.record(entry()), Promise.resolve({ nodes: [node], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 })) });
+    expect((await reader(scope, refs())).evidence).toEqual([state]);
+    expect(calls[0]?.evidenceStates).toBeDefined();
+    const none = rig();
+    expect((await none.reader(scope, refs())).evidence).toEqual([]);
+  });
+
   it('answers the configured database, an unknown version and no bookmark when the reads gave no context', async () => {
     const { reader } = rig({ read: (call) => (call.readLog?.record(entry()), Promise.resolve({ nodes: [node], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 })) });
     expect(await reader(scope, refs())).toMatchObject({ database: 'configured-db', serverVersion: 'unknown', bookmarks: [] });
@@ -141,6 +150,32 @@ describe('the three limits and the number of reads of a view within them', () =>
       await expect(shown.read({ traceId: 't', principal, sourceId: 'demo', ...refs(part), tooLargeReason: 'pack-too-large', readLog: createReadLog() })).rejects.toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'pack-too-large', exceeded: ['entities', 'relationships', 'aggregates'][index], maxEntities: 300, maxRelationships: 300, maxAggregates: 100 } });
     }
     expect(count()).toBe(0);
+  });
+
+  it('keeps the reads of the worst view at the three limits, each element of a type of its own, under the log\'s cap', async () => {
+    const many = Array.from({ length: 300 }, (_unused, i) => `type${i}`);
+    const worst = parseMapping(
+      fileOf(
+        baseSource({
+          id: 'demo',
+          entities: many.map((type) => ({ type, label: type, stable_id: `${type}Id` })),
+          relationships: many.map((type, index) => ({ type: `REL_${type}`, from: type, to: many[(index + 1) % many.length] ?? type, stable_id: `${type}LinkId` })),
+        }),
+      ),
+      'neburyx.yaml',
+    );
+    let requests = 0;
+    const gate = { run: () => Promise.reject(new Error('unused')), fileQuery: () => Promise.reject(new Error('unused')), runMany: (batch: readonly unknown[]) => ((requests += batch.length), Promise.resolve(batch.map(() => ({ items: [], hasMore: false })))) } as unknown as Gate;
+    const readRefs = createReadRefsService({ gate, mapping: worst, access: { require: () => Promise.resolve() } as never, audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } });
+    const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) } as never;
+    const shown = createShownReader({ readRefs, coverage });
+    const entities = many.map((type, i) => entityRef(type, `E-${i}`));
+    const edges = many.map((type, i) => ({ sourceId: 'demo', type: `REL_${type}`, from: type, to: many[(i + 1) % many.length] ?? type, stableId: `L-${i}` }));
+    const aggregates = Array.from({ length: 100 }, (_unused, i) => ({ sourceId: 'demo', aggregate: { type: `REL_${many[i]}`, from: entityRef(many[i] ?? 'type0', `F-${i}`), to: entityRef(many[(i + 1) % many.length] ?? 'type0', `T-${i}`) } }));
+    await shown.read({ traceId: 't', principal, sourceId: 'demo', entities, edges, aggregates, derived: [], tooLargeReason: 'pack-too-large', readLog: createReadLog() });
+    // 300 entity runs + 300 edge runs + at most 2 reads for each of the 100 aggregates
+    expect(requests).toBeLessThanOrEqual(800);
+    expect(requests).toBeLessThan(READ_LOG_CAP);
   });
 
   it('keeps the reads of a view at the three limits on six types far under the log\'s cap', async () => {

@@ -29,6 +29,39 @@ describe('a read made with a read log', () => {
     ]);
   });
 
+  describe('whether a read that succeeded was cut short', () => {
+    const catalogOf = (cutMeans: 'lowerBound' | 'duplicate') => testCatalog([testTemplate({ cutMeans })]);
+    const run = async (cutMeans: 'lowerBound' | 'duplicate', rows: number, withLog: boolean) => {
+      const executor = new TestExecutor((call) => Promise.resolve(rowsOf(Math.min(rows, call.rowLimit))));
+      const { gate } = harness({ executor, catalog: catalogOf(cutMeans) });
+      const readLog = createReadLog();
+      const page = await gate.run(gateRequest({ limit: 10, ...(withLog ? { readLog } : {}) }));
+      return { page, entries: readLog.entries() };
+    };
+
+    it('logs a read that returned more rows than its limit on a template whose cut is a lower bound as partial, and one within its limit as whole', async () => {
+      const cut = await run('lowerBound', 11, true);
+      expect(cut.page.hasMore).toBe(true);
+      expect(cut.entries.map((entry) => entry.partial)).toEqual([true]);
+      const whole = await run('lowerBound', 10, true);
+      expect(whole.page.hasMore).toBe(false);
+      expect(whole.entries.map((entry) => entry.partial)).toEqual([false]);
+    });
+
+    it('does not log a cut that only means a duplicate as partial', async () => {
+      const cut = await run('duplicate', 11, true);
+      expect(cut.page.hasMore).toBe(true);
+      expect(cut.entries.map((entry) => entry.partial)).toEqual([false]);
+    });
+
+    it('answers a read the same with and without a read log, so a read that is not a capture\'s is unchanged', async () => {
+      const logged = await run('lowerBound', 11, true);
+      const plain = await run('lowerBound', 11, false);
+      expect(plain.page).toEqual(logged.page);
+      expect(plain.entries).toEqual([]);
+    });
+  });
+
   it('gives the same hash for the same template each time, and not the statement text', () => {
     expect(templateSha256Of(testTemplate())).toBe(templateSha256Of(testTemplate()));
     expect(templateSha256Of(testTemplate())).toMatch(/^[0-9a-f]{64}$/);

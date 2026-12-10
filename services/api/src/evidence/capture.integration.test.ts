@@ -12,7 +12,7 @@ import { uuidv7 } from '../identity/uuid.js';
 import { clearRegisteredExtension, type ExtensionLoader } from '../profile/extension.js';
 import { createAuditStore } from '../audit/store-sink.js';
 import { fixtureFolder, removeFixtureFolders, rows, runInProcess, testPool } from '../testing/database.js';
-import { el, exportWebRoot, startExportRig } from '../testing/export-rig.js';
+import { el, exportWebRoot, linkRef, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
 import { startPostgres, type TestPostgres } from '../testing/postgres.js';
 import { rmSync } from 'node:fs';
 
@@ -42,7 +42,7 @@ type Wrap = (real: AuditSink) => AuditSink;
 /** What the store's connection does with a statement of the transaction: the test makes COMMIT fail. */
 type CommitFault = { readonly code?: string };
 
-async function started(wrap: Wrap = (real) => real, commitFault?: CommitFault) {
+async function started(wrap: Wrap = (real) => real, commitFault?: CommitFault, rigOptions: ExportRigOptions = {}) {
   const database = await postgres.newDatabase();
   const migrated = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: PREVIEW_FILE, NEBURYX_PROFILE: 'enterprise' }, SHIPPED, { extensionLoader: loader });
   expect(migrated.code).toBe(0);
@@ -66,7 +66,7 @@ async function started(wrap: Wrap = (real) => real, commitFault?: CommitFault) {
   const store = createLocalEvidencePackStore({ directory, db });
   const writer = wrap(audit.sink);
   const extension: ProfileExtension = { name: 'evidence', routeGroups: [{ routes: [createCaptureRoute({ current: () => ({ ready: true, store, signer: testSigner }), audit: () => writer })] }] };
-  const rig = await startExportRig({ extension });
+  const rig = await startExportRig({ extension, ...rigOptions });
   // the scripted source reports where its reads ran, as the adapter does
   const original = rig.executor.execute.bind(rig.executor);
   rig.executor.execute = async (call) => {
@@ -100,6 +100,19 @@ describe('a capture end to end over the local store, the audit table and a scrip
     expect(await packRows()).toEqual([]);
     expect(await auditRows()).toEqual([]);
     expect(await readdir(directory)).toEqual([]);
+  });
+
+  it('stores the evidence line of a stored edge and a manifest whose counts equal the lines of the files, read back through the local store', async () => {
+    const { rig, capture, store } = await started(undefined, undefined, { linkMapping: { evidence: ['firstRecord', 'secondRecord'] }, links: ['L-1'], linkProps: () => ({ firstRecord: 'rec-1', secondRecord: 'rec-2' }) });
+    const investigation = await rig.open();
+    const response = await capture(investigation.id, { entities: [el('widget', 'W-1')], edges: [linkRef('L-1')] });
+    expect(response.statusCode).toBe(201);
+    const created = evidencePackCreatedSchema.parse(response.json());
+    const bytes = (await store.read(created.packId))?.bytes ?? new Uint8Array();
+    expect(verifyPack(bytes, testPublicKeyPem)).toMatchObject({ ok: true });
+    const files = new Map(readPack(bytes).files.map((file) => [file.name, Buffer.from(file.bytes).toString('utf8')]));
+    expect((files.get('evidence.jsonl') ?? '').trim().split('\n').map((line) => JSON.parse(line) as unknown)).toEqual([{ edgeRef: linkRef('L-1'), evidenceRefs: ['rec-1', 'rec-2'] }]);
+    expect(JSON.parse(files.get('manifest.json') ?? '{}')).toMatchObject({ counts: { edges: 1, evidenceRefs: 2 } });
   });
 
   it('keeps no row, no audit event and no file when the audit write fails, whether it fails before or after its insert', async () => {

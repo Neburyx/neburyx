@@ -153,8 +153,8 @@ export function edgeRefSegmentOf(ref: EdgeReadRef): string {
 }
 
 /** The stored, derived or aggregate reference a segment holds, or undefined for anything else: text over the bound, a character outside the unpadded base64url alphabet, text that is not JSON, or JSON the reference schemas refuse. */
-export function parseEdgeRefSegment(segment: string): EdgeReadRef | undefined {
-  const json = jsonOfSegment(segment, MAX_EDGE_REF_SEGMENT);
+export function parseEdgeRefSegment(segment: string, maxLength: number = MAX_EDGE_REF_SEGMENT): EdgeReadRef | undefined {
+  const json = jsonOfSegment(segment, maxLength);
   if (json === undefined) return undefined;
   const stored = storedEdgeRefSchema.safeParse(json);
   if (stored.success) return stored.data;

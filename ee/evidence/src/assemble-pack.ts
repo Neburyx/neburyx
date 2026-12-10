@@ -1,4 +1,4 @@
-import type { CapturedView, PackManifest, PackQueryLine } from '@neburyx/contracts';
+import { edgeRefSegmentOf, EVIDENCE_NOT_AVAILABLE, NO_STABLE_ID, type CapturedEdgeEvidence, type CapturedView, type PackEvidenceLine, type PackManifest, type PackQueryLine } from '@neburyx/contracts';
 import { buildPack, PackBuildError, type BuiltPack } from './build-pack.js';
 import type { PackSigner } from './signer.js';
 
@@ -39,12 +39,35 @@ function queryLineOf(read: CapturedView['reads'][number], index: number): PackQu
   };
 }
 
+const stateKey = (ref: unknown): string => edgeRefSegmentOf(ref as Parameters<typeof edgeRefSegmentOf>[0]);
+
+/** The line of an edge, and whether its evidence is absent: an aggregate edge lists none by nature and says so; a stored edge the evidence read reported no record for is absent; one with records that cannot be shown names those properties and is not absent. */
+function evidenceLineOf(edge: CapturedView['reading']['edges'][number], index: number, states: ReadonlyMap<string, CapturedEdgeEvidence>, reported: boolean): { readonly line: PackEvidenceLine; readonly absent: boolean } {
+  const state = 'stableId' in edge.ref ? states.get(stateKey(edge.ref)) : undefined;
+  if ('stableId' in edge.ref && state === undefined && reported) throw new PackBuildError('evidence.jsonl', index + 1, 'no evidence state for a stored edge');
+  const absent = state !== undefined && state.readable === 0 && state.unreadableProperties.length === 0;
+  const code = 'aggregate' in edge.ref ? NO_STABLE_ID : absent ? EVIDENCE_NOT_AVAILABLE : undefined;
+  return {
+    line: {
+      edgeRef: edge.ref,
+      evidenceRefs: [...edge.evidenceRefs],
+      ...(code === undefined ? {} : { unavailable: { code } }),
+      ...(state === undefined || state.unreadableProperties.length === 0 ? {} : { unreadableProperties: [...state.unreadableProperties] }),
+      ...(edge.derivation === undefined ? {} : { derivation: { ruleId: edge.derivation.ruleId, ruleVersion: edge.derivation.ruleVersion, supportingEdgeRefs: [...edge.derivation.supportingEdgeRefs] } }),
+    },
+    absent,
+  };
+}
+
 /**
  * Builds and signs the pack of a capture. Its elements are the nodes and edges the person may export, after redaction; its queries are the reads that made them; its manifest says when and where they ran,
- * how the person was judged and that the retention is the customer's own. The record of evidence is written by a later feature: `evidence.jsonl` is empty and the completeness says only whether a read was partial.
+ * how the person was judged and that the retention is the customer's own. `evidence.jsonl` has one line for each edge, in the order of the elements, with the edge's reference and its evidence references as the gate returned them.
  */
 export async function assemblePack(input: PackAssemblyInput, signer: PackSigner): Promise<BuiltPack> {
   const { view } = input;
+  const states = new Map((view.evidence ?? []).map((state) => [stateKey(state.ref), state] as const));
+  const lines = view.reading.edges.map((edge, index) => evidenceLineOf(edge, index, states, view.evidence !== undefined));
+  const partialLines = view.reads.flatMap((read, index) => (read.partial ? [index + 1] : []));
   const manifest: Omit<PackManifest, 'notice' | 'formatVersion' | 'signingKeyId' | 'counts' | 'objects'> = {
     packId: input.packId,
     investigationId: input.investigationId,
@@ -53,7 +76,12 @@ export async function assemblePack(input: PackAssemblyInput, signer: PackSigner)
     captureWindow: { from: view.window.from, to: view.window.to },
     sourceReadContext: { database: view.database, serverVersion: view.serverVersion, bookmarks: [...view.bookmarks] },
     policy: { version: policyVersionNumber(input.policyVersion), principalRef: input.principalRef, redactionProfile: input.masked ? REDACTION_PROFILE.masked : REDACTION_PROFILE.plain },
-    completeness: { partial: view.reads.some((read) => read.partial), unavailableEvidenceRefs: [] },
+    completeness: {
+      partial: view.reads.some((read) => read.partial),
+      unavailableEvidenceRefs: lines.filter((entry) => entry.absent).map((entry) => edgeRefSegmentOf(entry.line.edgeRef)),
+      ...(partialLines.length === 0 ? {} : { partialQueryLines: partialLines }),
+      notRetrieved: { ...view.reading.notRetrieved },
+    },
     retention: { class: 'customer-default', legalHold: false },
     generator: { neburyxVersion: input.generatorVersion },
   };
@@ -61,7 +89,7 @@ export async function assemblePack(input: PackAssemblyInput, signer: PackSigner)
     {
       manifest,
       elements: [...view.reading.nodes.map((element) => ({ kind: 'node' as const, element })), ...view.reading.edges.map((element) => ({ kind: 'edge' as const, element }))],
-      evidence: [],
+      evidence: lines.map((entry) => entry.line),
       queries: view.reads.map(queryLineOf),
     },
     signer,

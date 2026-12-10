@@ -240,5 +240,5 @@ export { PACK_FILE_NAMES, PACK_FORMAT_VERSION, PACK_NOTICE, packElementLineSchem
 export type { PackElementLine, PackEvidenceLine, PackManifest, PackQueryLine } from './evidence-pack.js';
 export { EVIDENCE_PACK_ERROR_CODES, EVIDENCE_SETTING_NAMES, EvidencePackError, EvidenceUnavailableError, evidencePackRecordSchema, evidencePackStatusSchema, isSafePackId, isValidPackInput } from './evidence-store.js';
 export { EVIDENCE_PACK_CAPTURE_URL, evidencePackCaptureParamsSchema, evidencePackCaptureRequestSchema, evidencePackCreatedSchema } from './evidence-capture.js';
-export type { CapturedRead, CapturedView, EvidencePackCaptureRequest, EvidencePackCreated } from './evidence-capture.js';
+export type { CapturedEdgeEvidence, CapturedRead, CapturedView, EvidencePackCaptureRequest, EvidencePackCreated } from './evidence-capture.js';
 export type { EvidencePackInput, EvidencePackListQuery, EvidencePackPage, EvidencePackRecord, EvidencePackStatus, EvidencePackStore, EvidencePackTransactionStep } from './evidence-store.js';

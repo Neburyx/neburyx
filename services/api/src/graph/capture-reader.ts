@@ -1,4 +1,4 @@
-import type { CapturedRead, CapturedView, ElementRefs, ElementsScope } from '@neburyx/contracts';
+import type { CapturedEdgeEvidence, CapturedRead, CapturedView, ElementRefs, ElementsScope } from '@neburyx/contracts';
 import { AppError } from '../errors.js';
 import type { Clock } from '../gate/types.js';
 import { createReadLog, ReadLogFull, type ReadLogEntry } from '../gate/read-log.js';
@@ -44,6 +44,7 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
     if (changed !== undefined) throw changed;
     await deps.access.require({ traceId: deps.traceId, principal: deps.principal, sourceId: scope.sourceId, auditAction: CAPTURE_READ_AUDIT_ACTION, rate: 'count' });
     const readLog = createReadLog();
+    const evidence: CapturedEdgeEvidence[] = [];
     const from = new Date(deps.clock()).toISOString();
     let read;
     try {
@@ -54,6 +55,7 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
         mask: scope.mask,
         signal: scope.signal === undefined ? deps.signal : AbortSignal.any([deps.signal, scope.signal]),
         readLog,
+        evidenceStates: (state) => void evidence.push(state),
         tooLargeReason: 'pack-too-large',
         ...refs,
       });
@@ -77,6 +79,7 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
       serverVersion: contexts.map((context) => context.serverVersion).find((version) => version !== UNKNOWN_VERSION) ?? UNKNOWN_VERSION,
       bookmarks: [...new Set(contexts.flatMap((context) => context.bookmarks))],
       reads: entries.map(readOf),
+      evidence,
     };
   };
 }

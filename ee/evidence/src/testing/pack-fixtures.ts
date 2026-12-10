@@ -15,7 +15,7 @@ export const node = (id: string, value: unknown = 'x') => ({
   authorization: { canInspect: true, canExport: true },
 });
 
-const edge = {
+export const edge = {
   ref: storedRef,
   from: end('a'),
   to: end('b'),

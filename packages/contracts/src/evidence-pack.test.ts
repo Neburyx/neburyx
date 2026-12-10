@@ -37,6 +37,19 @@ describe('the pack manifest', () => {
   });
 
   it.each([
+    ['the lines of the partial queries', { ...manifest, completeness: { partial: true, unavailableEvidenceRefs: [], partialQueryLines: [1, 3] } }],
+    ['the not-retrieved count, exact', { ...manifest, completeness: { ...manifest.completeness, notRetrieved: { value: 4, quality: 'exact', scope: 'coverage' } } }],
+    ['the not-retrieved count, unknown with no value', { ...manifest, completeness: { ...manifest.completeness, notRetrieved: { quality: 'unknown', scope: 'coverage' } } }],
+  ])('accepts %s', (_name, value) => {
+    expect(packManifestSchema.safeParse(value).success).toBe(true);
+  });
+
+  it.each([
+    ['no line named for the partial queries', { ...manifest, completeness: { ...manifest.completeness, partialQueryLines: [] } }],
+    ['a line number of zero', { ...manifest, completeness: { ...manifest.completeness, partialQueryLines: [0] } }],
+    ['a count with a quality that is not one of the four', { ...manifest, completeness: { ...manifest.completeness, notRetrieved: { value: 4, quality: 'about', scope: 'coverage' } } }],
+    ['an unknown count that has a value', { ...manifest, completeness: { ...manifest.completeness, notRetrieved: { value: 4, quality: 'unknown', scope: 'coverage' } } }],
+    ['an unknown field of the completeness', { ...manifest, completeness: { ...manifest.completeness, extra: 1 } }],
     ['an unknown field', { ...manifest, extra: 1 }],
     ['an encryption key reference on an object', { ...manifest, objects: [{ path: 'elements.jsonl', mediaType: 'application/x-ndjson', encryptionKeyRef: 'kms://k' }] }],
     ['a missing field', { ...manifest, retention: undefined }],
@@ -73,6 +86,9 @@ describe('the lines of evidence.jsonl', () => {
 
   it.each([
     ['a stored edge', { edgeRef: storedRef, evidenceRefs: ['ev-1'] }],
+    ['an aggregate edge that lists no evidence, with its code', { edgeRef: { sourceId: 'alpha', aggregate: { type: 'MADE_BY', from: end('a'), to: end('b') } }, evidenceRefs: [], unavailable: { code: 'no-stable-id' } }],
+    ['a stored edge with no record, with its code', { edgeRef: storedRef, evidenceRefs: [], unavailable: { code: 'EVIDENCE_NOT_AVAILABLE' } }],
+    ['a stored edge with unreadable evidence values', { edgeRef: storedRef, evidenceRefs: ['ev-1'], unreadableProperties: ['firstRecord'] }],
     ['a derived edge with its support', { edgeRef: { sourceId: 'alpha', derived: { ruleId: 'shared', from: end('a'), to: end('b') } }, evidenceRefs: [], derivation }],
   ])('accepts %s', (_name, line) => {
     expect(packEvidenceLineSchema.safeParse(line).success).toBe(true);
@@ -82,6 +98,9 @@ describe('the lines of evidence.jsonl', () => {
     ['no edge reference', { evidenceRefs: [] }],
     ['evidence references that are not strings', { edgeRef: storedRef, evidenceRefs: [1] }],
     ['an unknown field', { edgeRef: storedRef, evidenceRefs: [], extra: 1 }],
+    ['no unreadable property named', { edgeRef: storedRef, evidenceRefs: [], unreadableProperties: [] }],
+    ['a code that is not one the evidence read reports', { edgeRef: storedRef, evidenceRefs: [], unavailable: { code: 'gone' } }],
+    ['an unavailable object with an unknown field', { edgeRef: storedRef, evidenceRefs: [], unavailable: { code: 'no-stable-id', why: 'x' } }],
   ])('refuses %s', (_name, line) => {
     expect(packEvidenceLineSchema.safeParse(line).success).toBe(false);
   });

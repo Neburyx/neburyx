@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { edgeRefSchema, edgeSchema, nodeSchema } from './graph.js';
+import { EVIDENCE_NOT_AVAILABLE, NO_STABLE_ID } from './edge-detail.js';
+import { countSchema, edgeRefSchema, edgeSchema, nodeSchema } from './graph.js';
 
 /** The version of the pack layout; every manifest carries it as `formatVersion`. */
 export const PACK_FORMAT_VERSION = 1;
@@ -34,7 +35,14 @@ export const packManifestSchema = z.strictObject({
   sourceReadContext: z.strictObject({ database: text, serverVersion: text, bookmarks: z.array(text) }),
   policy: z.strictObject({ version: count, principalRef: text, redactionProfile: text }),
   counts: z.strictObject({ nodes: count, edges: count, evidenceRefs: count }),
-  completeness: z.strictObject({ partial: z.boolean(), unavailableEvidenceRefs: z.array(text) }),
+  completeness: z.strictObject({
+    partial: z.boolean(),
+    unavailableEvidenceRefs: z.array(text),
+    /** The 1-based lines of `queries.jsonl` whose read was cut short; absent when none was. */
+    partialQueryLines: z.array(z.number().int().positive()).min(1).optional(),
+    /** The shown reader's count of what it could not retrieve (from previews it already held), as the capture had it, with its quality and scope; absent in a pack made before the capture recorded it. */
+    notRetrieved: countSchema.optional(),
+  }),
   objects: z.array(z.strictObject({ path: text, mediaType: text })),
   retention: z.strictObject({ class: text, legalHold: z.boolean() }),
   generator: z.strictObject({ neburyxVersion: text }),
@@ -46,10 +54,16 @@ export const packElementLineSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('edge'), element: edgeSchema }),
 ]);
 
-/** A line of `evidence.jsonl`: the evidence references of one edge and, for a derived edge, what supports it. */
+/** Why an edge's line has no evidence to show: the state the evidence read reports for it (no record for a stored edge, no stable ID for an aggregate edge). */
+const packEvidenceUnavailableCodeSchema = z.enum([EVIDENCE_NOT_AVAILABLE, NO_STABLE_ID]);
+
+/** A line of `evidence.jsonl`: the evidence references of one edge and, for a derived edge, what supports it. An aggregate edge lists none by its nature and says so with the code. */
 export const packEvidenceLineSchema = z.strictObject({
   edgeRef: edgeRefSchema,
   evidenceRefs: z.array(z.string()),
+  unavailable: z.strictObject({ code: packEvidenceUnavailableCodeSchema }).optional(),
+  /** The properties of the mapping whose evidence values the evidence read could not show, for a stored edge that has any. */
+  unreadableProperties: z.array(text).min(1).optional(),
   derivation: z.strictObject({ ruleId: text, ruleVersion: count, supportingEdgeRefs: z.array(edgeRefSchema) }).optional(),
 });
 

@@ -1,4 +1,4 @@
-import { COVERAGE_MAX_ENTITIES, COVERAGE_SCOPE, MAX_READ_REFS, combineCoverage, maskedFieldCountOf, type AggregateEdgeRef, type Count, type CoverageEntity, type DerivedEdgeRef, type ElementRef, type GraphEdge, type GraphNode, type StoredEdgeRef } from '@neburyx/contracts';
+import { COVERAGE_MAX_ENTITIES, COVERAGE_SCOPE, MAX_READ_REFS, combineCoverage, maskedFieldCountOf, type AggregateEdgeRef, type CapturedEdgeEvidence, type Count, type CoverageEntity, type DerivedEdgeRef, type ElementRef, type GraphEdge, type GraphNode, type StoredEdgeRef } from '@neburyx/contracts';
 import { AppError, RequestCancelled } from '../errors.js';
 import { canonicalJson } from '../gate/cursor/binding.js';
 import { DEFAULT_BUDGETS } from '../gate/budgets.js';
@@ -23,6 +23,8 @@ interface ShownReadCall extends ShownReference {
   readonly signal?: AbortSignal;
   /** A log the reads of this call are added to, for a capture. */
   readonly readLog?: ReadLog;
+  /** Told the evidence state of each stored edge read, for a capture. */
+  readonly evidenceStates?: (state: CapturedEdgeEvidence) => void;
   /** The reason a view over a limit is refused with; absent, the export's. */
   readonly tooLargeReason?: 'export-too-large' | 'pack-too-large';
 }
@@ -153,6 +155,7 @@ export function createShownReader(deps: Deps): ShownReader {
             signal,
             countRate: false,
             ...(call.readLog === undefined ? {} : { readLog: call.readLog }),
+            ...(call.evidenceStates === undefined ? {} : { evidenceStates: call.evidenceStates }),
             request: { sourceId: call.sourceId, ...(call.mask === undefined ? {} : { mask: call.mask }), entities: parts.entities[index] ?? [], edges: parts.edges[index] ?? [], aggregates: parts.aggregates[index] ?? [], derived: parts.derived[index] ?? [] },
           }),
         );

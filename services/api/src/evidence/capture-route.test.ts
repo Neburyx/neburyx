@@ -1,9 +1,10 @@
 import { rmSync } from 'node:fs';
-import { evidencePackCreatedSchema, EvidencePackError, type AuditEvent, type AuditSink, type AuditWriteOptions, type EvidencePackStore, type EvidenceUnavailableReason, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
+import { edgeRefSegmentOf, evidencePackCreatedSchema, EvidencePackError, type AuditEvent, type AuditSink, type AuditWriteOptions, type EvidencePackStore, type EvidenceUnavailableReason, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
 import { createCaptureRoute, readPack, verifyPack } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
 import { afterAll, describe, expect, it } from 'vitest';
-import { el, exportWebRoot, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
+import { DERIVED_EDGE_SUPPORT_ID } from '../gate/templates/derived-edge-support.js';
+import { derivedRef, el, exportWebRoot, linkRef, SAME_GADGET_RULE, sameGadgetChain, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -181,6 +182,79 @@ describe('POST /v1/investigations/{id}/evidence-packs', () => {
     expect(audits[0]?.event).toMatchObject({ action: 'evidence.pack.create', result: 'success', sourceId: 'demo', resourceType: 'investigation', resourceRef: investigation.id, detail: { evidencePack: { packId: created.packId, sha256: created.sha256, nodes: 2, edges: 0, sizeBytes: created.sizeBytes } } });
     expect(JSON.stringify(audits[0]?.event)).not.toContain('Ana Silva');
     await rig.stop();
+  });
+
+  it('stores the evidence line of a stored edge with its two references in the mapping\'s order, and the manifest counts equal the lines of the files', async () => {
+    const { rig, store, capture } = await started({ rig: { linkMapping: { evidence: ['firstRecord', 'secondRecord'] }, links: ['L-1'], linkProps: () => ({ firstRecord: 'rec-1', secondRecord: 'rec-2' }) } });
+    const investigation = await rig.open();
+    const response = await capture(investigation.id, { entities: [el('widget', 'W-1')], edges: [linkRef('L-1')] });
+    expect(response.statusCode).toBe(201);
+    const created = evidencePackCreatedSchema.parse(response.json());
+    const bytes = (await store.read(created.packId))?.bytes ?? new Uint8Array();
+    expect(verifyPack(bytes, testPublicKeyPem)).toMatchObject({ ok: true });
+    const files = new Map(readPack(bytes).files.map((file) => [file.name, Buffer.from(file.bytes).toString('utf8')]));
+    const lines = (files.get('evidence.jsonl') ?? '').trim().split('\n').map((line) => JSON.parse(line) as unknown);
+    expect(lines).toEqual([{ edgeRef: linkRef('L-1'), evidenceRefs: ['rec-1', 'rec-2'] }]);
+    const manifest = JSON.parse(files.get('manifest.json') ?? '{}') as { counts: { nodes: number; edges: number; evidenceRefs: number } };
+    expect(manifest.counts).toEqual({ nodes: (files.get('elements.jsonl') ?? '').split('\n').filter((line) => line.includes('"kind":"node"')).length, edges: 1, evidenceRefs: 2 });
+    await rig.stop();
+  });
+
+  it('writes the state the evidence read reports for each stored edge: no record is absent and listed, only unreadable values name their properties and are not listed', async () => {
+    const props: Record<string, Record<string, unknown>> = { 'L-none': {}, 'L-two': { firstRecord: 'rec-1', secondRecord: 'rec-2' }, 'L-unreadable': { firstRecord: ['a'] }, 'L-mixed': { firstRecord: 'rec-1', secondRecord: ['a'] } };
+    const { rig, store, capture } = await started({ rig: { linkMapping: { evidence: ['firstRecord', 'secondRecord'] }, links: Object.keys(props), linkProps: (id) => props[id] ?? {} } });
+    const investigation = await rig.open();
+    const response = await capture(investigation.id, { entities: [el('widget', 'W-1')], edges: Object.keys(props).map(linkRef) });
+    expect(response.statusCode).toBe(201);
+    const bytes = (await store.read(evidencePackCreatedSchema.parse(response.json()).packId))?.bytes ?? new Uint8Array();
+    expect(verifyPack(bytes, testPublicKeyPem)).toMatchObject({ ok: true });
+    const files = new Map(readPack(bytes).files.map((file) => [file.name, Buffer.from(file.bytes).toString('utf8')]));
+    const lines = (files.get('evidence.jsonl') ?? '').trim().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(lines).toEqual([
+      { edgeRef: linkRef('L-none'), evidenceRefs: [], unavailable: { code: 'EVIDENCE_NOT_AVAILABLE' } },
+      { edgeRef: linkRef('L-two'), evidenceRefs: ['rec-1', 'rec-2'] },
+      { edgeRef: linkRef('L-unreadable'), evidenceRefs: [], unreadableProperties: ['firstRecord'] },
+      { edgeRef: linkRef('L-mixed'), evidenceRefs: ['rec-1'], unreadableProperties: ['secondRecord'] },
+    ]);
+    const manifest = JSON.parse(files.get('manifest.json') ?? '{}') as { completeness: { unavailableEvidenceRefs: string[] }; counts: { evidenceRefs: number } };
+    expect(manifest.completeness.unavailableEvidenceRefs).toEqual([edgeRefSegmentOf(linkRef('L-none'))]);
+    expect(manifest.counts.evidenceRefs).toBe(3);
+    await rig.stop();
+  });
+
+  describe('a capture cut short', () => {
+    const chains = (call: { readonly rowLimit: number }, count: number) => ({ status: 'rows' as const, rows: Array.from({ length: Math.min(count, call.rowLimit) }, (_unused, index) => sameGadgetChain('W-1', 'W-2', `GT-${index}`)) });
+    const capturedWith = async (supports: number) => {
+      const { rig, store, capture } = await started({ rig: { derived: [SAME_GADGET_RULE], answer: (call) => (call.templateId === DERIVED_EDGE_SUPPORT_ID ? chains(call, supports) : undefined) } });
+      const investigation = await rig.open();
+      const response = await capture(investigation.id, { entities: [el('widget', 'W-1'), el('widget', 'W-2')], derived: [derivedRef('same-gadget', 'W-1', 'W-2')] });
+      expect(response.statusCode).toBe(201);
+      const bytes = (await store.read(evidencePackCreatedSchema.parse(response.json()).packId))?.bytes ?? new Uint8Array();
+      expect(verifyPack(bytes, testPublicKeyPem)).toMatchObject({ ok: true });
+      const files = new Map(readPack(bytes).files.map((file) => [file.name, Buffer.from(file.bytes).toString('utf8')]));
+      await rig.stop();
+      return {
+        manifest: JSON.parse(files.get('manifest.json') ?? '{}') as { completeness: { partial: boolean; partialQueryLines?: number[]; notRetrieved?: unknown } },
+        queries: (files.get('queries.jsonl') ?? '').trim().split('\n').map((line) => JSON.parse(line) as { templateId: string; partial: boolean }),
+      };
+    };
+
+    it('marks the capture partial and names the query lines when a read of the supports of a derived edge reaches its cap while the edge still resolves', async () => {
+      const { manifest, queries } = await capturedWith(Number.MAX_SAFE_INTEGER);
+      const cut = queries.flatMap((query, index) => (query.partial ? [index + 1] : []));
+      expect(queries.filter((query) => query.partial).map((query) => query.templateId)).toEqual([DERIVED_EDGE_SUPPORT_ID]);
+      expect(manifest.completeness.partial).toBe(true);
+      expect(manifest.completeness.partialQueryLines).toEqual(cut);
+      expect(manifest.completeness.notRetrieved).toBeDefined();
+    });
+
+    it('does not mark the capture partial when the same read fits its cap', async () => {
+      const { manifest, queries } = await capturedWith(1);
+      expect(queries.some((query) => query.partial)).toBe(false);
+      expect(manifest.completeness.partial).toBe(false);
+      expect(manifest.completeness).not.toHaveProperty('partialQueryLines');
+      expect(manifest.completeness.notRetrieved).toBeDefined();
+    });
   });
 
   it('records a masked capture, and the pack holds no unmasked name', async () => {

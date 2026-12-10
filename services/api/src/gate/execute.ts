@@ -111,7 +111,6 @@ export async function releaseWhenClosed(lease: ReadLease, closings: readonly Pro
   void Promise.all(closings).then(() => releaseLease(lease, logger, outcome));
 }
 
-/** Runs one read. Without a lease it takes and releases its own; with a shared one (a request that reads several pages under one lease) it uses it and hands its connection's return to the owner. */
 /** Adds a read that returned to the request's log, when it has one. */
 function remember(deps: Pick<ExecuteDeps, 'clock'>, context: GateContext, template: Template, log: { readonly readLog: ReadLog; readonly params: unknown } | undefined, partial: boolean, readContext: ReadContext | undefined): void {
   if (log === undefined) return;
@@ -126,6 +125,7 @@ function remember(deps: Pick<ExecuteDeps, 'clock'>, context: GateContext, templa
   });
 }
 
+/** Runs one read. Without a lease it takes and releases its own; with a shared one (a request that reads several pages under one lease) it uses it and hands its connection's return to the owner. */
 export async function executeRead(
   deps: ExecuteDeps,
   context: GateContext,
@@ -187,7 +187,8 @@ export async function executeRead(
     case 'unavailable':
       throw new AppError('SOURCE_UNAVAILABLE', undefined, outcome.reason);
     case 'rows':
-      remember(deps, context, template, log, false, outcome.readContext);
+      // a read cut at its limit on a template whose cut is a lower bound did not see everything: a capture records it as partial
+      remember(deps, context, template, log, template.cutMeans === 'lowerBound' && outcome.rows.length > limit, outcome.readContext);
       return { rows: outcome.rows.slice(0, limit), hasMore: outcome.rows.length > limit, ...(template.profile === true ? { plan: outcome.plan ?? null } : {}) };
     default:
       return exhaustive(outcome);

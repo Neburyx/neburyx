@@ -1,11 +1,11 @@
-import { AGGREGATE_MEMBERS_SCOPE, DERIVED_NEIGHBOR_CAP, MAX_READ_REFS, NO_STABLE_ID, type AggregateEdgeRef, type DerivedEdgeRef, type EdgeRef, type ElementRef, type GraphEdge, type GraphNode, type ReadRefsRequest, type ReadRefsResponse, type StoredEdgeRef } from '@neburyx/contracts';
+import { AGGREGATE_MEMBERS_SCOPE, DERIVED_NEIGHBOR_CAP, MAX_READ_REFS, NO_STABLE_ID, type AggregateEdgeRef, type CapturedEdgeEvidence, type DerivedEdgeRef, type EdgeRef, type ElementRef, type GraphEdge, type GraphNode, type ReadRefsRequest, type ReadRefsResponse, type StoredEdgeRef } from '@neburyx/contracts';
 import type { ReadLog } from '../gate/read-log.js';
 import { recordDelivery } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
 import { canonicalJson } from '../gate/cursor/binding.js';
 import { isAggregateSample, isAggregateSummary } from '../gate/normalize/aggregate.js';
 import { isNormalizedSupports } from '../gate/normalize/derived-run.js';
-import type { Normalized } from '../gate/normalize/index.js';
+import { isNormalizedEvidence, type Normalized } from '../gate/normalize/index.js';
 import { AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID } from '../gate/templates/aggregate-evidence.js';
 import { DERIVED_EDGE_SUPPORT_ID } from '../gate/templates/derived-edge-support.js';
 import { EDGE_LOAD_MANY_ID } from '../gate/templates/edge-load-many.js';
@@ -28,6 +28,8 @@ export interface ReadRefsCall {
   readonly countRate?: boolean;
   /** A log the reads of this call are added to, for a capture. */
   readonly readLog?: ReadLog;
+  /** Told the evidence state of each stored edge the read returned, for a capture: the records come with the same read, so nothing more is read. */
+  readonly evidenceStates?: (state: CapturedEdgeEvidence) => void;
 }
 
 export interface ReadRefsService {
@@ -45,6 +47,13 @@ interface ReadRefsDeps {
 const isNormalized = (item: unknown): item is Normalized => typeof item === 'object' && item !== null && 'nodes' in item && Array.isArray(item.nodes) && 'edges' in item && Array.isArray(item.edges);
 
 const sameEntity = (left: ElementRef, right: ElementRef): boolean => left.sourceId === right.sourceId && left.entityType === right.entityType && left.stableId === right.stableId;
+
+/** The state the evidence read reports for a stored edge, from the records its own read returned: how many can be shown and the properties whose values cannot. */
+function evidenceStateOf(ref: StoredEdgeRef, item: Normalized): CapturedEdgeEvidence {
+  const records = (isNormalizedEvidence(item) ? item.evidence : []).find((candidate) => 'stored' in candidate.of)?.records ?? [];
+  const unreadable = records.flatMap((record) => ('unreadable' in record ? [record.property] : []));
+  return { ref, readable: records.length - unreadable.length, unreadableProperties: [...new Set(unreadable)] };
+}
 
 function distinct<T>(list: readonly T[]): T[] {
   const seen = new Map<string, T>();
@@ -107,7 +116,10 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
       for (const item of pages[position]?.items ?? []) {
         const ref = run[indexOf(item) ?? -1];
         const edge = ref !== undefined && isNormalized(item) ? item.edges.find((candidate) => 'stableId' in candidate.ref) : undefined;
-        if (ref !== undefined && edge !== undefined) found.set(ref, edge);
+        if (ref !== undefined && edge !== undefined) {
+          found.set(ref, edge);
+          if (call.evidenceStates !== undefined && isNormalized(item)) call.evidenceStates(evidenceStateOf(edge.ref as StoredEdgeRef, item));
+        }
       }
     });
     return { edges: refs.flatMap((ref) => found.get(ref) ?? []), missing: refs.filter((ref) => !found.has(ref)) };

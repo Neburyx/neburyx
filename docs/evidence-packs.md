@@ -66,5 +66,22 @@ A pack and its audit event are stored in one database transaction: the record an
 
 - A capture is not a snapshot. A pack holds several reads taken one after another; its bookmarks are causal lower bounds of those reads, so a later read of the same source with any of them sees at least what the capture saw. They do not freeze the graph.
 - The reference to the person is a keyed hash of the person's id. It is the same for the same person only while the application's cursor key stays the same.
-- The evidence behind each relationship is not in a pack yet: `evidence.jsonl` is empty and the manifest lists no unavailable evidence.
+
+### What a pack says it holds and what it lacks
+
+`evidence.jsonl` has one line for each relationship in `elements.jsonl`, in the same order: `{ edgeRef, evidenceRefs, ... }`. The references are the ones the read returned for the relationship, in the order of the mapping's evidence properties, a repeated text kept; the pack does not make any. What a line says depends on the kind of relationship:
+
+- **A stored relationship** lists its references. If the source returned no evidence record for it, the line has `evidenceRefs: []` and `"unavailable": { "code": "EVIDENCE_NOT_AVAILABLE" }`: the evidence that should exist could not be had. If some of its evidence values could not be shown (a value with no text to show, such as a list, a boolean or a point, or one whose text is longer than the identifier limit; text, numbers and temporal values are shown as their text), the line also has `unreadableProperties`, the names of the mapping's properties that hold them. A relationship whose only evidence values are unreadable is not called absent: it has records, which the pack cannot show, and the line says which properties hold them.
+- **An aggregate relationship** (many relationships of one type between two entities) lists no evidence by its nature. Its line has `evidenceRefs: []` and `"unavailable": { "code": "no-stable-id" }`.
+- **A derived relationship** has `evidenceRefs: []` and its `derivation`: the rule, its version, and the references of the relationships that support it. A supporting relationship that is not itself in the pack has its reference recorded and no evidence line; the pack does not say whether its evidence exists.
+
+**Finding what is absent.** The manifest's `completeness.unavailableEvidenceRefs` lists the relationships whose evidence should exist and could not be had (the `EVIDENCE_NOT_AVAILABLE` lines). Each entry is the unpadded base64url text of the JSON of the relationship's reference, the same text `GET /v1/edges/{ref}` takes for a short reference; decoding it gives the `edgeRef` of exactly one line of `evidence.jsonl`. A reference longer than the endpoint's limit of 2,048 characters is still listed and still decodes offline; it cannot be used as a path segment. Aggregate relationships are not in this list, so a pack with only aggregates looks complete; find them by the code of their line, and by `counts.edges` against the lines of `evidence.jsonl`.
+
+**What partial means.** `completeness.partial` is `true` when any read of the capture was cut short at its limit and the cut means there may be more than was returned (for example the read of the relationships that support a derived relationship). `completeness.partialQueryLines` lists the lines of `queries.jsonl`, counted from 1, whose read was cut short; the field is absent when none was. A capture in which an element vanished or the person may not export it is not partial: it is refused and no pack is kept.
+
+**The not-retrieved count.** `completeness.notRetrieved` is the count of what the capture could not retrieve around the elements it holds, taken from previews the application already had, with its `quality` (`exact`, `estimated`, `lowerBound` or `unknown`) and `scope`; an `unknown` count has no value. It is the same for a whole and for a partial capture. It is not a count of the pack's lines.
+
+**What the counts measure.** `counts.nodes` and `counts.edges` are the lines of each kind in `elements.jsonl`. `counts.evidenceRefs` is the number of references in the `evidenceRefs` lists of `evidence.jsonl`: one line can add none, one or several, and a repeated text counts each time.
+
+A pack made before these fields existed has none of them and still verifies; a verifier built before them does not read a pack that has them.
 

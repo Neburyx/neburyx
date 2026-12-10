@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { aggregateEdgeRefSchema, derivedEdgeRefSchema } from './edge-detail.js';
-import { elementRefSchema } from './graph.js';
-import { storedEdgeRefSchema } from './graph.js';
+import { elementRefSchema, storedEdgeRefSchema, type StoredEdgeRef } from './graph.js';
 import type { SummaryReading } from './summary.js';
 
 /** One read the gate made for a capture, as a pack's query history holds it: the template by id, version and hash of its text, and the parameters after redaction. */
@@ -14,6 +13,13 @@ export interface CapturedRead {
   /** UTC, with milliseconds. */
   readonly completedAt: string;
   readonly partial: boolean;
+}
+
+/** What the evidence read reports for a stored edge of a capture: how many of its records can be shown, and the properties whose values cannot. The references themselves stay the edge's own. */
+export interface CapturedEdgeEvidence {
+  readonly ref: StoredEdgeRef;
+  readonly readable: number;
+  readonly unreadableProperties: readonly string[];
 }
 
 /** What a capture read: the elements the person may export, the reads that made them, when, and where they ran. A capture is not a snapshot: the bookmarks are causal lower bounds of its reads, one or more for each. */
@@ -30,6 +36,8 @@ export interface CapturedView {
   /** The distinct bookmarks of the reads, in the order the reads returned. */
   readonly bookmarks: readonly string[];
   readonly reads: readonly CapturedRead[];
+  /** The evidence state of each stored edge the reads returned; absent when the reader does not report it, in which case a pack makes no claim about it. */
+  readonly evidence?: readonly CapturedEdgeEvidence[];
 }
 
 /** `POST /v1/investigations/{id}/evidence-packs`: the references of the elements in view, never their content; the server reads them again through the gate. */
