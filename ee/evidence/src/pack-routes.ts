@@ -1,0 +1,212 @@
+import {
+  EVIDENCE_PACK_DOWNLOAD_URL,
+  EVIDENCE_PACK_READ_URL,
+  EvidencePackError,
+  EvidenceUnavailableError,
+  ExtensionRefusal,
+  evidencePackFileSchema,
+  evidencePackFilename,
+  evidencePackReadParamsSchema,
+  evidencePackReadQuerySchema,
+  evidencePackSummarySchema,
+  summaryManifestOf,
+  type AuditEvent,
+  type AuditSink,
+  type EvidencePackRecord,
+  type EvidencePackStore,
+  type EvidencePackSummary,
+  type EvidenceUnavailableReason,
+  type ExtensionLogger,
+  type ExtensionRequest,
+  type ExtensionRoute,
+} from '@neburyx/contracts';
+import { openStoredPack, type StoredPack } from './open-stored-pack.js';
+import type { PackSigner } from './signer.js';
+
+/** The actions the events of a read and of a download of a stored pack are written under. */
+export const READ_AUDIT_ACTION = 'evidence.pack.read';
+export const DOWNLOAD_AUDIT_ACTION = 'evidence.pack.download';
+
+type Reason = Exclude<EvidenceUnavailableReason, 'not-in-this-edition'>;
+type Action = typeof READ_AUDIT_ACTION | typeof DOWNLOAD_AUDIT_ACTION;
+type Cause = 'not-found' | 'grant' | 'role' | 'policy-version' | 'source-changed' | 'access-unchecked' | 'integrity' | 'legacy-record';
+
+/** What the routes need from the extension, read at each call because the stores are opened after the routes are made. */
+export interface PackRoutesDeps {
+  /** The store and the signer when packs are ready; otherwise the reason they are not. */
+  readonly current: () => { readonly ready: true; readonly store: EvidencePackStore; readonly signer: PackSigner } | { readonly ready: false; readonly reason: Reason };
+  /** The writer that stores an event before anything is sent. */
+  readonly durable: () => AuditSink | undefined;
+  /** Where the warning goes when the event of a refusal could not be queued. */
+  readonly logger: () => ExtensionLogger | undefined;
+}
+
+/** The client gave up: nothing is written for it and nothing is sent. */
+class PackReadCancelled extends Error {}
+
+const hasCode = (error: unknown): error is { readonly code: string } => error instanceof Error && typeof Reflect.get(error, 'code') === 'string';
+
+/** Everything a person is allowed to be told of a refusal of their own access: one reason for the person's own access, one for the source. */
+const accessRefusal = (reason: 'pack-access-changed' | 'pack-source-changed'): ExtensionRefusal => new ExtensionRefusal({ code: 'ACCESS_DENIED', reason });
+const causeRefusals: Readonly<Record<Cause, () => ExtensionRefusal>> = {
+  'not-found': () => new ExtensionRefusal({ code: 'NOT_FOUND' }),
+  grant: () => accessRefusal('pack-access-changed'),
+  role: () => accessRefusal('pack-access-changed'),
+  'policy-version': () => accessRefusal('pack-access-changed'),
+  'access-unchecked': () => accessRefusal('pack-access-changed'),
+  'legacy-record': () => accessRefusal('pack-access-changed'),
+  'source-changed': () => accessRefusal('pack-source-changed'),
+  integrity: () => new ExtensionRefusal({ code: 'EVIDENCE_PACK_DAMAGED' }),
+};
+
+/**
+ * Checks the caller's access to a stored pack and opens it, in the order every answer keeps: the store is ready, the host can check access at all, the record exists, the investigation is the caller's and of the pack's source, the
+ * caller still has the grant and a role that may read packs, the source is the one the pack was captured from and the policy version is the one it was captured under (all before any byte of the file is read), and then the whole
+ * file is read once and checked. Every refusal is queued as an event with its cause, and its answer names the cause to no one. Rejects with `PackReadCancelled` when the client has gone.
+ */
+async function openFor(request: ExtensionRequest, deps: PackRoutesDeps, action: Action): Promise<StoredPack> {
+  const refusalAudit = request.audit;
+  const refuse = async (cause: Cause, record?: EvidencePackRecord): Promise<never> => {
+    const event: AuditEvent = {
+      actorId: request.principalId,
+      actorRole: request.principalRole,
+      action,
+      result: 'refused',
+      traceId: request.traceId,
+      // an unknown pack and one that is not the caller's leave the same event: the cause, and nothing of any pack
+      ...(record === undefined || cause === 'not-found' ? {} : { sourceId: record.sourceId, resourceType: 'investigation', resourceRef: record.investigationId }),
+      detail: { evidencePackAccess: { cause } },
+    };
+    try {
+      await refusalAudit.record(event);
+    } catch {
+      deps.logger()?.warn({ event: 'evidence.pack.refusal_not_queued', traceId: request.traceId }, 'the event of a refused pack call could not be queued');
+    }
+    throw causeRefusals[cause]();
+  };
+
+  const held = deps.current();
+  if (!held.ready) throw new ExtensionRefusal({ code: 'EVIDENCE_UNAVAILABLE', reason: held.reason });
+  const { investigationReadable, investigationIdentity, sourceReadable, policyVersion } = request;
+  const { id } = evidencePackReadParamsSchema.parse(request.params);
+  // a host that cannot check access answers every id the same, before anything is looked up
+  if (investigationReadable === undefined || investigationIdentity === undefined || sourceReadable === undefined || policyVersion === undefined) return refuse('access-unchecked');
+
+  let record: EvidencePackRecord | undefined;
+  try {
+    record = await held.store.readRecord(id);
+  } catch (error) {
+    if (error instanceof EvidenceUnavailableError) throw new ExtensionRefusal({ code: 'EVIDENCE_UNAVAILABLE', reason: error.reason === 'not-in-this-edition' ? 'not-configured' : error.reason });
+    throw error;
+  }
+  if (record === undefined) return refuse('not-found');
+
+  try {
+    await investigationReadable(record.investigationId, record.sourceId);
+  } catch (error) {
+    if (hasCode(error) && error.code === 'NOT_FOUND') return refuse('not-found');
+    if (hasCode(error) && error.code === 'CONFLICT') return refuse('source-changed', record);
+    throw error;
+  }
+  if (!(await sourceReadable(record.sourceId))) return refuse('grant', record);
+  if (request.principalRole !== 'administrator' && request.principalRole !== 'investigator') return refuse('role', record);
+
+  let identity: string;
+  try {
+    identity = await investigationIdentity(record.investigationId, record.sourceId);
+  } catch (error) {
+    if (hasCode(error) && (error.code === 'NOT_FOUND' || error.code === 'CONFLICT')) return refuse('source-changed', record);
+    throw error;
+  }
+  if (record.sourceIdentityHash === null || record.sourceIdentityHash !== identity) return refuse('source-changed', record);
+  let livePolicy: string;
+  try {
+    livePolicy = policyVersion(record.sourceId);
+  } catch {
+    return refuse('access-unchecked', record);
+  }
+  if (record.policyVersion === null || record.policyVersion !== livePolicy) return refuse('policy-version', record);
+  // a row from before the whole-file hash was kept cannot be proved whole, so it is not served
+  if (record.zipSha256 === null) return refuse('legacy-record', record);
+
+  let opened: StoredPack | undefined;
+  try {
+    opened = await openStoredPack(held.store, held.signer, id);
+  } catch (error) {
+    if (error instanceof EvidenceUnavailableError) throw new ExtensionRefusal({ code: 'EVIDENCE_UNAVAILABLE', reason: error.reason === 'not-in-this-edition' ? 'not-configured' : error.reason });
+    if (error instanceof EvidencePackError && error.code === 'integrity') return refuse('integrity', record);
+    throw error;
+  }
+  if (opened === undefined) return refuse('not-found');
+  return opened;
+}
+
+/** Stores the event of a served pack on the durable writer and waits for it: with none, or when it cannot be stored, nothing is sent. A client that has gone before the write is attempted causes none; one that goes during it or after gets nothing. */
+async function storeSuccess(request: ExtensionRequest, deps: PackRoutesDeps, action: Action, opened: StoredPack): Promise<void> {
+  if (request.signal.aborted) throw new PackReadCancelled();
+  const writer = deps.durable();
+  if (writer === undefined) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+  try {
+    await writer.record(
+      {
+        actorId: request.principalId,
+        actorRole: request.principalRole,
+        action,
+        result: 'success',
+        sourceId: opened.record.sourceId,
+        resourceType: 'investigation',
+        resourceRef: opened.record.investigationId,
+        traceId: request.traceId,
+        detail: { evidencePackAccess: { packId: opened.record.packId, sha256: opened.record.sha256, sizeBytes: opened.record.sizeBytes } },
+      },
+      { signal: request.signal },
+    );
+  } catch {
+    throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+  }
+  if (request.signal.aborted) throw new PackReadCancelled();
+}
+
+/** An answer that must not be kept or sniffed: a pack's address grants nothing, so each call is checked again and nothing of it is cached. */
+function markPrivate(request: ExtensionRequest): void {
+  request.setResponseHeader?.('Cache-Control', 'no-store');
+  request.setResponseHeader?.('X-Content-Type-Options', 'nosniff');
+}
+
+/** `GET /v1/evidence-packs/:id`: what a stored pack is, after the caller's access is checked again and the file is proved whole. */
+export function createPackReadRoute(deps: PackRoutesDeps): ExtensionRoute {
+  return {
+    method: 'GET',
+    url: EVIDENCE_PACK_READ_URL,
+    permission: 'principal',
+    params: evidencePackReadParamsSchema,
+    query: evidencePackReadQuerySchema,
+    responseSchema: evidencePackSummarySchema,
+    async handler(request): Promise<EvidencePackSummary> {
+      const opened = await openFor(request, deps, READ_AUDIT_ACTION);
+      await storeSuccess(request, deps, READ_AUDIT_ACTION, opened);
+      markPrivate(request);
+      const { record } = opened;
+      return { status: 'stored', packId: record.packId, investigationId: record.investigationId, sourceId: record.sourceId, createdAtUtc: record.createdAtUtc, sizeBytes: record.sizeBytes, sha256: record.sha256, manifest: summaryManifestOf(opened.manifest) };
+    },
+  };
+}
+
+/** `GET /v1/evidence-packs/:id/download`: the stored zip, handed out only after the same checks and the event of the download. */
+export function createPackDownloadRoute(deps: PackRoutesDeps): ExtensionRoute {
+  return {
+    method: 'GET',
+    url: EVIDENCE_PACK_DOWNLOAD_URL,
+    permission: 'principal',
+    params: evidencePackReadParamsSchema,
+    query: evidencePackReadQuerySchema,
+    responseSchema: evidencePackFileSchema,
+    download: true,
+    async handler(request): Promise<{ readonly bytes: Uint8Array; readonly filename: string; readonly mediaType: 'application/zip' }> {
+      const opened = await openFor(request, deps, DOWNLOAD_AUDIT_ACTION);
+      await storeSuccess(request, deps, DOWNLOAD_AUDIT_ACTION, opened);
+      markPrivate(request);
+      return { bytes: opened.bytes, filename: evidencePackFilename(opened.record.packId), mediaType: 'application/zip' };
+    },
+  };
+}

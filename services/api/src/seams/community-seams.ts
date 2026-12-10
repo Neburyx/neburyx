@@ -28,6 +28,7 @@ export const communityEvidencePacks: EvidencePackStore = {
   availability: () => ({ available: false, reason: 'not-in-this-edition' }),
   append: notInThisEdition,
   read: notInThisEdition,
+  readRecord: notInThisEdition,
   list: notInThisEdition,
 };
 

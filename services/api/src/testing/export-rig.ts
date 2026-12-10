@@ -189,7 +189,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
       context,
     );
   const redact = options.hideNode !== undefined ? hidingRedact(options.hideNode, redactItems) : options.unexportableNode !== undefined ? forbidExport : undefined;
-  const parts = testSourceGate(mapping, { executor, seams, referenceKeys: TEST_REFERENCE_KEYS, ...(redact === undefined ? {} : { redact }), ...(options.fileQueries === undefined ? {} : { fileQueries: options.fileQueries }) });
+  const parts = testSourceGate(mapping, { executor, seams, referenceKeys: TEST_REFERENCE_KEYS, ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }), ...(redact === undefined ? {} : { redact }), ...(options.fileQueries === undefined ? {} : { fileQueries: options.fileQueries }) });
   const directory = join(mkdtempSync(join(tmpdir(), 'nbx-export-rig-')), 'exports');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const files = createExportFileStore(directory);

@@ -32,11 +32,17 @@ export function createStubEvidencePackStore(options: { readonly unavailable?: Ev
       for await (const chunk of chunks) parts.push(chunk.slice());
       const bytes = Buffer.concat(parts);
       if (!isIntact(bytes, input.sha256)) throw new EvidencePackError('invalid-input');
-      const record = { ...input, sizeBytes: bytes.byteLength };
+      const record: EvidencePackRecord = { ...input, sizeBytes: bytes.byteLength, zipSha256: createHash('sha256').update(bytes).digest('hex') };
       // the step runs before the pack is kept, so a rejection leaves nothing, as a rolled-back transaction does
       await inTransaction?.({ ...record }, undefined);
       packs.set(input.packId, { record, bytes });
       return { ...record };
+    },
+    async readRecord(packId) {
+      guard();
+      if (!isSafePackId(packId)) throw new EvidencePackError('invalid-id');
+      const held = packs.get(packId);
+      return held === undefined ? undefined : { ...held.record };
     },
     async read(packId) {
       guard();

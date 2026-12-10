@@ -1,0 +1,355 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { evidencePackSummarySchema, EvidencePackError, type AuditEvent, type AuditSink, type AuditWriteOptions, type EvidencePackRecord, type EvidencePackStore, type ProfileExtension } from '@neburyx/contracts';
+import { createCaptureRoute, createPackDownloadRoute, createPackReadRoute, runVerifyPackCommand, verifyPack } from '@neburyx/ee-evidence';
+import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
+import { afterAll, describe, expect, it } from 'vitest';
+import { el, exportWebRoot, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
+
+afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
+
+const json = { 'content-type': 'application/json' };
+const view = { entities: [el('widget', 'W-1'), el('widget', 'W-2')] };
+
+interface Setup {
+  /** What the store hands back for the stored pack instead of what it holds. */
+  readonly record?: Partial<{ [K in keyof EvidencePackRecord]: EvidencePackRecord[K] | null }>;
+  readonly bytes?: (stored: Uint8Array) => Uint8Array;
+  readonly readFails?: Error;
+  readonly rig?: ExportRigOptions;
+  readonly warned?: string[];
+}
+
+async function started(setup: Setup = {}) {
+  const inner = createStubEvidencePackStore();
+  let fileReads = 0;
+  const store: EvidencePackStore = {
+    ...inner,
+    readRecord: async (id) => {
+      const found = await inner.readRecord(id);
+      return found === undefined ? undefined : ({ ...found, ...setup.record } as EvidencePackRecord);
+    },
+    read: async (id) => {
+      fileReads += 1;
+      if (setup.readFails !== undefined) throw setup.readFails;
+      const found = await inner.read(id);
+      return found === undefined ? undefined : { record: { ...found.record, ...setup.record } as EvidencePackRecord, bytes: setup.bytes === undefined ? found.bytes : setup.bytes(found.bytes) };
+    },
+  };
+  /** What the writer does from the call that follows the capture on. */
+  const writer: { fails: boolean; absent: boolean; hold: Promise<void> | undefined; capturing: boolean } = { fails: false, absent: false, hold: undefined, capturing: true };
+  const successes: { readonly event: AuditEvent; readonly options: AuditWriteOptions | undefined }[] = [];
+  const durable: AuditSink = {
+    record: async (event, options) => {
+      if (!writer.capturing && writer.hold !== undefined) await writer.hold;
+      if (!writer.capturing && writer.fails) throw new Error('the writer is down');
+      successes.push({ event, options });
+    },
+  };
+  const deps = {
+    current: () => ({ ready: true as const, store, signer: testSigner }),
+    durable: () => (!writer.capturing && writer.absent ? undefined : durable),
+    logger: () => ({ warn: (_fields: Readonly<Record<string, unknown>>, message: string) => void setup.warned?.push(message) }),
+  };
+  const extension: ProfileExtension = {
+    name: 'evidence',
+    routeGroups: [{ routes: [createCaptureRoute({ current: deps.current, audit: () => durable }), createPackReadRoute(deps), createPackDownloadRoute(deps)] }],
+  };
+  const rig = await startExportRig({ extension, ...setup.rig });
+  const investigation = await rig.open();
+  const captured = await rig.app.inject({ method: 'POST', url: `/v1/investigations/${investigation.id}/evidence-packs`, headers: { ...json, 'idempotency-key': 'capture-key-00000001-abc' }, payload: JSON.stringify(view) });
+  expect(captured.statusCode, captured.body).toBe(201);
+  const packId = (captured.json() as { packId: string }).packId;
+  writer.capturing = false;
+  successes.length = 0;
+  const reads = () => rig.executor.calls.length;
+  const read = (id = packId) => rig.app.inject({ url: `/v1/evidence-packs/${id}` });
+  const download = (id = packId) => rig.app.inject({ url: `/v1/evidence-packs/${id}/download` });
+  const refusals = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return rig.events.filter((event) => event.result === 'refused' && (event.action === 'evidence.pack.read' || event.action === 'evidence.pack.download'));
+  };
+  return { rig, store, packId, investigation, writer, successes, read, download, reads, refusals, fileReads: () => fileReads };
+}
+
+const errorOf = (response: { json(): unknown }) => (response.json() as { error: { code: string; message: string; details?: { reason?: string } } }).error;
+
+describe('the refusals of a read of a pack, with no byte of the file read', () => {
+  it('answers the same NOT_FOUND for an unknown id, and queues one refusal with no pack in it', async () => {
+    const { rig, read, refusals, fileReads, successes } = await started();
+    const response = await read('does-not-exist');
+    expect(response.statusCode).toBe(404);
+    expect(errorOf(response).code).toBe('NOT_FOUND');
+    expect(fileReads()).toBe(0);
+    expect(successes).toEqual([]);
+    const [event, ...rest] = await refusals();
+    expect(rest).toEqual([]);
+    expect(event).toMatchObject({ action: 'evidence.pack.read', result: 'refused', detail: { evidencePackAccess: { cause: 'not-found' } } });
+    expect(event).not.toHaveProperty('sourceId');
+    expect(JSON.stringify(event)).not.toContain('does-not-exist');
+    await rig.stop();
+  });
+
+  it('answers a pack of a deleted investigation as an unknown one, for each role', async () => {
+    for (const role of ['investigator', 'administrator', 'viewer'] as const) {
+      let current: 'investigator' | 'administrator' | 'viewer' = 'investigator';
+      const { rig, investigation, packId, read, fileReads } = await started({ rig: { principal: () => ({ role: current }) } });
+      current = role;
+      const removed = await rig.app.inject({ method: 'DELETE', url: `/v1/investigations/${investigation.id}`, headers: { 'if-match': `"${investigation.version}"` } });
+      expect(removed.statusCode).toBeLessThan(300);
+      const unknown = await read('does-not-exist');
+      const deleted = await read(packId);
+      expect(deleted.statusCode).toBe(404);
+      expect(errorOf(deleted)).toEqual({ ...errorOf(unknown), traceId: expect.any(String) });
+      expect(fileReads()).toBe(0);
+      await rig.stop();
+    }
+  });
+
+  it('answers ACCESS_DENIED pack-access-changed for a lost grant, with the normalized body and the cause in the event only', async () => {
+    let denied = false;
+    const { rig, read, refusals, fileReads, successes } = await started({ rig: { deny: () => denied } });
+    expect((await read()).statusCode).toBe(200);
+    denied = true;
+    const response = await read();
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: { code: 'ACCESS_DENIED', message: 'Your access changed since this pack was made, so it cannot be downloaded. Ask the person who runs this installation for access.', retryable: false, traceId: expect.any(String), details: { reason: 'pack-access-changed' } } });
+    expect(response.body).not.toContain('grant');
+    expect(fileReads()).toBe(1);
+    expect(successes).toHaveLength(1);
+    const events = await refusals();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ result: 'refused', sourceId: 'demo', detail: { evidencePackAccess: { cause: 'grant' } } });
+    await rig.stop();
+  });
+
+  it('answers ACCESS_DENIED for a viewer, before any byte is read', async () => {
+    let role: 'investigator' | 'viewer' = 'investigator';
+    const { rig, read, refusals, fileReads } = await started({ rig: { principal: () => ({ role }) } });
+    role = 'viewer';
+    const response = await read();
+    expect(response.statusCode).toBe(403);
+    expect(errorOf(response).details).toEqual({ reason: 'pack-access-changed' });
+    expect(fileReads()).toBe(0);
+    expect((await refusals())[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'role' } } });
+    await rig.stop();
+  });
+
+  it('answers ACCESS_DENIED when the policy version is not the one the pack was captured under, with the same text compared and not a number', async () => {
+    let version = '7';
+    const { rig, read, refusals, fileReads } = await started({ rig: { policyVersion: () => version } });
+    expect((await read()).statusCode).toBe(200);
+    version = '8';
+    const response = await read();
+    expect(response.statusCode).toBe(403);
+    expect(errorOf(response).details).toEqual({ reason: 'pack-access-changed' });
+    version = '7.0';
+    expect((await read()).statusCode).toBe(403);
+    expect(fileReads()).toBe(1);
+    expect((await refusals())[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'policy-version' } } });
+    await rig.stop();
+  });
+
+  it.each([
+    ['a null identity', { sourceIdentityHash: null }],
+    ['another identity', { sourceIdentityHash: 'e'.repeat(64) }],
+  ])('answers ACCESS_DENIED pack-source-changed for %s, before any byte is read', async (_name, record) => {
+    const { rig, read, refusals, fileReads } = await started({ record });
+    const response = await read();
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: { code: 'ACCESS_DENIED', message: 'The source of this pack has changed since it was made, so it cannot be downloaded. Make a new pack from the investigation.', retryable: false, traceId: expect.any(String), details: { reason: 'pack-source-changed' } } });
+    expect(fileReads()).toBe(0);
+    expect((await refusals())[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'source-changed' } } });
+    await rig.stop();
+  });
+
+  it.each([
+    ['a null policy version', { policyVersion: null }, 'policy-version'],
+    ['a null whole-file hash', { zipSha256: null }, 'legacy-record'],
+  ])('answers ACCESS_DENIED pack-access-changed for a row with %s', async (_name, record, cause) => {
+    const { rig, read, refusals, fileReads } = await started({ record });
+    const response = await read();
+    expect(response.statusCode).toBe(403);
+    expect(errorOf(response).details).toEqual({ reason: 'pack-access-changed' });
+    expect(fileReads()).toBe(0);
+    expect((await refusals())[0]).toMatchObject({ detail: { evidencePackAccess: { cause } } });
+    await rig.stop();
+  });
+
+  it('answers EVIDENCE_PACK_DAMAGED with no details for a stored file that does not match, and queues an integrity refusal', async () => {
+    const { rig, read, refusals, successes } = await started({ readFails: new EvidencePackError('integrity') });
+    const response = await read();
+    expect(response.statusCode).toBe(500);
+    expect(response.json()).toEqual({ error: { code: 'EVIDENCE_PACK_DAMAGED', message: 'This evidence pack no longer matches what was stored, so it was not returned.', retryable: false, traceId: expect.any(String) } });
+    expect(successes).toEqual([]);
+    expect((await refusals())[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'integrity' } } });
+    await rig.stop();
+  });
+
+  it('answers EVIDENCE_PACK_DAMAGED for a changed zip the store did not catch, and sends no summary', async () => {
+    const { rig, read, download } = await started({ bytes: (stored) => Buffer.concat([stored.slice(0, 200), Buffer.from([stored[200] === 1 ? 2 : 1]), stored.slice(201)]) });
+    for (const response of [await read(), await download()]) {
+      expect(response.statusCode).toBe(500);
+      expect(errorOf(response).code).toBe('EVIDENCE_PACK_DAMAGED');
+      expect(response.headers['content-disposition']).toBeUndefined();
+    }
+    await rig.stop();
+  });
+
+  it('answers AUDIT_UNAVAILABLE and sends no summary when the event cannot be stored, or there is no writer', async () => {
+    for (const change of [{ fails: true }, { absent: true }] as const) {
+      const { rig, read, download, writer } = await started();
+      Object.assign(writer, change);
+      for (const response of [await read(), await download()]) {
+        expect(response.statusCode).toBe(503);
+        expect(errorOf(response).code).toBe('AUDIT_UNAVAILABLE');
+        expect(response.body).not.toContain('manifest');
+        expect(response.headers['content-disposition']).toBeUndefined();
+      }
+      await rig.stop();
+    }
+  });
+
+  it('answers an id that is reserved or unsafe, and a query, as INVALID_REQUEST', async () => {
+    const { rig, packId } = await started();
+    for (const url of ['/v1/evidence-packs/status/download', `/v1/evidence-packs/${packId}?x=1`, `/v1/evidence-packs/${packId}/download?x=1`, '/v1/evidence-packs/-x', '/v1/evidence-packs/a%20b']) {
+      const response = await rig.app.inject({ url });
+      expect(response.statusCode, url).toBe(400);
+      expect(errorOf(response).code).toBe('INVALID_REQUEST');
+    }
+    await rig.stop();
+  });
+});
+
+describe('a read of a pack that is served', () => {
+  it('answers the summary with exactly its members, the private headers and the event stored before it', async () => {
+    const { rig, packId, investigation, read, successes, reads, store } = await started();
+    const before = reads();
+    const response = await read();
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['x-content-type-options']).toBe('nosniff');
+    const body = evidencePackSummarySchema.parse(response.json());
+    expect(body).toMatchObject({ status: 'stored', packId, investigationId: investigation.id, sourceId: 'demo', manifest: { counts: { nodes: 2, edges: 0, evidenceRefs: 0 }, completeness: { partial: false } } });
+    const text = response.body;
+    for (const forbidden of ['createdBy', 'principalRef', 'bookmarks', 'sourceReadContext', 'objects', '"version"']) expect(text).not.toContain(forbidden);
+    expect(successes).toHaveLength(1);
+    expect(successes[0]?.event).toMatchObject({ action: 'evidence.pack.read', result: 'success', sourceId: 'demo', detail: { evidencePackAccess: { packId, sha256: body.sha256, sizeBytes: body.sizeBytes } } });
+    expect(reads()).toBe(before);
+    const stored = await store.read(packId);
+    expect(stored?.bytes.byteLength).toBe(body.sizeBytes);
+    await rig.stop();
+  });
+
+  it('hands out the zip untouched, with the attachment headers, and it passes verify-pack', async () => {
+    const { rig, packId, download, successes, store } = await started();
+    const response = await download();
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toBe('application/zip');
+    expect(response.headers['content-disposition']).toBe(`attachment; filename="evidence-pack-${packId}.zip"`);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['x-content-type-options']).toBe('nosniff');
+    const stored = await store.read(packId);
+    expect(Buffer.from(response.rawPayload).equals(Buffer.from(stored?.bytes ?? []))).toBe(true);
+    expect(verifyPack(response.rawPayload, testPublicKeyPem)).toMatchObject({ ok: true });
+    expect(successes[0]?.event).toMatchObject({ action: 'evidence.pack.download', result: 'success', detail: { evidencePackAccess: { packId } } });
+    await rig.stop();
+  });
+
+  it('holds the answer until the event is stored', async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => (release = resolve));
+    const { rig, download, writer } = await started();
+    writer.hold = hold;
+    let answered = false;
+    const pending = download().then((response) => ((answered = true), response));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(answered).toBe(false);
+    release();
+    expect((await pending).statusCode).toBe(200);
+    await rig.stop();
+  });
+
+  it('answers the same URL after access is lost with a refusal, and the stored pack is unchanged', async () => {
+    let denied = false;
+    const { rig, packId, read, store } = await started({ rig: { deny: () => denied } });
+    const first = await store.read(packId);
+    expect((await read()).statusCode).toBe(200);
+    denied = true;
+    expect((await read()).statusCode).toBe(403);
+    const after = await store.read(packId);
+    expect(after?.record).toEqual(first?.record);
+    expect(Buffer.from(after?.bytes ?? []).equals(Buffer.from(first?.bytes ?? []))).toBe(true);
+    await rig.stop();
+  });
+});
+
+describe('the warning of a refusal that cannot be queued', () => {
+  it('leaves the answer as it was, and logs a warning that holds no value of the pack', async () => {
+    const warned: string[] = [];
+    const { rig, read, packId } = await started({ record: { policyVersion: 'zzz' }, rig: { failAudit: (action) => action === 'evidence.pack.read' }, warned });
+    const response = await read();
+    expect(response.statusCode).toBe(403);
+    expect(errorOf(response).details).toEqual({ reason: 'pack-access-changed' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(warned.join(' ')).not.toContain(packId);
+    await rig.stop();
+  });
+});
+
+describe('a build with no evidence code', () => {
+  it('answers the one refusal for both routes, after validating the path and the query, and registers each path once', async () => {
+    const rig = await startExportRig();
+    for (const url of ['/v1/evidence-packs/pack-1', '/v1/evidence-packs/pack-1/download']) {
+      const response = await rig.app.inject({ url });
+      expect(response.statusCode, url).toBe(503);
+      expect(errorOf(response)).toMatchObject({ code: 'EVIDENCE_UNAVAILABLE', details: { reason: 'not-in-this-edition' } });
+    }
+    for (const url of ['/v1/evidence-packs/pack-1?x=1', '/v1/evidence-packs/status/download', '/v1/evidence-packs/-x/download']) {
+      const response = await rig.app.inject({ url });
+      expect(response.statusCode, url).toBe(400);
+      expect(errorOf(response).code).toBe('INVALID_REQUEST');
+    }
+    expect((await rig.app.inject({ url: '/v1/evidence-packs/status' })).statusCode).toBe(200);
+    expect(rig.events).toEqual([]);
+    expect(rig.executor.calls).toEqual([]);
+    await rig.stop();
+  });
+});
+
+describe('a downloaded pack, checked offline', () => {
+  const verify = async (file: string, key: string) => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await runVerifyPackCommand([file, '--public-key', key], { stdout: { write: (text) => out.push(text) }, stderr: { write: (text) => err.push(text) } });
+    return { code, out: out.join(''), err: err.join('') };
+  };
+
+  it('passes verify-pack as downloaded, and fails it with a finding once a payload byte is changed', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'nbx-pack-offline-'));
+    try {
+      const { rig, download } = await started();
+      const response = await download();
+      expect(response.statusCode).toBe(200);
+      const key = join(folder, 'key.pem');
+      writeFileSync(key, testPublicKeyPem);
+      const whole = join(folder, 'pack.zip');
+      writeFileSync(whole, response.rawPayload);
+      const passed = await verify(whole, key);
+      expect(passed.code).toBe(0);
+      expect(passed.err).toBe('');
+      const changed = Buffer.from(response.rawPayload);
+      const at = changed.indexOf(Buffer.from('"kind"'));
+      expect(at).toBeGreaterThan(0);
+      changed[at + 2] = changed[at + 2] === 0x78 ? 0x79 : 0x78;
+      const damaged = join(folder, 'damaged.zip');
+      writeFileSync(damaged, changed);
+      const failed = await verify(damaged, key);
+      expect(failed.code).toBe(1);
+      await rig.stop();
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});

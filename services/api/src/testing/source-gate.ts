@@ -13,6 +13,7 @@ export function testSourceGate(mapping: MappingModel, overrides: Partial<Omit<As
     executor,
     logger: overrides.logger ?? { warn: (fields, message) => void logs.push({ fields, message }) },
     clock: overrides.clock ?? (() => 1_000_000),
+    ...(overrides.policyVersion === undefined ? {} : { policyVersion: overrides.policyVersion }),
     ...(overrides.observer === undefined ? {} : { observer: overrides.observer }),
     ...(overrides.catalog === undefined ? {} : { catalog: overrides.catalog }),
     ...(overrides.redact === undefined ? {} : { redact: overrides.redact }),

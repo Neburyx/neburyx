@@ -122,6 +122,8 @@ function remember(deps: Pick<ExecuteDeps, 'clock'>, context: GateContext, templa
     completedAt: new Date(deps.clock()).toISOString(),
     partial,
     ...(readContext === undefined ? {} : { readContext }),
+    policyVersion: context.policyVersion,
+    ...(context.sourceIdentityHash === undefined ? {} : { sourceIdentityHash: context.sourceIdentityHash }),
   });
 }
 

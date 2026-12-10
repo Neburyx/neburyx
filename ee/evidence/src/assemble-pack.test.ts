@@ -13,6 +13,8 @@ const view = (over: Partial<CapturedView> = {}): CapturedView => ({
   database: 'graph-db',
   serverVersion: 'Neo4j/5.26.0',
   bookmarks: ['bm-1', 'bm-2'],
+  policyVersion: '7',
+  sourceIdentityHash: 'b'.repeat(64),
   reads: [{ templateId: 'entity-load-many', templateVersion: '1', templateSha256: 'a'.repeat(64), params: { refs: [{ entityType: 'gadget', stableId: 'g-1' }] }, completedAt: '2026-12-10T10:00:01.000Z', partial: false }],
   ...over,
 });

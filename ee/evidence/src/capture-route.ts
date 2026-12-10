@@ -91,7 +91,7 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
           sourceId: investigation.sourceId,
           capturedAtUtc: createdAt.toISOString(),
           view,
-          policyVersion: request.policyVersion?.(investigation.sourceId) ?? 'none',
+          policyVersion: view.policyVersion,
           principalRef: principalRefOf(request),
           masked: mask,
           generatorVersion: GENERATOR_VERSION,
@@ -102,7 +102,7 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
       if (writer === undefined) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
       try {
         const record = await held.store.append(
-          { packId, investigationId: investigation.id, sourceId: investigation.sourceId, createdBy: request.principalId, createdAtUtc: createdAt.toISOString(), sha256: built.sha256 },
+          { packId, investigationId: investigation.id, sourceId: investigation.sourceId, createdBy: request.principalId, createdAtUtc: createdAt.toISOString(), sha256: built.sha256, sourceIdentityHash: view.sourceIdentityHash, policyVersion: view.policyVersion },
           built.chunks,
           async (stored, transaction) => {
             // the event is written in the transaction of the record: it commits with it or the record is rolled back

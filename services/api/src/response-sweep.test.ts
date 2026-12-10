@@ -112,6 +112,8 @@ const NOT_SWEPT_HERE: Readonly<Record<string, string>> = {
   'GET /v1/ai/status': 'answers which AI features are available, not an element of the source',
   'POST /v1/investigations/:id/evidence-packs': 'answers the pack\'s id, hash, size and time and holds no element of the source; its own suite in `evidence/` reads the stored pack',
   'GET /v1/evidence-packs/status': 'answers whether evidence packs are available, not an element of the source',
+  'GET /v1/evidence-packs/:id': 'answers a stored pack\'s record and part of its manifest, no element of the source; its own suite in `evidence/`',
+  'GET /v1/evidence-packs/:id/download': 'answers the stored zip of a pack, no element of the source; its own suite in `evidence/`',
   'GET /v1/sources': 'answers the registry of sources, not an element of one',
   'GET /v1/watchlists': 'answers the lists the operator approved, never an element of the source',
   'POST /v1/lookup/prepare': 'answers the payload as it would be sent to its caller, with the label of the subject and a signed approval, never an element reference',

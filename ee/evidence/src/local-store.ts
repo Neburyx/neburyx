@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { link, open, readFile, stat, unlink } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { link, open, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PACK_FILE_NAMES, EvidencePackError, isSafePackId, isValidPackInput, type EvidencePackInput, type EvidencePackListQuery, type EvidencePackPage, type EvidencePackRecord, type EvidencePackStore } from '@neburyx/contracts';
 import { sha256Hex } from './checksums.js';
@@ -35,6 +35,8 @@ const isServerAnswer = (error: unknown): boolean => /^[0-9A-Z]{5}$/.test(codeOf(
 const keyOf = (packId: string): string => `${packId}.zip`;
 const codeOf = (error: unknown): string | undefined => (typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : undefined);
 
+const nullableText = (value: unknown): string | null => (value === null || value === undefined ? null : String(value));
+
 function recordOf(row: Record<string, unknown>): EvidencePackRecord {
   return {
     packId: String(row['pack_id']),
@@ -44,6 +46,9 @@ function recordOf(row: Record<string, unknown>): EvidencePackRecord {
     createdAtUtc: (row['created_at'] instanceof Date ? row['created_at'] : new Date(String(row['created_at']))).toISOString(),
     sizeBytes: Number(row['size_bytes']),
     sha256: String(row['sha256']),
+    sourceIdentityHash: nullableText(row['source_identity_hash']),
+    policyVersion: nullableText(row['policy_version']),
+    zipSha256: nullableText(row['zip_sha256']),
   };
 }
 
@@ -72,6 +77,19 @@ export function isIntact(bytes: Uint8Array, expected: string): boolean {
   }
 }
 
+/** The file's bytes when it is exactly `size` long: a different size reads nothing, and a file that grows while it is read is cut one byte past `size`, so the read never holds more than the record says plus one. */
+async function readBounded(path: string, size: number): Promise<Buffer> {
+  const handle = await open(path, 'r');
+  try {
+    if ((await handle.stat()).size !== size) throw new EvidencePackError('integrity');
+    const buffer = Buffer.alloc(size + 1);
+    const { bytesRead } = await handle.read(buffer, 0, size + 1, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
+}
+
 /** Makes a change to the folder (a new name, a removed name) durable. */
 async function syncFolder(directory: string): Promise<void> {
   const handle = await open(directory, 'r');
@@ -88,13 +106,15 @@ async function syncFolder(directory: string): Promise<void> {
 export function createLocalEvidencePackStore(options: { readonly directory: string; readonly db: EvidenceDb }): EvidencePackStore {
   const { directory, db } = options;
 
-  async function writeTemporary(chunks: Iterable<Uint8Array> | AsyncIterable<Uint8Array>): Promise<{ path: string; size: number }> {
+  async function writeTemporary(chunks: Iterable<Uint8Array> | AsyncIterable<Uint8Array>): Promise<{ path: string; size: number; zipSha256: string }> {
     const path = join(directory, `.incoming-${randomUUID()}.tmp`);
     const file = await open(path, 'wx', FILE_MODE);
     let size = 0;
+    const hash = createHash('sha256');
     try {
       for await (const chunk of chunks) {
         await file.write(chunk);
+        hash.update(chunk);
         size += chunk.byteLength;
       }
       await file.datasync();
@@ -104,7 +124,7 @@ export function createLocalEvidencePackStore(options: { readonly directory: stri
       throw error;
     }
     await file.close();
-    return { path, size };
+    return { path, size, zipSha256: hash.digest('hex') };
   }
 
   return {
@@ -131,8 +151,8 @@ export function createLocalEvidencePackStore(options: { readonly directory: stri
         throw error;
       });
       try {
-        const values = [input.packId, input.investigationId, input.sourceId, input.createdBy, input.createdAtUtc, written.size, input.sha256, keyOf(input.packId)];
-        const insert = 'INSERT INTO evidence_packs (pack_id, investigation_id, source_id, created_by, created_at, size_bytes, sha256, storage_key) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *';
+        const values = [input.packId, input.investigationId, input.sourceId, input.createdBy, input.createdAtUtc, written.size, input.sha256, keyOf(input.packId), input.sourceIdentityHash, input.policyVersion, written.zipSha256];
+        const insert = 'INSERT INTO evidence_packs (pack_id, investigation_id, source_id, created_by, created_at, size_bytes, sha256, storage_key, source_identity_hash, policy_version, zip_sha256) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *';
         if (inTransaction === undefined) {
           const inserted = await db.query(insert, values);
           const row = inserted.rows[0];
@@ -173,6 +193,13 @@ export function createLocalEvidencePackStore(options: { readonly directory: stri
       }
     },
 
+    async readRecord(packId) {
+      if (!isSafePackId(packId)) throw new EvidencePackError('invalid-id');
+      const found = await db.query('SELECT * FROM evidence_packs WHERE pack_id = $1', [packId]);
+      const row = found.rows[0];
+      return row === undefined ? undefined : recordOf(row);
+    },
+
     async read(packId) {
       if (!isSafePackId(packId)) throw new EvidencePackError('invalid-id');
       const found = await db.query('SELECT * FROM evidence_packs WHERE pack_id = $1', [packId]);
@@ -182,9 +209,9 @@ export function createLocalEvidencePackStore(options: { readonly directory: stri
       const path = join(directory, String(row['storage_key']));
       let bytes: Buffer;
       try {
-        if ((await stat(path)).size !== record.sizeBytes) throw new EvidencePackError('integrity');
-        bytes = await readFile(path);
+        bytes = await readBounded(path, record.sizeBytes);
         if (bytes.byteLength !== record.sizeBytes || !isIntact(bytes, record.sha256)) throw new EvidencePackError('integrity');
+        if (record.zipSha256 !== null && sha256Hex(bytes) !== record.zipSha256) throw new EvidencePackError('integrity');
       } catch {
         throw new EvidencePackError('integrity');
       }

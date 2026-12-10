@@ -117,6 +117,17 @@ const evidencePackAuditDetailSchema = z.strictObject({ packId: z.string().min(1)
 
 export type EvidencePackAuditDetail = z.infer<typeof evidencePackAuditDetailSchema>;
 
+/** Why a read or a download of an evidence pack was refused; the cause belongs to the event and is never in the answer. */
+export const EVIDENCE_PACK_REFUSAL_CAUSES = ['not-found', 'grant', 'role', 'policy-version', 'source-changed', 'access-unchecked', 'integrity', 'legacy-record'] as const;
+
+/** What a read or a download of a stored pack left: the pack, its hash and its size for one that was served; only the cause for one that was refused. Never a value, a name or a path. */
+const evidencePackAccessAuditDetailSchema = z.union([
+  z.strictObject({ packId: z.string().min(1), sha256: z.string().regex(/^[0-9a-f]{64}$/), sizeBytes: wholeCount }),
+  z.strictObject({ cause: z.enum(EVIDENCE_PACK_REFUSAL_CAUSES) }),
+]);
+
+export type EvidencePackAccessAuditDetail = z.infer<typeof evidencePackAccessAuditDetailSchema>;
+
 export const caseSummaryAuditDetailSchema = z.strictObject({
   elements: wholeCount,
   elementsSha256: sha256Hex,
@@ -391,6 +402,7 @@ export const auditDetailSchema = z.union([
   z.strictObject({ askRun: askRunAuditDetailSchema }),
   z.strictObject({ summary: caseSummaryAuditDetailSchema }),
   z.strictObject({ evidencePack: evidencePackAuditDetailSchema }),
+  z.strictObject({ evidencePackAccess: evidencePackAccessAuditDetailSchema }),
   z.strictObject({ notes: notesAuditDetailSchema }),
   z.strictObject({ turn: assistantTurnAuditDetailSchema }),
   z.strictObject({ threadClear: threadClearAuditDetailSchema }),
@@ -444,6 +456,8 @@ export type AuditDetail =
   | { readonly cut?: never; readonly step?: never; readonly summary: CaseSummaryAuditDetail; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** What a capture of an evidence pack left: the pack, its hash, counts and size. */
   | { readonly cut?: never; readonly step?: never; readonly evidencePack: EvidencePackAuditDetail; readonly summary?: never; readonly notes?: never; readonly turn?: never; readonly threadClear?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
+  /** What a read or a download of a stored evidence pack left: the pack, its hash and size, or the cause of a refusal. */
+  | { readonly cut?: never; readonly step?: never; readonly evidencePackAccess: EvidencePackAccessAuditDetail; readonly evidencePack?: never; readonly summary?: never; readonly notes?: never; readonly turn?: never; readonly threadClear?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** A read of the gate that returned values cut or left out at the bound: how many, and the limit; counts only. */
   | { readonly step?: never; readonly cut: ValuesCut; readonly summary?: never; readonly notes?: never; readonly turn?: never; readonly threadClear?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
 

@@ -38,7 +38,7 @@ function fixtureDocument(extraPaths: Record<string, unknown>): ReturnType<typeof
       '/readyz': committed.paths['/readyz'],
       '/v1/me': committed.paths['/v1/me'],
       '/v1/me/preferences': committed.paths['/v1/me/preferences'],
-      '/v1/ai/status': committed.paths['/v1/ai/status'], '/v1/evidence-packs/status': committed.paths['/v1/evidence-packs/status'], '/v1/investigations/{id}/evidence-packs': committed.paths['/v1/investigations/{id}/evidence-packs'],
+      '/v1/ai/status': committed.paths['/v1/ai/status'], '/v1/evidence-packs/status': committed.paths['/v1/evidence-packs/status'], '/v1/investigations/{id}/evidence-packs': committed.paths['/v1/investigations/{id}/evidence-packs'], '/v1/evidence-packs/{id}': committed.paths['/v1/evidence-packs/{id}'], '/v1/evidence-packs/{id}/download': committed.paths['/v1/evidence-packs/{id}/download'],
       '/v1/lookup/destinations': committed.paths['/v1/lookup/destinations'],
       '/v1/watchlists': committed.paths['/v1/watchlists'],
       '/v1/assistant/turns': committed.paths['/v1/assistant/turns'],
@@ -391,7 +391,7 @@ describe('a document the check cannot trust', () => {
       instance.get('/v1/test/from-plugin', async () => ({ name: 'x' }));
     });
     const empty = parseDocument({
-      paths: { '/healthz': committed.paths['/healthz'], '/readyz': committed.paths['/readyz'], '/v1/me': committed.paths['/v1/me'], '/v1/ai/status': committed.paths['/v1/ai/status'], '/v1/evidence-packs/status': committed.paths['/v1/evidence-packs/status'], '/v1/investigations/{id}/evidence-packs': committed.paths['/v1/investigations/{id}/evidence-packs'], '/v1/lookup/destinations': committed.paths['/v1/lookup/destinations'], '/v1/watchlists': committed.paths['/v1/watchlists'], '/v1/assistant/turns': committed.paths['/v1/assistant/turns'], '/v1/assistant/investigations/{id}/thread': committed.paths['/v1/assistant/investigations/{id}/thread'], '/v1/assistant/investigations/{id}/thread/clear': committed.paths['/v1/assistant/investigations/{id}/thread/clear'], '/v1/me/preferences': committed.paths['/v1/me/preferences'], '/v1/sources': committed.paths['/v1/sources'], '/v1/sources/{id}/profile': committed.paths['/v1/sources/{id}/profile'], '/v1/sources/{id}/test': committed.paths['/v1/sources/{id}/test'] },
+      paths: { '/healthz': committed.paths['/healthz'], '/readyz': committed.paths['/readyz'], '/v1/me': committed.paths['/v1/me'], '/v1/ai/status': committed.paths['/v1/ai/status'], '/v1/evidence-packs/status': committed.paths['/v1/evidence-packs/status'], '/v1/investigations/{id}/evidence-packs': committed.paths['/v1/investigations/{id}/evidence-packs'], '/v1/evidence-packs/{id}': committed.paths['/v1/evidence-packs/{id}'], '/v1/evidence-packs/{id}/download': committed.paths['/v1/evidence-packs/{id}/download'], '/v1/lookup/destinations': committed.paths['/v1/lookup/destinations'], '/v1/watchlists': committed.paths['/v1/watchlists'], '/v1/assistant/turns': committed.paths['/v1/assistant/turns'], '/v1/assistant/investigations/{id}/thread': committed.paths['/v1/assistant/investigations/{id}/thread'], '/v1/assistant/investigations/{id}/thread/clear': committed.paths['/v1/assistant/investigations/{id}/thread/clear'], '/v1/me/preferences': committed.paths['/v1/me/preferences'], '/v1/sources': committed.paths['/v1/sources'], '/v1/sources/{id}/profile': committed.paths['/v1/sources/{id}/profile'], '/v1/sources/{id}/test': committed.paths['/v1/sources/{id}/test'] },
       components: {
         schemas: {
           ErrorResponse: committed.components.schemas['ErrorResponse'],

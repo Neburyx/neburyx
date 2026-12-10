@@ -30,7 +30,7 @@ A call that needs the store and cannot have it answers the error `EVIDENCE_UNAVA
 
 ## Where a pack is read back
 
-A pack read from the store is checked before any byte is returned: its file must be there, have the recorded size, hold a checksum list that hashes to the recorded value, and hold exactly the files that list names, each with its listed hash. A stored pack that fails the check is refused with an integrity error and returns nothing. An append is refused as invalid when the hash given is not the hash of the pack's checksum list, or the fields do not fit (the time is an ISO 8601 UTC time with milliseconds).
+A pack read from the store is checked before any byte is returned: its file must be there, have the recorded size, hold a checksum list that hashes to the recorded value, and hold exactly the files that list names, each with its listed hash. The size is checked before the file is read (a file of another size is never read), the read stops one byte past the recorded size, and the whole file, signature and zip container included, must hash to the value kept with the record when the pack was stored, so a change to any byte of the stored file is found. A stored pack that fails the check is refused with an integrity error and returns nothing. An append is refused as invalid when the hash given is not the hash of the pack's checksum list, or the fields do not fit (the time is an ISO 8601 UTC time with milliseconds).
 
 ## Capturing a pack
 
@@ -85,3 +85,34 @@ A pack and its audit event are stored in one database transaction: the record an
 
 A pack made before these fields existed has none of them and still verifies; a verifier built before them does not read a pack that has them.
 
+## Reading and downloading a stored pack
+
+Two routes serve a stored pack to a signed-in Administrator or Investigator. Neither takes a query, and neither reads a source or runs a query.
+
+- `GET /v1/evidence-packs/{id}` answers what the pack is: `status` (always `stored`), the pack, investigation and source ids, when it was made, its size and its hash, and part of its verified manifest (the format version, the id of the signing key, when the capture ran and its window, the counts, whether the capture is partial and which evidence references were unavailable, the redaction profile and the retention class and legal-hold flag). It never says who made the pack, the policy version, where the reads ran, the bookmarks or the list of files.
+- `GET /v1/evidence-packs/{id}/download` answers the stored zip, exactly as it was stored, as an attachment named `evidence-pack-{id}.zip` with the media type `application/zip`.
+
+Both answers carry `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. `status` is not a pack id: `/v1/evidence-packs/status` is the availability route above, and `/v1/evidence-packs/status/download` is `400 INVALID_REQUEST`.
+
+**A saved link grants no access.** The address of a pack carries nothing that proves anything, and every call is checked again, whatever happened before. The same address that worked yesterday is refused today if the person lost the grant on the source, is now a Viewer, no longer owns the investigation, or the source or the policy version is no longer what it was when the pack was captured. A pack does not expire on its own; retention is separate.
+
+**What a pack is served against.** A pack records, when it is captured, the identity of the source it was read from (the address and database of the source, the same value an export records) and the policy version text exactly as the application gave it. A pack is served only while the source still has that identity and the policy version is still that text, so a source that was pointed at another database since is no longer the source the pack describes, even though its name is the same. A pack made before these values were kept is not served.
+
+**The checks, in order.** Packs are on; the application can check access at all; the pack exists; the investigation is the person's and belongs to the pack's source; the person still has the grant on the source and may still read packs; the source and the policy version are those the pack was captured under; then the stored file is read once and checked as described above, together with its signature (when the pack was signed by the key the application holds now), its checksum list, its manifest, and that the manifest names the same pack, investigation and source as the record. Only then is the event of the read or the download stored, and only then is anything sent. A pack signed by a key the application no longer holds is still served when it is otherwise untouched; the offline check below with the old public key is what proves its signature.
+
+**Answers.**
+
+| Answer | When |
+|---|---|
+| `200` | The pack is whole and the person's access holds. The event is stored first. |
+| `400 INVALID_REQUEST` | The id is not a pack id, or a query was sent. |
+| `403 ACCESS_DENIED`, reason `pack-access-changed` | The person's access changed: the grant, the role or the policy version, or the application cannot tell. The answer never says which. |
+| `403 ACCESS_DENIED`, reason `pack-source-changed` | The source is no longer the one the pack was captured from, or was removed. |
+| `404 NOT_FOUND` | No such pack of this person: an unknown id, a pack of another person's investigation and a pack of a deleted investigation are one answer. |
+| `500 EVIDENCE_PACK_DAMAGED` | The stored file no longer matches what was stored. It has no details, is not retryable, and nothing of the file is sent. The stored file is left as it is. |
+| `503 EVIDENCE_UNAVAILABLE` | Packs are not on; `details.reason` is the reason of the status route. |
+| `503 AUDIT_UNAVAILABLE` | The event of the read or the download could not be stored, so nothing was returned. |
+
+**Audit.** A read is recorded as `evidence.pack.read` and a download as `evidence.pack.download`, each with the pack id, its hash and its size, and each stored before the answer is given (see [audit-events.md](audit-events.md)). A refusal is recorded with its cause only, queued, and never in the answer; the event of an unknown pack names no pack.
+
+**Checking a downloaded pack.** A downloaded pack is a signed record of what was captured and is not a legal archive: it proves the files are as the application signed them, not that anything in them is legal evidence. Anyone with the public key can check it with no access to the application: `neburyx verify-pack <pack-file> --public-key <key-file>` checks the signature, every checksum and the manifest, and exits `0` for a pack that passes and `1` with the findings otherwise.

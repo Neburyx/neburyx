@@ -28,6 +28,10 @@ export const evidencePackRecordSchema = z.strictObject({
   createdAtUtc: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
   sizeBytes: z.number().int().nonnegative(),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  /** The identity of the investigation's source and the policy version text the pack was captured under, and the SHA-256 of the whole stored file: `null` only on a row made before they were recorded, which is never delivered. */
+  sourceIdentityHash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+  policyVersion: text.nullable(),
+  zipSha256: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
 });
 
 export type EvidencePackRecord = z.infer<typeof evidencePackRecordSchema>;
@@ -61,11 +65,11 @@ export class EvidencePackError extends Error {
  */
 export type EvidencePackTransactionStep = (record: EvidencePackRecord, transaction: AuditTransaction | undefined) => Promise<void>;
 
-/** What a caller states when it appends a pack; the store adds the size. */
-export type EvidencePackInput = Omit<EvidencePackRecord, 'sizeBytes'>;
+/** What a caller states when it appends a pack; the store adds the size and the hash of the whole file, and the two recorded values are never null. */
+export type EvidencePackInput = Omit<EvidencePackRecord, 'sizeBytes' | 'zipSha256' | 'sourceIdentityHash' | 'policyVersion'> & { readonly sourceIdentityHash: string; readonly policyVersion: string };
 
 /** Whether the fields a caller states fit the record: a store refuses an input that does not, as `invalid-input`, before anything is written. */
-export const isValidPackInput = (input: EvidencePackInput): boolean => evidencePackRecordSchema.safeParse({ ...input, sizeBytes: 0 }).success;
+export const isValidPackInput = (input: EvidencePackInput): boolean => evidencePackRecordSchema.safeParse({ ...input, sizeBytes: 0, zipSha256: null }).success && input.sourceIdentityHash !== null && input.policyVersion !== null;
 
 export interface EvidencePackListQuery {
   /** Only the packs of this investigation; absent, every pack the store holds (the route that lists narrows it to what the caller may see). */
@@ -88,6 +92,8 @@ export interface EvidencePackStore {
   availability(): EvidencePackStatus;
   /** Stores a pack and returns its record; rejects with `EvidencePackError` `duplicate` when the id is already stored, leaving the stored pack as it was. */
   append(input: EvidencePackInput, chunks: Iterable<Uint8Array> | AsyncIterable<Uint8Array>, inTransaction?: EvidencePackTransactionStep): Promise<EvidencePackRecord>;
+  /** The record of a stored pack, or undefined when there is none; reads no pack file. */
+  readRecord(packId: string): Promise<EvidencePackRecord | undefined>;
   /** The record and the bytes of a stored pack, or undefined when there is none; rejects with `EvidencePackError` `integrity` when the stored bytes no longer match the record. */
   read(packId: string): Promise<{ readonly record: EvidencePackRecord; readonly bytes: Uint8Array } | undefined>;
   /** Newest first, ties by id. */

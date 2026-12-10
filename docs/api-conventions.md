@@ -168,6 +168,8 @@ A retry with the same key and body answers the first answer with `Idempotent-Rep
 
 `GET /v1/evidence-packs/status` answers `{ available: true }` or `{ available: false, reason }` and takes no query. A call that needs the store of packs and cannot have it answers `EVIDENCE_UNAVAILABLE` (503, not retryable) with `details.reason` one of `not-in-this-edition`, `not-configured`, `key-not-configured` or `store-not-configured`. See [evidence-packs.md](evidence-packs.md).
 
+`GET /v1/evidence-packs/{id}` answers what a stored pack is (`EvidencePackSummary`) and `GET /v1/evidence-packs/{id}/download` answers the stored zip as an attachment. Neither takes a query; `status` is not a pack id. Each checks the caller's access again, every time, and answers `ACCESS_DENIED` (403) with `details.reason` `pack-access-changed` or `pack-source-changed`, `NOT_FOUND` (404) for a pack that is not the caller's, `EVIDENCE_PACK_DAMAGED` (500, no `details`, not retryable) for a stored file that no longer matches what was stored, and `AUDIT_UNAVAILABLE` (503) when the event of the read cannot be stored. Both answers carry `Cache-Control: no-store`. See [evidence-packs.md](evidence-packs.md).
+
 ## The other routes of an agent run
 
 None of these takes an `Idempotency-Key`: each reads, or a repeat changes nothing. Each is there only where the agent is available (`GET /v1/ai/status`); elsewhere it is `404`, as any path the API does not have.

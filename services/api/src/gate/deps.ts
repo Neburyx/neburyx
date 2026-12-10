@@ -18,6 +18,8 @@ export interface GateDeps {
   /** The keys of the reference tokens of keyed entity types. */
   readonly references: ReferenceKeys;
   readonly policyVersion: (sourceId: string) => string;
+  /** The identity of a source as the application holds it now (what an investigation records); absent, a read log entry names none. */
+  readonly sourceIdentityHash?: (sourceId: string) => string;
   readonly redact: (items: readonly Item[], context: GateContext) => readonly Item[];
   readonly clock: Clock;
   readonly logger: GateLogger;

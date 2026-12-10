@@ -4,6 +4,8 @@ import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'nod
 export interface PackSigner {
   /** The SHA-256, in hex, of the DER encoding of the public key (SPKI). */
   readonly keyId: string;
+  /** The public key, as the PEM text a verifier takes: what a pack signed by this key is checked against. */
+  readonly publicKeyPem: string;
   sign(bytes: Uint8Array): Promise<Uint8Array>;
 }
 
@@ -26,7 +28,8 @@ export function createLocalSigner(privateKeyPem: string): PackSigner {
   }
   if (key.asymmetricKeyType !== 'ed25519') throw new PackKeyError('wrong-type');
   const keyId = createHash('sha256').update(createPublicKey(key).export({ type: 'spki', format: 'der' })).digest('hex');
-  return { keyId, sign: (bytes) => Promise.resolve(sign(null, bytes, key)) };
+  const publicKeyPem = createPublicKey(key).export({ type: 'spki', format: 'pem' }).toString();
+  return { keyId, publicKeyPem, sign: (bytes) => Promise.resolve(sign(null, bytes, key)) };
 }
 
 /** True only when `signature` is this key's Ed25519 signature over exactly these bytes; any other input, a malformed key included, is false. */

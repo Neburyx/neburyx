@@ -3945,6 +3945,199 @@
         }
       }
     },
+    "/v1/evidence-packs/{id}": {
+      "get": {
+        "operationId": "getEvidencePack",
+        "summary": "What a stored evidence pack is",
+        "description": "Checks again, at this moment, that the caller still owns the investigation, may still read its source, may still read packs (not a Viewer), and that the source has the identity and the policy version text it had when the pack was captured; then reads the stored file once, proves it whole (size, hash of the whole file, checksums, signature when the key is the current one, manifest naming the same pack, investigation and source) and answers its record and the part of its manifest that describes the capture. The event of the read is stored before the answer. No source is read. A pack of an investigation that is not the caller's, a deleted one, and an unknown id are one answer: NOT_FOUND. A refusal never says which check failed.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pack is stored and whole",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Content-Type-Options": {
+                "description": "nosniff",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidencePackSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a pack id (status is reserved) or a query was sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ACCESS_DENIED with details.reason pack-access-changed (the grant, the role or the policy version changed, or the pack cannot be proved whole for this host) or pack-source-changed (the source is not the one the pack was captured from)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such pack of this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "EVIDENCE_PACK_DAMAGED: the stored file no longer matches what was stored; nothing of it was returned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "EVIDENCE_UNAVAILABLE (details.reason says why), or AUDIT_UNAVAILABLE: the event of the read could not be stored, so nothing was returned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/evidence-packs/{id}/download": {
+      "get": {
+        "operationId": "downloadEvidencePack",
+        "summary": "The file of a stored evidence pack",
+        "description": "The same checks as the read of the pack, in the same order, then the stored zip exactly as it was stored: a refusal sends no byte of it. The event of the download is stored before the first byte. The address grants nothing: each call is checked again, and the answer is not cached. The zip passes verify-pack with the public key of the signer. A downloaded pack is a signed record of what was captured, not a legal archive.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The zip",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Content-Type-Options": {
+                "description": "nosniff",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "attachment, with a name built from the pack id",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "description": "The bytes of the stored pack zip"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a pack id (status is reserved) or a query was sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ACCESS_DENIED with details.reason pack-access-changed or pack-source-changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such pack of this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "EVIDENCE_PACK_DAMAGED: the stored file no longer matches what was stored; no byte of it was sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "EVIDENCE_UNAVAILABLE (details.reason says why), or AUDIT_UNAVAILABLE: the event of the download could not be stored, so no byte was sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/exports/{id}": {
       "get": {
         "operationId": "getExport",
@@ -9148,6 +9341,214 @@
           "sha256",
           "sizeBytes",
           "createdAtUtc"
+        ],
+        "additionalProperties": false
+      },
+      "EvidencePackSummary": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "stored"
+          },
+          "packId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "investigationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "manifest": {
+            "type": "object",
+            "properties": {
+              "formatVersion": {
+                "type": "number",
+                "const": 1
+              },
+              "signingKeyId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "capturedAtUtc": {
+                "type": "string",
+                "minLength": 1
+              },
+              "captureWindow": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "to": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "additionalProperties": false
+              },
+              "counts": {
+                "type": "object",
+                "properties": {
+                  "nodes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "edges": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "evidenceRefs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "nodes",
+                  "edges",
+                  "evidenceRefs"
+                ],
+                "additionalProperties": false
+              },
+              "completeness": {
+                "type": "object",
+                "properties": {
+                  "partial": {
+                    "type": "boolean"
+                  },
+                  "unavailableEvidenceRefs": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "partialQueryLines": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "notRetrieved": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "quality": {
+                        "type": "string",
+                        "enum": [
+                          "exact",
+                          "estimated",
+                          "lowerBound",
+                          "unknown"
+                        ]
+                      },
+                      "scope": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "observedAt": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "quality",
+                      "scope"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "partial",
+                  "unavailableEvidenceRefs"
+                ],
+                "additionalProperties": false
+              },
+              "policy": {
+                "type": "object",
+                "properties": {
+                  "redactionProfile": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "redactionProfile"
+                ],
+                "additionalProperties": false
+              },
+              "retention": {
+                "type": "object",
+                "properties": {
+                  "class": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "legalHold": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "class",
+                  "legalHold"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "formatVersion",
+              "signingKeyId",
+              "capturedAtUtc",
+              "captureWindow",
+              "counts",
+              "completeness",
+              "policy",
+              "retention"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "status",
+          "packId",
+          "investigationId",
+          "sourceId",
+          "createdAtUtc",
+          "sizeBytes",
+          "sha256",
+          "manifest"
         ],
         "additionalProperties": false
       },
@@ -30420,6 +30821,34 @@
                 "properties": {
                   "code": {
                     "type": "string",
+                    "const": "EVIDENCE_PACK_DAMAGED"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "This evidence pack no longer matches what was stored, so it was not returned."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
                     "const": "SOURCE_UNAVAILABLE"
                   },
                   "message": {
@@ -31708,6 +32137,90 @@
                       "reason": {
                         "type": "string",
                         "const": "export-not-allowed"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "ACCESS_DENIED"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "Your access changed since this pack was made, so it cannot be downloaded. Ask the person who runs this installation for access."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "pack-access-changed"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "ACCESS_DENIED"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "The source of this pack has changed since it was made, so it cannot be downloaded. Make a new pack from the investigation."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "pack-source-changed"
                       }
                     },
                     "required": [

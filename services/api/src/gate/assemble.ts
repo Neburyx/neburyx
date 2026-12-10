@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { AppError } from '../errors.js';
+import { identityHashOf } from '../registry/identity-hash.js';
 import type { MappingModel, SourceModel } from '../mapping/model.js';
 import type { Seams } from '../seams/seams.js';
 import { allowlistFromMapping } from './allowlist.js';
@@ -60,6 +61,7 @@ export function assembleGate(options: AssembleOptions): { readonly gate: Gate; r
   const catalog = options.catalog ?? defaultCatalog();
   const budgets = new Map(options.mapping.sources.map((source) => [source.id, budgetsFrom(source)]));
   const allowlists = new Map<string, SourceAllowlist>(options.mapping.sources.map((source) => [source.id, allowlistFromMapping(source)]));
+  const identities = new Map(options.mapping.sources.map((source) => [source.id, identityHashOf(source)]));
   const models = new Map(options.mapping.sources.map((source) => [source.id, normalizeModelOf(source)]));
   const gates = createGates({
     seams: options.seams,
@@ -73,6 +75,11 @@ export function assembleGate(options: AssembleOptions): { readonly gate: Gate; r
     cursors: options.cursors ?? createCursorCodec({ key: randomBytes(32), clock: options.clock ?? Date.now }),
     references: options.referenceKeys ?? deriveReferenceKeys(randomBytes(32)),
     policyVersion: options.policyVersion ?? (() => 'none'),
+    sourceIdentityHash: (sourceId) => {
+      const found = identities.get(sourceId);
+      if (found === undefined) throw new AppError('NOT_FOUND');
+      return found;
+    },
     modelFor: (sourceId) => {
       const found = models.get(sourceId);
       if (found === undefined) throw new AppError('NOT_FOUND');

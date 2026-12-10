@@ -38,7 +38,7 @@ async function fresh(): Promise<{ database: TestDatabase; directory: string; sto
   return { database, directory, store: createLocalEvidencePackStore({ directory, db: pool }), cleanup: async () => void (await pool.end()) };
 }
 
-const PACK = { investigationId: 'inv-1', sourceId: 'alpha', createdBy: 'person-1', createdAtUtc: '2026-12-10T10:00:00.000Z' };
+const PACK = { investigationId: 'inv-1', sourceId: 'alpha', createdBy: 'person-1', createdAtUtc: '2026-12-10T10:00:00.000Z', sourceIdentityHash: 'c'.repeat(64), policyVersion: '7' };
 async function made(packId: string) {
   const sample = await createSamplePack();
   return { given: { ...PACK, packId, sha256: sample.sha256 }, bytes: Buffer.from(sample.bytes), sha256: sample.sha256 };

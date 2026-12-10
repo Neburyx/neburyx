@@ -14,7 +14,8 @@ export { AGENT_ENABLED_VARIABLE, DEFAULT_HEAVY_STEP_PERCENT, HEAVY_STEP_PERCENT_
 export { AI_CACHE_TTLS, AI_DEFAULTS, AI_EFFORTS, AI_LIMITS, AI_PROVIDERS, SUMMARY_DEFAULTS, AGENT_UNAVAILABLE_REASONS, agentAvailabilitySchema, aiSettingsSchema, aiStatusResponseSchema, type AgentAvailability } from './ai.js';
 export type { AiCacheTtl, AiEffort, AiSettings, AiStatusResponse } from './ai.js';
 export { AGENT_RUN_ANSWER_NOT_KEPT_REASONS, AGENT_RUN_CAUSES, AGENT_RUN_DECISION_REFUSAL_CAUSES, ASSISTANT_STEP_CODES, ASSISTANT_STEP_RUN_PREFIXES, AGENT_RUN_ENDED_STATES, AGENT_RUN_EXPIRY_REASONS, AGENT_RUN_REFUSALS, agentRunAuditDetailSchema, ASSISTANT_STEP_OUTCOMES, ASSISTANT_STEP_TOOL_KINDS, ASSISTANT_TURN_OUTCOMES, assistantStepAuditDetailSchema, assistantTurnAuditDetailSchema, AUDIT_RESULTS, CASE_SUMMARY_OUTCOMES, SYSTEM_ACTOR_ID, aiAuditDetailSchema, caseSummaryAuditDetailSchema, notesAuditDetailSchema, askRunAuditDetailSchema, auditDetailSchema, isTokenCount, parseAiAuditDetail, parseAuditDetail, tokenCount } from './audit.js';
-export type { EvidencePackAuditDetail } from './audit.js';
+export type { EvidencePackAccessAuditDetail, EvidencePackAuditDetail } from './audit.js';
+export { EVIDENCE_PACK_REFUSAL_CAUSES } from './audit.js';
 export type { AgentRunAuditDetail, SchemaReadsCost, AssistantStepAuditDetail, AssistantStepOutcome, AssistantTurnAuditDetail, AssistantTurnOutcome, AiAuditDetail, AskRunAuditDetail, CaseSummaryAuditDetail, NotesAuditDetail, SavedListAuditDetail, AuditDetail, AuditEvent, AuditResult, AuditSink, AuditSinkContext, AuditTransaction, AuditWriteOptions, MountedAuditSink, TokenCount } from './audit.js';
 export { editionSchema, identityModeSchema, meResponseSchema, permittedSourceSchema, roleSchema } from './me.js';
 export type { MeResponse } from './me.js';
@@ -241,5 +242,7 @@ export { PACK_FILE_NAMES, PACK_FORMAT_VERSION, PACK_NOTICE, packElementLineSchem
 export type { PackElementLine, PackEvidenceLine, PackManifest, PackQueryLine } from './evidence-pack.js';
 export { EVIDENCE_PACK_ERROR_CODES, EVIDENCE_SETTING_NAMES, EvidencePackError, EvidenceUnavailableError, evidencePackRecordSchema, evidencePackStatusSchema, isSafePackId, isValidPackInput } from './evidence-store.js';
 export { EVIDENCE_PACK_CAPTURE_URL, evidencePackCaptureParamsSchema, evidencePackCaptureRequestSchema, evidencePackCreatedSchema } from './evidence-capture.js';
+export { EVIDENCE_PACK_DOWNLOAD_URL, EVIDENCE_PACK_MEDIA_TYPE, EVIDENCE_PACK_READ_URL, evidencePackFileSchema, evidencePackFilename, evidencePackReadParamsSchema, evidencePackReadQuerySchema, evidencePackSummarySchema, summaryManifestOf } from './evidence-pack-read.js';
+export type { EvidencePackFile, EvidencePackSummary } from './evidence-pack-read.js';
 export type { CapturedEdgeEvidence, CapturedRead, CapturedView, EvidencePackCaptureRequest, EvidencePackCreated } from './evidence-capture.js';
 export type { EvidencePackInput, EvidencePackListQuery, EvidencePackPage, EvidencePackRecord, EvidencePackStatus, EvidencePackStore, EvidencePackTransactionStep } from './evidence-store.js';

@@ -57,7 +57,7 @@ describe('the signing key in the outputs of signing', () => {
   });
 
   it('is in no error of a failed signing', async () => {
-    const failing = { keyId: signer.keyId, sign: () => Promise.reject(new Error(`the key ${body} failed`)) };
+    const failing = { keyId: signer.keyId, publicKeyPem: signer.publicKeyPem, sign: () => Promise.reject(new Error(`the key ${body} failed`)) };
     const failure = await buildPack(input(), failing).then(() => undefined, (caught: unknown) => caught);
     if (!(failure instanceof PackBuildError)) throw new Error('the build did not refuse');
     expect(holdsKey(`${failure.message}${failure.stack ?? ''}`)).toBe(false);
@@ -88,14 +88,16 @@ describe('the signing key in the outputs of signing', () => {
   it('writes nothing to the console or the output streams', async () => {
     const spies = [vi.spyOn(console, 'log'), vi.spyOn(console, 'error'), vi.spyOn(console, 'warn'), vi.spyOn(process.stdout, 'write'), vi.spyOn(process.stderr, 'write')];
     await buildPack(input(), signer);
-    await buildPack(input(), { keyId: signer.keyId, sign: () => Promise.reject(new Error('no')) }).catch(() => undefined);
+    await buildPack(input(), { keyId: signer.keyId, publicKeyPem: signer.publicKeyPem, sign: () => Promise.reject(new Error('no')) }).catch(() => undefined);
     expect(() => createLocalSigner('junk')).toThrow(PackKeyError);
     for (const path of await refusedFiles()) await loadSigningKey({ [SIGNING_KEY_FILE_VARIABLE]: path });
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
   });
 
-  it('has no member that returns the key, and serializes to its key id only', () => {
-    expect(Object.keys(signer).sort()).toEqual(['keyId', 'sign']);
-    expect(JSON.parse(JSON.stringify(signer))).toEqual({ keyId: signer.keyId });
+  it('has no member that returns the private key, and serializes to its key id and its public key only', () => {
+    expect(Object.keys(signer).sort()).toEqual(['keyId', 'publicKeyPem', 'sign']);
+    expect(JSON.parse(JSON.stringify(signer))).toEqual({ keyId: signer.keyId, publicKeyPem: signer.publicKeyPem });
+    expect(signer.publicKeyPem).toContain('BEGIN PUBLIC KEY');
+    expect(JSON.stringify(signer)).not.toContain('PRIVATE');
   });
 });

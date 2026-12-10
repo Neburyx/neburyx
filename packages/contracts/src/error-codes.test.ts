@@ -19,12 +19,12 @@ const TAS_CODES = [
   'ASK_UNSUPPORTED',
   'ASK_INTENT_INVALID',
 ];
-const ADDED_CODES = ['INVALID_REQUEST', 'UNSUPPORTED_MEDIA_TYPE', 'NOT_FOUND', 'INTERNAL_ERROR', 'SOURCE_MISMATCH', 'AUDIT_UNAVAILABLE', 'CONTINUATION_UNAVAILABLE', 'EVIDENCE_UNAVAILABLE'];
+const ADDED_CODES = ['INVALID_REQUEST', 'UNSUPPORTED_MEDIA_TYPE', 'NOT_FOUND', 'INTERNAL_ERROR', 'SOURCE_MISMATCH', 'AUDIT_UNAVAILABLE', 'CONTINUATION_UNAVAILABLE', 'EVIDENCE_UNAVAILABLE', 'EVIDENCE_PACK_DAMAGED'];
 
 const validBody = { error: { code: 'NOT_FOUND', message: 'Not found.', retryable: false, traceId: 'tr-1' } };
 
 describe('error codes', () => {
-  it('hold the 14 codes of the architecture and the eight added ones, each once', () => {
+  it('hold the 14 codes of the architecture and the nine added ones, each once', () => {
     expect([...ERROR_CODES].sort()).toEqual([...TAS_CODES, ...ADDED_CODES].sort());
   });
 });

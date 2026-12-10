@@ -44,7 +44,7 @@ describe('a signed pack', () => {
     // A signer from outside the types can resolve to null; the cast stands in for it.
     ['resolves to nothing', () => Promise.resolve(null as unknown as Uint8Array)],
   ])('refuses a signer that %s, and builds nothing', async (_name, sign) => {
-    const failing = { keyId: 'd'.repeat(64), sign };
+    const failing = { keyId: 'd'.repeat(64), publicKeyPem: testSigner.publicKeyPem, sign };
     const error = await buildPack(input(), failing).then(() => undefined, (caught: unknown) => caught);
     if (!(error instanceof PackBuildError)) throw new Error('the build did not refuse');
     expect(error.file).toBe('SHA256SUMS.sig');

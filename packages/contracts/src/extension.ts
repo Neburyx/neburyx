@@ -79,6 +79,8 @@ export interface ExtensionRequest {
   readonly chatInvestigations?: (ids: readonly string[]) => Promise<readonly ChatInvestigation[]>;
   /** Resolves when the investigation is the caller's and is for the source, and the source is as the investigation left it; rejects with `NOT_FOUND`, or the source-changed refusal, otherwise. */
   readonly investigationReadable?: (investigationId: string, sourceId: string) => Promise<void>;
+  /** Resolves the identity of the source of the caller's investigation as the application holds it now, after the checks of `investigationReadable` (and rejecting as it does); what an evidence pack recorded is compared with. Absent, a route that compares it refuses. */
+  readonly investigationIdentity?: (investigationId: string, sourceId: string) => Promise<string>;
   /** The entity the investigation was opened on, as the person's own investigation record holds it and as a view refers to it, or undefined when the investigation has none or is of another source than the one named; rejects as the investigation's own read does (`NOT_FOUND` for one that is not the caller's). A hint for a view, never a source read. */
   readonly investigationAnchor?: (investigationId: string, sourceId: string) => Promise<ElementRefs['entities'][number] | undefined>;
   /** The caller's own saved patterns on a source (never the shared ones of other people), available against the mapping, newest changed first, at most as many as a catalog holds; `NOT_FOUND` for a source the caller may not read. */
@@ -123,7 +125,7 @@ export interface SchemaReadCount {
 }
 
 /** The members of a request that reach the gate or read the caller's records for it, each bound to a caller, a trace ID and (for a read) an abort signal. */
-export type RequestGate = Pick<ExtensionRequest, 'readElements' | 'readSourceElements' | 'askRunner' | 'askSourceReadable' | 'investigationReadable' | 'investigationAnchor' | 'askPatterns' | 'askPatternFind'>;
+export type RequestGate = Pick<ExtensionRequest, 'readElements' | 'readSourceElements' | 'askRunner' | 'askSourceReadable' | 'investigationReadable' | 'investigationIdentity' | 'investigationAnchor' | 'askPatterns' | 'askPatternFind'>;
 
 
 /** How a unit is given: a fixed text, or the property that holds it. */
@@ -292,6 +294,11 @@ export interface ExtensionRoute {
   readonly responseSchema: ZodType;
   /** The HTTP status of the route's answer when it is not 200: 201 for a request that created what it names, 202 for a request that was accepted and is carried out after the answer. */
   readonly successStatus?: 201 | 202;
+  /**
+   * A route whose answer is a file: its `responseSchema` is then the strict schema of a file answer (`bytes`, `filename` and `mediaType`), and the application sends exactly those bytes with an attachment header of that name, only when the answer
+   * is valid; every refusal and every invalid answer is the ordinary error answer, with no attachment header and no byte of the file. Only for a `GET` route with neither a stream nor idempotency: the application refuses to start otherwise.
+   */
+  readonly download?: true;
   /** A route that may send events before its answer to a client that asked for a stream. Never together with `idempotent`: the application refuses to start. */
   readonly stream?: ExtensionRouteStream;
   /** False when the feature of the route is switched off: the application then reads nothing of the request, as with the switch off, and the handler gives the refusal. Absent, the route is live. */
@@ -467,10 +474,14 @@ const queryTimeoutRefusalSchema = z.object({ name: named, code: z.literal('QUERY
 const auditUnavailableRefusalSchema = z.object({ name: named, code: z.literal('AUDIT_UNAVAILABLE') });
 const invalidRequestRefusalSchema = z.object({ name: named, code: z.literal('INVALID_REQUEST'), reason: z.string().min(1) });
 /** The refusals of the gate's reads and of a run, which carry no more than their code, or the figures the error model allows for it. */
+/** A pack that its reader may no longer have: the person's own access changed, or the source is no longer the one the pack was made from. The cause stays in the refusal's audit event, never in the answer. */
+const packAccessRefusalSchema = z.object({ name: named, code: z.literal('ACCESS_DENIED'), reason: z.enum(['pack-access-changed', 'pack-source-changed']), audited: none });
 const accessDeniedRefusalSchema = z.object({ name: named, code: z.literal('ACCESS_DENIED'), reason: none, audited: none });
 const sourceMismatchRefusalSchema = z.object({ name: named, code: z.literal('SOURCE_MISMATCH'), reason: none });
 /** A waiting step of a run that cannot be described or decided now; the same refusal whatever the cause. */
 const continuationUnavailableRefusalSchema = z.object({ name: named, code: z.literal('CONTINUATION_UNAVAILABLE'), reason: none });
+/** A stored evidence pack that no longer matches what was stored; one refusal whatever the damage, with nothing that tells which. */
+const evidencePackDamagedRefusalSchema = z.object({ name: named, code: z.literal('EVIDENCE_PACK_DAMAGED'), reason: none });
 const sourceBusyRefusalSchema = z.object({ name: named, code: z.literal('SOURCE_BUSY'), reason: none });
 const cursorInvalidatedRefusalSchema = z.object({ name: named, code: z.literal('CURSOR_INVALIDATED'), reason: none });
 const askIntentInvalidRefusalSchema = z.object({ name: named, code: z.literal('ASK_INTENT_INVALID'), reason: none });
@@ -496,8 +507,10 @@ const refusalSchemas = [
   queryTimeoutRefusalSchema,
   auditUnavailableRefusalSchema,
   accessDeniedRefusalSchema,
+  packAccessRefusalSchema,
   sourceMismatchRefusalSchema,
   continuationUnavailableRefusalSchema,
+  evidencePackDamagedRefusalSchema,
   sourceBusyRefusalSchema,
   cursorInvalidatedRefusalSchema,
   askIntentInvalidRefusalSchema,

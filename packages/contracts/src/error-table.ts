@@ -51,6 +51,8 @@ export const ACCESS_DENIED_ENTRIES: Readonly<Record<AccessDeniedReason, Omit<Err
   'summary-refused': { message: 'The AI case summary could not be included, so nothing was exported.', retryable: false },
   'ai-off': { message: 'This AI feature is not available in this release yet: it is switched off, or no AI provider is configured.', retryable: false },
   'export-not-allowed': { message: 'A Viewer cannot export.', retryable: false },
+  'pack-access-changed': { message: 'Your access changed since this pack was made, so it cannot be downloaded. Ask the person who runs this installation for access.', retryable: false },
+  'pack-source-changed': { message: 'The source of this pack has changed since it was made, so it cannot be downloaded. Make a new pack from the investigation.', retryable: false },
 };
 
 /** The sentence of each reason of `ASK_UNSUPPORTED`; an `ASK_UNSUPPORTED` with no reason keeps the entry of `ERROR_TABLE`. */
@@ -109,6 +111,7 @@ export const ERROR_TABLE: Readonly<Record<ErrorCode, ErrorEntry>> = {
   INTERNAL_ERROR: { message: 'Something went wrong. Quote the trace ID if you contact support.', status: 500, retryable: false },
   SOURCE_MISMATCH: { message: 'The request mixes more than one source.', status: 400, retryable: false },
   AUDIT_UNAVAILABLE: { message: 'The action could not be recorded, so nothing was returned.', status: 503, retryable: true },
+  EVIDENCE_PACK_DAMAGED: { message: 'This evidence pack no longer matches what was stored, so it was not returned.', status: 500, retryable: false },
   CONTINUATION_UNAVAILABLE: { message: 'This step is no longer waiting for your decision.', status: 409, retryable: false },
 };
 

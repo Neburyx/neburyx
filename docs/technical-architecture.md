@@ -1101,6 +1101,7 @@ malformed URL, JSON, chunk framing or body), `UNSUPPORTED_MEDIA_TYPE` (415), `NO
 `INTERNAL_ERROR` (500) and `SOURCE_MISMATCH` (400: a reference names a different source than the
 one bound to the request; a structural rule, not a permission, so it is not `ACCESS_DENIED`).
 `EVIDENCE_UNAVAILABLE` (503, not retryable) says evidence packs cannot be used, with `details.reason` one of `not-in-this-edition`, `not-configured`, `key-not-configured` or `store-not-configured` (see [evidence-packs.md](evidence-packs.md)).
+`EVIDENCE_PACK_DAMAGED` (500, not retryable, no `details`) says a stored evidence pack no longer matches what was stored; nothing of it is returned (see [evidence-packs.md](evidence-packs.md)).
 `CONTINUATION_UNAVAILABLE` (409, not retryable) was added with the waiting step of an agent run: the
 step cannot be described or decided now, with one body whatever the cause. Each
 code has one fixed message, an HTTP status and a retryable flag in `packages/contracts`; the status

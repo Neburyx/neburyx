@@ -22,6 +22,9 @@ interface CaptureReaderDeps {
   /** The configured database of a source, for a capture whose reads gave none. */
   readonly databaseOf: (sourceId: string) => string | undefined;
   readonly clock: Clock;
+  /** The policy version and the identity of a source as the application holds them now: read before the reads and after them, and each read must have run under the same. */
+  readonly policyVersion: (sourceId: string) => string;
+  readonly sourceIdentityHash: (sourceId: string) => string;
   readonly principal: Principal;
   readonly traceId: string;
   readonly signal: AbortSignal;
@@ -43,6 +46,8 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
     const changed = sourceChangedRefusal(investigation.sourceState);
     if (changed !== undefined) throw changed;
     await deps.access.require({ traceId: deps.traceId, principal: deps.principal, sourceId: scope.sourceId, auditAction: CAPTURE_READ_AUDIT_ACTION, rate: 'count' });
+    const policyVersion = deps.policyVersion(scope.sourceId);
+    const sourceIdentityHash = deps.sourceIdentityHash(scope.sourceId);
     const readLog = createReadLog();
     const evidence: CapturedEdgeEvidence[] = [];
     const from = new Date(deps.clock()).toISOString();
@@ -68,6 +73,8 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
     const to = new Date(deps.clock()).toISOString();
     if (read.omitted || read.unresolved) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
     const entries = readLog.entries();
+    const bound = entries.every((entry) => entry.policyVersion === policyVersion && entry.sourceIdentityHash === sourceIdentityHash);
+    if (!bound || deps.policyVersion(scope.sourceId) !== policyVersion || deps.sourceIdentityHash(scope.sourceId) !== sourceIdentityHash) throw new AppError('CONFLICT', { reason: 'source-changed' });
     const contexts = entries.flatMap((entry) => (entry.readContext === undefined ? [] : [entry.readContext]));
     const database = contexts[0]?.database ?? deps.databaseOf(scope.sourceId);
     if (database === undefined) throw new AppError('INTERNAL_ERROR');
@@ -79,6 +86,8 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
       serverVersion: contexts.map((context) => context.serverVersion).find((version) => version !== UNKNOWN_VERSION) ?? UNKNOWN_VERSION,
       bookmarks: [...new Set(contexts.flatMap((context) => context.bookmarks))],
       reads: entries.map(readOf),
+      policyVersion,
+      sourceIdentityHash,
       evidence,
     };
   };

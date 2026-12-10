@@ -14,9 +14,9 @@ const principal = principalFixture;
 const scope: ElementsScope = { investigationId: 'inv-1', sourceId: 'demo', mask: false };
 const refs = (over: Partial<ElementRefs> = {}): ElementRefs => ({ entities: [], edges: [], aggregates: [], derived: [], ...over });
 const node: GraphNode = { ref: { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }, display: { title: 'W-1', type: 'Widget' }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } };
-const entry = (over: Partial<Parameters<ReadLog['record']>[0]> = {}): Parameters<ReadLog['record']>[0] => ({ templateId: 'entity-load-many', templateVersion: '1', templateSha256: 'a'.repeat(64), params: { n: 1 }, completedAt: '2026-12-10T10:00:00.000Z', partial: false, ...over });
+const entry = (over: Partial<Parameters<ReadLog['record']>[0]> = {}): Parameters<ReadLog['record']>[0] => ({ templateId: 'entity-load-many', templateVersion: '1', templateSha256: 'a'.repeat(64), params: { n: 1 }, completedAt: '2026-12-10T10:00:00.000Z', partial: false, policyVersion: '7', sourceIdentityHash: 'i'.repeat(64), ...over });
 
-function rig(options: { read?: (call: Parameters<ShownReader['read']>[0]) => ReturnType<ShownReader['read']>; investigation?: { sourceId: string; sourceState?: string } | AppError; database?: string | undefined } = {}) {
+function rig(options: { read?: (call: Parameters<ShownReader['read']>[0]) => ReturnType<ShownReader['read']>; investigation?: { sourceId: string; sourceState?: string } | AppError; database?: string | undefined; policyVersions?: () => string } = {}) {
   const calls: Parameters<ShownReader['read']>[0][] = [];
   const shownReader: ShownReader = {
     read: (call) => {
@@ -30,6 +30,8 @@ function rig(options: { read?: (call: Parameters<ShownReader['read']>[0]) => Ret
     investigations: { read: () => (options.investigation instanceof AppError ? Promise.reject(options.investigation) : Promise.resolve({ investigation: { sourceId: 'demo', sourceState: 'available', ...options.investigation } } as never)) },
     access: { require: (call) => (required.push(call.auditAction ?? ''), Promise.resolve()) },
     databaseOf: () => ('database' in options ? options.database : 'configured-db'),
+    policyVersion: options.policyVersions ?? (() => '7'),
+    sourceIdentityHash: () => 'i'.repeat(64),
     clock: (() => {
       let now = Date.parse('2026-12-10T10:00:00.000Z');
       return () => (now += 250);
@@ -105,6 +107,28 @@ describe('a capture read', () => {
       await expect(reader(scope, refs())).rejects.toBeInstanceOf(AppError);
       expect(calls).toEqual([]);
     }
+  });
+
+  it('answers the policy version and the source identity every read ran under', async () => {
+    const { reader } = rig({ read: (call) => (call.readLog?.record(entry()), Promise.resolve({ nodes: [node], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 })) });
+    expect(await reader(scope, refs())).toMatchObject({ policyVersion: '7', sourceIdentityHash: 'i'.repeat(64) });
+  });
+
+  it('refuses as source-changed and answers nothing when a read ran under another version, even if the live version returned to its first value', async () => {
+    const live = ['7', '9', '7', '7'];
+    let at = 0;
+    const flipped = rig({
+      policyVersions: () => live[Math.min(at++, live.length - 1)] ?? '7',
+      read: (call) => (call.readLog?.record(entry()), call.readLog?.record(entry({ policyVersion: '9' })), Promise.resolve({ nodes: [node], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 })),
+    });
+    await expect(flipped.reader(scope, refs())).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'source-changed' } });
+    for (const change of [{ policyVersion: '8' }, { sourceIdentityHash: 'j'.repeat(64) }, { policyVersion: undefined }]) {
+      const other = rig({ read: (call) => (call.readLog?.record(entry(change)), Promise.resolve({ nodes: [node], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 })) });
+      await expect(other.reader(scope, refs())).rejects.toMatchObject({ code: 'CONFLICT' });
+    }
+    let calls = 0;
+    const after = rig({ policyVersions: () => (calls++ === 0 ? '7' : '8'), read: (call) => (call.readLog?.record(entry()), Promise.resolve({ nodes: [node], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 })) });
+    await expect(after.reader(scope, refs())).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 
   it('refuses when no database is known for the source and the reads gave none', async () => {

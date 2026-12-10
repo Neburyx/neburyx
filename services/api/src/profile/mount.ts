@@ -39,6 +39,8 @@ export interface ExtensionMount {
   readonly readSourceElementsFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly signal: AbortSignal }) => ExtensionRequest['readSourceElements'];
   /** Whether the caller still has the investigation of a view and its source, for one request; absent, a route that asks it refuses. */
   readonly investigationReadableFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['investigationReadable'];
+  /** The identity of the source of the caller's investigation as the application holds it now, after the checks of `investigationReadable`; absent, a route that compares it refuses. */
+  readonly investigationIdentityFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['investigationIdentity'];
   /** The entity the caller's investigation was opened on, from its record, for one request; absent, no anchor reaches a view. */
   readonly investigationAnchorFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['investigationAnchor'];
   /** The investigations of a set of ids that the caller's investigations list shows, as it shows them. */
@@ -92,6 +94,10 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
         if (route.idempotent !== undefined) throw new Error(`the route ${route.method} ${route.url} declares both a stream and idempotency`);
         for (const reserved of EXTENSION_STREAM_RESERVED_EVENTS) if (Object.hasOwn(route.stream.events, reserved)) throw new Error(`the route ${route.method} ${route.url} declares the event ${reserved}, which the application owns`);
       }
+      if (route.download === true) {
+        // a file is sent once, after its answer is valid: it has no events, no stored copy to replay and no verb that takes a body
+        if (route.stream !== undefined || route.idempotent !== undefined || route.method !== 'GET') throw new Error(`the route ${route.method} ${route.url} declares a download with a stream, idempotency or a method other than GET`);
+      }
       app.route({
         method: route.method,
         url: route.url,
@@ -141,6 +147,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             const unmarkedSourceElements = signal === undefined ? undefined : mount.readSourceElementsFor?.({ principal, traceId, signal });
             const readSourceElements = unmarkedSourceElements === undefined ? undefined : markReadElements(unmarkedSourceElements);
             const investigationReadable = mount.investigationReadableFor?.({ principal, traceId });
+            const investigationIdentity = mount.investigationIdentityFor?.({ principal, traceId });
             const investigationAnchor = mount.investigationAnchorFor?.({ principal, traceId });
             const askPatterns = mount.askPatternsFor?.({ principal, traceId });
             const askPatternFind = mount.askPatternFindFor?.({ principal, traceId });
@@ -154,6 +161,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               ...(readElements === undefined ? {} : { readElements }),
               ...(readSourceElements === undefined ? {} : { readSourceElements }),
               ...(investigationReadable === undefined ? {} : { investigationReadable }),
+              ...(investigationIdentity === undefined ? {} : { investigationIdentity }),
               ...(investigationAnchor === undefined ? {} : { investigationAnchor }),
             };
           };
@@ -222,6 +230,11 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             throw new AppError('INTERNAL_ERROR');
           }
           if (route.successStatus !== undefined) replyOut.code(route.successStatus);
+          if (route.download === true) {
+            // the headers of the file are set only now that the answer is valid, so an error answer has none of them
+            const file = parsed.data as { readonly bytes: Uint8Array; readonly filename: string; readonly mediaType: string };
+            return replyOut.header('Content-Type', file.mediaType).header('Content-Disposition', `attachment; filename="${file.filename}"`).send(Buffer.from(file.bytes));
+          }
           return parsed.data;
           };
           if (route.stream !== undefined && live && wantsStream(request.headers.accept)) {

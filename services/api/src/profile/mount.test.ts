@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { ExtensionRefusal, assistantThreadClearRequestSchema, type AuditEvent, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
+import { ACCESS_DENIED_ENTRIES, evidencePackFileSchema, ExtensionRefusal, assistantThreadClearRequestSchema, type AuditEvent, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
 import Fastify from 'fastify';
 import { z } from 'zod';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -355,6 +355,9 @@ describe('the refusals of a read of the gate', () => {
     ['INVALID_REQUEST with a reason', { code: 'INVALID_REQUEST', reason: 'overlap' }, 400, undefined],
     ['ASK_INTENT_INVALID', { code: 'ASK_INTENT_INVALID' }, 422, undefined],
     ['AUDIT_UNAVAILABLE', { code: 'AUDIT_UNAVAILABLE' }, 503, undefined],
+    ['EVIDENCE_PACK_DAMAGED', { code: 'EVIDENCE_PACK_DAMAGED' }, 500, undefined],
+    ['ACCESS_DENIED for a pack whose access changed', { code: 'ACCESS_DENIED', reason: 'pack-access-changed' }, 403, { reason: 'pack-access-changed' }],
+    ['ACCESS_DENIED for a pack whose source changed', { code: 'ACCESS_DENIED', reason: 'pack-source-changed' }, 403, { reason: 'pack-source-changed' }],
   ];
 
   it.each(answers)('answers %s with its status and the details the error model allows, writes no audit event and logs no failed audit', async (name, held, status, details) => {
@@ -364,6 +367,16 @@ describe('the refusals of a read of the gate', () => {
     expect(events).toEqual([]);
     expect(lines.filter((line) => line.includes('extension.audit_failed'))).toEqual([]);
     expect(name).not.toBe('');
+    await app.close();
+  });
+
+  it.each(['pack-access-changed', 'pack-source-changed'] as const)('answers the pack reason %s with its own sentence, the reason alone, and the export sentence unchanged', async (reason) => {
+    const { app } = await started(extensionOf(async () => Promise.reject(new ExtensionRefusal({ code: 'ACCESS_DENIED', reason }))), { previewOn: true });
+    const body = (await app.inject({ url: URL_OF_ROUTE })).json();
+    expect(body.error).toMatchObject({ code: 'ACCESS_DENIED', message: ACCESS_DENIED_ENTRIES[reason].message, retryable: false, details: { reason } });
+    expect(Object.keys(body.error.details)).toEqual(['reason']);
+    expect(ACCESS_DENIED_ENTRIES['access-changed'].message).toBe('Your access changed since this export was made. Export again to get a file that matches your current access.');
+    expect(ACCESS_DENIED_ENTRIES['export-source-changed'].message).toBe('The source of this export changed since it was made. The file is no longer available.');
     await app.close();
   });
 });
@@ -393,5 +406,65 @@ describe('the check of the source that an extension is given', () => {
 
   it('is absent when the application gives none', async () => {
     expect((await seenWith(undefined))?.askSourceReadable).toBeUndefined();
+  });
+});
+
+describe('a route that answers a file', () => {
+  const BYTES = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 255, 128, 10, 13]);
+  const FILE = { bytes: new Uint8Array(BYTES), filename: 'evidence-pack-p-1.zip', mediaType: 'application/zip' } as const;
+  const fileRoute = (handler: (request: ExtensionRequest) => Promise<unknown>, overrides: Record<string, unknown> = {}): ProfileExtension => ({
+    name: 'probe',
+    routeGroups: [{ routes: [{ method: 'GET', url: URL_OF_ROUTE, permission: 'principal', responseSchema: evidencePackFileSchema, download: true, handler, ...overrides } as never] }],
+  });
+
+  it('sends the exact bytes with the media type and the attachment name, and nothing is read as text', async () => {
+    const { app } = await started(fileRoute(async () => FILE), { previewOn: true });
+    const answer = await app.inject({ url: URL_OF_ROUTE });
+    expect(answer.statusCode).toBe(200);
+    expect(answer.rawPayload.equals(BYTES)).toBe(true);
+    expect(answer.headers['content-type']).toBe('application/zip');
+    expect(answer.headers['content-disposition']).toBe('attachment; filename="evidence-pack-p-1.zip"');
+    await app.close();
+  });
+
+  it('answers a refusal as the error answer, with no attachment header and no byte of the file', async () => {
+    const { app } = await started(fileRoute(async () => Promise.reject(new ExtensionRefusal({ code: 'EVIDENCE_PACK_DAMAGED' }))), { previewOn: true });
+    const answer = await app.inject({ url: URL_OF_ROUTE });
+    expect(answer.statusCode).toBe(500);
+    expect(answer.json().error.code).toBe('EVIDENCE_PACK_DAMAGED');
+    expect(answer.headers['content-disposition']).toBeUndefined();
+    expect(answer.headers['content-type']).toContain('application/json');
+    expect(answer.rawPayload.includes(BYTES)).toBe(false);
+    await app.close();
+  });
+
+  it.each([
+    ['a name that is not a pack file name', { ...FILE, filename: '../x.zip' }],
+    ['another media type', { ...FILE, mediaType: 'text/html' }],
+    ['bytes that are text', { ...FILE, bytes: 'PK' }],
+    ['a member the schema does not name', { ...FILE, extra: 1 }],
+  ])('answers %s as INTERNAL_ERROR, with no attachment header and no byte', async (_name, reply) => {
+    const { app } = await started(fileRoute(async () => reply), { previewOn: true });
+    const answer = await app.inject({ url: URL_OF_ROUTE });
+    expect(answer.statusCode).toBe(500);
+    expect(answer.json().error.code).toBe('INTERNAL_ERROR');
+    expect(answer.headers['content-disposition']).toBeUndefined();
+    await app.close();
+  });
+
+  it.each([
+    ['a stream', { stream: { events: {}, maxMs: 1000 } }],
+    ['idempotency', { idempotent: { sourceOf: () => 'x' } }],
+    ['a method other than GET', { method: 'POST', requestSchema: z.object({}) }],
+  ])('does not start when the route also declares %s', async (_name, overrides) => {
+    await expect(started(fileRoute(async () => FILE, overrides))).rejects.toThrow(/download/);
+  });
+
+  it('leaves a route that answers JSON as it was', async () => {
+    const { app } = await started(extensionOf(async () => ({ ok: true })), { previewOn: true });
+    const answer = await app.inject({ url: URL_OF_ROUTE });
+    expect(answer.json()).toEqual({ ok: true });
+    expect(answer.headers['content-disposition']).toBeUndefined();
+    await app.close();
   });
 });

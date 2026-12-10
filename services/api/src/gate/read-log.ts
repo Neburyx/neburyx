@@ -20,6 +20,9 @@ export interface ReadLogEntry {
   readonly completedAt: string;
   readonly partial: boolean;
   readonly readContext?: ReadContext;
+  /** The policy version and the identity of the source the read was judged and run under; set only on an entry of a log. */
+  readonly policyVersion?: string;
+  readonly sourceIdentityHash?: string;
 }
 
 /** Raised when a read returns to a log that is full. */

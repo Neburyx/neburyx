@@ -33,6 +33,14 @@ export function createInvestigationCheck(deps: Pick<ElementsReaderDeps, 'investi
   return (investigationId, sourceId) => investigationOf(deps.investigations, deps.principal, investigationId, sourceId);
 }
 
+/** The identity of the source of the caller's investigation as the application holds it now, after the checks of `createInvestigationCheck`: what a pack recorded at capture is compared with. */
+export function createInvestigationIdentity(deps: Pick<ElementsReaderDeps, 'investigations' | 'principal'> & { readonly sourceIdentityHash: (sourceId: string) => string }): (investigationId: string, sourceId: string) => Promise<string> {
+  return async (investigationId, sourceId) => {
+    await investigationOf(deps.investigations, deps.principal, investigationId, sourceId);
+    return deps.sourceIdentityHash(sourceId);
+  };
+}
+
 /**
  * Reads the elements of a view of an investigation again through the shown reader of the exports, for the investigation of a person whose source is as the investigation left it. The kinds of reference the
  * reader takes are the four a request holds; what the person may not export is not returned, and `omitted` says so.

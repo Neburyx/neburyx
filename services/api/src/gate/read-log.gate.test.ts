@@ -25,8 +25,26 @@ describe('a read made with a read log', () => {
         completedAt: '2026-12-10T10:00:00.250Z',
         partial: false,
         readContext: CONTEXT,
+        policyVersion: 'none',
       },
     ]);
+  });
+
+  it('records the policy version and the source identity each read ran under, as they were when it ran, and the identity only when the gate was given a way to tell', async () => {
+    let live = '7';
+    const executor = new TestExecutor((call) => Promise.resolve(rowsOf(call.rowLimit - 1)));
+    const { gate } = harness({ executor, policyVersion: () => live, sourceIdentityHash: () => 'i'.repeat(64) });
+    const readLog = createReadLog();
+    await gate.run(gateRequest({ readLog }));
+    live = '9';
+    await gate.run(gateRequest({ readLog }));
+    live = '7';
+    await gate.run(gateRequest({ readLog }));
+    expect(readLog.entries().map((entry) => [entry.policyVersion, entry.sourceIdentityHash])).toEqual([['7', 'i'.repeat(64)], ['9', 'i'.repeat(64)], ['7', 'i'.repeat(64)]]);
+    const without = harness({ executor });
+    const bare = createReadLog();
+    await without.gate.run(gateRequest({ readLog: bare }));
+    expect(bare.entries()[0]).not.toHaveProperty('sourceIdentityHash');
   });
 
   describe('whether a read that succeeded was cut short', () => {

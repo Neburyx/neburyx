@@ -24,11 +24,12 @@ describe('the testing entry', () => {
         const parts: Uint8Array[] = [];
         for await (const chunk of chunks) parts.push(chunk);
         const bytes = Buffer.concat(parts);
-        const record = { ...given, sizeBytes: bytes.byteLength };
+        const record = { ...given, sizeBytes: bytes.byteLength, zipSha256: null };
         held.set(given.packId, { record, bytes });
         return record;
       },
       read: async (id) => held.get(id),
+      readRecord: async (id) => held.get(id)?.record,
       list: async () => ({ packs: [...held.values()].flatMap((entry) => (entry === undefined ? [] : [entry.record])) }),
     };
     await expect(checkDuplicateRefused(overwriting)).rejects.toThrow();

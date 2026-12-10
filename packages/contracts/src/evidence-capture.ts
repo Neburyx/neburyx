@@ -36,6 +36,9 @@ export interface CapturedView {
   /** The distinct bookmarks of the reads, in the order the reads returned. */
   readonly bookmarks: readonly string[];
   readonly reads: readonly CapturedRead[];
+  /** The policy version and the identity of the source that every read of the capture was judged and run under; a capture whose reads ran under more than one is refused. */
+  readonly policyVersion: string;
+  readonly sourceIdentityHash: string;
   /** The evidence state of each stored edge the reads returned; absent when the reader does not report it, in which case a pack makes no claim about it. */
   readonly evidence?: readonly CapturedEdgeEvidence[];
 }

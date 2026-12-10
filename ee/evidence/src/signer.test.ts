@@ -13,6 +13,12 @@ describe('the local signer', () => {
     expect((await testSigner.sign(bytes)).byteLength).toBe(64);
   });
 
+  it('holds the public key as the PEM text a verifier takes, and never the private key', () => {
+    expect(testSigner.publicKeyPem).toBe(testPublicKeyPem);
+    expect(testSigner.publicKeyPem).not.toContain('PRIVATE');
+    expect(JSON.stringify(testSigner)).not.toContain(testPrivateKeyPem.trim().split('\n')[1] ?? 'x');
+  });
+
   it('signs the same bytes to the same signature, and the public key verifies it', async () => {
     const one = await testSigner.sign(bytes);
     const two = await testSigner.sign(bytes);

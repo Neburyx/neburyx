@@ -23,6 +23,7 @@ export const ERROR_CODES = [
   'SOURCE_MISMATCH',
   'AUDIT_UNAVAILABLE',
   'CONTINUATION_UNAVAILABLE',
+  'EVIDENCE_PACK_DAMAGED',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -48,7 +49,7 @@ export const CONFLICT_REASONS = ['status-change-not-allowed', 'investigation-rea
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];
 
 /** Why an `ACCESS_DENIED` was given: the person's access changed since an export was made for them, or the export's source did, or an AI route was called while its feature is switched off. */
-export const ACCESS_DENIED_REASONS = ['access-changed', 'export-source-changed', 'ai-off', 'summary-refused', 'export-not-allowed'] as const;
+export const ACCESS_DENIED_REASONS = ['access-changed', 'export-source-changed', 'ai-off', 'summary-refused', 'export-not-allowed', 'pack-access-changed', 'pack-source-changed'] as const;
 
 export type AccessDeniedReason = (typeof ACCESS_DENIED_REASONS)[number];
 

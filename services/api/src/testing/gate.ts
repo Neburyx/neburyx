@@ -128,6 +128,7 @@ export interface HarnessOptions {
   readonly cursors?: CursorCodec;
   readonly references?: ReferenceKeys;
   readonly policyVersion?: GateDeps['policyVersion'];
+  readonly sourceIdentityHash?: GateDeps['sourceIdentityHash'];
   readonly redact?: GateDeps['redact'];
   readonly clock?: () => number;
   readonly schemaReadTally?: SchemaReadTally;
@@ -148,6 +149,7 @@ export function harness(options: HarnessOptions = {}): Harness {
     cursors: options.cursors ?? createCursorCodec({ key: TEST_CURSOR_KEY, clock: options.clock ?? (() => 1_000_000) }),
     references: options.references ?? TEST_REFERENCE_KEYS,
     policyVersion: options.policyVersion ?? (() => 'none'),
+    sourceIdentityHash: options.sourceIdentityHash,
     redact: options.redact ?? redactItems,
     clock: options.clock ?? (() => 1_000_000),
     logger: { warn: (fields, message) => void logs.push({ fields, message }) },

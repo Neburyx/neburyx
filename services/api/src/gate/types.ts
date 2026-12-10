@@ -318,6 +318,8 @@ export interface GateContext {
   readonly allowlist: SourceAllowlist;
   /** The version of the policy this request is judged under; a cursor is bound to it. */
   readonly policyVersion: string;
+  /** The identity of the source as the application holds it now; absent where the gate was not given a way to tell. */
+  readonly sourceIdentityHash?: string;
   /** True when the request asks for the `pii` fields to be masked; the system runner never asks. */
   readonly mask: boolean;
   /** What the normalize stage needs of the source's mapping. */

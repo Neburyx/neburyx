@@ -59,6 +59,7 @@ function resolveContext(deps: GateDeps, request: GateRequest, system: boolean, r
     budgets,
     allowlist: deps.allowlistFor(request.sourceId),
     policyVersion: deps.policyVersion(request.sourceId),
+    ...(deps.sourceIdentityHash === undefined ? {} : { sourceIdentityHash: deps.sourceIdentityHash(request.sourceId) }),
     mask: !system && request.mask === true,
     model: deps.modelFor(request.sourceId),
     deadlineAt: deps.clock() + budgets.requestTimeoutMs,

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { EvidencePackError, EvidenceUnavailableError, type EvidencePackInput, type EvidencePackStore } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { buildSigned, input } from './pack-fixtures.js';
@@ -19,7 +20,7 @@ const FORBIDDEN_MEMBER = /^(update|delete|remove|replace|overwrite|put|set|purge
 
 async function pack(index: number, createdAtUtc = `2026-12-10T10:00:${String(index % 60).padStart(2, '0')}.000Z`): Promise<{ input: EvidencePackInput; bytes: Uint8Array }> {
   const built = await buildSigned(input({ manifest: { ...input().manifest, investigationId: `inv-${index}` } }));
-  return { input: { packId: `pack-${String(index).padStart(3, '0')}`, investigationId: 'inv-1', sourceId: 'alpha', createdBy: 'person-1', createdAtUtc, sha256: built.sha256 }, bytes: Buffer.concat(built.chunks) };
+  return { input: { packId: `pack-${String(index).padStart(3, '0')}`, investigationId: 'inv-1', sourceId: 'alpha', createdBy: 'person-1', createdAtUtc, sha256: built.sha256, sourceIdentityHash: 'c'.repeat(64), policyVersion: '7' }, bytes: Buffer.concat(built.chunks) };
 }
 
 const memberNames = (store: object): string[] => {
@@ -66,7 +67,7 @@ export function runStoreConformance(label: string, factory: StoreConformanceFact
       await withStore(async (store) => {
         const { input: given, bytes } = await pack(1);
         const record = await store.append(given, [bytes.slice(0, 10), bytes.slice(10)]);
-        expect(record).toEqual({ ...given, sizeBytes: bytes.byteLength });
+        expect(record).toEqual({ ...given, sizeBytes: bytes.byteLength, zipSha256: createHash('sha256').update(bytes).digest('hex') });
         const read = await store.read(given.packId);
         expect(read?.record).toEqual(record);
         expect(Buffer.from(read?.bytes ?? new Uint8Array()).equals(Buffer.from(bytes))).toBe(true);
@@ -98,6 +99,27 @@ export function runStoreConformance(label: string, factory: StoreConformanceFact
       });
     });
 
+    it('reads the record of a stored pack alone, with the identity, the policy version and the hash of the whole file', async () => {
+      await withStore(async (store) => {
+        const { input: given, bytes } = await pack(1);
+        const stored = await store.append(given, [bytes]);
+        await expect(store.readRecord(given.packId)).resolves.toEqual(stored);
+        expect(stored).toMatchObject({ sourceIdentityHash: given.sourceIdentityHash, policyVersion: given.policyVersion, zipSha256: createHash('sha256').update(bytes).digest('hex') });
+        await expect(store.readRecord('pack-404')).resolves.toBeUndefined();
+        await expect(store.readRecord('../etc')).rejects.toMatchObject({ code: 'invalid-id' });
+      });
+    });
+
+    it('refuses an append with no source identity or no policy version', async () => {
+      await withStore(async (store) => {
+        const { input: given, bytes } = await pack(1);
+        for (const change of [{ sourceIdentityHash: '' }, { policyVersion: '' }, { sourceIdentityHash: null }, { policyVersion: null }, { sourceIdentityHash: undefined }]) {
+          await expect(store.append({ ...given, ...change } as unknown as EvidencePackInput, [bytes])).rejects.toMatchObject({ code: 'invalid-input' });
+        }
+        expect((await store.list({ limit: 10 })).packs).toEqual([]);
+      });
+    });
+
     it('has no member that updates a pack or removes one', async () => {
       await withStore(checkNoRemovalMember);
     });
@@ -119,7 +141,7 @@ export function runStoreConformance(label: string, factory: StoreConformanceFact
       try {
         const { input: given, bytes } = await pack(1);
         expect(held.store.availability().available).toBe(false);
-        for (const call of [() => held.store.append(given, [bytes]), () => held.store.read(given.packId), () => held.store.list({ limit: 5 })]) {
+        for (const call of [() => held.store.append(given, [bytes]), () => held.store.read(given.packId), () => held.store.readRecord(given.packId), () => held.store.list({ limit: 5 })]) {
           await expect(call()).rejects.toBeInstanceOf(EvidenceUnavailableError);
         }
       } finally {

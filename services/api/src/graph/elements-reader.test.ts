@@ -4,7 +4,7 @@ import { AppError, RequestCancelled } from '../errors.js';
 import type { ShownReader } from '../exports/shown-reader.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { Principal } from '../seams/seams.js';
-import { createElementsReader, createSourceElementsReader } from './elements-reader.js';
+import { createElementsReader, createInvestigationIdentity, createSourceElementsReader } from './elements-reader.js';
 
 const principal = { id: 'p', displayName: 'P', role: 'investigator' } as Principal;
 /** A source with a plain type and a keyed one (its stable ID is also a personal field). */
@@ -129,5 +129,18 @@ describe('the reader of the elements of a source', () => {
     const only = await read(source, { entities: [phone], edges: [], aggregates: [], derived: [] });
     expect(calls).toHaveLength(1);
     expect(only).toMatchObject({ omitted: true, unresolved: 1, nodes: [] });
+  });
+});
+
+describe('the identity of the source of an investigation', () => {
+  const identity = (state: 'available' | 'repointed' = 'available', sourceId = 'demo') => createInvestigationIdentity({ investigations: investigations(state, sourceId), principal, sourceIdentityHash: (id) => `hash-of-${id}` });
+
+  it('gives the identity the application holds for the source of an investigation that is the caller\'s', async () => {
+    expect(await identity()('i', 'demo')).toBe('hash-of-demo');
+  });
+
+  it('refuses a re-pointed source and an investigation of another source as every reader of an investigation does', async () => {
+    await expect(identity('repointed')('i', 'demo')).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'source-changed' } });
+    await expect(identity('available', 'other')('i', 'demo')).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 });

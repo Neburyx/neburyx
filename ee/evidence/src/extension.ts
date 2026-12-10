@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { EvidenceUnavailableError, type AuditSink, type EvidencePackStore, type EvidenceUnavailableReason, type ExtensionLogger, type ProfileExtension } from '@neburyx/contracts';
 import pg from 'pg';
 import { createCaptureRoute } from './capture-route.js';
+import { createPackDownloadRoute, createPackReadRoute, type PackRoutesDeps } from './pack-routes.js';
 import { evidenceCommands } from './commands.js';
 import { createLocalEvidencePackStore } from './local-store.js';
 import { purgeExpiredPacks, warnIfLoginCannotPurge } from './purge.js';
@@ -17,7 +18,7 @@ type Reason = Exclude<EvidenceUnavailableReason, 'not-in-this-edition'>;
 
 const unavailable = (reason: Reason): EvidencePackStore => {
   const refuse = (): Promise<never> => Promise.reject(new EvidenceUnavailableError(reason));
-  return { availability: () => ({ available: false, reason }), append: refuse, read: refuse, list: refuse };
+  return { availability: () => ({ available: false, reason }), append: refuse, read: refuse, readRecord: refuse, list: refuse };
 };
 
 /**
@@ -30,6 +31,11 @@ export function createEvidenceExtension(): ProfileExtension {
   let retentionDays: number | undefined;
   let pool: pg.Pool | undefined;
   let logger: ExtensionLogger | undefined;
+  const current: PackRoutesDeps['current'] = () => {
+    if (settings?.state === 'ready' && store !== undefined) return { ready: true, store, signer: settings.signer };
+    return { ready: false, reason: settings?.state === 'unconfigured' ? settings.reason : 'not-configured' };
+  };
+  const packRoutes: PackRoutesDeps = { current, durable: () => durableAudit, logger: () => logger };
 
   return {
     name: 'evidence',
@@ -37,12 +43,11 @@ export function createEvidenceExtension(): ProfileExtension {
       {
         routes: [
           createCaptureRoute({
-            current: () => {
-              if (settings?.state === 'ready' && store !== undefined) return { ready: true, store, signer: settings.signer };
-              return { ready: false, reason: settings?.state === 'unconfigured' ? settings.reason : 'not-configured' };
-            },
+            current,
             audit: () => durableAudit,
           }),
+          createPackReadRoute(packRoutes),
+          createPackDownloadRoute(packRoutes),
         ],
       },
     ],
