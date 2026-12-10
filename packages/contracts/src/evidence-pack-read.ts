@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { PACK_FORMAT_VERSION, type PackManifest } from './evidence-pack.js';
 import { isSafePackId } from './evidence-store.js';
+import { evidencePackDetailSchema } from './evidence-pack-detail.js';
 import { countSchema } from './graph.js';
 
 /** The route that answers what a stored pack is, and the route that hands out its file; both name the pack by its id alone. */
@@ -25,6 +26,8 @@ export const evidencePackSummarySchema = z.strictObject({
   createdAtUtc: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
   sizeBytes: wholeCount,
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  /** What the pack captured and what it does not hold, read from its own files. */
+  detail: evidencePackDetailSchema,
   manifest: z.strictObject({
     formatVersion: z.literal(PACK_FORMAT_VERSION),
     signingKeyId: z.string().regex(/^[0-9a-f]{64}$/),

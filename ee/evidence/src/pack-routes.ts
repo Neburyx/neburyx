@@ -12,6 +12,7 @@ import {
   summaryManifestOf,
   type AuditEvent,
   type AuditSink,
+  type EvidencePackDetail,
   type EvidencePackRecord,
   type EvidencePackStore,
   type EvidencePackSummary,
@@ -21,6 +22,7 @@ import {
   type ExtensionRoute,
 } from '@neburyx/contracts';
 import { openStoredPack, type StoredPack } from './open-stored-pack.js';
+import { packDetailOf } from './pack-detail.js';
 import type { PackSigner } from './signer.js';
 
 /** The actions the events of a read and of a download of a stored pack are written under. */
@@ -69,9 +71,9 @@ const sameRecord = (first: EvidencePackRecord, second: EvidencePackRecord): bool
  * caller still has the grant and a role that may read packs, the source is the one the pack was captured from and the policy version is the one it was captured under (all before any byte of the file is read), and then the whole
  * file is read once and checked. Every refusal is queued as an event with its cause, and its answer names the cause to no one. Rejects with `PackReadCancelled` when the client has gone.
  */
-async function openFor(request: ExtensionRequest, deps: PackRoutesDeps, action: Action): Promise<StoredPack> {
+async function openFor(request: ExtensionRequest, deps: PackRoutesDeps, action: Action): Promise<StoredPack & { readonly detail?: EvidencePackDetail }> {
   const refusalAudit = request.audit;
-  const refuse = async (cause: Cause, record?: EvidencePackRecord): Promise<never> => {
+  const refuse = async (cause: Cause, record?: EvidencePackRecord, recordsFinding = true): Promise<never> => {
     const event: AuditEvent = {
       actorId: request.principalId,
       actorRole: request.principalRole,
@@ -87,7 +89,7 @@ async function openFor(request: ExtensionRequest, deps: PackRoutesDeps, action: 
     } catch {
       deps.logger()?.warn({ event: 'evidence.pack.refusal_not_queued', traceId: request.traceId }, 'the event of a refused pack call could not be queued');
     }
-    if (cause === 'integrity' && record !== undefined) {
+    if (cause === 'integrity' && record !== undefined && recordsFinding) {
       // the list shows the pack as changed from now on; a failed write changes nothing of the answer
       try {
         const held = deps.current();
@@ -155,7 +157,13 @@ async function openFor(request: ExtensionRequest, deps: PackRoutesDeps, action: 
   if (opened === undefined) return refuse('not-found');
   // what was authorized is what is served: a record that changed between the two reads is refused
   if (!sameRecord(record, opened.record)) return refuse('integrity', record);
-  return opened;
+  if (action !== READ_AUDIT_ACTION) return opened;
+  // a file that passed its hashes but holds a line this reader does not know is refused the same way, and is not recorded as a changed copy
+  try {
+    return { ...opened, detail: packDetailOf(opened.bytes, opened.manifest) };
+  } catch {
+    return refuse('integrity', record, false);
+  }
 }
 
 /** Stores the event of a served pack on the durable writer and waits for it: with none, or when it cannot be stored, nothing is sent. A client that has gone before the write is attempted causes none; one that goes during it or after gets nothing. */
@@ -205,7 +213,7 @@ export function createPackReadRoute(deps: PackRoutesDeps): ExtensionRoute {
       await storeSuccess(request, deps, READ_AUDIT_ACTION, opened);
       markPrivate(request);
       const { record } = opened;
-      return { status: 'stored', packId: record.packId, investigationId: record.investigationId, sourceId: record.sourceId, createdAtUtc: record.createdAtUtc, sizeBytes: record.sizeBytes, sha256: record.sha256, manifest: summaryManifestOf(opened.manifest) };
+      return { status: 'stored', packId: record.packId, investigationId: record.investigationId, sourceId: record.sourceId, createdAtUtc: record.createdAtUtc, sizeBytes: record.sizeBytes, sha256: record.sha256, detail: opened.detail ?? packDetailOf(opened.bytes, opened.manifest), manifest: summaryManifestOf(opened.manifest) };
     },
   };
 }

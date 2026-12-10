@@ -28,3 +28,4 @@ export { createListRoutes, LIST_STORE_PAGES_MAX } from './list-route.js';
 export type { CaptureDeps } from './capture-route.js';
 export { purgeExpiredPacks, PurgeRefusedError, warnIfLoginCannotPurge } from './purge.js';
 export type { PurgeDeps, PurgeResult } from './purge.js';
+export { packDetailOf } from './pack-detail.js';

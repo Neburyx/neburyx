@@ -244,6 +244,8 @@ export { EVIDENCE_PACK_ERROR_CODES, EVIDENCE_PACK_FINDINGS_MAX, EVIDENCE_SETTING
 export { EVIDENCE_PACK_LIST_DEFAULT_LIMIT, EVIDENCE_PACK_LIST_MAX_LIMIT, EVIDENCE_PACK_LIST_URL, EVIDENCE_PACK_INVESTIGATION_LIST_URL, EVIDENCE_PACK_SIGNATURE_STATES, evidencePackListQuerySchema, evidencePackListItemSchema, evidencePackListSchema } from './evidence-pack-list.js';
 export type { EvidencePackListItem, EvidencePackList } from './evidence-pack-list.js';
 export { EVIDENCE_PACK_CAPTURE_URL, evidencePackCaptureParamsSchema, evidencePackCaptureRequestSchema, evidencePackCreatedSchema } from './evidence-capture.js';
+export { EVIDENCE_PACK_ABSENT_KINDS, evidencePackDetailSchema } from './evidence-pack-detail.js';
+export type { EvidencePackDetail } from './evidence-pack-detail.js';
 export { EVIDENCE_PACK_DOWNLOAD_URL, EVIDENCE_PACK_MEDIA_TYPE, EVIDENCE_PACK_READ_URL, evidencePackFileSchema, evidencePackFilename, evidencePackReadParamsSchema, evidencePackReadQuerySchema, evidencePackSummarySchema, summaryManifestOf } from './evidence-pack-read.js';
 export type { EvidencePackFile, EvidencePackSummary } from './evidence-pack-read.js';
 export type { CapturedEdgeEvidence, CapturedRead, CapturedView, EvidencePackCaptureRequest, EvidencePackCreated } from './evidence-capture.js';

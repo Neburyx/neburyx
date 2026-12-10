@@ -9679,6 +9679,162 @@
             "type": "string",
             "pattern": "^[0-9a-f]{64}$"
           },
+          "detail": {
+            "type": "object",
+            "properties": {
+              "captured": {
+                "type": "object",
+                "properties": {
+                  "entities": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "relationships": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "aggregateRelationships": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "evidenceRecords": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "queries": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "quality": {
+                        "type": "string",
+                        "enum": [
+                          "exact",
+                          "estimated",
+                          "lowerBound",
+                          "unknown"
+                        ]
+                      },
+                      "scope": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "observedAt": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "quality",
+                      "scope"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maskedFields": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "viewImage": {
+                    "type": "string",
+                    "enum": [
+                      "included",
+                      "absent"
+                    ]
+                  }
+                },
+                "required": [
+                  "entities",
+                  "relationships",
+                  "aggregateRelationships",
+                  "evidenceRecords",
+                  "queries",
+                  "maskedFields",
+                  "viewImage"
+                ],
+                "additionalProperties": false
+              },
+              "evidenceValuesNotShown": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "serverVersion": {
+                "type": "string",
+                "minLength": 1
+              },
+              "absent": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "not-retrieved",
+                        "evidence-unavailable",
+                        "partial-read",
+                        "view-image"
+                      ]
+                    },
+                    "count": {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "quality": {
+                          "type": "string",
+                          "enum": [
+                            "exact",
+                            "estimated",
+                            "lowerBound",
+                            "unknown"
+                          ]
+                        },
+                        "scope": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "observedAt": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "quality",
+                        "scope"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "count"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "captured",
+              "evidenceValuesNotShown",
+              "serverVersion",
+              "absent"
+            ],
+            "additionalProperties": false
+          },
           "manifest": {
             "type": "object",
             "properties": {
@@ -9851,6 +10007,7 @@
           "createdAtUtc",
           "sizeBytes",
           "sha256",
+          "detail",
           "manifest"
         ],
         "additionalProperties": false

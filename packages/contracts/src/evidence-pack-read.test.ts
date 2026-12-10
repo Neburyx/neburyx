@@ -21,7 +21,13 @@ const manifest: PackManifest = {
   retention: { class: 'customer-default', legalHold: false },
   generator: { neburyxVersion: '0.2.0' },
 };
-const summary = { status: 'stored' as const, packId: 'pack-1', investigationId: 'inv-1', sourceId: 'alpha', createdAtUtc: '2026-12-09T10:00:00.000Z', sizeBytes: 1200, sha256: 'b'.repeat(64), manifest: summaryManifestOf(manifest) };
+const detail = {
+  captured: { entities: 2, relationships: 1, aggregateRelationships: 0, evidenceRecords: 2, queries: { value: 1, quality: 'exact' as const, scope: 'pack-queries' }, maskedFields: 0, viewImage: 'included' as const },
+  evidenceValuesNotShown: [],
+  serverVersion: '5.26.0',
+  absent: [],
+};
+const summary = { status: 'stored' as const, packId: 'pack-1', investigationId: 'inv-1', sourceId: 'alpha', createdAtUtc: '2026-12-09T10:00:00.000Z', sizeBytes: 1200, sha256: 'b'.repeat(64), detail, manifest: summaryManifestOf(manifest) };
 
 describe('the summary of a stored pack', () => {
   it('holds exactly the declared members of the manifest, and none that names a person, a policy version or the read', () => {
@@ -29,7 +35,7 @@ describe('the summary of a stored pack', () => {
     expect(Object.keys(projected).sort()).toEqual(['captureWindow', 'completeness', 'counts', 'capturedAtUtc', 'formatVersion', 'policy', 'retention', 'signingKeyId'].sort());
     expect(projected.policy).toEqual({ redactionProfile: 'investigator' });
     const text = JSON.stringify(summary);
-    for (const hidden of ['principalRef', 'bookmarks', 'sourceReadContext', 'objects', '"version"', 'createdBy']) expect(text).not.toContain(hidden);
+    for (const hidden of ['principalRef', 'bookmarks', 'sourceReadContext', 'objects', '"version"', 'createdBy', 'neo4j']) expect(text).not.toContain(hidden);
     expect(evidencePackSummarySchema.safeParse(summary).success).toBe(true);
   });
 
