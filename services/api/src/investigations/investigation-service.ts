@@ -42,6 +42,8 @@ export interface InvestigationService {
   list(call: InvestigationListCall): Promise<InvestigationListResponse>;
   /** Names the investigations among `ids` (at most `CHAT_INVESTIGATION_IDS_MAX`) that this caller's list shows, each as the list shows it; any other id is left out. More ids than the maximum throws, since only a route's own bug can ask for them. */
   named(call: { readonly principal: Principal; readonly ids: readonly string[] }): Promise<ChatInvestigation[]>;
+  /** Title, REF and source of the caller's own investigations among the ids, of any status, whose source the caller may read and is as the investigation left it; nothing for any other id. */
+  labelled(call: { readonly principal: Principal; readonly ids: readonly string[] }): Promise<{ id: string; title: string; caseRef: string | null; sourceId: string }[]>;
   /** Replaces the caller's draft when `expectedVersion` is the draft's version; `CONFLICTED_VIEW_VERSION` when it is not. */
   saveDraft(call: { readonly id: string; readonly principal: Principal; readonly expectedVersion: number; readonly draft: DraftWriteRequest }): Promise<DraftWriteResponse>;
   /** Adds an entry to the AI notes of the caller's draft; a token id already stored changes nothing, `CONFLICTED_VIEW_VERSION` for a stale version, `INVALID_REQUEST` with `ai-notes-full` or `ai-notes-entry-too-large` for a list or an entry over its bounds, and the refusals of a draft write for a closed, archived or source-changed investigation. */
@@ -301,6 +303,13 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         const { id, title, caseRef, sourceId, sourceState } = shown(deps.mapping, deps.references, row);
         return { id, title, caseRef, sourceId, sourceAlias: row.sourceAlias, sourceState };
       });
+    },
+    async labelled({ principal, ids }) {
+      const asked = [...new Set(ids.filter((id) => UUID.test(id)))];
+      if (asked.length === 0) return [];
+      const sourceIds = await deps.access.readable({ principal, sourceIds: await deps.store.readLibrary((reader) => reader.listInvestigationSourceIds(principal.id)) });
+      const rows = await deps.store.readLibrary((reader) => reader.readNamedInvestigations({ ownerId: principal.id, ids: asked, sourceIds, anyStatus: true }));
+      return rows.map((row) => shown(deps.mapping, deps.references, row)).filter((each) => each.sourceState === 'available').map(({ id, title, caseRef, sourceId }) => ({ id, title, caseRef, sourceId }));
     },
     async saveDraft({ id, principal, expectedVersion, draft }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');

@@ -6,8 +6,8 @@ export { ACCESS_DENIED_ENTRIES, ASK_UNSUPPORTED_ENTRIES, CONFLICT_ENTRIES, ERROR
 export type { ErrorEntry } from './error-table.js';
 export { buildOpenApiDocument } from './openapi.js';
 export type { OpenApiDocument } from './openapi.js';
-export { EXTENSION_STREAM_MEDIA_TYPE, EXTENSION_STREAM_RESERVED_EVENTS, ExtensionRefusal, SENSITIVE_TITLE_KEY, extensionRefusalSchema, parseExtensionRefusal } from './extension.js';
-export type { ExtensionRefusalFields } from './extension.js';
+export { EXTENSION_STREAM_MEDIA_TYPE, INVESTIGATION_LABEL_IDS_MAX, EXTENSION_STREAM_RESERVED_EVENTS, ExtensionRefusal, SENSITIVE_TITLE_KEY, extensionRefusalSchema, parseExtensionRefusal } from './extension.js';
+export type { ExtensionCursorBinding, ExtensionCursors, InvestigationLabel, ExtensionRefusalFields } from './extension.js';
 export type { ExtensionTask, ExtensionTaskContext } from './extension.js';
 export type { ConfigureContext, ConfigureSourceBudgets, ConfigureOutcome, ConfigureWarning, ExtensionLogger, AskCallOptions, AskNarrowedSearchRun, AskResumeRun, AskSearchableRun, AskRun, AskRunOptions, AskRunner, AskRunInput, AskRunScope, ExtensionRequest, RequestGate, SchemaReadCount, AnalysisRoles, AnalysisUnitRole, PackPattern, PackPatternForm, PackPatternList, RelationshipEnds, TypeDescriptions, ExtensionRoute, ExtensionRouteMethod, ExtensionRouteStream, ExtensionRouteGroup, ExtensionRoutePermission, ExtensionCommand, ExtensionCommandIo, ProfileExtension, ScreeningRoles, MountedStores, RecordJob, RecordQueue, StoreContext } from './extension.js';
 export { AGENT_ENABLED_VARIABLE, DEFAULT_HEAVY_STEP_PERCENT, HEAVY_STEP_PERCENT_RANGE, HEAVY_STEP_PERCENT_VARIABLE, RUN_RANGES, RUN_VARIABLES, agentSwitchOf, checkAgentSettings, wholeSetting, type AgentSettingsCheck, type AgentSwitch } from './agent-settings.js';
@@ -241,6 +241,8 @@ export type { AssistantChatLookupRequest, AssistantChatLookupResponse } from './
 export { PACK_FILE_NAMES, PACK_FORMAT_VERSION, PACK_NOTICE, packElementLineSchema, packEvidenceLineSchema, packManifestSchema, packQueryLineSchema } from './evidence-pack.js';
 export type { PackElementLine, PackEvidenceLine, PackManifest, PackQueryLine } from './evidence-pack.js';
 export { EVIDENCE_PACK_ERROR_CODES, EVIDENCE_SETTING_NAMES, EvidencePackError, EvidenceUnavailableError, evidencePackRecordSchema, evidencePackStatusSchema, isSafePackId, isValidPackInput } from './evidence-store.js';
+export { EVIDENCE_PACK_LIST_DEFAULT_LIMIT, EVIDENCE_PACK_LIST_MAX_LIMIT, EVIDENCE_PACK_LIST_URL, EVIDENCE_PACK_INVESTIGATION_LIST_URL, EVIDENCE_PACK_SIGNATURE_STATES, evidencePackListQuerySchema, evidencePackListItemSchema, evidencePackListSchema } from './evidence-pack-list.js';
+export type { EvidencePackListItem, EvidencePackList } from './evidence-pack-list.js';
 export { EVIDENCE_PACK_CAPTURE_URL, evidencePackCaptureParamsSchema, evidencePackCaptureRequestSchema, evidencePackCreatedSchema } from './evidence-capture.js';
 export { EVIDENCE_PACK_DOWNLOAD_URL, EVIDENCE_PACK_MEDIA_TYPE, EVIDENCE_PACK_READ_URL, evidencePackFileSchema, evidencePackFilename, evidencePackReadParamsSchema, evidencePackReadQuerySchema, evidencePackSummarySchema, summaryManifestOf } from './evidence-pack-read.js';
 export type { EvidencePackFile, EvidencePackSummary } from './evidence-pack-read.js';

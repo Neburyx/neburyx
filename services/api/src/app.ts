@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Socket } from 'node:net';
 import fastifyStatic from '@fastify/static';
-import { EVIDENCE_PACK_CAPTURE_URL, EVIDENCE_PACK_DOWNLOAD_URL, EVIDENCE_PACK_READ_URL, evidencePackReadParamsSchema, evidencePackReadQuerySchema, type EvidencePackStatus, type AuditCounts, type ErrorCode, type ProfileExtension, aiStatusResponseSchema, evidencePackStatusSchema, lookupDestinationsResponseSchema, lookupDenyRequestSchema, lookupDenyResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, lookupSendRequestSchema, lookupSendResponseSchema, preferencesResponseSchema, preferencesWriteRequestSchema, deleteInvestigationResponseSchema, deleteViewRequestSchema, pathsRequestSchema, pathsResponseSchema, deleteViewResponseSchema, restoreInvestigationRequestSchema, MAX_DRAFT_DOCUMENT_BYTES, readRefsRequestSchema, readRefsResponseSchema, exportRequestSchema, exportSchema, createExportResponseSchema, draftWriteRequestSchema, draftWriteResponseSchema, renameRequestSchema, renameResponseSchema, statusChangeRequestSchema, statusChangeResponseSchema, derivedNeighborsRequestSchema, derivedNeighborsResponseSchema, templateListQuerySchema, patternValidateRequestSchema, patternRunRequestSchema, patternRunResponseSchema, savedPatternRunRequestSchema, savedPatternRunResponseSchema, patternPreviewResponseSchema, patternValidateResponseSchema, savePatternRequestSchema, savedPatternSchema, patternListQuerySchema, patternListResponseSchema, changePatternRequestSchema, deletePatternResponseSchema, templateListResponseSchema, templateRunRequestSchema, templateRunResponseSchema, coverageRequestSchema, coverageResponseSchema, degreePreviewRequestSchema, edgeDetailSchema, edgePathSchema, entityLookupRequestSchema, degreePreviewSchema, entityPathSchema, entityQuerySchema, expandRequestSchema, expandResponseSchema, healthResponseSchema, investigationListQuerySchema, investigationListResponseSchema, investigationResponseSchema, meResponseSchema, nodeSchema, parseEdgeRefSegment, parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, openInvestigationRequestSchema, openInvestigationResponseSchema, readyResponseSchema, searchMoreRequestSchema, searchMoreAnswerSchema, searchRequestSchema, searchResultSchema, sourceProfileSchema, sourceTestReportSchema, sourcesResponseSchema, watchlistsResponseSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewListQuerySchema, viewListResponseSchema, ownedViewListResponseSchema, namedViewSchema } from '@neburyx/contracts';
+import { EVIDENCE_PACK_CAPTURE_URL, EVIDENCE_PACK_INVESTIGATION_LIST_URL, EVIDENCE_PACK_LIST_MAX_LIMIT, EVIDENCE_PACK_LIST_URL, evidencePackListQuerySchema, INVESTIGATION_LABEL_IDS_MAX, EVIDENCE_PACK_DOWNLOAD_URL, EVIDENCE_PACK_READ_URL, evidencePackReadParamsSchema, evidencePackReadQuerySchema, type EvidencePackStatus, type AuditCounts, type ErrorCode, type ProfileExtension, aiStatusResponseSchema, evidencePackStatusSchema, lookupDestinationsResponseSchema, lookupDenyRequestSchema, lookupDenyResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, lookupSendRequestSchema, lookupSendResponseSchema, preferencesResponseSchema, preferencesWriteRequestSchema, deleteInvestigationResponseSchema, deleteViewRequestSchema, pathsRequestSchema, pathsResponseSchema, deleteViewResponseSchema, restoreInvestigationRequestSchema, MAX_DRAFT_DOCUMENT_BYTES, readRefsRequestSchema, readRefsResponseSchema, exportRequestSchema, exportSchema, createExportResponseSchema, draftWriteRequestSchema, draftWriteResponseSchema, renameRequestSchema, renameResponseSchema, statusChangeRequestSchema, statusChangeResponseSchema, derivedNeighborsRequestSchema, derivedNeighborsResponseSchema, templateListQuerySchema, patternValidateRequestSchema, patternRunRequestSchema, patternRunResponseSchema, savedPatternRunRequestSchema, savedPatternRunResponseSchema, patternPreviewResponseSchema, patternValidateResponseSchema, savePatternRequestSchema, savedPatternSchema, patternListQuerySchema, patternListResponseSchema, changePatternRequestSchema, deletePatternResponseSchema, templateListResponseSchema, templateRunRequestSchema, templateRunResponseSchema, coverageRequestSchema, coverageResponseSchema, degreePreviewRequestSchema, edgeDetailSchema, edgePathSchema, entityLookupRequestSchema, degreePreviewSchema, entityPathSchema, entityQuerySchema, expandRequestSchema, expandResponseSchema, healthResponseSchema, investigationListQuerySchema, investigationListResponseSchema, investigationResponseSchema, meResponseSchema, nodeSchema, parseEdgeRefSegment, parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, openInvestigationRequestSchema, openInvestigationResponseSchema, readyResponseSchema, searchMoreRequestSchema, searchMoreAnswerSchema, searchRequestSchema, searchResultSchema, sourceProfileSchema, sourceTestReportSchema, sourcesResponseSchema, watchlistsResponseSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewListQuerySchema, viewListResponseSchema, ownedViewListResponseSchema, namedViewSchema } from '@neburyx/contracts';
 import { z } from 'zod';
 import Fastify, {
   type FastifyBaseLogger,
@@ -80,6 +80,7 @@ import { createFileQueryRunner } from './ask/file-query-run.js';
 import { createAskRunnerFactory } from './ask/ask-runner.js';
 import { createSigner, deriveSigningKey } from './ask/signing-key.js';
 import { COMMUNITY_POLICY_VERSION } from './investigations/draft.js';
+import type { CursorBinding } from './gate/cursor/codec.js';
 import { mountExtensionRoutes, withExtensionAnswer, type ExtensionMount } from './profile/mount.js';
 import { privilegedAuditOf, readAuditOf, type AuditSink, type Seams } from './seams/seams.js';
 import type { RegisteredRoute } from './permissions.js';
@@ -440,6 +441,21 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       throw new AppError('EVIDENCE_UNAVAILABLE', { reason: status.available ? 'not-in-this-edition' : status.reason });
     });
   }
+  // the two lists of packs are the extension's when it is loaded; a build with none validates the query and answers the one refusal, reading nothing
+  for (const listUrl of [EVIDENCE_PACK_LIST_URL, EVIDENCE_PACK_INVESTIGATION_LIST_URL]) {
+    if (options.extension?.routeGroups.some((group) => group.routes.some((route) => route.method === 'GET' && route.url === listUrl)) === true) continue;
+    app.get(listUrl, { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
+      const parsed = evidencePackListQuerySchema.safeParse(request.query);
+      if (!parsed.success) throw new AppError('INVALID_REQUEST');
+      const { limit } = parsed.data;
+      if (limit !== undefined) {
+        if (!/^[0-9]+$/.test(limit) || Number(limit) < 1) throw new AppError('INVALID_REQUEST');
+        if (Number(limit) > EVIDENCE_PACK_LIST_MAX_LIMIT) throw new AppError('QUERY_BUDGET_EXCEEDED', { maxPage: EVIDENCE_PACK_LIST_MAX_LIMIT });
+      }
+      const status = evidencePackStatus();
+      throw new AppError('EVIDENCE_UNAVAILABLE', { reason: status.available ? 'not-in-this-edition' : status.reason });
+    });
+  }
 
   // the same for the two routes that read a stored pack: the evidence extension's when it is loaded, otherwise the path and the query are checked as it would check them and the one refusal answers, before anything is read
   for (const url of [EVIDENCE_PACK_READ_URL, EVIDENCE_PACK_DOWNLOAD_URL]) {
@@ -475,6 +491,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const investigationIdentities: { current?: NonNullable<ExtensionMount['investigationIdentityFor']> } = {};
   const investigationAnchors: { current?: NonNullable<ExtensionMount['investigationAnchorFor']> } = {};
   const chatInvestigationLists: { current?: NonNullable<ExtensionMount['chatInvestigationsFor']> } = {};
+  const extensionCursors: { current?: NonNullable<ExtensionMount['cursorsFor']> } = {};
+  const investigationLabelLists: { current?: NonNullable<ExtensionMount['investigationLabelsFor']> } = {};
   const investigationSources: { current?: NonNullable<ExtensionMount['investigationSourceFor']> } = {};
   const aiNotesCapabilities: { current?: NonNullable<ExtensionMount['aiNotesFor']> } = {};
   if (options.extension !== undefined) {
@@ -513,6 +531,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       investigationIdentityFor: (context) => investigationIdentities.current?.(context),
       investigationAnchorFor: (context) => investigationAnchors.current?.(context),
       chatInvestigationsFor: (context) => chatInvestigationLists.current?.(context),
+      cursorsFor: (context) => extensionCursors.current?.(context),
+      investigationLabelsFor: (context) => investigationLabelLists.current?.(context),
       aiNotesFor: (context) => aiNotesCapabilities.current?.(context),
       investigationSourceFor: (context) => investigationSources.current?.(context),
       signalOf,
@@ -894,6 +914,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return investigation.sourceId !== sourceId || investigation.startingEntity === null ? undefined : { sourceId, ...investigation.startingEntity };
     };
     chatInvestigationLists.current = ({ principal }) => (ids) => investigations.named({ principal, ids });
+    extensionCursors.current = ({ principal }) => {
+      const bound = (binding: { readonly source: string | null; readonly sort: string; readonly filterHash: string; readonly target: string }): CursorBinding => ({ ...binding, principal: principal.id, policyVersion: COMMUNITY_POLICY_VERSION, targetVersion: '1' });
+      return { mint: (binding, position) => listCursors.mint(bound(binding), position), verify: (cursor, binding) => listCursors.verify(cursor, bound(binding)) };
+    };
+    investigationLabelLists.current = ({ principal }) => async (ids) => {
+      if (ids.length > INVESTIGATION_LABEL_IDS_MAX) throw new AppError('INVALID_REQUEST');
+      return investigations.labelled({ principal, ids });
+    };
     investigationSources.current = ({ principal }) => async (investigationId) => (await investigations.read({ id: investigationId, principal })).investigation.sourceId;
     aiNotesCapabilities.current = ({ principal }) => ({
       append: (call) => investigations.appendAiNotes({ id: call.investigationId, principal, expectedVersion: call.expectedVersion, entry: call.entry, maxRefs: call.maxRefs }),

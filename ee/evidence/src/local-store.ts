@@ -245,6 +245,10 @@ export function createLocalEvidencePackStore(options: { readonly directory: stri
         values.push(query.investigationId);
         where.push(`investigation_id = $${values.length}`);
       }
+      if (query.createdBy !== undefined) {
+        values.push(query.createdBy);
+        where.push(`created_by = $${values.length}`);
+      }
       if (after !== undefined) {
         values.push(after.createdAtUtc, after.packId);
         where.push(`(created_at < $${values.length - 1}::timestamptz OR (created_at = $${values.length - 1}::timestamptz AND pack_id > $${values.length}))`);

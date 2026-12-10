@@ -113,7 +113,7 @@ describe('the table of the stored evidence packs', () => {
     expect(earlier).not.toContain(MIGRATION.replace(/\.sql$/, ''));
     expect((await migrateOn(database, loader)).code).toBe(0);
     const applied = (await rows(database.ownerUrl, 'SELECT name FROM kysely_migration_ee ORDER BY name')).map((row) => String(row['name']));
-    expect(applied).toEqual([...earlier, MIGRATION.replace(/\.sql$/, ''), '0023-evidence-packs-purge', '0024-evidence-packs-binding']);
+    expect(applied).toEqual([...earlier, MIGRATION.replace(/\.sql$/, ''), '0023-evidence-packs-purge', '0024-evidence-packs-binding', '0025-evidence-pack-list']);
     expect((await migrateOn(database, loader)).code).toBe(0);
     expect((await rows(database.ownerUrl, 'SELECT name FROM kysely_migration_ee ORDER BY name')).map((row) => String(row['name']))).toEqual(applied);
     expect(readFileSync(join(PREVIEW_MIGRATIONS, 'README.md'), 'utf8')).toContain(`\`${MIGRATION}\``);

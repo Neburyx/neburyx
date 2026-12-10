@@ -175,6 +175,98 @@
         }
       }
     },
+    "/v1/evidence-packs": {
+      "get": {
+        "operationId": "listEvidencePacks",
+        "summary": "The evidence packs the caller made, newest first",
+        "description": "Reads the record of stored packs and the caller's own investigations only; no source is read and no audit event is written. Lists only the caller's packs of investigations the caller can still read; a viewer gets an empty page. A page may hold fewer items than asked for, even none, while nextCursor is not null.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many packs, 1 to 100; 25 when absent",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The nextCursor of the previous page, unchanged",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the caller's packs, newest first, and the cursor of the next page or null; the first page also carries a labelled count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidencePackList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_REQUEST: a limit that is not a positive integer, or a query member this route does not take",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such investigation of this caller (the investigation list only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CURSOR_INVALIDATED: the cursor was changed, expired, or made for another caller, route or filter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "QUERY_BUDGET_EXCEEDED: a limit above 100 (details.maxPage)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "EVIDENCE_UNAVAILABLE (details.reason says why)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/evidence-packs/status": {
       "get": {
         "operationId": "getEvidencePackStatus",
@@ -3791,6 +3883,104 @@
       }
     },
     "/v1/investigations/{id}/evidence-packs": {
+      "get": {
+        "operationId": "listInvestigationEvidencePacks",
+        "summary": "The evidence packs the caller made of one investigation, newest first",
+        "description": "As the list of all packs, for one investigation of the caller.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many packs, 1 to 100; 25 when absent",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The nextCursor of the previous page, unchanged",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the caller's packs, newest first, and the cursor of the next page or null; the first page also carries a labelled count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidencePackList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_REQUEST: a limit that is not a positive integer, or a query member this route does not take",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such investigation of this caller (the investigation list only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CURSOR_INVALIDATED: the cursor was changed, expired, or made for another caller, route or filter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "QUERY_BUDGET_EXCEEDED: a limit above 100 (details.maxPage)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "EVIDENCE_UNAVAILABLE (details.reason says why)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "operationId": "createEvidencePack",
         "summary": "Capture what the person is showing as one signed evidence pack",
@@ -9341,6 +9531,119 @@
           "sha256",
           "sizeBytes",
           "createdAtUtc"
+        ],
+        "additionalProperties": false
+      },
+      "EvidencePackList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "packId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "investigationId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string"
+                },
+                "ref": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "sourceId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "createdAtUtc": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "createdBy": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "sizeBytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "retentionUntilUtc": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "signature": {
+                  "type": "string",
+                  "enum": [
+                    "signed",
+                    "stored-copy-changed"
+                  ]
+                }
+              },
+              "required": [
+                "packId",
+                "investigationId",
+                "title",
+                "ref",
+                "sourceId",
+                "createdAtUtc",
+                "createdBy",
+                "sizeBytes",
+                "signature"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "quality": {
+                "type": "string",
+                "enum": [
+                  "exact",
+                  "estimated",
+                  "lowerBound",
+                  "unknown"
+                ]
+              },
+              "scope": {
+                "type": "string",
+                "minLength": 1
+              },
+              "observedAt": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "quality",
+              "scope"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
         ],
         "additionalProperties": false
       },

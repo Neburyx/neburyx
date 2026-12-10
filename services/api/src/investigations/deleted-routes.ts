@@ -13,4 +13,6 @@ export const DELETED_INVESTIGATION_ROUTES: Readonly<Record<string, 'unreachable'
   'POST /v1/investigations/:id/views/:viewId/delete': 'unreachable',
   // answers EVIDENCE_UNAVAILABLE in a build with no evidence code, the same for every ID, and reads no record; with the code, its own route reads the investigation as any route of the caller's does
   'POST /v1/investigations/:id/evidence-packs': 'unavailable',
+  // the list of the packs of one investigation: the same refusal in a build with no evidence code; with the code, the route reads the investigation as the capture route does
+  'GET /v1/investigations/:id/evidence-packs': 'unavailable',
 };

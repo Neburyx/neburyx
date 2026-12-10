@@ -269,6 +269,8 @@ const OTHER_CASES: Readonly<Record<string, string>> = {
   'GET /v1/evidence-packs/status': 'reads no source',
   'GET /v1/evidence-packs/:id': 'reads no source; a cancel before the event is stored sends nothing (the suite in `evidence/`)',
   'GET /v1/evidence-packs/:id/download': 'reads no source; a cancel before the event is stored sends nothing (the suite in `evidence/`)',
+  'GET /v1/evidence-packs': 'reads no source',
+  'GET /v1/investigations/:id/evidence-packs': 'reads no source',
   'GET /v1/sources': 'reads no source',
   'GET /v1/watchlists': 'reads no source',
   'GET /v1/lookup/destinations': 'reads no source',

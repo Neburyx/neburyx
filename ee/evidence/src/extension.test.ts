@@ -23,7 +23,7 @@ const configure = (extension: ReturnType<typeof createEvidenceExtension>, env: R
 describe('the evidence extension', () => {
   it('has the name, the one route group of the capture, read and download routes, the verify-pack command and the migrations folder', () => {
     const extension = createEvidenceExtension();
-    expect([extension.name, extension.routeGroups.map((group) => group.routes.map((route) => `${route.method} ${route.url}`)), extension.commands?.map((command) => command.name)]).toEqual(['evidence', [['POST /v1/investigations/:id/evidence-packs', 'GET /v1/evidence-packs/:id', 'GET /v1/evidence-packs/:id/download']], ['verify-pack']]);
+    expect([extension.name, extension.routeGroups.map((group) => group.routes.map((route) => `${route.method} ${route.url}`)), extension.commands?.map((command) => command.name)]).toEqual(['evidence', [['POST /v1/investigations/:id/evidence-packs', 'GET /v1/evidence-packs/:id', 'GET /v1/evidence-packs/:id/download', 'GET /v1/evidence-packs', 'GET /v1/investigations/:id/evidence-packs']], ['verify-pack']]);
     expect(extension.migrationsDirectory).toMatch(/ee\/migrations$/);
   });
 

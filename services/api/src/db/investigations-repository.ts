@@ -214,8 +214,10 @@ interface NamedViewCounts {
   readonly lastEditedAt: string | null;
 }
 
-/** The open, live investigations of one owner among the ids asked about, on the sources given. */
+/** The live investigations of one owner among the ids asked about, on the sources given: open ones, or of any status when `anyStatus` is set. */
 interface NamedQuery {
+  /** Every status, not only open ones. */
+  readonly anyStatus?: boolean;
   readonly ownerId: string;
   readonly ids: readonly string[];
   readonly sourceIds: readonly string[];
@@ -686,8 +688,8 @@ async function readNamedInvestigations(db: pg.Pool | pg.PoolClient, query: Named
     `SELECT ${QUALIFIED_COLUMNS}, s.alias AS source_alias
      FROM investigations i
      JOIN sources s ON s.id = i.source_id
-     WHERE i.owner_id = $1 AND i.id = ANY($2::uuid[]) AND i.source_id = ANY($3::text[]) AND i.status = 'open' AND i.deleted_at IS NULL`,
-    [query.ownerId, [...query.ids], [...query.sourceIds]],
+     WHERE i.owner_id = $1 AND i.id = ANY($2::uuid[]) AND i.source_id = ANY($3::text[]) AND ($4::boolean OR i.status = 'open') AND i.deleted_at IS NULL`,
+    [query.ownerId, [...query.ids], [...query.sourceIds], query.anyStatus === true],
   );
   return result.rows.map((record) => ({ ...rowOf(record), sourceAlias: record.source_alias }));
 }

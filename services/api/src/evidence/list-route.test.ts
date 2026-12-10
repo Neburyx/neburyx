@@ -1,0 +1,155 @@
+import { rmSync } from 'node:fs';
+import { evidencePackListSchema, type AuditEvent, type AuditSink, type EvidencePackList, type EvidenceUnavailableReason, type ProfileExtension } from '@neburyx/contracts';
+import { createCaptureRoute, createListRoutes } from '@neburyx/ee-evidence';
+import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/testing';
+import { afterAll, describe, expect, it } from 'vitest';
+import { el, exportWebRoot, startExportRig } from '../testing/export-rig.js';
+
+afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
+
+const json = { 'content-type': 'application/json' };
+
+interface Setup {
+  readonly unavailable?: Exclude<EvidenceUnavailableReason, 'not-in-this-edition'>;
+  readonly role?: 'administrator' | 'investigator' | 'viewer';
+  readonly retentionDays?: number;
+}
+
+async function started(setup: Setup = {}) {
+  const store = createStubEvidencePackStore();
+  const audits: AuditEvent[] = [];
+  const audit: AuditSink = {
+    record: (event) => {
+      audits.push(event);
+      return Promise.resolve();
+    },
+  };
+  const current = () => (setup.unavailable === undefined ? ({ ready: true, store, signer: testSigner } as const) : ({ ready: false, reason: setup.unavailable } as const));
+  const extension: ProfileExtension = {
+    name: 'evidence',
+    routeGroups: [{ routes: [createCaptureRoute({ current, audit: () => audit }), ...createListRoutes({ current: () => (setup.unavailable === undefined ? { ready: true, store } : { ready: false, reason: setup.unavailable }), retentionDays: () => setup.retentionDays })] }],
+  };
+  const role = { value: 'investigator' as 'administrator' | 'investigator' | 'viewer' };
+  const rig = await startExportRig({ extension, principal: () => ({ role: role.value }) });
+  let sequence = 0;
+  const capture = async (id: string) => {
+    sequence += 1;
+    const made = await rig.app.inject({ method: 'POST', url: `/v1/investigations/${id}/evidence-packs`, headers: { ...json, 'idempotency-key': `list-key-${String(sequence).padStart(8, '0')}-abc` }, payload: JSON.stringify({ entities: [el('widget', 'W-1')] }) });
+    expect(made.statusCode).toBe(201);
+    return (made.json() as { packId: string }).packId;
+  };
+  const list = (query = '', id?: string) => rig.app.inject({ url: `${id === undefined ? '/v1/evidence-packs' : `/v1/investigations/${id}/evidence-packs`}${query}` });
+  return { rig, store, audits, capture, list, role };
+}
+
+const bodyOf = (response: { json(): unknown }): EvidencePackList => evidencePackListSchema.parse(response.json());
+const errorOf = (response: { json(): unknown }) => (response.json() as { error: { code: string; details?: { maxPage?: number } } }).error;
+
+describe('the lists of evidence packs', () => {
+  it('lists the caller’s packs newest first with the investigation’s title and reference, and the packs of one investigation alone', async () => {
+    const { rig, capture, list } = await started({ retentionDays: 30 });
+    const one = await rig.open();
+    const two = await rig.open();
+    const ids = [await capture(one.id), await capture(two.id), await capture(one.id)];
+    const all = bodyOf(await list());
+    expect(all.items).toHaveLength(3);
+    expect(new Set(all.items.map((item) => item.packId))).toEqual(new Set(ids));
+    expect(all.nextCursor).toBeNull();
+    expect(all.count).toEqual({ value: 3, quality: 'exact', scope: 'evidence-packs' });
+    const first = all.items[0];
+    expect(first?.title).toBeTruthy();
+    expect(first?.signature).toBe('signed');
+    expect(first?.createdBy).toBeTruthy();
+    expect(Date.parse(first?.retentionUntilUtc ?? '') - Date.parse(first?.createdAtUtc ?? '')).toBe(30 * 86_400_000);
+    const times = all.items.map((item) => item.createdAtUtc);
+    expect([...times].sort().reverse()).toEqual(times);
+    const mine = bodyOf(await list('', one.id));
+    expect(mine.items.map((item) => item.investigationId)).toEqual([one.id, one.id]);
+    await rig.stop();
+  });
+
+  it('pages one at a time, once each, and refuses an edited cursor; later pages carry no count', async () => {
+    const { rig, capture, list } = await started();
+    const one = await rig.open();
+    const ids = [await capture(one.id), await capture(one.id), await capture(one.id)];
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const page = bodyOf(await list(`?limit=1${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`));
+      seen.push(...page.items.map((item) => item.packId));
+      expect(page.count === undefined).toBe(pages > 0);
+      if (pages === 0) expect(page.count?.quality).toBe('lowerBound');
+      cursor = page.nextCursor;
+      pages += 1;
+    } while (cursor !== null);
+    expect(seen.sort()).toEqual([...ids].sort());
+    const page = bodyOf(await list('?limit=1'));
+    const bad = await list(`?limit=1&cursor=${encodeURIComponent(`${page.nextCursor ?? ''}x`)}`);
+    expect([bad.statusCode, errorOf(bad).code]).toEqual([409, 'CURSOR_INVALIDATED']);
+    const other = await list(`?limit=2&cursor=${encodeURIComponent(page.nextCursor ?? '')}`, one.id);
+    expect(other.statusCode).toBe(409);
+    await rig.stop();
+  });
+
+  it('checks the limit: 0, a fraction and text are invalid, more than 100 is over budget with the maximum', async () => {
+    const { rig, list } = await started();
+    for (const limit of ['0', '-1', '1.5', 'abc', '']) expect((await list(`?limit=${limit}`)).statusCode).toBe(400);
+    const over = await list('?limit=101');
+    expect(errorOf(over)).toMatchObject({ code: 'QUERY_BUDGET_EXCEEDED', details: { maxPage: 100 } });
+    expect((await list('?limit=100')).statusCode).toBe(200);
+    expect((await list('?extra=1')).statusCode).toBe(400);
+    await rig.stop();
+  });
+
+  it('lists the packs of a closed investigation, never those of a deleted one or another person’s, and answers NOT_FOUND for a deleted or malformed investigation', async () => {
+    const { rig, capture, list } = await started();
+    const closing = await rig.open();
+    const deleting = await rig.open();
+    const closedPack = await capture(closing.id);
+    await capture(deleting.id);
+    const closed = await rig.app.inject({ method: 'POST', url: `/v1/investigations/${closing.id}/status`, headers: json, payload: JSON.stringify({ status: 'closed', expectedVersion: closing.version }) });
+    expect(closed.statusCode).toBe(200);
+    const removed = await rig.app.inject({ method: 'DELETE', url: `/v1/investigations/${deleting.id}`, headers: { 'if-match': `"${deleting.version}"` } });
+    expect(removed.statusCode).toBeLessThan(300);
+    expect(bodyOf(await list()).items.map((item) => item.packId)).toEqual([closedPack]);
+    expect((await list('', deleting.id)).statusCode).toBe(404);
+    expect((await list('', 'not-an-id')).statusCode).toBe(404);
+    await rig.stop();
+  });
+
+  it('answers EVIDENCE_UNAVAILABLE with the reason when the store is not ready, and an empty page with a zero count to a viewer, reading no source and writing no audit event', async () => {
+    const down = await started({ unavailable: 'store-not-configured' });
+    const refused = await down.list();
+    expect([refused.statusCode, errorOf(refused).code]).toEqual([503, 'EVIDENCE_UNAVAILABLE']);
+    expect((await down.list('?limit=0')).statusCode).toBe(400);
+    await down.rig.stop();
+    const { rig, capture, list, role, audits } = await started();
+    const one = await rig.open();
+    await capture(one.id);
+    const auditsBefore = audits.length;
+    const callsBefore = rig.executor.calls.length;
+    role.value = 'viewer';
+    const empty = bodyOf(await list());
+    expect(empty).toEqual({ items: [], nextCursor: null, count: { value: 0, quality: 'exact', scope: 'evidence-packs' } });
+    expect(bodyOf(await list('', one.id)).items).toEqual([]);
+    role.value = 'investigator';
+    expect(bodyOf(await list()).items).toHaveLength(1);
+    expect(audits.length).toBe(auditsBefore);
+    expect(rig.executor.calls.length).toBe(callsBefore);
+    await rig.stop();
+  });
+
+  it('never lists a pack another person made, nor one whose source differs from its investigation’s', async () => {
+    const { rig, store, capture, list } = await started();
+    const one = await rig.open();
+    const own = await capture(one.id);
+    const stored = (await store.read(own))?.record;
+    const bytes = (await store.read(own))?.bytes ?? new Uint8Array();
+    if (stored === undefined) throw new Error('no pack');
+    await store.append({ packId: 'foreign-1', investigationId: stored.investigationId, sourceId: stored.sourceId, createdBy: 'another-person', createdAtUtc: '2030-01-01T00:00:00.000Z', sha256: stored.sha256 }, [bytes]);
+    await store.append({ packId: 'moved-1', investigationId: stored.investigationId, sourceId: 'another-source', createdBy: stored.createdBy, createdAtUtc: '2030-01-02T00:00:00.000Z', sha256: stored.sha256 }, [bytes]);
+    expect(bodyOf(await list()).items.map((item) => item.packId)).toEqual([own]);
+    await rig.stop();
+  });
+});

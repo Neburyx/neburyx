@@ -53,7 +53,7 @@ export function createStubEvidencePackStore(options: { readonly unavailable?: Ev
     async list(query: EvidencePackListQuery): Promise<EvidencePackPage> {
       guard();
       const after = query.cursor === undefined ? undefined : decodeCursor(query.cursor);
-      const all = [...packs.values()].map((held) => held.record).filter((record) => query.investigationId === undefined || record.investigationId === query.investigationId).sort(newestFirst);
+      const all = [...packs.values()].map((held) => held.record).filter((record) => (query.investigationId === undefined || record.investigationId === query.investigationId) && (query.createdBy === undefined || record.createdBy === query.createdBy)).sort(newestFirst);
       const rest = after === undefined ? all : all.filter((record) => newestFirst({ ...record }, { ...record, createdAtUtc: after.createdAtUtc, packId: after.packId }) > 0);
       const page = rest.slice(0, query.limit);
       const last = page.at(-1);

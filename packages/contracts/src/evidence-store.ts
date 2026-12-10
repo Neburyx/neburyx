@@ -74,6 +74,8 @@ export const isValidPackInput = (input: EvidencePackInput): boolean => evidenceP
 export interface EvidencePackListQuery {
   /** Only the packs of this investigation; absent, every pack the store holds (the route that lists narrows it to what the caller may see). */
   readonly investigationId?: string;
+  /** Only the packs made by this person (the `createdBy` of the record). */
+  readonly createdBy?: string;
   readonly limit: number;
   readonly cursor?: string;
 }

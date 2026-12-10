@@ -47,6 +47,10 @@ export interface ExtensionMount {
   readonly investigationIdentityFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['investigationIdentity'];
   /** The entity the caller's investigation was opened on, from its record, for one request; absent, no anchor reaches a view. */
   readonly investigationAnchorFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['investigationAnchor'];
+  /** The signed cursor of the product for the caller, for one request. */
+  readonly cursorsFor?: (context: { readonly principal: Principal }) => ExtensionRequest['cursors'];
+  /** The labels of the caller's investigations among a set of ids, for one request. */
+  readonly investigationLabelsFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['investigationLabels'];
   /** The investigations of a set of ids that the caller's investigations list shows, as it shows them. */
   readonly chatInvestigationsFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['chatInvestigations'];
   /** The source of the caller's investigation, from its record, for one request; rejects as `NOT_FOUND` for an investigation that is not the caller's; absent, a route that declares an `investigation` refuses. */
@@ -171,6 +175,8 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
           };
           const build = (): ExtensionRequest => {
             const chatInvestigations = mount.chatInvestigationsFor?.({ principal, traceId: request.id });
+            const cursors = mount.cursorsFor?.({ principal });
+            const investigationLabels = mount.investigationLabelsFor?.({ principal, traceId: request.id });
             const watchlists = mount.watchlistsFor?.({ signal: mount.signalOf?.(request) ?? NEVER_ABORTED.signal });
             const aiNotes = mount.aiNotesFor?.({ principal, traceId: request.id });
             const gate = gateOf(request.id, mount.signalOf?.(request));
@@ -179,6 +185,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             return {
               principalId: principal.id,
               principalRole: principal.role,
+              principalName: principal.displayName,
               previewOn: live,
               traceId: request.id,
               audit: mount.audit,
@@ -201,6 +208,8 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               gateFor: ({ traceId, signal }) => gateOf(traceId, signal),
               ...(mount.schemaReadsFor === undefined ? {} : { schemaReadsFor: mount.schemaReadsFor }),
               ...(chatInvestigations === undefined ? {} : { chatInvestigations }),
+              ...(cursors === undefined ? {} : { cursors }),
+              ...(investigationLabels === undefined ? {} : { investigationLabels }),
               ...(aiNotes === undefined ? {} : { aiNotes }),
               setResponseHeader: (name, value) => void replyOut.header(name, value),
               ...(body === undefined ? {} : { body }),

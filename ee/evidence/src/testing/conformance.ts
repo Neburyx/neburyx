@@ -164,6 +164,31 @@ export function runStoreConformance(label: string, factory: StoreConformanceFact
       });
     });
 
+    it('lists only the packs of the person asked for, with and without an investigation, in order and across pages', async () => {
+      await withStore(async (store) => {
+        for (let index = 0; index < 9; index += 1) {
+          const made = await pack(index, `2026-12-10T10:00:0${Math.floor(index / 2)}.000Z`);
+          await store.append({ ...made.input, createdBy: index % 3 === 0 ? 'person-2' : 'person-1', investigationId: index < 5 ? 'inv-1' : 'inv-2' }, [made.bytes]);
+        }
+        const idsOf = async (query: Parameters<EvidencePackStore['list']>[0]): Promise<string[]> => {
+          const seen: string[] = [];
+          let cursor: string | undefined;
+          do {
+            const page = await store.list({ ...query, ...(cursor === undefined ? {} : { cursor }) });
+            seen.push(...page.packs.map((record) => record.packId));
+            cursor = page.nextCursor;
+          } while (cursor !== undefined);
+          return seen;
+        };
+        const everyone = await idsOf({ limit: 2 });
+        const mine = await idsOf({ limit: 2, createdBy: 'person-1' });
+        expect(mine).toEqual(everyone.filter((id) => ![0, 3, 6].includes(Number(id.slice(5)))));
+        const mineHere = await idsOf({ limit: 2, createdBy: 'person-1', investigationId: 'inv-2' });
+        expect(mineHere.sort()).toEqual(['pack-005', 'pack-007', 'pack-008']);
+        expect(await idsOf({ limit: 5, createdBy: 'nobody' })).toEqual([]);
+      });
+    });
+
     it('lists newest first with ties by id, pages with a cursor that skips and repeats nothing, and refuses a tampered cursor', async () => {
       await withStore(async (store) => {
         const expected: string[] = [];

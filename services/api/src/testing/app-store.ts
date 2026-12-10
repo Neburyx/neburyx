@@ -475,7 +475,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
         readNamedInvestigations: (query) =>
           Promise.resolve(
             snapshot
-              .filter((row) => row.ownerId === query.ownerId && query.ids.includes(row.id) && query.sourceIds.includes(row.sourceId) && row.status === 'open')
+              .filter((row) => row.ownerId === query.ownerId && query.ids.includes(row.id) && query.sourceIds.includes(row.sourceId) && (query.anyStatus === true || row.status === 'open'))
               .map((row) => ({ ...row, sourceAlias: rows.find((source) => source.id === row.sourceId)?.alias ?? row.sourceId })),
           ),
         countMatching: (query) => Promise.resolve(matching(query).length),

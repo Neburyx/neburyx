@@ -15,11 +15,39 @@ import type { CapturedView } from './evidence-capture.js';
 import type { PresetTemplate } from './mapping.js';
 import type { PatternDefinition } from './pattern.js';
 
+/** What a list route binds a cursor to; a request that differs in any member cannot use the cursor. `source` is null for a list that is not scoped to one source. */
+export interface ExtensionCursorBinding {
+  readonly source: string | null;
+  readonly sort: string;
+  readonly filterHash: string;
+  readonly target: string;
+}
+
+/** The product's signed cursor for the caller of this request: bound to the person, the policy version and the binding; it expires. */
+export interface ExtensionCursors {
+  mint(binding: ExtensionCursorBinding, position: Readonly<Record<string, string | number | boolean | null>>): string;
+  /** The position of a cursor this request's binding allows; any other cursor rejects with `CURSOR_INVALIDATED`. */
+  verify(cursor: unknown, binding: ExtensionCursorBinding): Readonly<Record<string, string | number | boolean | null>>;
+}
+
+/** The most investigations one call of `investigationLabels` names. */
+export const INVESTIGATION_LABEL_IDS_MAX = 100;
+
+/** What a list of records says about the investigation each belongs to. */
+export interface InvestigationLabel {
+  readonly id: string;
+  readonly title: string;
+  readonly caseRef: string | null;
+  readonly sourceId: string;
+}
+
 export type ExtensionRoutePermission = 'public' | 'principal';
 
 export interface ExtensionRequest {
   readonly principalId: string;
   readonly principalRole: Exclude<AuditEvent['actorRole'], 'system'>;
+  /** The caller's display name, as the application shows it to the caller. Absent where a test builds a request without it. */
+  readonly principalName?: string;
   /** Whether the preview switch is on for this process, as decided at start-up; a route group that is not on refuses its calls. */
   readonly previewOn: boolean;
   readonly traceId: string;
@@ -76,6 +104,10 @@ export interface ExtensionRequest {
   /** The AI notes of the caller's own drafts; absent, a route that stores or reads them refuses. */
   readonly aiNotes?: AiNotesCapability;
   /** Names, for the investigation ids asked about (at most `CHAT_INVESTIGATION_IDS_MAX`), the ones the caller's investigations list would show: open, not deleted, the caller's own, on a source the caller may read, each as that list shows it. Any other id is left out and nothing says why. More ids than the maximum is a programming error and rejects. Reads no source. */
+  /** The signed cursor of the product for this caller; absent, a route that pages refuses. */
+  readonly cursors?: ExtensionCursors;
+  /** The title, REF and source of the investigations among `ids` (at most `INVESTIGATION_LABEL_IDS_MAX`) that are the caller's, not deleted, of any status, whose source the caller may read and is as the investigation left it; nothing for any other id. */
+  readonly investigationLabels?: (ids: readonly string[]) => Promise<readonly InvestigationLabel[]>;
   readonly chatInvestigations?: (ids: readonly string[]) => Promise<readonly ChatInvestigation[]>;
   /** Resolves when the investigation is the caller's and is for the source, and the source is as the investigation left it; rejects with `NOT_FOUND`, or the source-changed refusal, otherwise. */
   readonly investigationReadable?: (investigationId: string, sourceId: string) => Promise<void>;

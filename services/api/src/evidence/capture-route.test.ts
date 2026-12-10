@@ -66,6 +66,22 @@ describe('POST /v1/investigations/{id}/evidence-packs, the refusals', () => {
     await rig.stop();
   });
 
+  it('answers the one refusal of a build with no evidence code for both lists, after checking the query, reading nothing', async () => {
+    const rig = await startExportRig();
+    const investigation = await rig.open();
+    const before = rig.executor.calls.length;
+    for (const url of ['/v1/evidence-packs', `/v1/investigations/${investigation.id}/evidence-packs`]) {
+      const refused = await rig.app.inject({ url });
+      expect(refused.statusCode).toBe(503);
+      expect(errorOf(refused)).toMatchObject({ code: 'EVIDENCE_UNAVAILABLE', details: { reason: 'not-in-this-edition' } });
+      expect((await rig.app.inject({ url: `${url}?limit=0` })).statusCode).toBe(400);
+      expect((await rig.app.inject({ url: `${url}?limit=101` })).statusCode).toBe(422);
+      expect((await rig.app.inject({ url: `${url}?other=1` })).statusCode).toBe(400);
+    }
+    expect(rig.executor.calls.length).toBe(before);
+    await rig.stop();
+  });
+
   it('refuses a missing or malformed key, a body that is not valid and a viewer, and stores nothing', async () => {
     const { rig, store, capture } = await started();
     const investigation = await rig.open();

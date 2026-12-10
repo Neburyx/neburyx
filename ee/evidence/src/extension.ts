@@ -3,6 +3,7 @@ import { EvidenceUnavailableError, type AuditSink, type EvidencePackStore, type 
 import pg from 'pg';
 import { createCaptureRoute } from './capture-route.js';
 import { createPackDownloadRoute, createPackReadRoute, type PackRoutesDeps } from './pack-routes.js';
+import { createListRoutes } from './list-route.js';
 import { evidenceCommands } from './commands.js';
 import { createLocalEvidencePackStore } from './local-store.js';
 import { purgeExpiredPacks, warnIfLoginCannotPurge } from './purge.js';
@@ -48,6 +49,13 @@ export function createEvidenceExtension(): ProfileExtension {
           }),
           createPackReadRoute(packRoutes),
           createPackDownloadRoute(packRoutes),
+          ...createListRoutes({
+            current: () => {
+              if (settings?.state === 'ready' && store !== undefined) return { ready: true, store };
+              return { ready: false, reason: settings?.state === 'unconfigured' ? settings.reason : 'not-configured' };
+            },
+            retentionDays: () => retentionDays,
+          }),
         ],
       },
     ],

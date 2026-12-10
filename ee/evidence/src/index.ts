@@ -24,6 +24,7 @@ export { createEvidenceExtension } from './extension.js';
 export { createCaptureRoute, CAPTURE_AUDIT_ACTION } from './capture-route.js';
 export { createPackDownloadRoute, createPackReadRoute, DOWNLOAD_AUDIT_ACTION, READ_AUDIT_ACTION } from './pack-routes.js';
 export type { PackRoutesDeps } from './pack-routes.js';
+export { createListRoutes, LIST_STORE_PAGES_MAX } from './list-route.js';
 export type { CaptureDeps } from './capture-route.js';
 export { purgeExpiredPacks, PurgeRefusedError, warnIfLoginCannotPurge } from './purge.js';
 export type { PurgeDeps, PurgeResult } from './purge.js';
