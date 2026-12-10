@@ -25,7 +25,7 @@ describe('routes and navigation', () => {
   it('shows its own page at /investigations, with the Investigations, Saved views and Evidence packs tabs', () => {
     renderAt('/investigations');
     expect(screen.getByRole('heading', { name: 'Investigations', level: 1 })).toBeTruthy();
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Investigations', 'Saved views', 'Evidence packsEvidence packs, Enterprise only']);
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Investigations', 'Saved views', 'Evidence packs']);
   });
 
   it('shows Home at /, with its own heading and the Recent card', async () => {

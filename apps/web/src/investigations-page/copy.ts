@@ -60,8 +60,38 @@ export const openView = (view: string, investigation: string): string => `Open �
 export const viewNotLoaded = (status: 'closed' | 'archived'): string => `This investigation is ${status}. The view was not loaded. Reopen it to restore a view.`;
 export const COULD_NOT_READ_VIEWS = 'The saved views could not be read.';
 
-export const EVIDENCE_LOCKED = 'Evidence packs, Enterprise only';
-export const EVIDENCE_PANEL = 'Evidence packs are an Enterprise capability. They are not available in this edition.';
+export const EVIDENCE_TAB_WHY = 'Packs cannot be used on this installation yet';
+export const EVIDENCE_UNAVAILABLE_TAB = 'Evidence packs · not available';
+export const EVIDENCE_PACKS_LABEL = 'Your evidence packs, newest first';
+export const EVIDENCE_COLUMN_CREATED = 'Created (UTC)';
+export const EVIDENCE_COLUMN_CREATED_BY = 'Created by';
+export const EVIDENCE_COLUMN_SIZE = 'Size';
+export const EVIDENCE_COLUMN_SIGNATURE = 'Signature';
+export const EVIDENCE_COLUMN_RETENTION = 'Retention';
+export const EVIDENCE_SIGNED = 'Signed';
+export const EVIDENCE_STORED_COPY_CHANGED = 'Stored copy changed';
+export const EVIDENCE_DOWNLOAD = 'Download';
+export const EVIDENCE_NOT_AVAILABLE_ACTION = 'Not available';
+export const EVIDENCE_NO_EXPIRY = 'No expiry set';
+export const evidenceRetentionUntil = (date: string): string => `Until ${date} UTC`;
+export const evidenceDownloadLabel = (title: string): string => `Download the evidence pack of ${title}`;
+export const evidenceOpenLabel = (title: string): string => `Open the evidence pack of ${title}`;
+export const EVIDENCE_FOOTNOTE = 'An evidence pack is a signed, point-in-time record of a view. It is not a legal archive. Check one offline with neburyx verify-pack.';
+export const EVIDENCE_EMPTY_TITLE = 'No evidence packs yet.';
+export const EVIDENCE_EMPTY_BODY = 'An evidence pack is a signed record of a view: what it held, what it could not hold, and why. To make one, open an investigation, choose Export, then Evidence pack.';
+export const COULD_NOT_READ_EVIDENCE = 'The evidence packs could not be read.';
+export const MORE_EVIDENCE_FAILED = 'The next evidence packs could not be read.';
+export const EVIDENCE_LOADING = 'Reading your evidence packs…';
+export const EVIDENCE_UNAVAILABLE_TITLE = 'Evidence packs are not available';
+export const EVIDENCE_ASK_ONE = 'Ask the person who runs this installation to set it up.';
+export const EVIDENCE_ASK_BOTH = 'Ask the person who runs this installation to set them up.';
+export const EVIDENCE_UNAFFECTED = 'Your investigations, saved views and exports are not affected.';
+/** What is missing, by the reason the server gives; the build without the capability has no sentence yet (it is decided with the design). */
+export const EVIDENCE_REASON_SENTENCES: Readonly<Record<'not-configured' | 'key-not-configured' | 'store-not-configured', string>> = {
+  'key-not-configured': 'No signing key is set up, so packs cannot be signed.',
+  'store-not-configured': 'No place to keep packs is set up, so packs cannot be kept.',
+  'not-configured': 'No signing key and no place to keep packs are set up, so packs cannot be made.',
+};
 
 export const DELETED_CHIP = 'Deleted';
 export const retentionLine = (days: number): string => `Deleted ones stay restorable for ${days} days.`;

@@ -19,6 +19,8 @@ const NEWER = { investigation: investigationOf(C_ID, 'source-a', 'kind-a', 'N-1'
 function recording(client: ApiClient) {
   const calls: string[] = [];
   const wrapped: ApiClient = {
+    evidencePackStatus: (signal) => client.evidencePackStatus(signal),
+    listEvidencePacks: (page, signal) => client.listEvidencePacks(page, signal),
     getMe: (signal) => (calls.push('getMe'), client.getMe(signal)),
     getPreferences: (signal) => client.getPreferences(signal),
     putPreferences: (body, signal) => client.putPreferences(body, signal),

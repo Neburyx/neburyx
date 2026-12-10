@@ -41,7 +41,7 @@ describe('the Investigations page: the table', () => {
     await openPage(client);
     await screen.findByRole('link', { name: 'Case 1' });
     expect(screen.getByRole('heading', { name: 'Investigations', level: 1 })).toBeTruthy();
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Investigations (60)', 'Saved views (0)', 'Evidence packsEvidence packs, Enterprise only']);
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Investigations (60)', 'Saved views (0)', 'Evidence packs']);
     expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Title and referral', 'Starting entity', 'Source', 'Last edited (UTC)', 'Entities / relationships (loaded)', 'Actions']);
     expect(bodyRows()).toHaveLength(25);
     expect(status()).toBe('Showing 25 of 60');

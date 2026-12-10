@@ -299,3 +299,103 @@
   color: var(--color-text-muted);
   font-size: var(--font-size-small);
 }
+
+.evidence-packs-col-investigation { width: 24%; }
+.evidence-packs-col-created { width: 17%; }
+.evidence-packs-col-created-by { width: 12%; }
+.evidence-packs-col-size { width: 8%; }
+.evidence-packs-col-signature { width: 14%; }
+.evidence-packs-col-retention { width: 15%; }
+.evidence-packs-col-action { width: 10%; }
+
+.evidence-packs-open {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-strong);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.evidence-packs-open:focus-visible,
+.evidence-packs-download:focus-visible {
+  outline: var(--focus-outline);
+}
+
+.evidence-packs-ref {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.evidence-packs-chip {
+  display: inline-flex;
+  align-items: center;
+  height: var(--badge-height);
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-badge);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-compact);
+  white-space: nowrap;
+}
+
+.evidence-packs-chip-signed {
+  background: var(--color-success-surface);
+  color: var(--color-success-text);
+}
+
+.evidence-packs-chip-changed {
+  background: var(--color-check-failed-surface);
+  color: var(--color-check-failed-text);
+}
+
+.evidence-packs-download {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.evidence-packs-unavailable-action {
+  color: var(--color-text-muted);
+}
+
+.evidence-packs-empty {
+  padding: var(--space-16);
+  color: var(--color-text-muted);
+}
+
+.evidence-packs-empty-title {
+  margin: 0 0 var(--space-4);
+  color: var(--color-text-strong);
+}
+
+.evidence-packs-unavailable {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  padding: var(--space-24);
+  border: var(--border-width) solid var(--color-control-border);
+  border-radius: var(--radius);
+  color: var(--color-text-muted);
+}
+
+.evidence-packs-unavailable p {
+  margin: 0;
+}
+
+.evidence-packs-unavailable-title {
+  color: var(--color-text-strong);
+  font-weight: 600;
+}
+
+.evidence-packs-lock {
+  width: var(--space-16);
+  height: var(--space-16);
+  color: var(--color-text-muted);
+}

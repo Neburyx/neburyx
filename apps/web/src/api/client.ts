@@ -22,6 +22,8 @@ import {
   pathsResponseSchema,
   investigationListResponseSchema,
   ownedViewListResponseSchema,
+  evidencePackListSchema,
+  evidencePackStatusSchema,
   investigationResponseSchema,
   aiStatusResponseSchema,
   meResponseSchema,
@@ -107,6 +109,8 @@ import {
   type SaveViewResponse,
   type NamedView,
   type OwnedViewListResponse,
+  type EvidencePackList,
+  type EvidencePackStatus,
   type ViewListResponse,
   type RestoreViewResponse,
   type ReadRefsResponse,
@@ -315,6 +319,10 @@ export interface ApiClient {
   /** One page of the caller's investigations of one status, from the first page or from a cursor; `matching` is the exact number the filters select. */
   listInvestigationPage(query: InvestigationPageQuery, signal?: AbortSignal): Promise<ApiResult<InvestigationListResponse>>;
   /** One page of the named views of all the caller's investigations, newest first; `count` is the exact number of all of them. */
+  /** Whether evidence packs can be used now, and the reason when they cannot. */
+  evidencePackStatus(signal?: AbortSignal): Promise<ApiResult<EvidencePackStatus>>;
+  /** One page of the evidence packs the caller made, newest first; the first page carries the labelled count. */
+  listEvidencePacks(page: { readonly cursor?: string; readonly limit?: number }, signal?: AbortSignal): Promise<ApiResult<EvidencePackList>>;
   listOwnedViews(page: { readonly cursor?: string; readonly limit?: number }, signal?: AbortSignal): Promise<ApiResult<OwnedViewListResponse>>;
   /** The exact matches of a text in one source, and with `typeahead` the entities that start with it; every hit and the answer name the source that was asked, or the answer is refused. */
   searchEntities(request: SearchRequest, signal?: AbortSignal): Promise<ApiResult<SearchResult>>;
@@ -604,6 +612,11 @@ export function createApiClient(fetcher: Fetcher = (input, init) => fetch(input,
         ['q', query.text],
       ].flatMap(([name, value]) => (value === undefined ? [] : [`${name}=${encodeURIComponent(value)}`]));
       return request(fetcher, `/v1/investigations${parts.length === 0 ? '' : `?${parts.join('&')}`}`, investigationListResponseSchema, signal);
+    },
+    evidencePackStatus: (signal) => request(fetcher, '/v1/evidence-packs/status', evidencePackStatusSchema, signal),
+    listEvidencePacks: (page, signal) => {
+      const query = [...(page.limit === undefined ? [] : [`limit=${page.limit}`]), ...(page.cursor === undefined ? [] : [`cursor=${encodeURIComponent(page.cursor)}`])].join('&');
+      return request(fetcher, `/v1/evidence-packs${query === '' ? '' : `?${query}`}`, evidencePackListSchema, signal);
     },
     listOwnedViews: (page, signal) => {
       const query = [...(page.limit === undefined ? [] : [`limit=${page.limit}`]), ...(page.cursor === undefined ? [] : [`cursor=${encodeURIComponent(page.cursor)}`])].join('&');

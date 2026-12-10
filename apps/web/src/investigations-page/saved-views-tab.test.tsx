@@ -83,25 +83,6 @@ describe('the Saved views tab', () => {
   });
 });
 
-describe('the Evidence packs tab', () => {
-  it('is reachable by keyboard, announced as unavailable in this edition, and shows its panel with no request', async () => {
-    const { client, recorded } = pagedClient(rowsOf(2), viewsOf(2));
-    renderApp('/investigations', client);
-    const user = userEvent.setup();
-    await screen.findByRole('link', { name: 'Case 1' });
-    const tab = screen.getByRole('tab', { name: /Evidence packs/ });
-    expect(tab.getAttribute('aria-disabled')).toBe('true');
-    expect(tab.getAttribute('aria-describedby')).not.toBeNull();
-    expect(document.getElementById(tab.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Evidence packs, Enterprise only');
-    const pagesBefore = recorded.pages.length;
-    tab.focus();
-    await user.keyboard('{Enter}');
-    expect(screen.getByText('Evidence packs are an Enterprise capability. They are not available in this edition.')).toBeTruthy();
-    expect(recorded.pages.length).toBe(pagesBefore);
-    expect(recorded.views).toEqual([]);
-  });
-});
-
 describe('Open on a saved view', () => {
   it('opens the investigation and asks "Replace your draft?" for that view; Cancel leaves the draft and opens the investigation', async () => {
     const parts = pagedClient(rowsOf(2), viewsOf(2));
