@@ -87,6 +87,15 @@ async function openFor(request: ExtensionRequest, deps: PackRoutesDeps, action: 
     } catch {
       deps.logger()?.warn({ event: 'evidence.pack.refusal_not_queued', traceId: request.traceId }, 'the event of a refused pack call could not be queued');
     }
+    if (cause === 'integrity' && record !== undefined) {
+      // the list shows the pack as changed from now on; a failed write changes nothing of the answer
+      try {
+        const held = deps.current();
+        if (held.ready) await held.store.recordFinding(record.packId);
+      } catch {
+        deps.logger()?.warn({ event: 'evidence.pack.finding_not_recorded', traceId: request.traceId }, 'the finding of a changed pack could not be recorded');
+      }
+    }
     throw causeRefusals[cause]();
   };
 

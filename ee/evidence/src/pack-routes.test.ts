@@ -1,4 +1,4 @@
-import { ExtensionRefusal, type AuditEvent, type AuditSink, type EvidencePackRecord, type EvidencePackStore, type ExtensionRequest } from '@neburyx/contracts';
+import { EvidencePackError, ExtensionRefusal, type AuditEvent, type AuditSink, type EvidencePackRecord, type EvidencePackStore, type ExtensionRequest } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createPackDownloadRoute, createPackReadRoute } from './pack-routes.js';
 import { buildSigned, input, joinChunks, testSigner } from './testing/pack-fixtures.js';
@@ -6,16 +6,21 @@ import { createStubEvidencePackStore } from './testing/stub-store.js';
 
 const IDENTITY = 'a'.repeat(64);
 
-async function rig(options: { readonly warned?: Record<string, unknown>[]; readonly hooks?: Partial<ExtensionRequest>; readonly writer?: AuditSink | undefined; readonly fileRecord?: Partial<EvidencePackRecord> } = {}) {
+async function rig(options: { readonly warned?: Record<string, unknown>[]; readonly hooks?: Partial<ExtensionRequest>; readonly writer?: AuditSink | undefined; readonly fileRecord?: Partial<EvidencePackRecord>; readonly damaged?: boolean; readonly findingFails?: boolean } = {}) {
   const built = await buildSigned(input());
   const store = createStubEvidencePackStore();
   await store.append({ packId: 'pack-1', investigationId: 'inv-1', sourceId: 'alpha', createdBy: 'person-1', createdAtUtc: '2026-12-09T10:00:00.000Z', sha256: built.sha256, sourceIdentityHash: IDENTITY, policyVersion: '7' }, built.chunks);
   const calls: string[] = [];
-  const counting: EvidencePackStore = { ...store, readRecord: (id) => (calls.push('readRecord'), store.readRecord(id)), read: async (id) => {
+  const counting: EvidencePackStore = {
+    ...store,
+    readRecord: (id) => (calls.push('readRecord'), store.readRecord(id)),
+    read: async (id) => {
       calls.push('read');
+      if (options.damaged === true) throw new EvidencePackError('integrity');
       const found = await store.read(id);
       return found === undefined ? undefined : { ...found, record: { ...found.record, ...options.fileRecord } };
     },
+    recordFinding: (id) => (options.findingFails === true ? Promise.reject(new Error('no grant')) : store.recordFinding(id)),
   };
   const written: AuditEvent[] = [];
   const queued: AuditEvent[] = [];
@@ -37,7 +42,7 @@ async function rig(options: { readonly warned?: Record<string, unknown>[]; reado
       ...options.hooks,
       ...overrides,
     }) as unknown as ExtensionRequest;
-  return { read: createPackReadRoute(deps), download: createPackDownloadRoute(deps), request, calls, written, queued, bytes: joinChunks(built.chunks) };
+  return { store, read: createPackReadRoute(deps), download: createPackDownloadRoute(deps), request, calls, written, queued, bytes: joinChunks(built.chunks) };
 }
 
 const refusalOf = async (promise: Promise<unknown>) => {
@@ -141,5 +146,27 @@ describe('a store that is not ready', () => {
     const route = createPackReadRoute({ current: () => ({ ready: false, reason: 'key-not-configured' }), durable: () => undefined, logger: () => undefined });
     expect(await refusalOf(route.handler(r.request()))).toEqual({ code: 'EVIDENCE_UNAVAILABLE', reason: 'key-not-configured' });
     expect(r.queued).toEqual([]);
+  });
+});
+
+describe('a pack whose stored copy was found changed', () => {
+  it.each(['read', 'download'] as const)('is recorded once on a refused %s, however many times it is refused, and the answer is the same', async (route) => {
+    const r = await rig({ damaged: true });
+    expect(await refusalOf(r[route].handler(r.request()))).toEqual({ code: 'EVIDENCE_PACK_DAMAGED', reason: undefined });
+    expect(await refusalOf(r[route].handler(r.request()))).toEqual({ code: 'EVIDENCE_PACK_DAMAGED', reason: undefined });
+    expect([...(await r.store.findings(['pack-1']))]).toEqual(['pack-1']);
+  });
+
+  it('answers the same when the finding cannot be recorded, and logs without a value', async () => {
+    const r = await rig({ damaged: true, findingFails: true });
+    expect(await refusalOf(r.read.handler(r.request()))).toEqual({ code: 'EVIDENCE_PACK_DAMAGED', reason: undefined });
+    expect(r.queued[0]).toMatchObject({ result: 'refused', detail: { evidencePackAccess: { cause: 'integrity' } } });
+    expect([...(await r.store.findings(['pack-1']))]).toEqual([]);
+  });
+
+  it('is not recorded for a refusal of another cause', async () => {
+    const r = await rig({ damaged: true, hooks: { sourceReadable: async () => false } });
+    await refusalOf(r.read.handler(r.request()));
+    expect([...(await r.store.findings(['pack-1']))]).toEqual([]);
   });
 });

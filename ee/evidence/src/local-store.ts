@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { link, open, readFile, unlink, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PACK_FILE_NAMES, EvidencePackError, isSafePackId, isValidPackInput, type EvidencePackInput, type EvidencePackListQuery, type EvidencePackPage, type EvidencePackRecord, type EvidencePackStore } from '@neburyx/contracts';
+import { PACK_FILE_NAMES, EvidencePackError, EVIDENCE_PACK_FINDINGS_MAX, isSafePackId, isValidPackInput, type EvidencePackInput, type EvidencePackListQuery, type EvidencePackPage, type EvidencePackRecord, type EvidencePackStore } from '@neburyx/contracts';
 import { sha256Hex } from './checksums.js';
 import { readPack } from './read-pack.js';
 import { parseChecksums } from './verify-pack.js';
@@ -235,6 +235,18 @@ export function createLocalEvidencePackStore(options: { readonly directory: stri
         throw new EvidencePackError('integrity');
       }
       return { record, bytes };
+    },
+
+    async recordFinding(packId) {
+      if (!isSafePackId(packId)) throw new EvidencePackError('invalid-id');
+      await db.query("INSERT INTO evidence_pack_findings (pack_id, kind) VALUES ($1, 'damaged') ON CONFLICT DO NOTHING", [packId]);
+    },
+
+    async findings(packIds) {
+      if (packIds.length > EVIDENCE_PACK_FINDINGS_MAX) throw new EvidencePackError('invalid-input');
+      if (packIds.length === 0) return new Set<string>();
+      const found = await db.query("SELECT pack_id FROM evidence_pack_findings WHERE kind = 'damaged' AND pack_id = ANY($1::text[])", [[...packIds]]);
+      return new Set(found.rows.map((row) => String(row['pack_id'])));
     },
 
     async list(query: EvidencePackListQuery): Promise<EvidencePackPage> {

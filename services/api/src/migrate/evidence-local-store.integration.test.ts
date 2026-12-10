@@ -128,9 +128,9 @@ describe('the local evidence pack store', () => {
     await held.cleanup();
   });
 
-  it('exposes only availability, append, read and list, none of which returns a path', async () => {
+  it('exposes only availability, append, read, list and the members of findings, none of which returns a path', async () => {
     const held = await fresh();
-    expect(Object.keys(held.store).sort()).toEqual(['append', 'availability', 'list', 'read', 'readRecord']);
+    expect(Object.keys(held.store).sort()).toEqual(['append', 'availability', 'findings', 'list', 'read', 'readRecord', 'recordFinding']);
     await held.cleanup();
   });
 

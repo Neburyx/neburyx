@@ -147,9 +147,23 @@ describe('the lists of evidence packs', () => {
     const stored = (await store.read(own))?.record;
     const bytes = (await store.read(own))?.bytes ?? new Uint8Array();
     if (stored === undefined) throw new Error('no pack');
-    await store.append({ packId: 'foreign-1', investigationId: stored.investigationId, sourceId: stored.sourceId, createdBy: 'another-person', createdAtUtc: '2030-01-01T00:00:00.000Z', sha256: stored.sha256 }, [bytes]);
-    await store.append({ packId: 'moved-1', investigationId: stored.investigationId, sourceId: 'another-source', createdBy: stored.createdBy, createdAtUtc: '2030-01-02T00:00:00.000Z', sha256: stored.sha256 }, [bytes]);
+    const { sizeBytes: _size, zipSha256: _zip, ...input } = stored;
+    const given = { ...input, sourceIdentityHash: stored.sourceIdentityHash ?? 'a'.repeat(64), policyVersion: stored.policyVersion ?? 'v' };
+    await store.append({ ...given, packId: 'foreign-1', createdBy: 'another-person', createdAtUtc: '2030-01-01T00:00:00.000Z' }, [bytes]);
+    await store.append({ ...given, packId: 'moved-1', sourceId: 'another-source', createdAtUtc: '2030-01-02T00:00:00.000Z' }, [bytes]);
     expect(bodyOf(await list()).items.map((item) => item.packId)).toEqual([own]);
+    await rig.stop();
+  });
+
+  it('lists a pack whose stored copy was found changed as stored-copy-changed, and the others as signed, and ignores a finding of a pack that is not there', async () => {
+    const { rig, store, capture, list } = await started();
+    const one = await rig.open();
+    const first = await capture(one.id);
+    const second = await capture(one.id);
+    await store.recordFinding(first);
+    await store.recordFinding('purged-1');
+    const states = new Map(bodyOf(await list()).items.map((item) => [item.packId, item.signature]));
+    expect(states).toEqual(new Map([[first, 'stored-copy-changed'], [second, 'signed']]));
     await rig.stop();
   });
 });

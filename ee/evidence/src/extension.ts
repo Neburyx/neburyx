@@ -19,7 +19,7 @@ type Reason = Exclude<EvidenceUnavailableReason, 'not-in-this-edition'>;
 
 const unavailable = (reason: Reason): EvidencePackStore => {
   const refuse = (): Promise<never> => Promise.reject(new EvidenceUnavailableError(reason));
-  return { availability: () => ({ available: false, reason }), append: refuse, read: refuse, readRecord: refuse, list: refuse };
+  return { availability: () => ({ available: false, reason }), append: refuse, read: refuse, readRecord: refuse, list: refuse, recordFinding: refuse, findings: refuse };
 };
 
 /**

@@ -189,6 +189,22 @@ export function runStoreConformance(label: string, factory: StoreConformanceFact
       });
     });
 
+    it('records a finding once for a pack, reports it for that pack alone, and takes no more ids than a page', async () => {
+      await withStore(async (store) => {
+        const one = await pack(1);
+        const two = await pack(2);
+        await store.append(one.input, [one.bytes]);
+        await store.append(two.input, [two.bytes]);
+        expect([...(await store.findings(['pack-001', 'pack-002']))]).toEqual([]);
+        await store.recordFinding('pack-001');
+        await store.recordFinding('pack-001');
+        expect([...(await store.findings(['pack-001', 'pack-002', 'pack-999']))]).toEqual(['pack-001']);
+        expect([...(await store.findings([]))]).toEqual([]);
+        await expect(store.findings(Array.from({ length: 101 }, (_, index) => `p-${index}`))).rejects.toMatchObject({ code: 'invalid-input' });
+        await expect(store.recordFinding('../x')).rejects.toMatchObject({ code: 'invalid-id' });
+      });
+    });
+
     it('lists newest first with ties by id, pages with a cursor that skips and repeats nothing, and refuses a tampered cursor', async () => {
       await withStore(async (store) => {
         const expected: string[] = [];

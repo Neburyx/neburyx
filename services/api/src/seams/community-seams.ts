@@ -30,6 +30,8 @@ export const communityEvidencePacks: EvidencePackStore = {
   read: notInThisEdition,
   readRecord: notInThisEdition,
   list: notInThisEdition,
+  recordFinding: notInThisEdition,
+  findings: notInThisEdition,
 };
 
 /** The Community seams; each call has read slots of its own, so one process builds them once. `aiShare` is the share of each pool of slots that AI reads may hold. */

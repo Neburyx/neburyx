@@ -1719,7 +1719,7 @@ describe('the evidence settings at start', () => {
 
   it('loads the extension for either setting alone, with every provider feature off and no agent, and asks it the status', async () => {
     for (const env of [{ ...AGENT_OFF, [KEY]: '/run/key.pem' }, { ...AGENT_OFF, [STORE]: '/var/packs' }]) {
-      const held = rig({ evidencePacks: () => ({ availability: () => ({ available: false, reason: 'not-configured' }), append: () => Promise.reject(new Error('unused')), read: () => Promise.reject(new Error('unused')), readRecord: () => Promise.reject(new Error('unused')), list: () => Promise.reject(new Error('unused')) }) });
+      const held = rig({ evidencePacks: () => ({ availability: () => ({ available: false, reason: 'not-configured' }), append: () => Promise.reject(new Error('unused')), read: () => Promise.reject(new Error('unused')), readRecord: () => Promise.reject(new Error('unused')), list: () => Promise.reject(new Error('unused')), recordFinding: () => Promise.reject(new Error('unused')), findings: () => Promise.reject(new Error('unused')) }) });
       const result = await start(env, held.io);
       expect(result.exitCode).toBe(0);
       expect(held.calls).toEqual(['load', 'configure']);

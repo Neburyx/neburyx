@@ -10,7 +10,7 @@ import { makeWebRoot } from '../testing/web-root.js';
 const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
 
-const storeSaying = (availability: EvidencePackStore['availability']): EvidencePackStore => ({ availability, append: () => Promise.reject(new Error('unused')), read: () => Promise.reject(new Error('unused')), readRecord: () => Promise.reject(new Error('unused')), list: () => Promise.reject(new Error('unused')) });
+const storeSaying = (availability: EvidencePackStore['availability']): EvidencePackStore => ({ availability, append: () => Promise.reject(new Error('unused')), read: () => Promise.reject(new Error('unused')), readRecord: () => Promise.reject(new Error('unused')), list: () => Promise.reject(new Error('unused')), recordFinding: () => Promise.reject(new Error('unused')), findings: () => Promise.reject(new Error('unused')) });
 const AVAILABLE = storeSaying(() => ({ available: true }));
 const NOT_CONFIGURED = storeSaying(() => ({ available: false, reason: 'not-configured' }));
 

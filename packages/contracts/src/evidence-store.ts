@@ -100,4 +100,11 @@ export interface EvidencePackStore {
   read(packId: string): Promise<{ readonly record: EvidencePackRecord; readonly bytes: Uint8Array } | undefined>;
   /** Newest first, ties by id. */
   list(query: EvidencePackListQuery): Promise<EvidencePackPage>;
+  /** Records, once, that the stored copy of a pack was found changed; a second call for the same pack changes nothing. Nothing removes a finding. */
+  recordFinding(packId: string): Promise<void>;
+  /** Of the given pack ids (at most `EVIDENCE_PACK_FINDINGS_MAX`), those that have a finding; reads no pack file. */
+  findings(packIds: readonly string[]): Promise<ReadonlySet<string>>;
 }
+
+/** The most pack ids one `findings` read takes: a page of the list is never longer. */
+export const EVIDENCE_PACK_FINDINGS_MAX = 100;

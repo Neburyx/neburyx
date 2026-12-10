@@ -240,7 +240,7 @@ export { ASSISTANT_CHAT_LOOKUP_IDS_MAX, assistantChatLookupRequestSchema, assist
 export type { AssistantChatLookupRequest, AssistantChatLookupResponse } from './assistant-chats.js';
 export { PACK_FILE_NAMES, PACK_FORMAT_VERSION, PACK_NOTICE, packElementLineSchema, packEvidenceLineSchema, packManifestSchema, packQueryLineSchema } from './evidence-pack.js';
 export type { PackElementLine, PackEvidenceLine, PackManifest, PackQueryLine } from './evidence-pack.js';
-export { EVIDENCE_PACK_ERROR_CODES, EVIDENCE_SETTING_NAMES, EvidencePackError, EvidenceUnavailableError, evidencePackRecordSchema, evidencePackStatusSchema, isSafePackId, isValidPackInput } from './evidence-store.js';
+export { EVIDENCE_PACK_ERROR_CODES, EVIDENCE_PACK_FINDINGS_MAX, EVIDENCE_SETTING_NAMES, EvidencePackError, EvidenceUnavailableError, evidencePackRecordSchema, evidencePackStatusSchema, isSafePackId, isValidPackInput } from './evidence-store.js';
 export { EVIDENCE_PACK_LIST_DEFAULT_LIMIT, EVIDENCE_PACK_LIST_MAX_LIMIT, EVIDENCE_PACK_LIST_URL, EVIDENCE_PACK_INVESTIGATION_LIST_URL, EVIDENCE_PACK_SIGNATURE_STATES, evidencePackListQuerySchema, evidencePackListItemSchema, evidencePackListSchema } from './evidence-pack-list.js';
 export type { EvidencePackListItem, EvidencePackList } from './evidence-pack-list.js';
 export { EVIDENCE_PACK_CAPTURE_URL, evidencePackCaptureParamsSchema, evidencePackCaptureRequestSchema, evidencePackCreatedSchema } from './evidence-capture.js';

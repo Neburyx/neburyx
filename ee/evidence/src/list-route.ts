@@ -78,10 +78,11 @@ function listOf(url: string, deps: ListDeps, scoped: boolean): ExtensionRoute {
         rounds += 1;
         const page = await held.store.list({ createdBy: request.principalId, ...(investigationId === undefined ? {} : { investigationId }), limit: limit - items.length, ...(storeCursor === undefined ? {} : { cursor: storeCursor }) });
         const labels = new Map((await investigationLabels([...new Set(page.packs.map((record) => record.investigationId))])).map((label) => [label.id, label]));
+        const changed = await held.store.findings(page.packs.map((record) => record.packId));
         for (const record of page.packs) {
           const label = labels.get(record.investigationId);
           if (label === undefined || label.sourceId !== record.sourceId) continue;
-          items.push(itemOf(record, label.title, label.caseRef, name, days));
+          items.push(itemOf(record, label.title, label.caseRef, name, days, changed.has(record.packId)));
         }
         storeCursor = page.nextCursor;
         more = storeCursor !== undefined;
@@ -96,7 +97,7 @@ function listOf(url: string, deps: ListDeps, scoped: boolean): ExtensionRoute {
   };
 }
 
-function itemOf(record: EvidencePackRecord, title: string, ref: string | null, name: string, days: number | undefined): EvidencePackListItem {
+function itemOf(record: EvidencePackRecord, title: string, ref: string | null, name: string, days: number | undefined, changed: boolean): EvidencePackListItem {
   return {
     packId: record.packId,
     investigationId: record.investigationId,
@@ -107,7 +108,7 @@ function itemOf(record: EvidencePackRecord, title: string, ref: string | null, n
     createdBy: name,
     sizeBytes: record.sizeBytes,
     ...(days === undefined ? {} : { retentionUntilUtc: new Date(Date.parse(record.createdAtUtc) + days * DAY_MS).toISOString() }),
-    signature: 'signed',
+    signature: changed ? 'stored-copy-changed' : 'signed',
   };
 }
 
