@@ -301,6 +301,9 @@ importers:
       '@neburyx/ee-audit':
         specifier: workspace:*
         version: link:../audit
+      '@neburyx/ee-evidence':
+        specifier: workspace:*
+        version: link:../evidence
       pg:
         specifier: 8.23.1
         version: 8.23.1

@@ -47,6 +47,7 @@ import { createAssistantRouter } from './assistant/router.js';
 import { createViewAnswer } from './assistant/view-answer.js';
 import { productStarterOffer } from './assistant/starter-production.js';
 import { AGENT_PROMPT_ID, AGENT_PROMPT_VERSION, createAgentTurn } from './assistant/agent-turn.js';
+import { evidenceCommands } from '@neburyx/ee-evidence';
 import { applyTracingSetting, createAuditedChatModel, readTracingOptIn, tracingNotice } from '@neburyx/ee-assistant-agent';
 import { loadViewInstructions, type ViewInstructions } from './assistant/view-instructions.js';
 import { loadOverviewInstructions, type OverviewInstructions } from './assistant/overview-instructions.js';
@@ -450,6 +451,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
           }))),
       };
     },
+    commands: evidenceCommands,
     // read when the application mounts the routes, after `configure` and `openStores`: an agent-only load mounts no route of the provider features, and the agent's routes only once its stores are open
     get routeGroups() {
       return [{ routes: [...(agentOnly ? [] : guarded.flatMap((group) => group.routes)), ...(agentRuntime?.routes ?? []), ...(savedListRoute === undefined ? [] : [savedListRoute])] }];

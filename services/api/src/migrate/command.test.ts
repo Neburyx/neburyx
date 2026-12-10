@@ -47,6 +47,14 @@ describe('the migrate command and the AI extension', () => {
     expect(applied.calls).toEqual([{ eeDirectory: EE_FOLDER }]);
   });
 
+  it('applies the migrations of an extension that declares a command exactly as before, and never runs the command', async () => {
+    const run = vi.fn();
+    const withCommand: ProfileExtension = { ...extension, commands: [{ name: 'hello', usage: 'usage: neburyx hello', run }] };
+    const code = await runMigrateCommand({ ...DATABASE, NEBURYX_ASK_API_KEY: 'not-a-real-key' }, { stdout: { write: () => undefined }, stderr: { write: () => undefined }, directory: folder, extensionLoader: { load: async () => withCommand } });
+    expect([code, applied.calls]).toEqual([0, [{ eeDirectory: EE_FOLDER }]]);
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('applies none with no provider or with all three features off, and applies them for the assistant alone', async () => {
     expect((await run({ NEBURYX_AGENT_ENABLED: 'off' })).loaded).toBe(0);
     expect((await run({ NEBURYX_ASK_API_KEY: 'k', NEBURYX_ASK_ENABLED: 'off', NEBURYX_SUMMARY_ENABLED: 'off', NEBURYX_ASSISTANT_ENABLED: 'off', NEBURYX_AGENT_ENABLED: 'off' })).loaded).toBe(0);

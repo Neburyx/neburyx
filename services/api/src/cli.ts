@@ -5,6 +5,8 @@ import { createInterface } from 'node:readline/promises';
 import { runSourceRebindCommand } from './source-rebind/command.js';
 import { runInitCommand } from './init/command.js';
 import { runTestSourceCommand } from './source-test/command.js';
+import { runExtensionCommand } from './profile/extension-command.js';
+import { registeredExtensionLoader } from './profile/extension.js';
 
 const command = parseCommand(process.argv.slice(2));
 
@@ -40,6 +42,11 @@ if (command === 'source') {
     : undefined;
   const code = await runSourceRebindCommand(process.argv.slice(3), process.env, { stdout: process.stdout, stderr: process.stderr, ...(ask === undefined ? {} : { ask }) });
   process.exit(code);
+}
+
+if (command === undefined) {
+  const code = await runExtensionCommand(process.argv.slice(2), process.env, { stdout: process.stdout, stderr: process.stderr }, registeredExtensionLoader());
+  if (code !== undefined) process.exit(code);
 }
 
 if (command === 'api') {

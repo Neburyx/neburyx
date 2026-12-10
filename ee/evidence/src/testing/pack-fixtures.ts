@@ -1,6 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { buildPack, type BuiltPack, type PackInput } from '../build-pack.js';
 import { createLocalSigner } from '../signer.js';
+import { readZip, zipChunks, type ZipEntry } from '../zip.js';
 
 const end = (stableId: string) => ({ sourceId: 'alpha', entityType: 'gadget', stableId });
 const storedRef = { sourceId: 'alpha', type: 'MADE_BY', from: 'gadget', to: 'gadget', stableId: 'r-1' };
@@ -57,3 +58,14 @@ export const testPublicKeyPem = pair.publicKey.export({ type: 'spki', format: 'p
 export const testSigner = createLocalSigner(testPrivateKeyPem);
 
 export const buildSigned = (value: PackInput): Promise<BuiltPack> => buildPack(value, testSigner);
+
+export const joinChunks = (chunks: readonly Uint8Array[]): Uint8Array => Buffer.concat(chunks);
+
+/** The entries of a built pack, to be changed and zipped again. */
+export const entriesOfBuilt = (built: BuiltPack): ZipEntry[] => readZip(joinChunks(built.chunks));
+
+export const zipEntries = (entries: readonly ZipEntry[]): Uint8Array => joinChunks(zipChunks(entries));
+
+export const withEntry = (entries: readonly ZipEntry[], name: string, bytes: Uint8Array | string): ZipEntry[] => entries.map((entry) => (entry.name === name ? { name, bytes: typeof bytes === 'string' ? Buffer.from(bytes) : bytes } : entry));
+
+export const withoutEntry = (entries: readonly ZipEntry[], name: string): ZipEntry[] => entries.filter((entry) => entry.name !== name);

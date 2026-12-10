@@ -374,9 +374,24 @@ export interface MountedStores {
   stopRuns?(): Promise<void>;
 }
 
+/** The streams a command line command writes to. */
+export interface ExtensionCommandIo {
+  readonly stdout: { write(text: string): unknown };
+  readonly stderr: { write(text: string): unknown };
+}
+
+/** A command of the `neburyx` command line that an extension provides. It runs before any configuration is read, and resolves to the exit code of the process. */
+export interface ExtensionCommand {
+  readonly name: string;
+  readonly usage: string;
+  readonly run: (args: readonly string[], env: Readonly<Record<string, string | undefined>>, io: ExtensionCommandIo) => Promise<number>;
+}
+
 export interface ProfileExtension {
   readonly name: string;
   readonly routeGroups: readonly ExtensionRouteGroup[];
+  /** Commands of the command line that this extension provides; absent, it provides none. */
+  readonly commands?: readonly ExtensionCommand[];
   readonly migrationsDirectory?: string;
   /** Hands the extension the API's own logger, before `configure` is called. */
   readonly attachLogger?: (logger: ExtensionLogger) => void;

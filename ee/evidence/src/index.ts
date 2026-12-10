@@ -2,7 +2,7 @@ export { buildPack, PackBuildError } from './build-pack.js';
 export type { BuiltPack, PackInput, PackManifestInput } from './build-pack.js';
 export { readPack } from './read-pack.js';
 export type { ReadPack } from './read-pack.js';
-export { PackZipError } from './zip.js';
+export { PackZipError, zipChunks } from './zip.js';
 export type { ZipEntry } from './zip.js';
 export { checksumsText, sha256Hex } from './checksums.js';
 export { canonicalJson } from './canonical-json.js';
@@ -10,3 +10,7 @@ export { createLocalSigner, PackKeyError, verifyPackSignature } from './signer.j
 export type { PackSigner } from './signer.js';
 export { loadSigningKey, SIGNING_KEY_FILE_VARIABLE } from './signing-key.js';
 export type { SigningKey } from './signing-key.js';
+export { FINDING_CODES, quoteName, verifyPack } from './verify-pack.js';
+export type { Finding, FindingCode, PackReport, VerifyResult } from './verify-pack.js';
+export { evidenceCommands } from './commands.js';
+export { parseVerifyPackArgs, runVerifyPackCommand, VERIFY_PACK_USAGE } from './verify-pack-command.js';

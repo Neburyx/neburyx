@@ -11,8 +11,8 @@ export const SIGNATURE_LENGTH = 64;
 
 /** A key text that cannot make a signer; the message holds no part of the text. */
 export class PackKeyError extends Error {
-  constructor(readonly code: 'not-a-key' | 'wrong-type') {
-    super(code === 'not-a-key' ? 'the text is not a PEM private key' : 'the key is not an Ed25519 key');
+  constructor(readonly code: 'not-a-key' | 'wrong-type', kind: 'private' | 'public' = 'private') {
+    super(code === 'not-a-key' ? `the text is not a PEM ${kind} key` : 'the key is not an Ed25519 key');
     this.name = 'PackKeyError';
   }
 }
