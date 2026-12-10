@@ -21,3 +21,5 @@ export type { EvidenceSettings } from './settings.js';
 export { createEvidenceExtension } from './extension.js';
 export { createCaptureRoute, CAPTURE_AUDIT_ACTION } from './capture-route.js';
 export type { CaptureDeps } from './capture-route.js';
+export { purgeExpiredPacks, PurgeRefusedError, warnIfLoginCannotPurge } from './purge.js';
+export type { PurgeDeps, PurgeResult } from './purge.js';

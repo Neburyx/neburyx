@@ -71,6 +71,24 @@ export async function grantMigrationNames(client: pg.PoolClient, role: string): 
   await client.query(`GRANT EXECUTE ON FUNCTION public.applied_preview_migrations() TO ${client.escapeIdentifier(role)}`);
 }
 
+export async function grantEvidencePurge(client: pg.PoolClient, role: string): Promise<void> {
+  await inTransaction(client, async () => {
+    for (const signature of ['public.evidence_packs_claim(text, timestamptz)', 'public.evidence_packs_purge(text, timestamptz)']) {
+      const found = await client.query(`SELECT to_regprocedure($1) IS NOT NULL AS found`, [signature]);
+      if (found.rows[0]?.found !== true) continue;
+      // only the owner and the current application role keep EXECUTE: a role named by an earlier run loses it
+      const holders = await client.query<{ name: string }>(
+        `SELECT DISTINCT roles.rolname AS name FROM pg_proc AS procs CROSS JOIN LATERAL aclexplode(procs.proacl) AS granted JOIN pg_roles AS roles ON roles.oid = granted.grantee
+         WHERE procs.oid = to_regprocedure($1) AND granted.grantee <> procs.proowner AND roles.rolname <> $2`,
+        [signature, role],
+      );
+      await client.query(`REVOKE EXECUTE ON FUNCTION ${signature} FROM PUBLIC`);
+      for (const holder of holders.rows) await client.query(`REVOKE EXECUTE ON FUNCTION ${signature} FROM ${client.escapeIdentifier(holder.name)}`);
+      await client.query(`GRANT EXECUTE ON FUNCTION ${signature} TO ${client.escapeIdentifier(role)}`);
+    }
+  });
+}
+
 export async function grantQueue(client: pg.PoolClient, role: string): Promise<void> {
   const app = client.escapeIdentifier(role);
   await inTransaction(client, async () => {

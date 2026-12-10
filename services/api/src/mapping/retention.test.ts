@@ -23,6 +23,21 @@ describe('the retention block of the mapping file', () => {
     expect(issues.map((issue) => issue.path)).toContain('retention.exports_days');
   });
 
+  it.each([0, 36501, -1, 1.5, '90'])('refuses %s for the days of evidence packs and names the path, not the value', (value) => {
+    const issues = issuesOf(withRetention({ evidence_packs_days: value }));
+    expect(issues.map((issue) => issue.path)).toContain('retention.evidence_packs_days');
+    expect(JSON.stringify(issues)).not.toContain(`"${String(value)}"`);
+  });
+
+  it('has no period for evidence packs when the block or the key is left out, and keeps the other two as set', () => {
+    expect(parseMapping(fileOf(baseSource()), 'neburyx.yaml').retention).not.toHaveProperty('evidencePacksDays');
+    expect(parseMapping(withRetention({ exports_days: 3 }), 'neburyx.yaml').retention).toEqual({ deletedInvestigationsDays: 30, exportsDays: 3 });
+  });
+
+  it.each([1, 90, 36500])('holds %s days for evidence packs and the other two as set', (value) => {
+    expect(parseMapping(withRetention({ evidence_packs_days: value, exports_days: 3 }), 'neburyx.yaml').retention).toEqual({ deletedInvestigationsDays: 30, exportsDays: 3, evidencePacksDays: value });
+  });
+
   it('refuses a key it does not know and a block that is not a map', () => {
     expect(issuesOf(withRetention({ audit_days: 90 })).map((issue) => issue.path)).toContain('retention.audit_days');
     expect(issuesOf(withRetention(30)).map((issue) => issue.path)).toContain('retention');

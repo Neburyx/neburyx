@@ -6,11 +6,16 @@ export const RETENTION_DEFAULTS: RetentionModel = { deletedInvestigationsDays: 3
 const MIN_RETENTION_DAYS = 1;
 const MAX_RETENTION_DAYS = 365;
 
+/** A sanity cap on the evidence pack period (100 years), not a recommendation: evidence is usually kept for years, so it does not share the cap of the other two. */
+export const MAX_EVIDENCE_PACK_RETENTION_DAYS = 36500;
+
 const days = z.number().int().min(MIN_RETENTION_DAYS).max(MAX_RETENTION_DAYS);
+const evidencePackDays = z.number().int().min(MIN_RETENTION_DAYS).max(MAX_EVIDENCE_PACK_RETENTION_DAYS);
 
 export const retentionSchema = z.strictObject({
   deleted_investigations_days: days.optional(),
   exports_days: days.optional(),
+  evidence_packs_days: evidencePackDays.optional(),
 });
 
 export type RawRetention = z.infer<typeof retentionSchema>;
@@ -19,6 +24,7 @@ export function resolveRetention(raw: RawRetention | undefined): RetentionModel 
   return {
     deletedInvestigationsDays: raw?.deleted_investigations_days ?? RETENTION_DEFAULTS.deletedInvestigationsDays,
     exportsDays: raw?.exports_days ?? RETENTION_DEFAULTS.exportsDays,
+    ...(raw?.evidence_packs_days === undefined ? {} : { evidencePacksDays: raw.evidence_packs_days }),
   };
 }
 

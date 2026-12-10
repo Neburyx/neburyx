@@ -21,6 +21,7 @@ import { MappingError } from './mapping/diagnostics.js';
 import { loadMappingFile } from './mapping/load.js';
 import { createDevReloader, type DevReloader } from './mapping/dev-reload.js';
 import { createLiveMapping } from './mapping/live.js';
+import { retentionOf } from './mapping/retention.js';
 import { createSwitchableGate } from './gate/switchable-gate.js';
 import { createSchemaReadTally } from './gate/schema-read-tally.js';
 import { causeOf, EXTENSION_CONFIGURE_FAILED_MESSAGE, EXTENSION_LOGGER_FAILED_MESSAGE, loadProfileExtension, registeredExtensionLoader, type ExtensionLoader } from './profile/extension.js';
@@ -307,9 +308,10 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       return { exitCode: 1 };
     }
     if (extension.configure !== undefined) {
+      const { evidencePacksDays } = retentionOf(mapping);
       let outcome;
       try {
-        outcome = await extension.configure(mapping.ai ?? {}, env, { sourceIds: mapping.sources.map((source) => source.id), budgets: configureBudgets(mapping.sources), typeDescriptions: Object.fromEntries(mapping.sources.map((source) => [source.id, typeDescriptionsOf(source)])), ...(providerOff && !agentWanted ? { evidenceOnly: true } : {}), features: providerOff ? { ask: false, summary: false, assistant: false } : { ask: enablement.ask, summary: enablement.summary, assistant: enablement.providerConfigured && enablement.assistant }, ...(agentWanted ? { agent: { wanted: true, explicit: agentSettings.agent === 'on', only: agentOnly } } : {}) });
+        outcome = await extension.configure(mapping.ai ?? {}, env, { sourceIds: mapping.sources.map((source) => source.id), budgets: configureBudgets(mapping.sources), ...(evidencePacksDays === undefined ? {} : { retention: { evidencePacksDays } }), typeDescriptions: Object.fromEntries(mapping.sources.map((source) => [source.id, typeDescriptionsOf(source)])), ...(providerOff && !agentWanted ? { evidenceOnly: true } : {}), features: providerOff ? { ask: false, summary: false, assistant: false } : { ask: enablement.ask, summary: enablement.summary, assistant: enablement.providerConfigured && enablement.assistant }, ...(agentWanted ? { agent: { wanted: true, explicit: agentSettings.agent === 'on', only: agentOnly } } : {}) });
       } catch (error) {
         io.logger.error({ event: 'profile.extension_configure_failed', cause: causeOf(error) }, 'enterprise extension could not be configured');
         io.stderr.write(`${EXTENSION_CONFIGURE_FAILED_MESSAGE}\n`);
@@ -401,6 +403,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     }
     // the extension's own stores are made with the same login; it builds no audit sink, and its events go through the queue and the durable writer below
     openedStores = extension?.openStores?.(auditContext);
+    await openedStores?.ready?.();
     const audit = wireAudit({ sinkNames: config.auditSinks, store: auditStore, settings: auditSettingsOf(config), logger: io.logger });
     auditQueue = audit.queue;
     extension?.attachAudit?.(audit.queue.sink);
@@ -439,8 +442,13 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     seedFromStartup(reachability, results);
     const problem = (io.startupProblem ?? startupProblem)(results);
     if (problem !== undefined) throw new StartupStop(problem);
-    const tasks = io.tasks ?? maintenanceTasks({ store: openedStore, exports: openedStore, files: exportFiles, audit: privilegedAuditOf(seams), logger: io.logger });
-    validateTasks(tasks);
+    const tasks = io.tasks ?? [...maintenanceTasks({ store: openedStore, exports: openedStore, files: exportFiles, audit: privilegedAuditOf(seams), logger: io.logger }), ...(extension?.maintenanceTasks?.({ audit: privilegedAuditOf(seams), logger: io.logger }) ?? [])];
+    try {
+      validateTasks(tasks);
+    } catch (error) {
+      if (error instanceof TaskConfigError) throw new StartupStop(error.message);
+      throw error;
+    }
     jobs = await (io.startJobRunner ?? startJobRunner)(
       config.databaseUrl,
       tasks,

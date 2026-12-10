@@ -1,4 +1,4 @@
-import type { AuditSink, ConfigureOutcome, ConfigureWarning, ExtensionCommand, MountedStores, ProfileExtension } from '@neburyx/contracts';
+import type { AuditSink, ConfigureOutcome, ConfigureWarning, ExtensionCommand, ExtensionTaskContext, MountedStores, ProfileExtension } from '@neburyx/contracts';
 
 /** The members that hold one value for the whole application: each is taken from the one member that defines it. */
 const SINGLE_VALUED = ['migrationsDirectory', 'askClassifier', 'caseSummarizer', 'askFolder', 'aiAvailability', 'hasSavedCheckedList', 'evidencePacks'] as const;
@@ -27,6 +27,7 @@ export function composeProfileExtensions(members: readonly ProfileExtension[]): 
     const hooks = members.map(pick).filter((hook): hook is (value: T) => void => hook !== undefined);
     return hooks.length === 0 ? undefined : (value) => hooks.forEach((hook) => hook(value));
   };
+  const taskMakers = members.filter((member) => member.maintenanceTasks !== undefined);
   const configures = members.filter((member) => member.configure !== undefined);
   const openers = members.filter((member) => member.openStores !== undefined);
 
@@ -42,6 +43,7 @@ export function composeProfileExtensions(members: readonly ProfileExtension[]): 
       return members.flatMap((member) => member.routeGroups);
     },
     ...(commands.length === 0 ? {} : { commands }),
+    ...(taskMakers.length === 0 ? {} : { maintenanceTasks: (context: ExtensionTaskContext) => taskMakers.flatMap((member) => member.maintenanceTasks?.(context) ?? []) }),
     ...(attachLogger === undefined ? {} : { attachLogger }),
     ...(attachAudit === undefined ? {} : { attachAudit }),
     ...(attachDurableAudit === undefined ? {} : { attachDurableAudit }),
@@ -83,6 +85,9 @@ export function composeProfileExtensions(members: readonly ProfileExtension[]): 
             return {
               close: async () => rejection(await Promise.allSettled(opened.map((stores) => stores.close()))),
               stopRuns: async () => rejection(await Promise.allSettled(opened.map((stores) => stores.stopRuns?.()))),
+              ready: async () => {
+                await Promise.all(opened.map((stores) => stores.ready?.()));
+              },
             };
           },
         }),

@@ -7,7 +7,7 @@ import { DOCS_FOLDER, GUIDE_PATH, guideBlocks, guideTable, guideText, unticked }
 import { BUDGET_DEFAULTS, budgetsSchema, RANKED_READ_MAX_NEIGHBORS, VALUE_BYTES_CEILING, VALUE_BYTES_DEFAULT, VALUE_BYTES_MINIMUM } from './budgets.js';
 import { MappingError } from './diagnostics.js';
 import { parseMapping } from './load.js';
-import { RETENTION_DEFAULTS, retentionSchema } from './retention.js';
+import { MAX_EVIDENCE_PACK_RETENTION_DAYS, RETENTION_DEFAULTS, retentionSchema } from './retention.js';
 import { mappingFileSchema } from './schema.js';
 
 function unwrap(schema: z.ZodType): z.ZodType {
@@ -129,9 +129,10 @@ describe('the key tables', () => {
 });
 
 describe('the retention table', () => {
-  const KEYS: Readonly<Record<string, keyof typeof RETENTION_DEFAULTS>> = {
+  const KEYS: Readonly<Record<string, keyof typeof RETENTION_DEFAULTS | undefined>> = {
     deleted_investigations_days: 'deletedInvestigationsDays',
     exports_days: 'exportsDays',
+    evidence_packs_days: undefined,
   };
 
   it('states the range and the default of each key as the product has them', () => {
@@ -141,10 +142,12 @@ describe('the retention table', () => {
     for (const row of rows) {
       const key = unticked(row[0] ?? '');
       const field = KEYS[key];
-      if (field === undefined) throw new Error(`no retention key ${key}`);
-      expect(Number(/The default is (\d+)/.exec(row[2] ?? '')?.[1])).toBe(RETENTION_DEFAULTS[field]);
-      for (const days of [1, 365]) expect(retentionSchema.safeParse({ [key]: days }).success).toBe(true);
-      for (const days of [0, 366, 1.5]) expect(retentionSchema.safeParse({ [key]: days }).success).toBe(false);
+      if (!(key in KEYS)) throw new Error(`no retention key ${key}`);
+      const top = field === undefined ? MAX_EVIDENCE_PACK_RETENTION_DAYS : 365;
+      if (field === undefined) expect(row[2]).toContain('There is no default');
+      else expect(Number(/The default is (\d+)/.exec(row[2] ?? '')?.[1])).toBe(RETENTION_DEFAULTS[field]);
+      for (const days of [1, top]) expect(retentionSchema.safeParse({ [key]: days }).success).toBe(true);
+      for (const days of [0, top + 1, 1.5]) expect(retentionSchema.safeParse({ [key]: days }).success).toBe(false);
     }
   });
 });

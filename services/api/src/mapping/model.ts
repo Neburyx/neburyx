@@ -223,6 +223,8 @@ export interface SourceModel {
 export interface RetentionModel {
   readonly deletedInvestigationsDays: number;
   readonly exportsDays: number;
+  /** Absent when the operator did not set it: evidence packs are then kept for ever. */
+  readonly evidencePacksDays?: number;
 }
 
 export interface MappingModel {

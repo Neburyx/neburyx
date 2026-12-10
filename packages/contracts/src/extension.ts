@@ -331,6 +331,8 @@ export interface ConfigureContext {
   /** The extension is loaded for the evidence settings alone: no provider feature wants it and the agent is not wanted. It then has nothing of its own to serve. Absent or false, it serves what it served before. */
   readonly evidenceOnly?: boolean;
   readonly budgets?: Readonly<Record<string, ConfigureSourceBudgets>>;
+  /** The retention settings an extension acts on; absent, or with no `evidencePacksDays`, the operator set none and evidence packs are kept for ever. */
+  readonly retention?: { readonly evidencePacksDays?: number };
   /** The types of each source with the description the mapping gives each, so that the extension can say at start-up which descriptions it will not use. */
   readonly typeDescriptions?: Readonly<Record<string, TypeDescriptions>>;
 }
@@ -381,6 +383,8 @@ export interface MountedStores {
   close(): Promise<void>;
   /** Ends the runs this process owns, each with its closing event, and closes their stores; called first on shutdown, while the sources and the audit queues are still open. */
   stopRuns?(): Promise<void>;
+  /** Start-up checks that only warn; the application awaits it before it serves. It never throws. */
+  ready?(): Promise<void>;
 }
 
 /** The streams a command line command writes to. */
@@ -396,11 +400,27 @@ export interface ExtensionCommand {
   readonly run: (args: readonly string[], env: Readonly<Record<string, string | undefined>>, io: ExtensionCommandIo) => Promise<number>;
 }
 
+/** A task of the job runner that an extension provides: its name, a cron schedule and what it runs. */
+export interface ExtensionTask {
+  readonly name: string;
+  /** A cron expression, as the job runner reads it. */
+  readonly schedule: string;
+  readonly run: () => Promise<void>;
+}
+
+/** What the application hands an extension to build its tasks: the audit writer for privileged actions (an event inserted through the transaction it is given) and the logger. */
+export interface ExtensionTaskContext {
+  readonly audit: AuditSink;
+  readonly logger: ExtensionLogger;
+}
+
 export interface ProfileExtension {
   readonly name: string;
   readonly routeGroups: readonly ExtensionRouteGroup[];
   /** The store of evidence packs, once the extension has opened it; absent before that and when the settings leave packs unavailable. A store given to the application through its seams wins over it, and the Community default is used when there is none. */
   readonly evidencePacks?: () => EvidencePackStore | undefined;
+  /** The tasks of the job runner that this extension provides, asked for once at start-up; absent, it provides none. A task checks its own settings when it runs. */
+  readonly maintenanceTasks?: (context: ExtensionTaskContext) => readonly ExtensionTask[];
   /** Commands of the command line that this extension provides; absent, it provides none. */
   readonly commands?: readonly ExtensionCommand[];
   readonly migrationsDirectory?: string;

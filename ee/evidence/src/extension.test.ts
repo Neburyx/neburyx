@@ -56,4 +56,24 @@ describe('the evidence extension', () => {
     await configure(quiet, {});
     await expect(quiet.openStores?.({} as StoreContext).close()).resolves.toBeUndefined();
   });
+
+  it('provides one daily purge task, which removes nothing and calls neither the audit nor the store when evidence is not ready or no period is set', async () => {
+    const audit = { record: () => Promise.reject(new Error('the audit must not be called')) };
+    const logger = { warn: () => undefined };
+    const tasks = (extension: ReturnType<typeof createEvidenceExtension>) => extension.maintenanceTasks?.({ audit, logger }) ?? [];
+    const extension = createEvidenceExtension();
+    expect(tasks(extension).map((task) => [task.name, task.schedule])).toEqual([['purge-expired-evidence-packs', '53 3 * * *']]);
+    await expect(Promise.all(tasks(extension).map((task) => task.run()))).resolves.toBeDefined();
+    const unset = createEvidenceExtension();
+    await configure(unset, { [KEY]: keyFile, [STORE]: root });
+    const opened = unset.openStores?.({ databaseUrl: 'postgres://nobody@127.0.0.1:1/none', connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, onConnectionError: () => undefined } as StoreContext);
+    try {
+      await expect(Promise.all(tasks(unset).map((task) => task.run()))).resolves.toBeDefined();
+    } finally {
+      await opened?.close();
+    }
+    const notReady = createEvidenceExtension();
+    await notReady.configure?.({} as AiSettings, {}, { sourceIds: [], retention: { evidencePacksDays: 30 } } as ConfigureContext);
+    await expect(Promise.all(tasks(notReady).map((task) => task.run()))).resolves.toBeDefined();
+  });
 });

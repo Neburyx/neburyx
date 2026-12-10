@@ -73,8 +73,9 @@ describe('the audit_events table of the preview', () => {
 
   it('has one index on each of actor, action, investigation and source with the time descending, one on the trace ID, and no foreign key', async () => {
     const database = await migratedWithPreview();
-    const indexes = await rows(database.ownerUrl, `SELECT indexdef FROM pg_indexes WHERE tablename = 'audit_events' AND indexname <> 'audit_events_pkey' ORDER BY indexname`);
+    const indexes = await rows(database.ownerUrl, `SELECT indexdef FROM pg_indexes WHERE tablename = 'audit_events' AND indexname NOT IN ('audit_events_pkey', 'audit_events_purge_pack') ORDER BY indexname`);
     expect(indexes.map((entry) => String(entry['indexdef']).replace(/^.*\((.*)\)$/, '$1'))).toEqual(['action, at DESC', 'actor_id, at DESC', 'investigation_id, at DESC', 'source_id, at DESC', 'trace_id']);
+    expect(await rows(database.ownerUrl, `SELECT indexdef FROM pg_indexes WHERE indexname = 'audit_events_purge_pack'`)).toHaveLength(1);
     expect(await rows(database.ownerUrl, `SELECT 1 FROM pg_constraint WHERE conrelid = 'audit_events'::regclass AND contype = 'f'`)).toEqual([]);
   });
 

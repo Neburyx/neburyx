@@ -92,18 +92,19 @@ Each table lists every key the product accepts at that level. "Required" means t
 | Key | Required | What it does |
 |---|---|---|
 | `sources` | yes | The list of sources. The product reads every source in the file |
-| `retention` | no | How long deleted investigations and export files are kept. It belongs to the deployment, not to a source |
+| `retention` | no | How long deleted investigations, export files and evidence packs are kept. It belongs to the deployment, not to a source |
 | `ai` | no | The older switch of the AI preview, which decides the Enterprise edition and audit together with `NEBURYX_PROFILE=enterprise`; the AI features do not need it |
 
 ### Retention
 
-The `retention` block is optional, and so is each key in it. Each is a whole number of days from 1 to 365. The settings are described in [configuration](configuration.md#retention).
+The `retention` block is optional, and so is each key in it. Each of the first two is a whole number of days from 1 to 365; `evidence_packs_days` is a whole number of days from 1 to 36500 (a sanity cap of about a hundred years, not a recommendation). A change to any of them applies after the API restarts. The settings are described in [configuration](configuration.md#retention).
 
 <!-- keys: retention -->
 | Key | Required | What it does |
 |---|---|---|
 | `deleted_investigations_days` | no | How many days after a person deletes an investigation it can still be restored. The default is 30 |
 | `exports_days` | no | How many days a file made by an export is kept. The default is 7 |
+| `evidence_packs_days` | no | How many days a stored evidence pack is kept before a daily task removes it. There is no default: left out, packs are kept for ever |
 
 ### The ai section
 

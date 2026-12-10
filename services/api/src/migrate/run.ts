@@ -4,7 +4,7 @@ import { Migrator, NO_MIGRATIONS } from 'kysely/migration';
 import pg from 'pg';
 import { connectionCause, isConnectionError, type ConnectionCause } from '../database-errors.js';
 import { createAddressCache, lookupStream } from '../db/lookup.js';
-import { appliedNames, EE_HISTORY_TABLE, EE_LOCK_TABLE, grantDefaultsOnce, grantMigrationNames, grantQueue, historyTablesExist, protectHistory, roleExists, tableExists } from './grants.js';
+import { appliedNames, EE_HISTORY_TABLE, EE_LOCK_TABLE, grantDefaultsOnce, grantEvidencePurge, grantMigrationNames, grantQueue, historyTablesExist, protectHistory, roleExists, tableExists } from './grants.js';
 import { sqlFileProvider } from './provider.js';
 
 export interface MigrateOptions {
@@ -165,6 +165,12 @@ async function runEePhase(pool: pg.Pool, db: Kysely<unknown>, directory: string,
     const failed = results?.find((result) => result.status === 'Error');
     if (failed) return { status: 'ee-migration-failed', file: failed.migrationName };
     if (error) return { status: isLost(error) ? 'unreachable' : 'ee-failed' };
+    const grant = await pool.connect();
+    try {
+      await grantEvidencePurge(grant, appRole);
+    } finally {
+      grant.release();
+    }
     return { status: 'done', applied: (results ?? []).filter((result) => result.status === 'Success').map((result) => result.migrationName) };
   } catch (error) {
     return { status: isLost(error) ? 'unreachable' : 'ee-failed' };

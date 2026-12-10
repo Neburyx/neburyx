@@ -24,12 +24,14 @@ How long deleted things are kept. The block is optional, and so is each key in i
 retention:
   deleted_investigations_days: 30
   exports_days: 7
+  # evidence_packs_days: 730   # no default: left out, evidence packs are kept for ever
 ```
 
 | Key | Default | Range | What it sets |
 |---|---|---|---|
 | `retention.deleted_investigations_days` | 30 | 1 to 365 | How many days after a person deletes an investigation it can still be restored. The investigation leaves the ordinary lists at once and is listed under Deleted. When the days have passed it can no longer be restored, whether or not the daily clean-up has run, and the clean-up removes it with its draft and its named views. |
 | `retention.exports_days` | 7 | 1 to 365 | How many days a file made by an export is kept. |
+| `retention.evidence_packs_days` | none (kept for ever) | 1 to 36500 | How many days a stored evidence pack is kept. Left out, no pack is ever removed. Set, a daily task removes each pack created longer ago than that, after writing an `evidence.pack.purge` audit event for it in the same transaction; a pack inside the period stays, and a pack whose record and file do not match is left. The upper bound is a sanity cap, not a recommendation. The task needs a database login for the application that is neither the table owner nor a member of the owner role (the usual split between the migration login and the application login); with one login for both, no pack is removed and, when the evidence feature is loaded, the start logs one warning. |
 
 Changing a retention setting does not change any source, so saved work is not reported as made under another mapping. A change applies to what is deleted after the API restarts; an investigation that was already deleted keeps the purge date it was given.
 

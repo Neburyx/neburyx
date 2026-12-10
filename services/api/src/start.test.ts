@@ -100,6 +100,48 @@ describe('the maintenance tasks at start', () => {
     if ('app' in result) await result.app.close();
   });
 
+  it('adds the tasks of the loaded extension after the four shipped tasks, handing them the privileged audit writer', async () => {
+    const { seen, startJobRunner } = runnerSeen();
+    const handed: unknown[] = [];
+    const extension: ProfileExtension = { name: 'tasks', routeGroups: [], maintenanceTasks: (context) => (handed.push(Object.keys(context).sort()), [{ name: 'purge-expired-evidence-packs', schedule: '53 3 * * *', run: () => Promise.resolve() }]) };
+    const run = io({ startJobRunner, extensionLoader: { load: async () => extension } });
+    delete (run.io as { tasks?: unknown }).tasks;
+    const result = await start({ ...DATABASE_ENV, NEBURYX_EVIDENCE_STORE_DIR: '/var/packs' }, run.io);
+    expect(result.exitCode).toBe(0);
+    expect(seen[0]?.tasks.map((task) => task.name)).toEqual(['purge-deleted-investigations', 'remove-purged-files', 'purge-deleted-patterns', 'expire-exports', 'purge-expired-evidence-packs']);
+    expect(seen[0]?.tasks.at(-1)?.schedule).toBe('53 3 * * *');
+    expect(handed).toEqual([['audit', 'logger']]);
+    if ('app' in result) await result.app.close();
+  });
+
+  it('refuses to start, naming the task, when an extension task has the name of a shipped one', async () => {
+    const extension: ProfileExtension = { name: 'tasks', routeGroups: [], maintenanceTasks: () => [{ name: 'expire-exports', schedule: '1 1 * * *', run: () => Promise.resolve() }] };
+    const run = io({ extensionLoader: { load: async () => extension } });
+    delete (run.io as { tasks?: unknown }).tasks;
+    const result = await start({ ...DATABASE_ENV, NEBURYX_EVIDENCE_STORE_DIR: '/var/packs' }, run.io);
+    expect(result.exitCode).toBe(1);
+    expect(run.errors.join('')).toBe('invalid configuration: task expire-exports registered twice\n');
+  });
+
+  it('refuses to start when two extensions of one composition offer a task of the same name', async () => {
+    const task = { name: 'purge-expired-evidence-packs', schedule: '53 3 * * *', run: () => Promise.resolve() };
+    const members: ProfileExtension[] = [{ name: 'one', routeGroups: [], maintenanceTasks: () => [task] }, { name: 'two', routeGroups: [], maintenanceTasks: () => [task] }];
+    const run = io({ extensionLoader: { load: async () => composeProfileExtensions(members) } });
+    delete (run.io as { tasks?: unknown }).tasks;
+    const result = await start({ ...DATABASE_ENV, NEBURYX_EVIDENCE_STORE_DIR: '/var/packs' }, run.io);
+    expect(result.exitCode).toBe(1);
+    expect(run.errors.join('')).toBe('invalid configuration: task purge-expired-evidence-packs registered twice\n');
+  });
+
+  it('hands the runner an injected list as it is with an extension loaded too', async () => {
+    const { seen, startJobRunner } = runnerSeen();
+    const extension: ProfileExtension = { name: 'tasks', routeGroups: [], maintenanceTasks: () => [{ name: 'from-extension', schedule: '1 1 * * *', run: () => Promise.resolve() }] };
+    const run = io({ startJobRunner, extensionLoader: { load: async () => extension }, tasks: [{ name: 'mine', run: () => Promise.resolve() }] });
+    const result = await start({ ...DATABASE_ENV, NEBURYX_EVIDENCE_STORE_DIR: '/var/packs' }, run.io);
+    expect(seen).toEqual([{ tasks: [{ name: 'mine' }] }]);
+    if ('app' in result) await result.app.close();
+  });
+
   it('hands the runner an injected list as it is, and builds no shipped task', async () => {
     const { seen, startJobRunner } = runnerSeen();
     const run = io({ startJobRunner, tasks: [{ name: 'mine', run: () => Promise.resolve() }] });
@@ -400,6 +442,32 @@ describe('the enterprise extension at start', () => {
       expect(rig.events).toEqual(['configure', 'open-store']);
       expect(rig.calls).toEqual([{ settings: AI, env: { ...CONFIGURED, NEBURYX_AGENT_ENABLED: 'off' }, context: { sourceIds: [], budgets: {}, typeDescriptions: {}, features: { ask: true, summary: true, assistant: false } } }]);
       if (result.exitCode === 0) await result.app.close();
+    });
+
+    it('hands the extension the evidence pack period when it is set, and nothing about retention when it is not', async () => {
+      const withPeriod = join(folder, 'retention-set.yaml');
+      writeFileSync(withPeriod, stringify({ sources: [], ai: AI, retention: { evidence_packs_days: 90, exports_days: 3 } }));
+      const set = configuring(async () => ({ ok: true }));
+      const first = await start({ ...CONFIGURED, NEBURYX_CONFIG: withPeriod, NEBURYX_AGENT_ENABLED: 'off' }, set.io);
+      expect(first.exitCode).toBe(0);
+      expect(set.calls.map((call) => (call.context as { retention?: unknown }).retention)).toEqual([{ evidencePacksDays: 90 }]);
+      if (first.exitCode === 0) await first.app.close();
+      const unset = configuring(async () => ({ ok: true }));
+      const second = await start({ ...CONFIGURED, NEBURYX_AGENT_ENABLED: 'off' }, unset.io);
+      expect(second.exitCode).toBe(0);
+      expect(unset.calls.map((call) => Object.keys(call.context as object))).toEqual([expect.not.arrayContaining(['retention'])]);
+      if (second.exitCode === 0) await second.app.close();
+    });
+
+    it.each([['zero', 0], ['one past the cap', 36501], ['a word', 'ninety']])('refuses to start naming the key and not the value when evidence_packs_days is %s, before the extension is configured', async (name, value) => {
+      const bad = join(folder, `retention-bad-${name.replaceAll(' ', '-')}.yaml`);
+      writeFileSync(bad, stringify({ sources: [], ai: AI, retention: { evidence_packs_days: value } }));
+      const rig = configuring(async () => ({ ok: true }));
+      const result = await start({ ...CONFIGURED, NEBURYX_CONFIG: bad, NEBURYX_AGENT_ENABLED: 'off' }, rig.io);
+      expect(result.exitCode).not.toBe(0);
+      expect(rig.events).toEqual([]);
+      expect(rig.errors.join('')).toContain('retention.evidence_packs_days');
+      expect(rig.errors.join('').replace(bad, '')).not.toContain(String(value));
     });
 
     it('logs each warning of a successful configure at warn level with its event name, and goes on', async () => {
