@@ -1,0 +1,50 @@
+import type { PackInput } from '../build-pack.js';
+
+const end = (stableId: string) => ({ sourceId: 'alpha', entityType: 'gadget', stableId });
+const storedRef = { sourceId: 'alpha', type: 'MADE_BY', from: 'gadget', to: 'gadget', stableId: 'r-1' };
+
+export const node = (id: string, value: unknown = 'x') => ({
+  ref: end(id),
+  display: { title: `Gadget ${id}`, type: 'gadget' },
+  properties: [{ key: 'title', value, dataClass: 'text' as const, masked: false }],
+  qualityFlags: [],
+  provenanceRefs: [],
+  authorization: { canInspect: true, canExport: true },
+});
+
+const edge = {
+  ref: storedRef,
+  from: end('a'),
+  to: end('b'),
+  type: 'MADE_BY',
+  direction: 'from-to' as const,
+  semantics: 'stored' as const,
+  properties: [],
+  evidenceRefs: ['ev-1', 'ev-2'],
+  qualityFlags: [],
+};
+
+export const query = { templateId: 'neighbors', templateVersion: 2, templateSha256: 'a'.repeat(64), params: { id: 'g-1' }, completedAt: '2026-12-09T10:00:01Z', partial: false };
+
+export const input = (overrides: Partial<PackInput> = {}): PackInput => ({
+  manifest: {
+    packId: 'pack-1',
+    investigationId: 'inv-1',
+    sourceId: 'alpha',
+    capturedAtUtc: '2026-12-09T10:00:00Z',
+    captureWindow: { from: '2026-12-09T10:00:00Z', to: '2026-12-09T10:00:05Z' },
+    sourceReadContext: { database: 'neo4j', serverVersion: '5.26.0', bookmarks: ['bm-1'] },
+    policy: { version: 7, principalRef: 'principal-1', redactionProfile: 'investigator' },
+    completeness: { partial: false, unavailableEvidenceRefs: [] },
+    retention: { class: 'customer-default', legalHold: false },
+    generator: { neburyxVersion: '0.2.0' },
+  },
+  elements: [
+    { kind: 'node', element: node('g-1') },
+    { kind: 'node', element: node('g-2') },
+    { kind: 'edge', element: edge },
+  ],
+  evidence: [{ edgeRef: storedRef, evidenceRefs: ['ev-1', 'ev-2'] }],
+  queries: [query],
+  ...overrides,
+});

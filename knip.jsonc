@@ -8,6 +8,7 @@
     "ee/ai-runtime": {},
     "ee/assistant-agent": {},
     "ee/audit": {},
+    "ee/evidence": {},
     "services/api": {
       // Mounted into the built image and run by node there, by the image test; no source imports it.
       "ignore": ["src/image/library-smoke.mjs"],
