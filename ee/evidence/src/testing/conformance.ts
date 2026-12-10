@@ -78,6 +78,26 @@ export function runStoreConformance(label: string, factory: StoreConformanceFact
       await withStore(checkDuplicateRefused);
     });
 
+    it('runs the step of an append with the stored record, keeps the pack when the step resolves and keeps nothing when it rejects', async () => {
+      await withStore(async (store) => {
+        const kept = await pack(1);
+        const seen: string[] = [];
+        const record = await store.append(kept.input, [kept.bytes], (stored) => {
+          seen.push(stored.packId);
+          return Promise.resolve();
+        });
+        expect(seen).toEqual([kept.input.packId]);
+        expect((await store.read(kept.input.packId))?.record).toEqual(record);
+        const refused = await pack(2);
+        const failure = new Error('the step failed');
+        await expect(store.append(refused.input, [refused.bytes], () => Promise.reject(failure))).rejects.toBe(failure);
+        await expect(store.read(refused.input.packId)).resolves.toBeUndefined();
+        expect((await store.list({ limit: 10 })).packs.map((listed) => listed.packId)).toEqual([kept.input.packId]);
+        // the id is free again: the same pack can be appended
+        await expect(store.append(refused.input, [refused.bytes])).resolves.toMatchObject({ packId: refused.input.packId });
+      });
+    });
+
     it('has no member that updates a pack or removes one', async () => {
       await withStore(checkNoRemovalMember);
     });

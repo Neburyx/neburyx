@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
-import { EvidenceUnavailableError, type EvidencePackStore, type EvidenceUnavailableReason, type ProfileExtension } from '@neburyx/contracts';
+import { EvidenceUnavailableError, type AuditSink, type EvidencePackStore, type EvidenceUnavailableReason, type ProfileExtension } from '@neburyx/contracts';
 import pg from 'pg';
+import { createCaptureRoute } from './capture-route.js';
 import { evidenceCommands } from './commands.js';
 import { createLocalEvidencePackStore } from './local-store.js';
 import { loadEvidenceSettings, type EvidenceSettings } from './settings.js';
@@ -16,15 +17,31 @@ const unavailable = (reason: Reason): EvidencePackStore => {
 };
 
 /**
- * The extension of the evidence pack code: the commands of the command line, the table of the stored packs, and the store itself once the two settings are in place. It mounts no route; the routes of the later features are added as route groups.
+ * The extension of the evidence pack code: the commands of the command line, the table of the stored packs, and the store itself once the two settings are in place. It mounts the route that captures a pack; the routes that list and download one come with their own features.
  */
 export function createEvidenceExtension(): ProfileExtension {
   let settings: EvidenceSettings | undefined;
   let store: EvidencePackStore | undefined;
+  let durableAudit: AuditSink | undefined;
 
   return {
     name: 'evidence',
-    routeGroups: [],
+    routeGroups: [
+      {
+        routes: [
+          createCaptureRoute({
+            current: () => {
+              if (settings?.state === 'ready' && store !== undefined) return { ready: true, store, signer: settings.signer };
+              return { ready: false, reason: settings?.state === 'unconfigured' ? settings.reason : 'not-configured' };
+            },
+            audit: () => durableAudit,
+          }),
+        ],
+      },
+    ],
+    attachDurableAudit: (writer) => {
+      durableAudit = writer;
+    },
     commands: evidenceCommands,
     migrationsDirectory: MIGRATIONS_DIRECTORY,
     evidencePacks: () => {

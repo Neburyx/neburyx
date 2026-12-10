@@ -50,6 +50,7 @@ const CALLS: Readonly<Record<string, (rig: Rig, target: Target, id: string, view
   'PUT /v1/investigations/:id/draft': (rig, target, id) => rig.app.inject({ method: 'PUT', url: `/v1/investigations/${id}/draft`, headers: { ...json, 'if-match': `"${target.draftVersion}"` }, payload: { ...target.document, notes: 'x' } }),
   'POST /v1/investigations/:id/status': (rig, _t, id) => rig.app.inject({ method: 'POST', url: `/v1/investigations/${id}/status`, headers: json, payload: { status: 'closed', expectedVersion: 2 } }),
   'POST /v1/investigations/:id/restore': (rig, _t, id) => rig.restoreInvestigation(id, 2),
+  'POST /v1/investigations/:id/evidence-packs': (rig, _t, id) => rig.app.inject({ method: 'POST', url: `/v1/investigations/${id}/evidence-packs`, headers: { ...json, 'idempotency-key': 'capture-deleted-00000001-abc' }, payload: { entities: [] } }),
   'GET /v1/investigations/:id/views': (rig, _t, id) => rig.get(`/v1/investigations/${id}/views`),
   'POST /v1/investigations/:id/views': (rig, target, id) => rig.app.inject({ method: 'POST', url: `/v1/investigations/${id}/views`, headers: { ...json, 'if-match': `"${target.draftVersion}"` }, payload: { name: 'New', notes: null } }),
   'PUT /v1/investigations/:id/views/:viewId': (rig, _t, id, viewId) => rig.renameView(id, viewId, 1, 'Renamed'),
@@ -82,6 +83,19 @@ describe('a deleted investigation, route by route, against Postgres', () => {
     const deleted = errorOf(await call(rig, target, target.id, target.viewId));
     expect(unknown.status).toBe(404);
     expect(deleted).toEqual(unknown);
+    expect(await snapshot(rig)).toBe(before);
+    await rig.app.close();
+  });
+
+  it('answers the refusal of a build with no evidence code the same for a deleted investigation and an unknown one, and writes nothing', async () => {
+    const rig = await running();
+    const target = await deletedTarget(rig);
+    const before = await snapshot(rig);
+    const call = CALLS['POST /v1/investigations/:id/evidence-packs'];
+    if (call === undefined) throw new Error('no call for the capture route');
+    const unknown = errorOf(await call(rig, target, UNKNOWN, UNKNOWN));
+    expect(unknown.status).toBe(503);
+    expect(errorOf(await call(rig, target, target.id, target.viewId))).toEqual(unknown);
     expect(await snapshot(rig)).toBe(before);
     await rig.app.close();
   });

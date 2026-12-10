@@ -112,6 +112,11 @@ export const CASE_SUMMARY_OUTCOMES = ['ok', 'tooLarge', 'timeLimit', 'unavailabl
  * What a click of the case summary leaves in its closing audit event: how many elements the request named, the SHA-256 of their references (so one request is told from another without holding a reference), the
  * calls made, the model and prompt that were used, and how it ended; never an instruction, the text sent, a reply or an element.
  */
+/** What a capture of an evidence pack left: the pack, its hash, how many elements it holds and its size; never a value, a name or a path. */
+const evidencePackAuditDetailSchema = z.strictObject({ packId: z.string().min(1), sha256: z.string().regex(/^[0-9a-f]{64}$/), nodes: wholeCount, edges: wholeCount, sizeBytes: wholeCount });
+
+export type EvidencePackAuditDetail = z.infer<typeof evidencePackAuditDetailSchema>;
+
 export const caseSummaryAuditDetailSchema = z.strictObject({
   elements: wholeCount,
   elementsSha256: sha256Hex,
@@ -385,6 +390,7 @@ export const auditDetailSchema = z.union([
   z.strictObject({ ai: aiAuditDetailSchema }),
   z.strictObject({ askRun: askRunAuditDetailSchema }),
   z.strictObject({ summary: caseSummaryAuditDetailSchema }),
+  z.strictObject({ evidencePack: evidencePackAuditDetailSchema }),
   z.strictObject({ notes: notesAuditDetailSchema }),
   z.strictObject({ turn: assistantTurnAuditDetailSchema }),
   z.strictObject({ threadClear: threadClearAuditDetailSchema }),
@@ -436,6 +442,8 @@ export type AuditDetail =
   | { readonly cut?: never; readonly step?: never; readonly notes: NotesAuditDetail; readonly summary?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** What a click of the case summary was: counts, hashes, the model and prompt used and the outcome. */
   | { readonly cut?: never; readonly step?: never; readonly summary: CaseSummaryAuditDetail; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
+  /** What a capture of an evidence pack left: the pack, its hash, counts and size. */
+  | { readonly cut?: never; readonly step?: never; readonly evidencePack: EvidencePackAuditDetail; readonly summary?: never; readonly notes?: never; readonly turn?: never; readonly threadClear?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** A read of the gate that returned values cut or left out at the bound: how many, and the limit; counts only. */
   | { readonly step?: never; readonly cut: ValuesCut; readonly summary?: never; readonly notes?: never; readonly turn?: never; readonly threadClear?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
 

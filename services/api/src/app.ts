@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Socket } from 'node:net';
 import fastifyStatic from '@fastify/static';
-import { type AuditCounts, type ErrorCode, type ProfileExtension, aiStatusResponseSchema, evidencePackStatusSchema, lookupDestinationsResponseSchema, lookupDenyRequestSchema, lookupDenyResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, lookupSendRequestSchema, lookupSendResponseSchema, preferencesResponseSchema, preferencesWriteRequestSchema, deleteInvestigationResponseSchema, deleteViewRequestSchema, pathsRequestSchema, pathsResponseSchema, deleteViewResponseSchema, restoreInvestigationRequestSchema, MAX_DRAFT_DOCUMENT_BYTES, readRefsRequestSchema, readRefsResponseSchema, exportRequestSchema, exportSchema, createExportResponseSchema, draftWriteRequestSchema, draftWriteResponseSchema, renameRequestSchema, renameResponseSchema, statusChangeRequestSchema, statusChangeResponseSchema, derivedNeighborsRequestSchema, derivedNeighborsResponseSchema, templateListQuerySchema, patternValidateRequestSchema, patternRunRequestSchema, patternRunResponseSchema, savedPatternRunRequestSchema, savedPatternRunResponseSchema, patternPreviewResponseSchema, patternValidateResponseSchema, savePatternRequestSchema, savedPatternSchema, patternListQuerySchema, patternListResponseSchema, changePatternRequestSchema, deletePatternResponseSchema, templateListResponseSchema, templateRunRequestSchema, templateRunResponseSchema, coverageRequestSchema, coverageResponseSchema, degreePreviewRequestSchema, edgeDetailSchema, edgePathSchema, entityLookupRequestSchema, degreePreviewSchema, entityPathSchema, entityQuerySchema, expandRequestSchema, expandResponseSchema, healthResponseSchema, investigationListQuerySchema, investigationListResponseSchema, investigationResponseSchema, meResponseSchema, nodeSchema, parseEdgeRefSegment, parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, openInvestigationRequestSchema, openInvestigationResponseSchema, readyResponseSchema, searchMoreRequestSchema, searchMoreAnswerSchema, searchRequestSchema, searchResultSchema, sourceProfileSchema, sourceTestReportSchema, sourcesResponseSchema, watchlistsResponseSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewListQuerySchema, viewListResponseSchema, ownedViewListResponseSchema, namedViewSchema } from '@neburyx/contracts';
+import { EVIDENCE_PACK_CAPTURE_URL, type EvidencePackStatus, type AuditCounts, type ErrorCode, type ProfileExtension, aiStatusResponseSchema, evidencePackStatusSchema, lookupDestinationsResponseSchema, lookupDenyRequestSchema, lookupDenyResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, lookupSendRequestSchema, lookupSendResponseSchema, preferencesResponseSchema, preferencesWriteRequestSchema, deleteInvestigationResponseSchema, deleteViewRequestSchema, pathsRequestSchema, pathsResponseSchema, deleteViewResponseSchema, restoreInvestigationRequestSchema, MAX_DRAFT_DOCUMENT_BYTES, readRefsRequestSchema, readRefsResponseSchema, exportRequestSchema, exportSchema, createExportResponseSchema, draftWriteRequestSchema, draftWriteResponseSchema, renameRequestSchema, renameResponseSchema, statusChangeRequestSchema, statusChangeResponseSchema, derivedNeighborsRequestSchema, derivedNeighborsResponseSchema, templateListQuerySchema, patternValidateRequestSchema, patternRunRequestSchema, patternRunResponseSchema, savedPatternRunRequestSchema, savedPatternRunResponseSchema, patternPreviewResponseSchema, patternValidateResponseSchema, savePatternRequestSchema, savedPatternSchema, patternListQuerySchema, patternListResponseSchema, changePatternRequestSchema, deletePatternResponseSchema, templateListResponseSchema, templateRunRequestSchema, templateRunResponseSchema, coverageRequestSchema, coverageResponseSchema, degreePreviewRequestSchema, edgeDetailSchema, edgePathSchema, entityLookupRequestSchema, degreePreviewSchema, entityPathSchema, entityQuerySchema, expandRequestSchema, expandResponseSchema, healthResponseSchema, investigationListQuerySchema, investigationListResponseSchema, investigationResponseSchema, meResponseSchema, nodeSchema, parseEdgeRefSegment, parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, openInvestigationRequestSchema, openInvestigationResponseSchema, readyResponseSchema, searchMoreRequestSchema, searchMoreAnswerSchema, searchRequestSchema, searchResultSchema, sourceProfileSchema, sourceTestReportSchema, sourcesResponseSchema, watchlistsResponseSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewListQuerySchema, viewListResponseSchema, ownedViewListResponseSchema, namedViewSchema } from '@neburyx/contracts';
 import { z } from 'zod';
 import Fastify, {
   type FastifyBaseLogger,
@@ -52,6 +52,7 @@ import { asksForJsonOnly, REFUSAL_PAGE_CSP, refusalPage } from './source-links/r
 import { createSourceLinkService } from './source-links/source-link-service.js';
 import { createSearchService } from './search/search-service.js';
 import { createInvestigationService } from './investigations/investigation-service.js';
+import { createCaptureReader, sourceDatabaseOf } from './graph/capture-reader.js';
 import { createElementsReader, createInvestigationCheck, createSourceElementsReader } from './graph/elements-reader.js';
 import { createCursorCodec, type CursorCodec } from './gate/cursor/codec.js';
 import { createViewService } from './investigations/view-service.js';
@@ -425,12 +426,20 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
   app.get('/v1/ai/status', { exposeHeadRoute: false, config: { permission: 'principal' } }, async () => aiStatusResponseSchema.parse(options.extension?.aiAvailability?.() ?? { ask: { available: false }, summary: { available: false }, assistant: { available: false }, ...(options.agentUnavailable === undefined ? {} : { agent: { available: false, reason: options.agentUnavailable } }) }));
 
-  app.get('/v1/evidence-packs/status', { exposeHeadRoute: false, config: { permission: 'principal' } }, async () => {
+  const evidencePackStatus = (): EvidencePackStatus => {
     const seams = options.seams ?? communitySeams();
     const store = seams.evidencePacks !== undefined && seams.evidencePacks !== communityEvidencePacks ? seams.evidencePacks : (options.extension?.evidencePacks?.() ?? communityEvidencePacks);
     if (store === communityEvidencePacks && options.extensionAvailable === true) return evidencePackStatusSchema.parse({ available: false, reason: 'not-configured' });
     return evidencePackStatusSchema.parse(store.availability());
-  });
+  };
+  app.get('/v1/evidence-packs/status', { exposeHeadRoute: false, config: { permission: 'principal' } }, async () => evidencePackStatus());
+  // the capture route is the evidence extension's when it is loaded; a build with none answers the one refusal, without reading the body, and the path is registered once either way
+  if (options.extension?.routeGroups.some((group) => group.routes.some((route) => route.method === 'POST' && route.url === EVIDENCE_PACK_CAPTURE_URL)) !== true) {
+    app.post(EVIDENCE_PACK_CAPTURE_URL, { config: { permission: 'principal' } }, async () => {
+      const status = evidencePackStatus();
+      throw new AppError('EVIDENCE_UNAVAILABLE', { reason: status.available ? 'not-in-this-edition' : status.reason });
+    });
+  }
 
   // the assistant answers that it is not available while no AI code is loaded for it (no provider, or every AI feature off, the extension loaded for the agent alone or not at all); with the code loaded its own route answers
   if (options.extension === undefined || options.agentOnly === true) {
@@ -450,6 +459,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const askSourceChecks: { current?: NonNullable<ExtensionMount['askSourceReadableFor']> } = {};
   const askPatternLists: { current?: NonNullable<ExtensionMount['askPatternsFor']> } = {};
   const askPatternFinders: { current?: NonNullable<ExtensionMount['askPatternFindFor']> } = {};
+  const captureReaders: { current?: NonNullable<ExtensionMount['readCaptureFor']> } = {};
   const elementReaders: { current?: NonNullable<ExtensionMount['readElementsFor']>; source?: NonNullable<ExtensionMount['readSourceElementsFor']> } = {};
   const investigationChecks: { current?: NonNullable<ExtensionMount['investigationReadableFor']> } = {};
   const investigationAnchors: { current?: NonNullable<ExtensionMount['investigationAnchorFor']> } = {};
@@ -485,6 +495,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       packPatterns: (sourceId) => packPatternsOf(mapping.sources.find((source) => source.id === sourceId)),
       relationshipEnds: (sourceId) => relationshipEndsOf(mapping.sources.find((source) => source.id === sourceId)),
       ...(options.schemaReads === undefined ? {} : { schemaReadsFor: options.schemaReads.track }),
+      readCaptureFor: (context) => captureReaders.current?.(context),
       readElementsFor: (context) => elementReaders.current?.(context),
       readSourceElementsFor: (context) => elementReaders.source?.(context),
       investigationReadableFor: (context) => investigationChecks.current?.(context),
@@ -752,6 +763,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     });
 
     const coverage = createCoverageService({ mapping, access, verdicts: options.degreeVerdicts ?? NO_DEGREE_VERDICTS, audit: auditSink, logger: options.logger, ...(degreeCache === undefined ? {} : { cache: degreeCache }) });
+    const exportShownReader = createShownReader({ readRefs, coverage });
     const summaryShownReader = createShownReader({ readRefs, coverage, limits: { ...DEFAULT_SHOWN_LIMITS, maxEntities: Number.MAX_SAFE_INTEGER, maxRelationships: Number.MAX_SAFE_INTEGER, maxAggregates: Number.MAX_SAFE_INTEGER } });
     app.post('/v1/graph/coverage', { config: { permission: 'principal' } }, async (request) => {
       const body = coverageRequestSchema.safeParse(request.body);
@@ -786,7 +798,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const exportService = createExportService({
         store: options.store,
         files: exportFiles,
-        reader: createShownReader({ readRefs, coverage }),
+        reader: exportShownReader,
         mapping,
         access,
         policy: seams.policy,
@@ -860,6 +872,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const storedReferences = createStoredReferences(mapping, referenceKeys);
     const listCursors = options.cursors ?? createCursorCodec({ key: fallbackKeyMaterial, clock: Date.now });
     const investigations = createInvestigationService({ cursors: listCursors, store: options.store, entities, mapping, access, references: storedReferences, audit: privilegedAuditOf(options.seams ?? communitySeams()) });
+    captureReaders.current = (context) => createCaptureReader({ shownReader: exportShownReader, investigations, access, databaseOf: sourceDatabaseOf(mapping.sources), clock: Date.now, ...context });
     elementReaders.current = (context) => createElementsReader({ shownReader: summaryShownReader, investigations, access, ...context });
     elementReaders.source = (context) => createSourceElementsReader({ shownReader: summaryShownReader, access, mapping, ...context });
     investigationChecks.current = (context) => createInvestigationCheck({ investigations, ...context });

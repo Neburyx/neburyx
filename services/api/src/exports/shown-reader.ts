@@ -2,6 +2,7 @@ import { COVERAGE_MAX_ENTITIES, COVERAGE_SCOPE, MAX_READ_REFS, combineCoverage, 
 import { AppError, RequestCancelled } from '../errors.js';
 import { canonicalJson } from '../gate/cursor/binding.js';
 import { DEFAULT_BUDGETS } from '../gate/budgets.js';
+import type { ReadLog } from '../gate/read-log.js';
 import type { CoverageService } from '../graph/coverage-service.js';
 import type { ReadRefsService } from '../graph/read-refs-service.js';
 import type { Principal } from '../seams/seams.js';
@@ -20,6 +21,10 @@ interface ShownReadCall extends ShownReference {
   readonly sourceId: string;
   readonly mask?: boolean;
   readonly signal?: AbortSignal;
+  /** A log the reads of this call are added to, for a capture. */
+  readonly readLog?: ReadLog;
+  /** The reason a view over a limit is refused with; absent, the export's. */
+  readonly tooLargeReason?: 'export-too-large' | 'pack-too-large';
 }
 
 interface ShownRead {
@@ -115,7 +120,7 @@ export function createShownReader(deps: Deps): ShownReader {
       const derived = distinct(call.derived);
       const exceeded = entities.length > limits.maxEntities ? 'entities' : edges.length > limits.maxRelationships ? 'relationships' : aggregates.length + derived.length > limits.maxAggregates ? 'aggregates' : undefined;
       if (exceeded !== undefined) {
-        throw new AppError('INVALID_REQUEST', { reason: 'export-too-large', maxEntities: limits.maxEntities, maxRelationships: limits.maxRelationships, maxAggregates: limits.maxAggregates, exceeded });
+        throw new AppError('INVALID_REQUEST', { reason: call.tooLargeReason ?? 'export-too-large', maxEntities: limits.maxEntities, maxRelationships: limits.maxRelationships, maxAggregates: limits.maxAggregates, exceeded });
       }
 
       const deadline = AbortSignal.timeout(limits.requestTimeoutMs);
@@ -147,6 +152,7 @@ export function createShownReader(deps: Deps): ShownReader {
             principal: call.principal,
             signal,
             countRate: false,
+            ...(call.readLog === undefined ? {} : { readLog: call.readLog }),
             request: { sourceId: call.sourceId, ...(call.mask === undefined ? {} : { mask: call.mask }), entities: parts.entities[index] ?? [], edges: parts.edges[index] ?? [], aggregates: parts.aggregates[index] ?? [], derived: parts.derived[index] ?? [] },
           }),
         );

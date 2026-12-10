@@ -9,10 +9,28 @@ import { parseChecksums } from './verify-pack.js';
 /** What the store needs of a database connection pool: one parameterised query. */
 export interface EvidenceDb {
   query(text: string, values?: readonly unknown[]): Promise<{ readonly rows: readonly Record<string, unknown>[] }>;
+  /** One connection for a transaction (a pool has it); a database without it takes no step inside the transaction of an append. */
+  connect?(): Promise<EvidenceClient>;
+}
+
+/** A connection a transaction runs on. */
+export interface EvidenceClient {
+  query(text: string, values?: readonly unknown[]): Promise<{ readonly rows: readonly Record<string, unknown>[] }>;
+  release(error?: boolean): void;
 }
 
 const UNIQUE_VIOLATION = '23505';
+
+/** A commit was sent and failed: whether it took effect is not known. */
+class CommitUncertain extends Error {
+  constructor(readonly cause_: unknown) {
+    super('commit outcome unknown');
+  }
+}
 const FILE_MODE = 0o400;
+
+/** A SQLSTATE: five characters of digits and capitals. A socket error (`ECONNRESET`, `EPIPE`, `ETIMEDOUT`) has a code too, and is not an answer of the server. */
+const isServerAnswer = (error: unknown): boolean => /^[0-9A-Z]{5}$/.test(codeOf(error) ?? '');
 
 const keyOf = (packId: string): string => `${packId}.zip`;
 const codeOf = (error: unknown): string | undefined => (typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : undefined);
@@ -92,7 +110,7 @@ export function createLocalEvidencePackStore(options: { readonly directory: stri
   return {
     availability: () => ({ available: true }),
 
-    async append(input: EvidencePackInput, chunks) {
+    async append(input: EvidencePackInput, chunks, inTransaction) {
       if (!isSafePackId(input.packId)) throw new EvidencePackError('invalid-id');
       if (!isValidPackInput(input)) throw new EvidencePackError('invalid-input');
       const finalPath = join(directory, keyOf(input.packId));
@@ -113,15 +131,43 @@ export function createLocalEvidencePackStore(options: { readonly directory: stri
         throw error;
       });
       try {
-        const inserted = await db.query(
-          'INSERT INTO evidence_packs (pack_id, investigation_id, source_id, created_by, created_at, size_bytes, sha256, storage_key) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *',
-          [input.packId, input.investigationId, input.sourceId, input.createdBy, input.createdAtUtc, written.size, input.sha256, keyOf(input.packId)],
-        );
-        const row = inserted.rows[0];
-        if (row === undefined) throw new Error('the insert returned no row');
-        return recordOf(row);
+        const values = [input.packId, input.investigationId, input.sourceId, input.createdBy, input.createdAtUtc, written.size, input.sha256, keyOf(input.packId)];
+        const insert = 'INSERT INTO evidence_packs (pack_id, investigation_id, source_id, created_by, created_at, size_bytes, sha256, storage_key) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *';
+        if (inTransaction === undefined) {
+          const inserted = await db.query(insert, values);
+          const row = inserted.rows[0];
+          if (row === undefined) throw new Error('the insert returned no row');
+          return recordOf(row);
+        }
+        if (db.connect === undefined) throw new Error('the database has no connection for a transaction');
+        const client = await db.connect();
+        let broken = false;
+        let commitSent = false;
+        try {
+          await client.query('BEGIN');
+          const inserted = await client.query(insert, values);
+          const row = inserted.rows[0];
+          if (row === undefined) throw new Error('the insert returned no row');
+          const record = recordOf(row);
+          await inTransaction(record, client);
+          commitSent = true;
+          await client.query('COMMIT');
+          return record;
+        } catch (error) {
+          // a rollback that fails leaves the connection unusable: it is not given back to the pool
+          await client.query('ROLLBACK').catch(() => {
+            broken = true;
+          });
+          // a commit that was sent and not answered by the server may have reached the server: the file stays, since a record with no file is the worse state (an unreferenced read-only file is not)
+          // an error the server answered (it has a SQLSTATE) is a commit that failed; an error with none is a lost connection
+          if (commitSent && !isServerAnswer(error)) throw new CommitUncertain(error);
+          throw error;
+        } finally {
+          client.release(broken);
+        }
       } catch (error) {
-        await unlink(finalPath).catch(() => undefined);
+        if (!(error instanceof CommitUncertain)) await unlink(finalPath).catch(() => undefined);
+        if (error instanceof CommitUncertain) throw error.cause_;
         if (codeOf(error) === UNIQUE_VIOLATION) throw new EvidencePackError('duplicate');
         throw error;
       }

@@ -41,6 +41,7 @@ export const CONFLICT_ENTRIES: Readonly<Record<ConflictReason, Omit<ErrorEntry, 
   'record-no-longer-valid': { message: 'The access rules, the mapping or the patterns of this source changed since the run, so its result is no longer shown. Start a new run.', retryable: false },
   'run-not-ended': { message: 'The run has not ended yet. Its checked list is available when it ends.', retryable: true },
   'already-saved': { message: 'You already saved the checked list of this run.', retryable: false },
+  'pack-id-taken': { message: 'That evidence pack could not be stored. Try again.', retryable: true },
 };
 
 /** The sentence of each reason of `ACCESS_DENIED`; a changed access is never said in more than that. */
@@ -67,6 +68,7 @@ export const EVIDENCE_UNAVAILABLE_ENTRIES: Readonly<Record<EvidenceUnavailableRe
 
 /** The sentence of each reason of `INVALID_REQUEST`; the limit itself is in the details. */
 export const INVALID_REQUEST_ENTRIES: Readonly<Record<InvalidRequestReason, Omit<ErrorEntry, 'status'>>> = {
+  'pack-too-large': { message: 'This view holds more than one evidence pack can. Hide some items, then capture again.', retryable: false },
   'export-too-large': { message: 'This view holds more than one export can. Hide some items, then export again.', retryable: false },
   'export-view-changed': { message: 'Some items in this view are no longer available to you. Reload the view and try again.', retryable: false },
   'pattern-limit': { message: 'You have saved as many patterns on this source as are allowed. Delete one, then save again.', retryable: false },

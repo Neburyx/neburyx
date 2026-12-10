@@ -146,7 +146,7 @@ async function runStages(deps: Runtime, request: GateRequest, system: boolean, r
     if (template.readsNothing?.(params, context.allowlist) === true) return { rows: [], hasMore: false };
     if (context.signal?.aborted === true) throw new RequestCancelled();
     if (!system) await guardIndexes(deps, request, context, template, params, progress);
-    return refuseCut(deps, template, await executeRead({ coordinator: deps.seams.coordinator, executor: deps.executor, clock: deps.clock, logger: deps.logger }, context, template, rendered, request.limit));
+    return refuseCut(deps, template, await executeRead({ coordinator: deps.seams.coordinator, executor: deps.executor, clock: deps.clock, logger: deps.logger }, context, template, rendered, request.limit, undefined, request.readLog === undefined ? undefined : { readLog: request.readLog, params: request.params }));
   });
   return finishPage(deps, progress, request, context, validated, result);
 }
@@ -192,7 +192,7 @@ async function runManyStages(deps: Runtime, requests: readonly GateRequest[], pr
       for (const [index, entry] of validated.entries()) {
         const request = requests[index];
         if (request === undefined) throw new AppError('INTERNAL_ERROR');
-        out.push(reads.includes(entry) ? refuseCut(deps, entry.template, await executeRead(executeDeps, context, entry.template, entry.rendered, request.limit, shared)) : { rows: [], hasMore: false });
+        out.push(reads.includes(entry) ? refuseCut(deps, entry.template, await executeRead(executeDeps, context, entry.template, entry.rendered, request.limit, shared, request.readLog === undefined ? undefined : { readLog: request.readLog, params: request.params })) : { rows: [], hasMore: false });
       }
       return out;
     } finally {

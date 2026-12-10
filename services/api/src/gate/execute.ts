@@ -2,8 +2,9 @@ import { AppError, RequestCancelled } from '../errors.js';
 import { currentReadOrigin } from '../seams/read-origin.js';
 import type { Coordinator, ReadLease, ReadOutcome } from '../seams/seams.js';
 import { exhaustive } from './exhaustive.js';
-import type { ExecuteOutcome, ReadExecutor } from './executor.js';
+import type { ExecuteOutcome, ReadContext, ReadExecutor } from './executor.js';
 import type { Rendered } from './render.js';
+import { ReadLogFull, redactedParams, templateSha256Of, type ReadLog } from './read-log.js';
 import type { Clock, GateContext, GateLogger, Plan, Row, Template } from './types.js';
 
 export interface ExecuteDeps {
@@ -111,6 +112,20 @@ export async function releaseWhenClosed(lease: ReadLease, closings: readonly Pro
 }
 
 /** Runs one read. Without a lease it takes and releases its own; with a shared one (a request that reads several pages under one lease) it uses it and hands its connection's return to the owner. */
+/** Adds a read that returned to the request's log, when it has one. */
+function remember(deps: Pick<ExecuteDeps, 'clock'>, context: GateContext, template: Template, log: { readonly readLog: ReadLog; readonly params: unknown } | undefined, partial: boolean, readContext: ReadContext | undefined): void {
+  if (log === undefined) return;
+  log.readLog.record({
+    templateId: template.id,
+    templateVersion: template.version,
+    templateSha256: templateSha256Of(template),
+    params: redactedParams(log.params, context.budgets.maxValueBytes, template.usedProperties !== undefined),
+    completedAt: new Date(deps.clock()).toISOString(),
+    partial,
+    ...(readContext === undefined ? {} : { readContext }),
+  });
+}
+
 export async function executeRead(
   deps: ExecuteDeps,
   context: GateContext,
@@ -118,6 +133,7 @@ export async function executeRead(
   rendered: Rendered,
   limit: number,
   shared?: SharedLease,
+  log?: { readonly readLog: ReadLog; readonly params: unknown },
 ): Promise<ExecuteResult> {
   const lease = shared?.lease ?? (await acquireLease(deps, context));
   let closed: Promise<void> | undefined;
@@ -128,6 +144,8 @@ export async function executeRead(
     if (cancelled(context)) throw new RequestCancelled();
     startedAt = deps.clock();
     if (startedAt >= context.deadlineAt) throw timedOut(context, true);
+    // a read that would not be kept is not made
+    if (log?.readLog.full() === true) throw new ReadLogFull();
     outcome = await deps.executor.execute({
       sourceId: context.sourceId,
       templateId: template.id,
@@ -135,6 +153,7 @@ export async function executeRead(
       cypher: rendered.cypher,
       parameters: rendered.parameters,
       integerParameters: template.integerParameters,
+      ...(log === undefined ? {} : { withContext: true as const }),
       ...(template.profile === true ? { profile: true } : {}),
       ...(template.partialOnTimeout === true ? { partialOnTimeout: true as const } : {}),
       accessMode: 'READ',
@@ -157,7 +176,10 @@ export async function executeRead(
   }
   switch (outcome.status) {
     case 'timeout':
-      if (template.partialOnTimeout === true && outcome.rows !== undefined && outcome.rows.length > 0) return { rows: outcome.rows.slice(0, limit), hasMore: false, timedOut: true };
+      if (template.partialOnTimeout === true && outcome.rows !== undefined && outcome.rows.length > 0) {
+        remember(deps, context, template, log, true, outcome.readContext);
+        return { rows: outcome.rows.slice(0, limit), hasMore: false, timedOut: true };
+      }
       // the adapter gives the read the lesser of the source's timeout and the time left to the deadline, so a read started with less left than the timeout was stopped by the deadline
       throw timedOut(context, context.deadlineAt - startedAt < context.budgets.timeoutMs);
     case 'cancelled':
@@ -165,6 +187,7 @@ export async function executeRead(
     case 'unavailable':
       throw new AppError('SOURCE_UNAVAILABLE', undefined, outcome.reason);
     case 'rows':
+      remember(deps, context, template, log, false, outcome.readContext);
       return { rows: outcome.rows.slice(0, limit), hasMore: outcome.rows.length > limit, ...(template.profile === true ? { plan: outcome.plan ?? null } : {}) };
     default:
       return exhaustive(outcome);

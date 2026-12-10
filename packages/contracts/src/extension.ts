@@ -8,9 +8,10 @@ import type { WatchlistsCapability } from './watchlists.js';
 import type { ChatInvestigation } from './investigations.js';
 import type { CaseSummarizer, SummaryReading } from './summary.js';
 import type { ASK_TEMPLATE_IDS, PACK_PATTERN_TEMPLATE_ID, SAVED_PATTERN_TEMPLATE_ID, AskPatternListing, AskPatternOffer, AskClassifier, AskNarrowedSearchInput, AskNarrowedSearchResult, AskSearchableType, AskResumeInput, AskResumeResult, AskRunResult } from './ask.js';
-import { errorDetailsSchema, SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
+import { errorDetailsSchema, EVIDENCE_UNAVAILABLE_REASONS, SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
 import type { AuditEvent, AuditSink } from './audit.js';
 import type { EvidencePackStore } from './evidence-store.js';
+import type { CapturedView } from './evidence-capture.js';
 import type { PresetTemplate } from './mapping.js';
 import type { PatternDefinition } from './pattern.js';
 
@@ -67,6 +68,10 @@ export interface ExtensionRequest {
    * so, the references that did not resolve counted), for a route that has no investigation, such as Ask's. A source that is not configured or that the caller may not read is `NOT_FOUND`; at most `MAX_READ_REFS` references of
    * a kind in one call, more is refused.
    */
+  /**
+   * The elements of a view of an investigation read again through the gate for a capture: the reader the exports use, with its three limits and its refusals (`pack-too-large` before any read, `export-view-changed` when an item no longer resolves or the person may not export it), the reads it made and where they ran. The investigation must be the caller's and for the source, as for `readElements`.
+   */
+  readonly readCapture?: (scope: ElementsScope, refs: ElementRefs) => Promise<CapturedView>;
   readonly readSourceElements?: (scope: SourceElementsScope, refs: ElementRefs) => Promise<SummaryReading>;
   /** The AI notes of the caller's own drafts; absent, a route that stores or reads them refuses. */
   readonly aiNotes?: AiNotesCapability;
@@ -293,7 +298,8 @@ export interface ExtensionRoute {
   readonly active?: () => boolean;
   /** A route a retry could repeat: the application requires an `Idempotency-Key`, runs the handler once per person and key, and replays its answer; `sourceOf` names the source the request is about. */
   readonly idempotent?: {
-    readonly sourceOf: (body: unknown) => string;
+    /** The source the request is about: from the body, or, for a route that declares an `investigation`, the source of that investigation, which is given here. */
+    readonly sourceOf: (body: unknown, investigation?: { readonly id: string; readonly sourceId: string }) => string;
     /** Asked before a stored answer is replayed, with the request as it is now: false refuses the replay as a lost access, so a replay is authorized like a new call. */
     readonly recheck?: (request: ExtensionRequest) => Promise<boolean>;
     /** True for an answer that must not be kept, such as the failure of a provider: a retry with the key runs again. */
@@ -454,11 +460,13 @@ const sourceUnavailableRefusalSchema = z
   .object({ name: named, code: z.literal('SOURCE_UNAVAILABLE'), reason: z.enum(SOURCE_UNAVAILABLE_REASONS), retryAfterMs: z.number().int().nonnegative().optional() })
   .refine((fields) => fields.retryAfterMs === undefined || fields.reason === 'repeated-timeouts', { message: 'only repeated-timeouts has a wait' });
 /** A refusal of a run names a reason about the saved pattern it names, a closed investigation, a run of the caller's still in progress (with its ID, and only then) or a list already saved (with the list and its time, and only then), no other reason of `CONFLICT`. */
-const EXTENSION_CONFLICT_REASONS = ['pattern-changed', 'pattern-unavailable', 'investigation-read-only', 'run-in-progress', 'record-no-longer-valid', 'run-not-ended', 'already-saved'] as const;
+const EXTENSION_CONFLICT_REASONS = ['pattern-changed', 'pattern-unavailable', 'investigation-read-only', 'run-in-progress', 'record-no-longer-valid', 'run-not-ended', 'already-saved', 'pack-id-taken'] as const;
 const conflictRefusalSchema = z
   .object({ name: named, code: z.literal('CONFLICT'), reason: z.enum(EXTENSION_CONFLICT_REASONS), runId: errorDetailsSchema.shape.runId, savedListId: errorDetailsSchema.shape.savedListId, savedAt: errorDetailsSchema.shape.savedAt })
   .refine((fields) => (fields.reason === 'run-in-progress') === (fields.runId !== undefined), { message: 'a run-in-progress refusal names the run, and nothing else does' })
   .refine((fields) => (fields.reason === 'already-saved') === (fields.savedListId !== undefined) && (fields.savedListId === undefined) === (fields.savedAt === undefined), { message: 'an already-saved refusal names the saved list and its time, and nothing else does' });
+
+const evidenceUnavailableRefusalSchema = z.object({ name: named, code: z.literal('EVIDENCE_UNAVAILABLE'), reason: z.enum(EVIDENCE_UNAVAILABLE_REASONS) });
 
 const refusalSchemas = [
   aiOffRefusalSchema,
@@ -477,6 +485,7 @@ const refusalSchemas = [
   rateLimitedRefusalSchema,
   sourceUnavailableRefusalSchema,
   conflictRefusalSchema,
+  evidenceUnavailableRefusalSchema,
 ] as const;
 
 /**

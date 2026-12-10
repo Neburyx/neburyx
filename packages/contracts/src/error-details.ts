@@ -59,7 +59,7 @@ export function allowedDetails(code: ErrorCode, details: unknown): ErrorDetails 
   if (code === 'CONFLICT' && allowed['reason'] !== 'lookup-approval-expired') delete allowed['approvalMinutes'];
   if (code === 'CONFLICT' && allowed['reason'] !== 'run-in-progress') delete allowed['runId'];
   if (code === 'CONFLICT' && allowed['reason'] !== 'already-saved') for (const key of ['savedListId', 'savedAt']) delete allowed[key];
-  if (code === 'INVALID_REQUEST' && allowed['reason'] !== 'export-too-large') for (const key of ['maxEntities', 'maxRelationships', 'maxAggregates', 'exceeded']) delete allowed[key];
+  if (code === 'INVALID_REQUEST' && allowed['reason'] !== 'export-too-large' && allowed['reason'] !== 'pack-too-large') for (const key of ['maxEntities', 'maxRelationships', 'maxAggregates', 'exceeded']) delete allowed[key];
   if (Object.keys(allowed).length === 0) return undefined;
   const parsed = errorDetailsSchema.safeParse(allowed);
   return parsed.success ? parsed.data : undefined;

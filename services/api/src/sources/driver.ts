@@ -5,7 +5,7 @@ import { plainRow } from './plain-values.js';
 export interface RowObserver {
   onNext(row: Row): void;
   /** `plan` is given when the statement was profiled and the server sent a profile that is small enough to keep. */
-  onCompleted(plan?: Plan): void;
+  onCompleted(plan?: Plan, serverVersion?: string): void;
   onError(error: unknown): void;
 }
 
@@ -25,6 +25,8 @@ export interface SourceTransaction {
    * batch of such a result and goes on asking, so a reply that arrives after the reset reaches a connection that has gone back to the pool.
    */
   rollback(): Promise<void>;
+  /** Commits the transaction, for a read-only one that completed: a bookmark exists only for a committed transaction. */
+  commit(): Promise<void>;
 }
 
 export interface SessionConfig {
@@ -35,6 +37,8 @@ export interface SessionConfig {
 
 export interface SourceSession {
   beginTransaction(config: TransactionConfig): Promise<SourceTransaction>;
+  /** The bookmarks of the last transaction this session committed; none before one did. */
+  lastBookmarks(): readonly string[];
   close(): Promise<void>;
 }
 
@@ -97,14 +101,16 @@ export const neo4jDriverFactory: DriverFactory = (settings) => {
               subscribe: (observer) => {
                 open.run(cypher, { ...parameters }).subscribe({
                   onNext: (record) => observer.onNext(plainRow(record.toObject())),
-                  onCompleted: (summary) => observer.onCompleted(planOf(summary.profile)),
+                  onCompleted: (summary) => observer.onCompleted(planOf(summary.profile), summary.server?.agent),
                   onError: (error) => observer.onError(error),
                 });
               },
             }),
             rollback: () => open.rollback(),
+            commit: () => open.commit(),
           };
         },
+        lastBookmarks: () => session.lastBookmarks(),
         close: () => session.close(),
       };
     },

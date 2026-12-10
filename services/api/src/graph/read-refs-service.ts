@@ -1,4 +1,5 @@
 import { AGGREGATE_MEMBERS_SCOPE, DERIVED_NEIGHBOR_CAP, MAX_READ_REFS, NO_STABLE_ID, type AggregateEdgeRef, type DerivedEdgeRef, type EdgeRef, type ElementRef, type GraphEdge, type GraphNode, type ReadRefsRequest, type ReadRefsResponse, type StoredEdgeRef } from '@neburyx/contracts';
+import type { ReadLog } from '../gate/read-log.js';
 import { recordDelivery } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
 import { canonicalJson } from '../gate/cursor/binding.js';
@@ -25,6 +26,8 @@ export interface ReadRefsCall {
   readonly signal?: AbortSignal;
   /** False when the caller has already counted the request it is part of, as an export does for the many calls it makes. */
   readonly countRate?: boolean;
+  /** A log the reads of this call are added to, for a capture. */
+  readonly readLog?: ReadLog;
 }
 
 export interface ReadRefsService {
@@ -78,7 +81,7 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
     const runs = runsOf(mapped, (ref) => ref.entityType, Math.min(MAX_READ_REFS, source.budgets.maxPage));
     const pages = await manyThrough(
       deps.gate,
-      runs.map((run) => ({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, templateId: ENTITY_LOAD_MANY_ID, params: { entityType: run[0]?.entityType, refs: run }, limit: run.length, mask: request.mask === true, ...(call.signal === undefined ? {} : { signal: call.signal }) })),
+      runs.map((run) => ({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, templateId: ENTITY_LOAD_MANY_ID, params: { entityType: run[0]?.entityType, refs: run }, limit: run.length, mask: request.mask === true, ...(call.signal === undefined ? {} : { signal: call.signal }), ...(call.readLog === undefined ? {} : { readLog: call.readLog }) })),
     );
     const found = new Map<ElementRef, GraphNode>();
     runs.forEach((run, position) => {
@@ -97,7 +100,7 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
     const runs = runsOf(mapped, (ref) => canonicalJson([ref.type, ref.from, ref.to]), Math.min(MAX_READ_REFS, source.budgets.maxPage));
     const pages = await manyThrough(
       deps.gate,
-      runs.map((run) => ({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, templateId: EDGE_LOAD_MANY_ID, params: { type: run[0]?.type, from: run[0]?.from, to: run[0]?.to, refs: run.map((ref) => ({ stableId: ref.stableId })) }, limit: run.length, mask: request.mask === true, ...(call.signal === undefined ? {} : { signal: call.signal }) })),
+      runs.map((run) => ({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, templateId: EDGE_LOAD_MANY_ID, params: { type: run[0]?.type, from: run[0]?.from, to: run[0]?.to, refs: run.map((ref) => ({ stableId: ref.stableId })) }, limit: run.length, mask: request.mask === true, ...(call.signal === undefined ? {} : { signal: call.signal }), ...(call.readLog === undefined ? {} : { readLog: call.readLog }) })),
     );
     const found = new Map<StoredEdgeRef, GraphEdge>();
     runs.forEach((run, position) => {
@@ -117,7 +120,7 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
     const ask = (templateId: string, limit: number, asked: readonly AggregateEdgeRef[]) =>
       manyThrough(
         deps.gate,
-        asked.map(({ aggregate }) => ({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, templateId, params: { type: aggregate.type, ends: [aggregate.from, aggregate.to] }, limit, mask: request.mask === true, ...(call.signal === undefined ? {} : { signal: call.signal }) })),
+        asked.map(({ aggregate }) => ({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, templateId, params: { type: aggregate.type, ends: [aggregate.from, aggregate.to] }, limit, mask: request.mask === true, ...(call.signal === undefined ? {} : { signal: call.signal }), ...(call.readLog === undefined ? {} : { readLog: call.readLog }) })),
       );
     const sampled = await ask(AGGREGATE_SAMPLE_ID, 1, mapped);
     const present = mapped.filter(({ aggregate }, index) => {
@@ -161,7 +164,7 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
     const limit = Math.min(DERIVED_NEIGHBOR_CAP, source.budgets.maxPage);
     const pages = await manyThrough(
       deps.gate,
-      mapped.map(({ derived: held }) => ({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, templateId: DERIVED_EDGE_SUPPORT_ID, params: { ruleId: held.ruleId, ends: [held.from, held.to] }, limit, mask: request.mask === true, ...(call.signal === undefined ? {} : { signal: call.signal }) })),
+      mapped.map(({ derived: held }) => ({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, templateId: DERIVED_EDGE_SUPPORT_ID, params: { ruleId: held.ruleId, ends: [held.from, held.to] }, limit, mask: request.mask === true, ...(call.signal === undefined ? {} : { signal: call.signal }), ...(call.readLog === undefined ? {} : { readLog: call.readLog }) })),
     );
     const found = new Map<DerivedEdgeRef, GraphEdge>();
     mapped.forEach((ref, index) => {

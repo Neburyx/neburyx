@@ -1,0 +1,244 @@
+import { rmSync } from 'node:fs';
+import { evidencePackCreatedSchema, EvidencePackError, type AuditEvent, type AuditSink, type AuditWriteOptions, type EvidencePackStore, type EvidenceUnavailableReason, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
+import { createCaptureRoute, readPack, verifyPack } from '@neburyx/ee-evidence';
+import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
+import { afterAll, describe, expect, it } from 'vitest';
+import { el, exportWebRoot, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
+
+afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
+
+const json = { 'content-type': 'application/json' };
+const view = { entities: [el('widget', 'W-1'), el('widget', 'W-2')] };
+
+interface Setup {
+  readonly unavailable?: Exclude<EvidenceUnavailableReason, 'not-in-this-edition'>;
+  readonly store?: EvidencePackStore;
+  readonly auditFails?: boolean;
+  readonly noAudit?: boolean;
+  readonly rig?: ExportRigOptions;
+}
+
+async function started(setup: Setup = {}) {
+  const store = setup.store ?? createStubEvidencePackStore();
+  const audits: { readonly event: AuditEvent; readonly options: AuditWriteOptions | undefined }[] = [];
+  const audit: AuditSink = {
+    record: (event, options) => {
+      if (setup.auditFails === true) return Promise.reject(new Error('the writer is down'));
+      audits.push({ event, options });
+      return Promise.resolve();
+    },
+  };
+  const extension: ProfileExtension = {
+    name: 'evidence',
+    routeGroups: [{ routes: [createCaptureRoute({ current: () => (setup.unavailable === undefined ? { ready: true, store, signer: testSigner } : { ready: false, reason: setup.unavailable }), audit: () => (setup.noAudit === true ? undefined : audit) })] }],
+  };
+  const rig = await startExportRig({ extension, ...setup.rig });
+  let sequence = 0;
+  const capture = (id: string, body: unknown = view, key: string | null = `capture-key-${String((sequence += 1)).padStart(8, '0')}-abc`) =>
+    rig.app.inject({ method: 'POST', url: `/v1/investigations/${id}/evidence-packs`, headers: { ...json, ...(key === null ? {} : { 'idempotency-key': key }) }, payload: JSON.stringify(body) });
+  return { rig, store, audits, capture };
+}
+
+const errorOf = (response: { json(): unknown }) => (response.json() as { error: { code: string; details?: { reason?: string } } }).error;
+
+describe('POST /v1/investigations/{id}/evidence-packs, the refusals', () => {
+  it('answers EVIDENCE_UNAVAILABLE with the reason and reads nothing, for each reason a store is not ready', async () => {
+    for (const reason of ['not-configured', 'key-not-configured', 'store-not-configured'] as const) {
+      const { rig, capture } = await started({ unavailable: reason });
+      const investigation = await rig.open();
+      const before = rig.executor.calls.length;
+      const response = await capture(investigation.id);
+      expect(response.statusCode).toBe(503);
+      expect(errorOf(response)).toMatchObject({ code: 'EVIDENCE_UNAVAILABLE', details: { reason } });
+      expect(rig.executor.calls.length).toBe(before);
+      await rig.stop();
+    }
+  });
+
+  it('answers the one refusal of a build that has no evidence code, without reading, and registers the path once', async () => {
+    const rig = await startExportRig();
+    const investigation = await rig.open();
+    const response = await rig.app.inject({ method: 'POST', url: `/v1/investigations/${investigation.id}/evidence-packs`, headers: { ...json, 'idempotency-key': 'capture-key-00000001-abc' }, payload: JSON.stringify(view) });
+    expect(response.statusCode).toBe(503);
+    expect(errorOf(response)).toMatchObject({ code: 'EVIDENCE_UNAVAILABLE', details: { reason: 'not-in-this-edition' } });
+    expect(rig.app.printRoutes({ commonPrefix: false })).toContain('evidence-packs');
+    await rig.stop();
+  });
+
+  it('refuses a missing or malformed key, a body that is not valid and a viewer, and stores nothing', async () => {
+    const { rig, store, capture } = await started();
+    const investigation = await rig.open();
+    expect((await capture(investigation.id, view, null)).statusCode).toBe(400);
+    expect((await capture(investigation.id, view, 'short')).statusCode).toBe(400);
+    expect((await capture(investigation.id, { entities: 'x' })).statusCode).toBe(400);
+    expect((await capture(investigation.id, { ...view, extra: true })).statusCode).toBe(400);
+    expect((await store.list({ limit: 10 })).packs).toEqual([]);
+    await rig.stop();
+    const viewer = await started({ rig: { principal: () => ({ role: 'viewer' }) } });
+    const own = await viewer.rig.open();
+    expect((await viewer.capture(own.id)).statusCode).toBe(403);
+    await viewer.rig.stop();
+  });
+
+  it('answers NOT_FOUND for an investigation that is not the caller\'s, and reads nothing', async () => {
+    const { rig, capture } = await started();
+    const before = rig.executor.calls.length;
+    const response = await capture('00000000-0000-4000-8000-000000000000');
+    expect(response.statusCode).toBe(404);
+    expect(rig.executor.calls.length).toBe(before);
+    await rig.stop();
+  });
+
+  it('answers a deleted investigation as it answers an unknown one, and reads nothing', async () => {
+    const { rig, capture } = await started();
+    const investigation = await rig.open();
+    const removed = await rig.app.inject({ method: 'DELETE', url: `/v1/investigations/${investigation.id}`, headers: { 'if-match': `"${investigation.version}"` } });
+    expect(removed.statusCode).toBeLessThan(300);
+    const before = rig.executor.calls.length;
+    const unknown = await capture('00000000-0000-4000-8000-000000000000');
+    const deleted = await capture(investigation.id);
+    expect(deleted.statusCode).toBe(404);
+    expect(errorOf(deleted).code).toBe(errorOf(unknown).code);
+    expect(rig.executor.calls.length).toBe(before);
+    await rig.stop();
+  });
+
+  it('refuses a view over a limit as pack-too-large with the limits and reads nothing', async () => {
+    const { rig, store, capture } = await started();
+    const investigation = await rig.open();
+    const before = rig.executor.calls.length;
+    const response = await capture(investigation.id, { entities: Array.from({ length: 301 }, (_unused, i) => el('widget', `W-${i}`)) });
+    expect(response.statusCode).toBe(400);
+    expect(errorOf(response)).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'pack-too-large', maxEntities: 300, maxRelationships: 300, maxAggregates: 100, exceeded: 'entities' } });
+    expect(rig.executor.calls.length).toBe(before);
+    expect((await store.list({ limit: 10 })).packs).toEqual([]);
+    await rig.stop();
+  });
+
+  it('refuses a view whose item no longer resolves as export-view-changed, and stores nothing', async () => {
+    const { rig, store, audits, capture } = await started();
+    const investigation = await rig.open();
+    const response = await capture(investigation.id, { entities: [el('widget', 'W-1'), el('widget', 'W-404')] });
+    expect(response.statusCode).toBe(400);
+    expect(errorOf(response)).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'export-view-changed' } });
+    expect((await store.list({ limit: 10 })).packs).toEqual([]);
+    expect(audits).toEqual([]);
+    await rig.stop();
+  });
+
+  it('refuses a view with an item the person may not export as export-view-changed', async () => {
+    const { rig, store, capture } = await started({ rig: { unexportableNode: 'W-2' } });
+    const investigation = await rig.open();
+    const response = await capture(investigation.id);
+    expect(errorOf(response)).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'export-view-changed' } });
+    expect((await store.list({ limit: 10 })).packs).toEqual([]);
+    await rig.stop();
+  });
+
+  it('answers AUDIT_UNAVAILABLE and keeps no pack when the audit event cannot be written, or when there is no writer', async () => {
+    for (const setup of [{ auditFails: true }, { noAudit: true }] as const) {
+      const { rig, store, capture } = await started(setup);
+      const investigation = await rig.open();
+      const response = await capture(investigation.id);
+      expect(response.statusCode).toBe(503);
+      expect(errorOf(response).code).toBe('AUDIT_UNAVAILABLE');
+      expect((await store.list({ limit: 10 })).packs).toEqual([]);
+      await rig.stop();
+    }
+  });
+
+  it('answers a duplicate id as CONFLICT, and an invalid record, an integrity failure and an I/O failure as INTERNAL_ERROR with no detail', async () => {
+    const real = createStubEvidencePackStore();
+    for (const [failure, status, code] of [[new EvidencePackError('duplicate'), 409, 'CONFLICT'], [new EvidencePackError('invalid-input'), 500, 'INTERNAL_ERROR'], [new EvidencePackError('integrity'), 500, 'INTERNAL_ERROR'], [Object.assign(new Error('EIO /secret/path/key.pem'), { code: 'EIO' }), 500, 'INTERNAL_ERROR']] as const) {
+      const { rig, capture } = await started({ store: { ...real, append: () => Promise.reject(failure) } });
+      const investigation = await rig.open();
+      const response = await capture(investigation.id);
+      expect(response.statusCode).toBe(status);
+      expect(errorOf(response).code).toBe(code);
+      expect(response.body).not.toContain('secret');
+      expect(response.body).not.toContain('key.pem');
+      await rig.stop();
+    }
+  });
+});
+
+describe('POST /v1/investigations/{id}/evidence-packs', () => {
+  it('stores one signed pack, answers its id, hash, size and time, and writes one audit event of counts and hashes', async () => {
+    const { rig, store, audits, capture } = await started();
+    const investigation = await rig.open();
+    const response = await capture(investigation.id);
+    expect(response.statusCode).toBe(201);
+    const created = evidencePackCreatedSchema.parse(response.json());
+    const stored = await store.read(created.packId);
+    expect(stored?.record).toMatchObject({ investigationId: investigation.id, sourceId: 'demo', sha256: created.sha256, sizeBytes: created.sizeBytes, createdAtUtc: created.createdAtUtc });
+    const bytes = stored?.bytes ?? new Uint8Array();
+    expect(verifyPack(bytes, testPublicKeyPem)).toMatchObject({ ok: true });
+    const manifest = JSON.parse(Buffer.from(readPack(bytes).files.find((file) => file.name === 'manifest.json')?.bytes ?? '').toString('utf8')) as { counts: { nodes: number; edges: number }; policy: { redactionProfile: string; principalRef: string }; sourceReadContext: { database: string }; investigationId: string };
+    expect(manifest).toMatchObject({ investigationId: investigation.id, counts: { nodes: 2, edges: 0 }, policy: { redactionProfile: 'investigator' } });
+    expect(manifest.policy.principalRef).toMatch(/^[0-9a-f]{64}$/);
+    expect(manifest.sourceReadContext.database.length).toBeGreaterThan(0);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]?.event).toMatchObject({ action: 'evidence.pack.create', result: 'success', sourceId: 'demo', resourceType: 'investigation', resourceRef: investigation.id, detail: { evidencePack: { packId: created.packId, sha256: created.sha256, nodes: 2, edges: 0, sizeBytes: created.sizeBytes } } });
+    expect(JSON.stringify(audits[0]?.event)).not.toContain('Ana Silva');
+    await rig.stop();
+  });
+
+  it('records a masked capture, and the pack holds no unmasked name', async () => {
+    const { rig, store, capture } = await started();
+    const investigation = await rig.open();
+    const created = evidencePackCreatedSchema.parse((await capture(investigation.id, { ...view, mask: true })).json());
+    const bytes = (await store.read(created.packId))?.bytes ?? new Uint8Array();
+    const files = readPack(bytes).files;
+    expect(JSON.parse(Buffer.from(files.find((file) => file.name === 'manifest.json')?.bytes ?? '').toString('utf8'))).toMatchObject({ policy: { redactionProfile: 'investigator-masked' } });
+    expect(Buffer.from(files.find((file) => file.name === 'elements.jsonl')?.bytes ?? '').toString('utf8')).not.toContain('Ana Silva');
+    await rig.stop();
+  });
+
+  it('replays the first answer for the same key and body with one pack kept, and refuses the key with another body', async () => {
+    const { rig, store, audits, capture } = await started();
+    const investigation = await rig.open();
+    const first = await capture(investigation.id, view, 'capture-key-replay-0001');
+    const again = await capture(investigation.id, view, 'capture-key-replay-0001');
+    expect(again.statusCode).toBe(201);
+    expect(again.headers['idempotent-replay']).toBe('true');
+    expect(again.json()).toEqual(first.json());
+    expect((await store.list({ limit: 10 })).packs).toHaveLength(1);
+    expect(audits).toHaveLength(1);
+    const other = await capture(investigation.id, { entities: [el('widget', 'W-1')] }, 'capture-key-replay-0001');
+    expect(other.statusCode).toBe(409);
+    await rig.stop();
+  });
+});
+
+describe('the capture handler on a cancel', () => {
+  it('keeps no pack when the request is cancelled before the record is committed', async () => {
+    const store = createStubEvidencePackStore();
+    const route = createCaptureRoute({ current: () => ({ ready: true, store, signer: testSigner }), audit: () => ({ record: () => Promise.resolve() }) });
+    const controller = new AbortController();
+    const node = {
+      ref: { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' },
+      display: { title: 'W-1', type: 'Widget' },
+      properties: [],
+      qualityFlags: [],
+      provenanceRefs: [],
+      authorization: { canInspect: true, canExport: true },
+    };
+    const request: ExtensionRequest = {
+      principalId: 'p-1',
+      principalRole: 'investigator',
+      previewOn: true,
+      traceId: 't-1',
+      audit: { record: () => Promise.resolve() },
+      body: { entities: [] },
+      investigation: { id: 'inv-1', sourceId: 'demo' },
+      signText: () => 'f'.repeat(64),
+      signal: controller.signal,
+      readCapture: () => {
+        controller.abort();
+        return Promise.resolve({ reading: { nodes: [node], edges: [], notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 }, maskedFields: 0, window: { from: '2026-12-10T10:00:00.000Z', to: '2026-12-10T10:00:01.000Z' }, database: 'db', serverVersion: 'unknown', bookmarks: [], reads: [] });
+      },
+    } as unknown as ExtensionRequest;
+    await expect(route.handler(request)).rejects.toBeInstanceOf(Error);
+    expect((await store.list({ limit: 10 })).packs).toEqual([]);
+  });
+});

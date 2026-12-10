@@ -24,11 +24,22 @@ export interface ExecuteCall {
    * The gate keeps the read's lease until then. An executor that holds no connection after answering need not call it.
    */
   readonly onClosed?: (closed: Promise<void>) => void;
+  /** True for a read whose context is wanted: the adapter commits its read-only transaction when it completed and answers where it ran (`ReadContext`). Absent, the read is rolled back as always and no context is asked for. */
+  readonly withContext?: true;
+}
+
+/** Where a read ran: the database, the server's own version text (`unknown` when it was not given) and the bookmarks of the committed transaction (none when it was not committed). */
+export interface ReadContext {
+  readonly database: string;
+  readonly serverVersion: string;
+  readonly bookmarks: readonly string[];
+  /** True when the commit of a completed read failed; the rows were answered all the same, with no bookmark. */
+  readonly commitFailed?: true;
 }
 
 export type ExecuteOutcome =
-  | { readonly status: 'rows'; readonly rows: readonly Row[]; readonly plan?: Plan }
-  | { readonly status: 'timeout'; /** The rows a read of a template that keeps a partial outcome had streamed when it timed out (see `ExecuteCall.partialOnTimeout`); absent when none was kept. */ readonly rows?: readonly Row[] }
+  | { readonly status: 'rows'; readonly rows: readonly Row[]; readonly plan?: Plan; readonly readContext?: ReadContext }
+  | { readonly status: 'timeout'; /** The rows a read of a template that keeps a partial outcome had streamed when it timed out (see `ExecuteCall.partialOnTimeout`); absent when none was kept. */ readonly rows?: readonly Row[]; readonly readContext?: ReadContext }
   | { readonly status: 'cancelled' }
   | { readonly status: 'unavailable'; readonly reason: UnavailableReason };
 

@@ -11,6 +11,9 @@ const SOURCES = dirname(fileURLToPath(import.meta.url));
 const FORBIDDEN = /\b(?:WRITE|commit|executeRead|executeWrite|readTransaction|writeTransaction|executeQuery)\b/;
 /** The write probe is the one file that names the write access mode; it still may not commit or use a managed or one-shot method. */
 const PROBE_FILE = 'write-probe.ts';
+/** The two files that may commit: a read-only transaction of a read that asked for its context (its bookmark exists only once committed). The session is READ and no statement is added, so the commit writes nothing. */
+const COMMIT_FILES: ReadonlySet<string> = new Set(['driver.ts', 'executor.ts']);
+const FORBIDDEN_WITHOUT_COMMIT = /\b(?:WRITE|executeRead|executeWrite|readTransaction|writeTransaction|executeQuery)\b/;
 const FORBIDDEN_IN_PROBE = /\b(?:commit|executeRead|executeWrite|readTransaction|writeTransaction|executeQuery)\b/;
 const scratch = mkdtempSync(join(tmpdir(), 'readonly-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -22,7 +25,8 @@ function productionFiles(folder: string): string[] {
 }
 
 function forbiddenIn(file: string): string | undefined {
-  return (basename(file) === PROBE_FILE ? FORBIDDEN_IN_PROBE : FORBIDDEN).exec(readFileSync(file, 'utf8'))?.[0];
+  const name = basename(file);
+  return (name === PROBE_FILE ? FORBIDDEN_IN_PROBE : COMMIT_FILES.has(name) ? FORBIDDEN_WITHOUT_COMMIT : FORBIDDEN).exec(readFileSync(file, 'utf8'))?.[0];
 }
 
 interface ExecutorPath {
@@ -88,11 +92,11 @@ describe('the production files of the adapter', () => {
     expect(forbiddenIn(planted)).toBe(name);
   });
 
-  it('hold one session that can write, in the write probe, and no call that commits', () => {
+  it('hold one session that can write, in the write probe, and commit only in the driver wrapper and the executor', () => {
     const files = productionFiles(SOURCES);
     const writing = files.filter((file) => /\bWRITE\b/.test(readFileSync(file, 'utf8'))).map((file) => basename(file));
     expect(writing).toEqual([PROBE_FILE]);
-    expect(files.filter((file) => /\bcommit\b/.test(readFileSync(file, 'utf8')))).toEqual([]);
+    expect(files.filter((file) => /\bcommit\b/.test(readFileSync(file, 'utf8'))).map((file) => basename(file)).sort()).toEqual([...COMMIT_FILES].sort());
   });
 
   it('exempt the write probe from the write access mode and nothing else: it names WRITE and not commit or a managed or one-shot method', () => {

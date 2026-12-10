@@ -1,0 +1,156 @@
+import type { CapturedView, ElementRefs, ElementsScope, GraphNode } from '@neburyx/contracts';
+import { describe, expect, it } from 'vitest';
+import { AppError } from '../errors.js';
+import { createShownReader, DEFAULT_SHOWN_LIMITS, type ShownReader } from '../exports/shown-reader.js';
+import { createReadLog, READ_LOG_CAP, ReadLogFull, type ReadLog } from '../gate/read-log.js';
+import type { Gate } from '../gate/types.js';
+import { parseMapping } from '../mapping/load.js';
+import { principalFixture } from '../testing/principal-fixture.js';
+import { baseSource, fileOf } from '../testing/mapping.js';
+import { createReadRefsService } from './read-refs-service.js';
+import { createCaptureReader } from './capture-reader.js';
+
+const principal = principalFixture;
+const scope: ElementsScope = { investigationId: 'inv-1', sourceId: 'demo', mask: false };
+const refs = (over: Partial<ElementRefs> = {}): ElementRefs => ({ entities: [], edges: [], aggregates: [], derived: [], ...over });
+const node: GraphNode = { ref: { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }, display: { title: 'W-1', type: 'Widget' }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } };
+const entry = (over: Partial<Parameters<ReadLog['record']>[0]> = {}): Parameters<ReadLog['record']>[0] => ({ templateId: 'entity-load-many', templateVersion: '1', templateSha256: 'a'.repeat(64), params: { n: 1 }, completedAt: '2026-12-10T10:00:00.000Z', partial: false, ...over });
+
+function rig(options: { read?: (call: Parameters<ShownReader['read']>[0]) => ReturnType<ShownReader['read']>; investigation?: { sourceId: string; sourceState?: string } | AppError; database?: string | undefined } = {}) {
+  const calls: Parameters<ShownReader['read']>[0][] = [];
+  const shownReader: ShownReader = {
+    read: (call) => {
+      calls.push(call);
+      return options.read?.(call) ?? Promise.resolve({ nodes: [node], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 2, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 });
+    },
+  };
+  const required: string[] = [];
+  const reader = createCaptureReader({
+    shownReader,
+    investigations: { read: () => (options.investigation instanceof AppError ? Promise.reject(options.investigation) : Promise.resolve({ investigation: { sourceId: 'demo', sourceState: 'available', ...options.investigation } } as never)) },
+    access: { require: (call) => (required.push(call.auditAction ?? ''), Promise.resolve()) },
+    databaseOf: () => ('database' in options ? options.database : 'configured-db'),
+    clock: (() => {
+      let now = Date.parse('2026-12-10T10:00:00.000Z');
+      return () => (now += 250);
+    })(),
+    principal,
+    traceId: 'tr-1',
+    signal: new AbortController().signal,
+  });
+  return { reader, calls, required };
+}
+
+describe('a capture read', () => {
+  it('reads through the shown reader with a read log and the pack reason, and answers the elements, the window, the context and the reads', async () => {
+    const { reader, calls, required } = rig({
+      read: (call) => {
+        call.readLog?.record(entry({ readContext: { database: 'graph-db', serverVersion: 'Neo4j/5.26.0', bookmarks: ['b1'] } }));
+        call.readLog?.record(entry({ templateId: 'edge-load-many', readContext: { database: 'graph-db', serverVersion: 'Neo4j/5.26.0', bookmarks: ['b1', 'b2'] }, partial: true }));
+        return Promise.resolve({ nodes: [node], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 3, notRetrieved: { value: 4, quality: 'exact', scope: 'coverage' }, uncounted: 1 });
+      },
+    });
+    const view: CapturedView = await reader({ ...scope, mask: true }, refs());
+    expect(calls[0]).toMatchObject({ tooLargeReason: 'pack-too-large', mask: true, sourceId: 'demo' });
+    expect(calls[0]?.readLog).toBeDefined();
+    expect(required).toEqual(['graph.read_refs']);
+    expect(view).toMatchObject({
+      maskedFields: 3,
+      window: { from: '2026-12-10T10:00:00.250Z', to: '2026-12-10T10:00:00.500Z' },
+      database: 'graph-db',
+      serverVersion: 'Neo4j/5.26.0',
+      bookmarks: ['b1', 'b2'],
+    });
+    expect(view.reads.map((read) => [read.templateId, read.partial])).toEqual([['entity-load-many', false], ['edge-load-many', true]]);
+    expect(view.reads[0]).not.toHaveProperty('readContext');
+    expect(view.reading.nodes).toHaveLength(1);
+  });
+
+  it('answers the configured database, an unknown version and no bookmark when the reads gave no context', async () => {
+    const { reader } = rig({ read: (call) => (call.readLog?.record(entry()), Promise.resolve({ nodes: [node], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 })) });
+    expect(await reader(scope, refs())).toMatchObject({ database: 'configured-db', serverVersion: 'unknown', bookmarks: [] });
+  });
+
+  it('refuses as export-view-changed when an item no longer resolves, and when the person may not export one', async () => {
+    for (const flags of [{ unresolved: true, unresolvedCount: 1 }, { omitted: true }]) {
+      const { reader } = rig({ read: () => Promise.resolve({ nodes: [], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0, ...flags }) });
+      await expect(reader(scope, refs())).rejects.toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'export-view-changed' } });
+    }
+  });
+
+  it('refuses as pack-too-large when the read log is full', async () => {
+    const { reader } = rig({ read: () => Promise.reject(new ReadLogFull()) });
+    await expect(reader(scope, refs())).rejects.toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'pack-too-large' } });
+  });
+
+  it('passes on a timeout, a cancel and an outage as the shown reader raised them, and returns nothing', async () => {
+    for (const failure of [new AppError('QUERY_TIMEOUT', { timeoutMs: 10_000 }), new AppError('SOURCE_UNAVAILABLE', undefined, 'unreachable')]) {
+      const { reader } = rig({ read: () => Promise.reject(failure) });
+      await expect(reader(scope, refs())).rejects.toBe(failure);
+    }
+  });
+
+  it('refuses an investigation that is not the caller\'s, one of another source and one whose source changed, and reads nothing', async () => {
+    for (const investigation of [new AppError('NOT_FOUND'), { sourceId: 'other' }, { sourceId: 'demo', sourceState: 'removed' }]) {
+      const { reader, calls } = rig({ investigation: investigation as never });
+      await expect(reader(scope, refs())).rejects.toBeInstanceOf(AppError);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it('refuses when no database is known for the source and the reads gave none', async () => {
+    const { reader } = rig({ database: undefined });
+    await expect(reader(scope, refs())).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+  });
+});
+
+describe('the three limits and the number of reads of a view within them', () => {
+  const types = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta'];
+  const mapping = parseMapping(
+    fileOf(
+      baseSource({
+        id: 'demo',
+        entities: types.map((type) => ({ type, label: type, stable_id: `${type}Id` })),
+        relationships: types.map((type, index) => ({ type: `REL_${type}`, from: type, to: types[(index + 1) % types.length], stable_id: `${type}LinkId` })),
+      }),
+    ),
+    'neburyx.yaml',
+  );
+
+  function counting() {
+    let requests = 0;
+    const gate = {
+      run: () => Promise.reject(new Error('unused')),
+      fileQuery: () => Promise.reject(new Error('unused')),
+      runMany: (batch: readonly unknown[]) => ((requests += batch.length), Promise.resolve(batch.map(() => ({ items: [], hasMore: false })))),
+    } as unknown as Gate;
+    const readRefs = createReadRefsService({ gate, mapping, access: { require: () => Promise.resolve() } as never, audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } });
+    const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) } as never;
+    return { shown: createShownReader({ readRefs, coverage }), count: () => requests };
+  }
+  const entityRef = (type: string, id: string) => ({ sourceId: 'demo', entityType: type, stableId: id });
+
+  it('refuses a view over each limit with pack-too-large before any read, naming the limits', async () => {
+    const { shown, count } = counting();
+    const over: Partial<ElementRefs>[] = [
+      { entities: Array.from({ length: DEFAULT_SHOWN_LIMITS.maxEntities + 1 }, (_unused, i) => entityRef('alpha', `E-${i}`)) },
+      { edges: Array.from({ length: DEFAULT_SHOWN_LIMITS.maxRelationships + 1 }, (_unused, i) => ({ sourceId: 'demo', type: 'REL_alpha', from: 'alpha', to: 'beta', stableId: `L-${i}` })) },
+      { aggregates: Array.from({ length: DEFAULT_SHOWN_LIMITS.maxAggregates + 1 }, (_unused, i) => ({ sourceId: 'demo', aggregate: { type: 'REL_alpha', from: entityRef('alpha', `F-${i}`), to: entityRef('beta', `T-${i}`) } })) },
+    ];
+    for (const [index, part] of over.entries()) {
+      await expect(shown.read({ traceId: 't', principal, sourceId: 'demo', ...refs(part), tooLargeReason: 'pack-too-large', readLog: createReadLog() })).rejects.toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'pack-too-large', exceeded: ['entities', 'relationships', 'aggregates'][index], maxEntities: 300, maxRelationships: 300, maxAggregates: 100 } });
+    }
+    expect(count()).toBe(0);
+  });
+
+  it('keeps the reads of a view at the three limits on six types far under the log\'s cap', async () => {
+    const { shown, count } = counting();
+    const entities = Array.from({ length: 300 }, (_unused, i) => entityRef(types[i % types.length] ?? 'alpha', `E-${i}`));
+    const edges = Array.from({ length: 300 }, (_unused, i) => ({ sourceId: 'demo', type: `REL_${types[i % types.length]}`, from: types[i % types.length] ?? 'alpha', to: types[(i + 1) % types.length] ?? 'beta', stableId: `L-${i}` }));
+    const aggregates = Array.from({ length: 100 }, (_unused, i) => ({ sourceId: 'demo', aggregate: { type: `REL_${types[i % types.length]}`, from: entityRef(types[i % types.length] ?? 'alpha', `F-${i}`), to: entityRef(types[(i + 1) % types.length] ?? 'beta', `T-${i}`) } }));
+    const log = createReadLog();
+    await shown.read({ traceId: 't', principal, sourceId: 'demo', entities, edges, aggregates, derived: [], tooLargeReason: 'pack-too-large', readLog: log });
+    expect(count()).toBeGreaterThan(30);
+    expect(count()).toBeLessThan(READ_LOG_CAP / 2);
+  });
+});

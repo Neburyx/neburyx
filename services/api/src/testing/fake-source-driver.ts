@@ -32,6 +32,12 @@ export interface FakeBehaviour {
   /** What the rollback of a transaction does; absent, it answers. */
   readonly rollback?: CloseBehaviour;
   readonly driverClose?: CloseBehaviour;
+  /** What the commit of a transaction does; absent, it answers. */
+  readonly commit?: CloseBehaviour;
+  /** The bookmarks a session reports once a transaction of it committed. */
+  readonly bookmarks?: readonly string[];
+  /** The server version text a data read's summary carries; absent, the summary carries none. */
+  readonly serverVersion?: string;
 }
 
 interface FakeSession {
@@ -40,6 +46,8 @@ interface FakeSession {
   readonly queries: { readonly cypher: string; readonly parameters: Params }[];
   closeCalls: number;
   rollbackCalls: number;
+  commitCalls: number;
+  committed: boolean;
   /** What was done to the transaction and the session, in order: `rollback` and `close`. */
   readonly events: string[];
   observer?: RowObserver;
@@ -95,7 +103,7 @@ export function fakeDrivers(initial: FakeBehaviour = {}): FakeDrivers {
       fake.drivers.push(driver);
       return Object.assign({
         session: (config: SessionConfig) => {
-          const session: FakeSession = { config, begins: [], queries: [], closeCalls: 0, rollbackCalls: 0, events: [] };
+          const session: FakeSession = { config, begins: [], queries: [], closeCalls: 0, rollbackCalls: 0, commitCalls: 0, committed: false, events: [] };
           driver.sessions.push(session);
           return Object.assign(
             {
@@ -109,6 +117,12 @@ export function fakeDrivers(initial: FakeBehaviour = {}): FakeDrivers {
                 if (fake.behaviour.beginGate !== undefined) await fake.behaviour.beginGate;
                 if (fake.behaviour.beginError !== undefined) throw fake.behaviour.beginError;
                 return {
+                  commit: async () => {
+                    session.commitCalls += 1;
+                    session.events.push('commit');
+                    await settle(fake.behaviour.commit);
+                    session.committed = true;
+                  },
                   rollback: () => {
                     session.rollbackCalls += 1;
                     session.events.push('rollback');
@@ -153,12 +167,13 @@ export function fakeDrivers(initial: FakeBehaviour = {}): FakeDrivers {
                         if (fake.behaviour.manual === true) return;
                         for (const row of fake.behaviour.rows ?? []) observer.onNext(row);
                         if (fake.behaviour.streamError !== undefined) observer.onError(fake.behaviour.streamError);
-                        else if (fake.behaviour.endless !== true) observer.onCompleted();
+                        else if (fake.behaviour.endless !== true) observer.onCompleted(undefined, fake.behaviour.serverVersion);
                       },
                     };
                   },
                 };
               },
+              lastBookmarks: () => (session.committed ? (fake.behaviour.bookmarks ?? []) : []),
               close: () => {
                 session.closeCalls += 1;
                 session.events.push('close');

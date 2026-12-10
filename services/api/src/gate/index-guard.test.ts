@@ -16,6 +16,7 @@ import type { ExecuteOutcome } from './executor.js';
 import type { IndexSnapshot } from './types.js';
 import { gapOf, propertyIndexOf, worstGapOf } from './index-guard.js';
 import { relationshipRangeIndex } from '../testing/search-fixtures.js';
+import { createReadLog } from './read-log.js';
 
 const mapping = parseMapping(fileOf(baseSource({ id: 'demo', entities: [{ type: 'widget', label: 'Widget', stable_id: 'widgetId' }], relationships: [] })), 'neburyx.yaml');
 const [source] = mapping.sources;
@@ -192,5 +193,15 @@ describe('why a property has no online index', () => {
     expect(worstGapOf(['index-building', 'index-unavailable'])).toBe('index-unavailable');
     expect(worstGapOf(['index-building', 'index-building'])).toBe('index-building');
     expect(worstGapOf([])).toBeUndefined();
+  });
+});
+
+describe('the read log and the index guard', () => {
+  it('holds the entity read and not the index read the guard made before it', async () => {
+    const parts = rig(() => schemaAnswer(ONLINE));
+    const readLog = createReadLog();
+    await parts.gate.run(load({ readLog }));
+    expect(ids(parts)).toEqual(['schema-indexes', 'entity-load']);
+    expect(readLog.entries().map((entry) => entry.templateId)).toEqual(['entity-load']);
   });
 });

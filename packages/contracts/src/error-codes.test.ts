@@ -153,12 +153,17 @@ describe('the INVALID_REQUEST bodies of the strict parse', () => {
   });
 
   it.each(INVALID_REQUEST_REASONS)('accepts the body of the reason %s with the details it carries', (reason) => {
-    expect(errorResponseSchema.safeParse(bodyOf(reason, reason === 'export-too-large' ? LIMITS : {})).success).toBe(true);
+    expect(errorResponseSchema.safeParse(bodyOf(reason, reason === 'export-too-large' || reason === 'pack-too-large' ? LIMITS : {})).success).toBe(true);
   });
 
-  it.each(INVALID_REQUEST_REASONS.filter((reason) => reason !== 'export-too-large'))('refuses the limits of an export on the reason %s, and a limit alone', (reason) => {
+  it.each(INVALID_REQUEST_REASONS.filter((reason) => reason !== 'export-too-large' && reason !== 'pack-too-large'))('refuses the limits of an export on the reason %s, and a limit alone', (reason) => {
     expect(errorResponseSchema.safeParse(bodyOf(reason, LIMITS)).success).toBe(false);
     expect(errorResponseSchema.safeParse(bodyOf(reason, { maxEntities: 300 })).success).toBe(false);
+  });
+
+  it('refuses pack-too-large without its limits, as export-too-large is refused', () => {
+    expect(errorResponseSchema.safeParse(bodyOf('pack-too-large')).success).toBe(false);
+    expect(errorResponseSchema.safeParse(bodyOf('pack-too-large', LIMITS)).success).toBe(true);
   });
 
   it('refuses export-too-large without its limits, with another reason\'s sentence, and with a field it does not know', () => {

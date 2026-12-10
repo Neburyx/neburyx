@@ -4,6 +4,7 @@ import type { CursorPosition } from './cursor/codec.js';
 import type { IndexEntry } from './templates/schema-indexes.js';
 import type { NormalizeContext, NormalizeModel } from './normalize/model.js';
 import type { AppError } from '../errors.js';
+import type { ReadLog } from './read-log.js';
 import type { DegreeDeclaration } from '../mapping/model.js';
 import type { BreakerLimits, Principal, ReadRole } from '../seams/seams.js';
 
@@ -296,6 +297,8 @@ export interface GateRequest {
   readonly signal?: AbortSignal;
   /** Entities another group of the same answer already shows: a template that counts its hits across pages leaves them out of the count this page adds. */
   readonly notHeld?: readonly EntityKeyRef[];
+  /** A log the read is added to when it returns; only a read made for a capture is given one. The read then commits its read-only transaction to give the bookmark of its context. */
+  readonly readLog?: ReadLog;
 }
 
 /** An entity named by its type and stable ID. */

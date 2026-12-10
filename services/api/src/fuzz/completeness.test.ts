@@ -10,6 +10,7 @@ const closed = await closedSetOf(rig);
 export const NOT_IN_THE_CLOSED_SET: Readonly<Record<string, string>> = {
   'GET /v1/me': 'reads no source',
   'GET /v1/ai/status': 'reads no source',
+  'POST /v1/investigations/:id/evidence-packs': 'in this build it refuses before any read; with the evidence code its reads are the shown reader of the exports, covered by the closed set of the reads by references',
   'GET /v1/evidence-packs/status': 'reads no source',
   'GET /v1/lookup/destinations': 'reads no source: the destinations the operator configured, held in memory',
   'POST /v1/lookup/prepare': 'reads one entity by reference through the gate; the same one read as the entity lookup, whose cases cover it, and a body with a signed approval and no value of the person',

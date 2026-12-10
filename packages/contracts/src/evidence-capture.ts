@@ -1,0 +1,60 @@
+import { z } from 'zod';
+import { aggregateEdgeRefSchema, derivedEdgeRefSchema } from './edge-detail.js';
+import { elementRefSchema } from './graph.js';
+import { storedEdgeRefSchema } from './graph.js';
+import type { SummaryReading } from './summary.js';
+
+/** One read the gate made for a capture, as a pack's query history holds it: the template by id, version and hash of its text, and the parameters after redaction. */
+export interface CapturedRead {
+  readonly templateId: string;
+  readonly templateVersion: string;
+  /** SHA-256 in hex of the template's statement text before any parameter is bound. */
+  readonly templateSha256: string;
+  readonly params: unknown;
+  /** UTC, with milliseconds. */
+  readonly completedAt: string;
+  readonly partial: boolean;
+}
+
+/** What a capture read: the elements the person may export, the reads that made them, when, and where they ran. A capture is not a snapshot: the bookmarks are causal lower bounds of its reads, one or more for each. */
+export interface CapturedView {
+  readonly reading: Pick<SummaryReading, 'nodes' | 'edges' | 'notRetrieved' | 'uncounted'>;
+  /** How many distinct fields in the elements are masked. */
+  readonly maskedFields: number;
+  /** The start of the first read and the end of the last, UTC with milliseconds. */
+  readonly window: { readonly from: string; readonly to: string };
+  /** The database the reads ran in: the one the adapter reported, or the source's configured one when it reported none. */
+  readonly database: string;
+  /** The server's own version text, `unknown` when no read gave one. */
+  readonly serverVersion: string;
+  /** The distinct bookmarks of the reads, in the order the reads returned. */
+  readonly bookmarks: readonly string[];
+  readonly reads: readonly CapturedRead[];
+}
+
+/** `POST /v1/investigations/{id}/evidence-packs`: the references of the elements in view, never their content; the server reads them again through the gate. */
+export const evidencePackCaptureRequestSchema = z.strictObject({
+  mask: z.boolean().optional(),
+  entities: z.array(elementRefSchema).default([]),
+  edges: z.array(storedEdgeRefSchema).default([]),
+  aggregates: z.array(aggregateEdgeRefSchema).default([]),
+  derived: z.array(derivedEdgeRefSchema).default([]),
+});
+
+export type EvidencePackCaptureRequest = z.infer<typeof evidencePackCaptureRequestSchema>;
+
+/** The URL of the route that captures a pack, with the investigation as its path parameter. */
+export const EVIDENCE_PACK_CAPTURE_URL = '/v1/investigations/:id/evidence-packs';
+
+/** The path of the capture route: the investigation. */
+export const evidencePackCaptureParamsSchema = z.strictObject({ id: z.string().min(1) });
+
+/** What a capture answers: the pack's id, its hash (the hash of its checksum list), its size and when it was made. */
+export const evidencePackCreatedSchema = z.strictObject({
+  packId: z.string().min(1),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  sizeBytes: z.number().int().nonnegative(),
+  createdAtUtc: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
+});
+
+export type EvidencePackCreated = z.infer<typeof evidencePackCreatedSchema>;

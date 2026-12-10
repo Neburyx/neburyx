@@ -1,6 +1,6 @@
 import type { UnavailableReason } from '../errors.js';
-import type { Clock, GateLogger, Row } from '../gate/types.js';
-import type { ExecuteCall, ExecuteOutcome, ReadExecutor } from '../gate/executor.js';
+import type { Clock, GateLogger, Plan, Row } from '../gate/types.js';
+import type { ExecuteCall, ExecuteOutcome, ReadContext, ReadExecutor } from '../gate/executor.js';
 import type { SourceModel } from '../mapping/model.js';
 import { credentialsOf, driverSettingsOf } from './credentials.js';
 import { neo4jDriverFactory, type DriverFactory, type SourceDriver, type SourceSession, type SourceTransaction } from './driver.js';
@@ -30,6 +30,7 @@ const ROLLBACK_WAIT_MS = 1000;
 
 const unavailable = (reason: UnavailableReason): ExecuteOutcome => ({ status: 'unavailable', reason });
 const TIMEOUT: ExecuteOutcome = { status: 'timeout' };
+const UNKNOWN_VERSION = 'unknown';
 const CANCELLED: ExecuteOutcome = { status: 'cancelled' };
 
 const startNow = (work: () => Promise<void>): Promise<void> => {
@@ -157,7 +158,35 @@ export function createNeo4jExecutor(options: Neo4jExecutorOptions): Neo4jExecuto
         });
       };
 
-      const timedOut = (): ExecuteOutcome => (call.partialOnTimeout === true && rows.length > 0 ? { status: 'timeout', rows } : TIMEOUT);
+      const unreadContext = (): ReadContext => ({ database: source.database, serverVersion: UNKNOWN_VERSION, bookmarks: [] });
+      const timedOut = (): ExecuteOutcome => {
+        const context = call.withContext === true ? { readContext: unreadContext() } : {};
+        return call.partialOnTimeout === true && rows.length > 0 ? { status: 'timeout', rows, ...context } : call.withContext === true ? { status: 'timeout', ...context } : TIMEOUT;
+      };
+      const answered = (plan: Plan | undefined, readContext: ReadContext | undefined): ExecuteOutcome => ({
+        status: 'rows',
+        rows,
+        ...(call.profile === true ? { plan: plan ?? null } : {}),
+        ...(readContext === undefined ? {} : { readContext }),
+      });
+      /** A completed read that wants its context is committed (it is read-only) so that its bookmark exists; a commit that fails costs the bookmark and nothing else. */
+      const completed = (plan: Plan | undefined, serverVersion: string | undefined): void => {
+        if (settled) return;
+        const open = transaction;
+        const owner = session;
+        if (call.withContext !== true || open === undefined || owner === undefined) {
+          settle(() => resolve(answered(plan, undefined)));
+          return;
+        }
+        const version = serverVersion !== undefined && serverVersion !== '' ? serverVersion : UNKNOWN_VERSION;
+        void open.commit().then(
+          () => {
+            transaction = undefined;
+            settle(() => resolve(answered(plan, { database: source.database, serverVersion: version, bookmarks: [...owner.lastBookmarks()] })));
+          },
+          () => settle(() => resolve(answered(plan, { database: source.database, serverVersion: version, bookmarks: [], commitFailed: true }))),
+        );
+      };
       guard = setTimeout(() => settle(() => resolve(timedOut())), remainingMs);
       call.signal?.addEventListener('abort', onAbort, { once: true });
       try {
@@ -172,9 +201,9 @@ export function createNeo4jExecutor(options: Neo4jExecutorOptions): Neo4jExecuto
               onNext: (row) => {
                 if (settled) return;
                 rows.push(row);
-                if (rows.length >= call.rowLimit) settle(() => resolve(call.profile === true ? { status: 'rows', rows, plan: null } : { status: 'rows', rows }));
+                if (rows.length >= call.rowLimit) settle(() => resolve({ ...answered(null, call.withContext === true ? unreadContext() : undefined) }));
               },
-              onCompleted: (plan) => settle(() => resolve(call.profile === true ? { status: 'rows', rows, plan: plan ?? null } : { status: 'rows', rows })),
+              onCompleted: completed,
               onError: fail,
             });
           })

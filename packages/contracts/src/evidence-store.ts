@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AuditTransaction } from './audit.js';
 import { EVIDENCE_UNAVAILABLE_REASONS, type EvidenceUnavailableReason } from './error-codes.js';
 
 /** The names of the two settings that turn evidence packs on; the start reads them to decide whether the evidence code is wanted. */
@@ -54,6 +55,12 @@ export class EvidencePackError extends Error {
   }
 }
 
+/**
+ * Runs after the record is inserted and before it is committed, with the transaction the insert is in and the record: a write it makes commits with the record or not at all, and a rejection rolls the record back and removes the pack file.
+ * A store that has no transaction of its own (a stub) calls it with no transaction, after its own write.
+ */
+export type EvidencePackTransactionStep = (record: EvidencePackRecord, transaction: AuditTransaction | undefined) => Promise<void>;
+
 /** What a caller states when it appends a pack; the store adds the size. */
 export type EvidencePackInput = Omit<EvidencePackRecord, 'sizeBytes'>;
 
@@ -80,7 +87,7 @@ export interface EvidencePackPage {
 export interface EvidencePackStore {
   availability(): EvidencePackStatus;
   /** Stores a pack and returns its record; rejects with `EvidencePackError` `duplicate` when the id is already stored, leaving the stored pack as it was. */
-  append(input: EvidencePackInput, chunks: Iterable<Uint8Array> | AsyncIterable<Uint8Array>): Promise<EvidencePackRecord>;
+  append(input: EvidencePackInput, chunks: Iterable<Uint8Array> | AsyncIterable<Uint8Array>, inTransaction?: EvidencePackTransactionStep): Promise<EvidencePackRecord>;
   /** The record and the bytes of a stored pack, or undefined when there is none; rejects with `EvidencePackError` `integrity` when the stored bytes no longer match the record. */
   read(packId: string): Promise<{ readonly record: EvidencePackRecord; readonly bytes: Uint8Array } | undefined>;
   /** Newest first, ties by id. */

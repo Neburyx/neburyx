@@ -15,7 +15,9 @@ export type { Finding, FindingCode, PackReport, VerifyResult } from './verify-pa
 export { evidenceCommands } from './commands.js';
 export { parseVerifyPackArgs, runVerifyPackCommand, VERIFY_PACK_USAGE } from './verify-pack-command.js';
 export { createLocalEvidencePackStore } from './local-store.js';
-export type { EvidenceDb } from './local-store.js';
+export type { EvidenceClient, EvidenceDb } from './local-store.js';
 export { loadEvidenceSettings } from './settings.js';
 export type { EvidenceSettings } from './settings.js';
 export { createEvidenceExtension } from './extension.js';
+export { createCaptureRoute, CAPTURE_AUDIT_ACTION } from './capture-route.js';
+export type { CaptureDeps } from './capture-route.js';

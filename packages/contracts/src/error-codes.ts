@@ -43,7 +43,7 @@ export const SOURCE_UNAVAILABLE_REASONS = ['unreachable', 'authentication', 'ref
 export type SourceUnavailableReason = (typeof SOURCE_UNAVAILABLE_REASONS)[number];
 
 /** Why an update was refused with `CONFLICT`; a `CONFLICT` with no reason means the item was changed elsewhere. */
-export const CONFLICT_REASONS = ['status-change-not-allowed', 'investigation-read-only', 'source-changed', 'pattern-name-taken', 'pattern-changed', 'pattern-unavailable', 'lookup-running', 'lookup-approval-expired', 'lookup-approval-used', 'lookup-changed', 'run-in-progress', 'record-no-longer-valid', 'run-not-ended', 'already-saved'] as const;
+export const CONFLICT_REASONS = ['status-change-not-allowed', 'investigation-read-only', 'source-changed', 'pattern-name-taken', 'pattern-changed', 'pattern-unavailable', 'lookup-running', 'lookup-approval-expired', 'lookup-approval-used', 'lookup-changed', 'run-in-progress', 'record-no-longer-valid', 'run-not-ended', 'already-saved', 'pack-id-taken'] as const;
 
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];
 
@@ -66,7 +66,7 @@ export type RankedReadOffer = (typeof RANKED_READ_OFFERS)[number];
 export const FILE_QUERY_REASONS = ['file-query-text', 'file-query-intent', 'file-query-values', 'file-query-result', 'file-query-masked'] as const;
 
 /** Why an `INVALID_REQUEST` is more than a malformed body: an export names more elements than one export holds, or a file query is refused (its text, its intent, its values, its result or the mask). */
-export const INVALID_REQUEST_REASONS = ['export-too-large', 'export-view-changed', 'pattern-limit', 'pattern-personal-condition', ...FILE_QUERY_REASONS, 'continue-invalid', 'ai-notes-full', 'ai-notes-entry-too-large', 'lookup-entity-not-taken', 'lookup-nothing-to-send', 'lookup-approval-invalid', 'agent-source-mismatch'] as const;
+export const INVALID_REQUEST_REASONS = ['export-too-large', 'export-view-changed', 'pack-too-large', 'pattern-limit', 'pattern-personal-condition', ...FILE_QUERY_REASONS, 'continue-invalid', 'ai-notes-full', 'ai-notes-entry-too-large', 'lookup-entity-not-taken', 'lookup-nothing-to-send', 'lookup-approval-invalid', 'agent-source-mismatch'] as const;
 
 /** The three limits of one export: entities, stored relationships, and aggregated or derived relationships. */
 const EXPORT_LIMIT_NAMES = ['entities', 'relationships', 'aggregates'] as const;
@@ -138,7 +138,7 @@ export const errorBodySchema = z.object({
   })
     .refine(({ code, details }) => code !== 'PARTIAL_RESULT' || partialDetailsSchema.safeParse(details).success, { message: 'PARTIAL_RESULT carries retained and requested counts' })
     .refine(({ code, details }) => details?.reason === undefined || reasonsOf(code).some((reason) => reason === details.reason), { message: 'the reason belongs to the code' })
-    .refine(({ code, details }) => (details?.maxEntities === undefined && details?.maxRelationships === undefined && details?.maxAggregates === undefined && details?.exceeded === undefined) || (code === 'INVALID_REQUEST' && details.reason === 'export-too-large'), { message: 'only an export that is too large names its limits' })
+    .refine(({ code, details }) => (details?.maxEntities === undefined && details?.maxRelationships === undefined && details?.maxAggregates === undefined && details?.exceeded === undefined) || (code === 'INVALID_REQUEST' && (details.reason === 'export-too-large' || details.reason === 'pack-too-large')), { message: 'only an export or a pack that is too large names its limits' })
     .refine(({ code, details }) => details?.offer === undefined || (code === 'QUERY_BUDGET_EXCEEDED' && details.reason === 'ranked-read-too-costly'), { message: 'only a ranking that is too costly names an offer' })
     .refine(({ code, details }) => details?.approvalMinutes === undefined || (code === 'CONFLICT' && details.reason === 'lookup-approval-expired'), { message: 'only an expired lookup approval names its lifetime' })
     .refine(({ code, details }) => details?.sent === undefined || code === 'AUDIT_UNAVAILABLE', { message: 'only an unrecorded action says whether it was sent' })

@@ -1,0 +1,82 @@
+import type { CapturedRead, CapturedView, ElementRefs, ElementsScope } from '@neburyx/contracts';
+import { AppError } from '../errors.js';
+import type { Clock } from '../gate/types.js';
+import { createReadLog, ReadLogFull, type ReadLogEntry } from '../gate/read-log.js';
+import { DEFAULT_SHOWN_LIMITS, type ShownReader } from '../exports/shown-reader.js';
+import type { SourceAccess } from '../investigations/source-access.js';
+import { sourceChangedRefusal } from '../investigations/read-only.js';
+import type { InvestigationService } from '../investigations/investigation-service.js';
+import type { SourceModel } from '../mapping/model.js';
+import type { Principal } from '../seams/seams.js';
+
+/** The action a refusal of a capture's read is audited under: the action of the read by references the reads inside it belong to. */
+const CAPTURE_READ_AUDIT_ACTION = 'graph.read_refs';
+const UNKNOWN_VERSION = 'unknown';
+
+interface CaptureReaderDeps {
+  /** The reader the exports use, with its own three limits (not the lifted ones of the summary). */
+  readonly shownReader: ShownReader;
+  readonly investigations: Pick<InvestigationService, 'read'>;
+  /** Counts the capture as one request of the person on the source: the reader's chunks do not count again. */
+  readonly access: Pick<SourceAccess, 'require'>;
+  /** The configured database of a source, for a capture whose reads gave none. */
+  readonly databaseOf: (sourceId: string) => string | undefined;
+  readonly clock: Clock;
+  readonly principal: Principal;
+  readonly traceId: string;
+  readonly signal: AbortSignal;
+}
+
+const readOf = (entry: ReadLogEntry): CapturedRead => ({ templateId: entry.templateId, templateVersion: entry.templateVersion, templateSha256: entry.templateSha256, params: entry.params, completedAt: entry.completedAt, partial: entry.partial });
+
+export const sourceDatabaseOf = (sources: readonly SourceModel[]) => (sourceId: string): string | undefined => sources.find((source) => source.id === sourceId)?.database;
+
+/**
+ * Reads a view of an investigation again through the shown reader of the exports for a capture: the investigation must be the person's and its source as it was left; a view over the three limits is
+ * refused before any read (`pack-too-large`); an item that no longer resolves, or that the person may not export, refuses the capture (`export-view-changed`) so that a pack never holds less than the view
+ * it was asked for. The answer holds the reads that were made, the capture window and where the reads ran.
+ */
+export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsScope, refs: ElementRefs) => Promise<CapturedView> {
+  return async (scope, refs) => {
+    const { investigation } = await deps.investigations.read({ id: scope.investigationId, principal: deps.principal });
+    if (investigation.sourceId !== scope.sourceId) throw new AppError('NOT_FOUND');
+    const changed = sourceChangedRefusal(investigation.sourceState);
+    if (changed !== undefined) throw changed;
+    await deps.access.require({ traceId: deps.traceId, principal: deps.principal, sourceId: scope.sourceId, auditAction: CAPTURE_READ_AUDIT_ACTION, rate: 'count' });
+    const readLog = createReadLog();
+    const from = new Date(deps.clock()).toISOString();
+    let read;
+    try {
+      read = await deps.shownReader.read({
+        traceId: deps.traceId,
+        principal: deps.principal,
+        sourceId: scope.sourceId,
+        mask: scope.mask,
+        signal: scope.signal === undefined ? deps.signal : AbortSignal.any([deps.signal, scope.signal]),
+        readLog,
+        tooLargeReason: 'pack-too-large',
+        ...refs,
+      });
+    } catch (error) {
+      if (error instanceof ReadLogFull) {
+        throw new AppError('INVALID_REQUEST', { reason: 'pack-too-large', maxEntities: DEFAULT_SHOWN_LIMITS.maxEntities, maxRelationships: DEFAULT_SHOWN_LIMITS.maxRelationships, maxAggregates: DEFAULT_SHOWN_LIMITS.maxAggregates, exceeded: 'aggregates' });
+      }
+      throw error;
+    }
+    const to = new Date(deps.clock()).toISOString();
+    if (read.omitted || read.unresolved) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
+    const entries = readLog.entries();
+    const contexts = entries.flatMap((entry) => (entry.readContext === undefined ? [] : [entry.readContext]));
+    const database = contexts[0]?.database ?? deps.databaseOf(scope.sourceId);
+    if (database === undefined) throw new AppError('INTERNAL_ERROR');
+    return {
+      reading: { nodes: [...read.nodes], edges: [...read.edges], notRetrieved: read.notRetrieved, uncounted: read.uncounted },
+      maskedFields: read.maskedFields,
+      window: { from, to },
+      database,
+      serverVersion: contexts.map((context) => context.serverVersion).find((version) => version !== UNKNOWN_VERSION) ?? UNKNOWN_VERSION,
+      bookmarks: [...new Set(contexts.flatMap((context) => context.bookmarks))],
+      reads: entries.map(readOf),
+    };
+  };
+}

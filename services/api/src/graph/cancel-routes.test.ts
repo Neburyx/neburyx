@@ -265,6 +265,7 @@ const OTHER_CASES: Readonly<Record<string, string>> = {
   'GET /v1/me/preferences': 'reads no source',
   'PUT /v1/me/preferences': 'reads no source',
   'GET /v1/ai/status': 'reads no source',
+  'POST /v1/investigations/:id/evidence-packs': 'in this build it refuses before any read; with the evidence code its reads are the exports\' shown reader, and a cancel before the commit keeps no pack (the suite in `evidence/`)',
   'GET /v1/evidence-packs/status': 'reads no source',
   'GET /v1/sources': 'reads no source',
   'GET /v1/watchlists': 'reads no source',

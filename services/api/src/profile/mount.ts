@@ -33,6 +33,7 @@ export interface ExtensionMount {
   /** Counts the schema reads of a trace; absent, the extension counts none. */
   readonly schemaReadsFor?: ExtensionRequest['schemaReadsFor'];
   /** Reads the elements of a view again for one request, bound to its caller, its trace ID and its abort signal; absent, a route that reads elements refuses. */
+  readonly readCaptureFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly signal: AbortSignal }) => ExtensionRequest['readCapture'];
   readonly readElementsFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly signal: AbortSignal }) => ExtensionRequest['readElements'];
   /** Reads the elements of a source again for one request with no investigation (Ask's route), bound to its caller, its trace ID and its abort signal; absent, a route that reads them refuses. */
   readonly readSourceElementsFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly signal: AbortSignal }) => ExtensionRequest['readSourceElements'];
@@ -161,6 +162,8 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             const watchlists = mount.watchlistsFor?.({ signal: mount.signalOf?.(request) ?? NEVER_ABORTED.signal });
             const aiNotes = mount.aiNotesFor?.({ principal, traceId: request.id });
             const gate = gateOf(request.id, mount.signalOf?.(request));
+            const captureSignal = mount.signalOf?.(request);
+            const readCapture = captureSignal === undefined ? undefined : mount.readCaptureFor?.({ principal, traceId: request.id, signal: captureSignal });
             return {
               principalId: principal.id,
               principalRole: principal.role,
@@ -173,6 +176,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               ...(mount.idempotency === undefined ? {} : { policyVersion: mount.idempotency.policyVersion, sourceReadable: sourceReadableOf(mount.idempotency, principal) }),
               ...(mount.signText === undefined ? {} : { signText: mount.signText }),
               ...gate,
+              ...(readCapture === undefined ? {} : { readCapture }),
               ...(mount.typeDescriptions === undefined ? {} : { typeDescriptions: mount.typeDescriptions }),
               ...(mount.sensitiveKeys === undefined ? {} : { sensitiveKeys: mount.sensitiveKeys }),
               ...(mount.sensitivityVersion === undefined ? {} : { sensitivityVersion: mount.sensitivityVersion }),
@@ -249,7 +253,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
           const query = '';
           const key = idempotencyKeyOf(request.headers['idempotency-key']);
           if (key === undefined) throw new AppError('INVALID_REQUEST');
-          const sourceId = route.idempotent.sourceOf(body);
+          const sourceId = route.idempotent.sourceOf(body, investigation);
           const { recheck, retryable } = route.idempotent;
           // the answer the handler made, so a failure after it (the answer could not be stored) is told apart from a failure of the handler
           let made: { readonly value: unknown } | undefined;
@@ -266,7 +270,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             async () => {
               const value = await produce();
               made = { value };
-              return { statusCode: 200, body: value, replayed: false, forget: retryable?.(value) === true };
+              return { statusCode: route.successStatus ?? 200, body: value, replayed: false, forget: retryable?.(value) === true };
             },
             (error) => (error instanceof AppError && error.code !== 'RATE_LIMITED' ? { statusCode: errorStatus(error.code), body: errorResponse(error.code, request.id, error.details) } : undefined),
           ).catch(async (error: unknown) => {

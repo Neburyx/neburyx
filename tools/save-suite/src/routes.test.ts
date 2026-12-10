@@ -33,6 +33,7 @@ const DRIVEN: Readonly<Record<string, { readonly file: string; readonly calls: R
 /** The routes of those families this suite does not drive, with the reason. */
 const EXEMPT: Readonly<Record<string, string>> = {
   'GET /v1/exports/:id': 'the web client never reads an export row by itself, only creates and downloads; the API tests of exports cover it',
+  'POST /v1/investigations/:id/evidence-packs': 'the web client does not capture a pack yet; the API tests of the capture and its integration test cover it',
 };
 
 const FAMILIES = /^(GET|POST|PUT|DELETE) \/v1\/(investigations|views|exports|graph\/read-refs)/;
