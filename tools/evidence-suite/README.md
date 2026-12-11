@@ -31,3 +31,11 @@ Every check that can say "this is fine" has a canary: a stand-in that passes eve
 | What a failed check says holds no content of the pack and no key | `src/tamper.test.ts` | holds no byte of the pack or of a key in what it says about a damage |
 | A truncated zip and bytes that are not a zip exit 2 with one sentence and no path | `src/tamper.test.ts` | says of an unreadable pack that it is not a pack zip |
 | The tamper check fails for every case when the verifier passes everything | `src/tamper.test.ts` | reports a problem for every case when the verifier passes every pack |
+| Evidence that is not available is listed as absent with the state the evidence read reports, and the pack still verifies | `src/partial-and-absent.test.ts` | lists that relationship as absent with the state the evidence read reports |
+| A capture cut at its limit says partial and names the query line, and `verify-pack` says so | `src/partial-and-absent.test.ts` | says partial and names the query line when the read of the supports of a derived relationship reaches its cap |
+| A read that fits its cap leaves the capture complete | `src/partial-and-absent.test.ts` | says complete when the same read fits its cap |
+| The counts equal the lines of the files, carry their quality, and an aggregate and a derived relationship are told apart from absent evidence | `src/partial-and-absent.test.ts` | equal the lines of the files and carry the quality and scope the reader gave |
+| A view over a limit is refused with nothing read and nothing stored | `../../services/api/src/evidence/capture-route.test.ts` | refuses a view over a limit as pack-too-large with the limits and reads nothing |
+| A view whose item no longer resolves is refused and nothing is stored | `../../services/api/src/evidence/capture-route.test.ts` | refuses a view whose item no longer resolves as export-view-changed, and stores nothing |
+| A view with an item the person may not export is refused | `../../services/api/src/evidence/capture-route.test.ts` | refuses a view with an item the person may not export as export-view-changed |
+| An audit write that fails refuses the capture and keeps no pack | `../../services/api/src/evidence/capture-route.test.ts` | answers AUDIT_UNAVAILABLE and keeps no pack when the audit event cannot be written |

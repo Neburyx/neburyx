@@ -51,3 +51,5 @@ export async function startSuite(setup: SuiteSetup = {}) {
   };
   return { rig, store, audits, capture, captured, publicKeyPem: setup.publicKeyPem ?? testPublicKeyPem };
 }
+
+export { aggregateRef, aggregateSampleRow, derivedRef, endIdsOf, SAME_GADGET_RULE, sameGadgetChain } from '../../../../services/api/src/testing/export-rig.js';
