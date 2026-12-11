@@ -1,6 +1,8 @@
 import { EXPORT_SCOPE, exportedTimeLine } from '@neburyx/contracts';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { Link } from 'react-router';
+import type { EvidencePackStatus, EvidencePackSummary } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure } from '../api/client.js';
 import type { PictureCapture } from '../canvas/masked-picture.js';
 import { DIALOG_BEHIND_ATTRIBUTE } from '../lifecycle/dialog-behind.js';
@@ -12,7 +14,9 @@ import { useNotRetrieved } from '../workspace/graph-scope.js';
 import { KEY_SCOPE_ATTRIBUTE } from '../workspace/key-binding-handler.js';
 import { remainderLine } from '../workspace/scope-text.js';
 import { useCanvasCommands } from '../canvas/canvas-commands.js';
-import { CANCEL, CLOSE, PACK_CAPTURED_LINE, PACK_FOOTNOTE, PACK_PREVIEW_HEADING, PACK_SIGNATURE_LINE, CREATE_PACK, CREATING, EXPORT_BUSY, PACK_CREATED, PACK_FORMAT, FILE_MASKED_LINE, INCLUDE_SUMMARY, SUMMARY_REFUSED, EXPORT_TITLE, FOOTNOTE, FORMAT_LABEL, FORMAT_NAMES, NETWORK_FAILURE, PICTURE_FAILURE, PICTURE_MASKED_LINE, PREPARING, PREVIEW_HEADING, SCHEMA_FAILURE, TRY_AGAIN, downloadLabel, tooLargeText, type PictureFormat } from './copy.js';
+import { COULD_NOT_DOWNLOAD_PACK, EVIDENCE_ABSENT_INTRO, EVIDENCE_CANNOT_DOWNLOAD, EVIDENCE_CANNOT_DOWNLOAD_WHY, EVIDENCE_NOTHING_ABSENT, EVIDENCE_REASON_SENTENCES } from '../investigations-page/copy.js';
+import { INVESTIGATIONS_PATH } from '../shell/navigation.js';
+import { CANCEL, CLOSE, PACK_DOWNLOAD, PACK_DOWNLOAD_BUSY, PACK_OPEN, PACK_UNAVAILABLE_KEY, packFiguresLine, PACK_CAPTURED_LINE, PACK_FOOTNOTE, PACK_PREVIEW_HEADING, PACK_SIGNATURE_LINE, CREATE_PACK, CREATING, EXPORT_BUSY, PACK_CREATED, PACK_FORMAT, FILE_MASKED_LINE, INCLUDE_SUMMARY, SUMMARY_REFUSED, EXPORT_TITLE, FOOTNOTE, FORMAT_LABEL, FORMAT_NAMES, NETWORK_FAILURE, PICTURE_FAILURE, PICTURE_MASKED_LINE, PREPARING, PREVIEW_HEADING, SCHEMA_FAILURE, TRY_AGAIN, downloadLabel, tooLargeText, type PictureFormat } from './copy.js';
 import { exportRequestOf, keyAfter, newExportKey, packRequestOf, viewCountsOf } from './export-attempt.js';
 import { packFailureNotice } from './pack-failure.js';
 import { CREATING_NOTICE, PackNotice, type PackNoticeContent } from './pack-notice.js';
@@ -27,6 +31,12 @@ const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select, 
 type Choice = PictureFormat | 'pack';
 const FORMATS: readonly Choice[] = ['json', 'csv', 'png', 'pack'];
 const CHOICE_NAMES: Readonly<Record<Choice, string>> = { ...FORMAT_NAMES, pack: PACK_FORMAT };
+
+type Availability = { readonly kind: 'pending' } | { readonly kind: 'available' } | { readonly kind: 'locked'; readonly reason: Extract<EvidencePackStatus, { available: false }>['reason'] };
+type Download = { readonly kind: 'idle' } | { readonly kind: 'busy' } | { readonly kind: 'failed'; readonly title: string; readonly body: string; readonly retry: boolean };
+
+const REASONS = Object.keys(EVIDENCE_REASON_SENTENCES);
+const lockSentence = (reason: keyof typeof EVIDENCE_REASON_SENTENCES): string => (reason === 'key-not-configured' ? PACK_UNAVAILABLE_KEY : EVIDENCE_REASON_SENTENCES[reason]);
 
 type Outcome = { readonly kind: 'none' } | { readonly kind: 'pack-created' } | { readonly kind: 'pack-failed'; readonly failure: ApiFailure } | { readonly kind: 'summary-refused' } | { readonly kind: 'failed'; readonly failure: ApiFailure } | { readonly kind: 'picture-failed' };
 
@@ -74,6 +84,10 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const commands = useCanvasCommands();
   const sessionMask = useStoreSelector(state.mask, (held) => held);
   const profile = useProfileWhenProvided();
+  const [availability, setAvailability] = useState<Availability>({ kind: 'pending' });
+  const [stored, setStored] = useState<{ readonly packId: string; readonly figures: string | undefined } | undefined>(undefined);
+  const [download, setDownload] = useState<Download>({ kind: 'idle' });
+  const downloadAbort = useRef<AbortController | undefined>(undefined);
   const [chosen, setChosen] = useState(false);
   const [sending, setSending] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>({ kind: 'none' });
@@ -83,6 +97,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const previewId = useId();
   const sendingNow = useRef(false);
   const summaryId = useId();
+  const lockedId = useId();
   const option = useSummaryOption(format, now === undefined ? undefined : () => now().getTime());
   const [include, setInclude] = useState(false);
   const summaryToken = option.kind === 'offered' && include ? option.token : undefined;
@@ -98,6 +113,19 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       for (const element of behind) element.removeAttribute('inert');
     };
   }, []);
+
+  // whether packs can be made is read once, when the dialog opens: until it answers, and when it cannot be read, the choice stays off and the other formats work
+  useEffect(() => {
+    const controller = new AbortController();
+    void client.evidencePackStatus(controller.signal).then((result) => {
+      if (controller.signal.aborted || !result.ok) return;
+      setAvailability(result.value.available ? { kind: 'available' } : { kind: 'locked', reason: result.value.reason });
+    });
+    return () => controller.abort();
+  }, [client]);
+
+  // a download still out when the dialog closes is cut off and saves nothing
+  useEffect(() => () => downloadAbort.current?.abort(), []);
 
   const pickChoice = (next: Choice): void => {
     key.current = newExportKey();
@@ -158,11 +186,48 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     const created = await client.createEvidencePack(id, packRequestOf(state.visibleGraph(), maskOn), key.current);
     if (!created.ok) {
       key.current = keyAfter(created.failure, key.current);
+      const reason = created.failure.code === 'EVIDENCE_UNAVAILABLE' && 'details' in created.failure ? created.failure.details?.reason : undefined;
+      // the choice was offered and the server says it cannot work: the dialog takes the locked state for that reason and goes back to JSON
+      if (typeof reason === 'string' && REASONS.includes(reason)) {
+        setAvailability({ kind: 'locked', reason: reason as keyof typeof EVIDENCE_REASON_SENTENCES });
+        setChoice('json');
+        stopSending({ kind: 'none' });
+        return;
+      }
       stopSending({ kind: 'pack-failed', failure: created.failure });
       return;
     }
     key.current = newExportKey();
+    setStored({ packId: created.value.packId, figures: undefined });
     stopSending({ kind: 'pack-created' });
+    void client.evidencePackSummary(created.value.packId).then((read) => {
+      if (!read.ok) return;
+      const { captured, absent } = read.value.detail;
+      setStored((held) => (held?.packId === created.value.packId ? { ...held, figures: packFiguresLine(captured, absent.map((item) => item.count), EVIDENCE_NOTHING_ABSENT, EVIDENCE_ABSENT_INTRO) } : held));
+    });
+  };
+
+  const downloadPack = async (): Promise<void> => {
+    if (stored === undefined || downloadAbort.current !== undefined) return;
+    const controller = new AbortController();
+    downloadAbort.current = controller;
+    setDownload({ kind: 'busy' });
+    const result = await client.downloadEvidencePack(stored.packId, controller.signal);
+    if (controller.signal.aborted) return;
+    downloadAbort.current = undefined;
+    if (result.ok) {
+      setDownload({ kind: 'idle' });
+      save(result.value);
+      onDone?.();
+      return;
+    }
+    setDownload(result.failure.code === 'EVIDENCE_PACK_DAMAGED' ? { kind: 'failed', title: EVIDENCE_CANNOT_DOWNLOAD, body: EVIDENCE_CANNOT_DOWNLOAD_WHY, retry: false } : { kind: 'failed', title: COULD_NOT_DOWNLOAD_PACK, body: failureText(result.failure), retry: true });
+  };
+
+  const cancelDownload = (): void => {
+    downloadAbort.current?.abort();
+    downloadAbort.current = undefined;
+    setDownload({ kind: 'idle' });
   };
 
   const send = async (): Promise<void> => {
@@ -239,7 +304,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const failure = outcome.kind === 'failed' ? outcome.failure : undefined;
   const problem = outcome.kind === 'picture-failed' ? PICTURE_FAILURE : outcome.kind === 'summary-refused' ? SUMMARY_REFUSED : failure === undefined ? '' : failureText(failure);
   const failed = outcome.kind !== 'none';
-  const notice: PackNoticeContent | undefined = !isPack ? undefined : sending ? CREATING_NOTICE : outcome.kind === 'pack-created' ? { tone: 'done', title: PACK_CREATED } : outcome.kind === 'pack-failed' ? packFailureNotice(outcome.failure, viewCountsOf(view)) : undefined;
+  const notice: PackNoticeContent | undefined = !isPack ? undefined : sending ? CREATING_NOTICE : outcome.kind === 'pack-created' ? { tone: 'done', title: PACK_CREATED, ...(stored?.figures === undefined ? {} : { body: stored.figures }) } : outcome.kind === 'pack-failed' ? packFailureNotice(outcome.failure, viewCountsOf(view)) : undefined;
   const created = outcome.kind === 'pack-created';
   const maskLine = maskOn ? (format === 'png' ? PICTURE_MASKED_LINE : FILE_MASKED_LINE) : 'masking: off';
   const scopeLines = [`scope: ${EXPORT_SCOPE}`, `coverage: ${remainderLine(shown, notRetrieved)}`, maskLine];
@@ -258,13 +323,22 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
         </div>
         <fieldset className="export-formats" disabled={sending}>
           <legend>{FORMAT_LABEL}</legend>
-          {FORMATS.map((option) => (
-            <label key={option} className={option === 'pack' ? 'export-format export-format-pack' : 'export-format'}>
-              <input type="radio" name={`${headingId}-format`} value={option} checked={choice === option} onChange={() => pickChoice(option)} />
-              {CHOICE_NAMES[option]}
-            </label>
-          ))}
+          {FORMATS.map((option) => {
+            const off = option === 'pack' && availability.kind !== 'available';
+            return (
+              <label key={option} className={option === 'pack' ? `export-format export-format-pack${off ? ' export-format-locked' : ''}` : 'export-format'}>
+                <input type="radio" name={`${headingId}-format`} value={option} checked={choice === option} disabled={off} aria-describedby={off && availability.kind === 'locked' ? lockedId : undefined} onChange={() => pickChoice(option)} />
+                {off && availability.kind === 'locked' ? <span className="icon icon-lock" aria-hidden="true" /> : null}
+                {CHOICE_NAMES[option]}
+              </label>
+            );
+          })}
         </fieldset>
+        {availability.kind === 'locked' ? (
+          <p id={lockedId} className="export-pack-unavailable">
+            {lockSentence(availability.reason)}
+          </p>
+        ) : null}
         {notice === undefined ? (
           <>
           <div id={previewId} className="export-preview">
@@ -296,7 +370,27 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
           </p>
           </>
         ) : (
-          <PackNotice notice={notice} />
+          <>
+            <PackNotice notice={notice} />
+            {created && stored !== undefined ? (
+              <>
+                <div className="export-pack-links">
+                  <Link to={`${INVESTIGATIONS_PATH}?tab=evidence`} onClick={onClose}>
+                    {PACK_OPEN}
+                  </Link>
+                  <button type="button" disabled={download.kind === 'failed' && !download.retry} aria-disabled={download.kind === 'busy' ? true : undefined} aria-busy={download.kind === 'busy'} onClick={() => void downloadPack()}>
+                    {download.kind === 'busy' ? PACK_DOWNLOAD_BUSY : PACK_DOWNLOAD}
+                  </button>
+                  {download.kind === 'busy' ? (
+                    <button type="button" onClick={cancelDownload}>
+                      {CANCEL}
+                    </button>
+                  ) : null}
+                </div>
+                {download.kind === 'failed' ? <PackNotice notice={{ tone: 'error', title: download.title, body: download.body }} /> : null}
+              </>
+            ) : null}
+          </>
         )}
         <div className="export-actions">
           {created ? (

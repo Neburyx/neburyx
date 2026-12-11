@@ -287,3 +287,34 @@
 .export-pack-rows [data-over='true'] dd {
   font-weight: var(--font-weight-semibold);
 }
+
+.export-format-locked {
+  color: var(--color-text-muted);
+}
+
+.export-pack-unavailable {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.export-pack-links {
+  display: flex;
+  gap: var(--space-16);
+}
+
+.export-pack-links a,
+.export-pack-links button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.export-pack-links button:disabled {
+  color: var(--color-text-muted);
+  cursor: default;
+}

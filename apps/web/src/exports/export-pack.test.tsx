@@ -1,8 +1,8 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { EvidencePackCaptureRequest, EvidencePackCreated } from '@neburyx/contracts';
-import type { ApiFailure, ApiResult } from '../api/client.js';
+import type { EvidencePackCaptureRequest, EvidencePackCreated, EvidencePackStatus, EvidencePackSummary } from '@neburyx/contracts';
+import type { ApiFailure, ApiResult, DownloadedFile } from '../api/client.js';
 import { ID } from '../lifecycle/harness.js';
 import { renderExport, shownState } from './harness.js';
 
@@ -15,8 +15,10 @@ type ApiFailureCode = 'INTERNAL_ERROR' | 'RATE_LIMITED' | 'INVALID_REQUEST' | 'A
 const dialog = () => screen.getByRole('dialog', { name: 'Export current view' });
 const MAKE = 'Create evidence pack';
 
+const AVAILABLE = () => ok({ available: true as const });
+
 async function opened(overrides = {}) {
-  const rendered = renderExport(shownState('open'), overrides);
+  const rendered = renderExport(shownState('open'), { evidencePackStatus: AVAILABLE, ...overrides });
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Export' }));
   return { ...rendered, user };
@@ -317,5 +319,221 @@ describe('a source that changed while the pack was made', () => {
     await waitFor(() => expect(box.getByText('Evidence pack created.')).toBeTruthy());
     expect(box.queryByText(CHANGED)).toBeNull();
     expect(box.queryByText('The evidence pack could not be made.')).toBeNull();
+  });
+});
+
+const status = (value: EvidencePackStatus) => () => ok(value);
+const radio = () => within(dialog()).getByRole('radio', { name: 'Evidence pack' }) as HTMLInputElement;
+
+describe('the Evidence pack choice when packs are not available', () => {
+  const SENTENCES = {
+    'key-not-configured': 'Evidence packs are not available: no signing key is set up.',
+    'not-in-this-edition': 'Evidence packs are not part of this build of Neburyx.',
+    'store-not-configured': 'No place to keep packs is set up, so packs cannot be kept.',
+    'not-configured': 'No signing key and no place to keep packs are set up, so packs cannot be made.',
+  } as const;
+
+  for (const [reason, sentence] of Object.entries(SENTENCES)) {
+    it(`locks the choice with its reason for ${reason}, and the rest works as an export's`, async () => {
+      await opened({ evidencePackStatus: status({ available: false, reason: reason as keyof typeof SENTENCES }) });
+      await waitFor(() => expect(within(dialog()).getByText(sentence)).toBeTruthy());
+      expect(radio().disabled).toBe(true);
+      expect(radio().getAttribute('aria-describedby')).toBe(within(dialog()).getByText(sentence).id);
+      expect(dialog().querySelector('.export-format-pack .icon-lock')).not.toBeNull();
+      expect((within(dialog()).getByRole('radio', { name: 'CSV' }) as HTMLInputElement).disabled).toBe(false);
+      expect(within(dialog()).getByRole('button', { name: 'Download JSON' })).toBeTruthy();
+    });
+  }
+
+  it('keeps the choice off, with no reason, while the status is out, and the other formats work at once', async () => {
+    const { user } = await opened({ evidencePackStatus: () => new Promise(() => undefined) });
+    expect(radio().disabled).toBe(true);
+    expect(dialog().querySelector('.export-pack-unavailable')).toBeNull();
+    await user.click(within(dialog()).getByRole('radio', { name: 'CSV' }));
+    expect((within(dialog()).getByRole('radio', { name: 'CSV' }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('keeps the choice off, with no reason, when the status cannot be read', async () => {
+    const read = vi.fn(() => fail(server('INTERNAL_ERROR', 'no')));
+    await opened({ evidencePackStatus: read });
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    expect(radio().disabled).toBe(true);
+    expect(dialog().querySelector('.export-pack-unavailable')).toBeNull();
+  });
+
+  it('turns the choice on whatever the edition, once the status says packs are available', async () => {
+    await opened();
+    await waitFor(() => expect(radio().disabled).toBe(false));
+    expect(dialog().querySelector('.export-format-pack .icon-lock')).toBeNull();
+  });
+
+  it('takes the locked state for the reason of a late refusal, goes back to JSON and sends no file', async () => {
+    const downloadExport = vi.fn();
+    const createExport = vi.fn();
+    const { user } = await chosen({ createEvidencePack: () => fail({ code: 'EVIDENCE_UNAVAILABLE', message: 'x', retryable: false, traceId: 't', details: { reason: 'store-not-configured' } } as unknown as ApiFailure), downloadExport, createExport });
+    await user.click(within(dialog()).getByRole('button', { name: MAKE }));
+    await waitFor(() => expect(within(dialog()).getByText(SENTENCES['store-not-configured'])).toBeTruthy());
+    expect(radio().disabled).toBe(true);
+    expect((within(dialog()).getByRole('radio', { name: 'JSON' }) as HTMLInputElement).checked).toBe(true);
+    expect(downloadExport).not.toHaveBeenCalled();
+    expect(createExport).not.toHaveBeenCalled();
+  });
+});
+
+const summary = (over: { entities?: number; relationships?: number; absent?: unknown[] } = {}): EvidencePackSummary =>
+  ({ status: 'stored', packId: 'pack-1', investigationId: ID, sourceId: 'demo', createdAtUtc: CREATED.createdAtUtc, sizeBytes: 1200, sha256: 'a'.repeat(64), detail: { captured: { entities: over.entities ?? 10, relationships: over.relationships ?? 13, aggregateRelationships: 0, evidenceRecords: 0, queries: { value: 1, quality: 'exact', scope: 's' }, maskedFields: 0, viewImage: 'absent' }, evidenceValuesNotShown: [], serverVersion: '5', absent: over.absent ?? [] }, manifest: {} }) as unknown as EvidencePackSummary;
+const exact = (value: number) => ({ value, quality: 'exact' as const, scope: 's' });
+
+async function made(overrides = {}) {
+  const opening = await chosen({ createEvidencePack: () => ok(CREATED), ...overrides });
+  await opening.user.click(within(dialog()).getByRole('button', { name: MAKE }));
+  await waitFor(() => expect(within(dialog()).getByText('Evidence pack created.')).toBeTruthy());
+  return opening;
+}
+
+describe('the created state of the Evidence pack choice', () => {
+  it('reads the stored pack and says what it holds and what is absent', async () => {
+    const evidencePackSummary = vi.fn(() => ok(summary({ absent: [{ kind: 'not-retrieved', count: exact(3) }, { kind: 'evidence-unavailable', count: exact(1) }] })));
+    await made({ evidencePackSummary });
+    await waitFor(() => expect(within(dialog()).getByText('It holds 10 entities and 13 relationships, both exact. 4 items are absent, each with its reason.')).toBeTruthy());
+    expect(evidencePackSummary).toHaveBeenCalledWith('pack-1');
+  });
+
+  it('says nothing is absent for a pack that holds the whole view', async () => {
+    await made({ evidencePackSummary: () => ok(summary()) });
+    await waitFor(() => expect(within(dialog()).getByText('It holds 10 entities and 13 relationships, both exact. Nothing is absent. Every element the view held was captured.')).toBeTruthy());
+  });
+
+  it('counts a single entity and a single absent item in the singular', async () => {
+    await made({ evidencePackSummary: () => ok(summary({ entities: 1, relationships: 1, absent: [{ kind: 'x', count: exact(1) }] })) });
+    await waitFor(() => expect(within(dialog()).getByText('It holds 1 entity and 1 relationship, both exact. 1 item is absent, with its reason.')).toBeTruthy());
+  });
+
+  it('never counts an absent item whose count is not exact', async () => {
+    await made({ evidencePackSummary: () => ok(summary({ absent: [{ kind: 'not-retrieved', count: { value: 38, quality: 'estimated', scope: 's' } }] })) });
+    await waitFor(() => expect(within(dialog()).getByText('It holds 10 entities and 13 relationships, both exact. What the pack does not hold, each with its reason.')).toBeTruthy());
+  });
+
+  it('keeps the headline and the links, and leaves the figures out, when the summary cannot be read', async () => {
+    const evidencePackSummary = vi.fn(() => fail(server('INTERNAL_ERROR', 'no')));
+    await made({ evidencePackSummary });
+    await waitFor(() => expect(evidencePackSummary).toHaveBeenCalled());
+    const box = within(dialog());
+    expect(box.getByText('Evidence pack created.')).toBeTruthy();
+    expect(box.getByRole('link', { name: 'Open in Evidence packs' })).toBeTruthy();
+    expect(box.getByRole('button', { name: 'Download pack' })).toBeTruthy();
+    expect(box.queryByText(/It holds/)).toBeNull();
+  });
+
+  it('opens the Evidence packs tab from the link and closes the dialog', async () => {
+    const { user } = await made({ evidencePackSummary: () => ok(summary()) });
+    const link = within(dialog()).getByRole('link', { name: 'Open in Evidence packs' });
+    expect(link.getAttribute('href')).toBe('/investigations?tab=evidence');
+    await user.click(link);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('closes with Close and with Esc, and the focus goes back to Export', async () => {
+    const { user } = await made({ evidencePackSummary: () => ok(summary()) });
+    await user.click(within(dialog()).getAllByRole('button', { name: 'Close' }).at(-1) as HTMLElement);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Export' })));
+    await user.click(screen.getByRole('button', { name: 'Export' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+const FILE: DownloadedFile = { blob: new Blob(['zip']), filename: 'evidence-pack-pack-1.zip' };
+const download = (name = 'Download pack') => within(dialog()).getByRole('button', { name }) as HTMLButtonElement;
+
+describe('downloading the created pack from the dialog', () => {
+  it('hands the file to the browser and leaves the pack created', async () => {
+    const downloadEvidencePack = vi.fn(() => ok(FILE));
+    const { user } = await made({ downloadEvidencePack, evidencePackSummary: () => ok(summary()) });
+    await user.click(download());
+    await waitFor(() => expect(downloadEvidencePack).toHaveBeenCalledWith('pack-1', expect.any(AbortSignal)));
+    await waitFor(() => expect(download().disabled).toBe(false));
+    expect(within(dialog()).getByText('Evidence pack created.')).toBeTruthy();
+  });
+
+  it('shows the sentence of the server for a refusal and lets the download be tried again', async () => {
+    const downloadEvidencePack = vi.fn(() => fail(server('ACCESS_DENIED', 'Your access to this investigation changed.', { reason: 'pack-access-changed' })));
+    const { user } = await made({ downloadEvidencePack, evidencePackSummary: () => ok(summary()) });
+    await user.click(download());
+    await waitFor(() => expect(within(dialog()).getByText('The pack could not be downloaded.')).toBeTruthy());
+    expect(within(dialog()).getByText('Your access to this investigation changed.')).toBeTruthy();
+    expect(download().disabled).toBe(false);
+  });
+
+  it('says the stored file is damaged and offers no second try', async () => {
+    const damaged = { code: 'EVIDENCE_PACK_DAMAGED', message: 'x', retryable: false, traceId: 't' } as unknown as ApiFailure;
+    const { user } = await made({ downloadEvidencePack: () => fail(damaged), evidencePackSummary: () => ok(summary()) });
+    await user.click(download());
+    await waitFor(() => expect(within(dialog()).getByText('This pack cannot be downloaded.')).toBeTruthy());
+    expect(within(dialog()).getByText(/no longer matches the hash recorded when the pack was made/)).toBeTruthy();
+    expect(download().disabled).toBe(true);
+  });
+
+  it('gives the failure its own sentence for any other failure', async () => {
+    const { user } = await made({ downloadEvidencePack: () => fail({ code: 'SCHEMA_MISMATCH' } as ApiFailure), evidencePackSummary: () => ok(summary()) });
+    await user.click(download());
+    await waitFor(() => expect(within(dialog()).getByText('The pack could not be downloaded.')).toBeTruthy());
+    expect(download().disabled).toBe(false);
+  });
+
+  it('reads Preparing… while it is out and a second press sends nothing', async () => {
+    let finish: (value: ApiResult<DownloadedFile>) => void = () => undefined;
+    const downloadEvidencePack = vi.fn(() => new Promise<ApiResult<DownloadedFile>>((resolve) => (finish = resolve)));
+    const { user } = await made({ downloadEvidencePack, evidencePackSummary: () => ok(summary()) });
+    await user.click(download());
+    expect(download('Preparing…').getAttribute('aria-disabled')).toBe('true');
+    await user.dblClick(download('Preparing…'));
+    expect(downloadEvidencePack).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ ok: true, value: FILE }));
+  });
+});
+
+describe('cancelling the download of the created pack', () => {
+  const held = async () => {
+    let signal: AbortSignal | undefined;
+    let finish: (value: ApiResult<DownloadedFile>) => void = () => undefined;
+    const downloadEvidencePack = vi.fn((_id: string, given?: AbortSignal) => ((signal = given), new Promise<ApiResult<DownloadedFile>>((resolve) => (finish = resolve))));
+    const opening = await made({ downloadEvidencePack, evidencePackSummary: () => ok(summary()) });
+    await opening.user.click(download());
+    return { ...opening, signal: () => signal, finish: (value: ApiResult<DownloadedFile>) => act(async () => finish(value)) };
+  };
+
+  it('shows Cancel beside Preparing… and, when chosen, aborts with no sentence and the download usable', async () => {
+    const run = await held();
+    await run.user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    expect(run.signal()?.aborted).toBe(true);
+    expect(within(dialog()).queryByText('The pack could not be downloaded.')).toBeNull();
+    expect(download().disabled).toBe(false);
+    await run.finish({ ok: true, value: FILE });
+    expect(within(dialog()).getByText('Evidence pack created.')).toBeTruthy();
+  });
+
+  it('aborts and closes with Esc', async () => {
+    const run = await held();
+    await run.user.keyboard('{Escape}');
+    expect(run.signal()?.aborted).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await run.finish({ ok: true, value: FILE });
+  });
+
+  it('aborts and closes with Close', async () => {
+    const run = await held();
+    await run.user.click(within(dialog()).getAllByRole('button', { name: 'Close' }).at(-1) as HTMLElement);
+    expect(run.signal()?.aborted).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('ignores an answer that comes after the cancel', async () => {
+    const run = await held();
+    await run.user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    await run.finish({ ok: false, failure: server('INTERNAL_ERROR', 'late') });
+    expect(within(dialog()).queryByText('late')).toBeNull();
+    expect(download().disabled).toBe(false);
   });
 });
