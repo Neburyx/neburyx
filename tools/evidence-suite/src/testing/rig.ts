@@ -1,6 +1,6 @@
 import { rmSync } from 'node:fs';
 import { evidencePackCreatedSchema, type AuditEvent, type AuditSink, type EvidencePackStore, type EvidenceUnavailableReason, type ProfileExtension } from '@neburyx/contracts';
-import { createCaptureRoute, createPackDownloadRoute, createPackReadRoute, type PackSigner } from '@neburyx/ee-evidence';
+import { createCaptureRoute, createListRoutes, createPackDownloadRoute, createPackReadRoute, type PackSigner } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
 import { exportWebRoot, startExportRig, type ExportRigOptions } from '../../../../services/api/src/testing/export-rig.js';
 
@@ -18,6 +18,8 @@ export interface SuiteSetup {
   readonly auditFails?: boolean;
   /** Wraps the sink that receives the audit events, to time a write. */
   readonly wrapAudit?: (sink: AuditSink) => AuditSink;
+  /** A build with no evidence code at all: no extension is mounted. */
+  readonly noExtension?: boolean;
   readonly rig?: ExportRigOptions;
 }
 
@@ -38,9 +40,19 @@ export async function startSuite(setup: SuiteSetup = {}) {
   const readDeps = { current, durable: () => sink, logger: () => undefined };
   const extension: ProfileExtension = {
     name: 'evidence',
-    routeGroups: [{ routes: [createCaptureRoute({ current, audit: () => sink }), createPackReadRoute(readDeps), createPackDownloadRoute(readDeps)] }],
+    routeGroups: [
+      {
+        routes: [
+          createCaptureRoute({ current, audit: () => sink }),
+          createPackReadRoute(readDeps),
+          createPackDownloadRoute(readDeps),
+          ...createListRoutes({ current: () => (setup.unavailable === undefined ? { ready: true, store } : { ready: false, reason: setup.unavailable }), retentionDays: () => undefined }),
+        ],
+      },
+    ],
+    evidencePacks: () => (setup.unavailable === undefined ? store : { ...store, availability: () => ({ available: false, reason: setup.unavailable as Exclude<EvidenceUnavailableReason, 'not-in-this-edition'> }) }),
   };
-  const rig = await startExportRig({ extension, ...setup.rig });
+  const rig = await startExportRig({ ...(setup.noExtension === true ? {} : { extension }), ...setup.rig });
   let sequence = 0;
   const capture = (investigationId: string, body: unknown) =>
     rig.app.inject({ method: 'POST', url: `/v1/investigations/${investigationId}/evidence-packs`, headers: { ...json, 'idempotency-key': `suite-key-${String((sequence += 1)).padStart(8, '0')}-abc` }, payload: JSON.stringify(body) });

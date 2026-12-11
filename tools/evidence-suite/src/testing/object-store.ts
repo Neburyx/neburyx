@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { EvidencePackError, EvidenceUnavailableError, evidencePackRecordSchema, isSafePackId, isValidPackInput, type EvidencePackInput, type EvidencePackPage, type EvidencePackRecord, type EvidencePackStatus, type EvidencePackStore, type EvidenceUnavailableReason } from '@neburyx/contracts';
+import { EVIDENCE_PACK_FINDINGS_MAX, EvidencePackError, EvidenceUnavailableError, evidencePackRecordSchema, isSafePackId, isValidPackInput, type EvidencePackInput, type EvidencePackPage, type EvidencePackRecord, type EvidencePackStatus, type EvidencePackStore, type EvidenceUnavailableReason } from '@neburyx/contracts';
 import { readPack } from '@neburyx/ee-evidence';
 
 /** What an object store offers: a body under a key, written only if the key is free. No path, no directory. */
@@ -26,6 +26,7 @@ export function createMemoryBucket(): ObjectBucket & { readonly size: () => numb
 
 const PACK_PREFIX = 'packs/';
 const bodyKey = (packId: string): string => `${PACK_PREFIX}${packId}/pack.zip`;
+const findingKey = (packId: string): string => `${PACK_PREFIX}${packId}/finding`;
 const recordKey = (packId: string): string => `${PACK_PREFIX}${packId}/record.json`;
 
 const newestFirst = (a: EvidencePackRecord, b: EvidencePackRecord): number => (a.createdAtUtc === b.createdAtUtc ? (a.packId === b.packId ? 0 : a.packId < b.packId ? -1 : 1) : a.createdAtUtc < b.createdAtUtc ? 1 : -1);
@@ -85,6 +86,18 @@ export function createObjectStoreOver(bucket: ObjectBucket, options: { readonly 
       if (bytes.byteLength !== record.sizeBytes || createHash('sha256').update(bytes).digest('hex') !== record.zipSha256 || !holdsHash(bytes, record.sha256)) throw new EvidencePackError('integrity');
       return { record, bytes };
     },
+    async recordFinding(packId) {
+      guard();
+      if (!isSafePackId(packId)) throw new EvidencePackError('invalid-id');
+      await bucket.putIfAbsent(findingKey(packId), Buffer.from('1'));
+    },
+    async findings(packIds) {
+      guard();
+      if (packIds.length > EVIDENCE_PACK_FINDINGS_MAX) throw new EvidencePackError('invalid-input');
+      const found = new Set<string>();
+      for (const packId of packIds) if (isSafePackId(packId) && (await bucket.get(findingKey(packId))) !== undefined && (await bucket.get(recordKey(packId))) !== undefined) found.add(packId);
+      return found;
+    },
     async list(query): Promise<EvidencePackPage> {
       guard();
       const after = query.cursor === undefined ? undefined : decode(query.cursor);
@@ -92,7 +105,7 @@ export function createObjectStoreOver(bucket: ObjectBucket, options: { readonly 
       for (const key of await bucket.keys(PACK_PREFIX)) {
         if (!key.endsWith('/record.json')) continue;
         const record = await recordOf(key.slice(PACK_PREFIX.length, -'/record.json'.length));
-        if (record !== undefined && (query.investigationId === undefined || record.investigationId === query.investigationId)) records.push(record);
+        if (record !== undefined && (query.investigationId === undefined || record.investigationId === query.investigationId) && (query.createdBy === undefined || record.createdBy === query.createdBy)) records.push(record);
       }
       const ordered = records.sort(newestFirst);
       const rest = after === undefined ? ordered : ordered.filter((record) => newestFirst(record, after) > 0);
