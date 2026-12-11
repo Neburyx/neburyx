@@ -114,14 +114,19 @@ describe('a capture read', () => {
     expect(await reader(scope, refs())).toMatchObject({ policyVersion: '7', sourceIdentityHash: 'i'.repeat(64) });
   });
 
-  it('refuses as source-changed and answers nothing when a read ran under another version, even if the live version returned to its first value', async () => {
+  it('answers the changed binding, not a changed view, when a batch ran under another policy version and that policy also omitted an item', async () => {
+    const { reader } = rig({ read: (call) => (call.readLog?.record(entry({ policyVersion: '9' })), Promise.resolve({ nodes: [node], edges: [], omitted: true, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 })) });
+    await expect(reader(scope, refs())).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'pack-binding-changed' } });
+  });
+
+  it('refuses as pack-binding-changed and answers nothing when a read ran under another version, even if the live version returned to its first value', async () => {
     const live = ['7', '9', '7', '7'];
     let at = 0;
     const flipped = rig({
       policyVersions: () => live[Math.min(at++, live.length - 1)] ?? '7',
       read: (call) => (call.readLog?.record(entry()), call.readLog?.record(entry({ policyVersion: '9' })), Promise.resolve({ nodes: [node], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 })),
     });
-    await expect(flipped.reader(scope, refs())).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'source-changed' } });
+    await expect(flipped.reader(scope, refs())).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'pack-binding-changed' } });
     for (const change of [{ policyVersion: '8' }, { sourceIdentityHash: 'j'.repeat(64) }, { policyVersion: undefined }]) {
       const other = rig({ read: (call) => (call.readLog?.record(entry(change)), Promise.resolve({ nodes: [node], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 })) });
       await expect(other.reader(scope, refs())).rejects.toMatchObject({ code: 'CONFLICT' });

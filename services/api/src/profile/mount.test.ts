@@ -1,4 +1,5 @@
 import { rmSync } from 'node:fs';
+import http from 'node:http';
 import { ACCESS_DENIED_ENTRIES, evidencePackFileSchema, ExtensionRefusal, assistantThreadClearRequestSchema, type AuditEvent, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
 import Fastify from 'fastify';
 import { z } from 'zod';
@@ -450,6 +451,61 @@ describe('a route that answers a file', () => {
     expect(answer.json().error.code).toBe('INTERNAL_ERROR');
     expect(answer.headers['content-disposition']).toBeUndefined();
     await app.close();
+  });
+
+  it.each([
+    ['a name made for a header', { ...FILE, filename: 'a"; x=1' }],
+    ['a media type that is a header line', { ...FILE, mediaType: 'application/zip\r\nX: 1' }],
+    ['no bytes', { filename: FILE.filename, mediaType: FILE.mediaType }],
+  ])('checks the file itself when the route\'s own schema allows anything: %s is INTERNAL_ERROR with no attachment header', async (_name, reply) => {
+    const { app } = await started(fileRoute(async () => reply, { responseSchema: z.unknown() }), { previewOn: true });
+    const answer = await app.inject({ url: URL_OF_ROUTE });
+    expect(answer.statusCode).toBe(500);
+    expect(answer.json().error.code).toBe('INTERNAL_ERROR');
+    expect(answer.headers['content-disposition']).toBeUndefined();
+    await app.close();
+  });
+
+  describe('when the client goes', () => {
+    /** A request on a real socket, which the test destroys while the handler waits. */
+    async function goneWhileHandling(outcome: 'file' | 'failure') {
+      const gate: { release: () => void } = { release: () => undefined };
+      const waiting = new Promise<void>((resolve) => (gate.release = resolve));
+      let handlerRan = false;
+      let reached: () => void = () => undefined;
+      const handlerStarted = new Promise<void>((resolve) => (reached = resolve));
+      const extension = fileRoute(async () => {
+        handlerRan = true;
+        reached();
+        await waiting;
+        if (outcome === 'failure') throw new Error('the client has gone');
+        return FILE;
+      });
+      const { app, lines } = await started(extension, { previewOn: true });
+      await app.listen({ port: 0, host: '127.0.0.1' });
+      const address = app.server.address();
+      const port = typeof address === 'object' && address !== null ? address.port : 0;
+      const request = http.get({ host: '127.0.0.1', port, path: URL_OF_ROUTE });
+      request.on('error', () => undefined);
+      let received = 0;
+      request.on('response', (response) => response.on('data', (chunk: Buffer) => void (received += chunk.byteLength)));
+      await handlerStarted;
+      request.destroy();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      gate.release();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await app.close();
+      return { lines: lines.join('\n'), handlerRan, received };
+    }
+
+    it.each(['failure', 'file'] as const)('writes no answer and no failure line when it goes while the handler works and the handler ends with a %s', async (outcome) => {
+      const result = await goneWhileHandling(outcome);
+      expect(result.handlerRan).toBe(true);
+      expect(result.received).toBe(0);
+      expect(result.lines).not.toContain('extension.handler_failed');
+      expect(result.lines).not.toContain('request.failed');
+      expect(result.lines).toContain('"aborted":true');
+    });
   });
 
   it.each([

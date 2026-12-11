@@ -9,7 +9,8 @@
     "ee/assistant-agent": {},
     "ee/audit": {},
     // The testing entry is a subpath of the package, loaded by package name from the tests of services/api, through dist, which knip cannot follow.
-    "ee/evidence": { "entry": ["src/index.ts", "src/testing/index.ts"] },
+    // The store's test puts a named pipe in the place of a pack file with the system's mkfifo.
+    "ee/evidence": { "entry": ["src/index.ts", "src/testing/index.ts"], "ignoreBinaries": ["mkfifo"] },
     "services/api": {
       // Mounted into the built image and run by node there, by the image test; no source imports it.
       "ignore": ["src/image/library-smoke.mjs"],

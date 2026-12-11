@@ -22,7 +22,7 @@ const unavailable = (reason: Reason): EvidencePackStore => {
 };
 
 /**
- * The extension of the evidence pack code: the commands of the command line, the table of the stored packs, and the store itself once the two settings are in place. It mounts the route that captures a pack; the routes that list and download one come with their own features.
+ * The extension of the evidence pack code: the commands of the command line, the table of the stored packs, and the store itself once the two settings are in place. It mounts the routes that capture a pack, read its summary and download it; the list comes with its own feature.
  */
 export function createEvidenceExtension(): ProfileExtension {
   let settings: EvidenceSettings | undefined;

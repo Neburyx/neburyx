@@ -130,7 +130,7 @@ describe('the local evidence pack store', () => {
 
   it('exposes only availability, append, read and list, none of which returns a path', async () => {
     const held = await fresh();
-    expect(Object.keys(held.store).sort()).toEqual(['append', 'availability', 'list', 'read']);
+    expect(Object.keys(held.store).sort()).toEqual(['append', 'availability', 'list', 'read', 'readRecord']);
     await held.cleanup();
   });
 

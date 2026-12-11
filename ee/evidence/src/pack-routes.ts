@@ -59,6 +59,11 @@ const causeRefusals: Readonly<Record<Cause, () => ExtensionRefusal>> = {
   integrity: () => new ExtensionRefusal({ code: 'EVIDENCE_PACK_DAMAGED' }),
 };
 
+const sameRecord = (first: EvidencePackRecord, second: EvidencePackRecord): boolean => {
+  const keys = new Set([...Object.keys(first), ...Object.keys(second)]) as Set<keyof EvidencePackRecord>;
+  return [...keys].every((key) => first[key] === second[key]);
+};
+
 /**
  * Checks the caller's access to a stored pack and opens it, in the order every answer keeps: the store is ready, the host can check access at all, the record exists, the investigation is the caller's and of the pack's source, the
  * caller still has the grant and a role that may read packs, the source is the one the pack was captured from and the policy version is the one it was captured under (all before any byte of the file is read), and then the whole
@@ -115,7 +120,8 @@ async function openFor(request: ExtensionRequest, deps: PackRoutesDeps, action: 
   try {
     identity = await investigationIdentity(record.investigationId, record.sourceId);
   } catch (error) {
-    if (hasCode(error) && (error.code === 'NOT_FOUND' || error.code === 'CONFLICT')) return refuse('source-changed', record);
+    if (hasCode(error) && error.code === 'NOT_FOUND') return refuse('not-found');
+    if (hasCode(error) && error.code === 'CONFLICT') return refuse('source-changed', record);
     throw error;
   }
   if (record.sourceIdentityHash === null || record.sourceIdentityHash !== identity) return refuse('source-changed', record);
@@ -138,6 +144,8 @@ async function openFor(request: ExtensionRequest, deps: PackRoutesDeps, action: 
     throw error;
   }
   if (opened === undefined) return refuse('not-found');
+  // what was authorized is what is served: a record that changed between the two reads is refused
+  if (!sameRecord(record, opened.record)) return refuse('integrity', record);
   return opened;
 }
 
@@ -162,18 +170,19 @@ async function storeSuccess(request: ExtensionRequest, deps: PackRoutesDeps, act
       { signal: request.signal },
     );
   } catch {
+    // a write that stopped because the client went is a cancel; a write that failed for a client that is still there is not
+    if (request.signal.aborted) throw new PackReadCancelled();
     throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
   }
   if (request.signal.aborted) throw new PackReadCancelled();
 }
 
-/** An answer that must not be kept or sniffed: a pack's address grants nothing, so each call is checked again and nothing of it is cached. */
+/** Each call is checked again, so nothing of an answer may be cached. */
 function markPrivate(request: ExtensionRequest): void {
   request.setResponseHeader?.('Cache-Control', 'no-store');
   request.setResponseHeader?.('X-Content-Type-Options', 'nosniff');
 }
 
-/** `GET /v1/evidence-packs/:id`: what a stored pack is, after the caller's access is checked again and the file is proved whole. */
 export function createPackReadRoute(deps: PackRoutesDeps): ExtensionRoute {
   return {
     method: 'GET',
@@ -192,7 +201,6 @@ export function createPackReadRoute(deps: PackRoutesDeps): ExtensionRoute {
   };
 }
 
-/** `GET /v1/evidence-packs/:id/download`: the stored zip, handed out only after the same checks and the event of the download. */
 export function createPackDownloadRoute(deps: PackRoutesDeps): ExtensionRoute {
   return {
     method: 'GET',

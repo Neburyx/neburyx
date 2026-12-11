@@ -1,4 +1,4 @@
-import { ExtensionRefusal, type AuditEvent, type AuditSink, type EvidencePackStore, type ExtensionRequest } from '@neburyx/contracts';
+import { ExtensionRefusal, type AuditEvent, type AuditSink, type EvidencePackRecord, type EvidencePackStore, type ExtensionRequest } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createPackDownloadRoute, createPackReadRoute } from './pack-routes.js';
 import { buildSigned, input, joinChunks, testSigner } from './testing/pack-fixtures.js';
@@ -6,16 +6,21 @@ import { createStubEvidencePackStore } from './testing/stub-store.js';
 
 const IDENTITY = 'a'.repeat(64);
 
-async function rig(options: { readonly hooks?: Partial<ExtensionRequest>; readonly writer?: AuditSink | undefined } = {}) {
+async function rig(options: { readonly warned?: Record<string, unknown>[]; readonly hooks?: Partial<ExtensionRequest>; readonly writer?: AuditSink | undefined; readonly fileRecord?: Partial<EvidencePackRecord> } = {}) {
   const built = await buildSigned(input());
   const store = createStubEvidencePackStore();
   await store.append({ packId: 'pack-1', investigationId: 'inv-1', sourceId: 'alpha', createdBy: 'person-1', createdAtUtc: '2026-12-09T10:00:00.000Z', sha256: built.sha256, sourceIdentityHash: IDENTITY, policyVersion: '7' }, built.chunks);
   const calls: string[] = [];
-  const counting: EvidencePackStore = { ...store, readRecord: (id) => (calls.push('readRecord'), store.readRecord(id)), read: (id) => (calls.push('read'), store.read(id)) };
+  const counting: EvidencePackStore = { ...store, readRecord: (id) => (calls.push('readRecord'), store.readRecord(id)), read: async (id) => {
+      calls.push('read');
+      const found = await store.read(id);
+      return found === undefined ? undefined : { ...found, record: { ...found.record, ...options.fileRecord } };
+    },
+  };
   const written: AuditEvent[] = [];
   const queued: AuditEvent[] = [];
   const writer: AuditSink = { record: async (event) => void written.push(event) };
-  const deps = { current: () => ({ ready: true as const, store: counting, signer: testSigner }), durable: () => ('writer' in options ? options.writer : writer), logger: () => undefined };
+  const deps = { current: () => ({ ready: true as const, store: counting, signer: testSigner }), durable: () => ('writer' in options ? options.writer : writer), logger: () => ({ warn: (fields: Readonly<Record<string, unknown>>, message: string) => void options.warned?.push({ ...fields, message }) }) };
   const request = (overrides: Partial<ExtensionRequest> = {}, id = 'pack-1'): ExtensionRequest =>
     ({
       principalId: 'person-1',
@@ -62,6 +67,35 @@ describe.each(['investigationReadable', 'investigationIdentity', 'sourceReadable
   });
 });
 
+describe.each(['read', 'download'] as const)('the %s route between its own lookups', (route) => {
+  it('refuses a record that is not the one that was authorized, and sends nothing', async () => {
+    const r = await rig({ fileRecord: { sha256: 'f'.repeat(64) } });
+    expect(await refusalOf(r[route].handler(r.request()))).toEqual({ code: 'EVIDENCE_PACK_DAMAGED', reason: undefined });
+    expect(r.written).toEqual([]);
+    expect(r.queued[0]).toMatchObject({ result: 'refused', detail: { evidencePackAccess: { cause: 'integrity' } } });
+  });
+
+  it('answers the same NOT_FOUND as an unknown id when the investigation is gone at the second check, and queues no identifier of the pack', async () => {
+    const r = await rig({ hooks: { investigationIdentity: () => Promise.reject(Object.assign(new Error('gone'), { code: 'NOT_FOUND' })) } });
+    const gone = await refusalOf(r[route].handler(r.request()));
+    const unknown = await refusalOf(r[route].handler(r.request({}, 'nothing-here')));
+    expect(gone).toEqual(unknown);
+    expect(r.queued[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'not-found' } } });
+    expect(r.queued[0]).not.toHaveProperty('sourceId');
+    expect(r.queued[0]).not.toHaveProperty('resourceRef');
+  });
+});
+
+describe.each(['read', 'download'] as const)('the %s route when the refusal cannot be queued', (route) => {
+  it('logs one warning that holds no value of the pack and leaves the refusal as it was', async () => {
+    const warned: Record<string, unknown>[] = [];
+    const r = await rig({ warned, hooks: { sourceReadable: async () => false, audit: { record: () => Promise.reject(new Error('the queue is down')) } } });
+    expect(await refusalOf(r[route].handler(r.request()))).toEqual({ code: 'ACCESS_DENIED', reason: 'pack-access-changed' });
+    expect(warned).toEqual([{ event: 'evidence.pack.refusal_not_queued', traceId: 't-1', message: expect.any(String) }]);
+    expect(JSON.stringify(warned)).not.toMatch(/pack-1|inv-1|alpha|person-1/);
+  });
+});
+
 describe('a client that gives up', () => {
   it('causes no write and no answer when it has gone before the write is attempted', async () => {
     const r = await rig();
@@ -84,6 +118,20 @@ describe('a client that gives up', () => {
     const r = await rig({ writer });
     await expect(r[route].handler(r.request({ signal: controller.signal }))).rejects.not.toBeInstanceOf(ExtensionRefusal);
     expect(written).toHaveLength(1);
+  });
+});
+
+describe.each(['read', 'download'] as const)('the %s route when the durable write rejects', (route) => {
+  it('answers AUDIT_UNAVAILABLE for a client that is still there, and is a cancel for a client that went during the write', async () => {
+    const rejecting: AuditSink = { record: () => Promise.reject(new Error('the writer is down')) };
+    const there = await rig({ writer: rejecting });
+    expect(await refusalOf(there[route].handler(there.request()))).toEqual({ code: 'AUDIT_UNAVAILABLE', reason: undefined });
+    const controller = new AbortController();
+    const aborting: AuditSink = { record: (_event, options) => new Promise<void>((_resolve, reject) => options?.signal?.addEventListener('abort', () => reject(new Error('aborted')))).then(() => undefined) };
+    const gone = await rig({ writer: aborting });
+    const pending = gone[route].handler(gone.request({ signal: controller.signal }));
+    controller.abort();
+    await expect(pending).rejects.not.toBeInstanceOf(ExtensionRefusal);
   });
 });
 

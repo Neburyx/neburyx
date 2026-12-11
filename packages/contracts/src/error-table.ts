@@ -41,6 +41,7 @@ export const CONFLICT_ENTRIES: Readonly<Record<ConflictReason, Omit<ErrorEntry, 
   'record-no-longer-valid': { message: 'The access rules, the mapping or the patterns of this source changed since the run, so its result is no longer shown. Start a new run.', retryable: false },
   'run-not-ended': { message: 'The run has not ended yet. Its checked list is available when it ends.', retryable: true },
   'already-saved': { message: 'You already saved the checked list of this run.', retryable: false },
+  'pack-binding-changed': { message: 'The source or its policy changed while this pack was being made, so no pack was kept. Make the pack again.', retryable: false },
   'pack-id-taken': { message: 'That evidence pack could not be stored. Try again.', retryable: true },
 };
 

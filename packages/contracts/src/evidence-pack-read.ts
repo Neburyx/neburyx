@@ -64,9 +64,7 @@ export function summaryManifestOf(manifest: PackManifest): EvidencePackSummary['
   };
 }
 
-/** The media type of a pack file. */
 export const EVIDENCE_PACK_MEDIA_TYPE = 'application/zip';
-/** The name a downloaded pack is saved under: built from the pack id, never from anything else. */
 export const evidencePackFilename = (packId: string): string => `evidence-pack-${packId}.zip`;
 
 /** What the download route hands the mount to send as the file: the bytes, the attachment's name and the media type. */

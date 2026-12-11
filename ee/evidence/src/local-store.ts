@@ -1,5 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { link, open, readFile, unlink } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
+import { link, open, readFile, unlink, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PACK_FILE_NAMES, EvidencePackError, isSafePackId, isValidPackInput, type EvidencePackInput, type EvidencePackListQuery, type EvidencePackPage, type EvidencePackRecord, type EvidencePackStore } from '@neburyx/contracts';
 import { sha256Hex } from './checksums.js';
@@ -77,16 +78,34 @@ export function isIntact(bytes: Uint8Array, expected: string): boolean {
   }
 }
 
-/** The file's bytes when it is exactly `size` long: a different size reads nothing, and a file that grows while it is read is cut one byte past `size`, so the read never holds more than the record says plus one. */
+/** The file's bytes when it is a regular file exactly `size` long: anything else, or a different size, reads nothing, and a file that grows while it is read is cut one byte past `size`, so the read never holds more than the record says plus one. */
 async function readBounded(path: string, size: number): Promise<Buffer> {
-  const handle = await open(path, 'r');
+  // a special file put in the place of the pack must not block the open
+  const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
-    if ((await handle.stat()).size !== size) throw new EvidencePackError('integrity');
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size !== size) throw new EvidencePackError('integrity');
     const buffer = Buffer.alloc(size + 1);
-    const { bytesRead } = await handle.read(buffer, 0, size + 1, 0);
-    return buffer.subarray(0, bytesRead);
+    let total = 0;
+    while (total < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, total, buffer.length - total, total);
+      if (bytesRead === 0) break;
+      total += bytesRead;
+    }
+    return buffer.subarray(0, total);
   } finally {
     await handle.close();
+  }
+}
+
+/** Writes every byte: one call to `write` may take less than it was given. */
+async function writeAll(file: FileHandle, chunk: Uint8Array): Promise<void> {
+  let offset = 0;
+  while (offset < chunk.byteLength) {
+    const { bytesWritten } = await file.write(chunk, offset, chunk.byteLength - offset);
+    // a write that takes nothing would never end
+    if (bytesWritten === 0) throw new Error('the pack file took no byte of a write');
+    offset += bytesWritten;
   }
 }
 
@@ -106,17 +125,11 @@ async function syncFolder(directory: string): Promise<void> {
 export function createLocalEvidencePackStore(options: { readonly directory: string; readonly db: EvidenceDb }): EvidencePackStore {
   const { directory, db } = options;
 
-  async function writeTemporary(chunks: Iterable<Uint8Array> | AsyncIterable<Uint8Array>): Promise<{ path: string; size: number; zipSha256: string }> {
+  async function writeTemporary(chunks: Iterable<Uint8Array> | AsyncIterable<Uint8Array>): Promise<string> {
     const path = join(directory, `.incoming-${randomUUID()}.tmp`);
     const file = await open(path, 'wx', FILE_MODE);
-    let size = 0;
-    const hash = createHash('sha256');
     try {
-      for await (const chunk of chunks) {
-        await file.write(chunk);
-        hash.update(chunk);
-        size += chunk.byteLength;
-      }
+      for await (const chunk of chunks) await writeAll(file, chunk);
       await file.datasync();
     } catch (error) {
       await file.close().catch(() => undefined);
@@ -124,7 +137,7 @@ export function createLocalEvidencePackStore(options: { readonly directory: stri
       throw error;
     }
     await file.close();
-    return { path, size, zipSha256: hash.digest('hex') };
+    return path;
   }
 
   return {
@@ -134,24 +147,30 @@ export function createLocalEvidencePackStore(options: { readonly directory: stri
       if (!isSafePackId(input.packId)) throw new EvidencePackError('invalid-id');
       if (!isValidPackInput(input)) throw new EvidencePackError('invalid-input');
       const finalPath = join(directory, keyOf(input.packId));
-      const written = await writeTemporary(chunks);
+      const temporary = await writeTemporary(chunks);
+      // the size and the whole-file hash of the record are those of the bytes that were flushed and are linked, read back from the temporary file
+      let size = 0;
+      let zipSha256 = '';
       try {
-        if (!isIntact(await readFile(written.path), input.sha256)) throw new EvidencePackError('invalid-input');
+        const persisted = await readFile(temporary);
+        if (!isIntact(persisted, input.sha256)) throw new EvidencePackError('invalid-input');
+        size = persisted.byteLength;
+        zipSha256 = sha256Hex(persisted);
         try {
-          await link(written.path, finalPath);
+          await link(temporary, finalPath);
         } catch (error) {
           if (codeOf(error) === 'EEXIST') throw new EvidencePackError('duplicate');
           throw error;
         }
       } finally {
-        await unlink(written.path).catch(() => undefined);
+        await unlink(temporary).catch(() => undefined);
       }
       await syncFolder(directory).catch(async (error: unknown) => {
         await unlink(finalPath).catch(() => undefined);
         throw error;
       });
       try {
-        const values = [input.packId, input.investigationId, input.sourceId, input.createdBy, input.createdAtUtc, written.size, input.sha256, keyOf(input.packId), input.sourceIdentityHash, input.policyVersion, written.zipSha256];
+        const values = [input.packId, input.investigationId, input.sourceId, input.createdBy, input.createdAtUtc, size, input.sha256, keyOf(input.packId), input.sourceIdentityHash, input.policyVersion, zipSha256];
         const insert = 'INSERT INTO evidence_packs (pack_id, investigation_id, source_id, created_by, created_at, size_bytes, sha256, storage_key, source_identity_hash, policy_version, zip_sha256) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *';
         if (inTransaction === undefined) {
           const inserted = await db.query(insert, values);

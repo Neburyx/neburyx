@@ -55,7 +55,7 @@ async function store(database: TestDatabase, directory: string, packId: string, 
   const sample = await createSamplePack();
   const pool = testPool(database.appUrl);
   try {
-    await createLocalEvidencePackStore({ directory, db: pool }).append({ packId, investigationId: 'inv-1', sourceId, createdBy: 'person-1', createdAtUtc, sha256: sample.sha256 }, [sample.bytes]);
+    await createLocalEvidencePackStore({ directory, db: pool }).append({ packId, investigationId: 'inv-1', sourceId, createdBy: 'person-1', createdAtUtc, sha256: sample.sha256, sourceIdentityHash: 'c'.repeat(64), policyVersion: '7' }, [sample.bytes]);
   } finally {
     await pool.end();
   }

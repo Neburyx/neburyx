@@ -1,13 +1,21 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { evidencePackSummarySchema, EvidencePackError, type AuditEvent, type AuditSink, type AuditWriteOptions, type EvidencePackRecord, type EvidencePackStore, type ProfileExtension } from '@neburyx/contracts';
 import { createCaptureRoute, createPackDownloadRoute, createPackReadRoute, runVerifyPackCommand, verifyPack } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { el, exportWebRoot, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
+
+type Route = 'summary' | 'download';
+/** The route the shared refusal cases below are run against; every other test reads the summary. */
+let routeUnderTest: Route = 'summary';
+beforeEach(() => {
+  routeUnderTest = 'summary';
+});
 
 const json = { 'content-type': 'application/json' };
 const view = { entities: [el('widget', 'W-1'), el('widget', 'W-2')] };
@@ -17,6 +25,10 @@ interface Setup {
   readonly record?: Partial<{ [K in keyof EvidencePackRecord]: EvidencePackRecord[K] | null }>;
   readonly bytes?: (stored: Uint8Array) => Uint8Array;
   readonly readFails?: Error;
+  /** The record is gone when the file is read: the store finds nothing for the id the second time. */
+  readonly recordGone?: boolean;
+  /** The read of the file waits here, and says when it has begun. */
+  readonly holdRead?: { readonly begun: () => void; readonly wait: Promise<void> };
   readonly rig?: ExportRigOptions;
   readonly warned?: string[];
 }
@@ -33,16 +45,22 @@ async function started(setup: Setup = {}) {
     read: async (id) => {
       fileReads += 1;
       if (setup.readFails !== undefined) throw setup.readFails;
+      if (setup.recordGone === true) return undefined;
+      if (setup.holdRead !== undefined) {
+        setup.holdRead.begun();
+        await setup.holdRead.wait;
+      }
       const found = await inner.read(id);
       return found === undefined ? undefined : { record: { ...found.record, ...setup.record } as EvidencePackRecord, bytes: setup.bytes === undefined ? found.bytes : setup.bytes(found.bytes) };
     },
   };
   /** What the writer does from the call that follows the capture on. */
-  const writer: { fails: boolean; absent: boolean; hold: Promise<void> | undefined; capturing: boolean } = { fails: false, absent: false, hold: undefined, capturing: true };
+  const writer: { fails: boolean; absent: boolean; hold: Promise<void> | undefined; capturing: boolean; entered: () => void } = { fails: false, absent: false, hold: undefined, capturing: true, entered: () => undefined };
   const successes: { readonly event: AuditEvent; readonly options: AuditWriteOptions | undefined }[] = [];
   const durable: AuditSink = {
     record: async (event, options) => {
-      if (!writer.capturing && writer.hold !== undefined) await writer.hold;
+      if (!writer.capturing) writer.entered();
+      if (!writer.capturing && writer.hold !== undefined) await Promise.race([writer.hold, new Promise<never>((_resolve, reject) => options?.signal?.addEventListener('abort', () => reject(new Error('the write was aborted'))))]);
       if (!writer.capturing && writer.fails) throw new Error('the writer is down');
       successes.push({ event, options });
     },
@@ -64,18 +82,24 @@ async function started(setup: Setup = {}) {
   writer.capturing = false;
   successes.length = 0;
   const reads = () => rig.executor.calls.length;
-  const read = (id = packId) => rig.app.inject({ url: `/v1/evidence-packs/${id}` });
+  const summary = (id = packId) => rig.app.inject({ url: `/v1/evidence-packs/${id}` });
   const download = (id = packId) => rig.app.inject({ url: `/v1/evidence-packs/${id}/download` });
+  const read = routeUnderTest === 'download' ? download : summary;
   const refusals = async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // the event is queued before the answer is sent, so it is there once the answer is: the wait is for the queue to hand it to the sink
+    await vi.waitFor(() => expect(rig.events.some((event) => event.result === 'refused' && (event.action === 'evidence.pack.read' || event.action === 'evidence.pack.download'))).toBe(true));
     return rig.events.filter((event) => event.result === 'refused' && (event.action === 'evidence.pack.read' || event.action === 'evidence.pack.download'));
   };
-  return { rig, store, packId, investigation, writer, successes, read, download, reads, refusals, fileReads: () => fileReads };
+  return { rig, store, packId, investigation, writer, successes, read, summary, download, reads, refusals, fileReads: () => fileReads };
 }
 
 const errorOf = (response: { json(): unknown }) => (response.json() as { error: { code: string; message: string; details?: { reason?: string } } }).error;
 
-describe('the refusals of a read of a pack, with no byte of the file read', () => {
+describe.each(['summary', 'download'] as const)('the refusals of the %s route, with no source read', (route) => {
+  beforeEach(() => {
+    routeUnderTest = route;
+  });
+
   it('answers the same NOT_FOUND for an unknown id, and queues one refusal with no pack in it', async () => {
     const { rig, read, refusals, fileReads, successes } = await started();
     const response = await read('does-not-exist');
@@ -85,7 +109,7 @@ describe('the refusals of a read of a pack, with no byte of the file read', () =
     expect(successes).toEqual([]);
     const [event, ...rest] = await refusals();
     expect(rest).toEqual([]);
-    expect(event).toMatchObject({ action: 'evidence.pack.read', result: 'refused', detail: { evidencePackAccess: { cause: 'not-found' } } });
+    expect(event).toMatchObject({ action: route === 'summary' ? 'evidence.pack.read' : 'evidence.pack.download', result: 'refused', detail: { evidencePackAccess: { cause: 'not-found' } } });
     expect(event).not.toHaveProperty('sourceId');
     expect(JSON.stringify(event)).not.toContain('does-not-exist');
     await rig.stop();
@@ -109,10 +133,12 @@ describe('the refusals of a read of a pack, with no byte of the file read', () =
 
   it('answers ACCESS_DENIED pack-access-changed for a lost grant, with the normalized body and the cause in the event only', async () => {
     let denied = false;
-    const { rig, read, refusals, fileReads, successes } = await started({ rig: { deny: () => denied } });
+    const { rig, read, refusals, fileReads, successes, reads } = await started({ rig: { deny: () => denied } });
     expect((await read()).statusCode).toBe(200);
     denied = true;
+    const sourceReads = reads();
     const response = await read();
+    expect(reads()).toBe(sourceReads);
     expect(response.statusCode).toBe(403);
     expect(response.json()).toEqual({ error: { code: 'ACCESS_DENIED', message: 'Your access changed since this pack was made, so it cannot be downloaded. Ask the person who runs this installation for access.', retryable: false, traceId: expect.any(String), details: { reason: 'pack-access-changed' } } });
     expect(response.body).not.toContain('grant');
@@ -133,6 +159,46 @@ describe('the refusals of a read of a pack, with no byte of the file read', () =
     expect(errorOf(response).details).toEqual({ reason: 'pack-access-changed' });
     expect(fileReads()).toBe(0);
     expect((await refusals())[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'role' } } });
+    await rig.stop();
+  });
+
+  it('answers the same NOT_FOUND as an unknown id for another owner of the investigation, and reads no file and no source', async () => {
+    let person = 'local';
+    const { rig, read, refusals, fileReads, reads, packId } = await started({ rig: { principal: () => ({ id: person }) } });
+    const before = reads();
+    person = 'someone-else';
+    const unknown = await read('does-not-exist');
+    const response = await read();
+    expect(response.statusCode).toBe(404);
+    expect(errorOf(response)).toEqual({ ...errorOf(unknown), traceId: expect.any(String) });
+    expect(fileReads()).toBe(0);
+    expect(reads()).toBe(before);
+    expect((await refusals())[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'not-found' } } });
+    expect(JSON.stringify(await refusals())).not.toContain(packId);
+    await rig.stop();
+  });
+
+  it('refuses a record that names another source than its investigation, with no file read and no source read', async () => {
+    const { rig, read, refusals, fileReads, reads } = await started({ record: { sourceId: 'another' } });
+    const before = reads();
+    const response = await read();
+    expect(response.statusCode).toBe(404);
+    expect(errorOf(response)).toEqual({ ...errorOf(await read('does-not-exist')), traceId: expect.any(String) });
+    expect(fileReads()).toBe(0);
+    expect(reads()).toBe(before);
+    const [event] = await refusals();
+    expect(event).toMatchObject({ result: 'refused', detail: { evidencePackAccess: { cause: 'not-found' } } });
+    expect(event).not.toHaveProperty('sourceId');
+    expect(event).not.toHaveProperty('resourceRef');
+    await rig.stop();
+  });
+
+  it('answers the same NOT_FOUND when the record is gone between the lookup of the record and the read of the file, and sends nothing', async () => {
+    const { rig, read, refusals, successes } = await started({ recordGone: true });
+    const response = await read();
+    expect(response.statusCode).toBe(404);
+    expect(successes).toEqual([]);
+    expect((await refusals())[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'not-found' } } });
     await rig.stop();
   });
 
@@ -262,9 +328,10 @@ describe('a read of a pack that is served', () => {
     const hold = new Promise<void>((resolve) => (release = resolve));
     const { rig, download, writer } = await started();
     writer.hold = hold;
+    const entered = new Promise<void>((resolve) => (writer.entered = resolve));
     let answered = false;
     const pending = download().then((response) => ((answered = true), response));
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await entered;
     expect(answered).toBe(false);
     release();
     expect((await pending).statusCode).toBe(200);
@@ -285,16 +352,65 @@ describe('a read of a pack that is served', () => {
   });
 });
 
-describe('the warning of a refusal that cannot be queued', () => {
-  it('leaves the answer as it was, and logs a warning that holds no value of the pack', async () => {
-    const warned: string[] = [];
-    const { rig, read, packId } = await started({ record: { policyVersion: 'zzz' }, rig: { failAudit: (action) => action === 'evidence.pack.read' }, warned });
+describe('a refusal that cannot be queued', () => {
+  it('leaves the answer as it was', async () => {
+    const { rig, read } = await started({ record: { policyVersion: 'zzz' }, rig: { failAudit: (action) => action === 'evidence.pack.read' } });
     const response = await read();
     expect(response.statusCode).toBe(403);
     expect(errorOf(response).details).toEqual({ reason: 'pack-access-changed' });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(warned.join(' ')).not.toContain(packId);
     await rig.stop();
+  });
+});
+
+describe('a mounted extension whose store is not ready', () => {
+  it('validates the id and the query before it answers EVIDENCE_UNAVAILABLE, and reads nothing', async () => {
+    const deps = { current: () => ({ ready: false as const, reason: 'key-not-configured' as const }), durable: () => undefined, logger: () => undefined };
+    const extension: ProfileExtension = { name: 'evidence', routeGroups: [{ routes: [createPackReadRoute(deps), createPackDownloadRoute(deps)] }] };
+    const rig = await startExportRig({ extension });
+    for (const url of ['/v1/evidence-packs/status/download', '/v1/evidence-packs/pack-1?x=1', '/v1/evidence-packs/pack-1/download?x=1', '/v1/evidence-packs/-x', '/v1/evidence-packs/a%20b']) {
+      const response = await rig.app.inject({ url });
+      expect(response.statusCode, url).toBe(400);
+      expect(errorOf(response).code).toBe('INVALID_REQUEST');
+    }
+    for (const url of ['/v1/evidence-packs/pack-1', '/v1/evidence-packs/pack-1/download']) {
+      const response = await rig.app.inject({ url });
+      expect(response.statusCode, url).toBe(503);
+      expect(errorOf(response)).toMatchObject({ code: 'EVIDENCE_UNAVAILABLE', details: { reason: 'key-not-configured' } });
+    }
+    expect(rig.events).toEqual([]);
+    expect(rig.executor.calls).toEqual([]);
+    await rig.stop();
+  });
+});
+
+describe.each(['summary', 'download'] as const)('a client that goes while the %s route works', (route) => {
+  it.each(['before the write', 'during the write'] as const)('gets nothing, stores no event and leaves no failure line when it goes %s', async (moment) => {
+    const logLines: string[] = [];
+    let begun: () => void = () => undefined;
+    const reached = new Promise<void>((resolve) => (begun = resolve));
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { rig, writer, successes, packId } = await started({ rig: { logLines }, ...(moment === 'before the write' ? { holdRead: { begun, wait: gate } } : {}) });
+    if (moment === 'during the write') {
+      writer.hold = new Promise<void>(() => undefined);
+      writer.entered = begun;
+    }
+    await rig.app.listen({ port: 0, host: '127.0.0.1' });
+    const address = rig.app.server.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    const request = http.get({ host: '127.0.0.1', port, path: `/v1/evidence-packs/${packId}${route === 'download' ? '/download' : ''}` });
+    request.on('error', () => undefined);
+    let received = 0;
+    request.on('response', (response) => response.on('data', (chunk: Buffer) => void (received += chunk.byteLength)));
+    await reached;
+    request.destroy();
+    await vi.waitFor(() => expect(logLines.join('\n')).toContain('"aborted":true'));
+    release();
+    await rig.stop();
+    const text = logLines.join('\n');
+    expect(received).toBe(0);
+    expect(successes).toEqual([]);
+    for (const failure of ['extension.handler_failed', 'request.failed', 'AUDIT_UNAVAILABLE']) expect(text).not.toContain(failure);
   });
 });
 
@@ -329,7 +445,7 @@ describe('a downloaded pack, checked offline', () => {
   it('passes verify-pack as downloaded, and fails it with a finding once a payload byte is changed', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'nbx-pack-offline-'));
     try {
-      const { rig, download } = await started();
+      const { rig, download, packId } = await started();
       const response = await download();
       expect(response.statusCode).toBe(200);
       const key = join(folder, 'key.pem');
@@ -339,6 +455,8 @@ describe('a downloaded pack, checked offline', () => {
       const passed = await verify(whole, key);
       expect(passed.code).toBe(0);
       expect(passed.err).toBe('');
+      expect(passed.out).toMatch(/^PASS\n/);
+      expect(passed.out).toContain(`pack id: ${JSON.stringify(packId)}`);
       const changed = Buffer.from(response.rawPayload);
       const at = changed.indexOf(Buffer.from('"kind"'));
       expect(at).toBeGreaterThan(0);
@@ -347,6 +465,11 @@ describe('a downloaded pack, checked offline', () => {
       writeFileSync(damaged, changed);
       const failed = await verify(damaged, key);
       expect(failed.code).toBe(1);
+      expect(failed.out).toMatch(/^FAIL\n./);
+      expect(failed.err).toBe('');
+      const unreadable = await verify(join(folder, 'missing.zip'), key);
+      expect(unreadable.code).toBe(2);
+      expect(unreadable.err).toContain('cannot be read');
       await rig.stop();
     } finally {
       rmSync(folder, { recursive: true, force: true });

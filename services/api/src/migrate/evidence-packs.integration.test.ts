@@ -44,7 +44,7 @@ describe('the table of the stored evidence packs', () => {
   it('has the columns of a pack record and the index for the list by investigation and time', async () => {
     const database = await migrated();
     const columns = (await rows(database.ownerUrl, `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'evidence_packs' ORDER BY ordinal_position`)).map((row) => String(row['column_name']));
-    expect(columns).toEqual(['pack_id', 'investigation_id', 'source_id', 'created_by', 'created_at', 'size_bytes', 'sha256', 'storage_key']);
+    expect(columns).toEqual(['pack_id', 'investigation_id', 'source_id', 'created_by', 'created_at', 'size_bytes', 'sha256', 'storage_key', 'source_identity_hash', 'policy_version', 'zip_sha256']);
     const indexes = (await rows(database.ownerUrl, `SELECT indexdef FROM pg_indexes WHERE tablename = 'evidence_packs'`)).map((row) => String(row['indexdef']));
     expect(indexes.some((definition) => /\(investigation_id, created_at DESC, pack_id\)/.test(definition))).toBe(true);
   });
@@ -113,10 +113,26 @@ describe('the table of the stored evidence packs', () => {
     expect(earlier).not.toContain(MIGRATION.replace(/\.sql$/, ''));
     expect((await migrateOn(database, loader)).code).toBe(0);
     const applied = (await rows(database.ownerUrl, 'SELECT name FROM kysely_migration_ee ORDER BY name')).map((row) => String(row['name']));
-    expect(applied).toEqual([...earlier, MIGRATION.replace(/\.sql$/, ''), '0023-evidence-packs-purge']);
+    expect(applied).toEqual([...earlier, MIGRATION.replace(/\.sql$/, ''), '0023-evidence-packs-purge', '0024-evidence-packs-binding']);
     expect((await migrateOn(database, loader)).code).toBe(0);
     expect((await rows(database.ownerUrl, 'SELECT name FROM kysely_migration_ee ORDER BY name')).map((row) => String(row['name']))).toEqual(applied);
     expect(readFileSync(join(PREVIEW_MIGRATIONS, 'README.md'), 'utf8')).toContain(`\`${MIGRATION}\``);
     expect(readFileSync(join(PREVIEW_MIGRATIONS, MIGRATION), 'utf8')).toMatch(/Rolled back by dropping the table and the function/);
+  });
+  it('leaves a row made on 0023 with the three new columns empty, and the table still refuses to change or remove it', async () => {
+    const before = readdirSync(PREVIEW_MIGRATIONS).filter((name) => name.endsWith('.sql') && name <= '0023-evidence-packs-purge.sql').sort();
+    const folder = mkdtempSync(join(tmpdir(), 'evidence-packs-0023-'));
+    for (const name of before) copyFileSync(join(PREVIEW_MIGRATIONS, name), join(folder, name));
+    const database = await postgres.newDatabase();
+    expect((await migrateOn(database, loaderOf(folder))).code).toBe(0);
+    await rows(database.ownerUrl, INSERT, values('old-pack'));
+    expect((await migrateOn(database, loader)).code).toBe(0);
+    const [row] = await rows(database.ownerUrl, `SELECT source_identity_hash, policy_version, zip_sha256 FROM evidence_packs WHERE pack_id = 'old-pack'`);
+    expect(row).toEqual({ source_identity_hash: null, policy_version: null, zip_sha256: null });
+    for (const [url, statement] of [[database.ownerUrl, `UPDATE evidence_packs SET zip_sha256 = '${HASH}' WHERE pack_id = 'old-pack'`], [database.ownerUrl, `DELETE FROM evidence_packs WHERE pack_id = 'old-pack'`], [database.appUrl, `UPDATE evidence_packs SET sha256 = '${HASH}'`]] as const) {
+      expect(await attempt(url, statement)).not.toBe('allowed');
+    }
+    expect(await count(database)).toBe(1);
+    expect((await rows(database.ownerUrl, `SELECT zip_sha256 FROM evidence_packs WHERE pack_id = 'old-pack'`))[0]).toEqual({ zip_sha256: null });
   });
 });

@@ -3874,7 +3874,7 @@
             }
           },
           "409": {
-            "description": "CONFLICT: the same key with another request or while the first call runs, the source changed (reason source-changed), or the pack id was taken (reason pack-id-taken)",
+            "description": "CONFLICT: the same key with another request or while the first call runs, the source was re-pointed or removed before the read (reason source-changed), the source or its policy changed while the pack was being read (reason pack-binding-changed, nothing kept; make the pack again with a new Idempotency-Key, since the same key replays this answer only when the access check of a replay passes and the policy version equals the stored one: a failed check is ACCESS_DENIED and a different policy version is a general CONFLICT), or the pack id was taken (reason pack-id-taken)",
             "content": {
               "application/json": {
                 "schema": {
@@ -31927,6 +31927,48 @@
                       "reason": {
                         "type": "string",
                         "const": "pack-id-taken"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "CONFLICT"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "The source or its policy changed while this pack was being made, so no pack was kept. Make the pack again."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "pack-binding-changed"
                       }
                     },
                     "required": [

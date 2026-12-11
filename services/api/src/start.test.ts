@@ -1798,6 +1798,27 @@ describe('the evidence settings at start', () => {
       expect((await statusOf({ [STORE]: storeFolder }))?.body).toEqual({ available: false, reason: 'key-not-configured' });
     });
 
+    it('mounts the two routes of a stored pack with Enterprise and AI off: the unconfigured extension answers its own reason, not the one of a build without evidence code, and an invalid id is refused first', async () => {
+      for (const env of [{}, { [KEY]: keyFile, [STORE]: storeFolder }]) {
+        const held = composed();
+        const result = await start({ ...AGENT_OFF, ...env }, held.io);
+        expect(result.exitCode).toBe(0);
+        if (result.exitCode !== 0) return;
+        for (const suffix of ['', '/download']) {
+          expect((await result.app.inject({ url: `/v1/evidence-packs/-x${suffix}` })).statusCode).toBe(400);
+          expect((await result.app.inject({ url: `/v1/evidence-packs/pack-1${suffix}?x=1` })).statusCode).toBe(400);
+        }
+        if (Object.keys(env).length === 0) {
+          for (const suffix of ['', '/download']) {
+            const answer = await result.app.inject({ url: `/v1/evidence-packs/pack-1${suffix}` });
+            expect(answer.statusCode).toBe(503);
+            expect(answer.json()).toMatchObject({ error: { code: 'EVIDENCE_UNAVAILABLE', details: { reason: 'not-configured' } } });
+          }
+        }
+        await result.app.close();
+      }
+    });
+
     it('stops before it listens when the key is refused, with or without a store, or the folder is, holding no key text', async () => {
       const bad = join(workFolder, 'bad.pem');
       writeFileSync(bad, 'SENTINEL-KEY-TEXT', { mode: 0o600 });

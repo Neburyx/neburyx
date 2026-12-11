@@ -12,6 +12,7 @@ import { parseMapping } from '../mapping/load.js';
 import { queuedAudit } from './queued-audit.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { AuditEvent, AuditSink, Seams } from '../seams/seams.js';
+import type { AppStore } from '../app-store.js';
 import { memoryAppStore } from './app-store.js';
 import { hidingRedact } from './derived-fixtures.js';
 import { TEST_REFERENCE_KEYS, TestExecutor } from './gate.js';
@@ -30,10 +31,10 @@ const ENTITIES = [
 ];
 const RELATIONSHIPS = [{ type: 'MADE_FROM', from: 'widget', to: 'gadget', stable_id: 'linkId' }];
 
-const exportMapping = (extra: { readonly widgetMapping?: Readonly<Record<string, unknown>>; readonly gadgetMapping?: Readonly<Record<string, unknown>>; readonly linkMapping?: Readonly<Record<string, unknown>>; readonly synthetic?: boolean; readonly descriptions?: Readonly<Record<string, string>>; readonly userConcurrency?: number; readonly requestsPerMinute?: number; readonly retention?: { readonly exports_days: number }; readonly derived?: readonly Readonly<Record<string, unknown>>[]; readonly patterns?: readonly Readonly<Record<string, unknown>>[] } = {}) => {
+const exportMapping = (extra: { readonly database?: string; readonly widgetMapping?: Readonly<Record<string, unknown>>; readonly gadgetMapping?: Readonly<Record<string, unknown>>; readonly linkMapping?: Readonly<Record<string, unknown>>; readonly synthetic?: boolean; readonly descriptions?: Readonly<Record<string, string>>; readonly userConcurrency?: number; readonly requestsPerMinute?: number; readonly retention?: { readonly exports_days: number }; readonly derived?: readonly Readonly<Record<string, unknown>>[]; readonly patterns?: readonly Readonly<Record<string, unknown>>[] } = {}) => {
   const described = <T extends { readonly type: string }>(rows: readonly T[]) => rows.map((row) => (extra.descriptions?.[row.type] === undefined ? row : { ...row, description: extra.descriptions[row.type] }));
   const entities = ENTITIES.map((entity) => (entity.type === 'widget' && extra.widgetMapping !== undefined ? { ...entity, ...extra.widgetMapping } : entity.type === 'gadget' && extra.gadgetMapping !== undefined ? { ...entity, ...extra.gadgetMapping } : entity));
-  const source = baseSource({ id: 'demo', ...(extra.synthetic === undefined ? {} : { synthetic: extra.synthetic }), entities: described(entities), relationships: described(RELATIONSHIPS.map((row) => (extra.linkMapping === undefined ? row : { ...row, ...extra.linkMapping }))), ...(extra.userConcurrency === undefined && extra.requestsPerMinute === undefined ? {} : { budgets: { ...(extra.userConcurrency === undefined ? {} : { user_concurrency: extra.userConcurrency }), ...(extra.requestsPerMinute === undefined ? {} : { requests_per_minute: extra.requestsPerMinute }) } }), ...(extra.derived === undefined ? {} : { derived: extra.derived }), ...(extra.patterns === undefined ? {} : { patterns: extra.patterns }) });
+  const source = baseSource({ id: 'demo', ...(extra.database === undefined ? {} : { database: extra.database }), ...(extra.synthetic === undefined ? {} : { synthetic: extra.synthetic }), entities: described(entities), relationships: described(RELATIONSHIPS.map((row) => (extra.linkMapping === undefined ? row : { ...row, ...extra.linkMapping }))), ...(extra.userConcurrency === undefined && extra.requestsPerMinute === undefined ? {} : { budgets: { ...(extra.userConcurrency === undefined ? {} : { user_concurrency: extra.userConcurrency }), ...(extra.requestsPerMinute === undefined ? {} : { requests_per_minute: extra.requestsPerMinute }) } }), ...(extra.derived === undefined ? {} : { derived: extra.derived }), ...(extra.patterns === undefined ? {} : { patterns: extra.patterns }) });
   const text = extra.retention === undefined ? fileOf(source) : stringify({ sources: [source], retention: extra.retention }, { aliasDuplicateObjects: false, blockQuote: false });
   return parseMapping(text, 'neburyx.yaml');
 };
@@ -105,6 +106,10 @@ export interface ExportRigOptions {
   /** Receives every log line of the application under test. */
   readonly logLines?: string[];
   readonly policyVersion?: () => string;
+  /** The database the source of the mapping names, which is part of its identity: two rigs of different databases are one source that was re-pointed. */
+  readonly database?: string;
+  /** The store of the application, in place of the one in memory: two rigs over one store are two starts of the application over one database. */
+  readonly store?: AppStore;
   readonly hideNode?: string;
   /** The stable ID of an entity the person may read but not export. */
   readonly unexportableNode?: string;
@@ -136,7 +141,7 @@ const json = { 'content-type': 'application/json' };
 let sequence = 0;
 
 export async function startExportRig(options: ExportRigOptions = {}) {
-  const mapping = exportMapping({ ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), ...(options.userConcurrency === undefined ? {} : { userConcurrency: options.userConcurrency }), ...(options.requestsPerMinute === undefined ? {} : { requestsPerMinute: options.requestsPerMinute }), ...(options.retention === undefined ? {} : { retention: options.retention }), ...(options.derived === undefined ? {} : { derived: options.derived }), ...(options.patterns === undefined ? {} : { patterns: options.patterns }) });
+  const mapping = exportMapping({ ...(options.database === undefined ? {} : { database: options.database }), ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), ...(options.userConcurrency === undefined ? {} : { userConcurrency: options.userConcurrency }), ...(options.requestsPerMinute === undefined ? {} : { requestsPerMinute: options.requestsPerMinute }), ...(options.retention === undefined ? {} : { retention: options.retention }), ...(options.derived === undefined ? {} : { derived: options.derived }), ...(options.patterns === undefined ? {} : { patterns: options.patterns }) });
   const [source] = mapping.sources;
   if (source === undefined) throw new Error('the mapping has a source');
   const known = (id: string): boolean => (typeof options.widgets === 'function' ? options.widgets(id) : (options.widgets ?? ['W-1', 'W-2']).includes(id));
@@ -193,7 +198,8 @@ export async function startExportRig(options: ExportRigOptions = {}) {
   const directory = join(mkdtempSync(join(tmpdir(), 'nbx-export-rig-')), 'exports');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const files = createExportFileStore(directory);
-  const store = memoryAppStore();
+  const memory = memoryAppStore();
+  const store = options.store ?? memory;
   if (options.principal !== undefined) {
     const original = store.current.bind(store);
     store.current = async () => {
@@ -229,7 +235,8 @@ export async function startExportRig(options: ExportRigOptions = {}) {
     await app.close();
     rmSync(directory, { recursive: true, force: true });
   };
-  return { app, store, files, directory, events, executor, mapping, open, create, get, download, newKey, stop };
+  // `store` stays the one in memory, whose extra members the tests of exports read; a store given in the options is the application's own
+  return { app, store: memory, files, directory, events, executor, mapping, open, create, get, download, newKey, stop };
 }
 
 export type ExportRig = Awaited<ReturnType<typeof startExportRig>>;

@@ -2,12 +2,16 @@ import { markAskRunner, markReadElements } from './ai-reads.js';
 import { EXTENSION_STREAM_RESERVED_EVENTS, parseExtensionRefusal, type AskClassifier, type CaseSummarizer, type ExtensionRefusalFields, type AuditSink, type ExtensionLogger, type ExtensionRequest, type InvestigationResponse, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppStore } from '../app-store.js';
-import { AppError, errorResponse, errorStatus } from '../errors.js';
+import { z } from 'zod';
+import { AppError, RequestCancelled, errorResponse, errorStatus } from '../errors.js';
 import { replayDelivery } from '../audit/delivery.js';
 import { IDEMPOTENT_REPLAY_HEADER, fingerprintOf, idempotencyKeyOf, runOnce } from '../exports/idempotency.js';
 import { communityAskClassifier, communityCaseSummarizer } from '../seams/community-seams.js';
 import type { PolicyProvider, Principal } from '../seams/seams.js';
 import { createStreamWriter, wantsStream } from './stream.js';
+
+/** What a download route hands over, whatever its own schema allows: bytes, a plain file name and a media type, so no header is made from anything else. */
+const downloadFileSchema = z.strictObject({ bytes: z.instanceof(Uint8Array), filename: z.string().regex(/^[A-Za-z0-9._-]{1,128}$/), mediaType: z.string().regex(/^[a-z]+\/[a-z0-9.+-]+$/) });
 
 /** What an extension route gets as its abort signal when the application gave no way to tell that the client gave up. */
 const NEVER_ABORTED = new AbortController();
@@ -215,7 +219,8 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             if (refusal === undefined && error instanceof AppError) throw error;
             if (refusal === undefined) {
               // a handler that stops because the client gave up is a cancel, which the request's own log line already says (`aborted`), not a failure
-              if (mount.signalOf?.(request).aborted !== true) request.log.error({ event: 'extension.handler_failed', extension: extension.name }, 'an extension handler failed');
+              if (mount.signalOf?.(request).aborted === true) throw new RequestCancelled();
+              request.log.error({ event: 'extension.handler_failed', extension: extension.name }, 'an extension handler failed');
               throw new AppError('INTERNAL_ERROR');
             }
             if ('audited' in refusal && !refusal.audited) request.log.warn({ event: 'extension.audit_failed', extension: extension.name }, 'the audit event of a refusal could not be written');
@@ -232,7 +237,14 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
           if (route.successStatus !== undefined) replyOut.code(route.successStatus);
           if (route.download === true) {
             // the headers of the file are set only now that the answer is valid, so an error answer has none of them
-            const file = parsed.data as { readonly bytes: Uint8Array; readonly filename: string; readonly mediaType: string };
+            const checked = downloadFileSchema.safeParse(parsed.data);
+            if (!checked.success) {
+              request.log.error({ event: 'extension.reply_invalid', extension: extension.name }, 'an extension reply did not match its schema');
+              throw new AppError('INTERNAL_ERROR');
+            }
+            // a client that went while the answer was made gets nothing
+            if (mount.signalOf?.(request).aborted === true) throw new RequestCancelled();
+            const file = checked.data;
             return replyOut.header('Content-Type', file.mediaType).header('Content-Disposition', `attachment; filename="${file.filename}"`).send(Buffer.from(file.bytes));
           }
           return parsed.data;

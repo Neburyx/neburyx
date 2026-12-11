@@ -71,10 +71,11 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
       throw error;
     }
     const to = new Date(deps.clock()).toISOString();
-    if (read.omitted || read.unresolved) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
+    // the binding is judged first: a view that lost an item because the policy changed is a changed binding, not a changed view
     const entries = readLog.entries();
     const bound = entries.every((entry) => entry.policyVersion === policyVersion && entry.sourceIdentityHash === sourceIdentityHash);
-    if (!bound || deps.policyVersion(scope.sourceId) !== policyVersion || deps.sourceIdentityHash(scope.sourceId) !== sourceIdentityHash) throw new AppError('CONFLICT', { reason: 'source-changed' });
+    if (!bound || deps.policyVersion(scope.sourceId) !== policyVersion || deps.sourceIdentityHash(scope.sourceId) !== sourceIdentityHash) throw new AppError('CONFLICT', { reason: 'pack-binding-changed' });
+    if (read.omitted || read.unresolved) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
     const contexts = entries.flatMap((entry) => (entry.readContext === undefined ? [] : [entry.readContext]));
     const database = contexts[0]?.database ?? deps.databaseOf(scope.sourceId);
     if (database === undefined) throw new AppError('INTERNAL_ERROR');
