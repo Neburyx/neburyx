@@ -85,4 +85,28 @@ describe('the index and the table the list of evidence packs reads', () => {
     const rights = (await rows(database.ownerUrl, `SELECT privilege_type FROM information_schema.role_table_grants WHERE table_name = 'evidence_packs' AND grantee = '${database.appRole}' ORDER BY privilege_type`)).map((row) => String(row['privilege_type']));
     expect(rights).toEqual(['INSERT', 'SELECT']);
   });
+
+  it('reads 60 packs of one person in three keyset pages, newest first with ties by pack id, each once', async () => {
+    const database = await migrated();
+    // every two packs share a time, so the tie by id is exercised across a page edge
+    await rows(
+      database.ownerUrl,
+      `INSERT INTO evidence_packs (pack_id, investigation_id, source_id, created_by, created_at, size_bytes, sha256, storage_key)
+       SELECT 'pack-' || lpad(n::text, 3, '0'), gen_random_uuid()::text, 'alpha', CASE WHEN n % 5 = 0 THEN 'person-2' ELSE 'person-1' END, timestamptz '2026-12-10T10:00:00Z' + (n / 2) * interval '1 second', 1200, $1, 'k-' || n
+       FROM generate_series(1, 75) AS n`,
+      [HASH],
+    );
+    const page = `SELECT pack_id, created_at FROM evidence_packs WHERE created_by = 'person-1' AND ($1::timestamptz IS NULL OR created_at < $1 OR (created_at = $1 AND pack_id > $2)) ORDER BY created_at DESC, pack_id ASC LIMIT 25`;
+    const seen: string[] = [];
+    let after: [string | null, string | null] = [null, null];
+    for (let round = 0; round < 3; round += 1) {
+      const found = await rows(database.appUrl, page, after);
+      expect(found).toHaveLength(round < 2 ? 25 : 10);
+      seen.push(...found.map((row) => String(row['pack_id'])));
+      const last = found.at(-1);
+      after = [new Date(last?.['created_at'] as string | Date).toISOString(), String(last?.['pack_id'])];
+    }
+    expect(new Set(seen).size).toBe(60);
+    expect(seen.every((id) => Number(id.slice(5)) % 5 !== 0)).toBe(true);
+  });
 });
