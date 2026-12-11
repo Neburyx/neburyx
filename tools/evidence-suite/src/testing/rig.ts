@@ -4,7 +4,7 @@ import { createCaptureRoute, type PackSigner } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
 import { exportWebRoot, startExportRig, type ExportRigOptions } from '../../../../services/api/src/testing/export-rig.js';
 
-export { el } from '../../../../services/api/src/testing/export-rig.js';
+export { el, linkRef } from '../../../../services/api/src/testing/export-rig.js';
 
 export const removeWebRoot = (): void => rmSync(exportWebRoot, { recursive: true, force: true });
 

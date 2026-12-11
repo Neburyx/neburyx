@@ -25,3 +25,9 @@ Every check that can say "this is fine" has a canary: a stand-in that passes eve
 | The end-to-end check fails for a verifier that passes everything | `src/end-to-end.test.ts` | reports a problem for a verifier that passes every pack |
 | The signing key is in no audit event, response body or log line | `src/key-leak.test.ts` | is in no audit event, response body or log line of a capture, a refusal and a failure |
 | The key check finds a key in each of its forms | `src/key-leak.test.ts` | is found by the check in a text that holds it |
+| Each way of changing, removing or adding a file, rewriting the sums, editing the manifest, using another key or damaging the zip fails `verify-pack` with its own finding | `src/tamper.test.ts` | fails verify-pack with its own finding when |
+| Every finding the verifier can report is produced by at least one case | `src/tamper.test.ts` | is told by every finding code of the verifier at least once across the cases |
+| Each finding code says its own thing | `src/tamper.test.ts` | says a different thing for each finding code |
+| What a failed check says holds no content of the pack and no key | `src/tamper.test.ts` | holds no byte of the pack or of a key in what it says about a damage |
+| A truncated zip and bytes that are not a zip exit 2 with one sentence and no path | `src/tamper.test.ts` | says of an unreadable pack that it is not a pack zip |
+| The tamper check fails for every case when the verifier passes everything | `src/tamper.test.ts` | reports a problem for every case when the verifier passes every pack |

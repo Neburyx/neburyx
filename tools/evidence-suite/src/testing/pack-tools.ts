@@ -27,7 +27,7 @@ export const filesOf = (pack: Uint8Array): ZipEntry[] => [...readPack(pack).file
 
 export const textOf = (pack: Uint8Array, name: string): string => Buffer.from(filesOf(pack).find((file) => file.name === name)?.bytes ?? '').toString('utf8');
 
-const zipped = (entries: readonly ZipEntry[]): Uint8Array => Buffer.concat(zipChunks(entries));
+export const zipped = (entries: readonly ZipEntry[]): Uint8Array => Buffer.concat(zipChunks(entries));
 
 /** Why a verifier does not do what an end-to-end check needs: an empty list means it passes the untouched pack with its hash and fails the same pack with one byte of a file changed. */
 export async function endToEndProblems(run: RunVerifier, pack: Uint8Array, publicKeyPem: string, packSha256: string): Promise<string[]> {
