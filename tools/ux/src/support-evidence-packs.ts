@@ -9,13 +9,17 @@ type Mode = 'available' | 'key-not-configured' | 'store-not-configured' | 'not-c
 const PAGE = 25;
 const TITLES = ['Suspicious linked accounts', 'Claim connection review', 'Jordan Lee account review', 'Merchant dispute check'];
 
+type Capture = 'ok' | 'too-large' | 'store' | 'recorded' | 'binding' | 'slow' | 'locked';
+
 interface Held {
+  capture: Capture;
+  hold: boolean;
   mode: Mode;
   count: number;
   changed: Set<number>;
 }
 
-const initial = (): Held => ({ mode: 'available', count: 0, changed: new Set() });
+const initial = (): Held => ({ capture: 'ok', hold: false, mode: 'available', count: 0, changed: new Set() });
 
 const idOf = (index: number): string => `pack-${String(index).padStart(3, '0')}`;
 const uuid = (index: number): string => `0192f000-0000-7000-8000-${String(index).padStart(12, '0')}`;
@@ -41,15 +45,30 @@ export function createEvidencePacks() {
   };
   return {
     control(body: unknown, response: ServerResponse): void {
-      const wanted = (body ?? {}) as { mode?: Mode; count?: number; changed?: number[] };
-      held = { mode: wanted.mode ?? 'available', count: wanted.count ?? 0, changed: new Set(wanted.changed ?? []) };
+      const wanted = (body ?? {}) as { mode?: Mode; count?: number; changed?: number[]; capture?: Capture; hold?: boolean };
+      held = { capture: wanted.capture ?? 'ok', hold: wanted.hold === true, mode: wanted.mode ?? 'available', count: wanted.count ?? 0, changed: new Set(wanted.changed ?? []) };
       json(response, 200, {});
     },
     reset(): void {
       held = initial();
     },
     status(response: ServerResponse): void {
-      json(response, 200, held.mode === 'available' ? { available: true } : { available: false, reason: held.mode });
+      json(response, 200, held.mode === 'available' ? { available: true, keyId: '3f9c2a'.padEnd(64, '0') } : { available: false, reason: held.mode });
+    },
+    /** The capture of a pack: made, or refused in one of the ways the dialog words; `slow` answers after a while. */
+    capture(response: ServerResponse): void {
+      const failure = (status: number, code: string, details?: object) => json(response, status, { error: { code, message: code === 'CONFLICT' ? 'The source or its policy changed while this pack was being made, so no pack was kept. Make the pack again.' : 'x', retryable: false, traceId: 'tr-support', ...(details === undefined ? {} : { details }) } });
+      if (held.capture === 'locked') return failure(503, 'EVIDENCE_UNAVAILABLE', { reason: 'store-not-configured' });
+      if (held.capture === 'too-large') return failure(400, 'INVALID_REQUEST', { reason: 'pack-too-large', maxEntities: 300, maxRelationships: 300, maxAggregates: 100, exceeded: ['entities'] });
+      if (held.capture === 'store') return failure(500, 'INTERNAL_ERROR');
+      if (held.capture === 'recorded') return failure(503, 'AUDIT_UNAVAILABLE');
+      if (held.capture === 'binding') return failure(409, 'CONFLICT', { reason: 'pack-binding-changed' });
+      const made = (): void => {
+        held.count += 1;
+        json(response, 201, { packId: idOf(held.count), sha256: 'c'.repeat(64), sizeBytes: 412 * 1024, createdAtUtc: new Date().toISOString() });
+      };
+      if (held.capture === 'slow') setTimeout(made, 1500);
+      else made();
     },
     list(cursor: string | null, response: ServerResponse): void {
       if (held.mode !== 'available') return json(response, 503, { error: { code: 'EVIDENCE_UNAVAILABLE', message: 'x', retryable: false, traceId: 'tr-support' } });
@@ -96,6 +115,12 @@ export function createEvidencePacks() {
       const index = indexOf(packId);
       if (index === undefined) return json(response, 404, { error: { code: 'NOT_FOUND', message: 'x', retryable: false, traceId: 'tr-support' } });
       if (held.changed.has(index)) return json(response, 500, { error: { code: 'EVIDENCE_PACK_DAMAGED', message: 'x', retryable: false, traceId: 'tr-support' } });
+      if (held.hold) {
+        // a download that is held answers nothing until the request is dropped, or after a while
+        const timer = setTimeout(() => response.end(), 15_000);
+        response.on('close', () => clearTimeout(timer));
+        return;
+      }
       response.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': `attachment; filename="evidence-pack-${packId}.zip"` });
       response.end(Buffer.from('PK'));
     },

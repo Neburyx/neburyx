@@ -1144,6 +1144,8 @@ export function createSupportServer(options: SupportServerOptions): Server {
       if (request.method === 'POST' && (path === '/v1/graph/coverage' || path === '/v1/graph/derived-neighbors')) return fixtureRead(path, new URL(request.url ?? '/', 'http://localhost').search !== '', await bodyOf(request), fixtures, profilesOf(options), response);
       const exporting = /^\/v1\/investigations\/([^/]+)\/exports$/.exec(path);
       if (request.method === 'POST' && exporting?.[1] !== undefined) return investigations.createExport(decodeURIComponent(exporting[1]), typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'] : undefined, await bodyOf(request), response);
+      const capturing = /^\/v1\/investigations\/([^/]+)\/evidence-packs$/.exec(path);
+      if (request.method === 'POST' && capturing?.[1] !== undefined) return evidencePacks.capture(response);
       const downloading = /^\/v1\/exports\/([^/]+)\/download$/.exec(path);
       if (request.method === 'GET' && downloading?.[1] !== undefined) return investigations.downloadExport(decodeURIComponent(downloading[1]), response);
       if (request.method === 'POST' && path === '/__support/export-mode') return investigations.setExportMode(await bodyOf(request), response);
