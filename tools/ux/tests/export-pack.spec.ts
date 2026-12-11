@@ -31,8 +31,12 @@ async function expectInside(page: Page): Promise<void> {
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(size.width);
   expect(box.y + box.height).toBeLessThanOrEqual(size.height);
-  const clipped = await dialog(page).evaluate((element) => element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight);
+  // nothing is cut off sideways; at the shorter window the sheet scrolls inside itself, as it does for every format, so the last button is brought into view and must be there
+  const clipped = await dialog(page).evaluate((element) => element.scrollWidth > element.clientWidth);
   expect(clipped).toBe(false);
+  const last = dialog(page).getByRole('button').last();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
 }
 
 test.afterEach(async ({ page }) => {
@@ -90,11 +94,10 @@ test.describe('making an evidence pack from the export dialog', () => {
     ];
     for (const [capture, title, text] of cases) {
       await hold(page, { capture });
-      await make(page).click();
+      await dialog(page).getByRole('button', { name: /^(Create evidence pack|Try again)$/ }).click();
       await expect(dialog(page).getByText(title)).toBeVisible();
       await expect(dialog(page).getByText(text)).toBeVisible();
       await expectInside(page);
-      await dialog(page).getByRole('button', { name: capture === 'too-large' ? 'Create evidence pack' : 'Try again' }).click();
     }
   });
 
@@ -133,7 +136,7 @@ test.describe('making an evidence pack from the export dialog', () => {
     const saved = page.waitForEvent('download');
     await dialog(page).getByRole('button', { name: 'Download pack' }).click();
     expect((await saved).suggestedFilename()).toMatch(/^evidence-pack-pack-\d{3}\.zip$/);
-    await hold(page, { count: 1, hold: true });
+    await hold(page, { count: 2, hold: true });
     let downloads = 0;
     page.on('download', () => (downloads += 1));
     await dialog(page).getByRole('button', { name: 'Download pack' }).click();

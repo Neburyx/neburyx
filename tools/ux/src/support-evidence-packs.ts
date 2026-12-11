@@ -1,4 +1,5 @@
 import type { ServerResponse } from 'node:http';
+import { CONFLICT_ENTRIES, ERROR_TABLE, EVIDENCE_UNAVAILABLE_ENTRIES, INVALID_REQUEST_ENTRIES } from '@neburyx/contracts';
 
 const json = (response: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void => {
   response.writeHead(status, { 'content-type': 'application/json', ...headers });
@@ -57,12 +58,12 @@ export function createEvidencePacks() {
     },
     /** The capture of a pack: made, or refused in one of the ways the dialog words; `slow` answers after a while. */
     capture(response: ServerResponse): void {
-      const failure = (status: number, code: string, details?: object) => json(response, status, { error: { code, message: code === 'CONFLICT' ? 'The source or its policy changed while this pack was being made, so no pack was kept. Make the pack again.' : 'x', retryable: false, traceId: 'tr-support', ...(details === undefined ? {} : { details }) } });
-      if (held.capture === 'locked') return failure(503, 'EVIDENCE_UNAVAILABLE', { reason: 'store-not-configured' });
-      if (held.capture === 'too-large') return failure(400, 'INVALID_REQUEST', { reason: 'pack-too-large', maxEntities: 300, maxRelationships: 300, maxAggregates: 100, exceeded: ['entities'] });
-      if (held.capture === 'store') return failure(500, 'INTERNAL_ERROR');
-      if (held.capture === 'recorded') return failure(503, 'AUDIT_UNAVAILABLE');
-      if (held.capture === 'binding') return failure(409, 'CONFLICT', { reason: 'pack-binding-changed' });
+      const failure = (status: number, code: string, message: string, retryable: boolean, details?: object) => json(response, status, { error: { code, message, retryable, traceId: 'tr-support', ...(details === undefined ? {} : { details }) } });
+      if (held.capture === 'locked') return failure(503, 'EVIDENCE_UNAVAILABLE', EVIDENCE_UNAVAILABLE_ENTRIES['store-not-configured'].message, false, { reason: 'store-not-configured' });
+      if (held.capture === 'too-large') return failure(400, 'INVALID_REQUEST', INVALID_REQUEST_ENTRIES['pack-too-large'].message, false, { reason: 'pack-too-large', maxEntities: 300, maxRelationships: 300, maxAggregates: 100, exceeded: 'entities' });
+      if (held.capture === 'store') return failure(500, 'INTERNAL_ERROR', ERROR_TABLE.INTERNAL_ERROR.message, false);
+      if (held.capture === 'recorded') return failure(503, 'AUDIT_UNAVAILABLE', ERROR_TABLE.AUDIT_UNAVAILABLE.message, true);
+      if (held.capture === 'binding') return failure(409, 'CONFLICT', CONFLICT_ENTRIES['pack-binding-changed'].message, false, { reason: 'pack-binding-changed' });
       const made = (): void => {
         held.count += 1;
         json(response, 201, { packId: idOf(held.count), sha256: 'c'.repeat(64), sizeBytes: 412 * 1024, createdAtUtc: new Date().toISOString() });

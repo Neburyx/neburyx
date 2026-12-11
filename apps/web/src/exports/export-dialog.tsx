@@ -25,7 +25,14 @@ import { useSummaryOption } from './summary-option.js';
 import { composePicture, drawingBoundsFor } from './picture.js';
 import { readMaskedView } from './masked-read.js';
 import { saveFile } from './save-file.js';
+import { pictureForPack } from './pack-picture.js';
 import { UiIcon } from '../shell/ui-icon.js';
+
+function base64Of(bytes: Uint8Array): string {
+  let text = '';
+  for (let index = 0; index < bytes.length; index += 0x8000) text += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  return btoa(text);
+}
 
 const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select, textarea, [tabindex]:not([tabindex="-1"])';
 type Choice = PictureFormat | 'pack';
@@ -92,6 +99,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const [sending, setSending] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>({ kind: 'none' });
   const key = useRef(newExportKey());
+  const picture = useRef<{ readonly key: string; readonly image: string | undefined } | undefined>(undefined);
   const dialog = useRef<HTMLDivElement>(null);
   const headingId = useId();
   const previewId = useId();
@@ -126,6 +134,11 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
 
   // a download still out when the dialog closes is cut off and saves nothing
   useEffect(() => () => downloadAbort.current?.abort(), []);
+
+  // the button that was pressed goes off while the request is out and is gone once the pack is made: the focus stays in the dialog, so Esc and Tab keep working
+  useEffect(() => {
+    if (isPack && dialog.current !== null && !dialog.current.contains(document.activeElement)) dialog.current.focus();
+  }, [isPack, sending, outcome.kind, download.kind]);
 
   const pickChoice = (next: Choice): void => {
     key.current = newExportKey();
@@ -182,8 +195,39 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     onClose();
   };
 
+  /** The picture of the view for the pack, drawn once for a key so that a retry with the same key sends the same request; none when it cannot be drawn, and the pack then says so. */
+  const apartOf = (): PictureCapture | undefined => {
+    if (!maskOn || sessionMask || commands === undefined) return undefined;
+    try {
+      return commands.capture();
+    } catch {
+      return undefined;
+    }
+  };
+
+  const pictureOf = async (refs: Parameters<typeof readMaskedView>[2]): Promise<string | undefined> => {
+    if (picture.current?.key === key.current) return picture.current.image;
+    const given = key.current;
+    const apart = apartOf();
+    const bytes = await pictureForPack({
+      mask: maskOn,
+      canvasShowsMasked: sessionMask,
+      snapshot: (bounds) => {
+        if (commands === undefined) return Promise.reject(new Error('nothing is drawn'));
+        return commands.snapshot(bounds);
+      },
+      ...(apart === undefined ? {} : { apart }),
+      readMasked: () => readMaskedView(client, sourceId, refs, undefined),
+    });
+    const image = bytes === undefined ? undefined : base64Of(bytes);
+    picture.current = { key: given, image };
+    return image;
+  };
+
   const sendPack = async (id: string): Promise<void> => {
-    const created = await client.createEvidencePack(id, packRequestOf(state.visibleGraph(), maskOn), key.current);
+    const request = packRequestOf(state.visibleGraph(), maskOn);
+    const image = await pictureOf(request);
+    const created = await client.createEvidencePack(id, image === undefined ? request : { ...request, viewImage: image }, key.current);
     if (!created.ok) {
       key.current = keyAfter(created.failure, key.current);
       const reason = created.failure.code === 'EVIDENCE_UNAVAILABLE' && 'details' in created.failure ? created.failure.details?.reason : undefined;
