@@ -81,6 +81,12 @@ export const damageCases: readonly DamageCase[] = [
       return zipped(withSumsOf(replacing(entries, 'manifest.json', JSON.stringify({ ...manifest, objects }))));
     },
   },
+  {
+    name: 'a picture added to a pack whose manifest says it has none, the sums rewritten',
+    code: 'manifest-absent-but-present',
+    file: 'manifest.json',
+    damage: (pack) => zipped(withSumsOf([...filesOf(pack), { name: 'view.png', bytes: Buffer.from('a picture') }])),
+  },
   { name: 'the sums are not a list of checksums', code: 'checksums-invalid', file: SUMS, damage: (pack) => zipped(replacing(filesOf(pack), SUMS, 'not a list of checksums\n')) },
   { name: 'the manifest does not fit its schema', code: 'manifest-invalid', file: 'manifest.json', damage: (pack) => zipped(withSumsOf(replacing(filesOf(pack), 'manifest.json', '{"packId":1}'))) },
   {
