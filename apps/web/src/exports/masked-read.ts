@@ -14,10 +14,10 @@ function chunked<T>(list: readonly T[]): T[][] {
 }
 
 /**
- * The items of the view read again with the mask, to draw a picture from. The read is refused as a whole when anything of it cannot stand for what the server's header describes: a read that failed, an item that
+ * The items of the view read again with the mask, to draw a picture from; a picture for a pack has no export header, so it is judged on the other checks alone. The read is refused as a whole when anything of it cannot stand for what the server's header describes: a read that failed, an item that
  * did not come back, one the person may not export, or a different number of masked fields than the header states.
  */
-export async function readMaskedView(client: ApiClient, sourceId: string, refs: Refs, header: ExportHeader, signal?: AbortSignal): Promise<MaskedRead> {
+export async function readMaskedView(client: ApiClient, sourceId: string, refs: Refs, header: ExportHeader | undefined, signal?: AbortSignal): Promise<MaskedRead> {
   const calls = [
     ...chunked(refs.entities).map((entities) => ({ entities })),
     ...chunked(refs.edges).map((edges) => ({ edges })),
@@ -38,7 +38,9 @@ export async function readMaskedView(client: ApiClient, sourceId: string, refs: 
   const read = new Set([...nodes.map((node) => elementKey(node.ref)), ...edges.map((edge) => edgeKey(edge.ref))]);
   if (missing > 0 || read.size < asked.size || [...asked].some((key) => !read.has(key))) return { ok: false };
   if (nodes.some((node) => !node.authorization.canExport)) return { ok: false };
-  const stated = header.masking === 'off' ? 0 : header.masking.maskedFields;
-  if (maskedFieldCountOf(nodes, edges) !== stated) return { ok: false };
+  if (header !== undefined) {
+    const stated = header.masking === 'off' ? 0 : header.masking.maskedFields;
+    if (maskedFieldCountOf(nodes, edges) !== stated) return { ok: false };
+  }
   return { ok: true, nodes, edges };
 }

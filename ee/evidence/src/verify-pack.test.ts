@@ -151,6 +151,52 @@ describe('damage', () => {
     expect(codes(failed(resign(JSON.stringify({ ...parsed, objects: [] }))))).toContain('manifest-objects-mismatch');
   });
 
+  describe('the picture and what the manifest says of it', () => {
+    const PICTURE = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3);
+    const signedWith = (entries: ReturnType<typeof withoutEntry>, manifest: Record<string, unknown>) => {
+      const changed = withEntry(entries, 'manifest.json', JSON.stringify(manifest));
+      const sums = Buffer.from(checksumsText(changed.filter((entry) => entry.name !== 'SHA256SUMS' && entry.name !== 'SHA256SUMS.sig')));
+      return zipEntries(withEntry(withEntry(changed, 'SHA256SUMS', sums), 'SHA256SUMS.sig', sign(null, sums, createPrivateKey(testPrivateKeyPem))));
+    };
+    const manifestOf = (entries: ReturnType<typeof withoutEntry>) => JSON.parse(Buffer.from(entries.find((entry) => entry.name === 'manifest.json')?.bytes ?? []).toString('utf8')) as Record<string, unknown>;
+    const absent = [{ path: 'view.png', reason: 'not-drawn' }];
+
+    it('refuses a pack that holds view.png while its manifest says the picture is absent, with that finding alone', async () => {
+      const withPicture = await entriesOf({ viewImage: PICTURE });
+      expect(failed(signedWith(withPicture, { ...manifestOf(withPicture), absent }))).toEqual([{ code: 'manifest-absent-but-present', file: '"manifest.json"' }]);
+    });
+
+    it('does not say the pack holds the picture when only the signed list names it and the file is not in the zip', async () => {
+      const withPicture = await entriesOf({ viewImage: PICTURE });
+      const without = await entriesOf({});
+      const sums = Buffer.from(checksumsText(withPicture.filter((entry) => entry.name !== 'SHA256SUMS' && entry.name !== 'SHA256SUMS.sig')));
+      const changed = withEntry(withEntry(withEntry(without, 'manifest.json', JSON.stringify({ ...manifestOf(without), absent })), 'SHA256SUMS', sums), 'SHA256SUMS.sig', sign(null, sums, createPrivateKey(testPrivateKeyPem)));
+      const found = codes(failed(zipEntries(changed)));
+      expect(found).toContain('file-missing');
+      expect(found).not.toContain('manifest-absent-but-present');
+    });
+
+    it('also refuses the pack whose manifest lists the picture as an object and as absent, the objects check reporting before it when the files differ', async () => {
+      const without = await entriesOf();
+      const base = manifestOf(without);
+      const objects = [...(base.objects as unknown[]), { path: 'view.png', mediaType: 'image/png' }];
+      expect(codes(failed(signedWith(without, { ...base, objects, absent })))).toEqual(['manifest-objects-mismatch']);
+      const withPicture = await entriesOf({ viewImage: PICTURE });
+      expect(codes(failed(signedWith(withPicture, { ...manifestOf(withPicture), absent })))).toEqual(['manifest-absent-but-present']);
+    });
+
+    it('passes a pack with no picture that says so, one with the picture that says nothing, and a manifest with neither', async () => {
+      const without = await entriesOf();
+      expect(manifestOf(without)).toMatchObject({ absent });
+      expect(verifyPack(zipEntries(without), testPublicKeyPem)).toEqual({ ok: true, report: expect.objectContaining({ imagePresent: false }) });
+      const withPicture = await entriesOf({ viewImage: PICTURE });
+      expect(manifestOf(withPicture)).not.toHaveProperty('absent');
+      expect(verifyPack(zipEntries(withPicture), testPublicKeyPem)).toEqual({ ok: true, report: expect.objectContaining({ imagePresent: true }) });
+      const { absent: _removed, ...older } = manifestOf(without);
+      expect(verifyPack(signedWith(without, older), testPublicKeyPem)).toEqual({ ok: true, report: expect.objectContaining({ imagePresent: false }) });
+    });
+  });
+
   it('lists each of several damages once, in a fixed order, and holds no content of the pack', async () => {
     const entries = await entriesOf();
     const damaged = withoutEntry(withEntry(entries, 'elements.jsonl', 'SECRET-CONTENT\n'), 'queries.jsonl');

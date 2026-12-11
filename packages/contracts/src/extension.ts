@@ -315,6 +315,8 @@ export interface ExtensionRoute {
   readonly method: ExtensionRouteMethod;
   readonly url: string;
   readonly permission: ExtensionRoutePermission;
+  /** The largest request body in bytes this route takes; absent, the application's default applies. */
+  readonly bodyLimit?: number;
   /** The strict schema of the path parameters; a value that does not fit is `INVALID_REQUEST` and the handler does not run. */
   readonly params?: ZodType;
   /** The strict schema of the query string; a value that does not fit is `INVALID_REQUEST` and the handler does not run. */

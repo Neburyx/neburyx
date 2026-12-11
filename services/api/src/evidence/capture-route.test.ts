@@ -1,6 +1,7 @@
 import { rmSync } from 'node:fs';
+import { crc32 } from 'node:zlib';
 import { edgeRefSegmentOf, evidencePackCreatedSchema, EvidencePackError, type AuditEvent, type AuditSink, type AuditWriteOptions, type EvidencePackStore, type EvidenceUnavailableReason, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
-import { createCaptureRoute, readPack, verifyPack } from '@neburyx/ee-evidence';
+import { createCaptureRoute, EVIDENCE_PACK_CAPTURE_BODY_LIMIT, readPack, verifyPack } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
 import { afterAll, describe, expect, it } from 'vitest';
 import { DERIVED_EDGE_SUPPORT_ID } from '../gate/templates/derived-edge-support.js';
@@ -270,6 +271,111 @@ describe('POST /v1/investigations/{id}/evidence-packs', () => {
       expect(manifest.completeness.partial).toBe(false);
       expect(manifest.completeness).not.toHaveProperty('partialQueryLines');
       expect(manifest.completeness.notRetrieved).toBeDefined();
+    });
+  });
+
+  describe('the picture of the view', () => {
+    const chunk = (type: string, data: Uint8Array = new Uint8Array()): Uint8Array => {
+      const out = new Uint8Array(12 + data.length);
+      const view = new DataView(out.buffer);
+      view.setUint32(0, data.length);
+      out.set(new TextEncoder().encode(type), 4);
+      out.set(data, 8);
+      view.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)) >>> 0);
+      return out;
+    };
+    const header = new Uint8Array(13);
+    new DataView(header.buffer).setUint32(0, 4);
+    new DataView(header.buffer).setUint32(4, 4);
+    header.set([8, 6, 0, 0, 0], 8);
+    const png = (...middle: Uint8Array[]): Uint8Array => Buffer.concat([Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a), chunk('IHDR', header), ...middle, chunk('IDAT', Uint8Array.of(1, 2, 3)), chunk('IEND')]);
+    const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64');
+    const packOf = async (store: EvidencePackStore, response: { json(): unknown }) => {
+      const bytes = (await store.read(evidencePackCreatedSchema.parse(response.json()).packId))?.bytes ?? new Uint8Array();
+      expect(verifyPack(bytes, testPublicKeyPem)).toMatchObject({ ok: true });
+      return { bytes, files: new Map(readPack(bytes).files.map((file) => [file.name, file.bytes])) };
+    };
+
+    it('stores the checked PNG as view.png, listed in the checksums and the objects, with no absence said', async () => {
+      const { rig, store, capture } = await started();
+      const investigation = await rig.open();
+      const picture = png();
+      const response = await capture(investigation.id, { ...view, viewImage: base64(picture) });
+      expect(response.statusCode).toBe(201);
+      const { bytes, files } = await packOf(store, response);
+      expect(Buffer.from(files.get('view.png') ?? []).equals(Buffer.from(picture))).toBe(true);
+      const manifest = JSON.parse(Buffer.from(files.get('manifest.json') ?? []).toString('utf8')) as { objects: { path: string }[]; absent?: unknown };
+      expect(manifest.objects.map((object) => object.path)).toContain('view.png');
+      expect(manifest.absent).toBeUndefined();
+      expect(Buffer.from(files.get('SHA256SUMS') ?? []).toString('utf8')).toContain('  view.png');
+      expect(verifyPack(bytes, testPublicKeyPem)).toMatchObject({ ok: true, report: { imagePresent: true } });
+      await rig.stop();
+    });
+
+    it('stores a pack with no view.png and a manifest that says the picture is absent when the capture has none', async () => {
+      const { rig, store, capture } = await started();
+      const investigation = await rig.open();
+      const response = await capture(investigation.id, view);
+      expect(response.statusCode).toBe(201);
+      const { bytes, files } = await packOf(store, response);
+      expect(files.has('view.png')).toBe(false);
+      expect(JSON.parse(Buffer.from(files.get('manifest.json') ?? []).toString('utf8'))).toMatchObject({ absent: [{ path: 'view.png', reason: 'not-drawn' }] });
+      expect(verifyPack(bytes, testPublicKeyPem)).toMatchObject({ ok: true, report: { imagePresent: false } });
+      await rig.stop();
+    });
+
+    it.each([
+      ['text that is not canonical base64 (the padding is missing)', base64(png()).replace(/=+$/, '').slice(0, -1), 'view-image-refused'],
+      ['base64 text of bytes that are not a PNG', base64(new TextEncoder().encode('GIF89a, not a picture')), 'view-image-refused'],
+      ['a PNG that carries a text chunk', base64(png(chunk('tEXt', new TextEncoder().encode('note\0hidden')))), 'view-image-refused'],
+      ['a PNG whose CRC is wrong', base64(Buffer.concat([png().subarray(0, 40), Uint8Array.of(0xff), png().subarray(41)])), 'view-image-refused'],
+      ['a PNG one byte over the limit, whose base64 text still fits the longest text', base64(Buffer.concat([png().subarray(0, -12), chunk('IDAT', new Uint8Array(8_388_609 - png().length - 12 + 0)), chunk('IEND')]).subarray(0, 8_388_609 + 0)), 'view-image-refused'],
+      ['an empty text', '', 'view-image-refused'],
+      ['text with a line break', base64(png()).replace(/^(.{8})/, '$1\n'), 'view-image-refused'],
+      ['text with a data prefix', `data:image/png;base64,${base64(png())}`, 'view-image-refused'],
+      ['text with characters outside the alphabet', base64(png()).replace(/^(.{8})/, '$1-_'), 'view-image-refused'],
+      ['a PNG with bytes after its end', base64(Buffer.concat([png(), Uint8Array.of(0)])), 'view-image-refused'],
+    ])('refuses %s as INVALID_REQUEST, reads nothing, stores nothing and audits nothing', async (_name, viewImage, reason) => {
+      const { rig, store, audits, capture } = await started();
+      const investigation = await rig.open();
+      const before = rig.executor.calls.length;
+      const response = await capture(investigation.id, { ...view, viewImage });
+      expect(response.statusCode).toBe(400);
+      expect(errorOf(response)).toMatchObject({ code: 'INVALID_REQUEST', details: { reason } });
+      if (viewImage !== '') expect(response.body).not.toContain(viewImage.slice(0, 40));
+      expect(rig.executor.calls.length).toBe(before);
+      expect((await store.list({ limit: 10 })).packs).toEqual([]);
+      expect(audits).toEqual([]);
+      await rig.stop();
+    });
+
+    it('keeps no file and no row when the audit writer fails after an accepted picture', async () => {
+      const { rig, store, capture } = await started({ auditFails: true });
+      const investigation = await rig.open();
+      const response = await capture(investigation.id, { ...view, viewImage: base64(png()) });
+      expect(errorOf(response)).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+      expect((await store.list({ limit: 10 })).packs).toEqual([]);
+      await rig.stop();
+    });
+
+    it('keeps nothing of the picture when a refusal after its check stops the capture', async () => {
+      const { rig, store, audits, capture } = await started();
+      const investigation = await rig.open();
+      const response = await capture(investigation.id, { entities: [el('widget', 'W-1'), el('widget', 'W-404')], viewImage: base64(png()) });
+      expect(errorOf(response)).toMatchObject({ details: { reason: 'export-view-changed' } });
+      expect((await store.list({ limit: 10 })).packs).toEqual([]);
+      expect(audits).toEqual([]);
+      await rig.stop();
+    });
+
+    it('takes the largest picture the limit allows through the route\'s own body limit, and refuses a body over it', async () => {
+      const { rig, capture } = await started();
+      const investigation = await rig.open();
+      const largest = Buffer.concat([png().subarray(0, -12), chunk('IDAT', new Uint8Array(8_388_608 - png().length - 12)), chunk('IEND')]);
+      expect(largest.length).toBeLessThanOrEqual(8_388_608);
+      expect((await capture(investigation.id, { ...view, viewImage: base64(largest) })).statusCode).toBe(201);
+      expect((await capture(investigation.id, { ...view, viewImage: 'A'.repeat(EVIDENCE_PACK_CAPTURE_BODY_LIMIT) })).statusCode).toBe(400);
+      await rig.stop();
     });
   });
 

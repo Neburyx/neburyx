@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import {
+  checkPng,
   EVIDENCE_PACK_CAPTURE_URL,
+  MAX_VIEW_IMAGE_BYTES,
   EvidencePackError,
   EvidenceUnavailableError,
   evidencePackCaptureParamsSchema,
@@ -17,6 +19,8 @@ import {
 import { assemblePack } from './assemble-pack.js';
 import type { PackSigner } from './signer.js';
 
+/** The body of a capture: the picture as base64 text and the references around it. */
+export const EVIDENCE_PACK_CAPTURE_BODY_LIMIT = 12_582_912;
 /** The action the audit event of a capture is written under. */
 export const CAPTURE_AUDIT_ACTION = 'evidence.pack.create';
 /** The build carries no version of its own to write into a pack. */
@@ -32,6 +36,13 @@ export interface CaptureDeps {
   readonly audit: () => AuditSink | undefined;
   readonly clock?: () => Date;
   readonly newId?: () => string;
+}
+
+/** The bytes of a base64 text that is canonical, or undefined for text that is not (padding wrong, stray bits, a length no base64 text has). */
+function bytesOfCanonicalBase64(text: string): Uint8Array | undefined {
+  if (text.length % 4 !== 0) return undefined;
+  const bytes = Buffer.from(text, 'base64');
+  return bytes.length <= MAX_VIEW_IMAGE_BYTES && bytes.toString('base64') === text ? bytes : undefined;
 }
 
 /** The refusal of a capture that fails before the audit: never a path, a key or a value. */
@@ -55,6 +66,7 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
     params: evidencePackCaptureParamsSchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },
     requestSchema: evidencePackCaptureRequestSchema,
+    bodyLimit: EVIDENCE_PACK_CAPTURE_BODY_LIMIT,
     responseSchema: evidencePackCreatedSchema,
     successStatus: 201,
     idempotent: {
@@ -81,6 +93,13 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
       if (investigation === undefined || readCapture === undefined) throw new Error('the capture route is not wired');
       const body = evidencePackCaptureRequestSchema.parse(request.body);
       const mask = body.mask === true;
+      let viewImage: Uint8Array | undefined;
+      if (body.viewImage !== undefined) {
+        // the picture is judged before the first read of the source, so a refused one costs no read
+        viewImage = bytesOfCanonicalBase64(body.viewImage);
+        const checked = viewImage === undefined ? undefined : checkPng(viewImage);
+        if (viewImage === undefined || checked === undefined || !checked.ok) throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'view-image-refused' });
+      }
       const view = await readCapture({ investigationId: investigation.id, sourceId: investigation.sourceId, mask }, { entities: body.entities, edges: body.edges, aggregates: body.aggregates, derived: body.derived });
       const createdAt = now();
       const packId = newId();
@@ -95,6 +114,7 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
           principalRef: principalRefOf(request),
           masked: mask,
           generatorVersion: GENERATOR_VERSION,
+          ...(viewImage === undefined ? {} : { viewImage }),
         },
         held.signer,
       );

@@ -117,3 +117,18 @@ Both answers carry `Cache-Control: no-store` and `X-Content-Type-Options: nosnif
 **Audit.** A read is recorded as `evidence.pack.read` and a download as `evidence.pack.download`, each with the pack id, its hash and its size, and each stored before the answer is given (see [audit-events.md](audit-events.md)). A refusal is recorded with its cause only, queued, and never in the answer; the event of an unknown pack names no pack.
 
 **Checking a downloaded pack.** A downloaded pack is a signed record of what was captured and is not a legal archive: it proves the files are as the application signed them, not that anything in them is legal evidence. Anyone with the public key can check it with no access to the application: `neburyx verify-pack <pack-file> --public-key <key-file>` checks the signature, every checksum and the manifest, and exits `0` for a pack that passes, `1` with the findings for a pack that is damaged, and `2` for a file that cannot be read, a key that is not an Ed25519 public key or a wrong command line.
+
+### The picture of the view
+
+A capture may carry the picture of the view as the browser drew it. The request's optional `viewImage` is the base64 text of a PNG: the standard alphabet, `=` padding, no line breaks and no `data:` prefix, at most 11,184,812 characters. The route takes a body of up to 12 MiB (`12582912` bytes); every other route keeps the application's default.
+
+The server checks the PNG's structure and bounds, never its content, and never decodes or inflates the image data:
+
+- At most 8 MiB (8,388,608 bytes) of PNG, a width and height of at most 8,192 pixels each and at most 16,777,216 pixels in all, read from the header.
+- 8-bit RGB or RGBA, not interlaced, with the chunks `IHDR`, `PLTE`, `IDAT` and `IEND` and the colour and size notes `sRGB`, `gAMA`, `cHRM` and `pHYs` before the image data, each of the right length and in the right order, every CRC right, nothing after `IEND`. Any other chunk is refused, among them every chunk that can carry text or other data (`tEXt`, `zTXt`, `iTXt`, `eXIf`, `iCCP`, `tIME`).
+- A picture that fails any check refuses the whole capture with `INVALID_REQUEST` (reason `view-image-refused`). The check runs before the first read of the source; nothing is stored or audited. The browser leaves out any chunk its encoder added that the server does not accept before it sends, and sends no picture when the result still would not pass.
+
+The check does not look at what the picture shows. The picture is the browser's own drawing, signed as it was sent: the server cannot tell from the pixels that it matches the elements of the pack. A masked capture's picture is drawn from the masked read of the same items, never from the canvas.
+
+When a capture has no picture, the pack has no `view.png`, `objects` does not list it, and the manifest says so: `"absent": [{ "path": "view.png", "reason": "not-drawn" }]`. A pack with the picture has `view.png` in `SHA256SUMS` and in `objects` and no `absent` key. `neburyx verify-pack` passes a pack of either kind and reports whether the image is present; it refuses a pack whose manifest says the picture is absent while the pack holds it (`manifest-absent-but-present`). A verifier built before the `absent` key refuses a manifest that has it, as it does for every key added to the manifest; the format version stays 1.
+

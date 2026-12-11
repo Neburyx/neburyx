@@ -148,6 +148,37 @@ describe('assembling the pack of a capture', () => {
     });
   });
 
+  describe('the picture of the view', () => {
+    const PICTURE = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3);
+
+    it('says the picture is absent, lists no object for it and still verifies when the browser drew none', async () => {
+      const built = await assemblePack(input(), testSigner);
+      const files = readPack(Buffer.concat(built.chunks)).files.map((file) => file.name);
+      expect(files).not.toContain('view.png');
+      expect(built.manifest.absent).toEqual([{ path: 'view.png', reason: 'not-drawn' }]);
+      expect(built.manifest.objects.map((object) => object.path)).not.toContain('view.png');
+      expect(verifyPack(Buffer.concat(built.chunks), testPublicKeyPem)).toEqual({ ok: true, report: expect.objectContaining({ imagePresent: false }) });
+    });
+
+    it('writes the bytes as view.png, lists the object and the checksum, says nothing of absence and verifies', async () => {
+      const built = await assemblePack(input({ viewImage: PICTURE }), testSigner);
+      const pack = readPack(Buffer.concat(built.chunks));
+      expect(Buffer.from(pack.files.find((file) => file.name === 'view.png')?.bytes ?? []).equals(Buffer.from(PICTURE))).toBe(true);
+      expect(built.manifest).not.toHaveProperty('absent');
+      expect(built.manifest.objects).toContainEqual({ path: 'view.png', mediaType: 'image/png' });
+      expect(Buffer.from(pack.files.find((file) => file.name === 'SHA256SUMS')?.bytes ?? []).toString('utf8')).toContain('  view.png');
+      expect(verifyPack(Buffer.concat(built.chunks), testPublicKeyPem)).toEqual({ ok: true, report: expect.objectContaining({ imagePresent: true }) });
+    });
+
+    it('cannot sign a pack that holds the picture and calls it absent, whatever the caller states', async () => {
+      const base = packInput();
+      const stated = { ...base.manifest, absent: [{ path: 'view.png', reason: 'not-drawn' }] } as unknown as typeof base.manifest;
+      const built = await buildSigned({ ...base, viewImage: PICTURE, manifest: stated });
+      expect(built.manifest).not.toHaveProperty('absent');
+      expect(built.manifest.formatVersion).toBe(1);
+    });
+  });
+
   describe('a partial capture and the not-retrieved count', () => {
     it('names the lines of queries.jsonl whose read was partial, and has none when no read was', async () => {
       const reads = [firstRead, { ...firstRead, partial: true }, firstRead, { ...firstRead, partial: true }];

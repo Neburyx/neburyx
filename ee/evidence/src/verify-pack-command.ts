@@ -36,6 +36,7 @@ const SENTENCES: Record<FindingCode, (file: string) => string> = {
   'format-version-unsupported': (file) => `${file} states a format version this command does not know`,
   'manifest-invalid': (file) => `${file} does not fit the manifest of a pack`,
   'manifest-objects-mismatch': (file) => `${file} lists objects that differ from the files of the pack`,
+  'manifest-absent-but-present': (file) => `${file} says the picture is absent, and the pack holds it`,
   'signature-missing': (file) => `${file} is missing`,
   'signature-invalid': (file) => `${file} is not a signature of SHA256SUMS by the given key`,
   'wrong-key': (file) => `${file} was not made by the given key`,

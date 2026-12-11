@@ -1,3 +1,4 @@
+import { evidencePackCaptureRequestSchema } from './evidence-capture.js';
 import { describe, expect, it } from 'vitest';
 import { PACK_FILE_NAMES, PACK_FORMAT_VERSION, PACK_NOTICE, packElementLineSchema, packEvidenceLineSchema, packManifestSchema, packQueryLineSchema } from './evidence-pack.js';
 
@@ -42,6 +43,22 @@ describe('the pack manifest', () => {
     ['the not-retrieved count, unknown with no value', { ...manifest, completeness: { ...manifest.completeness, notRetrieved: { quality: 'unknown', scope: 'coverage' } } }],
   ])('accepts %s', (_name, value) => {
     expect(packManifestSchema.safeParse(value).success).toBe(true);
+  });
+
+  it.each([
+    ['the absent picture', { ...manifest, absent: [{ path: 'view.png', reason: 'not-drawn' }] }],
+  ])('accepts %s', (_name, value) => {
+    expect(packManifestSchema.safeParse(value).success).toBe(true);
+  });
+
+  it.each([
+    ['an empty list of what is absent', { ...manifest, absent: [] }],
+    ['the same entry twice', { ...manifest, absent: [{ path: 'view.png', reason: 'not-drawn' }, { path: 'view.png', reason: 'not-drawn' }] }],
+    ['another path absent', { ...manifest, absent: [{ path: 'elements.jsonl', reason: 'not-drawn' }] }],
+    ['another reason', { ...manifest, absent: [{ path: 'view.png', reason: 'lost' }] }],
+    ['an unknown key on an absent entry', { ...manifest, absent: [{ path: 'view.png', reason: 'not-drawn', extra: 1 }] }],
+  ])('refuses %s', (_name, value) => {
+    expect(packManifestSchema.safeParse(value).success).toBe(false);
   });
 
   it.each([
@@ -126,5 +143,26 @@ describe('the constants of the pack', () => {
   it('names the files of the layout once', () => {
     expect(Object.values(PACK_FILE_NAMES)).toEqual(['manifest.json', 'elements.jsonl', 'evidence.jsonl', 'queries.jsonl', 'view.png', 'SHA256SUMS', 'SHA256SUMS.sig']);
     expect(PACK_FORMAT_VERSION).toBe(1);
+  });
+});
+
+describe('the capture request', () => {
+  const base = { entities: [], edges: [], aggregates: [], derived: [] };
+
+  it.each([
+    ['no picture', base],
+    ['a picture as base64 text', { ...base, viewImage: 'iVBORw0KGgo=' }],
+    ['a picture at the longest text', { ...base, viewImage: 'A'.repeat(11_184_812) }],
+    ['text the server will judge as base64, which the schema does not', { ...base, viewImage: 'not base64!' }],
+  ])('accepts %s', (_name, value) => {
+    expect(evidencePackCaptureRequestSchema.safeParse(value).success).toBe(true);
+  });
+
+  it.each([
+    ['a picture over the longest text', { ...base, viewImage: 'A'.repeat(11_184_813) }],
+    ['a picture that is not text', { ...base, viewImage: [1, 2, 3] }],
+    ['an unknown field', { ...base, picture: 'AAAA' }],
+  ])('refuses %s', (_name, value) => {
+    expect(evidencePackCaptureRequestSchema.safeParse(value).success).toBe(false);
   });
 });

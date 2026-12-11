@@ -71,6 +71,7 @@ export const EVIDENCE_UNAVAILABLE_ENTRIES: Readonly<Record<EvidenceUnavailableRe
 
 /** The sentence of each reason of `INVALID_REQUEST`; the limit itself is in the details. */
 export const INVALID_REQUEST_ENTRIES: Readonly<Record<InvalidRequestReason, Omit<ErrorEntry, 'status'>>> = {
+  'view-image-refused': { message: 'The picture of this view was not accepted, so no pack was made.', retryable: false },
   'pack-too-large': { message: 'This view holds more than one evidence pack can. Hide some items, then capture again.', retryable: false },
   'export-too-large': { message: 'This view holds more than one export can. Hide some items, then export again.', retryable: false },
   'export-view-changed': { message: 'Some items in this view are no longer available to you. Reload the view and try again.', retryable: false },

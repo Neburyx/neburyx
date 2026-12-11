@@ -1,5 +1,6 @@
-import { rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import http from 'node:http';
+import { join } from 'node:path';
 import { ACCESS_DENIED_ENTRIES, evidencePackFileSchema, ExtensionRefusal, assistantThreadClearRequestSchema, type AuditEvent, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
 import Fastify from 'fastify';
 import { z } from 'zod';
@@ -522,5 +523,49 @@ describe('a route that answers a file', () => {
     expect(answer.json()).toEqual({ ok: true });
     expect(answer.headers['content-disposition']).toBeUndefined();
     await app.close();
+  });
+});
+
+describe('the body a route takes', () => {
+  const postOf = (bodyLimit?: number): ProfileExtension => ({
+    name: 'probe',
+    routeGroups: [{ routes: [{ method: 'POST', url: URL_OF_ROUTE, permission: 'principal', ...(bodyLimit === undefined ? {} : { bodyLimit }), requestSchema: z.strictObject({ text: z.string() }), responseSchema: z.unknown(), handler: async () => 'ok' }] }],
+  });
+  const post = (app: Awaited<ReturnType<typeof started>>['app'], length: number) => app.inject({ method: 'POST', url: URL_OF_ROUTE, payload: { text: 'x'.repeat(length) } });
+  const OVERHEAD = JSON.stringify({ text: '' }).length;
+
+  it('refuses a body over the default of one MiB for a route that sets no limit, and takes one under it', async () => {
+    const { app } = await started(postOf(), { previewOn: true });
+    const over = await post(app, 1_048_576 - OVERHEAD + 1);
+    expect(over.statusCode).toBe(400);
+    expect(over.json()).toMatchObject({ error: { code: 'INVALID_REQUEST' } });
+    expect((await post(app, 1_048_576 - OVERHEAD)).statusCode).toBe(200);
+    await app.close();
+  });
+
+  it('takes a body up to the limit a route sets and refuses one byte more, before its handler runs', async () => {
+    let ran = 0;
+    const extension = postOf(2_097_152);
+    const route = extension.routeGroups[0]?.routes[0];
+    if (route === undefined) throw new Error('no route');
+    const { app } = await started({ ...extension, routeGroups: [{ routes: [{ ...route, handler: async () => (ran += 1, 'ok') }] }] }, { previewOn: true });
+    expect((await post(app, 2_097_152 - OVERHEAD)).statusCode).toBe(200);
+    expect(ran).toBe(1);
+    expect((await post(app, 2_097_152 - OVERHEAD + 1)).statusCode).toBe(400);
+    expect(ran).toBe(1);
+    await app.close();
+  });
+
+  it.each([[0], [-1], [1.5], [Number.NaN], [Number.POSITIVE_INFINITY]])('does not start for a body limit of %s', async (limit) => {
+    await expect(started(postOf(limit), { previewOn: true })).rejects.toThrow(/body limit/);
+  });
+
+  it('is set in the code of the capture route alone among the extensions', () => {
+    const ee = new URL('../../../../ee/', import.meta.url).pathname;
+    const holders = readdirSync(ee, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && existsSync(join(ee, entry.name, 'src')))
+      .flatMap((entry) => readdirSync(join(ee, entry.name, 'src'), { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.ts') && !file.includes('.test.')).map((file) => join(entry.name, 'src', file)))
+      .filter((file) => /\bbodyLimit\b/.test(readFileSync(join(ee, file), 'utf8')));
+    expect(holders).toEqual([join('evidence', 'src', 'capture-route.ts')]);
   });
 });

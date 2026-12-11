@@ -243,10 +243,12 @@ export type { PackElementLine, PackEvidenceLine, PackManifest, PackQueryLine } f
 export { EVIDENCE_PACK_ERROR_CODES, EVIDENCE_PACK_FINDINGS_MAX, EVIDENCE_SETTING_NAMES, EvidencePackError, EvidenceUnavailableError, evidencePackRecordSchema, evidencePackStatusSchema, isSafePackId, isValidPackInput } from './evidence-store.js';
 export { EVIDENCE_PACK_LIST_DEFAULT_LIMIT, EVIDENCE_PACK_LIST_MAX_LIMIT, EVIDENCE_PACK_LIST_URL, EVIDENCE_PACK_INVESTIGATION_LIST_URL, EVIDENCE_PACK_SIGNATURE_STATES, evidencePackListQuerySchema, evidencePackListItemSchema, evidencePackListSchema } from './evidence-pack-list.js';
 export type { EvidencePackListItem, EvidencePackList } from './evidence-pack-list.js';
-export { EVIDENCE_PACK_CAPTURE_URL, evidencePackCaptureParamsSchema, evidencePackCaptureRequestSchema, evidencePackCreatedSchema } from './evidence-capture.js';
+export { EVIDENCE_PACK_CAPTURE_URL, MAX_VIEW_IMAGE_AREA, MAX_VIEW_IMAGE_BYTES, MAX_VIEW_IMAGE_EDGE, evidencePackCaptureParamsSchema, evidencePackCaptureRequestSchema, evidencePackCreatedSchema } from './evidence-capture.js';
 export { EVIDENCE_PACK_ABSENT_KINDS, evidencePackDetailSchema } from './evidence-pack-detail.js';
 export type { EvidencePackDetail } from './evidence-pack-detail.js';
 export { EVIDENCE_PACK_DOWNLOAD_URL, EVIDENCE_PACK_MEDIA_TYPE, EVIDENCE_PACK_READ_URL, evidencePackFileSchema, evidencePackFilename, evidencePackReadParamsSchema, evidencePackReadQuerySchema, evidencePackSummarySchema, summaryManifestOf } from './evidence-pack-read.js';
 export type { EvidencePackFile, EvidencePackSummary } from './evidence-pack-read.js';
+export { checkPng, keepAcceptedPngChunks } from './png-structure.js';
+export type { PngCheck, PngRefusal } from './png-structure.js';
 export type { CapturedEdgeEvidence, CapturedRead, CapturedView, EvidencePackCaptureRequest, EvidencePackCreated } from './evidence-capture.js';
 export type { EvidencePackInput, EvidencePackListQuery, EvidencePackPage, EvidencePackRecord, EvidencePackStatus, EvidencePackStore, EvidencePackTransactionStep } from './evidence-store.js';

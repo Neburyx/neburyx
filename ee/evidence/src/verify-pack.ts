@@ -16,6 +16,7 @@ export const FINDING_CODES = [
   'format-version-unsupported',
   'manifest-invalid',
   'manifest-objects-mismatch',
+  'manifest-absent-but-present',
   'signature-missing',
   'signature-invalid',
   'wrong-key',
@@ -105,7 +106,7 @@ interface ManifestRead {
   readonly findings: readonly Finding[];
 }
 
-function readManifest(bytes: Uint8Array, present: ReadonlySet<string>): ManifestRead {
+function readManifest(bytes: Uint8Array, present: ReadonlySet<string>, held: (name: string) => boolean): ManifestRead {
   let parsed: unknown;
   try {
     parsed = JSON.parse(Buffer.from(bytes).toString('utf8'));
@@ -120,7 +121,10 @@ function readManifest(bytes: Uint8Array, present: ReadonlySet<string>): Manifest
   const expected = [...PAYLOAD_NAMES].filter((name) => name !== PACK_FILE_NAMES.manifest && present.has(name)).sort();
   const stated = result.data.objects.map((object) => object.path).sort();
   const sameObjects = expected.length === stated.length && expected.every((name, index) => name === stated[index]);
-  return { manifest: result.data, findings: sameObjects ? [] : [{ code: 'manifest-objects-mismatch', file: quoteName(PACK_FILE_NAMES.manifest) }] };
+  const findings: Finding[] = sameObjects ? [] : [{ code: 'manifest-objects-mismatch', file: quoteName(PACK_FILE_NAMES.manifest) }];
+  // a manifest that calls the picture absent while the pack holds it says something untrue about the pack
+  if (result.data.absent !== undefined && held(PACK_FILE_NAMES.viewImage)) findings.push({ code: 'manifest-absent-but-present', file: quoteName(PACK_FILE_NAMES.manifest) });
+  return { manifest: result.data, findings };
 }
 
 const orderOf = (finding: Finding): number => FINDING_CODES.indexOf(finding.code);
@@ -167,7 +171,7 @@ export function verifyPack(bytes: Uint8Array, publicKeyPem: string): VerifyResul
   const manifestBytes = files.get(PACK_FILE_NAMES.manifest);
   // A file the pack lacks or holds twice is already a finding; the objects list is judged against the files the pack is meant to hold.
   const meant = new Set([...files.keys(), ...duplicated, ...(listed?.keys() ?? [])]);
-  const manifestRead = manifestBytes === undefined ? undefined : readManifest(manifestBytes, meant);
+  const manifestRead = manifestBytes === undefined ? undefined : readManifest(manifestBytes, meant, isPresent);
   findings.push(...(manifestRead?.findings ?? []));
 
   const keyId = createHash('sha256').update(key.export({ type: 'spki', format: 'der' })).digest('hex');

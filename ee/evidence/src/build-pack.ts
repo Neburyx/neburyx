@@ -8,7 +8,7 @@ const NDJSON = 'application/x-ndjson';
 const PNG = 'image/png';
 
 /** What the caller states about the capture; the notice, the format version, the signing key id, the counts and the object list are the builder's, taken from the signer and the files. */
-export type PackManifestInput = Omit<PackManifest, 'notice' | 'formatVersion' | 'signingKeyId' | 'counts' | 'objects'> & Partial<Pick<PackManifest, 'formatVersion' | 'signingKeyId' | 'counts' | 'objects'>>;
+export type PackManifestInput = Omit<PackManifest, 'notice' | 'formatVersion' | 'signingKeyId' | 'counts' | 'objects' | 'absent'> & Partial<Pick<PackManifest, 'formatVersion' | 'signingKeyId' | 'counts' | 'objects'>>;
 
 export interface PackInput {
   readonly manifest: PackManifestInput;
@@ -62,7 +62,7 @@ export async function buildPack(input: PackInput, signer: PackSigner): Promise<B
     { path: PACK_FILE_NAMES.queries, mediaType: NDJSON },
     ...(input.viewImage === undefined ? [] : [{ path: PACK_FILE_NAMES.viewImage, mediaType: PNG }]),
   ];
-  const { counts: _counts, objects: _objects, formatVersion: _formatVersion, signingKeyId: _signingKeyId, ...stated } = input.manifest;
+  const { counts: _counts, objects: _objects, absent: _absent, formatVersion: _formatVersion, signingKeyId: _signingKeyId, ...stated }: Record<string, unknown> = input.manifest;
   const candidate = {
     ...stated,
     notice: PACK_NOTICE,
@@ -74,6 +74,8 @@ export async function buildPack(input: PackInput, signer: PackSigner): Promise<B
       evidenceRefs: input.evidence.reduce((sum, line) => sum + line.evidenceRefs.length, 0),
     },
     objects,
+    // what the pack lacks is derived from the files, so a pack cannot both hold the picture and call it absent
+    ...(input.viewImage === undefined ? { absent: [{ path: PACK_FILE_NAMES.viewImage, reason: 'not-drawn' as const }] } : {}),
   };
   const parsed = packManifestSchema.safeParse(candidate);
   if (!parsed.success) throw new PackBuildError(PACK_FILE_NAMES.manifest, undefined, `does not fit the schema at ${parsed.error.issues[0]?.path.map(String).join('.') || '(manifest)'}`);

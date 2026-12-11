@@ -993,7 +993,7 @@ manifest.json
 elements.jsonl           # nodes and edges as captured, after redaction
 evidence.jsonl           # evidence refs and derivation support
 queries.jsonl            # template id, version, template sha256, redacted params, completedAt, partial
-view.png
+view.png                 # optional: the browser's picture of the view; the manifest's `absent` says when there is none
 SHA256SUMS               # sha256 of every file above, including manifest.json
 SHA256SUMS.sig           # detached signature over SHA256SUMS (Enterprise signing key)
 ```
@@ -1014,6 +1014,7 @@ SHA256SUMS.sig           # detached signature over SHA256SUMS (Enterprise signin
   "counts": { "nodes": 42, "edges": 57, "evidenceRefs": 31 },
   "completeness": { "partial": false, "unavailableEvidenceRefs": [] },
   "objects": [ { "path": "elements.jsonl", "mediaType": "application/x-ndjson", "encryptionKeyRef": "kms://..." } ],
+  "absent": [ { "path": "view.png", "reason": "not-drawn" } ],   // only when the browser drew no picture
   "retention": { "class": "customer-default", "legalHold": false },
   "generator": { "neburyxVersion": "0.2.0" }
 }

@@ -21,7 +21,7 @@ export type { EvidenceClient, EvidenceDb } from './local-store.js';
 export { loadEvidenceSettings } from './settings.js';
 export type { EvidenceSettings } from './settings.js';
 export { createEvidenceExtension } from './extension.js';
-export { createCaptureRoute, CAPTURE_AUDIT_ACTION } from './capture-route.js';
+export { createCaptureRoute, CAPTURE_AUDIT_ACTION, EVIDENCE_PACK_CAPTURE_BODY_LIMIT } from './capture-route.js';
 export { createPackDownloadRoute, createPackReadRoute, DOWNLOAD_AUDIT_ACTION, READ_AUDIT_ACTION } from './pack-routes.js';
 export type { PackRoutesDeps } from './pack-routes.js';
 export { createListRoutes, LIST_STORE_PAGES_MAX } from './list-route.js';

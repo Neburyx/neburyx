@@ -43,9 +43,21 @@ export interface CapturedView {
   readonly evidence?: readonly CapturedEdgeEvidence[];
 }
 
+/** The most bytes of PNG a capture takes for the picture of the view. */
+export const MAX_VIEW_IMAGE_BYTES = 8_388_608;
+/** The longest side of the picture in pixels, the same as the browser's own bound for a picture it draws. */
+export const MAX_VIEW_IMAGE_EDGE = 8192;
+/** The most pixels of the picture, the same as the browser's own bound for a picture it draws. */
+export const MAX_VIEW_IMAGE_AREA = 16_777_216;
+
+/** The most characters of base64 text the picture takes: four for each three bytes, rounded up. */
+const MAX_VIEW_IMAGE_BASE64 = 4 * Math.ceil(MAX_VIEW_IMAGE_BYTES / 3);
+
 /** `POST /v1/investigations/{id}/evidence-packs`: the references of the elements in view, never their content; the server reads them again through the gate. */
 export const evidencePackCaptureRequestSchema = z.strictObject({
   mask: z.boolean().optional(),
+  /** The picture of the view the browser drew, as the base64 text of a PNG; absent when it could not draw one. The schema only bounds the length of the text; the server checks that it is canonical base64 and the PNG. */
+  viewImage: z.string().max(MAX_VIEW_IMAGE_BASE64).optional(),
   entities: z.array(elementRefSchema).default([]),
   edges: z.array(storedEdgeRefSchema).default([]),
   aggregates: z.array(aggregateEdgeRefSchema).default([]),

@@ -106,10 +106,12 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
         // a file is sent once, after its answer is valid: it has no events, no stored copy to replay and no verb that takes a body
         if (route.stream !== undefined || route.idempotent !== undefined || route.method !== 'GET') throw new Error(`the route ${route.method} ${route.url} declares a download with a stream, idempotency or a method other than GET`);
       }
+      if (route.bodyLimit !== undefined && !(Number.isSafeInteger(route.bodyLimit) && route.bodyLimit > 0)) throw new Error(`the route ${route.method} ${route.url} declares a body limit that is not a positive whole number`);
       app.route({
         method: route.method,
         url: route.url,
         exposeHeadRoute: false,
+        ...(route.bodyLimit === undefined ? {} : { bodyLimit: route.bodyLimit }),
         config: { permission: route.permission },
         handler: async (request, replyOut) => {
           const { principal } = await store.current();

@@ -9274,6 +9274,10 @@
           "mask": {
             "type": "boolean"
           },
+          "viewImage": {
+            "type": "string",
+            "maxLength": 11184812
+          },
           "entities": {
             "default": [],
             "type": "array",
@@ -33491,6 +33495,48 @@
                       "reason": {
                         "type": "string",
                         "const": "agent-source-mismatch"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "INVALID_REQUEST"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "The picture of this view was not accepted, so no pack was made."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "view-image-refused"
                       }
                     },
                     "required": [

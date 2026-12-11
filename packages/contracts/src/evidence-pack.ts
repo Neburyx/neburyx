@@ -44,6 +44,8 @@ export const packManifestSchema = z.strictObject({
     notRetrieved: countSchema.optional(),
   }),
   objects: z.array(z.strictObject({ path: text, mediaType: text })),
+  /** What the pack lacks by design and says so: the picture of the view when the browser could not draw one. Absent when the pack lacks nothing it names. */
+  absent: z.array(z.strictObject({ path: z.literal(PACK_FILE_NAMES.viewImage), reason: z.literal('not-drawn') })).length(1).optional(),
   retention: z.strictObject({ class: text, legalHold: z.boolean() }),
   generator: z.strictObject({ neburyxVersion: text }),
 });

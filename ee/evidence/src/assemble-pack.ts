@@ -16,6 +16,8 @@ export interface PackAssemblyInput {
   readonly principalRef: string;
   readonly masked: boolean;
   readonly generatorVersion: string;
+  /** The bytes of the picture of the view, already checked; absent when the browser drew none, which the manifest then says. */
+  readonly viewImage?: Uint8Array;
 }
 
 /** The redaction profile a pack records, from whether the capture was masked. */
@@ -68,7 +70,7 @@ export async function assemblePack(input: PackAssemblyInput, signer: PackSigner)
   const states = new Map((view.evidence ?? []).map((state) => [stateKey(state.ref), state] as const));
   const lines = view.reading.edges.map((edge, index) => evidenceLineOf(edge, index, states, view.evidence !== undefined));
   const partialLines = view.reads.flatMap((read, index) => (read.partial ? [index + 1] : []));
-  const manifest: Omit<PackManifest, 'notice' | 'formatVersion' | 'signingKeyId' | 'counts' | 'objects'> = {
+  const manifest: Omit<PackManifest, 'notice' | 'formatVersion' | 'signingKeyId' | 'counts' | 'objects' | 'absent'> = {
     packId: input.packId,
     investigationId: input.investigationId,
     sourceId: input.sourceId,
@@ -91,6 +93,7 @@ export async function assemblePack(input: PackAssemblyInput, signer: PackSigner)
       elements: [...view.reading.nodes.map((element) => ({ kind: 'node' as const, element })), ...view.reading.edges.map((element) => ({ kind: 'edge' as const, element }))],
       evidence: lines.map((entry) => entry.line),
       queries: view.reads.map(queryLineOf),
+      ...(input.viewImage === undefined ? {} : { viewImage: input.viewImage }),
     },
     signer,
   );

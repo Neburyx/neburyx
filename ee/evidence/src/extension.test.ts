@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiSettings, ConfigureContext, StoreContext } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { EVIDENCE_PACK_CAPTURE_BODY_LIMIT } from './capture-route.js';
 import { createEvidenceExtension } from './extension.js';
 import { testPrivateKeyPem } from './testing/pack-fixtures.js';
 
@@ -21,6 +22,16 @@ afterAll(() => rm(root, { recursive: true, force: true }));
 const configure = (extension: ReturnType<typeof createEvidenceExtension>, env: Record<string, string>) => extension.configure?.({} as AiSettings, env, { sourceIds: [] } as ConfigureContext);
 
 describe('the evidence extension', () => {
+  it('sets a body limit on the capture route, which holds a picture, and on no other route', () => {
+    const routes = createEvidenceExtension().routeGroups.flatMap((group) => group.routes);
+    const limits = routes.filter((route) => route.bodyLimit !== undefined).map((route) => [route.method, route.url, route.bodyLimit]);
+    expect(limits).toEqual([['POST', '/v1/investigations/:id/evidence-packs', EVIDENCE_PACK_CAPTURE_BODY_LIMIT]]);
+    expect(routes.length).toBeGreaterThan(1);
+    // the picture as base64 text (11,184,812 characters at most) plus the references around it, at most one MiB
+    expect(EVIDENCE_PACK_CAPTURE_BODY_LIMIT).toBe(12 * 1_048_576);
+    expect(EVIDENCE_PACK_CAPTURE_BODY_LIMIT).toBeGreaterThanOrEqual(11_184_812 + 1_048_576);
+  });
+
   it('has the name, the one route group of the capture, read and download routes, the verify-pack command and the migrations folder', () => {
     const extension = createEvidenceExtension();
     expect([extension.name, extension.routeGroups.map((group) => group.routes.map((route) => `${route.method} ${route.url}`)), extension.commands?.map((command) => command.name)]).toEqual(['evidence', [['POST /v1/investigations/:id/evidence-packs', 'GET /v1/evidence-packs/:id', 'GET /v1/evidence-packs/:id/download', 'GET /v1/evidence-packs', 'GET /v1/investigations/:id/evidence-packs']], ['verify-pack']]);
