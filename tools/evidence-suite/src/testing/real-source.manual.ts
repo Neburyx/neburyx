@@ -5,17 +5,17 @@ import { evidencePackCreatedSchema, expandResponseSchema, openInvestigationRespo
 import { createCaptureRoute } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
 import { it } from 'vitest';
-import { buildApp } from '../../../services/api/src/app.js';
-import { MAX_EXPORT_AGGREGATES, MAX_EXPORT_ENTITIES, MAX_EXPORT_RELATIONSHIPS } from '../../../services/api/src/exports/limits.js';
-import { createLogger } from '../../../services/api/src/logger.js';
-import { createSourceGate } from '../../../services/api/src/gate/source-gate.js';
-import { loadMappingFile } from '../../../services/api/src/mapping/load.js';
-import { communitySeams } from '../../../services/api/src/seams/community-seams.js';
-import { memoryAppStore } from '../../../services/api/src/testing/app-store.js';
-import { TEST_REFERENCE_KEYS } from '../../../services/api/src/testing/gate.js';
-import { runVerifier, textOf } from './testing/pack-tools.js';
-import { removeWebRoot } from './testing/rig.js';
-import { makeWebRoot } from '../../../services/api/src/testing/web-root.js';
+import { buildApp } from '../../../../services/api/src/app.js';
+import { MAX_EXPORT_AGGREGATES, MAX_EXPORT_ENTITIES, MAX_EXPORT_RELATIONSHIPS } from '../../../../services/api/src/exports/limits.js';
+import { createLogger } from '../../../../services/api/src/logger.js';
+import { createSourceGate } from '../../../../services/api/src/gate/source-gate.js';
+import { loadMappingFile } from '../../../../services/api/src/mapping/load.js';
+import { communitySeams } from '../../../../services/api/src/seams/community-seams.js';
+import { memoryAppStore } from '../../../../services/api/src/testing/app-store.js';
+import { TEST_REFERENCE_KEYS } from '../../../../services/api/src/testing/gate.js';
+import { runVerifier, textOf } from './pack-tools.js';
+import { removeWebRoot } from './rig.js';
+import { makeWebRoot } from '../../../../services/api/src/testing/web-root.js';
 
 const MAPPING_VARIABLE = 'NEBURYX_MEASURE_MAPPING';
 const ENV_FILE_VARIABLE = 'NEBURYX_MEASURE_ENV_FILE';
