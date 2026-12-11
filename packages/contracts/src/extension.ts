@@ -103,11 +103,11 @@ export interface ExtensionRequest {
   readonly readSourceElements?: (scope: SourceElementsScope, refs: ElementRefs) => Promise<SummaryReading>;
   /** The AI notes of the caller's own drafts; absent, a route that stores or reads them refuses. */
   readonly aiNotes?: AiNotesCapability;
-  /** Names, for the investigation ids asked about (at most `CHAT_INVESTIGATION_IDS_MAX`), the ones the caller's investigations list would show: open, not deleted, the caller's own, on a source the caller may read, each as that list shows it. Any other id is left out and nothing says why. More ids than the maximum is a programming error and rejects. Reads no source. */
   /** The signed cursor of the product for this caller; absent, a route that pages refuses. */
   readonly cursors?: ExtensionCursors;
   /** The title, REF and source of the investigations among `ids` (at most `INVESTIGATION_LABEL_IDS_MAX`) that are the caller's, not deleted, of any status, whose source the caller may read and is as the investigation left it; nothing for any other id. */
   readonly investigationLabels?: (ids: readonly string[]) => Promise<readonly InvestigationLabel[]>;
+  /** Names, for the investigation ids asked about (at most `CHAT_INVESTIGATION_IDS_MAX`), the ones the caller's investigations list would show: open, not deleted, the caller's own, on a source the caller may read, each as that list shows it. Any other id is left out and nothing says why. More ids than the maximum is a programming error and rejects. Reads no source. */
   readonly chatInvestigations?: (ids: readonly string[]) => Promise<readonly ChatInvestigation[]>;
   /** Resolves when the investigation is the caller's and is for the source, and the source is as the investigation left it; rejects with `NOT_FOUND`, or the source-changed refusal, otherwise. */
   readonly investigationReadable?: (investigationId: string, sourceId: string) => Promise<void>;

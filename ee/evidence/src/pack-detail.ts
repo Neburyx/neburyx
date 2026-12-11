@@ -43,7 +43,9 @@ export function packDetailOf(bytes: Uint8Array, manifest: PackManifest): Evidenc
   const { completeness } = manifest;
 
   const absent: EvidencePackDetail['absent'] = [];
-  if (completeness.notRetrieved !== undefined) absent.push({ kind: 'not-retrieved', count: completeness.notRetrieved });
+  // a capture that lost nothing records an exact zero: that is not an absent item
+  const lost = completeness.notRetrieved;
+  if (lost !== undefined && (lost.quality !== 'exact' || (lost.value ?? 1) > 0)) absent.push({ kind: 'not-retrieved', count: lost });
   if (completeness.partialQueryLines !== undefined) absent.push({ kind: 'partial-read', count: { value: completeness.partialQueryLines.length, quality: 'exact', scope: 'pack-queries' } });
   if (completeness.unavailableEvidenceRefs.length > 0) absent.push({ kind: 'evidence-unavailable', count: { value: completeness.unavailableEvidenceRefs.length, quality: 'exact', scope: 'pack-evidence' } });
   if (!hasImage) absent.push({ kind: 'view-image', count: { value: 1, quality: 'exact', scope: 'pack-files' } });

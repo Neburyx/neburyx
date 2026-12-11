@@ -61,6 +61,11 @@ function listOf(url: string, deps: ListDeps, scoped: boolean): ExtensionRoute {
       // a person who can no longer capture cannot read a pack either (a role changed after a capture): no record is read for them
       if (request.principalRole !== 'administrator' && request.principalRole !== 'investigator') return empty;
       const investigationId = request.investigation?.id;
+      // the investigation of a per-investigation list must still be one the caller may see, of the source the route was resolved for: otherwise the list is not there, not empty
+      if (investigationId !== undefined) {
+        const [own] = await investigationLabels([investigationId]);
+        if (own === undefined || own.sourceId !== request.investigation?.sourceId) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      }
       const binding = { source: request.investigation?.sourceId ?? null, sort: SORT, filterHash: createHash('sha256').update(JSON.stringify([investigationId ?? null])).digest('hex'), target: url };
       let storeCursor: string | undefined;
       if (query.cursor !== undefined) {

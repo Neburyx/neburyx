@@ -58,11 +58,15 @@ export interface EvidencePackDrawerProps {
   /** The stored copy was found changed by this read: the list marks the pack. */
   readonly onChanged: (packId: string) => void;
   readonly onDownload: (packId: string) => void;
+  /** The pack is no longer there: the page closes the drawer and reads the list again. */
+  readonly onGone: () => void;
+  /** The pack whose download is out, if any. */
+  readonly downloading: string | undefined;
   readonly downloadFailure: ApiFailure | undefined;
 }
 
 /** The detail of one pack in a drawer from the right: what it captured, what it does not hold and how to check it; a pack whose stored copy changed shows the record only. */
-export function EvidencePackDrawer({ client, pack, onClose, onChanged, onDownload, downloadFailure }: EvidencePackDrawerProps) {
+export function EvidencePackDrawer({ client, pack, onClose, onChanged, onGone, onDownload, downloading, downloadFailure }: EvidencePackDrawerProps) {
   const drawer = useRef<HTMLDivElement>(null);
   const headingId = useId();
   const [read, setRead] = useState<Read>({ state: 'loading' });
@@ -87,10 +91,11 @@ export function EvidencePackDrawer({ client, pack, onClose, onChanged, onDownloa
       if (controller.signal.aborted) return;
       if (result.ok) setRead({ state: 'done', summary: result.value });
       else if (result.failure.code === 'EVIDENCE_PACK_DAMAGED') onChanged(pack.packId);
+      else if (result.failure.code === 'NOT_FOUND') onGone();
       else setRead({ state: 'failed', failure: result.failure });
     });
     return () => controller.abort();
-  }, [client, pack.packId, changed, onChanged, attempt]);
+  }, [client, pack.packId, changed, onChanged, onGone, attempt]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key === 'Escape') {
@@ -207,7 +212,7 @@ export function EvidencePackDrawer({ client, pack, onClose, onChanged, onDownloa
             <button type="button" className="secondary" onClick={onClose}>
               {EVIDENCE_DRAWER_CLOSE}
             </button>
-            <button type="button" className="primary" disabled={changed} onClick={() => onDownload(pack.packId)}>
+            <button type="button" className="primary" disabled={changed || read.state !== 'done' || downloading !== undefined} aria-busy={downloading === pack.packId ? true : undefined} onClick={() => onDownload(pack.packId)}>
               {EVIDENCE_DRAWER_DOWNLOAD}
             </button>
           </div>

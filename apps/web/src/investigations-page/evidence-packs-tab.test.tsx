@@ -312,4 +312,45 @@ describe('the pack detail drawer and the download', () => {
     expect(await screen.findByText('The pack could not be downloaded.')).toBeTruthy();
     expect(calls).toBe(2);
   });
+
+  it('closes the drawer and reads the list again when the pack is no longer there', async () => {
+    const base = rig([packOf(1)]);
+    renderApp('/investigations?tab=evidence', withPackReads(base, async () => ({ ok: false, failure: { code: 'NOT_FOUND', message: 'x', retryable: false, traceId: 't' } }), base.client.downloadEvidencePack));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Open the evidence pack of Case 1' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(base.calls.lists.length).toBeGreaterThan(1));
+  });
+
+  it('offers no download when the access to the pack changed', async () => {
+    const base = rig([packOf(1)]);
+    renderApp('/investigations?tab=evidence', withPackReads(base, async () => ({ ok: false, failure: { code: 'ACCESS_DENIED', message: 'Your access changed.', retryable: false, traceId: 't', details: { reason: 'pack-access-changed' } } }), base.client.downloadEvidencePack));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Open the evidence pack of Case 1' }));
+    await screen.findByText('The pack could not be read.');
+    expect((screen.getByRole('button', { name: 'Download pack' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('sends one download for a double click and disables the other controls while it is out', async () => {
+    const base = rig([packOf(1)]);
+    let release: () => void = () => undefined;
+    const download = vi.fn(() => new Promise<{ ok: true; value: { blob: Blob; filename: string } }>((resolve) => (release = () => resolve({ ok: true, value: { blob: new Blob(['z']), filename: 'evidence-pack-pack-001.zip' } }))));
+    Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined });
+    renderApp('/investigations?tab=evidence', withPackReads(base, async () => ({ ok: true, value: summaryOf() }), download));
+    const user = userEvent.setup();
+    const button = await screen.findByRole('button', { name: 'Download the evidence pack of Case 1' });
+    await user.dblClick(button);
+    expect(download).toHaveBeenCalledTimes(1);
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    release();
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it('keeps Show more for an empty page that still has a cursor', async () => {
+    const base = rig([packOf(1)]);
+    const client: ApiClient = { ...base.client, listEvidencePacks: async () => ({ ok: true, value: { items: [], nextCursor: 'more', count: { value: 0, quality: 'lowerBound', scope: 'evidence-packs' } } }) };
+    renderApp('/investigations?tab=evidence', client);
+    expect(await screen.findByRole('button', { name: 'Show more' })).toBeTruthy();
+    expect(screen.queryByText('No evidence packs yet.')).toBeNull();
+  });
 });

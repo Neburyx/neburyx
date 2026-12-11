@@ -55,7 +55,7 @@ function UnavailablePanel({ reason }: { readonly reason: string }) {
 }
 
 /** The evidence packs of the caller, newest first, with the state of the capability: not available, empty, paged. */
-export function EvidencePacksTab({ packs, onOpen, onDownload }: { readonly packs: EvidencePacks; readonly onOpen?: ((packId: string, opener: HTMLElement) => void) | undefined; readonly onDownload?: ((packId: string) => void) | undefined }) {
+export function EvidencePacksTab({ packs, onOpen, onDownload, downloading }: { readonly downloading?: string | undefined; readonly packs: EvidencePacks; readonly onOpen?: ((packId: string, opener: HTMLElement) => void) | undefined; readonly onDownload?: ((packId: string) => void) | undefined }) {
   const { state, showMore, retry, retryStatus, focusTaken } = packs;
   const table = useRef<HTMLTableElement>(null);
 
@@ -131,7 +131,7 @@ export function EvidencePacksTab({ packs, onOpen, onDownload }: { readonly packs
                 </tr>
               </thead>
               <tbody>
-                {items.length === 0 ? (
+                {items.length === 0 && state.nextCursor !== null ? null : items.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="evidence-packs-empty">
                       <p className="evidence-packs-empty-title">{EVIDENCE_EMPTY_TITLE}</p>
@@ -162,7 +162,7 @@ export function EvidencePacksTab({ packs, onOpen, onDownload }: { readonly packs
                           {changed ? (
                             <span className="evidence-packs-unavailable-action">{EVIDENCE_NOT_AVAILABLE_ACTION}</span>
                           ) : (
-                            <button type="button" className="evidence-packs-download" aria-label={evidenceDownloadLabel(pack.title)} onClick={() => onDownload?.(pack.packId)}>
+                            <button type="button" className="evidence-packs-download" aria-label={evidenceDownloadLabel(pack.title)} disabled={downloading !== undefined} aria-busy={downloading === pack.packId ? true : undefined} onClick={() => onDownload?.(pack.packId)}>
                               {EVIDENCE_DOWNLOAD}
                             </button>
                           )}

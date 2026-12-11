@@ -52,6 +52,13 @@ describe('the detail of a stored pack', () => {
     expect(partial.detail.captured.viewImage).toBe('absent');
   });
 
+  it('lists nothing as not retrieved when the capture recorded an exact zero, and lists a lower bound of zero', async () => {
+    const zero = await detailOf({ manifest: { ...input().manifest, completeness: { partial: false, unavailableEvidenceRefs: [], notRetrieved: { value: 0, quality: 'exact', scope: 'elements' } } } });
+    expect(zero.detail.absent.map((item) => item.kind)).toEqual(['view-image']);
+    const bound = await detailOf({ manifest: { ...input().manifest, completeness: { partial: true, unavailableEvidenceRefs: [], notRetrieved: { value: 0, quality: 'lowerBound', scope: 'elements' } } } });
+    expect(bound.detail.absent.map((item) => item.kind)).toContain('not-retrieved');
+  });
+
   it('refuses a line it does not recognise, and echoes nothing of it', async () => {
     const { built, bytes } = await detailOf();
     const secret = 'SECRET-VALUE';

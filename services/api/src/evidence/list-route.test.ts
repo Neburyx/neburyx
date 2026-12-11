@@ -166,4 +166,32 @@ describe('the lists of evidence packs', () => {
     expect(states).toEqual(new Map([[first, 'stored-copy-changed'], [second, 'signed']]));
     await rig.stop();
   });
+
+  it('stops after five store pages, answers what it found with a cursor and a lower-bound count, and goes on from there', async () => {
+    const { rig, store, capture, list } = await started();
+    const one = await rig.open();
+    const own = await capture(one.id);
+    const stored = (await store.read(own))?.record;
+    const bytes = (await store.read(own))?.bytes ?? new Uint8Array();
+    if (stored === undefined) throw new Error('no pack');
+    const { sizeBytes: _size, zipSha256: _zip, ...input } = stored;
+    const given = { ...input, sourceIdentityHash: stored.sourceIdentityHash ?? 'a'.repeat(64), policyVersion: stored.policyVersion ?? 'v' };
+    // seven newer packs of a source that is not the investigation's: each is dropped by the label check
+    for (let index = 0; index < 7; index += 1) await store.append({ ...given, packId: `moved-${index}`, sourceId: 'another-source', createdAtUtc: `2030-01-0${index + 1}T00:00:00.000Z` }, [bytes]);
+    const first = bodyOf(await list('?limit=1'));
+    expect(first.items).toEqual([]);
+    expect(first.nextCursor).not.toBeNull();
+    expect(first.count).toEqual({ value: 0, quality: 'lowerBound', scope: 'evidence-packs' });
+    const second = bodyOf(await list(`?limit=1&cursor=${encodeURIComponent(first.nextCursor ?? '')}`));
+    expect(second.items.map((item) => item.packId)).toEqual([own]);
+    expect(second.nextCursor).toBeNull();
+    await rig.stop();
+  });
+
+  it('answers NOT_FOUND for the packs of an investigation that is not the caller’s', async () => {
+    const { rig, list } = await started();
+    const response = await list('', '0192f000-0000-7000-8000-00000000dead');
+    expect(response.statusCode).toBe(404);
+    await rig.stop();
+  });
 });
