@@ -37,6 +37,10 @@
       "project": ["*.mjs", "src/**/*.ts", "contracts/**/*.{ts,mjs}"]
     },
     "tools/release-checks": {},
+    "tools/evidence-suite": {
+      // Imported by services/api source that this package compiles through a relative path; declared so that a build from a clean tree makes it first.
+      "ignoreDependencies": ["@neburyx/test-containers"]
+    },
     "tools/save-suite": {
       // Imported by services/api source that this package compiles through a relative path; declared so that a build from a clean tree makes it first.
       "ignoreDependencies": ["@neburyx/test-containers", "@neburyx/test-neo4j"]

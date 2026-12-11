@@ -1,0 +1,27 @@
+# tools/evidence-suite
+
+Tests that an evidence pack is what it says it is, end to end: a pack made by the real capture route (the real API, the real gate over a scripted source, a store behind the seam, the local-key signer) and checked by the offline `verify-pack` command, as a reviewer would check it with only the pack and the public key.
+
+| Command | Runs |
+|---|---|
+| `pnpm test:evidence` (from the root, or `pnpm test` in this folder) | The cases that need no container. They run in CI with the other unit tests. |
+| `pnpm test:integration` (from the root) | Also the `*.integration.test.ts` files of this folder, over a real Postgres in a container. Needs Docker. |
+
+## How it runs
+
+The suite imports the API's export rig (`services/api/src/testing/export-rig.ts`) the way the save suite does, adds the capture route of `ee/evidence` as the extension and reads the stored bytes back from the store. The verifier is run through `runVerifyPackCommand` with the pack and the key held in memory, so no file is read and no connection is opened. A defect the suite finds is reported to the code's owner; the suite does not repair what it checks.
+
+Every check that can say "this is fine" has a canary: a stand-in that passes everything, which the check must catch.
+
+## Named tests
+
+`named-tests.test.ts` fails if a test named here is not found in its file, and if this page holds a private identifier.
+
+| What it proves | File | Test |
+|---|---|---|
+| A pack made by the capture route passes `verify-pack` and carries the pack hash of the answer | `src/end-to-end.test.ts` | passes verify-pack with the public key and carries the pack hash of the answer |
+| A pack holds the six files, lists them in `SHA256SUMS` and states that it is not a legal archive | `src/end-to-end.test.ts` | holds the six files of a pack |
+| Two captures of one view differ only in the fields the format names | `src/end-to-end.test.ts` | differs between two captures of one view only in the fields the format names |
+| The end-to-end check fails for a verifier that passes everything | `src/end-to-end.test.ts` | reports a problem for a verifier that passes every pack |
+| The signing key is in no audit event, response body or log line | `src/key-leak.test.ts` | is in no audit event, response body or log line of a capture, a refusal and a failure |
+| The key check finds a key in each of its forms | `src/key-leak.test.ts` | is found by the check in a text that holds it |
