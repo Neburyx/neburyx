@@ -2,7 +2,7 @@ import type { ClientState } from '../state/client-state.js';
 import { isSourceChanged } from '../state/investigation-state.js';
 import type { ApiClient, ApiResult } from './client.js';
 
-type GuardedRead = 'getEntity' | 'getEdge' | 'lookupEntity' | 'searchEntities' | 'searchMore' | 'previewExpansion' | 'expandNeighbors' | 'derivedNeighbors' | 'graphCoverage' | 'readRefs' | 'readScreening' | 'createExport' | 'runTemplate' | 'findPaths' | 'runPattern' | 'runSavedPattern' | 'ask' | 'askContinue' | 'assistantTurn' | 'summarize' | 'readAiNotes' | 'lookupPrepare';
+type GuardedRead = 'getEntity' | 'getEdge' | 'lookupEntity' | 'searchEntities' | 'searchMore' | 'previewExpansion' | 'expandNeighbors' | 'derivedNeighbors' | 'graphCoverage' | 'readRefs' | 'readScreening' | 'createExport' | 'createEvidencePack' | 'runTemplate' | 'findPaths' | 'runPattern' | 'runSavedPattern' | 'ask' | 'askContinue' | 'assistantTurn' | 'summarize' | 'readAiNotes' | 'lookupPrepare';
 
 /** Nothing was sent: the answer says only that the request ended, which no store shows as a failure. */
 const NOT_SENT: ApiResult<never> = { ok: false, failure: { code: 'ABORTED' } };
@@ -28,6 +28,7 @@ export function withoutReadsWhileSourceChanged(client: ApiClient, state: ClientS
     graphCoverage: guard('graphCoverage'),
     readRefs: guard('readRefs'),
     createExport: guard('createExport'),
+    createEvidencePack: guard('createEvidencePack'),
     runTemplate: guard('runTemplate'),
     findPaths: guard('findPaths'),
     runPattern: guard('runPattern'),

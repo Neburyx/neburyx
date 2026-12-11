@@ -205,3 +205,85 @@
 .export-dialog .sheet-close {
   color: var(--color-tool-icon);
 }
+
+.export-format-pack {
+  width: auto;
+  padding: 0 var(--space-12);
+}
+
+.export-pack-notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-12) var(--space-16);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface-muted);
+  font-size: var(--font-size-body);
+}
+
+.export-pack-notice[data-tone='done'] {
+  border-color: var(--style-tone-green);
+  background: var(--color-success-surface);
+  color: var(--color-success-text);
+}
+
+.export-pack-notice[data-tone='warning'] {
+  border-color: var(--style-tone-amber);
+  background: var(--color-warning-surface);
+  color: var(--color-warning-text);
+}
+
+.export-pack-notice[data-tone='error'] {
+  border-color: var(--style-tone-red);
+  background: var(--color-danger-surface);
+  color: var(--color-danger);
+}
+
+.export-pack-notice p {
+  margin: 0;
+}
+
+.export-pack-notice-title {
+  font-weight: var(--font-weight-semibold);
+}
+
+.export-pack-bar {
+  position: relative;
+  height: var(--space-4);
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  background: var(--color-border);
+}
+
+.export-pack-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 25%;
+  width: 25%;
+  border-radius: inherit;
+  background: var(--color-accent);
+}
+
+.export-pack-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: 0;
+  padding-top: var(--space-8);
+}
+
+.export-pack-rows div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-16);
+}
+
+.export-pack-rows dt,
+.export-pack-rows dd {
+  margin: 0;
+}
+
+.export-pack-rows [data-over='true'] dd {
+  font-weight: var(--font-weight-semibold);
+}

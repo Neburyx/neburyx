@@ -63,6 +63,7 @@ function recording(client: ApiClient) {
     changeInvestigationStatus: (id, status, version, signal) => (calls.push('changeInvestigationStatus'), client.changeInvestigationStatus(id, status, version, signal)),
     renameInvestigation: (id, title, version, signal) => (calls.push('renameInvestigation'), client.renameInvestigation(id, title, version, signal)),
     createExport: (id, request, key, signal) => (calls.push('createExport'), client.createExport(id, request, key, signal)),
+    createEvidencePack: (id, request, key, signal) => client.createEvidencePack(id, request, key, signal),
     downloadExport: (id, signal) => (calls.push('downloadExport'), client.downloadExport(id, signal)),
     lookupDestinations: (signal) => client.lookupDestinations(signal),
     lookupPrepare: (body, signal) => client.lookupPrepare(body, signal),

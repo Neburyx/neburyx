@@ -99,6 +99,9 @@ import {
   type DraftWriteRequest,
   type DraftWriteResponse,
   createExportResponseSchema,
+  evidencePackCreatedSchema,
+  type EvidencePackCaptureRequest,
+  type EvidencePackCreated,
   type CreateExportResponse,
   type ExportRequest,
   type ReadRefsRequest,
@@ -270,6 +273,8 @@ export interface ApiClient {
   renameInvestigation(id: string, title: string, expectedVersion: number, signal?: AbortSignal): Promise<ApiResult<RenameResponse>>;
   /** Asks the server to build an export of the references given; `key` is the idempotency key, the same text for a retry of the same attempt. */
   createExport(investigationId: string, request: ExportRequest, key: string, signal?: AbortSignal): Promise<ApiResult<CreateExportResponse>>;
+  /** Asks the server to capture an evidence pack of the references given; `key` is the idempotency key, the same text for a retry of the same attempt. */
+  createEvidencePack(investigationId: string, request: EvidencePackCaptureRequest, key: string, signal?: AbortSignal): Promise<ApiResult<EvidencePackCreated>>;
   /** The outside lookup destinations the operator authorized, and whether any is configured. */
   lookupDestinations(signal?: AbortSignal): Promise<ApiResult<LookupDestinationsResponse>>;
   /** Prepares one outside lookup: what would be sent and where, with the approval that lets one confirmation send exactly that. Nothing leaves. */
@@ -647,6 +652,7 @@ export function createApiClient(fetcher: Fetcher = (input, init) => fetch(input,
       const result = await request(fetcher, `/v1/investigations/${encodeURIComponent(investigationId)}/exports`, createExportResponseSchema, signal, 'POST', body, { headers: { 'idempotency-key': key } });
       return result.ok && 'status' in result.value && result.value.status !== 'ready' ? failed('SCHEMA_MISMATCH') : result;
     },
+    createEvidencePack: (investigationId, body, key, signal) => request(fetcher, `/v1/investigations/${encodeURIComponent(investigationId)}/evidence-packs`, evidencePackCreatedSchema, signal, 'POST', body, { headers: { 'idempotency-key': key } }),
     lookupDestinations: (signal) => request(fetcher, '/v1/lookup/destinations', lookupDestinationsResponseSchema, signal),
     lookupPrepare: (body, signal) => request(fetcher, '/v1/lookup/prepare', lookupPrepareResponseSchema, signal, 'POST', body),
     lookupSend: (approvalToken, mask, signal) => request(fetcher, '/v1/lookup/send', lookupSendResponseSchema, signal, 'POST', { approvalToken, mask }),

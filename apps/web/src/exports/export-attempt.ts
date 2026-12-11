@@ -1,4 +1,4 @@
-import type { AggregateEdgeRef, DerivedEdgeRef, ElementRef, ExportFormat, GraphEdge, ViewExportRequest, StoredEdgeRef } from '@neburyx/contracts';
+import type { AggregateEdgeRef, DerivedEdgeRef, ElementRef, EvidencePackCaptureRequest, ExportFormat, GraphEdge, ViewExportRequest, StoredEdgeRef } from '@neburyx/contracts';
 import { ERROR_TABLE } from '@neburyx/contracts';
 import type { ApiFailure } from '../api/client.js';
 import type { LoadedGraph } from '../state/loaded-graph.js';
@@ -22,6 +22,22 @@ function sort(edge: GraphEdge, edges: StoredEdgeRef[], aggregates: AggregateEdge
   if ('stableId' in ref) edges.push(ref);
   else if ('aggregate' in ref) aggregates.push(ref);
   else derived.push(ref);
+}
+
+export interface ViewCounts {
+  readonly entities: number;
+  readonly relationships: number;
+  readonly aggregates: number;
+}
+
+/** What the shown view holds, as the capture counts it: aggregated and derived relationships together. */
+export function viewCountsOf(graph: LoadedGraph): ViewCounts {
+  const { entities, edges, aggregates, derived } = viewRefsOf(graph);
+  return { entities: entities.length, relationships: edges.length, aggregates: aggregates.length + derived.length };
+}
+
+export function packRequestOf(graph: LoadedGraph, mask: boolean): EvidencePackCaptureRequest {
+  return { ...viewRefsOf(graph), ...(mask ? { mask } : {}) };
 }
 
 /** A fresh idempotency key for each Download the person starts. */

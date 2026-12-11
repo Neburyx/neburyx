@@ -43,7 +43,7 @@ describe('the PNG option of the Export dialog', () => {
     await user.click(screen.getByRole('button', { name: 'Export' }));
     const box = within(dialog());
     expect((box.getByRole('radio', { name: 'JSON' }) as HTMLInputElement).checked).toBe(true);
-    expect(box.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value)).toEqual(['json', 'csv', 'png']);
+    expect(box.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value)).toEqual(['json', 'csv', 'png', 'pack']);
     await user.click(box.getByRole('radio', { name: 'PNG' }));
     expect(box.getByRole('button', { name: 'Download PNG' })).toBeTruthy();
     expect(box.getByText('scope: current view (partial)')).toBeTruthy();
