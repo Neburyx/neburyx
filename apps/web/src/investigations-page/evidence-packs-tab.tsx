@@ -39,7 +39,7 @@ import type { EvidencePacks } from './use-evidence-packs.js';
 
 /** The panel of a tab that cannot be used: what is missing, whom to ask, and that nothing else is affected. */
 function UnavailablePanel({ reason }: { readonly reason: string }) {
-  const sentence = reason === 'key-not-configured' || reason === 'store-not-configured' || reason === 'not-configured' ? EVIDENCE_REASON_SENTENCES[reason] : undefined;
+  const sentence = reason === 'key-not-configured' || reason === 'store-not-configured' || reason === 'not-configured' || reason === 'not-in-this-edition' ? EVIDENCE_REASON_SENTENCES[reason] : undefined;
   return (
     <div className="evidence-packs-unavailable" role="status">
       <svg aria-hidden="true" className="evidence-packs-lock" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2">
@@ -48,7 +48,7 @@ function UnavailablePanel({ reason }: { readonly reason: string }) {
       </svg>
       <p className="evidence-packs-unavailable-title">{EVIDENCE_UNAVAILABLE_TITLE}</p>
       {sentence === undefined ? null : <p>{sentence}</p>}
-      {sentence === undefined ? null : <p>{reason === 'not-configured' ? EVIDENCE_ASK_BOTH : EVIDENCE_ASK_ONE}</p>}
+      {sentence === undefined || reason === 'not-in-this-edition' ? null : <p>{reason === 'not-configured' ? EVIDENCE_ASK_BOTH : EVIDENCE_ASK_ONE}</p>}
       <p>{EVIDENCE_UNAFFECTED}</p>
     </div>
   );

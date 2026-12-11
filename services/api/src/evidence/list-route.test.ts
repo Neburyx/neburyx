@@ -13,6 +13,7 @@ interface Setup {
   readonly unavailable?: Exclude<EvidenceUnavailableReason, 'not-in-this-edition'>;
   readonly role?: 'administrator' | 'investigator' | 'viewer';
   readonly retentionDays?: number;
+  readonly denied?: { value: boolean };
 }
 
 async function started(setup: Setup = {}) {
@@ -30,7 +31,7 @@ async function started(setup: Setup = {}) {
     routeGroups: [{ routes: [createCaptureRoute({ current, audit: () => audit }), ...createListRoutes({ current: () => (setup.unavailable === undefined ? { ready: true, store } : { ready: false, reason: setup.unavailable }), retentionDays: () => setup.retentionDays })] }],
   };
   const role = { value: 'investigator' as 'administrator' | 'investigator' | 'viewer' };
-  const rig = await startExportRig({ extension, principal: () => ({ role: role.value }) });
+  const rig = await startExportRig({ extension, principal: () => ({ role: role.value }), ...(setup.denied === undefined ? {} : { deny: () => setup.denied?.value === true }) });
   let sequence = 0;
   const capture = async (id: string) => {
     sequence += 1;
@@ -185,6 +186,20 @@ describe('the lists of evidence packs', () => {
     const second = bodyOf(await list(`?limit=1&cursor=${encodeURIComponent(first.nextCursor ?? '')}`));
     expect(second.items.map((item) => item.packId)).toEqual([own]);
     expect(second.nextCursor).toBeNull();
+    await rig.stop();
+  });
+
+  it('lists no pack of an own investigation whose source can no longer be read, in the whole list or in its own list', async () => {
+    const denied = { value: false };
+    const { rig, capture, list } = await started({ denied });
+    const one = await rig.open();
+    const own = await capture(one.id);
+    denied.value = true;
+    expect(bodyOf(await list()).items).toEqual([]);
+    const mine = await list('', one.id);
+    expect(mine.statusCode).not.toBe(200);
+    denied.value = false;
+    expect(bodyOf(await list()).items.map((item) => item.packId)).toEqual([own]);
     await rig.stop();
   });
 

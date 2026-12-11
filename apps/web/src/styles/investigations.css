@@ -439,7 +439,7 @@
 
 .evidence-drawer-title {
   margin: var(--space-4) 0;
-  font-size: var(--font-size-dialog-title);
+  font-size: var(--font-size-drawer-title);
 }
 
 .evidence-drawer-body {
@@ -457,7 +457,7 @@
 
 .evidence-drawer-section {
   margin: var(--space-16) 0 var(--space-4);
-  font-size: var(--font-size-small);
+  font-size: var(--font-size-title);
   font-weight: 600;
 }
 

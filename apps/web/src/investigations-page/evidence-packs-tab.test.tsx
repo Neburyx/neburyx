@@ -171,9 +171,10 @@ describe('the Evidence packs tab with no packs or no capability', () => {
     expect(calls.lists).toEqual([]);
   });
 
-  it('shows the panel with no reason sentence for a build without the capability, and no Enterprise wording anywhere', async () => {
+  it('shows the build sentence and no one to ask for a build without the capability, and no Enterprise wording anywhere', async () => {
     renderApp('/investigations?tab=evidence', rig([], { ok: true, value: { available: false, reason: 'not-in-this-edition' } }).client);
     expect(await screen.findByText('Evidence packs are not available')).toBeTruthy();
+    expect(screen.getByText('Evidence packs are not part of this build of Neburyx.')).toBeTruthy();
     expect(screen.queryByText(/Ask the person who runs/)).toBeNull();
     expect(document.body.textContent).not.toMatch(/Enterprise/);
   });
@@ -320,6 +321,18 @@ describe('the pack detail drawer and the download', () => {
     await user.click(await screen.findByRole('button', { name: 'Open the evidence pack of Case 1' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(base.calls.lists.length).toBeGreaterThan(1));
+  });
+
+  it('puts the focus on the first pack that is left when the list read again no longer holds the pack the drawer was opened from', async () => {
+    const base = rig([packOf(1)]);
+    let reads = 0;
+    const client: ApiClient = { ...base.client, listEvidencePacks: async (page) => (reads++ === 0 ? base.client.listEvidencePacks(page) : { ok: true, value: { items: [packOf(2)], nextCursor: null } }) };
+    renderApp('/investigations?tab=evidence', withPackReads({ ...base, client }, async () => ({ ok: false, failure: { code: 'NOT_FOUND', message: 'x', retryable: false, traceId: 't' } }), base.client.downloadEvidencePack));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Open the evidence pack of Case 1' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const left = await screen.findByRole('button', { name: 'Open the evidence pack of Case 2' });
+    await waitFor(() => expect(document.activeElement).toBe(left));
   });
 
   it('offers no download when the access to the pack changed', async () => {

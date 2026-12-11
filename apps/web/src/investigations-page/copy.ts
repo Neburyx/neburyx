@@ -86,8 +86,9 @@ export const EVIDENCE_UNAVAILABLE_TITLE = 'Evidence packs are not available';
 export const EVIDENCE_ASK_ONE = 'Ask the person who runs this installation to set it up.';
 export const EVIDENCE_ASK_BOTH = 'Ask the person who runs this installation to set them up.';
 export const EVIDENCE_UNAFFECTED = 'Your investigations, saved views and exports are not affected.';
-/** What is missing, by the reason the server gives; the build without the capability has no sentence yet (it is decided with the design). */
-export const EVIDENCE_REASON_SENTENCES: Readonly<Record<'not-configured' | 'key-not-configured' | 'store-not-configured', string>> = {
+/** What is missing, by the reason the server gives; the build without the capability has its own sentence and no one to ask. */
+export const EVIDENCE_REASON_SENTENCES: Readonly<Record<'not-configured' | 'key-not-configured' | 'store-not-configured' | 'not-in-this-edition', string>> = {
+  'not-in-this-edition': 'Evidence packs are not part of this build of Neburyx.',
   'key-not-configured': 'No signing key is set up, so packs cannot be signed.',
   'store-not-configured': 'No place to keep packs is set up, so packs cannot be kept.',
   'not-configured': 'No signing key and no place to keep packs are set up, so packs cannot be made.',

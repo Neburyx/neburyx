@@ -98,7 +98,10 @@ export function InvestigationsPage() {
   useEffect(() => {
     if (openPack !== undefined) lastOpener.current = openPack.opener;
     else {
-      lastOpener.current?.focus();
+      const opener = lastOpener.current;
+      // a list read again can have dropped the row the drawer was opened from: the focus then goes to the first pack that is left, or to the tab
+      if (opener?.isConnected === true) opener.focus();
+      else if (opener !== undefined) (document.querySelector<HTMLElement>('.evidence-packs-open') ?? document.getElementById(TABS.evidence))?.focus();
       lastOpener.current = undefined;
     }
   }, [openPack]);
