@@ -5,10 +5,10 @@
   "scripts": {
     "build": "tsc --noEmit -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run ",
     "measure": "vitest run --config vitest.measure.config.ts",
     "measure:real": "vitest run --config vitest.manual.config.ts",
-    "test:integration": "vitest run --config vitest.integration.config.ts --passWithNoTests"
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
     "@neburyx/contracts": "workspace:*"

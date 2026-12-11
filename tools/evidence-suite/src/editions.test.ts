@@ -1,7 +1,8 @@
-import { evidencePackStatusSchema, type EvidencePackStore } from '@neburyx/contracts';
+import { evidencePackStatusSchema } from '@neburyx/contracts';
 import { createStubEvidencePackStore } from '@neburyx/ee-evidence/testing';
 import { afterAll, describe, expect, it } from 'vitest';
 import { el, removeWebRoot, startSuite, type SuiteSetup } from './testing/rig.js';
+import { spyOver } from './testing/spy-store.js';
 
 afterAll(removeWebRoot);
 
@@ -37,27 +38,11 @@ describe('a build that has no evidence packs', () => {
     }
     expect(suite.rig.executor.calls.length).toBe(reads);
     expect(suite.audits.filter((event) => event.action.startsWith('evidence.'))).toEqual([]);
+    expect(suite.rig.events.filter((event) => event.action.startsWith('evidence.'))).toEqual([]);
+    expect((await suite.store.list({ limit: 10 })).packs).toEqual([]);
     await suite.rig.stop();
   });
 });
-
-/** A store that counts the calls that reach it. */
-function spyOver(inner: EvidencePackStore): { readonly store: EvidencePackStore; readonly calls: string[] } {
-  const calls: string[] = [];
-  const spy = <T extends (...args: never[]) => unknown>(name: string, method: T): T => ((...args: never[]) => { calls.push(name); return method(...args); }) as T;
-  return {
-    calls,
-    store: {
-      availability: () => inner.availability(),
-      append: spy('append', inner.append.bind(inner)),
-      read: spy('read', inner.read.bind(inner)),
-      readRecord: spy('readRecord', inner.readRecord.bind(inner)),
-      list: spy('list', inner.list.bind(inner)),
-      recordFinding: spy('recordFinding', inner.recordFinding.bind(inner)),
-      findings: spy('findings', inner.findings.bind(inner)),
-    },
-  };
-}
 
 describe('a configured build', () => {
   it('reaches the store behind the seam from every route of the family, and the status route says available', async () => {

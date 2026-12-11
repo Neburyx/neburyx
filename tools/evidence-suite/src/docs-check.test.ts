@@ -38,7 +38,7 @@ export function tamperingMitigationsOf(architectureText: string): string[] {
 
 /** The named tests each mitigation relies on, by what the row proves. */
 const MITIGATION_PROOFS: Readonly<Record<string, readonly string[]>> = {
-  '`SHA256SUMS` plus a manifest hash': ['A pack holds the six files, lists them in `SHA256SUMS` and states that it is not a legal archive', 'A downloaded pack is the stored bytes, passes `verify-pack`, and its pack hash is the one in the answer, the record and the summary', 'Each way of changing, removing or adding a file, rewriting the sums, editing the manifest, using another key or damaging the zip fails `verify-pack` with its own finding'],
+  '`SHA256SUMS` plus a manifest hash': ['A pack holds the six files, lists them in `SHA256SUMS` and states that it is not a legal archive', 'A downloaded pack is the stored bytes, passes `verify-pack`, and its pack hash is the one in the answer, the record and the summary', 'Each way of changing, removing or adding a file, rewriting the sums, editing the manifest, using another key or damaging the zip fails `verify-pack` with its own finding', 'A stored zip of the local store changed on its disk by a byte is refused as damaged on read and download, serves no byte and leaves a refusal event'],
   '`verify-pack`': ['A pack made by the capture route passes `verify-pack` and carries the pack hash of the answer', 'Each way of changing, removing or adding a file, rewriting the sums, editing the manifest, using another key or damaging the zip fails `verify-pack` with its own finding', 'Every finding the verifier can report is produced by at least one case'],
   'append-only storage': ['A stored row is refused every update and delete, by the application login and by the owner', 'The local store reads back byte for byte and refuses a changed file, over a real Postgres', 'Two appends of one id at once leave one file and one row', 'The member check and the duplicate check fail for a store that removes or overwrites'],
 };
@@ -72,7 +72,7 @@ const PROMISES: readonly (readonly [string, string])[] = [
   ['partial capture', 'says partial'],
   ['unavailable evidence', 'is listed as absent'],
   ['tamper detection', 'Each way of changing'],
-  ['the stored hash', 'refused as damaged'],
+  ['the stored hash', 'is refused as damaged on read and download'],
   ['the caller proof in both editions', 'says so on the status route'],
   ['the measurement of a large pack', 'exactly the three limits'],
   ['the picture of the view', 'view.png'],

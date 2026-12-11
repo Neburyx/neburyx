@@ -1,6 +1,6 @@
 import { FINDING_CODES } from '@neburyx/ee-evidence';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { damageCases, damageProblems, findingLinesOf, otherSignerPublicKeyPem } from './testing/damage.js';
+import { damageCases, damageProblems, findingLinesOf, otherSignerPublicKeyPem, sharedSentences } from './testing/damage.js';
 import { runVerifier, type RunVerifier } from './testing/pack-tools.js';
 import { el, linkRef, removeWebRoot, startSuite } from './testing/rig.js';
 
@@ -33,9 +33,13 @@ describe('a damaged pack made by the capture route', () => {
     expect([...seen.keys()].sort()).toEqual([...FINDING_CODES].sort());
   });
 
-  it('says a different thing for each finding code, in one line of the code and a sentence', () => {
-    const lines = [...seen.entries()].map(([code, sentence]) => `${code}: ${sentence.replace(/"[^"]*"/g, 'FILE')}`);
-    expect(new Set(lines).size).toBe(lines.length);
+  it('says a different thing for each finding code, but the one pair that says a file is missing', () => {
+    expect(sharedSentences(seen)).toEqual([['file-missing', 'signature-missing']]);
+  });
+
+  it('finds two codes that say the same thing', () => {
+    expect(sharedSentences(new Map([['a-code', '"one.txt" is lost'], ['b-code', '"two.txt" is lost'], ['c-code', 'another thing']]))).toEqual([['a-code', 'b-code']]);
+    expect(sharedSentences(new Map([['a-code', 'one thing'], ['b-code', 'another thing']]))).toEqual([]);
   });
 
   it('holds no byte of the pack or of a key in what it says about a damage', async () => {

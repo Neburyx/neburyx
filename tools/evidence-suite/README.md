@@ -5,7 +5,7 @@ Tests that an evidence pack is what it says it is, end to end: a pack made by th
 | Command | Runs |
 |---|---|
 | `pnpm test:evidence` (from the root, or `pnpm test` in this folder) | The cases that need no container. They run in CI with the other unit tests. |
-| `pnpm test:integration` (from the root) | Also the `*.integration.test.ts` files of this folder, over a real Postgres in a container. Needs Docker. |
+| `pnpm test:integration` (from the root) | Also `src/download.integration.test.ts`, over a real Postgres in a container. Needs Docker. |
 
 ## By hand against a real source
 
@@ -31,7 +31,7 @@ Every check that can say "this is fine" has a canary: a stand-in that passes eve
 | The key check finds a key in each of its forms | `src/key-leak.test.ts` | is found by the check in a text that holds it |
 | Each way of changing, removing or adding a file, rewriting the sums, editing the manifest, using another key or damaging the zip fails `verify-pack` with its own finding | `src/tamper.test.ts` | fails verify-pack with its own finding when |
 | Every finding the verifier can report is produced by at least one case | `src/tamper.test.ts` | is told by every finding code of the verifier at least once across the cases |
-| Each finding code says its own thing | `src/tamper.test.ts` | says a different thing for each finding code |
+| Each finding code says its own thing, but the one pair that says a file is missing | `src/tamper.test.ts` | says a different thing for each finding code, but the one pair that says a file is missing |
 | What a failed check says holds no content of the pack and no key | `src/tamper.test.ts` | holds no byte of the pack or of a key in what it says about a damage |
 | A truncated zip and bytes that are not a zip exit 2 with one sentence and no path | `src/tamper.test.ts` | says of an unreadable pack that it is not a pack zip |
 | The tamper check fails for every case when the verifier passes everything | `src/tamper.test.ts` | reports a problem for every case when the verifier passes every pack |
@@ -68,3 +68,6 @@ Every check that can say "this is fine" has a canary: a stand-in that passes eve
 | The page, the README and the sources hold no private identifier | `src/docs-check.test.ts` | holds no private identifier, coverage tag or private repository in the page, the README or any source of the suite |
 | Each mitigation of the tampering row of the threat table is mapped to named tests that exist | `src/docs-check.test.ts` | has three mitigations, and each is mapped to named tests of the suite that exist |
 | Every promise of the evidence pack code has a row in this table | `src/docs-check.test.ts` | each has a row in the table of named tests |
+| A stored zip of the local store changed on its disk by a byte is refused as damaged on read and download, serves no byte and leaves a refusal event | `src/download.integration.test.ts` | is refused as damaged on read and download, serves no byte and leaves a refusal event when a byte is changed |
+| A stored zip of the local store rebuilt with the sums rewritten and the signature kept is refused the same way | `src/download.integration.test.ts` | is refused as damaged on read and download, serves no byte and leaves a refusal event when the sums are rewritten and the signature kept |
+| A file of a stored row that is missing is refused as damaged | `../../services/api/src/evidence/pack-access.integration.test.ts` | answers EVIDENCE_PACK_DAMAGED when the file of a stored row is missing |

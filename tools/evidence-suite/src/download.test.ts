@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto';
 import { evidencePackSummarySchema } from '@neburyx/contracts';
+import { checksumsText } from '@neburyx/ee-evidence';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createMemoryBucket, createObjectStoreOver } from './testing/object-store.js';
 import { filesOf, runVerifier, textOf, zipped } from './testing/pack-tools.js';
 import { el, removeWebRoot, startSuite } from './testing/rig.js';
+import { spyOver } from './testing/spy-store.js';
+import { createStubEvidencePackStore } from '@neburyx/ee-evidence/testing';
 
 afterAll(removeWebRoot);
 
@@ -17,7 +20,12 @@ const changedByte = (bytes: Uint8Array): Uint8Array => {
   return copy;
 };
 
-const rebuiltWithChange = (bytes: Uint8Array): Uint8Array => zipped(filesOf(bytes).map((file) => (file.name === 'queries.jsonl' ? { name: file.name, bytes: Buffer.from('changed\n') } : file)));
+/** A changed file with the sums rewritten for it and the old signature kept: only the signature and the stored hashes can catch it. */
+const rebuiltWithChange = (bytes: Uint8Array): Uint8Array => {
+  const entries = filesOf(bytes).map((file) => (file.name === 'queries.jsonl' ? { name: file.name, bytes: Buffer.from('changed\n') } : file));
+  const sums = checksumsText(entries.filter((file) => file.name !== 'SHA256SUMS' && file.name !== 'SHA256SUMS.sig'));
+  return zipped(entries.map((file) => (file.name === 'SHA256SUMS' ? { name: file.name, bytes: Buffer.from(sums) } : file)));
+};
 
 describe('a pack downloaded through the real routes', () => {
   it('is the stored bytes, passes verify-pack, and its pack hash is the one in the answer, the record and the summary', async () => {
@@ -63,14 +71,17 @@ describe('a stored pack whose bytes changed', () => {
 describe('a person who lost the grant on the source', () => {
   it('is refused, the refusal is audited, and no source is read', async () => {
     let denied = false;
-    const suite = await startSuite({ rig: { deny: () => denied } });
+    const { store, calls } = spyOver(createStubEvidencePackStore());
+    const suite = await startSuite({ store, rig: { deny: () => denied } });
     const { created } = await suite.captured(view);
     denied = true;
+    calls.length = 0;
     const sourceReads = suite.rig.executor.calls.length;
     const response = await suite.rig.app.inject({ url: downloadUrl(created.packId) });
     expect(response.statusCode).toBe(403);
     expect((response.json() as { error: { code: string } }).error.code).toBe('ACCESS_DENIED');
     expect(suite.rig.executor.calls.length).toBe(sourceReads);
+    expect(calls).not.toContain('read');
     await vi.waitFor(() => expect(suite.rig.events.some((event) => event.action === 'evidence.pack.download' && event.result === 'refused')).toBe(true));
     expect(suite.rig.events.find((event) => event.action === 'evidence.pack.download' && event.result === 'refused')).toMatchObject({ sourceId: 'demo', detail: { evidencePackAccess: { cause: 'grant' } } });
     await suite.rig.stop();

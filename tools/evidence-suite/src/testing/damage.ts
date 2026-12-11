@@ -124,3 +124,11 @@ export async function damageProblems(run: RunVerifier, pack: Uint8Array, publicK
   }
   return problems;
 }
+
+/** Findings that say the same thing once the file name is left out, as `[first, second]` code pairs. */
+export function sharedSentences(seen: ReadonlyMap<string, string>): (readonly [string, string])[] {
+  const pairs: (readonly [string, string])[] = [];
+  const entries = [...seen.entries()].map(([code, sentence]) => [code, sentence.replace(/"[^"]*"/g, 'FILE')] as const);
+  for (const [index, [code, sentence]] of entries.entries()) for (const [other, otherSentence] of entries.slice(index + 1)) if (sentence === otherSentence) pairs.push([code, other]);
+  return pairs;
+}

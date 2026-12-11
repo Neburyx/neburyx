@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, rmSync, statSync } from 'node:fs';
 import { cpus, arch, platform, release } from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { evidencePackCreatedSchema, expandResponseSchema, openInvestigationResponseSchema, type ProfileExtension } from '@neburyx/contracts';
@@ -14,7 +14,6 @@ import { communitySeams } from '../../../../services/api/src/seams/community-sea
 import { memoryAppStore } from '../../../../services/api/src/testing/app-store.js';
 import { TEST_REFERENCE_KEYS } from '../../../../services/api/src/testing/gate.js';
 import { runVerifier, textOf } from './pack-tools.js';
-import { removeWebRoot } from './rig.js';
 import { makeWebRoot } from '../../../../services/api/src/testing/web-root.js';
 
 const MAPPING_VARIABLE = 'NEBURYX_MEASURE_MAPPING';
@@ -118,7 +117,7 @@ it('measures a capture against a real source', async () => {
     const view = { entities: [...nodes.values()].map((node) => ({ sourceId: source.id, entityType: node.entityType, stableId: node.stableId })), edges: stored, aggregates };
 
     const rows: string[] = [];
-    let last: { zipBytes: number; counts: unknown; readLines: number; fileBytes: Record<string, number> } | undefined;
+    let last: { zipBytes: number; counts: unknown; readLines: number } | undefined;
     for (let run = 1; run <= RUNS; run += 1) {
       const start = performance.now();
       const response = await app.inject({ method: 'POST', url: `/v1/investigations/${investigation.id}/evidence-packs`, headers: { 'content-type': 'application/json', 'idempotency-key': `real-source-run-${String(run).padStart(8, '0')}-abc` }, payload: JSON.stringify(view) });
@@ -131,7 +130,7 @@ it('measures a capture against a real source', async () => {
       const verifyMs = performance.now() - verifyStart;
       rows.push(`| ${String(run)} | ${requestMs.toFixed(0)} | ${verifyMs.toFixed(1)} | ${verdict.exit === 0 ? 'passes' : 'FAILS'} |`);
       const manifest = JSON.parse(textOf(bytes, 'manifest.json')) as { counts: unknown };
-      last = { zipBytes: bytes.byteLength, counts: manifest.counts, readLines: textOf(bytes, 'queries.jsonl').trim().split('\n').length, fileBytes: {} };
+      last = { zipBytes: bytes.byteLength, counts: manifest.counts, readLines: textOf(bytes, 'queries.jsonl').trim().split('\n').length };
     }
     process.stdout.write(
       [
@@ -148,6 +147,6 @@ it('measures a capture against a real source', async () => {
   } finally {
     await app.close();
     await parts.close();
-    removeWebRoot();
+    rmSync(webRoot, { recursive: true, force: true });
   }
 }, 600_000);

@@ -15,6 +15,9 @@ interface Manifest {
 const linesOf = (bytes: Uint8Array, name: string): Record<string, unknown>[] =>
   textOf(bytes, name).trim().split('\n').filter((line) => line !== '').map((line) => JSON.parse(line) as Record<string, unknown>);
 
+/** The text a manifest lists an unavailable relationship by: the unpadded base64url of the JSON of its reference. */
+const edgeRefSegmentOf = (reference: unknown): string => Buffer.from(JSON.stringify(reference)).toString('base64url');
+
 const manifestOf = (bytes: Uint8Array): Manifest => JSON.parse(textOf(bytes, 'manifest.json')) as Manifest;
 
 const links = { 'L-none': {}, 'L-two': { firstRecord: 'rec-1', secondRecord: 'rec-2' } } as const;
@@ -33,7 +36,7 @@ describe('a capture in which the evidence of a relationship is not available', (
       { edgeRef: linkRef('L-none'), evidenceRefs: [], unavailable: { code: 'EVIDENCE_NOT_AVAILABLE' } },
       { edgeRef: linkRef('L-two'), evidenceRefs: ['rec-1', 'rec-2'] },
     ]);
-    expect(manifestOf(bytes).completeness.unavailableEvidenceRefs).toHaveLength(1);
+    expect(manifestOf(bytes).completeness.unavailableEvidenceRefs).toEqual([edgeRefSegmentOf(linkRef('L-none'))]);
     const verdict = await runVerifier(bytes, suite.publicKeyPem);
     expect(verdict.exit).toBe(0);
     expect(verdict.stdout).toContain('capture: complete, 1 evidence references unavailable');
@@ -96,7 +99,7 @@ describe('the counts of a manifest', () => {
     const derived = evidence.find((line) => (line['edgeRef'] as Record<string, unknown>)['derived'] !== undefined);
     expect(aggregate).toMatchObject({ evidenceRefs: [], unavailable: { code: 'no-stable-id' } });
     expect(derived).toMatchObject({ evidenceRefs: [], derivation: { ruleId: 'same-gadget' } });
-    expect(manifest.completeness.unavailableEvidenceRefs).toHaveLength(1);
+    expect(manifest.completeness.unavailableEvidenceRefs).toEqual([edgeRefSegmentOf(linkRef('L-none'))]);
     expect((await runVerifier(bytes, suite.publicKeyPem)).exit).toBe(0);
     await suite.rig.stop();
   });
