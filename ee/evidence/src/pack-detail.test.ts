@@ -32,10 +32,10 @@ describe('the detail of a stored pack', () => {
     const masked = { ...node('g-3'), properties: [{ key: 'name', value: 'J•••', dataClass: 'name' as const, masked: true, maskedBy: 'policy' as const }, { key: 'title', value: 'x', dataClass: 'text' as const, masked: false }] };
     const { detail } = await detailOf({
       elements: [{ kind: 'node', element: masked }, { kind: 'edge', element: edge }, { kind: 'edge', element: aggregateEdge }],
-      evidence: [{ edgeRef: edge.ref, evidenceRefs: ['ev-1', 'ev-2'], unreadableProperties: ['note', 'amount'] }, { edgeRef: aggregateEdge.ref, evidenceRefs: [], unavailable: { code: 'no-stable-id' as const } }],
+      evidence: [{ edgeRef: edge.ref, evidenceRefs: ['ev-1', 'ev-2'], unreadableProperties: ['note', 'weight'] }, { edgeRef: aggregateEdge.ref, evidenceRefs: [], unavailable: { code: 'no-stable-id' as const } }],
     });
     expect(detail.captured).toMatchObject({ entities: 1, relationships: 1, aggregateRelationships: 1, maskedFields: 1 });
-    expect(detail.evidenceValuesNotShown).toEqual(['amount', 'note']);
+    expect(detail.evidenceValuesNotShown).toEqual(['note', 'weight']);
     expect(detail.absent.map((item) => item.kind)).not.toContain('evidence-unavailable');
   });
 
