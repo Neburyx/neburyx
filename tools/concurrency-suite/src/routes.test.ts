@@ -52,6 +52,8 @@ const ELSEWHERE: Readonly<Record<string, string>> = {
   'PUT /v1/me/preferences': 'reads no source: it writes to the application database and takes no read slot',
   'GET /v1/ai/status': 'reads no source',
   'GET /v1/evidence-packs/status': 'reads no source',
+  'GET /v1/investigations/:id/evidence-packs': 'reads no source: it lists stored packs, and the application database only',
+  'GET /v1/evidence-packs': 'reads no source: it lists stored packs, and the application database only',
   'GET /v1/evidence-packs/:id': 'reads no source: it reads a stored pack, and the application database and the file only',
   'GET /v1/evidence-packs/:id/download': 'reads no source: it reads a stored pack, and the application database and the file only',
   'POST /v1/investigations/:id/evidence-packs': 'listed in rate-routes.test.ts: the route takes no request count of its own; each read of the capture takes its slot in the gate',

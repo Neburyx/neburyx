@@ -35,6 +35,7 @@ const EXEMPT: Readonly<Record<string, string>> = {
   'GET /v1/exports/:id': 'the web client never reads an export row by itself, only creates and downloads; the API tests of exports cover it',
   'GET /v1/evidence-packs/:id': 'the web client does not open a stored pack yet; the API tests of the route cover it',
   'GET /v1/evidence-packs/:id/download': 'the web client does not download a pack yet; the API tests of the route cover it',
+  'GET /v1/investigations/:id/evidence-packs': 'a list of stored packs changes no save and no layout; the API tests of the route cover it',
   'POST /v1/investigations/:id/evidence-packs': 'the web client does not capture a pack yet; the API tests of the capture and its integration test cover it',
 };
 
