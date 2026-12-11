@@ -91,3 +91,5 @@ export function packFiguresLine(held: { readonly entities: number; readonly rela
   const total = absent.every((count) => count.quality === 'exact' && count.value !== undefined) ? absent.reduce((sum, count) => sum + (count.value ?? 0), 0) : undefined;
   return `${holds} ${total === undefined ? absentIntro : total === 1 ? '1 item is absent, with its reason.' : `${total} items are absent, each with its reason.`}`;
 }
+/** The signature line of the preview with the first characters of the key's public id, as the pack detail of the tab shows it. */
+export const packSignatureLine = (keyId: string): string => `${PACK_SIGNATURE_LINE} · key ${keyId.slice(0, 6)}`;

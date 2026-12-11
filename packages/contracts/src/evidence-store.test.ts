@@ -26,7 +26,9 @@ describe('the status answer', () => {
   it('is available alone or unavailable with one reason of the closed set, and nothing else', () => {
     expect(evidencePackStatusSchema.safeParse({ available: true }).success).toBe(true);
     for (const reason of EVIDENCE_UNAVAILABLE_REASONS) expect(evidencePackStatusSchema.safeParse({ available: false, reason }).success).toBe(true);
-    for (const bad of [{ available: false }, { available: false, reason: 'because' }, { available: true, reason: 'not-configured' }, { available: 'yes' }]) expect(evidencePackStatusSchema.safeParse(bad).success).toBe(false);
+    const keyId = 'f'.repeat(64);
+    expect(evidencePackStatusSchema.safeParse({ available: true, keyId }).success).toBe(true);
+    for (const bad of [{ available: false }, { available: false, reason: 'because' }, { available: true, reason: 'not-configured' }, { available: 'yes' }, { available: true, keyId: 'abc' }, { available: true, keyId, key: 'x' }, { available: false, reason: 'not-configured', keyId }]) expect(evidencePackStatusSchema.safeParse(bad).success).toBe(false);
   });
 });
 

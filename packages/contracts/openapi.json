@@ -9236,6 +9236,10 @@
               "available": {
                 "type": "boolean",
                 "const": true
+              },
+              "keyId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
               }
             },
             "required": [

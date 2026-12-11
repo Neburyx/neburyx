@@ -537,3 +537,17 @@ describe('cancelling the download of the created pack', () => {
     expect(download().disabled).toBe(false);
   });
 });
+
+describe('the signature line of the preview', () => {
+  const KEY_ID = '3f9c2a'.padEnd(64, '1');
+
+  it('names the first 6 characters of the key id the status gives', async () => {
+    await chosen({ evidencePackStatus: () => ok({ available: true, keyId: KEY_ID }) });
+    await waitFor(() => expect(within(dialog()).getByText('signature: Ed25519 · key 3f9c2a')).toBeTruthy());
+  });
+
+  it('reads signature: Ed25519 alone when the status names no key', async () => {
+    await chosen();
+    expect(within(dialog()).getByText('signature: Ed25519')).toBeTruthy();
+  });
+});

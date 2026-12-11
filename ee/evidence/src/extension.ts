@@ -78,7 +78,11 @@ export function createEvidenceExtension(): ProfileExtension {
     ],
     migrationsDirectory: MIGRATIONS_DIRECTORY,
     evidencePacks: () => {
-      if (store !== undefined) return store;
+      // the status names the key that signs, by its public fingerprint
+      if (store !== undefined) {
+        const keyId = settings?.state === 'ready' ? settings.signer.keyId : undefined;
+        return keyId === undefined ? store : { ...store, availability: () => ({ available: true, keyId }) };
+      }
       if (settings === undefined) return undefined;
       return settings.state === 'unconfigured' ? unavailable(settings.reason) : undefined;
     },

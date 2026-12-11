@@ -36,8 +36,8 @@ export const evidencePackRecordSchema = z.strictObject({
 
 export type EvidencePackRecord = z.infer<typeof evidencePackRecordSchema>;
 
-/** The answer of the route that says whether evidence packs are available. */
-export const evidencePackStatusSchema = z.union([z.strictObject({ available: z.literal(true) }), z.strictObject({ available: z.literal(false), reason: z.enum(EVIDENCE_UNAVAILABLE_REASONS) })]);
+/** The answer of the route that says whether evidence packs are available. An available answer names the signing key by its public fingerprint, the id a pack's signature file names; never the key. */
+export const evidencePackStatusSchema = z.union([z.strictObject({ available: z.literal(true), keyId: z.string().regex(/^[0-9a-f]{64}$/).optional() }), z.strictObject({ available: z.literal(false), reason: z.enum(EVIDENCE_UNAVAILABLE_REASONS) })]);
 
 export type EvidencePackStatus = z.infer<typeof evidencePackStatusSchema>;
 

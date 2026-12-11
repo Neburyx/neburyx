@@ -77,3 +77,18 @@ describe('downloadExport', () => {
     expect(await answer(500, '')).toEqual({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } });
   });
 });
+
+describe('evidencePackStatus', () => {
+  const KEY_ID = 'ab'.repeat(32);
+  it('reads the key id of an available answer', async () => {
+    const result = await createApiClient(once(json({ available: true, keyId: KEY_ID })).fetcher).evidencePackStatus();
+    expect(result).toEqual({ ok: true, value: { available: true, keyId: KEY_ID } });
+  });
+
+  it('refuses an unknown field, a key id that is not an id and a key id on an unavailable answer, as a schema mismatch', async () => {
+    for (const body of [{ available: true, keyId: KEY_ID, key: 'x' }, { available: true, keyId: 'abc' }, { available: false, reason: 'not-configured', keyId: KEY_ID }]) {
+      const result = await createApiClient(once(json(body)).fetcher).evidencePackStatus();
+      expect(result).toMatchObject({ ok: false, failure: { code: 'SCHEMA_MISMATCH' } });
+    }
+  });
+});

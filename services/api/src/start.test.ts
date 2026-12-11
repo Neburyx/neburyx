@@ -1788,7 +1788,7 @@ describe('the evidence settings at start', () => {
 
     it('answers available with both settings ready, and with no AI route and no AI store', async () => {
       const answer = await statusOf({ [KEY]: keyFile, [STORE]: storeFolder });
-      expect(answer?.body).toEqual({ available: true });
+      expect(answer?.body).toEqual({ available: true, keyId: expect.stringMatching(/^[0-9a-f]{64}$/) });
       expect(answer?.ai).toMatchObject({ ask: { available: false }, summary: { available: false }, assistant: { available: false } });
     });
 

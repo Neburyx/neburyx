@@ -16,7 +16,7 @@ import { remainderLine } from '../workspace/scope-text.js';
 import { useCanvasCommands } from '../canvas/canvas-commands.js';
 import { COULD_NOT_DOWNLOAD_PACK, EVIDENCE_ABSENT_INTRO, EVIDENCE_CANNOT_DOWNLOAD, EVIDENCE_CANNOT_DOWNLOAD_WHY, EVIDENCE_NOTHING_ABSENT, EVIDENCE_REASON_SENTENCES } from '../investigations-page/copy.js';
 import { INVESTIGATIONS_PATH } from '../shell/navigation.js';
-import { CANCEL, CLOSE, PACK_DOWNLOAD, PACK_DOWNLOAD_BUSY, PACK_OPEN, PACK_UNAVAILABLE_KEY, packFiguresLine, PACK_CAPTURED_LINE, PACK_FOOTNOTE, PACK_PREVIEW_HEADING, PACK_SIGNATURE_LINE, CREATE_PACK, CREATING, EXPORT_BUSY, PACK_CREATED, PACK_FORMAT, FILE_MASKED_LINE, INCLUDE_SUMMARY, SUMMARY_REFUSED, EXPORT_TITLE, FOOTNOTE, FORMAT_LABEL, FORMAT_NAMES, NETWORK_FAILURE, PICTURE_FAILURE, PICTURE_MASKED_LINE, PREPARING, PREVIEW_HEADING, SCHEMA_FAILURE, TRY_AGAIN, downloadLabel, tooLargeText, type PictureFormat } from './copy.js';
+import { CANCEL, CLOSE, PACK_DOWNLOAD, PACK_DOWNLOAD_BUSY, PACK_OPEN, PACK_UNAVAILABLE_KEY, packFiguresLine, packSignatureLine, PACK_CAPTURED_LINE, PACK_FOOTNOTE, PACK_PREVIEW_HEADING, PACK_SIGNATURE_LINE, CREATE_PACK, CREATING, EXPORT_BUSY, PACK_CREATED, PACK_FORMAT, FILE_MASKED_LINE, INCLUDE_SUMMARY, SUMMARY_REFUSED, EXPORT_TITLE, FOOTNOTE, FORMAT_LABEL, FORMAT_NAMES, NETWORK_FAILURE, PICTURE_FAILURE, PICTURE_MASKED_LINE, PREPARING, PREVIEW_HEADING, SCHEMA_FAILURE, TRY_AGAIN, downloadLabel, tooLargeText, type PictureFormat } from './copy.js';
 import { exportRequestOf, keyAfter, newExportKey, packRequestOf, viewCountsOf } from './export-attempt.js';
 import { packFailureNotice } from './pack-failure.js';
 import { CREATING_NOTICE, PackNotice, type PackNoticeContent } from './pack-notice.js';
@@ -32,7 +32,7 @@ type Choice = PictureFormat | 'pack';
 const FORMATS: readonly Choice[] = ['json', 'csv', 'png', 'pack'];
 const CHOICE_NAMES: Readonly<Record<Choice, string>> = { ...FORMAT_NAMES, pack: PACK_FORMAT };
 
-type Availability = { readonly kind: 'pending' } | { readonly kind: 'available' } | { readonly kind: 'locked'; readonly reason: Extract<EvidencePackStatus, { available: false }>['reason'] };
+type Availability = { readonly kind: 'pending' } | { readonly kind: 'available'; readonly keyId?: string } | { readonly kind: 'locked'; readonly reason: Extract<EvidencePackStatus, { available: false }>['reason'] };
 type Download = { readonly kind: 'idle' } | { readonly kind: 'busy' } | { readonly kind: 'failed'; readonly title: string; readonly body: string; readonly retry: boolean };
 
 const REASONS = Object.keys(EVIDENCE_REASON_SENTENCES);
@@ -119,7 +119,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     const controller = new AbortController();
     void client.evidencePackStatus(controller.signal).then((result) => {
       if (controller.signal.aborted || !result.ok) return;
-      setAvailability(result.value.available ? { kind: 'available' } : { kind: 'locked', reason: result.value.reason });
+      setAvailability(result.value.available ? { kind: 'available', ...(result.value.keyId === undefined ? {} : { keyId: result.value.keyId }) } : { kind: 'locked', reason: result.value.reason });
     });
     return () => controller.abort();
   }, [client]);
@@ -308,7 +308,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const created = outcome.kind === 'pack-created';
   const maskLine = maskOn ? (format === 'png' ? PICTURE_MASKED_LINE : FILE_MASKED_LINE) : 'masking: off';
   const scopeLines = [`scope: ${EXPORT_SCOPE}`, `coverage: ${remainderLine(shown, notRetrieved)}`, maskLine];
-  const lines = isPack ? [`source: ${sourceId}`, PACK_CAPTURED_LINE, ...scopeLines, PACK_SIGNATURE_LINE] : [`source: ${sourceId}`, exportedTimeLine(new Date(opened)), ...scopeLines];
+  const lines = isPack ? [`source: ${sourceId}`, PACK_CAPTURED_LINE, ...scopeLines, availability.kind === 'available' && availability.keyId !== undefined ? packSignatureLine(availability.keyId) : PACK_SIGNATURE_LINE] : [`source: ${sourceId}`, exportedTimeLine(new Date(opened)), ...scopeLines];
 
   return createPortal(
     <div className="sheet-scrim export-scrim">

@@ -5,7 +5,7 @@ import type { AiSettings, ConfigureContext, StoreContext } from '@neburyx/contra
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EVIDENCE_PACK_CAPTURE_BODY_LIMIT } from './capture-route.js';
 import { createEvidenceExtension } from './extension.js';
-import { testPrivateKeyPem } from './testing/pack-fixtures.js';
+import { buildSigned, input, testPrivateKeyPem } from './testing/pack-fixtures.js';
 
 const KEY = 'NEBURYX_EVIDENCE_SIGNING_KEY_FILE';
 const STORE = 'NEBURYX_EVIDENCE_STORE_DIR';
@@ -60,7 +60,12 @@ describe('the evidence extension', () => {
     await configure(extension, { [KEY]: keyFile, [STORE]: root });
     expect(extension.evidencePacks?.()).toBeUndefined();
     const stores = extension.openStores?.({ databaseUrl: 'postgres://nobody@127.0.0.1:1/none', connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, onConnectionError: () => undefined } as StoreContext);
-    expect(extension.evidencePacks?.()?.availability()).toEqual({ available: true });
+    const answer = extension.evidencePacks?.()?.availability();
+    expect(answer).toEqual({ available: true, keyId: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(JSON.stringify(answer)).not.toMatch(/PRIVATE|BEGIN/);
+    // the 6 characters a preview shows are those of the key id a pack made with this key records
+    const { manifest } = await buildSigned(input());
+    expect(answer?.available === true && answer.keyId?.slice(0, 6)).toBe(manifest.signingKeyId.slice(0, 6));
     await stores?.close();
     await stores?.close();
     const quiet = createEvidenceExtension();

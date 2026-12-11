@@ -43,6 +43,13 @@ describe('GET /v1/evidence-packs/status', () => {
     }
   });
 
+  it('passes the public key id of an available store through, and nothing else', async () => {
+    const keyId = 'ab'.repeat(32);
+    const app = await started({ seam: storeSaying(() => ({ available: true, keyId })) });
+    expect((await statusOf(app)).json()).toEqual({ available: true, keyId });
+    await app.close();
+  });
+
   it('uses the store of the extension when no seam is given, and a given seam wins over it', async () => {
     const extension: ProfileExtension = { name: 'probe', routeGroups: [], evidencePacks: () => AVAILABLE };
     const viaExtension = await started({ extension });
