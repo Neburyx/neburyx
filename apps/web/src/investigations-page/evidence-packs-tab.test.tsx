@@ -1,7 +1,7 @@
 import { configure, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { EvidencePackList, EvidencePackListItem, EvidencePackStatus } from '@neburyx/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { EvidencePackList, EvidencePackListItem, EvidencePackStatus, EvidencePackSummary } from '@neburyx/contracts';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ApiClient, ApiResult } from '../api/client.js';
 import { renderApp } from '../test-utils.js';
 import { pagedClient, rowsOf, viewsOf } from './page-fixtures.js';
@@ -189,5 +189,127 @@ describe('the Evidence packs tab with no packs or no capability', () => {
     failing = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByRole('button', { name: 'Open the evidence pack of Case 1' });
+  });
+});
+
+const summaryOf = (over: Partial<EvidencePackSummary['detail']> = {}): EvidencePackSummary => ({
+  status: 'stored',
+  packId: 'pack-001',
+  investigationId: '0192f000-0000-7000-8000-000000000001',
+  sourceId: 'source-a',
+  createdAtUtc: '2026-12-09T13:02:00.000Z',
+  sizeBytes: 1000,
+  sha256: 'c'.repeat(64),
+  detail: {
+    captured: { entities: 10, relationships: 13, aggregateRelationships: 2, evidenceRecords: 11, queries: { value: 4, quality: 'exact', scope: 'pack-queries' }, maskedFields: 4, viewImage: 'included' },
+    evidenceValuesNotShown: ['note', 'attachment_name'],
+    serverVersion: '5.26.0',
+    absent: [
+      { kind: 'not-retrieved', count: { value: 38, quality: 'estimated', scope: 'elements' } },
+      { kind: 'evidence-unavailable', count: { value: 2, quality: 'exact', scope: 'pack-evidence' } },
+    ],
+    ...over,
+  },
+  manifest: {
+    formatVersion: 1,
+    signingKeyId: '3f9c2a'.padEnd(64, '0'),
+    capturedAtUtc: '2026-12-09T13:02:00Z',
+    captureWindow: { from: 'a', to: 'b' },
+    counts: { nodes: 10, edges: 15, evidenceRefs: 11 },
+    completeness: { partial: false, unavailableEvidenceRefs: [] },
+    policy: { redactionProfile: 'investigator' },
+    retention: { class: 'customer-default', legalHold: false },
+  },
+});
+
+function withPackReads(base: Rig, summary: ApiClient['evidencePackSummary'], download: ApiClient['downloadEvidencePack']): ApiClient {
+  return { ...base.client, evidencePackSummary: summary, downloadEvidencePack: download };
+}
+
+describe('the pack detail drawer and the download', () => {
+  it('opens from a row, shows what was captured and what is absent, keeps the record and closes with Escape returning the focus', async () => {
+    const base = rig([packOf(1, { retentionUntilUtc: '2027-03-08T14:02:00.000Z' })]);
+    renderApp('/investigations?tab=evidence', withPackReads(base, async () => ({ ok: true, value: summaryOf() }), async () => ({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE', message: 'x', retryable: true, traceId: 't' } })));
+    const user = userEvent.setup();
+    const opener = await screen.findByRole('button', { name: 'Open the evidence pack of Case 1' });
+    await user.click(opener);
+    const drawer = await screen.findByRole('dialog', { name: 'Case 1' });
+    expect(await screen.findByText('Read again through your access when the pack was made, with 4 fields masked.')).toBeTruthy();
+    expect(drawer.textContent).toContain('Ed25519 · key 3f9c2a · source-a · 5.26.0');
+    expect(drawer.textContent).toContain('Aggregate relationships2 · exact');
+    expect(drawer.textContent).toContain('Queries recorded4 · exact');
+    expect(drawer.textContent).toContain('Evidence values not shown: note, attachment_name.');
+    expect(drawer.textContent).toContain('Elements not yet retrieved~38 · estimated');
+    expect(drawer.textContent).toContain('The evidence for this item is not available.');
+    expect(drawer.textContent).toContain('Until 8 Mar 2027 UTC');
+    expect(drawer.textContent).toContain('c'.repeat(64));
+    expect(drawer.textContent).toContain('Check this pack offline: neburyx verify-pack <file> --public-key <file>.');
+    expect((screen.getByRole('button', { name: 'Download pack' }) as HTMLButtonElement).disabled).toBe(false);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('says nothing is absent for a whole view', async () => {
+    const base = rig([packOf(1)]);
+    renderApp('/investigations?tab=evidence', withPackReads(base, async () => ({ ok: true, value: summaryOf({ absent: [], evidenceValuesNotShown: [] }) }), base.client.downloadEvidencePack));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Open the evidence pack of Case 1' }));
+    expect(await screen.findByText('Nothing is absent. Every element the view held was captured.')).toBeTruthy();
+    expect(screen.queryByText(/Evidence values not shown/)).toBeNull();
+  });
+
+  it('shows a changed pack with the banner, no lists, a disabled download and no read of the pack', async () => {
+    const base = rig([packOf(1, { signature: 'stored-copy-changed' })]);
+    const summary = vi.fn(async () => ({ ok: true as const, value: summaryOf() }));
+    renderApp('/investigations?tab=evidence', withPackReads(base, summary, base.client.downloadEvidencePack));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Open the evidence pack of Case 1' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(drawer.textContent).toContain('This pack cannot be downloaded.');
+    expect(drawer.textContent).not.toContain('Captured');
+    expect((screen.getByRole('button', { name: 'Download pack' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(summary).not.toHaveBeenCalled();
+  });
+
+  it('turns a pack the server finds damaged into a changed one, in the drawer and in the list', async () => {
+    const base = rig([packOf(1)]);
+    renderApp('/investigations?tab=evidence', withPackReads(base, async () => ({ ok: false, failure: { code: 'EVIDENCE_PACK_DAMAGED', message: 'x', retryable: false, traceId: 't' } }), base.client.downloadEvidencePack));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Open the evidence pack of Case 1' }));
+    expect(await screen.findByText('This pack cannot be downloaded.')).toBeTruthy();
+    expect(rows()[0]?.textContent).toContain('Stored copy changed');
+  });
+
+  it('shows a failed read with a retry', async () => {
+    const base = rig([packOf(1)]);
+    let failing = true;
+    renderApp('/investigations?tab=evidence', withPackReads(base, async () => (failing ? { ok: false, failure: { code: 'NETWORK_UNAVAILABLE', message: 'x', retryable: true, traceId: 't' } } : { ok: true, value: summaryOf() }), base.client.downloadEvidencePack));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Open the evidence pack of Case 1' }));
+    await screen.findByText('The pack could not be read.');
+    failing = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText('Captured');
+  });
+
+  it('downloads from a row and from the drawer, and says why when the download is refused', async () => {
+    const base = rig([packOf(1)]);
+    let calls = 0;
+    const download = async () => {
+      calls += 1;
+      return calls === 1 ? ({ ok: true, value: { blob: new Blob(['zip']), filename: 'evidence-pack-pack-001.zip' } } as const) : ({ ok: false, failure: { code: 'ACCESS_DENIED', message: 'Your access changed since this pack was made, so it cannot be downloaded.', retryable: false, traceId: 't', details: { reason: 'pack-access-changed' } } } as const);
+    };
+    const created = vi.fn(() => 'blob:x');
+    Object.assign(URL, { createObjectURL: created, revokeObjectURL: () => undefined });
+    renderApp('/investigations?tab=evidence', withPackReads(base, async () => ({ ok: true, value: summaryOf() }), download));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Download the evidence pack of Case 1' }));
+    await waitFor(() => expect(created).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole('button', { name: 'Open the evidence pack of Case 1' }));
+    await screen.findByText('Captured');
+    await user.click(screen.getByRole('button', { name: 'Download pack' }));
+    expect(await screen.findByText('The pack could not be downloaded.')).toBeTruthy();
+    expect(calls).toBe(2);
   });
 });

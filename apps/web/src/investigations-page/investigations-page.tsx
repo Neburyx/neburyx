@@ -7,11 +7,13 @@ import { messageOf } from '../lifecycle/status-flow.js';
 import { DIALOG_BEHIND_ATTRIBUTE } from '../lifecycle/dialog-behind.js';
 import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
-import { CANNOT_RESTORE, CLEAR_FILTERS, COULD_NOT_READ, EMPTY, NO_DELETED, RESTORED, EVIDENCE_UNAVAILABLE_TAB, EVIDENCE_TAB_WHY, GO_HOME, LOADING, LOADING_MORE, MORE_FAILED, NO_MATCH, PAGE_DESCRIPTION, PAGE_TITLE, SHOW_MORE, TABS_LABEL, TAB_EVIDENCE_PACKS, TAB_INVESTIGATIONS, TAB_SAVED_VIEWS, TRY_AGAIN, showing, tabWithCount } from './copy.js';
+import { CANNOT_RESTORE, CLEAR_FILTERS, COULD_NOT_DOWNLOAD_PACK, COULD_NOT_READ, EMPTY, NO_DELETED, RESTORED, EVIDENCE_UNAVAILABLE_TAB, EVIDENCE_TAB_WHY, GO_HOME, LOADING, LOADING_MORE, MORE_FAILED, NO_MATCH, PAGE_DESCRIPTION, PAGE_TITLE, SHOW_MORE, TABS_LABEL, TAB_EVIDENCE_PACKS, TAB_INVESTIGATIONS, TAB_SAVED_VIEWS, TRY_AGAIN, showing, tabWithCount } from './copy.js';
 import { DeletedTable } from './deleted-table.js';
 import { FilterBar } from './filter-bar.js';
 import { InvestigationsTable } from './investigations-table.js';
+import { EvidencePackDrawer } from './evidence-pack-drawer.js';
 import { EvidencePacksTab } from './evidence-packs-tab.js';
+import { saveFile } from '../exports/save-file.js';
 import { SavedViewsTab } from './saved-views-tab.js';
 import { useEvidencePacks } from './use-evidence-packs.js';
 import { Tabs } from './tabs.js';
@@ -51,6 +53,34 @@ export function InvestigationsPage() {
   const [params, setParams] = useSearchParams();
   const tab = tabOf(params.get('tab'));
   const packs = useEvidencePacks(client, tab === TABS.evidence);
+  const [openPack, setOpenPack] = useState<{ readonly packId: string; readonly opener: HTMLElement | undefined } | undefined>(undefined);
+  const [downloadFailure, setDownloadFailure] = useState<ApiFailure | undefined>(undefined);
+  const { markChanged } = packs;
+  const downloadPack = useCallback(
+    (packId: string) => {
+      setDownloadFailure(undefined);
+      void client.downloadEvidencePack(packId).then((result) => {
+        if (result.ok) saveFile(result.value);
+        else if (result.failure.code === 'EVIDENCE_PACK_DAMAGED') markChanged(packId);
+        else setDownloadFailure(result.failure);
+      });
+    },
+    [client, markChanged],
+  );
+  const closePack = useCallback(() => {
+    setOpenPack(undefined);
+    setDownloadFailure(undefined);
+  }, []);
+  // the page is inert while the drawer is open: the focus goes back to the row once the drawer has gone
+  const lastOpener = useRef<HTMLElement | undefined>(undefined);
+  useEffect(() => {
+    if (openPack !== undefined) lastOpener.current = openPack.opener;
+    else {
+      lastOpener.current?.focus();
+      lastOpener.current = undefined;
+    }
+  }, [openPack]);
+  const drawerPack = openPack === undefined ? undefined : packs.state.items?.find((item) => item.packId === openPack.packId);
   const packsCount = packs.state.count === undefined ? undefined : `${packs.state.count.value}${packs.state.count.quality === 'exact' ? '' : '+'}`;
   const filters = useMemo(() => filtersOf(params), [params]);
   const list = useInvestigationList(client, filters);
@@ -219,10 +249,17 @@ export function InvestigationsPage() {
             { id: TABS.investigations, label: tabWithCount(TAB_INVESTIGATIONS, items === undefined || filters.deleted === true ? undefined : state.matching), panel: investigationsPanel },
             { id: TABS.views, label: tabWithCount(TAB_SAVED_VIEWS, state.savedViews === undefined ? undefined : Math.max(0, state.savedViews - viewsDeleted)), panel: <SavedViewsTab onViewDeleted={() => setViewsDeleted((held) => held + 1)} /> },
             packs.state.status?.available === false
-              ? { id: TABS.evidence, label: EVIDENCE_UNAVAILABLE_TAB, unavailable: EVIDENCE_TAB_WHY, panel: <EvidencePacksTab packs={packs} /> }
-              : { id: TABS.evidence, label: packsCount === undefined ? TAB_EVIDENCE_PACKS : `${TAB_EVIDENCE_PACKS} (${packsCount})`, panel: <EvidencePacksTab packs={packs} /> },
+              ? { id: TABS.evidence, label: EVIDENCE_UNAVAILABLE_TAB, unavailable: EVIDENCE_TAB_WHY, panel: <EvidencePacksTab packs={packs} onOpen={(packId, opener) => setOpenPack({ packId, opener })} onDownload={downloadPack} /> }
+              : { id: TABS.evidence, label: packsCount === undefined ? TAB_EVIDENCE_PACKS : `${TAB_EVIDENCE_PACKS} (${packsCount})`, panel: <EvidencePacksTab packs={packs} onOpen={(packId, opener) => setOpenPack({ packId, opener })} onDownload={downloadPack} /> },
           ]}
         />
+      {drawerPack === undefined && downloadFailure !== undefined ? (
+        <div className="investigations-failure">
+          <p>{COULD_NOT_DOWNLOAD_PACK}</p>
+          <FailureNotice failure={downloadFailure} />
+        </div>
+      ) : null}
+      {drawerPack === undefined ? null : <EvidencePackDrawer client={client} pack={drawerPack} onClose={closePack} onChanged={markChanged} onDownload={downloadPack} downloadFailure={downloadFailure} />}
     </section>
   );
 }

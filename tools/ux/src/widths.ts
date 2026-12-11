@@ -20,6 +20,7 @@ export const WIDTH_DEPENDENT: readonly string[] = [
   'closed-pill.spec.ts',
   'new-chat.spec.ts',
   'compare.spec.ts',
+  'evidence-packs-tab.spec.ts',
   'evidence.spec.ts',
   'expand-filters.spec.ts',
   'expand-window.spec.ts',

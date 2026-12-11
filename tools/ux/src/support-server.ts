@@ -2,6 +2,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { extname, join, normalize, sep } from 'node:path';
+import { createEvidencePacks } from './support-evidence-packs.ts';
 import { createPatterns } from './support-patterns.ts';
 import { previewPattern, runPattern } from './support-pattern-runs.ts';
 import { createSavedPatterns } from './support-saved-patterns.ts';
@@ -1109,6 +1110,7 @@ export function createSupportServer(options: SupportServerOptions): Server {
   const served = createServed();
   const fixtures = createFixtureState();
   const investigations = createInvestigations(options, served, fixtures);
+  const evidencePacks = createEvidencePacks();
   const search = createSearch(options);
   const sources = createSources(options);
   const patterns = createPatterns(() => profilesOf(options), served);
@@ -1184,6 +1186,7 @@ export function createSupportServer(options: SupportServerOptions): Server {
       if (request.method === 'POST' && path === '/__support/patterns-mode') return patterns.setMode(await bodyOf(request), response);
       if (request.method === 'POST' && path === '/v1/search/entities') return search.run(await bodyOf(request), response);
       if (request.method === 'POST' && path === '/v1/search/entities/more') return search.more(await bodyOf(request), response);
+      if (request.method === 'POST' && path === '/__support/evidence-packs') return evidencePacks.control(await bodyOf(request), response);
       if (request.method === 'POST' && path === '/__support/seed-investigations') return investigations.seed(await bodyOf(request), response);
       if (request.method === 'POST' && path === '/__support/fixture') return investigations.openFixture(await bodyOf(request), response);
       if (request.method === 'POST' && path === '/__support/named-views') return investigations.holdNamedViews(await bodyOf(request), response);
@@ -1200,6 +1203,7 @@ export function createSupportServer(options: SupportServerOptions): Server {
           investigations.forgetNamedViews();
           savedPatterns.reset();
           preferences.reset();
+          evidencePacks.reset();
         }
         return sources.control(path, await bodyOf(request), response);
       }
@@ -1208,6 +1212,10 @@ export function createSupportServer(options: SupportServerOptions): Server {
       if (request.method !== 'GET' && request.method !== 'HEAD') return json(response, 405, { error: { code: 'METHOD_NOT_ALLOWED' } });
       if (isApi) {
         if (path === '/v1/me/preferences') return preferences.read(response);
+        if (path === '/v1/evidence-packs/status') return evidencePacks.status(response);
+        if (path === '/v1/evidence-packs') return evidencePacks.list(new URL(request.url ?? '/', 'http://localhost').searchParams.get('cursor'), response);
+        const packRoute = /^\/v1\/evidence-packs\/([^/]+)(\/download)?$/.exec(path);
+        if (packRoute?.[1] !== undefined) return packRoute[2] === undefined ? evidencePacks.summary(decodeURIComponent(packRoute[1]), response) : evidencePacks.download(decodeURIComponent(packRoute[1]), response);
         const parts = path.split('/').map((part) => decodeURIComponent(part));
         const [, , kind, first, second, third] = parts;
         if (kind === 'entities' && parts.length === 6 && first !== undefined && second !== undefined && third !== undefined) {

@@ -108,3 +108,30 @@ export const CANNOT_RESTORE = 'This investigation can no longer be restored. The
 export const VIEW_DELETE_ACTION = 'Delete';
 export const deleteViewLabel = (view: string, investigation: string): string => `Delete “${view}” from ${investigation}`;
 export const viewsReadOnlyReason = (status: 'closed' | 'archived'): string => `This investigation is ${status}. Reopen it to delete its views.`;
+
+export const EVIDENCE_DRAWER_KIND = 'Evidence pack';
+export const EVIDENCE_DRAWER_CLOSE = 'Close';
+export const EVIDENCE_DRAWER_DOWNLOAD = 'Download pack';
+export const EVIDENCE_DRAWER_LOADING = 'Reading the pack';
+export const EVIDENCE_CAPTURED = 'Captured';
+export const EVIDENCE_ABSENT = 'Absent';
+export const EVIDENCE_ABSENT_INTRO = 'What the pack does not hold, each with its reason.';
+export const EVIDENCE_NOTHING_ABSENT = 'Nothing is absent. Every element the view held was captured.';
+export const EVIDENCE_AGGREGATES_NOTE = 'Aggregate relationships list no evidence by their nature.';
+export const EVIDENCE_KEEPING = 'Keeping and checking';
+export const EVIDENCE_HASH_LABEL = 'Pack hash';
+export const EVIDENCE_VERIFY = 'Check this pack offline: neburyx verify-pack <file> --public-key <file>. A pack is a signed, point-in-time record. It is not a legal archive.';
+export const EVIDENCE_CANNOT_DOWNLOAD = 'This pack cannot be downloaded.';
+export const EVIDENCE_CANNOT_DOWNLOAD_WHY = 'The stored file no longer matches the hash recorded when the pack was made, so it is not served. The refusal is in the audit log. Make a new pack from the investigation.';
+export const COULD_NOT_READ_PACK = 'The pack could not be read.';
+export const COULD_NOT_DOWNLOAD_PACK = 'The pack could not be downloaded.';
+export const evidenceCapturedLine = (masked: number): string => `Read again through your access when the pack was made, with ${masked} ${masked === 1 ? 'field' : 'fields'} masked.`;
+export const evidenceValuesNotShown = (names: readonly string[]): string => `Evidence values not shown: ${names.join(', ')}.`;
+export const evidenceCreatedLine = (ref: string | null, created: string, by: string): string => `${ref === null ? '' : `${ref} · `}created ${created} UTC by ${by}`;
+export const evidenceSigningLine = (keyId: string, source: string, server: string): string => `Ed25519 · key ${keyId.slice(0, 6)} · ${source} · ${server}`;
+export const EVIDENCE_ABSENT_CARDS = {
+  'not-retrieved': { title: 'Elements not yet retrieved', reason: 'The view had not loaded them when the pack was made, so the pack does not hold them.' },
+  'partial-read': { title: 'Reads cut short', reason: 'A read of the capture was cut short, so what it found is partial.' },
+  'evidence-unavailable': { title: 'Evidence for relationships', reason: 'The evidence for this item is not available.' },
+  'view-image': { title: 'View image', reason: undefined },
+} as const;

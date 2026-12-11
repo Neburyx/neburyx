@@ -24,6 +24,7 @@ import {
   ownedViewListResponseSchema,
   evidencePackListSchema,
   evidencePackStatusSchema,
+  evidencePackSummarySchema,
   investigationResponseSchema,
   aiStatusResponseSchema,
   meResponseSchema,
@@ -111,6 +112,7 @@ import {
   type OwnedViewListResponse,
   type EvidencePackList,
   type EvidencePackStatus,
+  type EvidencePackSummary,
   type ViewListResponse,
   type RestoreViewResponse,
   type ReadRefsResponse,
@@ -321,6 +323,10 @@ export interface ApiClient {
   /** One page of the named views of all the caller's investigations, newest first; `count` is the exact number of all of them. */
   /** Whether evidence packs can be used now, and the reason when they cannot. */
   evidencePackStatus(signal?: AbortSignal): Promise<ApiResult<EvidencePackStatus>>;
+  /** What one stored pack captured and does not hold, after the server checked the caller's access again and the stored file. */
+  evidencePackSummary(packId: string, signal?: AbortSignal): Promise<ApiResult<EvidencePackSummary>>;
+  /** The stored pack file, handed out after the same checks. */
+  downloadEvidencePack(packId: string, signal?: AbortSignal): Promise<ApiResult<DownloadedFile>>;
   /** One page of the evidence packs the caller made, newest first; the first page carries the labelled count. */
   listEvidencePacks(page: { readonly cursor?: string; readonly limit?: number }, signal?: AbortSignal): Promise<ApiResult<EvidencePackList>>;
   listOwnedViews(page: { readonly cursor?: string; readonly limit?: number }, signal?: AbortSignal): Promise<ApiResult<OwnedViewListResponse>>;
@@ -614,6 +620,8 @@ export function createApiClient(fetcher: Fetcher = (input, init) => fetch(input,
       return request(fetcher, `/v1/investigations${parts.length === 0 ? '' : `?${parts.join('&')}`}`, investigationListResponseSchema, signal);
     },
     evidencePackStatus: (signal) => request(fetcher, '/v1/evidence-packs/status', evidencePackStatusSchema, signal),
+    evidencePackSummary: (packId, signal) => request(fetcher, `/v1/evidence-packs/${encodeURIComponent(packId)}`, evidencePackSummarySchema, signal),
+    downloadEvidencePack: (packId, signal) => download(fetcher, `/v1/evidence-packs/${encodeURIComponent(packId)}/download`, signal),
     listEvidencePacks: (page, signal) => {
       const query = [...(page.limit === undefined ? [] : [`limit=${page.limit}`]), ...(page.cursor === undefined ? [] : [`cursor=${encodeURIComponent(page.cursor)}`])].join('&');
       return request(fetcher, `/v1/evidence-packs${query === '' ? '' : `?${query}`}`, evidencePackListSchema, signal);
