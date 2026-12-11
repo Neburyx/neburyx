@@ -16,6 +16,8 @@ export interface SuiteSetup {
   readonly signer?: PackSigner;
   readonly publicKeyPem?: string;
   readonly auditFails?: boolean;
+  /** Wraps the sink that receives the audit events, to time a write. */
+  readonly wrapAudit?: (sink: AuditSink) => AuditSink;
   readonly rig?: ExportRigOptions;
 }
 
@@ -31,9 +33,10 @@ export async function startSuite(setup: SuiteSetup = {}) {
       return Promise.resolve();
     },
   };
+  const sink = setup.wrapAudit === undefined ? audit : setup.wrapAudit(audit);
   const extension: ProfileExtension = {
     name: 'evidence',
-    routeGroups: [{ routes: [createCaptureRoute({ current: () => (setup.unavailable === undefined ? { ready: true, store, signer } : { ready: false, reason: setup.unavailable }), audit: () => audit })] }],
+    routeGroups: [{ routes: [createCaptureRoute({ current: () => (setup.unavailable === undefined ? { ready: true, store, signer } : { ready: false, reason: setup.unavailable }), audit: () => sink })] }],
   };
   const rig = await startExportRig({ extension, ...setup.rig });
   let sequence = 0;
