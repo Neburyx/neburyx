@@ -7,6 +7,10 @@ Tests that an evidence pack is what it says it is, end to end: a pack made by th
 | `pnpm test:evidence` (from the root, or `pnpm test` in this folder) | The cases that need no container. They run in CI with the other unit tests. |
 | `pnpm test:integration` (from the root) | Also the `*.integration.test.ts` files of this folder, over a real Postgres in a container. Needs Docker. |
 
+## By hand against a real source
+
+`pnpm measure` (in this folder) times a capture at the three limits over the scripted source; it is the figure of record. `pnpm measure:real` does the same against a source of your own, read-only, and is never run in CI. It takes two paths from the environment and no secret: `NEBURYX_MEASURE_MAPPING`, the mapping file of the source, and `NEBURYX_MEASURE_ENV_FILE`, the env file (mode 0600) that holds the logins the mapping names. `NEBURYX_MEASURE_SOURCE` picks a source of the mapping, and `NEBURYX_MEASURE_SEARCH` (2 or more characters) picks where the view starts when the mapping has no demo case. It opens one investigation, expands neighbors through the gate until the view holds 300 entities, takes the relationships and aggregates that the expansion returned (up to 300 and 100), captures it three times through the route and prints times, sizes and counts only. A source may not have enough relationships to reach every limit; the printed view says what was reached.
+
 ## How it runs
 
 The suite imports the API's export rig (`services/api/src/testing/export-rig.ts`) the way the save suite does, adds the capture route of `ee/evidence` as the extension and reads the stored bytes back from the store. The verifier is run through `runVerifyPackCommand` with the pack and the key held in memory, so no file is read and no connection is opened. A defect the suite finds is reported to the code's owner; the suite does not repair what it checks.
