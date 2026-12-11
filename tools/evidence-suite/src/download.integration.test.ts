@@ -61,7 +61,7 @@ async function started() {
   const response = await rig.app.inject({ method: 'POST', url: `/v1/investigations/${investigation.id}/evidence-packs`, headers: { 'content-type': 'application/json', 'idempotency-key': `suite-${uuidv7()}` }, payload: JSON.stringify({ entities: [el('widget', 'W-1')] }) });
   expect(response.statusCode, response.body).toBe(201);
   const packId = (response.json() as { packId: string }).packId;
-  const record = (await rows(database.ownerUrl, `SELECT storage_key FROM evidence_packs WHERE pack_id = '${packId}'`))[0] ?? {};
+  const record = (await rows(database.ownerUrl, 'SELECT storage_key FROM evidence_packs WHERE pack_id = $1', [packId]))[0] ?? {};
   return { rig, database, packId, file: join(directory, String(record['storage_key'])) };
 }
 
@@ -96,7 +96,7 @@ describe('a pack stored by the local store and changed on its disk', () => {
     }
     for (const action of ['evidence.pack.read', 'evidence.pack.download']) {
       await vi.waitFor(async () => {
-        const refused = await rows(database.ownerUrl, `SELECT detail FROM audit_events WHERE action = '${action}' AND result = 'refused'`);
+        const refused = await rows(database.ownerUrl, "SELECT detail FROM audit_events WHERE action = $1 AND result = 'refused'", [action]);
         expect(refused).toHaveLength(1);
         expect(refused[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'integrity' } } });
       });
