@@ -207,6 +207,7 @@ const summaryOf = (over: Partial<EvidencePackSummary['detail']> = {}): EvidenceP
     serverVersion: '5.26.0',
     absent: [
       { kind: 'not-retrieved', count: { value: 38, quality: 'estimated', scope: 'elements' } },
+      { kind: 'partial-read', count: { value: 1, quality: 'exact', scope: 'pack-queries' } },
       { kind: 'evidence-unavailable', count: { value: 2, quality: 'exact', scope: 'pack-evidence' } },
     ],
     ...over,
@@ -241,6 +242,8 @@ describe('the pack detail drawer and the download', () => {
     expect(drawer.textContent).toContain('Queries recorded4 · exact');
     expect(drawer.textContent).toContain('Evidence values not shown: note, attachment_name.');
     expect(drawer.textContent).toContain('Elements not yet retrieved~38 · estimated');
+    expect(drawer.textContent).toContain('Reads cut short1 · exact');
+    expect(drawer.textContent).toContain('The view loaded only the first page of some relationships. The source was not asked for the rest.');
     expect(drawer.textContent).toContain('The evidence for this item is not available.');
     expect(drawer.textContent).toContain('Until 8 Mar 2027 UTC');
     expect(drawer.textContent).toContain('c'.repeat(64));

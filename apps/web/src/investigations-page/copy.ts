@@ -132,7 +132,7 @@ export const evidenceCreatedLine = (ref: string | null, created: string, by: str
 export const evidenceSigningLine = (keyId: string, source: string, server: string): string => `Ed25519 · key ${keyId.slice(0, 6)} · ${source} · ${server}`;
 export const EVIDENCE_ABSENT_CARDS = {
   'not-retrieved': { title: 'Elements not yet retrieved', reason: 'The view had not loaded them when the pack was made, so the pack does not hold them.' },
-  'partial-read': { title: 'Reads cut short', reason: 'A read of the capture was cut short, so what it found is partial.' },
+  'partial-read': { title: 'Reads cut short', reason: 'The view loaded only the first page of some relationships. The source was not asked for the rest.' },
   'evidence-unavailable': { title: 'Evidence for relationships', reason: 'The evidence for this item is not available.' },
   'view-image': { title: 'View image', reason: undefined },
 } as const;
