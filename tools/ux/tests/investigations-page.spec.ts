@@ -11,6 +11,7 @@ const status = (page: Page) => page.locator('.investigations-status');
 
 test.afterEach(async ({ page }) => {
   await page.request.post('/__support/forget-investigations');
+  await page.request.post('/__support/evidence-packs', { data: {} });
 });
 
 test.describe('the Investigations page', () => {
@@ -193,6 +194,7 @@ test.describe('the Investigations page', () => {
 
   test('shows the Evidence packs tab locked, with its reason, and sends no request for it', async ({ page }) => {
     await seed(page, 3, 0);
+    await page.request.post('/__support/evidence-packs', { data: { mode: 'not-configured' } });
     await page.goto('/investigations');
     await page.waitForLoadState('networkidle');
     const seen: string[] = [];
@@ -201,14 +203,15 @@ test.describe('the Investigations page', () => {
     await expect(tab).toHaveAttribute('aria-disabled', 'true');
     await tab.focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByText('Evidence packs are an Enterprise capability. They are not available in this edition.')).toBeVisible();
+    await expect(page.getByText('Packs cannot be used on this installation yet')).toBeVisible();
     expect(seen.filter((path) => path.startsWith('/v1/'))).toEqual([]);
   });
 
   test('opened straight on the Evidence packs tab, loads the counts and the source line like any other tab', async ({ page }) => {
     await seed(page, 5, 2);
+    await page.request.post('/__support/evidence-packs', { data: { mode: 'not-configured' } });
     await page.goto('/investigations?tab=evidence');
-    await expect(page.getByText('Evidence packs are an Enterprise capability. They are not available in this edition.')).toBeVisible();
+    await expect(page.getByText('Packs cannot be used on this installation yet')).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Investigations (5)' })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Saved views (2)' })).toBeVisible();
     await expect(page.getByText(/banking-demo · read-only/).first()).toBeVisible();
