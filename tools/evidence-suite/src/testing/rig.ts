@@ -1,6 +1,6 @@
 import { rmSync } from 'node:fs';
 import { evidencePackCreatedSchema, type AuditEvent, type AuditSink, type EvidencePackStore, type EvidenceUnavailableReason, type ProfileExtension } from '@neburyx/contracts';
-import { createCaptureRoute, type PackSigner } from '@neburyx/ee-evidence';
+import { createCaptureRoute, createPackDownloadRoute, createPackReadRoute, type PackSigner } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
 import { exportWebRoot, startExportRig, type ExportRigOptions } from '../../../../services/api/src/testing/export-rig.js';
 
@@ -34,9 +34,11 @@ export async function startSuite(setup: SuiteSetup = {}) {
     },
   };
   const sink = setup.wrapAudit === undefined ? audit : setup.wrapAudit(audit);
+  const current = () => (setup.unavailable === undefined ? ({ ready: true, store, signer } as const) : ({ ready: false, reason: setup.unavailable } as const));
+  const readDeps = { current, durable: () => sink, logger: () => undefined };
   const extension: ProfileExtension = {
     name: 'evidence',
-    routeGroups: [{ routes: [createCaptureRoute({ current: () => (setup.unavailable === undefined ? { ready: true, store, signer } : { ready: false, reason: setup.unavailable }), audit: () => sink })] }],
+    routeGroups: [{ routes: [createCaptureRoute({ current, audit: () => sink }), createPackReadRoute(readDeps), createPackDownloadRoute(readDeps)] }],
   };
   const rig = await startExportRig({ extension, ...setup.rig });
   let sequence = 0;
