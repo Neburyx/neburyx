@@ -290,3 +290,32 @@ describe('a pack that failed', () => {
     expect((box.getByRole('button', { name: 'Close' }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
+
+describe('a source that changed while the pack was made', () => {
+  const CHANGED = 'The source or its policy changed while this pack was being made, so no pack was kept. Make the pack again.';
+  const changed = () => server('CONFLICT', CHANGED, { reason: 'pack-binding-changed' });
+
+  it('shows the sentence of the server under the title, keeps the dialog usable and offers Try again', async () => {
+    const { user } = await chosen({ createEvidencePack: () => fail(changed()) });
+    await user.click(within(dialog()).getByRole('button', { name: MAKE }));
+    const box = within(dialog());
+    expect(box.getByRole('status').textContent).toBe(`The evidence pack could not be made.${CHANGED}`);
+    expect(box.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    for (const radio of box.getAllByRole('radio')) expect(radio.matches(':disabled')).toBe(false);
+  });
+
+  it('never sends the same key again after this answer, and shows the created state alone when the next try is made', async () => {
+    const keys: string[] = [];
+    let answered = 0;
+    const createEvidencePack = vi.fn((_id: string, _body: EvidencePackCaptureRequest, key: string) => (keys.push(key), (answered += 1) === 1 ? fail(changed()) : ok(CREATED)));
+    const { user } = await chosen({ createEvidencePack });
+    await user.click(within(dialog()).getByRole('button', { name: MAKE }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Try again' }));
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+    const box = within(dialog());
+    await waitFor(() => expect(box.getByText('Evidence pack created.')).toBeTruthy());
+    expect(box.queryByText(CHANGED)).toBeNull();
+    expect(box.queryByText('The evidence pack could not be made.')).toBeNull();
+  });
+});
