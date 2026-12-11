@@ -60,6 +60,7 @@ export async function measureCapture(): Promise<Measurement> {
   };
   const signer = {
     keyId: testSigner.keyId,
+    publicKeyPem: testSigner.publicKeyPem,
     sign: async (bytes: Uint8Array) => {
       const start = performance.now();
       try {

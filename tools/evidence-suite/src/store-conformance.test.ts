@@ -21,7 +21,7 @@ describe('the object store', () => {
     const store = createObjectStoreOver(bucket, { unavailable: reason });
     expect(store.availability()).toEqual({ available: false, reason });
     const rejects = { name: 'EvidenceUnavailableError' };
-    await expect(store.append({ packId: 'p-1', investigationId: 'i', sourceId: 's', createdBy: 'c', createdAtUtc: '2026-12-10T10:00:00.000Z', sha256: 'a'.repeat(64) }, [])).rejects.toMatchObject(rejects);
+    await expect(store.append({ packId: 'p-1', investigationId: 'i', sourceId: 's', createdBy: 'c', createdAtUtc: '2026-12-10T10:00:00.000Z', sha256: 'a'.repeat(64), sourceIdentityHash: 'b'.repeat(64), policyVersion: 'p-1' }, [])).rejects.toMatchObject(rejects);
     await expect(store.read('p-1')).rejects.toMatchObject(rejects);
     await expect(store.list({ limit: 5 })).rejects.toMatchObject(rejects);
     expect(bucket.size()).toBe(0);
@@ -46,10 +46,10 @@ describe('the conformance checks on the object store', () => {
 });
 
 describe('the conformance suite', () => {
-  it('is written against the interface alone: it imports only the contracts, the test runner and its own fixtures', () => {
+  it('is written against the interface alone: it imports only the contracts, the hash of the platform, the test runner and its own fixtures', () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const source = readFileSync(resolve(here, '../../../ee/evidence/src/testing/conformance.ts'), 'utf8');
     const specifiers = [...source.matchAll(/^import .* from '([^']+)';$/gm)].map((match) => match[1]);
-    expect(specifiers.sort()).toEqual(['./pack-fixtures.js', '@neburyx/contracts', 'vitest']);
+    expect(specifiers.sort()).toEqual(['./pack-fixtures.js', '@neburyx/contracts', 'node:crypto', 'vitest']);
   });
 });

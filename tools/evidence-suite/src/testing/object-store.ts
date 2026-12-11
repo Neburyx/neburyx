@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { EvidencePackError, EvidenceUnavailableError, evidencePackRecordSchema, isSafePackId, isValidPackInput, type EvidencePackInput, type EvidencePackPage, type EvidencePackRecord, type EvidencePackStatus, type EvidencePackStore, type EvidenceUnavailableReason } from '@neburyx/contracts';
 import { readPack } from '@neburyx/ee-evidence';
 
@@ -9,7 +9,7 @@ export interface ObjectBucket {
   keys(prefix: string): Promise<readonly string[]>;
 }
 
-export function createMemoryBucket(): ObjectBucket & { readonly size: () => number } {
+export function createMemoryBucket(): ObjectBucket & { readonly size: () => number; readonly overwrite: (key: string, body: Uint8Array) => void } {
   const objects = new Map<string, Uint8Array>();
   return {
     putIfAbsent: (key, body) => {
@@ -20,6 +20,7 @@ export function createMemoryBucket(): ObjectBucket & { readonly size: () => numb
     get: (key) => Promise.resolve(objects.get(key)?.slice()),
     keys: (prefix) => Promise.resolve([...objects.keys()].filter((key) => key.startsWith(prefix)).sort()),
     size: () => objects.size,
+    overwrite: (key, body) => void objects.set(key, body.slice()),
   };
 }
 
@@ -64,11 +65,16 @@ export function createObjectStoreOver(bucket: ObjectBucket, options: { readonly 
       for await (const chunk of chunks) parts.push(chunk.slice());
       const bytes = Buffer.concat(parts);
       if (!holdsHash(bytes, input.sha256)) throw new EvidencePackError('invalid-input');
-      const record: EvidencePackRecord = { ...input, sizeBytes: bytes.byteLength };
+      const record: EvidencePackRecord = { ...input, sizeBytes: bytes.byteLength, zipSha256: createHash('sha256').update(bytes).digest('hex') };
       await inTransaction?.({ ...record }, undefined);
       if (!(await bucket.putIfAbsent(bodyKey(input.packId), bytes))) throw new EvidencePackError('duplicate');
       await bucket.putIfAbsent(recordKey(input.packId), Buffer.from(JSON.stringify(record)));
       return { ...record };
+    },
+    async readRecord(packId) {
+      guard();
+      if (!isSafePackId(packId)) throw new EvidencePackError('invalid-id');
+      return recordOf(packId);
     },
     async read(packId) {
       guard();
@@ -76,7 +82,7 @@ export function createObjectStoreOver(bucket: ObjectBucket, options: { readonly 
       const record = await recordOf(packId);
       const bytes = await bucket.get(bodyKey(packId));
       if (record === undefined || bytes === undefined) return undefined;
-      if (bytes.byteLength !== record.sizeBytes || !holdsHash(bytes, record.sha256)) throw new EvidencePackError('integrity');
+      if (bytes.byteLength !== record.sizeBytes || createHash('sha256').update(bytes).digest('hex') !== record.zipSha256 || !holdsHash(bytes, record.sha256)) throw new EvidencePackError('integrity');
       return { record, bytes };
     },
     async list(query): Promise<EvidencePackPage> {
