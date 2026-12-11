@@ -63,3 +63,8 @@ Every check that can say "this is fine" has a canary: a stand-in that passes eve
 | A picture removed from the pack is named as missing | `src/view-image.test.ts` | fails verify-pack naming view.png as missing when it is removed |
 | A pack made without the picture holds none, says it is absent and passes | `src/view-image.test.ts` | holds no view.png, its manifest says the picture is absent and verify-pack passes saying so |
 | A picture the capture refuses (not canonical base64, not a PNG, a text chunk, too large) is refused with the reason of its own, and the largest one allowed is taken | `../../services/api/src/evidence/capture-route.test.ts` | takes the largest picture the limit allows through the route |
+| The page lists the files of a pack, the manifest fields a reviewer reads, the command with its exit codes and what verification does not prove | `src/docs-check.test.ts` | lists the files of a pack, the fields of the manifest a reviewer reads, the command with its exit codes and what verification does not prove |
+| Every finding code of the verifier has a line on the page | `src/docs-check.test.ts` | has a line for every finding the verifier can report, and finds a code that has none |
+| The page, the README and the sources hold no private identifier | `src/docs-check.test.ts` | holds no private identifier, coverage tag or private repository in the page, the README or any source of the suite |
+| Each mitigation of the tampering row of the threat table is mapped to named tests that exist | `src/docs-check.test.ts` | has three mitigations, and each is mapped to named tests of the suite that exist |
+| Every promise of the evidence pack code has a row in this table | `src/docs-check.test.ts` | each has a row in the table of named tests |

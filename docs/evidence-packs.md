@@ -132,3 +132,72 @@ The check does not look at what the picture shows. The picture is the browser's 
 
 When a capture has no picture, the pack has no `view.png`, `objects` does not list it, and the manifest says so: `"absent": [{ "path": "view.png", "reason": "not-drawn" }]`. A pack with the picture has `view.png` in `SHA256SUMS` and in `objects` and no `absent` key. `neburyx verify-pack` passes a pack of either kind and reports whether the image is present; it refuses a pack whose manifest says the picture is absent while the pack holds it (`manifest-absent-but-present`). A verifier built before the `absent` key refuses a manifest that has it, as it does for every key added to the manifest; the format version stays 1.
 
+
+## Checking a pack offline
+
+A pack can be checked by anyone who has the pack file and the public key of the signer, with no access to the application, its database or its source.
+
+### The files of a pack
+
+| File | What it holds |
+|---|---|
+| `manifest.json` | What the pack is: the format version, the id of the signing key, the pack, investigation and source ids, when the capture ran, the fields below, and the statement that a pack is not a legal archive. |
+| `elements.jsonl` | The nodes and relationships of the view as captured, after redaction. |
+| `evidence.jsonl` | One line for each relationship: its evidence references, why evidence is missing when it is, and the derivation of a derived relationship. |
+| `queries.jsonl` | One line for each read that made the pack: the template and its version, the hash of its text, the parameters the read took, when it completed and whether it was cut short. |
+| `view.png` | Optional. The picture of the view as the browser drew it. |
+| `SHA256SUMS` | The SHA-256 of every file above, `manifest.json` included. |
+| `SHA256SUMS.sig` | A detached Ed25519 signature over `SHA256SUMS`. |
+
+The pack hash is the SHA-256 of `SHA256SUMS`. The application keeps it outside the pack (in the record of the pack and in the answer to a capture), so a pack that is rebuilt with consistent checksums does not have the stored hash.
+
+The manifest fields a reviewer reads:
+
+- `capturedAtUtc` and `captureWindow`: when the capture began and ended. A pack is a re-runnable capture and not a snapshot: the reads ran one after another, and their results can differ from a later run.
+- `sourceReadContext`: the database name, the server's version text and the bookmarks the reads returned.
+- `policy`: the policy version, a keyed reference to the person and the redaction profile.
+- `counts`: the lines of `elements.jsonl` by kind and the number of evidence references.
+- `completeness`: whether the capture is partial, which lines of `queries.jsonl` were cut short and which evidence references were unavailable.
+- `objects`: the files the pack holds besides the manifest, with their media types; `absent` says when the picture was not drawn.
+- `retention`: the retention class and the legal-hold flag.
+- `signingKeyId`: the SHA-256 of the DER form of the public key that signed the pack.
+- `notice`: the statement that a pack is not a legal archive.
+
+### The command
+
+```text
+neburyx verify-pack <pack-file> --public-key <key-file>
+```
+
+The flag may come before or after the file. The key file holds an Ed25519 public key in PEM form. The command reads two files and writes nothing; it needs no configuration and no database.
+
+| Exit | Meaning |
+|---|---|
+| `0` | The pack passes. The output starts with `PASS` and gives the pack hash, the pack id, when it was captured, the id of the signing key, whether the capture is complete or partial with the number of unavailable evidence references, whether the picture is present, and the not-a-legal-archive statement. |
+| `1` | The pack is damaged. The output starts with `FAIL` and has one line of the form `  <code>: <sentence>` for each finding. |
+| `2` | The file cannot be read as a pack zip, the key is not an Ed25519 public key, or the command line is wrong. One sentence goes to standard error and it holds no path. |
+
+### What each finding means
+
+| Code | What it says |
+|---|---|
+| `entry-damaged` | An entry of the zip does not match its own header. |
+| `file-duplicate` | A name appears more than once in the zip. |
+| `file-extra` | The zip holds a file that is not a file of a pack. |
+| `file-missing` | A file of a pack is not in the zip. |
+| `file-unlisted` | A file is not listed in `SHA256SUMS`. |
+| `file-changed` | A file does not match its checksum in `SHA256SUMS`. |
+| `checksums-invalid` | `SHA256SUMS` is not a list of checksums of the pack files. |
+| `format-version-unsupported` | The manifest states a format version this command does not know. |
+| `manifest-invalid` | The manifest does not fit the manifest of a pack. |
+| `manifest-objects-mismatch` | The manifest lists objects that differ from the files of the pack. |
+| `manifest-absent-but-present` | The manifest says the picture is absent and the pack holds it. |
+| `signature-missing` | `SHA256SUMS.sig` is not in the zip. |
+| `signature-invalid` | The signature is not a signature of `SHA256SUMS` by the given key. |
+| `wrong-key` | The pack was signed by another key than the one given. |
+
+### What verification proves and what it does not
+
+A pack that passes was signed by the holder of the key given, and no file has changed since: every file is the one that was signed. It does not prove that the data in the pack is true, that the source was unchanged when the pack was made or is unchanged now, or who held the key: the command checks the signature against the key it is given and cannot say who that key belongs to. The signature does not show when the pack was made beyond what the manifest says, and a pack is not a legal archive.
+
+The application adds two protections of its own. The table of stored packs is append-only: a row is never updated or deleted by an ordinary statement, and the one removal is the retention purge. The stored hash of each pack's checksum list, and the hash of the whole stored file, are checked on every read and every download, so a stored file that was changed after the fact is refused and never served.
