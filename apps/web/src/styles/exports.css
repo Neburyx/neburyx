@@ -336,3 +336,14 @@
   color: var(--color-text-muted);
   cursor: default;
 }
+
+/* the frames draw a button that cannot be pressed while the pack is made or sent as the same button, paler */
+.export-actions button.primary[aria-busy='true'] {
+  opacity: 0.5;
+}
+
+.export-actions button.secondary:disabled {
+  border-color: var(--color-control-border);
+  background: var(--color-surface);
+  opacity: 0.5;
+}
