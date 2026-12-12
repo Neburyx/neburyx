@@ -16,7 +16,7 @@ import { remainderLine } from '../workspace/scope-text.js';
 import { useCanvasCommands } from '../canvas/canvas-commands.js';
 import { COULD_NOT_DOWNLOAD_PACK, EVIDENCE_ABSENT_INTRO, EVIDENCE_CANNOT_DOWNLOAD, EVIDENCE_CANNOT_DOWNLOAD_WHY, EVIDENCE_NOTHING_ABSENT, EVIDENCE_REASON_SENTENCES } from '../investigations-page/copy.js';
 import { INVESTIGATIONS_PATH } from '../shell/navigation.js';
-import { CANCEL, CLOSE, PACK_DOWNLOAD, PACK_DOWNLOAD_BUSY, PACK_OPEN, PACK_UNAVAILABLE_KEY, packFiguresLine, packSignatureLine, PACK_CAPTURED_LINE, PACK_FOOTNOTE, PACK_PREVIEW_HEADING, PACK_SIGNATURE_LINE, CREATE_PACK, CREATING, EXPORT_BUSY, PACK_CREATED, PACK_FORMAT, FILE_MASKED_LINE, INCLUDE_SUMMARY, SUMMARY_REFUSED, EXPORT_TITLE, FOOTNOTE, FORMAT_LABEL, FORMAT_NAMES, NETWORK_FAILURE, PICTURE_FAILURE, PICTURE_MASKED_LINE, PREPARING, PREVIEW_HEADING, SCHEMA_FAILURE, TRY_AGAIN, downloadLabel, tooLargeText, type PictureFormat } from './copy.js';
+import { CANCEL, CLOSE, PACK_DOWNLOAD, PACK_DOWNLOAD_BUSY, PACK_OPEN, PACK_UNAVAILABLE_KEY, packFiguresLine, packSignatureLine, PACK_CAPTURED_LINE, PACK_FOOTNOTE, PACK_PREVIEW_HEADING, PACK_SIGNATURE_LINE, CREATE_PACK, CREATING, EXPORT_BUSY, PACK_CREATED, PACK_FORMAT, FILE_MASKED_LINE, INCLUDE_SUMMARY, SUMMARY_REFUSED, EXPORT_TITLE, FOOTNOTE, FORMAT_LABEL, FORMAT_NAMES, NETWORK_FAILURE, PICTURE_FAILURE, PICTURE_MASKED_LINE, PREPARING, PREVIEW_HEADING, SCHEMA_FAILURE, TRY_AGAIN, TRY_AGAIN_SENTENCE, downloadLabel, tooLargeText, type PictureFormat } from './copy.js';
 import { exportRequestOf, keyAfter, newExportKey, packRequestOf, viewCountsOf } from './export-attempt.js';
 import { packFailureNotice } from './pack-failure.js';
 import { CREATING_NOTICE, PackNotice, type PackNoticeContent } from './pack-notice.js';
@@ -53,6 +53,12 @@ function failureText(failure: ApiFailure): string {
   if (failure.code === 'CONFLICT' && failure.details?.reason === undefined) return EXPORT_BUSY;
   const { maxEntities, maxRelationships, maxAggregates } = failure.details ?? {};
   return failure.code === 'INVALID_REQUEST' && maxEntities !== undefined && maxRelationships !== undefined && maxAggregates !== undefined ? tooLargeText(failure.message, { maxEntities, maxRelationships, maxAggregates }) : failure.message;
+}
+
+/** The second line of a pack download that failed: the server's sentence, else a line that does not speak of an export. */
+function downloadFailureText(failure: ApiFailure): string {
+  if ('message' in failure) return failure.message;
+  return failure.code === 'SCHEMA_MISMATCH' ? SCHEMA_FAILURE : TRY_AGAIN_SENTENCE;
 }
 
 function isSourceChanged(failure: ApiFailure): boolean {
@@ -265,7 +271,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       onDone?.();
       return;
     }
-    setDownload(result.failure.code === 'EVIDENCE_PACK_DAMAGED' ? { kind: 'failed', title: EVIDENCE_CANNOT_DOWNLOAD, body: EVIDENCE_CANNOT_DOWNLOAD_WHY, retry: false } : { kind: 'failed', title: COULD_NOT_DOWNLOAD_PACK, body: failureText(result.failure), retry: true });
+    setDownload(result.failure.code === 'EVIDENCE_PACK_DAMAGED' ? { kind: 'failed', title: EVIDENCE_CANNOT_DOWNLOAD, body: EVIDENCE_CANNOT_DOWNLOAD_WHY, retry: false } : { kind: 'failed', title: COULD_NOT_DOWNLOAD_PACK, body: downloadFailureText(result.failure), retry: true });
   };
 
   const cancelDownload = (): void => {

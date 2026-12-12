@@ -110,6 +110,32 @@ test.describe('making an evidence pack from the export dialog', () => {
     await expect(dialog(page).getByRole('radio', { name: 'Evidence pack' })).toBeDisabled();
   });
 
+  test('opens with the focus on the chosen format and keeps Tab inside the dialog, before and after the pack is made', async ({ page }) => {
+    await openInvestigation(page);
+    await exportButton(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog(page).getByRole('radio', { name: 'JSON' })).toBeFocused();
+    await expect(dialog(page).getByRole('radio', { name: 'Evidence pack' })).toBeEnabled();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(dialog(page).getByRole('radio', { name: 'Evidence pack' })).toBeChecked();
+    const inside = () => page.evaluate(() => document.activeElement?.closest('[role="dialog"]') !== null);
+    for (let step = 0; step < 8; step += 1) {
+      await page.keyboard.press('Tab');
+      expect(await inside()).toBe(true);
+    }
+    await make(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog(page).getByText('Evidence pack created.')).toBeVisible();
+    for (let step = 0; step < 8; step += 1) {
+      await page.keyboard.press('Tab');
+      expect(await inside()).toBe(true);
+    }
+    await page.keyboard.press('Shift+Tab');
+    expect(await inside()).toBe(true);
+  });
+
   test('closes with Escape from the created state and hands the focus back to Export', async ({ page }) => {
     await choose(page);
     await make(page).click();

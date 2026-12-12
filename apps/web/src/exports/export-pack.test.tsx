@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { EvidencePackCaptureRequest, EvidencePackCreated, EvidencePackStatus, EvidencePackSummary } from '@neburyx/contracts';
@@ -409,9 +409,18 @@ describe('the created state of the Evidence pack choice', () => {
     await waitFor(() => expect(within(dialog()).getByText('It holds 1 entity and 1 relationship, both exact. 1 item is absent, with its reason.')).toBeTruthy());
   });
 
-  it('never counts an absent item whose count is not exact', async () => {
-    await made({ evidencePackSummary: () => ok(summary({ absent: [{ kind: 'not-retrieved', count: { value: 38, quality: 'estimated', scope: 's' } }] })) });
-    await waitFor(() => expect(within(dialog()).getByText('It holds 10 entities and 13 relationships, both exact. What the pack does not hold, each with its reason.')).toBeTruthy());
+  it('gives a total that is not exact its count words, and no number when a count has none', async () => {
+    const cases: readonly [unknown[], string][] = [
+      [[{ kind: 'not-retrieved', count: { value: 38, quality: 'estimated', scope: 's' } }, { kind: 'x', count: exact(2) }], '~ 40 (estimated) items are absent, each with its reason.'],
+      [[{ kind: 'not-retrieved', count: { value: 120, quality: 'lowerBound', scope: 's' } }], '≥ 120 · lower bound items are absent, each with its reason.'],
+      [[{ kind: 'not-retrieved', count: { quality: 'unknown', scope: 's' } }], 'What the pack does not hold, each with its reason.'],
+    ];
+    for (const [absent, sentence] of cases) {
+      const run = await made({ evidencePackSummary: () => ok(summary({ absent })) });
+      await waitFor(() => expect(within(dialog()).getByText(`It holds 10 entities and 13 relationships, both exact. ${sentence}`)).toBeTruthy());
+      await run.user.click(within(dialog()).getAllByRole('button', { name: 'Close' }).at(-1) as HTMLElement);
+      cleanup();
+    }
   });
 
   it('keeps the headline and the links, and leaves the figures out, when the summary cannot be read', async () => {
@@ -476,10 +485,12 @@ describe('downloading the created pack from the dialog', () => {
   });
 
   it('gives the failure its own sentence for any other failure', async () => {
-    const { user } = await made({ downloadEvidencePack: () => fail({ code: 'SCHEMA_MISMATCH' } as ApiFailure), evidencePackSummary: () => ok(summary()) });
+    const { user } = await made({ downloadEvidencePack: () => fail({ code: 'NETWORK_UNAVAILABLE' } as unknown as ApiFailure), evidencePackSummary: () => ok(summary()) });
     await user.click(download());
     await waitFor(() => expect(within(dialog()).getByText('The pack could not be downloaded.')).toBeTruthy());
     expect(download().disabled).toBe(false);
+    expect(within(dialog()).getByText('Try again.')).toBeTruthy();
+    expect(within(dialog()).queryByText('The export could not be made. Try again.')).toBeNull();
   });
 
   it('reads Preparing… while it is out and a second press sends nothing', async () => {

@@ -84,12 +84,18 @@ export const PACK_DOWNLOAD_BUSY = 'Preparing…';
 export const PACK_UNAVAILABLE_KEY = 'Evidence packs are not available: no signing key is set up.';
 type Quantity = { readonly value: number; readonly one: string; readonly many: string };
 const quantity = ({ value, one, many }: Quantity): string => `${value} ${value === 1 ? one : many}`;
-/** What a stored pack holds, from its summary: the counts are read from the pack's own files, so they are exact; the absent items are counted only when each count is exact. */
+/** What a stored pack holds, from its summary: the counts are read from the pack's own files, so they are exact; the absent items carry the fixed count words when their total is not exact, and none when a count has no number. */
 export function packFiguresLine(held: { readonly entities: number; readonly relationships: number }, absent: readonly { readonly value?: number | undefined; readonly quality: string }[], nothingAbsent: string, absentIntro: string): string {
   const holds = `It holds ${quantity({ value: held.entities, one: 'entity', many: 'entities' })} and ${quantity({ value: held.relationships, one: 'relationship', many: 'relationships' })}, both exact.`;
   if (absent.length === 0) return `${holds} ${nothingAbsent}`;
-  const total = absent.every((count) => count.quality === 'exact' && count.value !== undefined) ? absent.reduce((sum, count) => sum + (count.value ?? 0), 0) : undefined;
-  return `${holds} ${total === undefined ? absentIntro : total === 1 ? '1 item is absent, with its reason.' : `${total} items are absent, each with its reason.`}`;
+  const known = absent.every((count) => count.value !== undefined);
+  if (!known) return `${holds} ${absentIntro}`;
+  const total = absent.reduce((sum, count) => sum + (count.value ?? 0), 0);
+  // a total is exact only when every part is; else it takes the weakest word of its parts, and a lower bound stays a lower bound
+  const quality = absent.some((count) => count.quality === 'lowerBound') ? 'lowerBound' : absent.some((count) => count.quality !== 'exact') ? 'estimated' : 'exact';
+  if (quality === 'exact') return `${holds} ${total === 1 ? '1 item is absent, with its reason.' : `${total} items are absent, each with its reason.`}`;
+  const words = quality === 'estimated' ? `~ ${total} (estimated)` : `≥ ${total} · lower bound`;
+  return `${holds} ${words} items are absent, each with its reason.`;
 }
 /** The signature line of the preview with the first characters of the key's public id, as the pack detail of the tab shows it. */
 export const packSignatureLine = (keyId: string): string => `${PACK_SIGNATURE_LINE} · key ${keyId.slice(0, 6)}`;
