@@ -466,12 +466,12 @@ describe('downloading the created pack from the dialog', () => {
     expect(within(dialog()).getByText('Evidence pack created.')).toBeTruthy();
   });
 
-  it('shows the sentence of the server for a refusal and lets the download be tried again', async () => {
+  it('shows the title alone for a refusal, as the frame does, and lets the download be tried again', async () => {
     const downloadEvidencePack = vi.fn(() => fail(server('ACCESS_DENIED', 'Your access to this investigation changed.', { reason: 'pack-access-changed' })));
     const { user } = await made({ downloadEvidencePack, evidencePackSummary: () => ok(summary()) });
     await user.click(download());
     await waitFor(() => expect(within(dialog()).getByText('The pack could not be downloaded.')).toBeTruthy());
-    expect(within(dialog()).getByText('Your access to this investigation changed.')).toBeTruthy();
+    expect(within(dialog()).queryByText('Your access to this investigation changed.')).toBeNull();
     expect(download().disabled).toBe(false);
   });
 
@@ -484,12 +484,12 @@ describe('downloading the created pack from the dialog', () => {
     expect(download().disabled).toBe(true);
   });
 
-  it('gives the failure its own sentence for any other failure', async () => {
+  it('shows the same title alone for any other failure', async () => {
     const { user } = await made({ downloadEvidencePack: () => fail({ code: 'NETWORK_UNAVAILABLE' } as unknown as ApiFailure), evidencePackSummary: () => ok(summary()) });
     await user.click(download());
     await waitFor(() => expect(within(dialog()).getByText('The pack could not be downloaded.')).toBeTruthy());
     expect(download().disabled).toBe(false);
-    expect(within(dialog()).getByText('Try again.')).toBeTruthy();
+    expect(within(dialog()).queryByText('Try again.')).toBeNull();
     expect(within(dialog()).queryByText('The export could not be made. Try again.')).toBeNull();
   });
 

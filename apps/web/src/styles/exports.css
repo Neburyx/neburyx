@@ -288,11 +288,27 @@
   font-weight: var(--font-weight-semibold);
 }
 
+.export-formats-busy .export-format {
+  opacity: 0.5;
+}
+
+.export-footnote-pack {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.export-problem-pack:empty {
+  margin-block: calc(-1 * var(--space-20));
+}
+
 .export-format-locked {
   color: var(--color-text-muted);
 }
 
 .export-pack-unavailable {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--font-size-small);
@@ -300,6 +316,7 @@
 
 .export-pack-links {
   display: flex;
+  align-items: baseline;
   gap: var(--space-16);
 }
 
@@ -310,7 +327,8 @@
   background: none;
   color: var(--color-accent);
   font: inherit;
-  text-decoration: underline;
+  line-height: inherit;
+  text-decoration: none;
   cursor: pointer;
 }
 

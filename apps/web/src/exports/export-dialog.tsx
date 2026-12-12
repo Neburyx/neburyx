@@ -16,7 +16,7 @@ import { remainderLine } from '../workspace/scope-text.js';
 import { useCanvasCommands } from '../canvas/canvas-commands.js';
 import { COULD_NOT_DOWNLOAD_PACK, EVIDENCE_ABSENT_INTRO, EVIDENCE_CANNOT_DOWNLOAD, EVIDENCE_CANNOT_DOWNLOAD_WHY, EVIDENCE_NOTHING_ABSENT, EVIDENCE_REASON_SENTENCES } from '../investigations-page/copy.js';
 import { INVESTIGATIONS_PATH } from '../shell/navigation.js';
-import { CANCEL, CLOSE, PACK_DOWNLOAD, PACK_DOWNLOAD_BUSY, PACK_OPEN, PACK_UNAVAILABLE_KEY, packFiguresLine, packSignatureLine, PACK_CAPTURED_LINE, PACK_FOOTNOTE, PACK_PREVIEW_HEADING, PACK_SIGNATURE_LINE, CREATE_PACK, CREATING, EXPORT_BUSY, PACK_CREATED, PACK_FORMAT, FILE_MASKED_LINE, INCLUDE_SUMMARY, SUMMARY_REFUSED, EXPORT_TITLE, FOOTNOTE, FORMAT_LABEL, FORMAT_NAMES, NETWORK_FAILURE, PICTURE_FAILURE, PICTURE_MASKED_LINE, PREPARING, PREVIEW_HEADING, SCHEMA_FAILURE, TRY_AGAIN, TRY_AGAIN_SENTENCE, downloadLabel, tooLargeText, type PictureFormat } from './copy.js';
+import { CANCEL, CLOSE, PACK_DOWNLOAD, PACK_DOWNLOAD_BUSY, PACK_OPEN, PACK_UNAVAILABLE_KEY, packFiguresLine, packSignatureLine, PACK_CAPTURED_LINE, PACK_FOOTNOTE, PACK_PREVIEW_HEADING, PACK_SIGNATURE_LINE, CREATE_PACK, CREATING, EXPORT_BUSY, PACK_CREATED, PACK_FORMAT, FILE_MASKED_LINE, INCLUDE_SUMMARY, SUMMARY_REFUSED, EXPORT_TITLE, FOOTNOTE, FORMAT_LABEL, FORMAT_NAMES, NETWORK_FAILURE, PICTURE_FAILURE, PICTURE_MASKED_LINE, PREPARING, PREVIEW_HEADING, SCHEMA_FAILURE, TRY_AGAIN, downloadLabel, tooLargeText, type PictureFormat } from './copy.js';
 import { exportRequestOf, keyAfter, newExportKey, packRequestOf, viewCountsOf } from './export-attempt.js';
 import { packFailureNotice } from './pack-failure.js';
 import { CREATING_NOTICE, PackNotice, type PackNoticeContent } from './pack-notice.js';
@@ -40,7 +40,7 @@ const FORMATS: readonly Choice[] = ['json', 'csv', 'png', 'pack'];
 const CHOICE_NAMES: Readonly<Record<Choice, string>> = { ...FORMAT_NAMES, pack: PACK_FORMAT };
 
 type Availability = { readonly kind: 'pending' } | { readonly kind: 'available'; readonly keyId?: string } | { readonly kind: 'locked'; readonly reason: Extract<EvidencePackStatus, { available: false }>['reason'] };
-type Download = { readonly kind: 'idle' } | { readonly kind: 'busy' } | { readonly kind: 'failed'; readonly title: string; readonly body: string; readonly retry: boolean };
+type Download = { readonly kind: 'idle' } | { readonly kind: 'busy' } | { readonly kind: 'failed'; readonly title: string; readonly body?: string; readonly retry: boolean };
 
 const REASONS = Object.keys(EVIDENCE_REASON_SENTENCES);
 const lockSentence = (reason: keyof typeof EVIDENCE_REASON_SENTENCES): string => (reason === 'key-not-configured' ? PACK_UNAVAILABLE_KEY : EVIDENCE_REASON_SENTENCES[reason]);
@@ -53,12 +53,6 @@ function failureText(failure: ApiFailure): string {
   if (failure.code === 'CONFLICT' && failure.details?.reason === undefined) return EXPORT_BUSY;
   const { maxEntities, maxRelationships, maxAggregates } = failure.details ?? {};
   return failure.code === 'INVALID_REQUEST' && maxEntities !== undefined && maxRelationships !== undefined && maxAggregates !== undefined ? tooLargeText(failure.message, { maxEntities, maxRelationships, maxAggregates }) : failure.message;
-}
-
-/** The second line of a pack download that failed: the server's sentence, else a line that does not speak of an export. */
-function downloadFailureText(failure: ApiFailure): string {
-  if ('message' in failure) return failure.message;
-  return failure.code === 'SCHEMA_MISMATCH' ? SCHEMA_FAILURE : TRY_AGAIN_SENTENCE;
 }
 
 function isSourceChanged(failure: ApiFailure): boolean {
@@ -271,7 +265,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       onDone?.();
       return;
     }
-    setDownload(result.failure.code === 'EVIDENCE_PACK_DAMAGED' ? { kind: 'failed', title: EVIDENCE_CANNOT_DOWNLOAD, body: EVIDENCE_CANNOT_DOWNLOAD_WHY, retry: false } : { kind: 'failed', title: COULD_NOT_DOWNLOAD_PACK, body: downloadFailureText(result.failure), retry: true });
+    setDownload(result.failure.code === 'EVIDENCE_PACK_DAMAGED' ? { kind: 'failed', title: EVIDENCE_CANNOT_DOWNLOAD, body: EVIDENCE_CANNOT_DOWNLOAD_WHY, retry: false } : { kind: 'failed', title: COULD_NOT_DOWNLOAD_PACK, retry: true });
   };
 
   const cancelDownload = (): void => {
@@ -371,7 +365,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
             <UiIcon name="close-large" />
           </button>
         </div>
-        <fieldset className="export-formats" disabled={sending}>
+        <fieldset className={isPack && sending ? 'export-formats export-formats-busy' : 'export-formats'} disabled={sending}>
           <legend>{FORMAT_LABEL}</legend>
           {FORMATS.map((option) => {
             const off = option === 'pack' && availability.kind !== 'available';
@@ -386,6 +380,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
         </fieldset>
         {availability.kind === 'locked' ? (
           <p id={lockedId} className="export-pack-unavailable">
+            <span className="icon icon-lock" aria-hidden="true" />
             {lockSentence(availability.reason)}
           </p>
         ) : null}
@@ -414,8 +409,8 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
             </div>
           )}
           <MaskButton on={maskOn} lock={lock} fields={sensitiveFieldCount(profile, view)} names={sensitiveFieldNames(profile, view)} disabled={sending} forPack={isPack} onToggle={toggleMask} />
-          <p className="export-footnote">{isPack ? PACK_FOOTNOTE : FOOTNOTE}</p>
-          <p role="status" className="export-problem">
+          <p className={isPack ? 'export-footnote export-footnote-pack' : 'export-footnote'}>{isPack ? PACK_FOOTNOTE : FOOTNOTE}</p>
+          <p role="status" className={isPack ? 'export-problem export-problem-pack' : 'export-problem'}>
             {problem}
           </p>
           </>
@@ -424,26 +419,32 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
             <PackNotice notice={notice} />
             {created && stored !== undefined ? (
               <>
+                {download.kind === 'failed' ? <PackNotice notice={{ tone: 'error', title: download.title, ...(download.body === undefined ? {} : { body: download.body }) }} /> : null}
                 <div className="export-pack-links">
                   <Link to={`${INVESTIGATIONS_PATH}?tab=evidence`} onClick={onClose}>
                     {PACK_OPEN}
                   </Link>
-                  <button type="button" disabled={download.kind === 'failed' && !download.retry} aria-disabled={download.kind === 'busy' ? true : undefined} aria-busy={download.kind === 'busy'} onClick={() => void downloadPack()}>
-                    {download.kind === 'busy' ? PACK_DOWNLOAD_BUSY : PACK_DOWNLOAD}
-                  </button>
-                  {download.kind === 'busy' ? (
-                    <button type="button" onClick={cancelDownload}>
-                      {CANCEL}
+                  {download.kind === 'busy' ? null : (
+                    <button type="button" disabled={download.kind === 'failed' && !download.retry} onClick={() => void downloadPack()}>
+                      {PACK_DOWNLOAD}
                     </button>
-                  ) : null}
+                  )}
                 </div>
-                {download.kind === 'failed' ? <PackNotice notice={{ tone: 'error', title: download.title, body: download.body }} /> : null}
               </>
             ) : null}
           </>
         )}
         <div className="export-actions">
-          {created ? (
+          {created && download.kind === 'busy' ? (
+            <>
+              <button type="button" className="secondary" onClick={cancelDownload}>
+                {CANCEL}
+              </button>
+              <button type="button" className="primary" aria-disabled="true" aria-busy="true">
+                {PACK_DOWNLOAD_BUSY}
+              </button>
+            </>
+          ) : created ? (
             <button type="button" className="secondary" onClick={onClose}>
               {CLOSE}
             </button>
