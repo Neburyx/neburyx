@@ -347,3 +347,7 @@
   background: var(--color-surface);
   opacity: 0.5;
 }
+
+.export-dialog .sheet-close:disabled {
+  opacity: 0.5;
+}
