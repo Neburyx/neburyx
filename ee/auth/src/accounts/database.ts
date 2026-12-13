@@ -20,7 +20,8 @@ export async function inTransaction<Result>(pool: pg.Pool, work: (client: pg.Poo
   const client = await pool.connect();
   let broken = false;
   try {
-    await client.query('BEGIN');
+    // the guard counts after it has the lock, which needs each statement to see what was committed before it, whatever the database's default is
+    await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
     const result = await work(client);
     await client.query('COMMIT');
     return result;

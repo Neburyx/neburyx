@@ -74,6 +74,7 @@ describe.each(['disable'] as const)('neburyx admin %s', (verb) => {
     [{ kind: 'unchanged' }, 'the account is already disabled\n'],
     [{ kind: 'break-glass' }, `the break-glass account cannot be ${verb}d here\n`],
     [{ kind: 'seeded' }, `the built-in local user cannot be ${verb}d\n`],
+    [{ kind: 'last-administrator' }, 'this is the last active Administrator, so the account stays active\n'],
   ] as const)('says why when the outcome is %o', async (outcome, sentence) => {
     const { code, stdout, stderr, close } = await run(verb, ['sample.person'], outcome);
 

@@ -229,3 +229,67 @@ describe('an event the sink gave up on', () => {
   });
 });
 
+describe('the last active Administrator', () => {
+  const administrator = (given: Account = {}): Promise<string> => account({ role: 'administrator', ...given });
+
+  it('stays active, whatever else is an Administrator only in name', async () => {
+    const only = await administrator({ loginName: 'only.admin' });
+    await administrator({ status: 'disabled' });
+    await account({ role: 'viewer' });
+    await account({ role: null });
+
+    expect(await service.disable({ by: 'id', value: only })).toEqual({ kind: 'last-administrator' });
+
+    expect(await statusOf(only)).toBe('active');
+    expect(await events()).toEqual([]);
+  });
+
+  it('is disabled when the break-glass account remains, which is itself refused as break-glass when it is the only one', async () => {
+    const breakGlass = await administrator({ breakGlass: true });
+    const other = await administrator();
+
+    expect(await service.disable({ by: 'id', value: other })).toEqual({ kind: 'done', id: other });
+    expect(await service.disable({ by: 'id', value: breakGlass })).toEqual({ kind: 'break-glass' });
+  });
+
+  it('keeps one of two where the database reads a snapshot for a whole transaction by default', async () => {
+    const pair = [await administrator(), await administrator()];
+    await rows(database.adminUrl, `DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET default_transaction_isolation = ''repeatable read''', current_database()); END $$`);
+    const fresh = testPool(database.appUrl);
+    const isolated = createAccountService({ pool: fresh, audit: audit.sink, newId: uuidv7, names: signInNames });
+    try {
+      const outcomes = await queued(
+        (holder) => holder.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify(['active-administrators'])]),
+        pair.map((id) => () => isolated.disable({ by: 'id', value: id })),
+      );
+
+      expect(outcomes.map((outcome) => outcome.kind).sort()).toEqual(['done', 'last-administrator']);
+      expect(await rows(database.ownerUrl, `SELECT id FROM users WHERE id = ANY($1) AND status = 'active'`, [pair])).toHaveLength(1);
+      expect(await events()).toHaveLength(1);
+    } finally {
+      await fresh.end();
+    }
+  });
+
+  it('lets an account of another role be disabled when there is one Administrator', async () => {
+    await administrator();
+    const viewer = await account({ role: 'viewer' });
+
+    expect(await service.disable({ by: 'id', value: viewer })).toEqual({ kind: 'done', id: viewer });
+  });
+
+  it('keeps one of two disabled at the same moment', async () => {
+    for (let round = 0; round < 10; round += 1) {
+      const pair = [await administrator(), await administrator()];
+
+      const outcomes = await Promise.all(pair.map((id) => service.disable({ by: 'id', value: id })));
+
+      expect(outcomes.map((outcome) => outcome.kind).sort()).toEqual(['done', 'last-administrator']);
+      const active = await rows(database.ownerUrl, `SELECT id FROM users WHERE id = ANY($1) AND status = 'active'`, [pair]);
+      expect(active).toHaveLength(1);
+      await rows(database.ownerUrl, `UPDATE users SET status = 'disabled' WHERE id = ANY($1)`, [pair]);
+    }
+    expect(await events()).toHaveLength(10);
+  });
+});
+

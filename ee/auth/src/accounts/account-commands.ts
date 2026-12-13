@@ -65,6 +65,8 @@ function refusalOf(outcome: Exclude<AccountOutcome, { kind: 'done' }>, verb: 'di
       return `the break-glass account cannot be ${verb}d here\n`;
     case 'seeded':
       return `the built-in local user cannot be ${verb}d\n`;
+    case 'last-administrator':
+      return 'this is the last active Administrator, so the account stays active\n';
     case 'ambiguous':
       return `several accounts match; name one with --id\n${listed(outcome.candidates, selector.by === 'name')}`;
   }
