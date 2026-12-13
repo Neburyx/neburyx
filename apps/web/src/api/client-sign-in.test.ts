@@ -16,7 +16,7 @@ function api(answer: (path: string) => Response | Promise<Response>, signInRequi
 }
 
 describe('the requests made before there is a session', () => {
-  const facts = () => new Response(JSON.stringify({ identityMode: 'user_based', organization: null }), { headers: { [PROOF]: 'before' } });
+  const facts = () => new Response(JSON.stringify({ identityMode: 'user_based', organization: null, syntheticData: false }), { headers: { [PROOF]: 'before' } });
 
   it('asks for the proof with the facts and sends it with both steps', async () => {
     const { client, sent } = api((path) => (path === '/v1/auth/sign-in' ? facts() : path === '/v1/auth/local/login' ? new Response(JSON.stringify({ challenge: 'c'.repeat(43) })) : new Response(null, { status: 204 })));
@@ -30,7 +30,7 @@ describe('the requests made before there is a session', () => {
   });
 
   it('takes facts without a proof as no answer where people have a password', async () => {
-    const { client } = api(() => new Response(JSON.stringify({ identityMode: 'user_based', organization: null })));
+    const { client } = api(() => new Response(JSON.stringify({ identityMode: 'user_based', organization: null, syntheticData: false })));
     expect(await client.openSignIn()).toEqual({ ok: false, failure: { code: 'UNEXPECTED_FAILURE' } });
   });
 

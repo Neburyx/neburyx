@@ -243,7 +243,7 @@ describe('a mode in a build with sign-in code', () => {
     expect((await result.app.inject({ method: 'POST', url: '/v1/assistant/turns', payload: {}, headers: HERE })).statusCode).toBe(401);
     for (const url of ['/', '/healthz']) expect((await result.app.inject({ url, headers: HERE })).statusCode, url).toBe(200);
     expect((await result.app.inject({ url: '/readyz', headers: HERE })).statusCode).not.toBe(401);
-    expect((await result.app.inject({ url: '/v1/auth/sign-in', headers: HERE })).json()).toEqual({ identityMode: mode, organization: null });
+    expect((await result.app.inject({ url: '/v1/auth/sign-in', headers: HERE })).json()).toEqual({ identityMode: mode, organization: null, syntheticData: false });
     await result.app.close();
   });
 

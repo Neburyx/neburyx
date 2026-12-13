@@ -9,7 +9,7 @@ import { initialsOf } from './person.js';
 const person = (role: 'investigator' | null = 'investigator') => me({ identityMode: 'user_based', edition: 'enterprise', principal: { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Avery Quinn', role } });
 
 function client(overrides: Partial<ApiClient> = {}, role: 'investigator' | null = 'investigator'): ApiClient {
-  return fakeClient({ getMe: async () => ({ ok: true, value: person(role) }), getSignInFacts: async () => ({ ok: true, value: { identityMode: 'user_based', organization: 'Example Bank (synthetic)' } }), ...overrides });
+  return fakeClient({ getMe: async () => ({ ok: true, value: person(role) }), getSignInFacts: async () => ({ ok: true, value: { identityMode: 'user_based', organization: 'Example Bank (synthetic)', syntheticData: false } }), ...overrides });
 }
 
 const identity = () => screen.getByRole('region', { name: 'Identity' });

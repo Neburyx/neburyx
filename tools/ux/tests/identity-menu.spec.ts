@@ -28,7 +28,7 @@ async function signedIn(context: BrowserContext): Promise<Sessions> {
     const body = (await response.json()) as { sources: unknown };
     return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': sessions.proof }, body: JSON.stringify({ ...body, principal: sessions.person, edition: 'enterprise', identityMode: 'user_based' }) });
   });
-  await context.route((url) => url.pathname === '/v1/auth/sign-in', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ identityMode: 'user_based', organization: 'Example Bank (synthetic)' }) }));
+  await context.route((url) => url.pathname === '/v1/auth/sign-in', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ identityMode: 'user_based', organization: 'Example Bank (synthetic)', syntheticData: true }) }));
   await context.route((url) => url.pathname === '/v1/auth/logout', (route) => {
     const proof = route.request().headers()['x-neburyx-proof'];
     sessions.signOuts.push(proof);

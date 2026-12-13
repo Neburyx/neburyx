@@ -10,7 +10,7 @@ import { me, renderApp } from '../test-utils.js';
 import { keepReturn, markSessionEnded, ownPath, sessionEndedMark, takeReturn } from './return-address.js';
 
 const signedOut = async () => ({ ok: false as const, failure: { code: 'UNAUTHENTICATED' as const, message: ERROR_TABLE.UNAUTHENTICATED.message, retryable: false, traceId: 't' } });
-const facts = async () => ({ ok: true as const, value: { identityMode: 'user_based' as const, organization: null } });
+const facts = async () => ({ ok: true as const, value: { identityMode: 'user_based' as const, organization: null, syntheticData: false } });
 const person = me({ identityMode: 'user_based', principal: { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Ada', role: 'investigator' } });
 
 afterEach(() => window.sessionStorage.clear());

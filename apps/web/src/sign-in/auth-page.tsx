@@ -5,7 +5,7 @@ import { AUTH_COPY } from './copy.js';
 import { ConnectedData } from './connected-data.js';
 
 /** The layout of every page a person sees before they have a session: the product statement on the left and one panel on the right. */
-export function AuthPage({ organization, children }: { readonly organization?: string | undefined; readonly children: ReactNode }) {
+export function AuthPage({ organization, syntheticData = false, children }: { readonly organization?: string | undefined; readonly syntheticData?: boolean; readonly children: ReactNode }) {
   return (
     <div className="auth-page">
       <aside className="auth-statement">
@@ -26,10 +26,15 @@ export function AuthPage({ organization, children }: { readonly organization?: s
             <BrandMark />
             <span>{AUTH_COPY.product}</span>
           </p>
-          {organization === undefined ? null : (
+          {organization === undefined && !syntheticData ? null : (
             <div className="auth-organization">
-              <p className="auth-caption">{AUTH_COPY.organization}</p>
-              <p className="auth-organization-name">{organization}</p>
+              {organization === undefined ? null : (
+                <>
+                  <p className="auth-caption">{AUTH_COPY.organization}</p>
+                  <p className="auth-organization-name">{organization}</p>
+                </>
+              )}
+              {syntheticData ? <p className="badge auth-badge">{AUTH_COPY.syntheticData}</p> : null}
             </div>
           )}
           {children}

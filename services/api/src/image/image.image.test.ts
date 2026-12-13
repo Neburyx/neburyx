@@ -282,7 +282,7 @@ describe('the enterprise code in the one image', () => {
     // the port is published under another number, so the request names the public address itself, which `fetch` cannot
     expect((await getUnderHost(`${url}/v1/me`, 'localhost:8080')).status).toBe(401);
     expect((await getUnderHost(`${url}/v1/me`, 'other.example')).status).toBe(403);
-    expect(JSON.parse((await getUnderHost(`${url}/v1/auth/sign-in`, 'localhost:8080')).body)).toEqual({ identityMode: 'sso', organization: 'Example Organization' });
+    expect(JSON.parse((await getUnderHost(`${url}/v1/auth/sign-in`, 'localhost:8080')).body)).toEqual({ identityMode: 'sso', organization: 'Example Organization', syntheticData: false });
   });
 
   it('migrates and starts as the preview with both parts set: the AI status route answers and the edition is enterprise', async () => {

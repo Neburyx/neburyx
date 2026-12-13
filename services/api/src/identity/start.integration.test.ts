@@ -158,7 +158,7 @@ describe('the identity mode of a database', () => {
     const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: modeFile('user_based'), ...TOTP_ENVIRONMENT }, undefined, SIGN_IN_BUILD);
     if (result.exitCode !== 0) throw new Error(stderr);
     expect((await result.app.inject({ url: '/v1/me', headers: { host: 'localhost:8080' } })).statusCode).toBe(401);
-    expect((await result.app.inject({ url: '/v1/auth/sign-in', headers: { host: 'localhost:8080' } })).json()).toEqual({ identityMode: 'user_based', organization: null });
+    expect((await result.app.inject({ url: '/v1/auth/sign-in', headers: { host: 'localhost:8080' } })).json()).toEqual({ identityMode: 'user_based', organization: null, syntheticData: false });
     await stopApi(result);
     expect(await rows(database.ownerUrl, 'SELECT identity_mode FROM deployment')).toEqual([{ identity_mode: 'user_based' }]);
     const without = await startApi({ DATABASE_URL: database.appUrl }, undefined, SIGN_IN_BUILD);

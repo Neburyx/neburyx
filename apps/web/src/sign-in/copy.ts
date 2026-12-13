@@ -1,4 +1,5 @@
 export const AUTH_COPY = {
+  syntheticData: 'Synthetic data',
   product: 'Neburyx',
   headline: 'Investigate connected data with confidence',
   summary: 'A precise workspace for exploring connections, preserving context and reviewing evidence.',

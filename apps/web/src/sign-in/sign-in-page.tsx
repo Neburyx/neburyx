@@ -163,7 +163,7 @@ export function SignInPage({ ended, onSignedIn }: SignInPageProps) {
   const otherMode = facts !== undefined && facts.identityMode !== 'user_based';
 
   return (
-    <AuthPage organization={facts?.organization ?? undefined}>
+    <AuthPage organization={facts?.organization ?? undefined} syntheticData={facts?.syntheticData}>
       {ended ? <AuthNotice id={noticeId} title={SIGN_IN_COPY.endedTitle} text={SIGN_IN_COPY.ended} /> : null}
       <h1 className="auth-title">{onCodeStep ? SIGN_IN_COPY.codeTitle : SIGN_IN_COPY.title}</h1>
       {otherMode ? <AuthFailure text={SIGN_IN_COPY.unavailable} /> : null}

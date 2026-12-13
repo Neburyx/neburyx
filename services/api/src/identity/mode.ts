@@ -7,8 +7,9 @@ export function identityModeOf(mapping: MappingModel): IdentityMode {
   return mapping.auth?.mode ?? 'none';
 }
 
-/** What a signed-out browser may be told: the mode, and the organization's name only where there is a sign-in to show it on. */
+/** What a signed-out browser may be told: the mode, and, only where there is a sign-in to show them on, the organization's name and whether all the data is synthetic. */
 export function signInFactsOf(mapping: MappingModel): SignInFacts {
   const mode = identityModeOf(mapping);
-  return { identityMode: mode, organization: mode === 'none' ? null : (mapping.auth?.organization ?? null) };
+  const synthetic = mapping.sources.length > 0 && mapping.sources.every((source) => source.synthetic);
+  return { identityMode: mode, organization: mode === 'none' ? null : (mapping.auth?.organization ?? null), syntheticData: mode !== 'none' && synthetic };
 }

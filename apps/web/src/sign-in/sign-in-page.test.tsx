@@ -10,7 +10,7 @@ import { SignInPage } from './sign-in-page.js';
 const FAILED = 'Sign-in failed. Check your details and try again.';
 const UNAVAILABLE = 'Sign-in is unavailable right now. Try again shortly.';
 const CHALLENGE = 'c'.repeat(43);
-const FACTS: SignInFacts = { identityMode: 'user_based', organization: 'Example Bank (synthetic)' };
+const FACTS: SignInFacts = { identityMode: 'user_based', organization: 'Example Bank (synthetic)', syntheticData: false };
 
 const refused = (code: 'ACCESS_DENIED' | 'INTERNAL_ERROR' | 'AUDIT_UNAVAILABLE') => ({ ok: false as const, failure: { code, message: ERROR_TABLE[code].message, retryable: ERROR_TABLE[code].retryable, traceId: 't' } satisfies ApiFailure });
 const failedSignIn = { ok: false as const, failure: { code: 'INVALID_REQUEST', message: INVALID_REQUEST_ENTRIES['sign-in-failed'].message, retryable: false, traceId: 't', details: { reason: 'sign-in-failed' } } satisfies ApiFailure };
@@ -58,8 +58,14 @@ describe('the sign-in pages', () => {
     expect(alert()).toBe('');
   });
 
+  it.each([true, false])('shows that the data is synthetic only when the facts say so (%s)', async (syntheticData) => {
+    show({ openSignIn: async () => ({ ok: true, value: { ...FACTS, syntheticData } }) });
+    await screen.findByText('Example Bank (synthetic)');
+    expect(screen.queryByText('Synthetic data') !== null).toBe(syntheticData);
+  });
+
   it('leaves the organization out when none is set', async () => {
-    const openSignIn = vi.fn(async () => ({ ok: true as const, value: { identityMode: 'user_based' as const, organization: null } }));
+    const openSignIn = vi.fn(async () => ({ ok: true as const, value: { identityMode: 'user_based' as const, organization: null, syntheticData: false } }));
     show({ openSignIn });
     await waitFor(() => expect(openSignIn).toHaveBeenCalled());
     expect(screen.queryByText('Organization')).toBeNull();
@@ -150,7 +156,7 @@ describe('the sign-in pages', () => {
   });
 
   it('asks for no password where the server does not say that people have one', async () => {
-    show({ openSignIn: async () => ({ ok: true as const, value: { identityMode: 'sso' as const, organization: null } }) });
+    show({ openSignIn: async () => ({ ok: true as const, value: { identityMode: 'sso' as const, organization: null, syntheticData: false } }) });
     await waitFor(() => expect(alert()).toBe(UNAVAILABLE));
     expect(screen.queryByLabelText('Password')).toBeNull();
   });

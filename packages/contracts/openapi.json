@@ -12929,11 +12929,15 @@
                 "type": "null"
               }
             ]
+          },
+          "syntheticData": {
+            "type": "boolean"
           }
         },
         "required": [
           "identityMode",
-          "organization"
+          "organization",
+          "syntheticData"
         ],
         "additionalProperties": false
       },

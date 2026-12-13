@@ -163,7 +163,7 @@ Cookies are not separated by port, so keep the host name of the public address f
 | `uri` | yes | Where the database is, with a Neo4j or Bolt scheme and no credentials |
 | `database` | yes | The database name on that server |
 | `auth` | yes | The environment variables that hold the login |
-| `synthetic` | no | `true` marks a graph made of synthetic data and shows the *Synthetic data* badge |
+| `synthetic` | no | `true` marks a graph made of synthetic data and shows the *Synthetic data* badge. Where a sign-in mode is set and every source is marked synthetic, the sign-in page shows *Synthetic data* to visitors who have not signed in |
 | `demo_case` | no | The entity and case reference the product opens first; only on a synthetic source. See [the demo case](../domain-packs/README.md#the-demo-case) |
 | `budgets` | no | Limits, each up to its ceiling, see [the budgets](#the-budgets) |
 | `vocabulary` | no | What this domain calls the case reference |

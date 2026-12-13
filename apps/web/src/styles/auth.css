@@ -111,6 +111,12 @@
   gap: var(--space-8);
 }
 
+.auth-badge {
+  align-self: flex-start;
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+
 .auth-caption {
   color: var(--color-auth-summary);
   font-size: var(--font-size-small);
