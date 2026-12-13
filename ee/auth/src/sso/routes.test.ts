@@ -30,6 +30,7 @@ function routes({ provider, limit, origin = 'https://nbx.example', throttle = un
   };
   const [login, callback] = createSsoRoutes({
     publicOrigin: origin,
+    roles: undefined,
     provider: provider ?? {
       ...noRedemption,
       authorizationUrl: async ({ redirectUri, state }) => {

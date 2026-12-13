@@ -156,6 +156,7 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
           ...createSsoRoutes({
             publicOrigin: origin,
             provider: clientOfProvider,
+            roles: signIn.sso.roles,
             pending: createPendingSignIns(),
             throttle,
             sessions: store,

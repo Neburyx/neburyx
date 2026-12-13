@@ -379,8 +379,12 @@ const savedListAuditDetailSchema = z.discriminatedUnion('phase', [
 ]);
 export type SavedListAuditDetail = z.infer<typeof savedListAuditDetailSchema>;
 
+const roleChangeAuditDetailSchema = z.strictObject({ from: roleSchema.nullable(), to: roleSchema.nullable() });
+type RoleChangeAuditDetail = z.infer<typeof roleChangeAuditDetailSchema>;
+
 /** The per-action fields of an audit event, one shape at a time: every shape holds counts and codes only. */
 export const auditDetailSchema = z.union([
+  z.strictObject({ roleChange: roleChangeAuditDetailSchema }),
   z.strictObject({ reason: z.enum(['cancelled', 'timeout', ...AI_ROUTE_REFUSAL_REASONS]) }),
   z.strictObject({ target: z.enum(['entity', 'evidence']), type: z.string() }),
   z.strictObject({ counts: z.strictObject({ nodes: wholeCount, edges: wholeCount, missing: wholeCount }) }),
@@ -417,6 +421,8 @@ export const auditDetailSchema = z.union([
 ]);
 
 export type AuditDetail =
+  /** A person's role before and after; `null` is no role. */
+  | { readonly roleChange: RoleChangeAuditDetail; readonly cut?: never; readonly step?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   | { readonly cut?: never; readonly step?: never; readonly reason: 'cancelled' | 'timeout' | (typeof AI_ROUTE_REFUSAL_REASONS)[number]; readonly target?: never; readonly type?: never; readonly counts?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
   | { readonly cut?: never; readonly step?: never; readonly target: 'entity' | 'evidence'; readonly type: string; readonly reason?: never; readonly counts?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** How many items a read by references returned and could not find: counts only, never a value or an ID. */

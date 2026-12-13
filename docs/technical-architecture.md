@@ -812,9 +812,8 @@ message ─► local entity resolution (search + the investigation's own entitie
 Built so far: invites, sign-in, sessions, lockout and request limits where `auth.mode` is `user_based`, and the host
 commands `neburyx admin invite`, `recovery-link`, `disable` and `enable` ([Set up sign-in](identity.md)), with no Enterprise switch.
 A recovery link is issued with the host command and redeemed through the API; the page that opens it is not built.
-`GET /v1/auth/sign-in` answers with sign-in off too. A sign-in in progress is kept in the API process. With `sso` the server can complete a sign-in at the provider, which no page starts yet and which gives no role. The
-console, password change, break-glass, roles from groups and per-source grants below are the target
-design.
+`GET /v1/auth/sign-in` answers with sign-in off too. A sign-in in progress is kept in the API process. With `sso` the server can complete a sign-in at the provider, which no page starts yet; the role comes from the provider's
+groups. The console, password change, break-glass and per-source grants below are the target design.
 
 - **Identity modes (ADR-15).** Each deployment with sign-in runs in one mode, set in `neburyx.yaml`:
   - *SSO:* OIDC (validate issuer, audience, nonce and token lifetime); SAML through the customer's
@@ -1083,7 +1082,7 @@ normalized errors. The OpenAPI document is generated from the code and published
 | `POST /v1/admin/users/{id}/disable` · `…/enable` | Disable (revokes all sessions) or re-enable a user **[Later]** | C |
 | `POST /v1/admin/users/{id}/transfer-investigations` | Move a disabled user's investigations to another user, for example the new account of someone who lost both factors (audited) **[Later]** | C |
 | `GET /v1/auth/sign-in` · `POST /v1/auth/local/login` · `POST …/mfa` · `POST …/links/redeem` · `POST /v1/auth/logout` | How people sign in (public, no names); sign-in with a password, then a TOTP code; redeem an invite link, or a password-reset (needs a TOTP code) or TOTP-reset (needs the password) link; sign out. The token of a link travels in the URL fragment and the request body, never in a URL the server sees. `GET /v1/auth/sign-in` is there in every mode, the others only where `auth.mode` is set, and sign-in and invite links work only in `user_based` | C |
-| `POST /v1/auth/oidc/login` · `GET …/callback` | SSO sign-in; only where `auth.mode` is `sso`; no page starts it and no role is given yet | C |
+| `POST /v1/auth/oidc/login` · `GET …/callback` | SSO sign-in; only where `auth.mode` is `sso`; no page starts it yet; the role comes from the provider's groups | C |
 | `POST /v1/me/password` | Change your own password with the current password and a TOTP code; break-glass sign-in **[Later]** | C |
 | `POST /v1/admin/users` · `PUT …/{id}/role` · `POST …/{id}/reset-password` · `POST …/{id}/reset-mfa` · `GET/POST/PUT/DELETE /v1/admin/teams` | User-based mode only: invite users, set roles, issue password-reset or TOTP-reset links (audited), manage teams **[Later]** | C |
 | `GET /v1/admin/sources` | Data-store state, last test, limits. No secrets | E |

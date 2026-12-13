@@ -121,7 +121,7 @@ Everything else about Ask (the provider, the model, the key, the limits, prompt 
 
 ### The auth section
 
-The top-level `auth` block says how a person is identified. It is not the `auth` of a source (`sources[].auth`), which names the login Neburyx uses to read that Neo4j database. Without the block, or without its `mode`, there is no sign-in: everyone who reaches the application acts as one local user. With `user_based`, people sign in with accounts Neburyx keeps ([Set up sign-in](identity.md)). With `sso` the sign-in page cannot start a sign-in yet and no role is given, so it is not ready to use ([Single sign-on](identity.md#single-sign-on)). With a mode set `server.public_url` is required.
+The top-level `auth` block says how a person is identified. It is not the `auth` of a source (`sources[].auth`), which names the login Neburyx uses to read that Neo4j database. Without the block, or without its `mode`, there is no sign-in: everyone who reaches the application acts as one local user. With `user_based`, people sign in with accounts Neburyx keeps ([Set up sign-in](identity.md)). With `sso` the sign-in page cannot start a sign-in yet, so it is not ready to use ([Single sign-on](identity.md#single-sign-on)). With a mode set `server.public_url` is required.
 
 <!-- keys: sign-in -->
 | Key | Required | What it does |
@@ -140,7 +140,8 @@ The top-level `auth` block says how a person is identified. It is not the `auth`
 | `issuer` | yes | The provider's issuer address, written exactly as the provider names itself (a final `/` counts): `https`, or `http` on this machine only, with no user name, password, query or fragment |
 | `client_id` | yes | The client ID the provider gave this installation |
 | `client_secret_env` | yes | The name of the environment variable that holds the client secret. The secret itself never goes in this file |
-| `scopes` | no | A list of up to 20 further scopes to ask the provider for, `openid profile email` are always asked for |
+| `scopes` | no | A list of up to 20 further scopes to ask the provider for, such as one that releases groups. `openid profile email` are always asked for |
+| `roles` | no | The provider's groups that give each role: the keys `administrator`, `investigator` and `viewer`, each a list of group names. See below |
 
 ```yaml
 auth:
@@ -149,6 +150,24 @@ auth:
     issuer: "https://id.example.com"
     client_id: neburyx
     client_secret_env: NEBURYX_OIDC_CLIENT_SECRET
+server:
+  public_url: "https://neburyx.example.com"
+sources: []
+```
+
+A person's role comes from the groups their provider puts in the ID token's `groups` claim, and from nowhere else; it is set again at every sign-in. A configured name matches a group exactly, letter case and spaces included. A person in groups of several roles gets the highest, administrator above investigator above viewer. A person in no configured group has no role: they can sign in and sign out, and nothing else. The provider must be set up to put the groups in the ID token, and may need a scope for it (`scopes`).
+
+```yaml
+auth:
+  mode: sso
+  sso:
+    issuer: "https://id.example.com"
+    client_id: neburyx
+    client_secret_env: NEBURYX_OIDC_CLIENT_SECRET
+    roles:
+      administrator: [platform-owners]
+      investigator: [case-team, review-team]
+      viewer: [auditors]
 server:
   public_url: "https://neburyx.example.com"
 sources: []

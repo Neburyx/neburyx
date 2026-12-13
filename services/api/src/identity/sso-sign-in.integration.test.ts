@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createIdentityExtension } from '@neburyx/ee-auth';
-import { CLIENT_ID, CLIENT_SECRET, startTestIdp, testBrowser, type TestIdp } from '@neburyx/test-idp';
+import { CLIENT_ID, CLIENT_SECRET, TEST_GROUPS, startTestIdp, testBrowser, type TestIdp } from '@neburyx/test-idp';
 import type { FastifyInstance } from 'fastify';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -285,10 +285,11 @@ describe('coming back from the provider', () => {
 
     expect((await people(api)).map((row) => [row['subject'], row['display_name'], row['email'], row['role']])).toEqual([
       ['another', 'Another', 'vik.viewer@example.test', 'viewer'],
-      ['vik.viewer', 'Vik Viewer', 'vik.viewer@example.test', 'investigator'],
+      // no group gives a role here, so the one written by hand is gone
+      ['vik.viewer', 'Vik Viewer', 'vik.viewer@example.test', null],
     ]);
     expect(await sessions(api)).toHaveLength(3);
-    expect((await me(api, session)).json()).toMatchObject({ principal: { role: 'investigator' } });
+    expect((await me(api, session)).json()).toMatchObject({ principal: { role: null } });
     await api.close();
   });
 
@@ -552,5 +553,87 @@ describe('a doubtful return from the provider', () => {
       expect(stored).not.toContain(secret);
     }
     expect(api.logged()).not.toMatch(/eyJ[A-Za-z0-9_-]{10,}/);
+  });
+});
+
+describe('the role a group gives', () => {
+  const roles = { administrator: [TEST_GROUPS.administrator], investigator: [TEST_GROUPS.investigator], viewer: [TEST_GROUPS.viewer] };
+  const mapped = () => running({ ...ssoOf(idp.issuer), sso: { ...ssoOf(idp.issuer).sso, roles } });
+  const changes = (api: Running) => rows(api.database.ownerUrl, `SELECT actor_id, actor_role, result, source_id, trace_id, detail FROM audit_events WHERE action = 'user.role.changed' ORDER BY id`);
+  const idOf = async (api: Running, subject: string) => (await rows(api.database.ownerUrl, 'SELECT id FROM users WHERE subject = $1', [subject]))[0]?.['id'];
+
+  it.each([
+    ['alex.admin', 'administrator'],
+    ['ines.investigator', 'investigator'],
+    ['vik.viewer', 'viewer'],
+    ['sam.several', 'investigator'],
+    ['nora.nogroup', null],
+  ])('is, for %s, %s', async (subject, role) => {
+    const api = await mapped();
+
+    const { answer, session } = await signIn(api, subject);
+
+    expect((await me(api, session)).json()).toMatchObject({ principal: { role } });
+    const changed = { actor_id: await idOf(api, subject), actor_role: role, result: 'success', source_id: null, trace_id: answer.headers['x-trace-id'], detail: { roleChange: { from: null, to: role } } };
+    expect(await changes(api)).toEqual(role === null ? [] : [changed]);
+    await api.close();
+  });
+
+  it('is recorded when it changes, and not when it stays', async () => {
+    const api = await mapped();
+    await signIn(api, 'vik.viewer');
+    await signIn(api, 'vik.viewer');
+    expect(await changes(api)).toHaveLength(1);
+
+    await rows(api.database.ownerUrl, "UPDATE users SET role = 'administrator' WHERE subject = 'vik.viewer'");
+    const { session } = await signIn(api, 'vik.viewer');
+
+    expect((await changes(api)).map((event) => event['detail'])).toEqual([{ roleChange: { from: null, to: 'viewer' } }, { roleChange: { from: 'administrator', to: 'viewer' } }]);
+    expect((await me(api, session)).json()).toMatchObject({ principal: { role: 'viewer' } });
+    await api.close();
+  });
+
+  it('is removed, with its event, when no group gives it any more', async () => {
+    const api = await mapped();
+    await signIn(api, 'nora.nogroup');
+    await rows(api.database.ownerUrl, "UPDATE users SET role = 'administrator' WHERE subject = 'nora.nogroup'");
+
+    const { session } = await signIn(api, 'nora.nogroup');
+
+    expect((await changes(api)).map((event) => [event['actor_role'], event['detail']])).toEqual([[null, { roleChange: { from: 'administrator', to: null } }]]);
+    expect((await me(api, session)).json()).toMatchObject({ principal: { role: null }, sources: [] });
+    await api.close();
+  });
+
+  it.each([
+    ['the role', 'BEFORE UPDATE ON users', 'WHEN (NEW.role IS DISTINCT FROM OLD.role)'],
+    ['the event of the change', 'BEFORE INSERT ON audit_events', "WHEN (NEW.action = 'user.role.changed')"],
+    ['the event of the sign-in, after the change', 'BEFORE INSERT ON audit_events', "WHEN (NEW.action = 'auth.signin' AND NEW.result = 'success')"],
+  ])('leaves everything as it was when %s cannot be stored', async (_, on, when) => {
+    const api = await mapped();
+    await signIn(api, 'vik.viewer');
+    await rows(api.database.ownerUrl, "UPDATE users SET role = 'administrator', display_name = 'Old name' WHERE subject = 'vik.viewer'");
+    const stored = async () => [await people(api), await sessions(api), await changes(api), (await api.events()).filter((event) => event['result'] === 'success')];
+    const before = await stored();
+    await rows(api.database.ownerUrl, "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by the test'; END $$");
+    await rows(api.database.ownerUrl, `CREATE TRIGGER refuse ${on} FOR EACH ROW ${when} EXECUTE FUNCTION refuse()`);
+
+    const { answer } = await signIn(api, 'vik.viewer');
+
+    expectRefused(answer);
+    expect(await stored()).toEqual(before);
+    await api.close();
+  });
+
+  it('is not given to a disabled person, and nothing is recorded', async () => {
+    const api = await mapped();
+    await rows(api.database.ownerUrl, "INSERT INTO users (id, issuer, subject, display_name, status) VALUES ('0192f000-0000-7000-8000-000000000003', $1, 'vik.viewer', 'Vik', 'disabled')", [idp.issuer]);
+
+    expectRefused((await signIn(api, 'vik.viewer')).answer);
+
+    expect((await people(api)).map((row) => row['role'])).toEqual([null]);
+    expect(await changes(api)).toEqual([]);
+    expect(await sessions(api)).toEqual([]);
+    await api.close();
   });
 });

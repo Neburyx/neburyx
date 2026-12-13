@@ -456,3 +456,10 @@ describe('what waits for the commit of a transaction', () => {
     expect(ran).toEqual(['copy', 'next']);
   });
 });
+
+describe('the detail of a role change', () => {
+  it('holds the role before and after, each a role or none, and nothing else', () => {
+    for (const roleChange of [{ from: null, to: 'viewer' }, { from: 'administrator', to: null }]) expect(auditDetailSchema.parse({ roleChange })).toEqual({ roleChange });
+    for (const roleChange of [{ from: null }, { from: 'root', to: null }, { from: null, to: 'viewer', groups: ['admins'] }]) expect(auditDetailSchema.safeParse({ roleChange }).success).toBe(false);
+  });
+});

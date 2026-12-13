@@ -1,4 +1,4 @@
-import { ANONYMOUS_ACTOR_ID, ExtensionRefusal, ssoLoginRequestSchema, ssoLoginResponseSchema, type AuditSink, type ExtensionLogger, type SignInRoute, type SsoLoginResponse } from '@neburyx/contracts';
+import { ANONYMOUS_ACTOR_ID, ExtensionRefusal, ssoLoginRequestSchema, ssoLoginResponseSchema, type AuditSink, type ExtensionLogger, type SignInRoute, type SsoLoginResponse, type SsoSettings } from '@neburyx/contracts';
 import { randomNonce, randomPKCECodeVerifier, randomState } from 'openid-client';
 import { z } from 'zod';
 import { cookieName, readCookie, setCookie } from '../request-proof/cookies.js';
@@ -6,11 +6,13 @@ import type { SessionStore } from '../sessions/store.js';
 import type { SignInThrottle } from '../sign-in-limits/throttle.js';
 import { bindingCookie, bindingHashOf, newBindingValue, readBindingValue } from './cookie.js';
 import type { PendingSignIns } from './pending.js';
-import { personOf, writePerson, type WrittenPerson } from './person.js';
+import { personOf, writePerson, writeRole, type WrittenPerson } from './person.js';
 import { returnPathOf } from './return-path.js';
+import { roleOf } from './role.js';
 import { providerFailureCodeOf, providerOutcomeOf, type OidcProvider } from './provider.js';
 
 const SIGN_IN_ACTION = 'auth.signin';
+const ROLE_CHANGE_ACTION = 'user.role.changed';
 const CALLBACK_PATH = '/v1/auth/oidc/callback';
 const SIGN_IN_PAGE = '/signin';
 
@@ -29,6 +31,7 @@ export interface SsoRouteOptions {
   /** The origin browsers use, as `server.public_url` gave it. */
   readonly publicOrigin: string;
   readonly provider: OidcProvider;
+  readonly roles: SsoSettings['roles'];
   readonly pending: PendingSignIns;
   /** The limits on attempts, which at their defaults keep one client from taking every place a started sign-in may hold. */
   readonly throttle: SignInThrottle;
@@ -41,7 +44,7 @@ export interface SsoRouteOptions {
   readonly logger: () => ExtensionLogger | undefined;
 }
 
-export function createSsoRoutes({ publicOrigin, provider, pending, throttle, sessions, newId, durableAudit, audit, logger }: SsoRouteOptions): readonly SignInRoute[] {
+export function createSsoRoutes({ publicOrigin, provider, roles, pending, throttle, sessions, newId, durableAudit, audit, logger }: SsoRouteOptions): readonly SignInRoute[] {
   const https = publicOrigin.startsWith('https:');
   const redirectUri = `${publicOrigin}${CALLBACK_PATH}`;
 
@@ -87,18 +90,25 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
     },
   };
 
-  /** The person's row, the success event and the session commit together or not at all. */
+  /** The person's row and role, the events and the session commit together or not at all. */
   const signIn = async (claims: Parameters<typeof personOf>[0], traceId: string, claim: () => boolean): Promise<string | undefined> => {
     const person = personOf(claims);
     if (person === undefined) return undefined;
     const writer = durableAudit();
     if (writer === undefined) throw new Error('there is no writer for the event of a sign-in');
+    const role = roleOf(claims, roles);
     let written: WrittenPerson | undefined;
     return sessions.issueFor(
-      async (client) => (written = await writePerson(client, newId(), person))?.id,
+      async (client) => {
+        written = await writePerson(client, newId(), person);
+        if (written !== undefined && written.role !== role) await writeRole(client, written.id, role);
+        return written?.id;
+      },
       async (_client, transaction) => {
         if (written === undefined) return false;
-        await writer.record({ actorId: written.id, actorRole: written.role, action: SIGN_IN_ACTION, result: 'success', traceId }, { transaction });
+        const actor = { actorId: written.id, actorRole: role, result: 'success', traceId } as const;
+        if (written.role !== role) await writer.record({ ...actor, action: ROLE_CHANGE_ACTION, detail: { roleChange: { from: written.role, to: role } } }, { transaction });
+        await writer.record({ ...actor, action: SIGN_IN_ACTION }, { transaction });
         // asked last, and the commit follows
         return claim();
       },

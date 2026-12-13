@@ -36,6 +36,7 @@ export function personOf(claims: IdTokenClaims): SignedInPerson | undefined {
 /**
  * The row of this issuer and subject, made with no role when there is none, with its name and email as the provider now gives them.
  * A person who is not active is not refreshed, and nothing is given.
+ * The role given is the one stored before this sign-in, and the row stays locked until the transaction ends.
  */
 export async function writePerson(client: Pick<pg.ClientBase, 'query'>, id: string, person: SignedInPerson): Promise<WrittenPerson | undefined> {
   const written = await client.query<WrittenPerson>(
@@ -45,4 +46,8 @@ export async function writePerson(client: Pick<pg.ClientBase, 'query'>, id: stri
     [id, person.issuer, person.subject, person.displayName, person.email],
   );
   return written.rows[0];
+}
+
+export async function writeRole(client: Pick<pg.ClientBase, 'query'>, id: string, role: WrittenPerson['role']): Promise<void> {
+  await client.query('UPDATE users SET role = $2, updated_at = now() WHERE id = $1', [id, role]);
 }

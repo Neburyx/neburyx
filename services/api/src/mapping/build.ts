@@ -512,7 +512,7 @@ function buildSource(raw: RawSource, index: number, report: Report): SourceModel
 }
 
 function authOf({ sso, ...auth }: NonNullable<RawMappingFile['auth']>): NonNullable<MappingModel['auth']> {
-  return { ...auth, ...(sso === undefined ? {} : { sso: { issuer: sso.issuer, clientId: sso.client_id, clientSecretEnv: sso.client_secret_env, ...(sso.scopes === undefined ? {} : { scopes: sso.scopes }) } }) };
+  return { ...auth, ...(sso === undefined ? {} : { sso: { issuer: sso.issuer, clientId: sso.client_id, clientSecretEnv: sso.client_secret_env, ...(sso.scopes === undefined ? {} : { scopes: sso.scopes }), ...(sso.roles === undefined ? {} : { roles: sso.roles }) } }) };
 }
 
 export function buildMapping(raw: RawMappingFile): { readonly model: MappingModel } | { readonly issues: readonly BuildIssue[] } {
