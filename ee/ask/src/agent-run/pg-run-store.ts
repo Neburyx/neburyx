@@ -181,7 +181,7 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
         }
         const held = auditTransaction((text, params) => client.query(text, params as unknown[]));
         await write(held.transaction);
-        held.committed((await client.query('COMMIT')).command);
+        if (!held.committed((await client.query('COMMIT')).command)) throw new AgentRunStoreError();
         return 'logged' as const;
       } catch (error) {
         await client.query('ROLLBACK').catch(discard);
@@ -228,7 +228,7 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
           } catch {
             throw new DecisionNotRecordedError();
           }
-          held.committed((await client.query('COMMIT')).command);
+          if (!held.committed((await client.query('COMMIT')).command)) throw new AgentRunStoreError();
           return { won: true as const };
         } catch (error) {
           await client.query('ROLLBACK').catch(discard);

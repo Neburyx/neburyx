@@ -489,14 +489,14 @@ export interface AuditTransaction {
   readonly afterCommit?: (run: () => void) => void;
 }
 
-/** The transaction an owner hands with its events, and what the owner calls with the command its COMMIT answered. What waits is run only on `COMMIT`: an aborted transaction answers `ROLLBACK` without an error, and an answer that names no command leaves the outcome unknown. */
-export function auditTransaction(query: AuditTransaction['query']): { readonly transaction: AuditTransaction; readonly committed: (command: string | undefined) => void } {
+/** The transaction an owner hands with its events, and what the owner calls with the command its COMMIT answered: it says whether the transaction committed, and runs what waits only then. An owner reports a `false` as a failed commit: an aborted transaction answers `ROLLBACK` without an error, and an answer that names no command leaves the outcome unknown. */
+export function auditTransaction(query: AuditTransaction['query']): { readonly transaction: AuditTransaction; readonly committed: (command: string | undefined) => boolean } {
   const waiting: (() => void)[] = [];
   return {
     transaction: { query, afterCommit: (run) => void waiting.push(run) },
     committed: (command) => {
       const due = waiting.splice(0);
-      if (command !== 'COMMIT') return;
+      if (command !== 'COMMIT') return false;
       for (const run of due) {
         try {
           run();
@@ -504,6 +504,7 @@ export function auditTransaction(query: AuditTransaction['query']): { readonly t
           // the change is committed: what follows it cannot make it have failed
         }
       }
+      return true;
     },
   };
 }

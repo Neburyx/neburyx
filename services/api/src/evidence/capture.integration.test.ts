@@ -39,8 +39,8 @@ afterAll(async () => {
 /** The audit writer of the application, or one that wraps it: the event goes through the transaction it is given. */
 type Wrap = (real: AuditSink) => AuditSink;
 
-/** What the store's connection does with a statement of the transaction: the test makes COMMIT fail. */
-type CommitFault = { readonly code?: string };
+/** What the store's connection does with a statement of the transaction: the test makes COMMIT fail, or answer without naming a command. */
+type CommitFault = { readonly code?: string; readonly unnamed?: true };
 
 async function started(wrap: Wrap = (real) => real, commitFault?: CommitFault, rigOptions: ExportRigOptions = {}) {
   const database = await postgres.newDatabase();
@@ -57,8 +57,11 @@ async function started(wrap: Wrap = (real) => real, commitFault?: CommitFault, r
           connect: async () => {
             const client = await pool.connect();
             return {
-              query: (text, values) =>
-                text === 'COMMIT' ? Promise.reject(Object.assign(new Error('the commit failed'), commitFault.code === undefined ? {} : { code: commitFault.code })) : client.query(text, values as unknown[] | undefined),
+              query: (text, values) => {
+                if (text !== 'COMMIT') return client.query(text, values as unknown[] | undefined);
+                if (commitFault.unnamed === true) return Promise.resolve({ rows: [] });
+                return Promise.reject(Object.assign(new Error('the commit failed'), commitFault.code === undefined ? {} : { code: commitFault.code }));
+              },
               release: (error) => client.release(error),
             };
           },
@@ -135,8 +138,8 @@ describe('a capture end to end over the local store, the audit table and a scrip
     }
   });
 
-  it('keeps no row and no audit event when the commit fails with an answer of the server, and removes the file; when the connection is lost it keeps the unreferenced file', async () => {
-    for (const [fault, files] of [[{ code: '40001' }, 0], [{}, 1], [{ code: 'ECONNRESET' }, 1]] as const) {
+  it('keeps no row and no audit event when the commit fails with an answer of the server, and removes the file; when the connection is lost or the answer names no command it keeps the unreferenced file', async () => {
+    for (const [fault, files] of [[{ code: '40001' }, 0], [{}, 1], [{ code: 'ECONNRESET' }, 1], [{ unnamed: true }, 1]] as const) {
       const { rig, capture, packRows, auditRows, directory } = await started(undefined, fault);
       const investigation = await rig.open();
       const response = await capture(investigation.id);

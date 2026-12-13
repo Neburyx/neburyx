@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AuditEvent, AuditSink, AuditTransaction } from '@neburyx/contracts';
-import { createPgAgentRunStore, createPgSavedListStore, type AgentRunStore, type SavedListStore } from '@neburyx/ee-ask';
+import { AgentRunStoreError, createPgAgentRunStore, createPgSavedListStore, type AgentRunStore, type SavedListStore } from '@neburyx/ee-ask';
 import { createLocalEvidencePackStore } from '@neburyx/ee-evidence';
 import { createSamplePack } from '@neburyx/ee-evidence/testing';
 import { stringify } from 'yaml';
@@ -79,13 +79,21 @@ async function seen({ database, wiring, lines }: Held, traceId: string) {
   return { lines: lines.filter((line) => line === traceId).length, stored: stored.length };
 }
 
+type ErrorMatch = string | (new (...args: never[]) => Error);
+
+const NOT_COMMITTED = 'the evidence pack record was not committed';
+
 interface Owner {
   readonly name: string;
   readonly table: string;
   readonly on: 'INSERT' | 'UPDATE';
-  /** Opens the owner and answers the one write that records an event in its transaction. */
-  readonly open: (under: Held) => Promise<{ write: (record: (transaction: AuditTransaction | undefined) => Promise<void>) => Promise<unknown>; close: () => Promise<unknown> }>;
+  /** What the write ends in when its COMMIT fails, and when the COMMIT answers ROLLBACK. */
+  readonly failure: { readonly refused: ErrorMatch; readonly aborted: ErrorMatch };
+  /** Opens the owner and answers the one write that records an event in its transaction, and how much of that write the database holds. */
+  readonly open: (under: Held) => Promise<{ write: (record: (transaction: AuditTransaction | undefined) => Promise<void>) => Promise<unknown>; kept: () => Promise<number>; close: () => Promise<unknown> }>;
 }
+
+const rowsOf = async (database: TestDatabase, from: string): Promise<number> => (await rows(database.ownerUrl, `SELECT 1 FROM ${from}`)).length;
 
 const LIMITS = { reads: 40, timeMs: 60_000, steps: 20, rows: 2_000, references: 2_000 };
 
@@ -102,27 +110,30 @@ const OWNERS: readonly Owner[] = [
     name: 'a decision on a waiting run',
     table: 'agent_runs',
     on: 'UPDATE',
+    failure: { refused: AgentRunStoreError, aborted: AgentRunStoreError },
     open: async ({ database }) => {
       const { store, id } = await runStore(database);
       const wait = { id: randomUUID(), stepKey: 'look', tool: 'pack_pattern_0', position: 0, maxReads: 4, readsLeft: 30 };
       await store.enterWait(id, 'owner-a', 600_000, wait);
-      return { write: (record) => store.requestDecision(id, wait.id, 'confirm', record), close: () => store.close() };
+      return { write: (record) => store.requestDecision(id, wait.id, 'confirm', record), kept: () => rowsOf(database, 'agent_runs WHERE wait_decision IS NOT NULL'), close: () => store.close() };
     },
   },
   {
     name: 'the closing event of a run',
     table: 'agent_runs',
     on: 'UPDATE',
+    failure: { refused: AgentRunStoreError, aborted: AgentRunStoreError },
     open: async ({ database }) => {
       const { store, id } = await runStore(database);
       await store.claimEnd(id, 'owner-a', 'failed', undefined);
-      return { write: (record) => store.logClose(id, 'owner-a', record), close: () => store.close() };
+      return { write: (record) => store.logClose(id, 'owner-a', record), kept: () => rowsOf(database, 'agent_runs WHERE close_logged'), close: () => store.close() };
     },
   },
   {
     name: 'a saved checked list',
     table: 'checked_lists',
     on: 'INSERT',
+    failure: { refused: 'the saved list store failed', aborted: 'the saved list store failed' },
     open: ({ database }) => {
       const store: SavedListStore = createPgSavedListStore(contextOf(database));
       const runId = randomUUID();
@@ -144,6 +155,7 @@ const OWNERS: readonly Owner[] = [
             await work.replaceOwn(INVESTIGATION, document);
             await record(work.audit);
           }),
+        kept: () => rowsOf(database, 'checked_lists'),
         close: () => store.close(),
       });
     },
@@ -152,6 +164,7 @@ const OWNERS: readonly Owner[] = [
     name: 'an evidence pack',
     table: 'evidence_packs',
     on: 'INSERT',
+    failure: { refused: 'refused at commit', aborted: NOT_COMMITTED },
     open: async ({ database }) => {
       const directory = await mkdtemp(join(tmpdir(), 'commit-copy-'));
       folders.push(directory);
@@ -164,25 +177,45 @@ const OWNERS: readonly Owner[] = [
           store.append({ packId: `pack-${(made += 1)}`, investigationId: INVESTIGATION, sourceId: 'alpha', createdBy: OWNER, createdAtUtc: '2026-12-10T10:00:00.000Z', sourceIdentityHash: 'c'.repeat(64), policyVersion: '7', sha256: sample.sha256 }, [sample.bytes], (_stored, transaction) =>
             record(transaction),
           ),
+        kept: async () => (await rowsOf(database, 'evidence_packs')) + (await readdir(directory)).length,
         close: () => pool.end(),
       };
     },
   },
 ];
 
-describe.each(OWNERS)('the stdout copy of $name', ({ table, on, open }) => {
-  it('is not sent when the COMMIT of its transaction fails, and is sent once when it succeeds', async () => {
+describe.each(OWNERS)('the transaction of $name', ({ table, on, failure, open }) => {
+  it('sends no stdout copy when its COMMIT fails, and one when it succeeds', async () => {
     const under = await held();
     const owner = await open(under);
     const { readAudit } = under.wiring;
     const writing = (traceId: string) => owner.write((transaction) => readAudit.record(eventOf(traceId), transaction === undefined ? undefined : { transaction }));
     try {
       await failingCommit(under.database, table, on);
-      await expect(writing('refused')).rejects.toThrow();
+      await expect(writing('refused')).rejects.toThrow(failure.refused);
       expect(await seen(under, 'refused')).toEqual({ lines: 0, stored: 0 });
       await allowCommit(under.database, table);
       await writing('committed');
       expect(await seen(under, 'committed')).toEqual({ lines: 1, stored: 1 });
+    } finally {
+      await owner.close();
+      await under.store.close();
+    }
+  });
+
+  it('reports a failure when the COMMIT answers ROLLBACK: nothing is stored and nothing is sent', async () => {
+    const under = await held();
+    const owner = await open(under);
+    const { readAudit } = under.wiring;
+    try {
+      const write = owner.write(async (transaction) => {
+        await readAudit.record(eventOf('aborted'), transaction === undefined ? undefined : { transaction });
+        // a statement that fails and is not passed on leaves the transaction aborted: PostgreSQL then answers COMMIT with ROLLBACK and no error
+        await transaction?.query('SELECT 1 / 0').catch(() => undefined);
+      });
+      await expect(write).rejects.toThrow(failure.aborted);
+      expect(await seen(under, 'aborted')).toEqual({ lines: 0, stored: 0 });
+      expect(await owner.kept()).toBe(0);
     } finally {
       await owner.close();
       await under.store.close();

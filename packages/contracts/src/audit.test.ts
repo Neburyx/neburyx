@@ -434,14 +434,14 @@ describe('what waits for the commit of a transaction', () => {
   it('runs once on COMMIT, however often the commit is reported', () => {
     const { held, ran } = waiting();
     expect(ran).toEqual([]);
-    held.committed('COMMIT');
+    expect(held.committed('COMMIT')).toBe(true);
     held.committed('COMMIT');
     expect(ran).toEqual(['copy']);
   });
 
   it.each(['ROLLBACK', undefined])('never runs when the COMMIT answers %s', (command) => {
     const { held, ran } = waiting();
-    held.committed(command);
+    expect(held.committed(command)).toBe(false);
     held.committed('COMMIT');
     expect(ran).toEqual([]);
   });

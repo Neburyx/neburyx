@@ -194,7 +194,7 @@ export function createPgSavedListStore(context: StoreContext, deps: Deps = defau
           throw error;
         }
         try {
-          held.committed((await client.query('COMMIT', [])).command);
+          if (!held.committed((await client.query('COMMIT', [])).command)) throw new SavedListStoreError();
         } catch (error) {
           await rollBack();
           throw isUniqueViolation(error) ? new SavedListTakenError() : new SavedListStoreError();

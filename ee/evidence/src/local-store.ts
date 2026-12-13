@@ -191,8 +191,11 @@ export function createLocalEvidencePackStore(options: { readonly directory: stri
           const held = auditTransaction((text, values) => client.query(text, values));
           await inTransaction(record, held.transaction);
           commitSent = true;
-          held.committed((await client.query('COMMIT')).command);
-          return record;
+          const { command } = await client.query('COMMIT');
+          if (held.committed(command)) return record;
+          // a transaction the server rolled back stored nothing, so its file goes; any other answer leaves the outcome unknown and the file stays
+          if (command === 'ROLLBACK') commitSent = false;
+          throw new Error('the evidence pack record was not committed');
         } catch (error) {
           // a rollback that fails leaves the connection unusable: it is not given back to the pool
           await client.query('ROLLBACK').catch(() => {
