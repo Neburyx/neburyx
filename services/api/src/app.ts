@@ -12,6 +12,7 @@ import Fastify, {
 } from 'fastify';
 import { setMaxListeners } from 'node:events';
 import { AppError, RequestCancelled, codeForFailure, detailsOf, errorResponse, errorStatus } from './errors.js';
+import { localPrincipalResolver, principalOf, resolvePrincipals } from './identity/request-principal.js';
 import type { AppStore } from './app-store.js';
 import { deriveReferenceKeys, type ReferenceKeys } from './reference/keys.js';
 import { canonicalLookup, canonicalOpen } from './reference/resolve.js';
@@ -337,7 +338,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   // installed before any route exists, so a route added anywhere is seen; only the web build's file routes are skipped
   let registeringWebFiles = false;
   app.addHook('onRoute', (route) => {
-    if (registeringWebFiles) return;
+    if (registeringWebFiles) {
+      route.config = { ...route.config, permission: 'public' };
+      return;
+    }
     for (const method of [route.method].flat()) registered.push({ method, url: route.url, permission: route.config?.permission });
     if (!route.url.startsWith(API_PREFIX) && !PROBE_PATHS.has(route.url)) return;
     const headIsGenerated = getRoutesWithHead.has(route.url);
@@ -369,6 +373,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     }
     return undefined;
   });
+
+  resolvePrincipals(app, options.seams?.principals ?? options.extension?.principalResolver?.() ?? localPrincipalResolver(options.store));
 
   app.addHook('onResponse', async (request, reply) => {
     logCompleted(request, reply, false);
@@ -407,10 +413,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.addHook('onClose', async () => limiter.close());
   const access = createSourceAccess({ mapping, seams: options.seams ?? communitySeams(), logger: options.logger, limiter });
 
-  app.get('/v1/me', { exposeHeadRoute: false, config: { permission: 'principal' } }, async () => {
+  app.get('/v1/me', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
+    const principal = principalOf(request);
     const [identity, rows] = await Promise.all([options.store.current(), options.store.listSources()]);
     const sources = summariesOf(rows, mapping, undefined, options.referenceKeys).map((source) => ({ sourceId: source.id, viewSensitive: true, synthetic: source.synthetic }));
-    return meResponseSchema.parse({ ...identity, edition: options.edition ?? (options.extension === undefined ? 'community' : 'enterprise'), sources });
+    return meResponseSchema.parse({ ...identity, principal, edition: options.edition ?? (options.extension === undefined ? 'community' : 'enterprise'), sources });
   });
 
   app.get('/v1/me/preferences', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {

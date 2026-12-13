@@ -153,7 +153,7 @@ describe('framework failures', () => {
 describe('hostile errors and details', () => {
   it('falls back to INTERNAL_ERROR when reading the error status throws', async () => {
     const server = await app();
-    server.get('/v1/test/hostile-status', async () => {
+    server.get('/v1/test/hostile-status', { config: { permission: 'public' } }, async () => {
       const error = new Error('x');
       Object.defineProperty(error, 'statusCode', {
         get() {
@@ -172,7 +172,7 @@ describe('hostile errors and details', () => {
 
   it('drops details held behind a throwing getter on the AppError itself', async () => {
     const server = await app();
-    server.get('/v1/test/hostile-getter', async () => {
+    server.get('/v1/test/hostile-getter', { config: { permission: 'public' } }, async () => {
       const error = new AppError('QUERY_BUDGET_EXCEEDED');
       Object.defineProperty(error, 'details', {
         get() {
@@ -191,7 +191,7 @@ describe('hostile errors and details', () => {
 
   it('drops details whose inspection throws and still answers with the code', async () => {
     const server = await app();
-    server.get('/v1/test/hostile-details', async () => {
+    server.get('/v1/test/hostile-details', { config: { permission: 'public' } }, async () => {
       const trap = (): never => {
         throw new Error(`${CYPHER} for ${IDENTIFIER}`);
       };

@@ -69,17 +69,18 @@ function deferred(): { readonly promise: Promise<void>; readonly release: () => 
 
 async function app(): ReturnType<typeof buildApp> {
   const server = await buildApp({ webRoot, logger: createLogger({ write: record }), store: memoryAppStore() });
-  server.get('/v1/test/query', async () => ({ ok: true }));
-  server.post('/v1/test/echo', async () => ({ ok: true }));
-  server.get('/v1/test/boom', async () => {
+  server.get('/v1/test/query', { config: { permission: 'public' } }, async () => ({ ok: true }));
+  server.post('/v1/test/echo', { config: { permission: 'public' } }, async () => ({ ok: true }));
+  server.get('/v1/test/boom', { config: { permission: 'public' } }, async () => {
     throw Object.assign(new Error(`failed for ${EMAIL} ${IBAN}`), { name: `Error-${NATIONAL_ID}` });
   });
-  server.post('/v1/test/log-input', async (request) => {
+  server.post('/v1/test/log-input', { config: { permission: 'public' } }, async (request) => {
     request.log.info({ body: request.body, query: request.query, headers: request.headers }, 'logged by mistake');
     request.log.warn({ err: new Error(`failed for ${EMAIL}`), req: { url: request.url } }, 'also by mistake');
     return { ok: true };
   });
   server.route({
+    config: { permission: 'public' },
     method: ['GET', 'HEAD'],
     url: '/v1/test/stream-error',
     handler: async (_request, reply) => {
@@ -228,7 +229,7 @@ describe('failures before a request exists', () => {
     const server = await app();
     const entered = deferred();
     const release = deferred();
-    server.get('/v1/test/hold', async () => {
+    server.get('/v1/test/hold', { config: { permission: 'public' } }, async () => {
       entered.release();
       await release.promise;
       return { ok: true };
@@ -262,7 +263,7 @@ describe('requests that fail after they were created', () => {
     const entered = deferred();
     const release = deferred();
     const { server, port } = await listening((added) => {
-      added.post('/v1/test/hold-body', async () => {
+      added.post('/v1/test/hold-body', { config: { permission: 'public' } }, async () => {
         entered.release();
         await release.promise;
         return { ok: true };
@@ -280,7 +281,7 @@ describe('requests that fail after they were created', () => {
 
   it('answers malformed chunked framing with the request’s own trace ID and one completion line', async () => {
     const { server, port } = await listening((added) => {
-      added.post('/v1/test/hold-body', async () => ({ ok: true }));
+      added.post('/v1/test/hold-body', { config: { permission: 'public' } }, async () => ({ ok: true }));
     });
     const socket = connect(port, '127.0.0.1');
     const received: Buffer[] = [];
@@ -324,11 +325,11 @@ describe('pipelined requests', () => {
     const releaseFirst = deferred();
     const secondCreated = deferred();
     let secondId = '';
-    server.get('/v1/test/first', async () => {
+    server.get('/v1/test/first', { config: { permission: 'public' } }, async () => {
       await releaseFirst.promise;
       return { ok: true };
     });
-    server.post('/v1/test/second', async () => ({ ok: true }));
+    server.post('/v1/test/second', { config: { permission: 'public' } }, async () => ({ ok: true }));
     server.addHook('onRequest', async (request) => {
       if (request.url !== '/v1/test/second') return;
       secondId = request.id;
@@ -381,7 +382,7 @@ describe('parser failures next to other responses', () => {
   it('answers a parser failure in a HEAD request’s own framing without a body', async () => {
     const release = deferred();
     const { server, port } = await listening((added) => {
-      added.get('/v1/test/hold', async () => {
+      added.get('/v1/test/hold', { config: { permission: 'public' } }, async () => {
         await release.promise;
         return { ok: true };
       });
@@ -402,7 +403,7 @@ describe('parser failures next to other responses', () => {
     const entered = deferred();
     const release = deferred();
     const { server, port } = await listening((added) => {
-      added.get('/v1/test/hold', async () => {
+      added.get('/v1/test/hold', { config: { permission: 'public' } }, async () => {
         entered.release();
         await release.promise;
         return { ok: true };
@@ -450,7 +451,7 @@ describe('parser failures next to other responses', () => {
   it('answers garbage after a streaming response only once that response has ended', async () => {
     const endStream = deferred();
     const { server, port } = await listening((added) => {
-      added.get('/v1/test/streaming', async (_request, reply) => {
+      added.get('/v1/test/streaming', { config: { permission: 'public' } }, async (_request, reply) => {
         const stream = new Readable({ read: () => undefined });
         stream.push('first chunk');
         void endStream.promise.then(() => stream.push(null));
@@ -476,7 +477,7 @@ describe('parser failures next to other responses', () => {
 
   it('cuts the connection when the framing error belongs to a request whose response has started', async () => {
     const { server, port } = await listening((added) => {
-      added.get('/v1/test/streaming-open', async (_request, reply) => {
+      added.get('/v1/test/streaming-open', { config: { permission: 'public' } }, async (_request, reply) => {
         const stream = new Readable({ read: () => undefined });
         stream.push('first chunk');
         return reply.send(stream);
@@ -520,7 +521,7 @@ describe('pipelined requests with a pending earlier response', () => {
     const secondCreated = deferred();
     let secondId = '';
     firstRoute(server, firstDone.release);
-    server.post('/v1/test/second', async () => ({ ok: true }));
+    server.post('/v1/test/second', { config: { permission: 'public' } }, async () => ({ ok: true }));
     server.addHook('onRequest', async (request) => {
       if (request.url !== '/v1/test/second') return;
       secondId = request.id;
@@ -552,7 +553,7 @@ describe('pipelined requests with a pending earlier response', () => {
   it('waits for a first response that has not started', async () => {
     const release = deferred();
     const run = await secondRequestWithBadFraming((server) => {
-      server.get('/v1/test/first', async () => {
+      server.get('/v1/test/first', { config: { permission: 'public' } }, async () => {
         await release.promise;
         return { ok: true };
       });
@@ -575,7 +576,7 @@ describe('pipelined requests with a pending earlier response', () => {
     process.on('warning', onWarning);
     const release = deferred();
     const run = await secondRequestWithBadFraming((server) => {
-      server.get('/v1/test/first', async () => {
+      server.get('/v1/test/first', { config: { permission: 'public' } }, async () => {
         await release.promise;
         return { ok: true };
       });
@@ -593,7 +594,7 @@ describe('pipelined requests with a pending earlier response', () => {
   it('waits for a first response that is streaming', async () => {
     const end = deferred();
     const run = await secondRequestWithBadFraming((server) => {
-      server.get('/v1/test/first', async (_request, reply) => {
+      server.get('/v1/test/first', { config: { permission: 'public' } }, async (_request, reply) => {
         const stream = new Readable({ read: () => undefined });
         stream.push('first chunk');
         void end.promise.then(() => stream.push(null));
@@ -652,7 +653,7 @@ describe('trace IDs', () => {
     const gates = { first: deferred(), second: deferred() };
     const entered = { first: deferred(), second: deferred() };
     for (const label of ['first', 'second'] as const) {
-      server.get(`/v1/test/overlap-${label}`, async (request) => {
+      server.get(`/v1/test/overlap-${label}`, { config: { permission: 'public' } }, async (request) => {
         entered[label].release();
         await gates[label].promise;
         request.log.info({ event: 'test.overlap', label }, 'overlapping handler');

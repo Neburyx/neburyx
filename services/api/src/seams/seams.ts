@@ -1,4 +1,4 @@
-import type { AskClassifier, AuditSink, CaseSummarizer, EvidencePackStore, MeResponse } from '@neburyx/contracts';
+import type { AskClassifier, AuditSink, CaseSummarizer, EvidencePackStore, MeResponse, PrincipalResolver } from '@neburyx/contracts';
 
 export type Principal = MeResponse['principal'];
 
@@ -83,6 +83,8 @@ export interface Seams {
   /** Where the event of a read of a source goes: awaited, and a failure refuses the read, so no data leaves without its stored event. It is required: a seam without a durable writer is a type error, never a quiet queued path. The application's wiring sets it to the built-in store; a test or the `init` command names its writer. */
   readonly readAudit: AuditSink;
   readonly coordinator: Coordinator;
+  /** Who a request is made by; absent, the extension's resolver when it has one, else the one local person. */
+  readonly principals?: PrincipalResolver;
   /** Where Ask classifies a question; absent, the application uses the Community default, which says Ask is unavailable. */
   readonly askClassifier?: AskClassifier;
   /** Where the case summary is drafted; absent, the application uses the Community default, which says the summary is unavailable. */

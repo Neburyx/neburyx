@@ -8,6 +8,13 @@ const STORE_CONTEXT = {} as StoreContext;
 const noStores = (log: string[], name: string): MountedStores => ({ close: () => { log.push(`close ${name}`); return Promise.resolve(); }, stopRuns: () => { log.push(`stop ${name}`); return Promise.resolve(); } });
 
 describe('composeProfileExtensions', () => {
+  it('takes one resolver of the person, and refuses two that differ', () => {
+    const resolver = () => undefined;
+    const member = (name: string, principalResolver: () => undefined): ProfileExtension => ({ name, routeGroups: [], principalResolver });
+    expect(composeProfileExtensions([member('a', resolver), member('b', resolver)]).principalResolver).toBe(resolver);
+    expect(() => composeProfileExtensions([member('a', resolver), member('b', () => undefined)])).toThrow("'principalResolver'");
+  });
+
   it('calls every attach hook on each member', () => {
     const seen: string[] = [];
     const member = (name: string): ProfileExtension => ({ name, routeGroups: [], attachLogger: () => seen.push(`logger ${name}`), attachAudit: () => seen.push(`audit ${name}`), attachDurableAudit: () => seen.push(`durable ${name}`), attachRecordQueue: () => seen.push(`queue ${name}`) });

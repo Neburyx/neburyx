@@ -104,7 +104,7 @@ describe('the committed openapi.json on the epoch header of the assistant turn',
 describe('a probe route at the root', () => {
   it('is reported by name when it is not in the document', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 'x' }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
     const document = fixtureDocument({});
     delete document.paths['/healthz'];
     expect(await checkOperations(server, document)).toEqual([{ route: 'GET /healthz', problem: 'the route is not in the document' }]);
@@ -116,7 +116,7 @@ describe('a probe route at the root', () => {
       logger: createLogger({ write: () => undefined }),
       store: memoryAppStore(),
     });
-    server.get('/v1/test/thing', async () => ({ name: 'x' }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
     const document = fixtureDocument({});
     document.components.schemas['HealthResponse'] = { type: 'object', required: ['alive'], properties: { alive: { type: 'boolean' } }, additionalProperties: false };
     expect(await checkOperations(server, document)).toEqual([{ route: 'GET /healthz', problem: 'the response does not match the document' }]);
@@ -145,7 +145,7 @@ describe('GET /readyz when it is not ready', () => {
 describe('a route that disagrees with its document', () => {
   it('is reported by name when the body does not match the schema', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 5 }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 5 }));
     expect(await checkOperations(server, fixtureDocument({}))).toEqual([
       { route: 'GET /v1/test/thing', problem: 'the response does not match the document' },
     ]);
@@ -153,8 +153,8 @@ describe('a route that disagrees with its document', () => {
 
   it('judges each route against the schema it shares with another, and reports only the one that does not match', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 5 }));
-    server.get('/v1/test/twin', async () => ({ name: 'x' }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 5 }));
+    server.get('/v1/test/twin', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
     const sameSchema = fixtureDocument({}).paths['/v1/test/thing'];
     expect(await checkOperations(server, fixtureDocument({ '/v1/test/twin': sameSchema }))).toEqual([
       { route: 'GET /v1/test/thing', problem: 'the response does not match the document' },
@@ -163,7 +163,7 @@ describe('a route that disagrees with its document', () => {
 
   it('is reported by name when the status is not documented', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async (_request, reply) => reply.code(201).send({ name: 'x' }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async (_request, reply) => reply.code(201).send({ name: 'x' }));
     expect(await checkOperations(server, fixtureDocument({}))).toEqual([
       { route: 'GET /v1/test/thing', problem: 'status 201 is not documented' },
     ]);
@@ -171,8 +171,8 @@ describe('a route that disagrees with its document', () => {
 
   it('is reported by name when the route is not in the document at all', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 'x' }));
-    server.get('/v1/test/extra', async () => ({ name: 'x' }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
+    server.get('/v1/test/extra', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
     expect(await checkOperations(server, fixtureDocument({}))).toEqual([
       { route: 'GET /v1/test/extra', problem: 'the route is not in the document' },
     ]);
@@ -180,8 +180,8 @@ describe('a route that disagrees with its document', () => {
 
   it('is reported when a documented operation with a path parameter has no example', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 'x' }));
-    server.get('/v1/test/item/:id', async () => ({ name: 'x' }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
+    server.get('/v1/test/item/:id', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
     const document = fixtureDocument({ '/v1/test/item/{id}': { get: { responses: { '200': {} } } } });
     expect(await checkOperations(server, document)).toEqual([
       { route: 'GET /v1/test/item/{id}', problem: 'the operation has no example request' },
@@ -190,13 +190,13 @@ describe('a route that disagrees with its document', () => {
 
   it('passes when the route matches its document', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 'x' }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
     expect(await checkOperations(server, fixtureDocument({}))).toEqual([]);
   });
 
   it('reports an error response that does not match ErrorResponse', async () => {
     const server = await app();
-    server.get('/v1/test/bad-error', async (_request, reply) => reply.code(400).send({ statusCode: 400, error: 'Bad Request' }));
+    server.get('/v1/test/bad-error', { config: { permission: 'public' } }, async (_request, reply) => reply.code(400).send({ statusCode: 400, error: 'Bad Request' }));
     expect(await checkErrorResponses(server, fixtureDocument({}), [{ method: 'GET', url: '/v1/test/bad-error' }])).toEqual([
       { route: 'GET /v1/test/bad-error', problem: 'the error response does not match ErrorResponse' },
     ]);
@@ -207,12 +207,12 @@ describe('a document the check cannot trust', () => {
   it('follows a reference to a component schema, and reports a body that does not match it', async () => {
     const document = fixtureDocument(referencing({ $ref: '#/components/schemas/Thing' }));
     const good = await app();
-    good.get('/v1/test/thing', async () => ({ name: 'x' }));
-    good.get('/v1/test/ref', async () => ({ name: 'x' }));
+    good.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
+    good.get('/v1/test/ref', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
     expect(await checkOperations(good, document)).toEqual([]);
     const bad = await app();
-    bad.get('/v1/test/thing', async () => ({ name: 'x' }));
-    bad.get('/v1/test/ref', async () => ({ name: 5 }));
+    bad.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
+    bad.get('/v1/test/ref', { config: { permission: 'public' } }, async () => ({ name: 5 }));
     expect(await checkOperations(bad, document)).toEqual([
       { route: 'GET /v1/test/ref', problem: 'the response does not match the document' },
     ]);
@@ -220,8 +220,8 @@ describe('a document the check cannot trust', () => {
 
   it('reports a reference that cannot be resolved instead of passing', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 'x' }));
-    server.get('/v1/test/ref', async () => ({ name: 'x' }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
+    server.get('/v1/test/ref', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
     const failures = await checkOperations(server, fixtureDocument(referencing({ $ref: '#/components/schemas/Missing' })));
     expect(failures).toHaveLength(1);
     expect(failures[0]).toMatchObject({ route: 'GET /v1/test/ref' });
@@ -230,9 +230,9 @@ describe('a document the check cannot trust', () => {
 
   it('reports a reference that cannot be resolved on every route that uses it', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 'x' }));
-    server.get('/v1/test/ref', async () => ({ name: 'x' }));
-    server.get('/v1/test/ref-again', async () => ({ name: 'x' }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
+    server.get('/v1/test/ref', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
+    server.get('/v1/test/ref-again', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
     const missing = { $ref: '#/components/schemas/Missing' };
     const again = { '/v1/test/ref-again': referencing(missing)['/v1/test/ref'] };
     const failures = await checkOperations(server, fixtureDocument({ ...referencing(missing), ...again }));
@@ -242,8 +242,8 @@ describe('a document the check cannot trust', () => {
 
   it('reports a schema that uses a format it cannot check', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 'x' }));
-    server.get('/v1/test/ref', async () => ({ name: 'x' }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
+    server.get('/v1/test/ref', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
     const document = fixtureDocument(referencing({ $ref: '#/components/schemas/Email' }));
     document.components.schemas['Email'] = { type: 'object', properties: { name: { type: 'string', format: 'email' } } };
     expect(await checkOperations(server, document)).toEqual([
@@ -253,12 +253,12 @@ describe('a document the check cannot trust', () => {
 
   it('validates a date-time format and reports a value that is not a UTC ISO-8601 time', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 'x' }));
-    server.get('/v1/test/ref', async () => ({ at: '2026-11-01T10:00:00.250Z' }));
-    server.get('/v1/test/stamp', async () => ({ at: 'yesterday' }));
-    server.get('/v1/test/offset', async () => ({ at: '2026-11-01T10:00:00+02:00' }));
-    server.get('/v1/test/impossible-date', async () => ({ at: '2026-02-30T10:00:00Z' }));
-    server.get('/v1/test/hour-24', async () => ({ at: '2026-11-01T24:00:00Z' }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
+    server.get('/v1/test/ref', { config: { permission: 'public' } }, async () => ({ at: '2026-11-01T10:00:00.250Z' }));
+    server.get('/v1/test/stamp', { config: { permission: 'public' } }, async () => ({ at: 'yesterday' }));
+    server.get('/v1/test/offset', { config: { permission: 'public' } }, async () => ({ at: '2026-11-01T10:00:00+02:00' }));
+    server.get('/v1/test/impossible-date', { config: { permission: 'public' } }, async () => ({ at: '2026-02-30T10:00:00Z' }));
+    server.get('/v1/test/hour-24', { config: { permission: 'public' } }, async () => ({ at: '2026-11-01T24:00:00Z' }));
     const stamp = { type: 'object', required: ['at'], properties: { at: { type: 'string', format: 'date-time' } }, additionalProperties: false };
     const respond = (schema: unknown): Record<string, unknown> => ({ get: { responses: { '200': { content: { 'application/json': { schema } } } } } });
     const document = fixtureDocument({
@@ -278,9 +278,9 @@ describe('a document the check cannot trust', () => {
 
   it('validates a uuid format and reports a value that is not a UUID', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 'x' }));
-    server.get('/v1/test/ref', async () => ({ id: '0192f000-0000-7000-8000-000000000001' }));
-    server.get('/v1/test/stamp', async () => ({ id: 'not-a-uuid' }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
+    server.get('/v1/test/ref', { config: { permission: 'public' } }, async () => ({ id: '0192f000-0000-7000-8000-000000000001' }));
+    server.get('/v1/test/stamp', { config: { permission: 'public' } }, async () => ({ id: 'not-a-uuid' }));
     const identifier = { type: 'object', required: ['id'], properties: { id: { type: 'string', format: 'uuid' } }, additionalProperties: false };
     const respond = (schema: unknown): Record<string, unknown> => ({ get: { responses: { '200': { content: { 'application/json': { schema } } } } } });
     const document = fixtureDocument({ '/v1/test/ref': respond(identifier), '/v1/test/stamp': respond(identifier) });
@@ -289,8 +289,8 @@ describe('a document the check cannot trust', () => {
 
   it.each(['toString', 'constructor', '__proto__', 'hasOwnProperty', 'valueOf'])('still refuses the unsupported format named %s', async (format) => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 'x' }));
-    server.get('/v1/test/ref', async () => ({ name: 'x' }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
+    server.get('/v1/test/ref', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
     const document = fixtureDocument(referencing({ $ref: '#/components/schemas/Odd' }));
     document.components.schemas['Odd'] = { type: 'object', properties: { name: { type: 'string', format } } };
     expect(await checkOperations(server, document)).toEqual([
@@ -300,8 +300,8 @@ describe('a document the check cannot trust', () => {
 
   it('reports a response that is not JSON and a body the document does not describe', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async (_request, reply) => reply.type('text/plain').send('{"name":"x"}'));
-    server.get('/v1/test/empty', async () => ({ unexpected: true }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async (_request, reply) => reply.type('text/plain').send('{"name":"x"}'));
+    server.get('/v1/test/empty', { config: { permission: 'public' } }, async () => ({ unexpected: true }));
     const document = fixtureDocument({ '/v1/test/empty': { get: { responses: { '200': {} } } } });
     expect(await checkOperations(server, document)).toEqual([
       { route: 'GET /v1/test/thing', problem: 'the response is not JSON' },
@@ -311,8 +311,8 @@ describe('a document the check cannot trust', () => {
 
   it('reports invalid JSON and a media type that only starts like JSON', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async (_request, reply) => reply.type('application/json').send('{not json'));
-    server.get('/v1/test/ref', async (_request, reply) => reply.type('application/json-not-really').send('{"name":"x"}'));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async (_request, reply) => reply.type('application/json').send('{not json'));
+    server.get('/v1/test/ref', { config: { permission: 'public' } }, async (_request, reply) => reply.type('application/json-not-really').send('{"name":"x"}'));
     const document = fixtureDocument(referencing({}));
     expect(await checkOperations(server, document)).toEqual([
       { route: 'GET /v1/test/thing', problem: 'the response body is not valid JSON' },
@@ -322,10 +322,10 @@ describe('a document the check cannot trust', () => {
 
   it('reports an undocumented explicit HEAD route, a GET documented only through HEAD, and a TRACE operation it cannot satisfy', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 'x' }));
-    server.route({ method: 'HEAD', url: '/v1/test/head-only', handler: async () => '' });
-    server.get('/v1/test/get-with-head-documented', async () => ({ name: 'x' }));
-    server.route({ method: 'TRACE', url: '/v1/test/traced', handler: async () => ({ unexpected: true }) });
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
+    server.route({ method: 'HEAD', url: '/v1/test/head-only', config: { permission: 'public' }, handler: async () => '' });
+    server.get('/v1/test/get-with-head-documented', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
+    server.route({ method: 'TRACE', url: '/v1/test/traced', config: { permission: 'public' }, handler: async () => ({ unexpected: true }) });
     const document = fixtureDocument({
       '/v1/test/get-with-head-documented': { head: { responses: { '200': {} } } },
       '/v1/test/traced': { trace: { responses: { '200': {} } } },
@@ -339,8 +339,8 @@ describe('a document the check cannot trust', () => {
 
   it('reports an explicit HEAD declared in the same call as a GET', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 'x' }));
-    server.route({ method: ['GET', 'HEAD'], url: '/v1/test/both', handler: async () => '' });
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
+    server.route({ method: ['GET', 'HEAD'], url: '/v1/test/both', config: { permission: 'public' }, handler: async () => '' });
     const document = fixtureDocument({ '/v1/test/both': { get: { responses: { '200': {} } } } });
     expect(await checkOperations(server, document)).toEqual([
       { route: 'HEAD /v1/test/both', problem: 'the route is not in the document' },
@@ -349,7 +349,7 @@ describe('a document the check cannot trust', () => {
 
   it('reports a path item reference instead of skipping it', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 'x' }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
     const document = fixtureDocument({ '/v1/test/shared': { $ref: '#/paths/~1v1~1test~1thing' } });
     expect(await checkOperations(server, document)).toEqual([
       { route: '/v1/test/shared', problem: 'a path item $ref is not supported by the contract check' },
@@ -358,7 +358,7 @@ describe('a document the check cannot trust', () => {
 
   it('reports an unknown member of a path item', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 'x' }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
     const document = fixtureDocument({ '/v1/test/odd': { connect: { responses: {} }, 'x-note': 'fine' } });
     expect(await checkOperations(server, document)).toEqual([
       { route: '/v1/test/odd', problem: 'the path item has an unknown member connect' },
@@ -367,7 +367,7 @@ describe('a document the check cannot trust', () => {
 
   it('reports a malformed operation', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 'x' }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
     const document = fixtureDocument({ '/v1/test/broken': { post: { responses: 'none' } } });
     expect(await checkOperations(server, document)).toEqual([
       { route: 'POST /v1/test/broken', problem: 'the operation is malformed in the document' },
@@ -376,9 +376,9 @@ describe('a document the check cannot trust', () => {
 
   it('finds a route that a plugin registers', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 'x' }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
     await server.register(async (instance) => {
-      instance.get('/v1/test/from-plugin', async () => ({ name: 'x' }));
+      instance.get('/v1/test/from-plugin', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
     });
     expect(await checkOperations(server, fixtureDocument({}))).toEqual([
       { route: 'GET /v1/test/from-plugin', problem: 'the route is not in the document' },
@@ -388,7 +388,7 @@ describe('a document the check cannot trust', () => {
   it('finds a plugin route even when the document has no operations at all', async () => {
     const server = await app();
     void server.register(async (instance) => {
-      instance.get('/v1/test/from-plugin', async () => ({ name: 'x' }));
+      instance.get('/v1/test/from-plugin', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
     });
     const empty = parseDocument({
       paths: { '/healthz': committed.paths['/healthz'], '/readyz': committed.paths['/readyz'], '/v1/me': committed.paths['/v1/me'], '/v1/ai/status': committed.paths['/v1/ai/status'], '/v1/evidence-packs': committed.paths['/v1/evidence-packs'], '/v1/evidence-packs/status': committed.paths['/v1/evidence-packs/status'], '/v1/investigations/{id}/evidence-packs': committed.paths['/v1/investigations/{id}/evidence-packs'], '/v1/evidence-packs/{id}': committed.paths['/v1/evidence-packs/{id}'], '/v1/evidence-packs/{id}/download': committed.paths['/v1/evidence-packs/{id}/download'], '/v1/lookup/destinations': committed.paths['/v1/lookup/destinations'], '/v1/watchlists': committed.paths['/v1/watchlists'], '/v1/assistant/turns': committed.paths['/v1/assistant/turns'], '/v1/assistant/investigations/{id}/thread': committed.paths['/v1/assistant/investigations/{id}/thread'], '/v1/assistant/investigations/{id}/thread/clear': committed.paths['/v1/assistant/investigations/{id}/thread/clear'], '/v1/me/preferences': committed.paths['/v1/me/preferences'], '/v1/sources': committed.paths['/v1/sources'], '/v1/sources/{id}/profile': committed.paths['/v1/sources/{id}/profile'], '/v1/sources/{id}/test': committed.paths['/v1/sources/{id}/test'] },
@@ -417,8 +417,8 @@ describe('a document the check cannot trust', () => {
 
   it('checks an explicitly documented HEAD or OPTIONS operation', async () => {
     const server = await app();
-    server.get('/v1/test/thing', async () => ({ name: 'x' }));
-    server.options('/v1/test/preflight', async () => ({ unexpected: true }));
+    server.get('/v1/test/thing', { config: { permission: 'public' } }, async () => ({ name: 'x' }));
+    server.options('/v1/test/preflight', { config: { permission: 'public' } }, async () => ({ unexpected: true }));
     const document = fixtureDocument({ '/v1/test/preflight': { options: { responses: { '200': {} } } } });
     expect(await checkOperations(server, document)).toEqual([
       { route: 'OPTIONS /v1/test/preflight', problem: 'the response has a body the document does not describe' },
@@ -427,10 +427,10 @@ describe('a document the check cannot trust', () => {
 
   it('reports an error body that is valid in shape but has the wrong status or the wrong trace ID', async () => {
     const server = await app();
-    server.get('/v1/test/wrong-status', async (_request, reply) =>
+    server.get('/v1/test/wrong-status', { config: { permission: 'public' } }, async (_request, reply) =>
       reply.code(500).header('x-trace-id', 'tr-1').send({ error: { code: 'NOT_FOUND', message: 'Not found.', retryable: false, traceId: 'tr-1' } }),
     );
-    server.get('/v1/test/wrong-trace', async (_request, reply) =>
+    server.get('/v1/test/wrong-trace', { config: { permission: 'public' } }, async (_request, reply) =>
       reply.code(404).header('x-trace-id', 'tr-2').send({ error: { code: 'NOT_FOUND', message: 'Not found.', retryable: false, traceId: 'tr-1' } }),
     );
     expect(
@@ -446,7 +446,7 @@ describe('a document the check cannot trust', () => {
 
   it('reports an error response that is not served as JSON', async () => {
     const server = await app();
-    server.get('/v1/test/text-error', async (_request, reply) =>
+    server.get('/v1/test/text-error', { config: { permission: 'public' } }, async (_request, reply) =>
       reply.code(404).type('text/plain').header('x-trace-id', 'tr-1').send(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Not found.', retryable: false, traceId: 'tr-1' } })),
     );
     expect(await checkErrorResponses(server, fixtureDocument({}), [{ method: 'GET', url: '/v1/test/text-error' }])).toEqual([
@@ -456,10 +456,10 @@ describe('a document the check cannot trust', () => {
 
   it('reports an error body with a message or details that the code does not allow', async () => {
     const server = await app();
-    server.get('/v1/test/leaky', async (_request, reply) =>
+    server.get('/v1/test/leaky', { config: { permission: 'public' } }, async (_request, reply) =>
       reply.code(403).header('x-trace-id', 'tr-1').send({ error: { code: 'ACCESS_DENIED', message: 'MATCH (n) RETURN n', retryable: false, traceId: 'tr-1' } }),
     );
-    server.get('/v1/test/foreign-details', async (_request, reply) =>
+    server.get('/v1/test/foreign-details', { config: { permission: 'public' } }, async (_request, reply) =>
       reply.code(403).header('x-trace-id', 'tr-1').send({
         error: { code: 'ACCESS_DENIED', message: 'You do not have access to this.', retryable: false, traceId: 'tr-1', details: { maxPage: 50 } },
       }),

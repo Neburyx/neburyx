@@ -14,6 +14,7 @@ import type { EvidencePackStore } from './evidence-store.js';
 import type { CapturedView } from './evidence-capture.js';
 import type { PresetTemplate } from './mapping.js';
 import type { PatternDefinition } from './pattern.js';
+import type { MeResponse } from './me.js';
 
 /** What a list route binds a cursor to; a request that differs in any member cannot use the cursor. `source` is null for a list that is not scoped to one source. */
 export interface ExtensionCursorBinding {
@@ -42,6 +43,18 @@ export interface InvestigationLabel {
 }
 
 export type ExtensionRoutePermission = 'public' | 'principal';
+
+export interface PrincipalRequest {
+  readonly method: string;
+  readonly cookie: string | undefined;
+  readonly origin: string | undefined;
+  readonly clientAddress: string;
+}
+
+/** Who a request is made by; undefined when it names nobody. */
+export interface PrincipalResolver {
+  readonly resolve: (request: PrincipalRequest) => Promise<MeResponse['principal'] | undefined>;
+}
 
 export interface ExtensionRequest {
   readonly principalId: string;
@@ -458,6 +471,8 @@ export interface ExtensionTaskContext {
 export interface ProfileExtension {
   readonly name: string;
   readonly routeGroups: readonly ExtensionRouteGroup[];
+  /** Read once, after `configure` and `openStores`; undefined keeps the Community default, the one local person. */
+  readonly principalResolver?: () => PrincipalResolver | undefined;
   /** The store of evidence packs, once the extension has opened it; absent before that and when the settings leave packs unavailable. A store given to the application through its seams wins over it, and the Community default is used when there is none. */
   readonly evidencePacks?: () => EvidencePackStore | undefined;
   /** The tasks of the job runner that this extension provides, asked for once at start-up; absent, it provides none. A task checks its own settings when it runs. */

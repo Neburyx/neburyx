@@ -24,6 +24,8 @@ import type { Identity } from './identity/identity.js';
 export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore, ExportStore, PatternStore, PreferenceStore, LookupApprovalStore {
   initialize(): Promise<void>;
   current(): Promise<Identity>;
+  /** The one person of the Community default; read once, as nothing changes it while the process runs. */
+  localPrincipal(): Promise<Identity['principal']>;
   syncSources(sources: readonly SourceModel[]): Promise<readonly string[]>;
   listSources(): Promise<readonly SourceRow[]>;
   hasActiveSource(sourceId: string): Promise<boolean>;
@@ -83,6 +85,12 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
 
   const reportPending = pendingReporter(options.onMigrationsPending);
 
+  let local: Identity['principal'] | undefined;
+  async function localPrincipal(): Promise<Identity['principal']> {
+    local ??= (await readIdentity(pool)).principal;
+    return local;
+  }
+
   async function shippedMigrations(): Promise<ReadyChecks['migrations']> {
     return reportPending(await migrationsOutcome());
   }
@@ -99,11 +107,13 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
     async initialize(): Promise<void> {
       try {
         await seedFirstStart(pool);
+        await localPrincipal();
       } catch (error) {
         throw toStartError(error);
       }
     },
     current: () => readIdentity(pool),
+    localPrincipal,
     syncSources: (sources) => syncSources(pool, sources),
     listSources: () => listSourceRows(pool),
     hasActiveSource: (sourceId) => hasActiveSource(pool, sourceId),

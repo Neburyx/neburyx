@@ -140,6 +140,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     drafts,
     initialize: () => Promise.resolve(),
     current: () => Promise.resolve(LOCAL_IDENTITY),
+    localPrincipal: () => Promise.resolve(LOCAL_IDENTITY.principal),
     syncSources: (sources: readonly SourceModel[]) => {
       if (options.failSources === true) return Promise.reject(new Error('the sources could not be written'));
       rows = sources.map((source) => rows.find((row) => row.id === source.id) ?? { id: source.id, alias: source.id, state: 'unknown', stateReason: null, synthetic: source.synthetic, lastTestAt: null });
