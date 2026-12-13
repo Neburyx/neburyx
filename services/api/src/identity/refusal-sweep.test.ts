@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AGENT_ENABLED_VARIABLE, ANONYMOUS_ACTOR_ID, errorResponseSchema, type PrincipalRequest, type PrincipalResolver } from '@neburyx/contracts';
+import { createIdentityExtension } from '@neburyx/ee-auth';
 import { createEvidenceExtension } from '@neburyx/ee-evidence';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -58,10 +59,10 @@ interface Started {
   readonly gateCalls: () => number;
 }
 
-async function coreApp(resolver: PrincipalResolver, audit: AuditSink, extension?: AppOptions['extension']): Promise<Started> {
+async function coreApp(resolver: PrincipalResolver, audit: AuditSink, extension?: AppOptions['extension'], more: Partial<AppOptions> = {}): Promise<Started> {
   const executor = new TestExecutor();
   const { store, used } = watched();
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { executor }).gate, exportFiles: createExportFileStore(exportDirectory), seams: { ...communitySeams(), principals: resolver, audit }, ...(extension === undefined ? {} : { extension, previewOn: true }) });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { executor }).gate, exportFiles: createExportFileStore(exportDirectory), seams: { ...communitySeams(), principals: resolver, audit }, ...(extension === undefined ? {} : { extension, previewOn: true }), ...more });
   return { app, used, gateCalls: () => executor.calls.length };
 }
 
@@ -72,6 +73,11 @@ async function aiApp(resolver: PrincipalResolver): Promise<Started> {
   // the start itself may read a source; only what a request does is counted
   const before = booted.gateCalls.length;
   return { app, used, gateCalls: () => booted.gateCalls.length - before };
+}
+
+/** An installation with a mode and the sign-in code mounted; who a request names is the test's to say (the code's own resolver names nobody, which its unit tests show). */
+function signInApp(mode: 'sso' | 'user_based', resolver: PrincipalResolver, audit: AuditSink, extension?: AppOptions['extension']): Promise<Started> {
+  return coreApp(resolver, audit, extension, { identity: createIdentityExtension(), mapping: { ...mapping, auth: { mode } } });
 }
 
 interface Answer {
@@ -112,6 +118,8 @@ const variants: readonly (readonly [string, (resolver: PrincipalResolver, audit:
   ['with no extension', (resolver, audit) => coreApp(resolver, audit), []],
   ['with the evidence extension', (resolver, audit) => coreApp(resolver, audit, createEvidenceExtension()), ['GET /v1/investigations/:id/evidence-packs']],
   ['with the AI extension', (resolver) => aiApp(resolver), ['POST /v1/ask', 'POST /v1/assistant/turns', 'GET /v1/agent/plan']],
+  ['in sso with the sign-in code', (resolver, audit) => signInApp('sso', resolver, audit), ['POST /v1/assistant/turns']],
+  ['in user_based with the sign-in code and evidence', (resolver, audit) => signInApp('user_based', resolver, audit, createEvidenceExtension()), ['GET /v1/investigations/:id/evidence-packs']],
 ];
 
 /** The committed contract must say of each route what the running application does. */

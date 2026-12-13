@@ -11,16 +11,18 @@ describe('the environments of the children', () => {
   });
 
   it('give migrate the migration URL and the app role and none of the other settings', () => {
-    const env = migrationEnvironment(baseEnvironment(developer), 'postgres://migrate', 'neburyx_app');
+    const env = migrationEnvironment(baseEnvironment(developer), 'postgres://migrate', 'neburyx_app', '/m.yaml');
     expect(env['DATABASE_MIGRATION_URL']).toBe('postgres://migrate');
     expect(env['DATABASE_APP_ROLE']).toBe('neburyx_app');
     for (const forbidden of ['DATABASE_URL', 'NEBURYX_CURSOR_KEY', 'NEBURYX_DB_ADMIN_PASSWORD', 'AWS_SECRET_ACCESS_KEY']) expect(env, forbidden).not.toHaveProperty(forbidden);
   });
 
-  it('give migrate the profile and the mapping path only when it is told to, and the API the profile only when one is set', () => {
-    const migrate = migrationEnvironment(baseEnvironment(developer), 'postgres://migrate', 'neburyx_app', { profile: 'enterprise', mappingPath: '/m.yaml' });
+  it('give migrate the mapping path the API is given, the profile only when one is set, and the API the profile only when one is set', () => {
+    const migrate = migrationEnvironment(baseEnvironment(developer), 'postgres://migrate', 'neburyx_app', '/m.yaml', 'enterprise');
     expect(migrate).toMatchObject({ NEBURYX_PROFILE: 'enterprise', NEBURYX_CONFIG: '/m.yaml' });
-    expect(migrationEnvironment(baseEnvironment(developer), 'postgres://migrate', 'neburyx_app')).not.toHaveProperty('NEBURYX_PROFILE');
+    const plain = migrationEnvironment(baseEnvironment(developer), 'postgres://migrate', 'neburyx_app', '/m.yaml');
+    expect(plain).not.toHaveProperty('NEBURYX_PROFILE');
+    expect(plain['NEBURYX_CONFIG']).toBe('/m.yaml');
     const settings = { databaseUrl: 'postgres://app', mappingPath: '/m.yaml', port: 4100, webRoot: '/web', cursorKey, exportDirectory: '/tmp/exports', sourceLogins: logins };
     expect(apiEnvironment(baseEnvironment(developer), { ...settings, profile: 'enterprise' })['NEBURYX_PROFILE']).toBe('enterprise');
     expect(apiEnvironment(baseEnvironment(developer), settings)).not.toHaveProperty('NEBURYX_PROFILE');

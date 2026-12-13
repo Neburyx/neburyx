@@ -1,4 +1,5 @@
 import type { AuditEvent, AuditSinkContext } from '@neburyx/contracts';
+import { createIdentityExtension } from '@neburyx/ee-auth';
 import { createEvidenceExtension } from '@neburyx/ee-evidence';
 import { composeProfileExtensions } from './profile/compose.js';
 import { defaultCatalog } from './gate/default-catalog.js';
@@ -164,6 +165,100 @@ describe('a mode in a build that has no sign-in code', () => {
     expect(result).toEqual({ exitCode: 1 });
     expect(run.errors.join('')).toBe('invalid configuration: auth.mode is set but this build has no sign-in code\n');
     expect(openStore).not.toHaveBeenCalled();
+  });
+});
+
+describe('a mode in a build with sign-in code', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'sign-in-start-'));
+  afterAll(() => rmSync(folder, { recursive: true, force: true }));
+  const fileWith = (mode: string | undefined): string => {
+    const file = join(folder, `${mode ?? 'none'}.yaml`);
+    writeFileSync(file, stringify({ ...(mode === undefined ? {} : { auth: { mode } }), sources: [] }));
+    return file;
+  };
+
+  function run(mode: string | undefined, loadIdentity: (() => Promise<ProfileExtension>) | undefined, env: Readonly<Record<string, string>> = {}) {
+    const lines: string[] = [];
+    const steps: string[] = [];
+    let loads = 0;
+    const loader: ExtensionLoader = { load: async () => ((loads += 1), { name: 'fake', routeGroups: [] }), ...(loadIdentity === undefined ? {} : { loadIdentity: () => (steps.push('loaded'), loadIdentity()) }) };
+    const openStore = vi.fn((...args: Parameters<typeof memoryAppStore>) => (steps.push('store'), memoryAppStore(...args)));
+    const started = io({ portOverride: 0, extensionLoader: loader, openStore, logger: pino({ level: 'info' }, { write: (line: string) => void lines.push(line) }) });
+    return { ...started, lines, steps, openStore, loads: () => loads, env: { ...DATABASE_ENV, NEBURYX_CONFIG: fileWith(mode), ...env } };
+  }
+
+  const identityWith = (more: Partial<ProfileExtension>): (() => Promise<ProfileExtension>) => async () => ({ ...createIdentityExtension(), ...more });
+  const secret = (): Promise<never> => Promise.reject(Object.assign(new Error('synthetic-secret-message'), { code: 'synthetic-secret-code', name: 'synthetic-secret-name' }));
+
+  it.each([
+    ['a loader of AI and evidence only', undefined, 'invalid configuration: auth.mode is set but this build has no sign-in code\n'],
+    ['a failed load', secret, 'the sign-in code could not be loaded\n'],
+    ['a failed configuration', identityWith({ configure: secret }), 'the sign-in code could not be configured\n'],
+    ['sign-in code that brings an ordinary route', identityWith({ routeGroups: [{ routes: [] }] }), 'the sign-in code could not be loaded\n'],
+    ['no resolver', identityWith({ principalResolver: () => undefined }), 'the sign-in code gave no way to know the person of a request\n'],
+    ['problems of its settings', identityWith({ configure: async () => ({ ok: false, problems: ['SOME_SETTING is missing'] }) }), 'invalid configuration: SOME_SETTING is missing\n'],
+  ])('stops the start with %s, writing nothing and listening nowhere', async (_name, loadIdentity, message) => {
+    const started = run('sso', loadIdentity);
+    expect(await start(started.env, started.io)).toEqual({ exitCode: 1 });
+    expect(started.errors.join('')).toBe(message);
+    expect(started.openStore).not.toHaveBeenCalled();
+    expect(started.lines.join('')).not.toContain('synthetic');
+  });
+
+  it('takes the resolver once, after configuration and before the store is opened, and gives exactly that one to the application', async () => {
+    const cookies: (string | undefined)[] = [];
+    const given = { resolve: async ({ cookie }: { readonly cookie: string | undefined }) => (cookies.push(cookie), { id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role: null }) };
+    let takes = 0;
+    const started = run('user_based', identityWith({ configure: async () => (started.steps.push('configured'), { ok: true }), principalResolver: () => (started.steps.push('taken'), (takes += 1), takes === 1 ? given : undefined) }));
+    const result = await start(started.env, started.io);
+    if (result.exitCode !== 0) throw new Error(started.errors.join(''));
+    expect(started.steps).toEqual(['loaded', 'configured', 'taken', 'store']);
+    const answer = await result.app.inject({ url: '/v1/me', headers: { cookie: 'who=a' } });
+    expect(answer.json()).toMatchObject({ principal: { displayName: 'Person One', role: null }, sources: [] });
+    expect([cookies, takes]).toEqual([['who=a'], 1]);
+    await result.app.close();
+  });
+
+  it('writes each warning of the sign-in code to the log, and starts', async () => {
+    const started = run('sso', identityWith({ configure: async () => ({ ok: true, warnings: [{ event: 'identity.synthetic_warning', message: 'a synthetic warning' }] }) }));
+    const result = await start(started.env, started.io);
+    if (result.exitCode !== 0) throw new Error(started.errors.join(''));
+    expect(started.lines.join('')).toContain('identity.synthetic_warning');
+    await result.app.close();
+  });
+
+  it.each(['sso', 'user_based'])('starts in %s with no provider key, no evidence setting and the agent off, refuses every person, and turns on no AI or evidence route', async (mode) => {
+    const started = run(mode, identityWith({}), { NEBURYX_AGENT_ENABLED: 'off' });
+    const result = await start(started.env, started.io);
+    if (result.exitCode !== 0) throw new Error(started.errors.join(''));
+    expect(started.loads()).toBe(0);
+    for (const url of ['/v1/me', '/v1/ai/status', '/v1/evidence-packs/status']) expect((await result.app.inject({ url })).statusCode, url).toBe(401);
+    // the core's own refusal of the assistant stays, behind the person check
+    expect((await result.app.inject({ method: 'POST', url: '/v1/assistant/turns', payload: {} })).statusCode).toBe(401);
+    for (const url of ['/', '/healthz']) expect((await result.app.inject({ url })).statusCode, url).toBe(200);
+    expect((await result.app.inject({ url: '/readyz' })).statusCode).not.toBe(401);
+    expect((await result.app.inject({ url: '/v1/auth/sign-in' })).json()).toEqual({ identityMode: mode, organization: null });
+    await result.app.close();
+  });
+
+  it('keeps the core answer of the assistant for a person, as with no extension', async () => {
+    const person = { resolve: async () => ({ id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role: 'investigator' as const }) };
+    const started = run('sso', identityWith({ principalResolver: () => person }), { NEBURYX_AGENT_ENABLED: 'off' });
+    const result = await start(started.env, started.io);
+    if (result.exitCode !== 0) throw new Error(started.errors.join(''));
+    const refused = await result.app.inject({ method: 'POST', url: '/v1/assistant/turns', payload: {} });
+    expect([refused.statusCode, refused.json().error.details?.reason]).toEqual([403, 'ai-off']);
+    await result.app.close();
+  });
+
+  it('loads no sign-in code with no mode, with the older AI switch on, and the person is the local one', async () => {
+    const started = run(undefined, secret, { NEBURYX_PROFILE: 'enterprise', NEBURYX_AGENT_ENABLED: 'off' });
+    writeFileSync(started.env.NEBURYX_CONFIG, stringify({ sources: [], ai: { preview: true } }));
+    const result = await start(started.env, started.io);
+    if (result.exitCode !== 0) throw new Error(started.errors.join(''));
+    expect([started.loads(), started.steps]).toEqual([1, ['store']]);
+    expect((await result.app.inject({ url: '/v1/me' })).json()).toMatchObject({ principal: await memoryAppStore().localPrincipal(), identityMode: 'none', edition: 'enterprise' });
+    await result.app.close();
   });
 });
 

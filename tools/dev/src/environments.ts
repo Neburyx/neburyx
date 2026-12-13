@@ -154,9 +154,9 @@ export function connectLimitMs(source: Source): number {
   return value !== undefined && /^\d+$/.test(value) ? Number(value) : DEFAULT_CONNECT_LIMIT_MS;
 }
 
-/** With the profile set, the migrate step also reads the mapping, to decide the switch and apply the migrations of the enterprise path; with none it is as it was. */
-export function migrationEnvironment(base: Environment, migrationUrl: string, appRole: string, preview?: { readonly profile: string; readonly mappingPath: string }): Environment {
-  return { ...base, DATABASE_MIGRATION_URL: migrationUrl, DATABASE_APP_ROLE: appRole, ...(preview === undefined ? {} : { [PROFILE_VARIABLE]: preview.profile, NEBURYX_CONFIG: preview.mappingPath }) };
+/** The migrate step reads the mapping the API is given, so both reach one decision about which code to load: the sign-in mode is in it, and so is half of the preview switch. */
+export function migrationEnvironment(base: Environment, migrationUrl: string, appRole: string, mappingPath: string, profile?: string): Environment {
+  return { ...base, DATABASE_MIGRATION_URL: migrationUrl, DATABASE_APP_ROLE: appRole, NEBURYX_CONFIG: mappingPath, ...(profile === undefined ? {} : { [PROFILE_VARIABLE]: profile }) };
 }
 
 export interface ApiSettings {

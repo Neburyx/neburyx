@@ -156,6 +156,8 @@ export interface AppOptions {
   readonly templateProbes?: ReadonlyMap<string, TemplateProbe> | undefined;
   /** The enterprise extension, only when the preview switch is on; its routes are mounted and `GET /v1/me` says `enterprise`. */
   readonly extension?: ProfileExtension | undefined;
+  /** The sign-in code, loaded where a mode is set: it brings its sign-in routes and none of what `extension` brings. */
+  readonly identity?: ProfileExtension;
   /** The build has the extension's code but it was not loaded (no setting asked for it): the status of evidence packs then says `not-configured`, not that the edition has none. */
   readonly extensionAvailable?: boolean;
 }
@@ -511,6 +513,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const investigationLabelLists: { current?: NonNullable<ExtensionMount['investigationLabelsFor']> } = {};
   const investigationSources: { current?: NonNullable<ExtensionMount['investigationSourceFor']> } = {};
   const aiNotesCapabilities: { current?: NonNullable<ExtensionMount['aiNotesFor']> } = {};
+  if (options.identity !== undefined) mountSignInRoutes(app, options.identity);
   if (options.extension !== undefined) {
     mountSignInRoutes(app, options.extension);
     mountExtensionRoutes(app, options.extension, {

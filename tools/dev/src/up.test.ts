@@ -74,11 +74,11 @@ const ROOT = '/repo';
 const dockerCalls = (calls: readonly Call[]): Call[] => calls.filter((call) => call.command === 'docker' || call.args.includes('compose'));
 
 describe('pnpm dev', () => {
-  it('starts the migrate step and the API through the entry script, and gives them the profile and the migrate step the mapping, only when the profile is set', async () => {
+  it('starts the migrate step and the API through the entry script, and gives the migrate step the mapping the API is given, and both the profile only when it is set', async () => {
     const without = rig();
     await up(without.deps);
     expect(JSON.stringify(without.calls.at(-1)?.options.env)).not.toContain('NEBURYX_PROFILE');
-    expect(without.calls.at(-1)?.options.env).not.toHaveProperty('NEBURYX_CONFIG');
+    expect(without.calls.at(-1)?.options.env).toMatchObject({ NEBURYX_CONFIG: MAPPING });
     expect(without.supervision()?.api.args[0]).toBe(join(ROOT, 'tools/dev/entry/enterprise-entry.mjs'));
     expect(without.supervision()?.api.args[1]).toBe(join(ROOT, 'services/api/dist/main.js'));
     expect(without.supervision()?.api.env).not.toHaveProperty('NEBURYX_PROFILE');
@@ -159,9 +159,9 @@ describe('pnpm dev', () => {
     const { deps, calls, supervision } = rig();
     expect(await up(deps)).toBe(0);
     expect(calls.filter((call) => call.command === 'pnpm').map((call) => call.args[1])).toEqual(BUILDS.map((build) => build.filter));
-    expect(BUILDS.map((build) => build.filter)).toEqual(['@neburyx/contracts', '@neburyx/ee-audit', '@neburyx/ee-ai-runtime', '@neburyx/ee-assistant-agent', '@neburyx/ee-ask', '@neburyx/api', '@neburyx/web']);
+    expect(BUILDS.map((build) => build.filter)).toEqual(['@neburyx/contracts', '@neburyx/ee-audit', '@neburyx/ee-ai-runtime', '@neburyx/ee-assistant-agent', '@neburyx/ee-ask', '@neburyx/ee-auth', '@neburyx/api', '@neburyx/web']);
     expect(calls.at(-1)?.args).toEqual([join(ROOT, 'tools/dev/entry/enterprise-entry.mjs'), join(ROOT, 'services/api/dist/cli.js'), 'migrate']);
-    expect(calls.at(-1)?.options.env).toEqual({ PATH: '/bin', HOME, DATABASE_MIGRATION_URL: 'postgres://mig:MIGPW@elsewhere.example.test/x', DATABASE_APP_ROLE: 'x_app' });
+    expect(calls.at(-1)?.options.env).toEqual({ PATH: '/bin', HOME, DATABASE_MIGRATION_URL: 'postgres://mig:MIGPW@elsewhere.example.test/x', DATABASE_APP_ROLE: 'x_app', NEBURYX_CONFIG: MAPPING });
     const given = supervision();
     expect(given?.children.map((child) => child.name)).toEqual(['the contracts compiler', 'the API compiler', 'the web dev server']);
     expect(given?.children[0]?.args.join(' ')).toContain('-p tsconfig.build.json --watch');

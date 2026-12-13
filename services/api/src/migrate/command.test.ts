@@ -43,6 +43,44 @@ describe('the migrate command and a mode this build cannot serve', () => {
   });
 });
 
+describe('the migrate command with a sign-in mode', () => {
+  const IDENTITY_FOLDER = '/not/read/identity-migrations';
+  const identity: ProfileExtension = { name: 'identity', routeGroups: [], migrationsDirectory: IDENTITY_FOLDER };
+  const modeFile = (mode: string): string => {
+    const path = join(folder, `migrate-${mode}.yaml`);
+    writeFileSync(path, stringify({ ...(mode === 'none' ? {} : { auth: { mode } }), sources: [] }));
+    return path;
+  };
+
+  async function migrating(mode: string, loadIdentity: () => Promise<ProfileExtension>) {
+    const err: string[] = [];
+    let features = 0;
+    const code = await runMigrateCommand({ ...DATABASE, NEBURYX_CONFIG: modeFile(mode), NEBURYX_AGENT_ENABLED: 'off' }, { stdout: { write: () => undefined }, stderr: { write: (text) => err.push(text) }, directory: folder, extensionLoader: { load: async () => (features++, extension), loadIdentity } });
+    return { code, err: err.join(''), features };
+  }
+
+  it.each(['sso', 'user_based'])('loads the sign-in code for %s and no AI or evidence code, asks it for no person, and applies its migrations', async (mode) => {
+    const asked = vi.fn();
+    const result = await migrating(mode, async () => ({ ...identity, principalResolver: asked }));
+    expect([result.code, result.features]).toEqual([0, 0]);
+    expect(applied.calls).toEqual([{ eeDirectory: IDENTITY_FOLDER }]);
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('stops when the sign-in code cannot be loaded, applying nothing and printing nothing of the error', async () => {
+    const result = await migrating('sso', () => Promise.reject(new Error('/synthetic/secret/path')));
+    expect([result.code, result.err]).toEqual([1, 'the sign-in code could not be loaded\n']);
+    expect(applied.calls).toEqual([]);
+  });
+
+  it('loads no sign-in code with no mode', async () => {
+    const load = vi.fn(async () => identity);
+    expect((await migrating('none', load)).code).toBe(0);
+    expect(load).not.toHaveBeenCalled();
+    expect(applied.calls).toEqual([{}]);
+  });
+});
+
 describe('the migrate command and the AI extension', () => {
   it('stops as the start does when the agent\'s switch is on in a build without the agent\'s code, applying nothing', async () => {
     const err: string[] = [];

@@ -88,6 +88,6 @@ describe('where the switch is read', () => {
   it('is decided by both callers through decidePreviewSwitch(previewInputsOf(env, mapping))', () => {
     const start = readFileSync(join(root, 'start.ts'), 'utf8');
     expect(start).toContain('decidePreviewSwitch(previewInputsOf(env, mapping))');
-    expect(readFileSync(join(root, 'migrate', 'command.ts'), 'utf8')).toContain('decidePreviewSwitch(previewInputsOf(env, mapping))');
+    expect(readFileSync(join(root, 'migrate', 'enterprise-directory.ts'), 'utf8')).toContain('decidePreviewSwitch(previewInputsOf(env, mapping))');
   });
 });

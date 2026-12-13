@@ -256,6 +256,31 @@ describe('the enterprise code in the one image', () => {
     expect(text).toContain('"cause":"no-source"');
   });
 
+  it('holds the sign-in code, its licence and its data folder with the password list', async () => {
+    const found = await insideImage('ls /app/ee/auth/dist/index.js /app/ee/auth/data/common-passwords.txt /app/ee/LICENSE');
+    expect(found.code).toBe(0);
+  });
+
+  it('migrates and starts with a sign-in mode and the agent off: every person is refused, and the public facts say the mode and the organization', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'image-mode-'));
+    scratch.push(folder);
+    const file = join(folder, 'neburyx.yaml');
+    writeFileSync(file, stringify({ auth: { mode: 'sso', organization: 'Example Organization' }, sources: [] }));
+    const extra = [...withMapping(file, undefined), '-e', 'NEBURYX_AGENT_ENABLED=off'];
+    const database = await postgres.newDatabase();
+    await postgresReachableFromContainer();
+    const migrated = await migrateWith(database, extra);
+    expect(migrated.code, migrated.stderr).toBe(0);
+    const name = `neburyx-image-${randomBytes(4).toString('hex')}`;
+    containers.push(name);
+    await dockerOk(['run', '-d', '--name', name, '--add-host', `${HOST_ALIAS}:host-gateway`, '-p', '127.0.0.1::8080', '-e', `DATABASE_URL=${viaHost(database.appUrl)}`, ...extra, TAG]);
+    const mapping = await dockerOk(['port', name, '8080/tcp']);
+    const url = `http://127.0.0.1:${mapping.split('\n')[0]?.split(':').pop()}`;
+    await vi.waitFor(async () => expect((await fetch(`${url}/healthz`)).status).toBe(200), { timeout: 60_000, interval: 250 });
+    expect((await fetch(`${url}/v1/me`)).status).toBe(401);
+    expect(await (await fetch(`${url}/v1/auth/sign-in`)).json()).toEqual({ identityMode: 'sso', organization: 'Example Organization' });
+  });
+
   it('migrates and starts as the preview with both parts set: the AI status route answers and the edition is enterprise', async () => {
     const file = mappingFolder({ preview: true });
     const database = await postgres.newDatabase();

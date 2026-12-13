@@ -9,7 +9,7 @@ import { makeWebRoot } from '../testing/web-root.js';
 import { openCommandDeployment, type OpenCommandDeployment } from './command-deployment.js';
 import { CommandPromptClosedError } from './command-terminal.js';
 import { EXTENSION_COMMAND_NAME_TAKEN_MESSAGE, runExtensionCommand } from './extension-command.js';
-import { EXTENSION_LOAD_FAILED_MESSAGE, loadProfileExtension } from './extension.js';
+import { EXTENSION_LOAD_FAILED_MESSAGE, IDENTITY_LOAD_FAILED_MESSAGE, loadProfileExtension } from './extension.js';
 
 const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
@@ -60,6 +60,26 @@ describe('the command of an extension', () => {
   });
 });
 
+describe('the commands of the sign-in code', () => {
+  const identity = (run: ExtensionCommand['run']): ProfileExtension => commandsOf({ name: 'invite', usage: 'x', run });
+  const both = (loadIdentity: () => Promise<ProfileExtension>) => ({ ...loaderOf(commandsOf(hello(() => Promise.resolve(3)))), loadIdentity });
+
+  it('are found when the rest declares no command of the name', async () => {
+    const { io } = streams();
+    expect(await runExtensionCommand(['invite'], {}, io, both(async () => identity(() => Promise.resolve(5))))).toBe(5);
+    expect(await runExtensionCommand(['other'], {}, io, both(async () => identity(() => Promise.resolve(5))))).toBeUndefined();
+  });
+
+  it('leave the sign-in code unloaded for a command the rest declares, and say a failed load without its cause', async () => {
+    const load = vi.fn(() => Promise.reject(new Error('/synthetic/path')));
+    const { io, err } = streams();
+    expect(await runExtensionCommand(['hello'], {}, io, both(load))).toBe(3);
+    expect(load).not.toHaveBeenCalled();
+    expect(await runExtensionCommand(['invite'], {}, io, both(load))).toBe(2);
+    expect(err.join('')).toBe(`${IDENTITY_LOAD_FAILED_MESSAGE}\n`);
+  });
+});
+
 describe('an extension that declares commands, where the application loads it', () => {
   const never = hello(() => Promise.reject(new Error('the command was run')));
 
@@ -93,8 +113,9 @@ describe('a command that declares it needs the installation', () => {
     const terminal = { ask: vi.fn(), askSecret: vi.fn() };
     const { io } = streams();
     const env = { A: 'b' };
-    expect(await runExtensionCommand(['hello', 'x'], env, io, loaderOf(extension), { openDeployment, terminal })).toBe(7);
-    expect(openDeployment).toHaveBeenCalledWith(env, extension, terminal);
+    const loader = loaderOf(extension);
+    expect(await runExtensionCommand(['hello', 'x'], env, io, loader, { openDeployment, terminal })).toBe(7);
+    expect(openDeployment).toHaveBeenCalledWith(env, loader, terminal);
     expect(run).toHaveBeenCalledWith(['x'], env, io, deployment);
     expect(close).toHaveBeenCalledOnce();
   });
@@ -133,8 +154,9 @@ describe('a command that declares it needs the installation', () => {
     ['no mapping file is named', { DATABASE_URL: UNREACHABLE }, 'this command needs NEBURYX_CONFIG, the path of the mapping file'],
     ['the mapping file is invalid', { DATABASE_URL: UNREACHABLE, NEBURYX_CONFIG: 'invalid' }, 'the mapping file could not be loaded; neburyx test-source shows why'],
     ['the database cannot be reached', { DATABASE_URL: UNREACHABLE, NEBURYX_CONFIG: 'valid' }, 'the database could not be reached'],
+    ['the build has no sign-in code for the mode', { DATABASE_URL: UNREACHABLE, NEBURYX_CONFIG: 'sso' }, 'invalid configuration: auth.mode is set but this build has no sign-in code'],
   ])('does not run when %s, and says so in one sentence with no address or password', async (_what, env: Record<string, string>, sentence) => {
-    const files: Record<string, string> = { invalid: mappingFile('invalid.yaml', 'sources: 3\n'), valid: mappingFile('valid.yaml', 'sources: []\n') };
+    const files: Record<string, string> = { invalid: mappingFile('invalid.yaml', 'sources: 3\n'), valid: mappingFile('valid.yaml', 'sources: []\n'), sso: mappingFile('sso.yaml', 'auth: {"mode": "sso"}\nsources: []\n') };
     const run = vi.fn<ExtensionCommand['run']>();
     const { io, out, err } = streams();
     const named = env['NEBURYX_CONFIG'] === undefined ? env : { ...env, NEBURYX_CONFIG: files[env['NEBURYX_CONFIG']] };

@@ -549,7 +549,7 @@ export interface ProfileExtension {
   readonly routeGroups: readonly ExtensionRouteGroup[];
   /** The routes of sign-in, which unlike other routes see the request's headers and may set cookies and redirect. Read once, when the application is built. */
   readonly signInRoutes?: readonly SignInRoute[];
-  /** Read once, after `configure` and `openStores`; undefined keeps the Community default, the one local person. */
+  /** Read once, after `configure`. The sign-in code gives it before any store is opened, as the application reads it before its first database write; with no sign-in mode, undefined keeps the Community default, the one local person. */
   readonly principalResolver?: () => PrincipalResolver | undefined;
   /** The store of evidence packs, once the extension has opened it; absent before that and when the settings leave packs unavailable. A store given to the application through its seams wins over it, and the Community default is used when there is none. */
   readonly evidencePacks?: () => EvidencePackStore | undefined;

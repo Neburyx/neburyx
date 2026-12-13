@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import type { ExtensionCommandDeployment, ExtensionCommandTerminal, ProfileExtension } from '@neburyx/contracts';
+import type { ExtensionCommandDeployment, ExtensionCommandTerminal } from '@neburyx/contracts';
 import { createAppStore, STORE_QUERY_TIMEOUT_MS, STORE_STATEMENT_TIMEOUT_MS } from '../app-store.js';
 import { AUDIT_WRITE_TIMEOUT_BOUNDS, parseAuditNumber } from '../audit/settings.js';
 import { createCommandAuditStore } from '../audit/wiring.js';
@@ -12,6 +12,8 @@ import { identityModeOf, signInFactsOf } from '../identity/mode.js';
 import { uuidv7 } from '../identity/uuid.js';
 import { MappingError } from '../mapping/diagnostics.js';
 import { loadMappingFile } from '../mapping/load.js';
+import { enterpriseDirectory } from '../migrate/enterprise-directory.js';
+import type { ExtensionLoader } from './extension.js';
 
 const SHIPPED_MIGRATIONS = fileURLToPath(new URL('../../migrations', import.meta.url));
 const AUDIT_TIMEOUT_KEY = 'NEBURYX_AUDIT_WRITE_TIMEOUT_MS';
@@ -20,7 +22,7 @@ const COMMAND_POOL_SIZE = 2;
 
 type OpenedCommandDeployment = { readonly deployment: ExtensionCommandDeployment; readonly close: () => Promise<void> } | { readonly refusal: string };
 
-export type OpenCommandDeployment = (env: Readonly<Record<string, string | undefined>>, extension: ProfileExtension, terminal: ExtensionCommandTerminal | undefined, migrationsDirectory?: string) => Promise<OpenedCommandDeployment>;
+export type OpenCommandDeployment = (env: Readonly<Record<string, string | undefined>>, loader: ExtensionLoader, terminal: ExtensionCommandTerminal | undefined, migrationsDirectory?: string) => Promise<OpenedCommandDeployment>;
 
 const ignore = (): void => undefined;
 
@@ -28,7 +30,7 @@ const ignore = (): void => undefined;
  * Opens an installation for a command of the command line: the identity settings of the mapping file, the application database and the durable audit writer.
  * It refuses, writing nothing, when the file or a setting is invalid, the database cannot be reached or is not migrated, no API has started on it yet or it stores another identity mode. No sentence names an address, a login or a secret.
  */
-export const openCommandDeployment: OpenCommandDeployment = async (env, extension, terminal, migrationsDirectory = SHIPPED_MIGRATIONS) => {
+export const openCommandDeployment: OpenCommandDeployment = async (env, loader, terminal, migrationsDirectory = SHIPPED_MIGRATIONS) => {
   let config;
   try {
     config = parseCommandConfig(env);
@@ -48,7 +50,9 @@ export const openCommandDeployment: OpenCommandDeployment = async (env, extensio
   }
 
   const configured = identityModeOf(mapping);
-  const refused = await refusalOfDatabase(config.databaseUrl, migrationsDirectory, configured === 'none' ? undefined : extension.migrationsDirectory, configured);
+  const enterprise = await enterpriseDirectory(env, mapping, loader);
+  if (!enterprise.ok) return { refusal: enterprise.refusal };
+  const refused = await refusalOfDatabase(config.databaseUrl, migrationsDirectory, enterprise.directory, configured);
   if (refused !== undefined) return { refusal: refused };
 
   const database = {

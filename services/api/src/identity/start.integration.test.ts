@@ -1,7 +1,12 @@
-import { rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { IdentityMode } from '@neburyx/contracts';
+import { createIdentityExtension } from '@neburyx/ee-auth';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { stringify } from 'yaml';
+import { z } from 'zod';
 import { createAppStore } from '../app-store.js';
 import { runCli } from '../testing/cli.js';
 import { rows } from '../testing/database.js';
@@ -100,6 +105,15 @@ async function initialize(database: TestDatabase, mode: IdentityMode): Promise<v
 const mismatch = (stored: IdentityMode, configured: IdentityMode): string =>
   `this database was set up with identity mode ${stored} and the configuration names ${configured}; the mode is fixed at the first start`;
 
+const modeFolder = mkdtempSync(join(tmpdir(), 'nbx-mode-'));
+afterAll(() => rmSync(modeFolder, { recursive: true, force: true }));
+function modeFile(mode: IdentityMode): string {
+  const path = join(modeFolder, `${mode}.yaml`);
+  writeFileSync(path, stringify({ auth: { mode }, sources: [] }));
+  return path;
+}
+const SIGN_IN_BUILD = { extensionLoader: { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => createIdentityExtension() } };
+
 describe('the identity mode of a database', () => {
   it('has no deployment row after migrate alone', async () => {
     const database = await migrated();
@@ -136,6 +150,30 @@ describe('the identity mode of a database', () => {
     const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl });
     expect(result.exitCode).toBe(1);
     expect(stderr).toBe(`${mismatch('sso', 'none')}\n`);
+  });
+
+  it('serves a database set up with a mode to nobody: the start listens, refuses every person and tells the mode', async () => {
+    const database = await migrated();
+    const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: modeFile('user_based') }, undefined, SIGN_IN_BUILD);
+    if (result.exitCode !== 0) throw new Error(stderr);
+    expect((await result.app.inject({ url: '/v1/me' })).statusCode).toBe(401);
+    expect((await result.app.inject({ url: '/v1/auth/sign-in' })).json()).toEqual({ identityMode: 'user_based', organization: null });
+    await stopApi(result);
+    expect(await rows(database.ownerUrl, 'SELECT identity_mode FROM deployment')).toEqual([{ identity_mode: 'user_based' }]);
+    const without = await startApi({ DATABASE_URL: database.appUrl }, undefined, SIGN_IN_BUILD);
+    expect([without.result.exitCode, without.stderr]).toEqual([1, `${mismatch('user_based', 'none')}\n`]);
+  });
+
+  it('lets only the server whose mode is stored listen when two start at once on an empty database', async () => {
+    const database = await migrated();
+    const modes = ['sso', 'user_based'] as const;
+    const started = await Promise.all(modes.map((mode) => startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: modeFile(mode) }, undefined, SIGN_IN_BUILD)));
+    const [{ identity_mode: stored }] = z.tuple([z.object({ identity_mode: z.enum(modes) })]).parse(await rows(database.ownerUrl, 'SELECT identity_mode FROM deployment'));
+    for (const [index, mode] of modes.entries()) {
+      const { result, stderr } = started[index] ?? { result: { exitCode: 1 } as const, stderr: '' };
+      expect([result.exitCode, stderr], mode).toEqual(mode === stored ? [0, ''] : [1, `${mismatch(stored, mode)}\n`]);
+      if (result.exitCode === 0) await stopApi(result);
+    }
   });
 
   it('keeps the saved work of a database an earlier release set up, started with no mode', async () => {

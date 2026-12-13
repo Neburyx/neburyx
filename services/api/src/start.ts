@@ -3,7 +3,7 @@ import { accessSync, constants, existsSync, statSync, watch } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkAgentSettings } from '@neburyx/contracts';
-import type { AuditSinkContext, ConfigureSourceBudgets, MountedStores, ProfileExtension, RecordJob } from '@neburyx/contracts';
+import type { AuditSinkContext, ConfigureSourceBudgets, MountedStores, PrincipalResolver, ProfileExtension, RecordJob } from '@neburyx/contracts';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
 import type { AuditQueue } from './audit/queue.js';
@@ -25,7 +25,8 @@ import { createLiveMapping } from './mapping/live.js';
 import { retentionOf } from './mapping/retention.js';
 import { createSwitchableGate } from './gate/switchable-gate.js';
 import { createSchemaReadTally } from './gate/schema-read-tally.js';
-import { causeOf, EXTENSION_CONFIGURE_FAILED_MESSAGE, EXTENSION_LOGGER_FAILED_MESSAGE, loadProfileExtension, registeredExtensionLoader, type ExtensionLoader } from './profile/extension.js';
+import { causeOf, EXTENSION_CONFIGURE_FAILED_MESSAGE, EXTENSION_LOGGER_FAILED_MESSAGE, IDENTITY_CONFIGURE_FAILED_MESSAGE, IDENTITY_NO_PERSON_MESSAGE, identityCauseOf, loadIdentityExtension, loadProfileExtension, registeredExtensionLoader, type ExtensionLoader } from './profile/extension.js';
+import { composeProfileExtensions } from './profile/compose.js';
 import { decidePreviewSwitch, previewInputsOf } from './profile/switch.js';
 import type { MappingModel } from './mapping/model.js';
 import { createAppStore, STORE_QUERY_TIMEOUT_MS, STORE_STATEMENT_TIMEOUT_MS, type AppStore } from './app-store.js';
@@ -236,8 +237,10 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
   }
 
   // before anything is written: the first start fixes the mode, and a build that cannot serve it must not
+  const loader = io.extensionLoader ?? registeredExtensionLoader();
   const identityMode = identityModeOf(mapping);
-  if (identityMode !== 'none') {
+  const loadIdentity = loader?.loadIdentity;
+  if (identityMode !== 'none' && loadIdentity === undefined) {
     io.stderr.write(`${SIGN_IN_NOT_IN_BUILD_MESSAGE}\n`);
     return { exitCode: 1 };
   }
@@ -280,7 +283,6 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     return { exitCode: 1 };
   }
   const { enablement } = enabling;
-  const loader = io.extensionLoader ?? registeredExtensionLoader();
   if (decision.state !== 'on' && extensionWanted(enablement, false) && loader === undefined) {
     io.stderr.write('invalid configuration: an AI provider key is set but this build has no AI code\n');
     return { exitCode: 1 };
@@ -339,6 +341,39 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     aiShare = share.share;
   }
 
+  // the sign-in code is loaded for a mode alone, whatever the AI and evidence settings, and says who a person is before anything is written
+  let identity: ProfileExtension | undefined;
+  let principals: PrincipalResolver | undefined;
+  if (identityMode !== 'none' && loadIdentity !== undefined) {
+    const loaded = await loadIdentityExtension({ loadIdentity });
+    if (!loaded.ok) {
+      if (loaded.cause !== undefined) io.logger.error({ event: 'identity.load_failed', cause: loaded.cause }, 'sign-in code could not be loaded');
+      io.stderr.write(`${loaded.message}\n`);
+      return { exitCode: 1 };
+    }
+    identity = loaded.extension;
+    try {
+      identity.attachLogger?.(io.logger);
+      const outcome = await identity.configure?.({}, env, { sourceIds: mapping.sources.map((source) => source.id) });
+      if (outcome !== undefined && !outcome.ok) {
+        for (const problem of outcome.problems) io.stderr.write(`invalid configuration: ${problem}\n`);
+        return { exitCode: 1 };
+      }
+      for (const warning of outcome?.warnings ?? []) io.logger.warn({ event: warning.event }, warning.message);
+      principals = identity.principalResolver?.();
+    } catch (error) {
+      io.logger.error({ event: 'identity.configure_failed', cause: identityCauseOf(error) }, 'sign-in code could not be configured');
+      io.stderr.write(`${IDENTITY_CONFIGURE_FAILED_MESSAGE}\n`);
+      return { exitCode: 1 };
+    }
+    if (principals === undefined) {
+      io.stderr.write(`${IDENTITY_NO_PERSON_MESSAGE}\n`);
+      return { exitCode: 1 };
+    }
+  }
+  // what runs beside the application: both kinds of code. What the application serves as AI and evidence stays `extension`.
+  const mounted = identity === undefined ? extension : composeProfileExtensions([identity, ...(extension === undefined ? [] : [extension])]);
+
   try {
     if (io.tasks !== undefined) validateTasks(io.tasks);
   } catch (error) {
@@ -367,7 +402,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       config.databaseUrl,
       () => io.logger.warn({ event: 'database.connection_error' }, 'database connection error'),
       io.migrationsDirectory ?? SHIPPED_MIGRATIONS,
-      extension?.migrationsDirectory,
+      mounted?.migrationsDirectory,
     );
     // the checks that count for this process are the ones stored from here on
     const startedAt = new Date().toISOString();
@@ -410,12 +445,12 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       throw new StartupStop(`the audit store cannot take a write${error instanceof StoreProbeError ? ` (${error.cause_})` : ''}: the database must hold the audit_events table (run neburyx migrate) and the application login must be allowed to insert into it`);
     }
     // the extension's own stores are made with the same login; it builds no audit sink, and its events go through the queue and the durable writer below
-    openedStores = extension?.openStores?.(auditContext);
+    openedStores = mounted?.openStores?.(auditContext);
     await openedStores?.ready?.();
     const audit = wireAudit({ sinkNames: config.auditSinks, store: auditStore, settings: auditSettingsOf(config), logger: io.logger });
     auditQueue = audit.queue;
-    extension?.attachAudit?.(audit.queue.sink);
-    extension?.attachDurableAudit?.(audit.readAudit);
+    mounted?.attachAudit?.(audit.queue.sink);
+    mounted?.attachDurableAudit?.(audit.readAudit);
     // the history of the patterns is written in every edition, through a queue of its own
     historyQueue = createEventQueue<PatternEvent>({
       sinks: [{ name: 'pattern-history', sink: { record: (event) => openedStore.insertPatternEvent(event, config.auditWriteTimeoutMs) } }],
@@ -431,9 +466,10 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       logger: io.logger,
     });
     recordQueue = records;
-    extension?.attachRecordQueue?.({ enqueue: (job) => void records.sink.record(job) });
+    mounted?.attachRecordQueue?.({ enqueue: (job) => void records.sink.record(job) });
     const queues = [...[auditQueue, audit.copyQueue, historyQueue, recordQueue].flatMap((queue) => (queue === undefined ? [] : [queue.counts])), auditStore.counts];
-    const seams = { ...community, audit: audit.audit, readAudit: audit.readAudit, privilegedAudit: audit.privilegedAudit };
+    // the one resolver taken above, so no later member of an extension can stand in for it
+    const seams = { ...community, audit: audit.audit, readAudit: audit.readAudit, privilegedAudit: audit.privilegedAudit, ...(principals === undefined ? {} : { principals }) };
     copyQueue = audit.copyQueue;
     const schemaReadTally = createSchemaReadTally();
     sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams, logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) });
@@ -450,7 +486,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     seedFromStartup(reachability, results);
     const problem = (io.startupProblem ?? startupProblem)(results);
     if (problem !== undefined) throw new StartupStop(problem);
-    const tasks = io.tasks ?? [...maintenanceTasks({ store: openedStore, exports: openedStore, files: exportFiles, audit: privilegedAuditOf(seams), logger: io.logger }), ...(extension?.maintenanceTasks?.({ audit: privilegedAuditOf(seams), logger: io.logger }) ?? [])];
+    const tasks = io.tasks ?? [...maintenanceTasks({ store: openedStore, exports: openedStore, files: exportFiles, audit: privilegedAuditOf(seams), logger: io.logger }), ...(mounted?.maintenanceTasks?.({ audit: privilegedAuditOf(seams), logger: io.logger }) ?? [])];
     try {
       validateTasks(tasks);
     } catch (error) {
@@ -476,6 +512,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       catalog: gate.catalog,
       seams,
       extension,
+      ...(identity === undefined ? {} : { identity }),
       extensionAvailable: extension === undefined && loader !== undefined,
       previewOn: extension !== undefined,
       agentOnly,

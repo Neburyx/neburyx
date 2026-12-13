@@ -1,14 +1,11 @@
-import { checkAgentSettings } from '@neburyx/contracts';
-import { AGENT_NOT_IN_BUILD_MESSAGE, evidenceSettingsPresent, extensionWanted, readAiEnablement } from '../profile/ai-enablement.js';
 import { resolve } from 'node:path';
 import { ConfigError } from '../config.js';
 import { unreachableMessage } from '../db/connect-timeout.js';
-import { identityModeOf, SIGN_IN_NOT_IN_BUILD_MESSAGE } from '../identity/mode.js';
 import { MappingError } from '../mapping/diagnostics.js';
 import { loadMappingFile } from '../mapping/load.js';
 import type { MappingModel } from '../mapping/model.js';
-import { loadProfileExtension, registeredExtensionLoader, type ExtensionLoader } from '../profile/extension.js';
-import { decidePreviewSwitch, previewInputsOf } from '../profile/switch.js';
+import { registeredExtensionLoader, type ExtensionLoader } from '../profile/extension.js';
+import { enterpriseDirectory } from './enterprise-directory.js';
 import { parseMigrateConfig } from './config.js';
 import { migrate } from './run.js';
 
@@ -42,50 +39,12 @@ export async function runMigrateCommand(env: Readonly<Record<string, string | un
     }
   }
 
-  if (identityModeOf(mapping) !== 'none') {
-    io.stderr.write(`${SIGN_IN_NOT_IN_BUILD_MESSAGE}\n`);
+  const enterprise = await enterpriseDirectory(env, mapping, io.extensionLoader ?? registeredExtensionLoader());
+  if (!enterprise.ok) {
+    io.stderr.write(`${enterprise.refusal}\n`);
     return 1;
   }
-
-  let decision;
-  try {
-    decision = decidePreviewSwitch(previewInputsOf(env, mapping));
-  } catch (error) {
-    if (!(error instanceof ConfigError)) throw error;
-    io.stderr.write(`${error.message}\n`);
-    return 1;
-  }
-  if (decision.state === 'refused') {
-    io.stderr.write(`${decision.message}\n`);
-    return 1;
-  }
-
-  const agentSettings = checkAgentSettings(env);
-  if (!agentSettings.ok) {
-    for (const problem of agentSettings.problems) io.stderr.write(`invalid configuration: ${problem}\n`);
-    return 1;
-  }
-  const enabling = readAiEnablement(env);
-  if (!enabling.ok) {
-    for (const problem of enabling.problems) io.stderr.write(`invalid configuration: ${problem}\n`);
-    return 1;
-  }
-  const loader = io.extensionLoader ?? registeredExtensionLoader();
-  if (agentSettings.agent === 'on' && loader === undefined) {
-    io.stderr.write(`${AGENT_NOT_IN_BUILD_MESSAGE}\n`);
-    return 1;
-  }
-  // the one load decision of the start: the agent's migrations run wherever the agent would be composed
-  const agentWanted = agentSettings.agent !== 'off' && loader !== undefined;
-  let eeDirectory: string | undefined;
-  if (extensionWanted(enabling.enablement, decision.state === 'on', agentWanted, evidenceSettingsPresent(env))) {
-    const loaded = await loadProfileExtension(loader);
-    if (!loaded.ok) {
-      io.stderr.write(`${loaded.message}\n`);
-      return 1;
-    }
-    eeDirectory = loaded.extension.migrationsDirectory;
-  }
+  const eeDirectory = enterprise.directory;
 
   const outcome = await migrate({ url: config.url, appRole: config.appRole, connectTimeoutMs: config.connectTimeoutMs, directory: io.directory, ...(eeDirectory === undefined ? {} : { eeDirectory }) });
   switch (outcome.status) {

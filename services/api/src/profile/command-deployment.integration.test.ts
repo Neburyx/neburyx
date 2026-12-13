@@ -7,6 +7,7 @@ import type { ExtensionCommand, IdentityMode } from '@neburyx/contracts';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAppStore } from '../app-store.js';
+import { runMigrateCommand } from '../migrate/command.js';
 import { runCli } from '../testing/cli.js';
 import { rows } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
@@ -52,7 +53,10 @@ async function run(database: TestDatabase, mode: IdentityMode, command: Extensio
   let out = '';
   let err = '';
   const io = { stdout: { write: (text: string) => (out += text) }, stderr: { write: (text: string) => (err += text) } };
-  const loader = { load: () => Promise.resolve({ name: 'test', routeGroups: [], commands: [{ name: 'hello', usage: 'x', needsDeployment: true, run: command }] }) };
+  const loader = {
+    load: () => Promise.resolve({ name: 'test', routeGroups: [], commands: [{ name: 'hello', usage: 'x', needsDeployment: true, run: command }] }),
+    loadIdentity: () => Promise.resolve({ name: 'identity', routeGroups: [] }),
+  };
   const code = await runExtensionCommand(['hello'], { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: mappingFile(mode) }, io, loader);
   return { code, out, err };
 }
@@ -124,5 +128,42 @@ describe('a command against an installation', () => {
     expect(command).not.toHaveBeenCalled();
     const tables = await rows(database.ownerUrl, `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'deployment'`);
     if (tables.length > 0) expect(await rows(database.ownerUrl, 'SELECT identity_mode FROM deployment')).toEqual(mode === 'user_based' ? [{ identity_mode: 'sso' }] : []);
+  });
+});
+
+describe('the enterprise migrations a command requires', () => {
+  const enterprise = mkdtempSync(join(tmpdir(), 'command-enterprise-'));
+  writeFileSync(join(enterprise, '0001-synthetic.sql'), 'CREATE TABLE synthetic_enterprise (id integer);\n');
+  afterAll(() => rmSync(enterprise, { recursive: true, force: true }));
+
+  const hello = vi.fn<ExtensionCommand['run']>().mockResolvedValue(0);
+  const loader = {
+    load: () => Promise.resolve({ name: 'features', routeGroups: [], migrationsDirectory: enterprise, commands: [{ name: 'hello', usage: 'x', needsDeployment: true, run: hello }] }),
+    loadIdentity: () => Promise.resolve({ name: 'identity', routeGroups: [] }),
+  };
+
+  async function prepared(env: Readonly<Record<string, string>>): Promise<{ readonly database: TestDatabase; readonly command: () => Promise<readonly [number | undefined, string]> }> {
+    const database = await postgres.newDatabase();
+    let err = '';
+    const io = { stdout: { write: () => true }, stderr: { write: (text: string) => (err += text) } };
+    const settings = { ...env, NEBURYX_CONFIG: mappingFile('sso') };
+    expect(await runMigrateCommand({ ...settings, DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole }, { ...io, directory: SHIPPED, extensionLoader: loader }), err).toBe(0);
+    const store = createAppStore(database.appUrl, () => undefined, { migrationsDirectory: SHIPPED });
+    try {
+      await store.initialize('sso');
+    } finally {
+      await store.close();
+    }
+    return { database, command: async () => [await runExtensionCommand(['hello'], { ...settings, DATABASE_URL: database.appUrl }, io, loader), err] };
+  }
+
+  it.each([
+    ['nothing of them, with the agent off and no AI or evidence setting', { NEBURYX_AGENT_ENABLED: 'off' }, false],
+    ['them, with the agent on', {}, true],
+  ] as const)('are those migrate applies under the same settings: %s', async (_what, env, applied) => {
+    const { database, command } = await prepared(env);
+    const tables = await rows(database.ownerUrl, `SELECT table_name FROM information_schema.tables WHERE table_name = 'synthetic_enterprise'`);
+    expect(tables).toHaveLength(applied ? 1 : 0);
+    expect(await command()).toEqual([0, '']);
   });
 });

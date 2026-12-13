@@ -31,6 +31,7 @@ export const BUILDS: readonly { readonly name: string; readonly filter: string }
   { name: 'the AI runtime', filter: '@neburyx/ee-ai-runtime' },
   { name: 'the assistant agent', filter: '@neburyx/ee-assistant-agent' },
   { name: 'the enterprise extension', filter: '@neburyx/ee-ask' },
+  { name: 'the sign-in extension', filter: '@neburyx/ee-auth' },
   { name: 'the API', filter: '@neburyx/api' },
   { name: 'the web app', filter: '@neburyx/web' },
 ];
@@ -64,7 +65,7 @@ export async function up(deps: Dependencies): Promise<number> {
     for (const build of BUILDS) await step(`building ${build.name}`, 'pnpm', ['--filter', build.filter, 'build']);
     const profile = deps.env[PROFILE_VARIABLE];
     const entry = join(deps.root, ENTRY_SCRIPT);
-    await step('migrating the database', deps.nodePath, [entry, join(deps.root, 'services/api/dist/cli.js'), 'migrate'], migrationEnvironment({ ...withLimits, ...aiDecisionEnvironment(deps.env) }, database.migrationUrl, database.appRole, profile === undefined || profile === '' ? undefined : { profile, mappingPath: own.mappingPath }));
+    await step('migrating the database', deps.nodePath, [entry, join(deps.root, 'services/api/dist/cli.js'), 'migrate'], migrationEnvironment({ ...withLimits, ...aiDecisionEnvironment(deps.env) }, database.migrationUrl, database.appRole, own.mappingPath, profile === '' ? undefined : profile));
 
     const apiPort = await deps.freePort();
     const webPort = await deps.freePort();
