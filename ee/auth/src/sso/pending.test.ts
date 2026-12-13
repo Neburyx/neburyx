@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createPendingSignIns, type PendingSignIns } from './pending.js';
 
-const signIn = { bindingHash: 'h', nonce: 'n', verifier: 'v' };
+const signIn = { bindingHash: 'h', nonce: 'n', verifier: 'v', returnPath: '/' };
 
 const filled = async (pending: PendingSignIns, count: number): Promise<boolean[]> => Promise.all(Array.from({ length: count }, (_, index) => pending.add(`state-${index}`, signIn)));
 

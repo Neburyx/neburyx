@@ -7,6 +7,8 @@ interface PendingSignIn {
   readonly bindingHash: string;
   readonly nonce: string;
   readonly verifier: string;
+  /** Already judged: a page of the app, or `/`. */
+  readonly returnPath: string;
 }
 
 /** Temporary coordination: everything here expires and is lost at a restart. */
@@ -18,7 +20,7 @@ export interface PendingSignIns {
   take(state: string, bindingHash: string): Promise<PendingSignIn | undefined>;
 }
 
-export function createPendingSignIns({ now = Date.now, limit = MAX_HELD, lifetimeMs = LIFETIME_MS }: { readonly now?: () => number; readonly limit?: number; readonly lifetimeMs?: number } = {}): PendingSignIns {
+export function createPendingSignIns({ now = () => Date.now(), limit = MAX_HELD, lifetimeMs = LIFETIME_MS }: { readonly now?: () => number; readonly limit?: number; readonly lifetimeMs?: number } = {}): PendingSignIns {
   const held = new Map<string, { readonly signIn: PendingSignIn; readonly expiresAt: number }>();
   const dropExpired = (): void => {
     const at = now();

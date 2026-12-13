@@ -75,6 +75,7 @@ describe('starting a sign-in', () => {
     expect(signIn?.nonce).toBe(sent.get('nonce'));
     expect(sha256(signIn?.verifier ?? '')).toBe(sent.get('code_challenge'));
     expect(signIn?.bindingHash).toBe(sha256(answer.cookies?.[0]?.value ?? ''));
+    expect(signIn?.returnPath).toBe('/');
   });
 
   it('uses a cookie without the host prefix over http on this machine', async () => {

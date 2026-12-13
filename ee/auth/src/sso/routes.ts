@@ -6,6 +6,7 @@ import type { SessionStore } from '../sessions/store.js';
 import { bindingCookie, bindingHashOf, clearedBindingCookie, newBindingValue, readBindingValue } from './cookie.js';
 import type { PendingSignIns } from './pending.js';
 import { personOf, writePerson, type WrittenPerson } from './person.js';
+import { returnPathOf } from './return-path.js';
 import { providerFailureCodeOf, providerOutcomeOf, type OidcProvider } from './provider.js';
 
 const SIGN_IN_ACTION = 'auth.signin';
@@ -52,7 +53,8 @@ export function createSsoRoutes({ publicOrigin, provider, pending, sessions, new
     permission: 'public',
     requestSchema: ssoLoginRequestSchema,
     responseSchema: ssoLoginResponseSchema,
-    handler: async ({ traceId }) => {
+    handler: async ({ body, traceId }) => {
+      const returnPath = returnPathOf(ssoLoginRequestSchema.parse(body ?? {}).returnPath, publicOrigin);
       const answer = (body: SsoLoginResponse) => ({ body });
       const busy = answer({ outcome: 'busy', traceId });
       if (await pending.isFull()) return busy;
@@ -66,7 +68,7 @@ export function createSsoRoutes({ publicOrigin, provider, pending, sessions, new
         await recordFailure(traceId);
         return answer({ outcome, traceId });
       }
-      if (!(await pending.add(state, { bindingHash: bindingHashOf(binding), nonce, verifier }))) return busy;
+      if (!(await pending.add(state, { bindingHash: bindingHashOf(binding), nonce, verifier, returnPath }))) return busy;
       return { ...answer({ outcome: 'redirect', authorizationUrl }), cookies: [bindingCookie(binding, https)] };
     },
   };
@@ -123,7 +125,7 @@ export function createSsoRoutes({ publicOrigin, provider, pending, sessions, new
         return refused('store', error);
       }
       if (token === undefined) return refused('person');
-      return { redirect: '/', cookies: [setCookie('session', token, https), ...cleared] };
+      return { redirect: held.returnPath, cookies: [setCookie('session', token, https), ...cleared] };
     },
   };
 

@@ -1,3 +1,4 @@
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { describe, expect, it } from 'vitest';
 import { createOidcProvider, providerFailureCodeOf, providerOutcomeOf } from './provider.js';
 
@@ -72,4 +73,56 @@ describe('the address a sign-in starts at', () => {
     await expect(codeOf(discovering({ issuer: 'https://other.example.test' }))).resolves.toBe('OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED');
     expect(providerFailureCodeOf(Object.assign(new Error('synthetic-marker-secret'), { code: 'not a code: synthetic-marker-secret' }))).toBe('UNKNOWN');
   });
+});
+
+const { privateKey, publicKey } = await generateKeyPair('RS256');
+const published = { ...(await exportJWK(publicKey)), kid: 'key-1', alg: 'RS256', use: 'sig' };
+
+/** A provider whose token is issued and ends so many seconds from now. */
+async function redeeming({ issued = 0, ends = 600 }: { readonly issued?: number; readonly ends?: number }, keys: (signal: AbortSignal | undefined) => Promise<Response> = async () => Response.json({ keys: [published] })) {
+  const now = Math.floor(Date.now() / 1000);
+  const token = await new SignJWT({ nonce: 'nonce-1' })
+    .setProtectedHeader({ alg: 'RS256', kid: 'key-1' })
+    .setIssuer(ISSUER)
+    .setAudience('neburyx')
+    .setSubject('subject-1')
+    .setIssuedAt(now + issued)
+    .setExpirationTime(now + ends)
+    .sign(privateKey);
+  const provider = createOidcProvider({
+    settings,
+    clientSecret: 'synthetic-secret',
+    fetch: async (url, options) => {
+      if (url.endsWith('/token')) return Response.json({ access_token: 'synthetic', token_type: 'bearer', id_token: token });
+      if (url.endsWith('/jwks')) return keys(options.signal ?? undefined);
+      return Response.json(metadata);
+    },
+  });
+  return provider.redeem({ redirectUri: start.redirectUri, returned: new URLSearchParams({ code: 'code-1', state: 'state-1' }), state: 'state-1', nonce: 'nonce-1', verifier: start.verifier });
+}
+
+describe('the ID token’s times, with 60 seconds of clock difference', () => {
+  it.each([
+    ['expired by half a minute', { issued: -600, ends: -30 }],
+    ['issued half a minute from now', { issued: 30 }],
+  ])('accepts one %s', async (_, times) => {
+    await expect(redeeming(times)).resolves.toMatchObject({ sub: 'subject-1' });
+  });
+
+  it.each([
+    ['expired a minute and a half ago', { issued: -600, ends: -90 }],
+    ['issued a minute and a half from now', { issued: 90 }],
+  ])('refuses one %s', async (_, times) => {
+    await expect(redeeming(times)).rejects.toThrow();
+  });
+});
+
+describe('the provider’s keys', () => {
+  it('that do not arrive within five seconds end the sign-in as timed out', async () => {
+    const silent = (signal: AbortSignal | undefined) => new Promise<Response>((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason as Error)));
+    const started = Date.now();
+
+    await expect(redeeming({}, silent).then(() => undefined, providerOutcomeOf)).resolves.toBe('timeout');
+    expect(Date.now() - started).toBeGreaterThanOrEqual(5000);
+  }, 15_000);
 });

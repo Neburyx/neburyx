@@ -68,7 +68,7 @@ async function before(app: FastifyInstance) {
   return { host: HOST, origin: ORIGIN, cookie: String(facts.headers['set-cookie']).split(';', 1)[0] ?? '', 'x-neburyx-proof': String(facts.headers['x-neburyx-proof']) };
 }
 
-const login = (app: FastifyInstance, headers: Record<string, string>) => app.inject({ method: 'POST', url: '/v1/auth/oidc/login', headers, payload: {} });
+const login = (app: FastifyInstance, headers: Record<string, string>, payload: { readonly returnPath?: string } = {}) => app.inject({ method: 'POST', url: '/v1/auth/oidc/login', headers, payload });
 
 /** A provider that takes a connection and never answers, and counts what reached it. */
 async function silentProvider(): Promise<{ readonly issuer: string; readonly reached: () => number; readonly close: () => Promise<void> }> {
@@ -149,7 +149,10 @@ describe('starting a sign-in at the provider', () => {
     expect((await login(api.app, headers)).json()).toMatchObject({ outcome: 'failed' });
     const back = await startTestIdp({ redirectUris: [CALLBACK], port });
 
-    expect((await login(api.app, headers)).json()).toMatchObject({ outcome: 'redirect' });
+    const started = await login(api.app, headers);
+    const address = new URL(await testBrowser(back.issuer).signIn(started.json<{ authorizationUrl: string }>().authorizationUrl, 'vik.viewer'));
+    const binding = pairOf(cookiesOf(started.headers['set-cookie']), 'nbx_oidc');
+    expect((await comeBack(api, { path: `${address.pathname}${address.search}`, binding })).headers['location']).toBe('/');
     expect(api.logged()).not.toContain(CLIENT_SECRET);
     await api.close();
     await back.stop();
@@ -171,8 +174,8 @@ const cookiesOf = (header: unknown): string[] => [header].flat().filter((line): 
 const pairOf = (lines: readonly string[], name: string): string => lines.find((line) => line.startsWith(`${name}=`))?.split(';', 1)[0] ?? '';
 
 /** Starts a sign-in, chooses the person at the provider and gives what the provider sends the browser back with. */
-async function returnedFromProvider(api: Running, subject: string | null) {
-  const started = await login(api.app, await before(api.app));
+async function returnedFromProvider(api: Running, subject: string | null, returnPath?: string) {
+  const started = await login(api.app, await before(api.app), returnPath === undefined ? {} : { returnPath });
   const binding = pairOf(cookiesOf(started.headers['set-cookie']), 'nbx_oidc');
   const address = new URL(await testBrowser(idp.issuer).signIn(started.json<{ authorizationUrl: string }>().authorizationUrl, subject));
   return { path: `${address.pathname}${address.search}`, code: address.searchParams.get('code') ?? '', binding };
@@ -194,6 +197,7 @@ const me = (api: Running, session: string) => api.app.inject({ url: '/v1/me', he
 /** A redirect to the sign-in page with the outcome and the reference of this request, no session cookie and the binding cookie dropped. */
 function expectRefused(answer: Awaited<ReturnType<typeof comeBack>>, outcome = 'failed') {
   expect([answer.statusCode, answer.headers['location']]).toEqual([303, `/signin?outcome=${outcome}&traceId=${String(answer.headers['x-trace-id'])}`]);
+  expect([answer.headers['cache-control'], answer.headers['referrer-policy']]).toEqual(['no-store', 'no-referrer']);
   expect(pairOf(cookiesOf(answer.headers['set-cookie']), 'nbx_session')).toBe('');
 }
 
@@ -339,5 +343,150 @@ describe('coming back from the provider', () => {
 
     expect((await api.app.inject({ url: '/v1/auth/oidc/callback?state=x', headers: { host: HOST } })).statusCode).toBe(404);
     await api.close();
+  });
+});
+
+type Returned = Awaited<ReturnType<typeof returnedFromProvider>>;
+
+/** The same return with its query changed. */
+function changed(returned: Returned, change: (query: URLSearchParams) => void): Returned {
+  const address = new URL(returned.path, ORIGIN);
+  change(address.searchParams);
+  return { ...returned, path: `${address.pathname}${address.search}` };
+}
+
+const valueOf = (pair: string): string => pair.slice(pair.indexOf('=') + 1);
+
+describe('a doubtful return from the provider', () => {
+  let api: Running;
+  const secrets: string[] = [];
+
+  beforeAll(async () => {
+    api = await running();
+  });
+
+  afterAll(async () => {
+    await api.close();
+  });
+
+  const fresh = async (subject: string | null = 'vik.viewer'): Promise<Returned> => {
+    const returned = await returnedFromProvider(api, subject);
+    secrets.push(returned.code, valueOf(returned.binding), new URL(returned.path, ORIGIN).searchParams.get('state') ?? '');
+    return returned;
+  };
+
+  /** Refused: redirected with a reference, one event with that reference, and nobody and no session stored. */
+  async function refusedOnce(returned: Returned, outcome = 'failed') {
+    const stored = async () => [await people(api), await sessions(api)];
+    const before = await stored();
+    const answer = await comeBack(api, returned);
+    expectRefused(answer, outcome);
+    expect(await stored()).toEqual(before);
+    await vi.waitFor(async () => expect((await api.events()).filter((event) => event['trace_id'] === answer.headers['x-trace-id'])).toEqual([expect.objectContaining({ actor_id: '00000000-0000-4000-8000-000000000001', result: 'failed' })]));
+    return answer;
+  }
+
+  it.each(['wrong-issuer', 'wrong-audience', 'wrong-nonce', 'unpublished-key', 'expired'] as const)('refuses an ID token with the fault %s', async (fault) => {
+    const returned = await fresh();
+    idp.failNext(fault);
+
+    await refusedOnce(returned);
+  });
+
+  it('answers timeout when the code is not exchanged within five seconds', async () => {
+    const returned = await fresh();
+    idp.failNext('silent-token');
+    const started = Date.now();
+
+    await refusedOnce(returned, 'timeout');
+
+    expect(Date.now() - started).toBeGreaterThanOrEqual(5000);
+  });
+
+  it.each<readonly [string, (query: URLSearchParams) => void]>([
+    ['no code', (query) => query.delete('code')],
+    ['a code the provider does not know', (query) => query.set('code', 'another-code')],
+    ['a repeated code', (query) => query.append('code', 'another-code')],
+    ['no state', (query) => query.delete('state')],
+    ['a repeated state', (query) => query.append('state', 'another-state')],
+    ['an unknown state', (query) => query.set('state', 'another-state')],
+    ['another issuer named', (query) => query.set('iss', 'https://other.example.test')],
+    ['a repeated parameter of the provider', (query) => query.append('iss', 'https://other.example.test')],
+    ['an error from the provider beside the code', (query) => query.set('error', 'server_error')],
+  ])('refuses a callback with %s', async (_, change) => {
+    await refusedOnce(changed(await fresh(), change));
+  });
+
+  it('refuses a sign-in the person cancelled at the provider', async () => {
+    await refusedOnce(await fresh(null));
+  });
+
+  it('refuses a callback without the cookie of its browser, or with another’s, and leaves the sign-in usable', async () => {
+    const first = await fresh();
+    const other = await fresh();
+
+    for (const binding of ['', 'nbx_oidc=not-of-the-form', other.binding]) {
+      expect((await refusedOnce({ ...first, binding })).headers['set-cookie']).toBeUndefined();
+    }
+
+    expect((await comeBack(api, first)).headers['location']).toBe('/');
+  });
+
+  it('uses a state once, also when two callbacks come at once', async () => {
+    const returned = await fresh();
+
+    const answers = await Promise.all([comeBack(api, returned), comeBack(api, returned)]);
+
+    expect(answers.map((answer) => String(answer.headers['location']).split('?')[0]).sort()).toEqual(['/', '/signin']);
+    await refusedOnce(returned);
+  });
+
+  it('knows nothing of a sign-in after ten minutes', async () => {
+    const returned = await fresh();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+
+    const answer = await comeBack(api, returned);
+    vi.useRealTimers();
+
+    expectRefused(answer);
+  });
+
+  it('fails the first of two sign-ins of one browser when it comes late, and completes the second', async () => {
+    const first = await fresh();
+    const second = await fresh();
+
+    const late = await refusedOnce({ ...first, binding: second.binding });
+
+    expect(late.headers['set-cookie']).toBeUndefined();
+    expect((await comeBack(api, second)).headers['location']).toBe('/');
+  });
+
+  it('accepts what providers add to a callback', async () => {
+    const answer = await comeBack(api, changed(await fresh(), (query) => query.set('session_state', 'synthetic-session-state')));
+
+    expect(answer.headers['location']).toBe('/');
+  });
+
+  it.each([
+    ['/investigations/0192f000-0000-7000-8000-000000000001?view=1', '/investigations/0192f000-0000-7000-8000-000000000001?view=1'],
+    ['//elsewhere.example', '/'],
+    ['/v1/me', '/'],
+    ['/signin', '/'],
+  ])('sends a person who came from %s to %s', async (asked, sent) => {
+    const returned = await returnedFromProvider(api, 'vik.viewer', asked);
+
+    expect((await comeBack(api, returned)).headers['location']).toBe(sent);
+  });
+
+  it('puts no code, state or cookie value in a log, an audit event or a later address', async () => {
+    const stored = JSON.stringify(await rows(api.database.ownerUrl, 'SELECT * FROM audit_events'));
+
+    expect(secrets.length).toBeGreaterThan(30);
+    for (const secret of [...secrets.filter((value) => value.length > 10), CLIENT_SECRET]) {
+      expect(api.logged()).not.toContain(secret);
+      expect(stored).not.toContain(secret);
+    }
+    expect(api.logged()).not.toMatch(/eyJ[A-Za-z0-9_-]{10,}/);
   });
 });
