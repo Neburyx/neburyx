@@ -157,7 +157,7 @@ This section is the summary.
 
 | Group | Tables | Ed. |
 |---|---|---|
-| Identity and access | `deployment` (one row: edition and the identity mode fixed at first start), `users` (Community seeds one `local` row), `user_preferences` · `sessions`, `source_grants`, `teams`, `team_members`, `local_credentials`, `user_invites` (user-based mode and break-glass) | C · E |
+| Identity and access | `deployment` (one row: edition and the identity mode fixed at first start), `users` (Community seeds one `local` row), `user_preferences` · `sessions`, `source_grants`, `teams`, `team_members`, `local_credentials`, `user_invites` (user-based mode and break-glass), `sign_in_commits` | C · E |
 | Sources | `sources` (seeded from the YAML; secrets by reference only), `source_checks` (one row per `test-source`, replaces `source_capabilities`) · `source_limits` (versioned rows, so the change history is kept) | C · E |
 | Work product | `investigations` (bound to one source; `open`, `closed`, `archived`; soft delete), `saved_views` (one autosaved `draft` per user plus `named` snapshots, per investigation), `exports`, `file_cleanup` (the keys of export files a purge left to remove, until the files are gone) · `investigation_shares` | C · E |
 | Patterns | `saved_patterns` [W2] · `pattern_shares` [Later] | C · E |
