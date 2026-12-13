@@ -106,7 +106,7 @@ describe('the proof of a session', () => {
 
     for (const [name, call] of Object.entries(client)) {
       // the requests made before there is a session carry the pre-session proof, not the session's
-      if (name === 'getMe' || name === 'openSignIn' || name === 'signInWithPassword' || name === 'signInWithCode') continue;
+      if (name === 'getMe' || name === 'openSignIn' || name === 'signInWithPassword' || name === 'signInWithCode' || name === 'openInvite' || name === 'finishInvite') continue;
       const before = sent.length;
       // the calls take ids, bodies and keys; one stand-in for each is enough to make them send
       const stand = { sourceId: 's', entityType: 't', stableId: 'i', type: 't', ref: 'r', edgeRef: 'r', refs: [], kind: 'stored', id: 'i' };

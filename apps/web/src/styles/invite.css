@@ -1,0 +1,61 @@
+/* The page an invite link opens, on the layout of the sign-in pages. */
+
+.invite-step {
+  display: flex;
+  gap: var(--space-8);
+  margin: 0;
+  font-size: var(--auth-text-size);
+  font-weight: var(--font-weight-semibold);
+}
+
+.invite-form {
+  gap: var(--space-10);
+}
+
+.invite-hint {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.invite-authenticator {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-16);
+  margin-block: var(--space-8);
+}
+
+.invite-qr-frame {
+  flex: none;
+  padding: var(--space-10);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--auth-radius);
+}
+
+.invite-qr {
+  display: block;
+  width: var(--invite-qr-size);
+  height: var(--invite-qr-size);
+  fill: var(--color-text);
+}
+
+.invite-authenticator-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.invite-key {
+  font-family: var(--font-mono);
+  font-size: var(--auth-text-size);
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.invite-dead {
+  padding: var(--space-10) var(--space-12);
+  border-radius: var(--auth-radius);
+  background: var(--color-caution-surface);
+  color: var(--color-caution-text);
+  font-size: var(--auth-text-size);
+}

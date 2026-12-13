@@ -627,11 +627,15 @@
   --auth-title-size: 20px;
   --auth-text-size: 13px;
   --auth-panel-width: 400px;
+  --auth-panel-wide-width: 520px;
+  /* 152px on a 900px high window and 39px on a 720px one, as drawn; a higher window keeps it just under the centre */
+  --auth-panel-top: max(39px, min(100vh - 748px, 50vh - 298px));
   --auth-panel-gap: 18px;
   --auth-input-height: 40px;
   --auth-box-height: 44px;
   --auth-button-height: 42px;
   --auth-radius: 8px;
+  --invite-qr-size: 98px;
   --auth-page-height: 100vh;
 }
 

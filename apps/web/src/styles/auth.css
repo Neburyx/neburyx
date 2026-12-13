@@ -101,6 +101,34 @@
   line-height: normal;
 }
 
+/* the invite pages hold two more steps than sign-in: their frames are wider, with a title of its own height */
+.auth-panel-wide {
+  width: var(--auth-panel-wide-width);
+}
+
+.auth-panel-wide .auth-title {
+  line-height: normal;
+}
+
+/* the joining form's frames place its panel from the top and not in the centre; the space above gives way to a form
+   that needs the room, so that it does not scroll for the sake of the space */
+.auth-side-from-top {
+  flex-direction: column;
+  justify-content: flex-start;
+  padding-block: 0 var(--space-8);
+}
+
+.auth-side-from-top::before {
+  content: '';
+  flex: 1 1 0;
+  min-height: var(--space-24);
+  max-height: var(--auth-panel-top);
+}
+
+.auth-code .auth-field-error {
+  margin-top: var(--space-6);
+}
+
 .auth-live:empty {
   position: absolute;
 }

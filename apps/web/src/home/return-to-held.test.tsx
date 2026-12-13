@@ -29,6 +29,8 @@ function recording(client: ApiClient) {
     openSignIn: (signal) => client.openSignIn(signal),
     signInWithPassword: (body, signal) => client.signInWithPassword(body, signal),
     signInWithCode: (body, signal) => client.signInWithCode(body, signal),
+    openInvite: (body, signal) => client.openInvite(body, signal),
+    finishInvite: (body, signal) => client.finishInvite(body, signal),
     getPreferences: (signal) => client.getPreferences(signal),
     putPreferences: (body, signal) => client.putPreferences(body, signal),
     getAiStatus: (signal) => (calls.push('getAiStatus'), client.getAiStatus(signal)),

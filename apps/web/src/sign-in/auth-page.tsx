@@ -5,7 +5,7 @@ import { AUTH_COPY } from './copy.js';
 import { ConnectedData } from './connected-data.js';
 
 /** The layout of every page a person sees before they have a session: the product statement on the left and one panel on the right. */
-export function AuthPage({ organization, syntheticData = false, children }: { readonly organization?: string | undefined; readonly syntheticData?: boolean; readonly children: ReactNode }) {
+export function AuthPage({ organization, syntheticData = false, wide = false, fromTop = false, children }: { readonly organization?: string | undefined; readonly syntheticData?: boolean; readonly wide?: boolean; readonly fromTop?: boolean; readonly children: ReactNode }) {
   return (
     <div className="auth-page">
       <aside className="auth-statement">
@@ -20,8 +20,8 @@ export function AuthPage({ organization, syntheticData = false, children }: { re
         </div>
         <p className="auth-footnote">{AUTH_COPY.readOnly}</p>
       </aside>
-      <main className="auth-side">
-        <div className="auth-panel">
+      <main className={fromTop ? 'auth-side auth-side-from-top' : 'auth-side'}>
+        <div className={wide ? 'auth-panel auth-panel-wide' : 'auth-panel'}>
           <p className="auth-brand auth-brand-panel">
             <BrandMark />
             <span>{AUTH_COPY.product}</span>
@@ -34,7 +34,7 @@ export function AuthPage({ organization, syntheticData = false, children }: { re
                   <p className="auth-organization-name">{organization}</p>
                 </>
               )}
-              {syntheticData ? <p className="badge auth-badge">{AUTH_COPY.syntheticData}</p> : null}
+              {syntheticData ? <SyntheticBadge /> : null}
             </div>
           )}
           {children}
@@ -42,6 +42,11 @@ export function AuthPage({ organization, syntheticData = false, children }: { re
       </main>
     </div>
   );
+}
+
+/** Says that everything shown here is synthetic. It sits under the organization. */
+export function SyntheticBadge() {
+  return <p className="badge auth-badge">{AUTH_COPY.syntheticData}</p>;
 }
 
 /** A refusal or a failure of the form as a whole. The region is always there, so what appears in it is announced. */

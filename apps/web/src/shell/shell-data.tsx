@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, type ReactNode, useEffect } from 'react';
 import type { AiStatusResponse, MeResponse, SourcesResponse } from '@neburyx/contracts';
 import type { ApiClient } from '../api/client.js';
 import { boundedRead } from '../api/read-wait.js';
@@ -17,11 +17,26 @@ export interface ShellData {
   readonly organization?: string | undefined;
 }
 
-/** Reads the principal and the configured sources once, when it is created, outside React; every part of the shell reads these answers. */
-export function createShellData(client: ApiClient): ReadableStore<ShellData> {
-  const me = createRequestStore((signal) => client.getMe(signal));
-  const aiStatus = createRequestStore((signal) => client.getAiStatus(signal));
-  const sources = createRequestStore((own) => boundedRead((signal) => client.getSources(signal), own));
+export interface ShellDataStore extends ReadableStore<ShellData> {
+  /** Lets a store that waits send its reads; the provider calls it. */
+  readonly start: () => void;
+}
+
+/**
+ * Reads the principal and the configured sources once, outside React; every part of the shell reads these answers. With `whenProvided`
+ * nothing is sent before the store is provided to a page, so that a page outside the application asks for none of it.
+ */
+export function createShellData(client: ApiClient, { whenProvided = false }: { readonly whenProvided?: boolean } = {}): ShellDataStore {
+  let start = (): void => undefined;
+  const started = whenProvided
+    ? new Promise<void>((resolve) => {
+        start = resolve;
+      })
+    : undefined;
+  const once = <T,>(read: (signal: AbortSignal) => Promise<T>) => (started === undefined ? read : (signal: AbortSignal) => started.then(() => read(signal)));
+  const me = createRequestStore(once((signal) => client.getMe(signal)));
+  const aiStatus = createRequestStore(once((signal) => client.getAiStatus(signal)));
+  const sources = createRequestStore(once((own) => boundedRead((signal) => client.getSources(signal), own)));
   const reload = (): void => {
     me.reload();
     aiStatus.reload();
@@ -52,12 +67,13 @@ export function createShellData(client: ApiClient): ReadableStore<ShellData> {
   });
   aiStatus.subscribe(() => store.setState(combine()));
   sources.subscribe(() => store.setState(combine()));
-  return store;
+  return { ...store, start };
 }
 
 const ShellDataContext = createContext<ReadableStore<ShellData> | undefined>(undefined);
 
-export function ShellDataProvider({ store, children }: { readonly store: ReadableStore<ShellData>; readonly children: ReactNode }) {
+export function ShellDataProvider({ store, children }: { readonly store: ReadableStore<ShellData> & Partial<Pick<ShellDataStore, 'start'>>; readonly children: ReactNode }) {
+  useEffect(() => store.start?.(), [store]);
   return <ShellDataContext.Provider value={store}>{children}</ShellDataContext.Provider>;
 }
 

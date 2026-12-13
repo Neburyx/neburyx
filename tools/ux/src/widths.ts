@@ -32,6 +32,7 @@ export const WIDTH_DEPENDENT: readonly string[] = [
   'hung-reads.spec.ts',
   'identity-menu.spec.ts',
   'identity-sign-in.spec.ts',
+  'identity-invite.spec.ts',
   'inspector.spec.ts',
   'layouts.spec.ts',
   'page-shell.spec.ts',

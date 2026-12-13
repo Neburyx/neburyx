@@ -12,5 +12,6 @@ describe('a production build of the web app', () => {
     const text = notices?.type === 'asset' && typeof notices.source === 'string' ? notices.source : '';
     expect(text).toContain('SIL Open Font License');
     expect(text).toContain('Lucide Icons and Contributors');
+    expect(text).toContain('Kazuhiko Arase');
   });
 });

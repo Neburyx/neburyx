@@ -71,8 +71,8 @@ describe('the address to return to', () => {
       const path = route.path === undefined ? above : `${above}/${route.path}`.replace(/\/+/g, '/');
       return route.children === undefined ? (route.path === '*' ? [] : [path || '/']) : paths(route.children, path);
     });
-    // the development pages are not part of a build
-    const unreachable = paths(pages).filter((path) => !path.startsWith('/dev/')).filter((path) => ownPath(path.replace(/:\w+\??/g, 'x'), origin) === undefined);
+    // the development pages are not part of a build, and nobody is sent back to the page of a one-time link
+    const unreachable = paths(pages).filter((path) => !path.startsWith('/dev/') && path !== '/invite').filter((path) => ownPath(path.replace(/:\w+\??/g, 'x'), origin) === undefined);
     expect(unreachable).toEqual([]);
   });
 

@@ -17,10 +17,12 @@ export interface CodeBoxesProps {
   readonly describedBy: string;
   /** What is wrong with the code; it is said under the boxes, and they are marked. */
   readonly error?: string | undefined;
+  /** What the boxes are called, where the page words it its own way. */
+  readonly label?: string;
 }
 
 /** Six boxes of one digit that read as one code. Typing moves on, a whole code pasted or filled in anywhere fills them all, and Backspace in an empty box goes back. */
-export function CodeBoxes({ digits, onChange, incomplete, describedBy, error }: CodeBoxesProps) {
+export function CodeBoxes({ digits, onChange, incomplete, describedBy, error, label = SIGN_IN_COPY.codeLabel }: CodeBoxesProps) {
   const errorId = useId();
   const boxes = useRef<(HTMLInputElement | null)[]>([]);
   useEffect(() => boxes.current[0]?.focus(), []);
@@ -52,7 +54,7 @@ export function CodeBoxes({ digits, onChange, incomplete, describedBy, error }: 
 
   return (
     <fieldset className="auth-code">
-      <legend className="auth-label">{SIGN_IN_COPY.codeLabel}</legend>
+      <legend className="auth-label">{label}</legend>
       <div className="auth-code-boxes">
         {digits.map((digit, index) => (
           <input

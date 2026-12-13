@@ -9,6 +9,7 @@ import { PageHeading } from './shell/page-heading.js';
 import { ASSISTANT_PATH, EXPLORE_PATH } from './shell/navigation.js';
 import { PageShell } from './shell/page-shell.js';
 import { SessionWatch } from './session/session-watch.js';
+import { InvitePage } from './invite/invite-page.js';
 import { SignInGate } from './sign-in/sign-in-gate.js';
 import { SearchPage } from './search/search-page.js';
 import { ApiClientProvider } from './api/client-context.js';
@@ -104,7 +105,8 @@ function workspaceDevelopmentRoutes(): RouteObject[] {
 }
 
 export function appRoutes(client: ApiClient, state: ClientState, banner?: BannerController): RouteObject[] {
-  const shellData = createShellData(client);
+  // an invited person has no session, so a page opened on the invite link reads nothing of the application
+  const shellData = createShellData(client, { whenProvided: typeof window !== 'undefined' && /^\/invite\/?$/i.test(window.location.pathname) });
   const testRuns = createTestRuns(client, shellData);
   const excerpts = createExcerpts(client);
   const profile = createProfileStore(client, state.investigation);
@@ -130,6 +132,15 @@ export function appRoutes(client: ApiClient, state: ClientState, banner?: Banner
   const recent = createRecentInvestigations(client);
   const presence = createWorkspacePresence();
   return [
+    // outside the application: an invited person has no session, and the page asks for nothing but its own two things
+    {
+      path: '/invite',
+      element: (
+        <ApiClientProvider client={client}>
+          <InvitePage />
+        </ApiClientProvider>
+      ),
+    },
     {
       path: '/',
       element: (

@@ -31,6 +31,9 @@ import {
   localLoginResponseSchema,
   ERROR_TABLE,
   signInFactsSchema,
+  openedInviteSchema,
+  type OpenedInvite,
+  type RedeemLinkRequest,
   type LocalLoginRequest, type LocalLoginResponse, type LocalMfaRequest, type SignInFacts,
   preferencesResponseSchema,
   type PreferencesResponse,
@@ -212,6 +215,9 @@ export interface ApiClient {
   openSignIn(signal?: AbortSignal): Promise<ApiResult<SignInFacts>>;
   signInWithPassword(body: LocalLoginRequest, signal?: AbortSignal): Promise<ApiResult<LocalLoginResponse>>;
   signInWithCode(body: LocalMfaRequest, signal?: AbortSignal): Promise<ApiResult<null>>;
+  /** Opens an invite link, which uses nothing up. Sent with the proof `openSignIn` read, as is the call that finishes it. */
+  openInvite(body: { readonly token: string }, signal?: AbortSignal): Promise<ApiResult<OpenedInvite>>;
+  finishInvite(body: Extract<RedeemLinkRequest, { readonly password: string }>, signal?: AbortSignal): Promise<ApiResult<null>>;
   signOut(): Promise<SignOutAnswer>;
   getPreferences(signal?: AbortSignal): Promise<ApiResult<PreferencesResponse>>;
   putPreferences(body: PreferencesWriteRequest, signal?: AbortSignal): Promise<ApiResult<PreferencesResponse>>;
@@ -613,6 +619,8 @@ async function signOutRequest(fetcher: Fetcher): Promise<SignOutAnswer> {
   }
 }
 
+const INVITE_LINK = '/v1/auth/local/links/redeem';
+
 /**
  * The requests made before there is a session: the facts give the proof of the browser's pre-session cookie, which both steps send back. None of them is
  * followed elsewhere, since the two steps carry what a person typed, and none waits without end.
@@ -623,6 +631,16 @@ function preSessionRequests(send: Fetcher) {
   let asked = 0;
   let kept = 0;
   const proved = (): RequestExtras => ({ headers: proof === undefined ? {} : { [PROOF_HEADER]: proof } });
+  /** A step that answers 204 where it did what was asked. */
+  const done = (path: string, body: unknown, signal: AbortSignal | undefined): Promise<ApiResult<null>> =>
+    boundedRead(async (own) => {
+      try {
+        const response = await fetcher(path, { method: 'POST', headers: { 'content-type': 'application/json', ...proved().headers }, body: JSON.stringify(body), signal: own });
+        return response.status === 204 ? { ok: true, value: null } : refusalOf(response.status, await response.text());
+      } catch {
+        return failed(wasAborted(own) ? 'ABORTED' : 'NETWORK_UNAVAILABLE');
+      }
+    }, signal);
   return {
     open: async (signal: AbortSignal | undefined): Promise<ApiResult<SignInFacts>> => {
       const turn = ++asked;
@@ -636,15 +654,9 @@ function preSessionRequests(send: Fetcher) {
       return result.ok && result.value.identityMode === 'user_based' && given === null ? failed('UNEXPECTED_FAILURE') : result;
     },
     password: (body: LocalLoginRequest, signal: AbortSignal | undefined): Promise<ApiResult<LocalLoginResponse>> => boundedRead((own) => request(fetcher, '/v1/auth/local/login', localLoginResponseSchema, own, 'POST', body, proved()), signal),
-    code: (body: LocalMfaRequest, signal: AbortSignal | undefined): Promise<ApiResult<null>> =>
-      boundedRead(async (own) => {
-        try {
-          const response = await fetcher('/v1/auth/local/mfa', { method: 'POST', headers: { 'content-type': 'application/json', ...proved().headers }, body: JSON.stringify(body), signal: own });
-          return response.status === 204 ? { ok: true, value: null } : refusalOf(response.status, await response.text());
-        } catch {
-          return failed(wasAborted(own) ? 'ABORTED' : 'NETWORK_UNAVAILABLE');
-        }
-      }, signal),
+    code: (body: LocalMfaRequest, signal: AbortSignal | undefined): Promise<ApiResult<null>> => done('/v1/auth/local/mfa', body, signal),
+    openInvite: (body: { readonly token: string }, signal: AbortSignal | undefined): Promise<ApiResult<OpenedInvite>> => boundedRead((own) => request(fetcher, INVITE_LINK, openedInviteSchema, own, 'POST', body, proved()), signal),
+    finishInvite: (body: Extract<RedeemLinkRequest, { readonly password: string }>, signal: AbortSignal | undefined): Promise<ApiResult<null>> => done(INVITE_LINK, body, signal),
   };
 }
 
@@ -681,6 +693,8 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     openSignIn: preSession.open,
     signInWithPassword: preSession.password,
     signInWithCode: preSession.code,
+    openInvite: preSession.openInvite,
+    finishInvite: preSession.finishInvite,
     getPreferences: (signal) => request(fetcher, '/v1/me/preferences', preferencesResponseSchema, signal),
     putPreferences: (body, signal) => request(fetcher, '/v1/me/preferences', preferencesResponseSchema, signal, 'PUT', body),
     getAiStatus: (signal) => request(fetcher, '/v1/ai/status', aiStatusResponseSchema, signal),
