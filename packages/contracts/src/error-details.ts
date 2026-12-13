@@ -1,5 +1,5 @@
 import type { ErrorCode } from './error-codes.js';
-import { ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_REASONS, CONFLICT_REASONS, errorDetailsSchema, EVIDENCE_UNAVAILABLE_REASONS, INVALID_REQUEST_REASONS, partialDetailsSchema, QUERY_BUDGET_EXCEEDED_REASONS, SOURCE_UNAVAILABLE_REASONS, type ErrorDetails } from './error-codes.js';
+import { ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_REASONS, CONFLICT_REASONS, errorDetailsSchema, EVIDENCE_UNAVAILABLE_REASONS, INVALID_REQUEST_REASONS, partialDetailsSchema, QUERY_BUDGET_EXCEEDED_REASONS, RATE_LIMITED_REASONS, SOURCE_UNAVAILABLE_REASONS, type ErrorDetails } from './error-codes.js';
 
 type DetailKey = keyof typeof errorDetailsSchema.shape;
 
@@ -8,7 +8,7 @@ export const ERROR_DETAIL_KEYS: Readonly<Record<ErrorCode, readonly DetailKey[]>
   QUERY_TIMEOUT: ['timeoutMs'],
   SOURCE_UNAVAILABLE: ['reason', 'retryAfterMs'],
   SOURCE_BUSY: [],
-  RATE_LIMITED: ['retryAfterMs'],
+  RATE_LIMITED: ['reason', 'retryAfterMs'],
   UNAUTHENTICATED: [],
   ACCESS_DENIED: ['reason'],
   CURSOR_INVALIDATED: [],
@@ -38,6 +38,7 @@ const REASONS_OF_CODE: Partial<Record<ErrorCode, readonly string[]>> = {
   ASK_UNSUPPORTED: ASK_UNSUPPORTED_REASONS,
   EVIDENCE_UNAVAILABLE: EVIDENCE_UNAVAILABLE_REASONS,
   INVALID_REQUEST: INVALID_REQUEST_REASONS,
+  RATE_LIMITED: RATE_LIMITED_REASONS,
 };
 
 export function allowedDetails(code: ErrorCode, details: unknown): ErrorDetails | undefined {

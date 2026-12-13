@@ -68,7 +68,7 @@ export type RankedReadOffer = (typeof RANKED_READ_OFFERS)[number];
 export const FILE_QUERY_REASONS = ['file-query-text', 'file-query-intent', 'file-query-values', 'file-query-result', 'file-query-masked'] as const;
 
 /** Why an `INVALID_REQUEST` is more than a malformed body: an export names more elements than one export holds, or a file query is refused (its text, its intent, its values, its result or the mask). */
-export const INVALID_REQUEST_REASONS = ['export-too-large', 'export-view-changed', 'pack-too-large', 'pattern-limit', 'pattern-personal-condition', ...FILE_QUERY_REASONS, 'continue-invalid', 'ai-notes-full', 'ai-notes-entry-too-large', 'lookup-entity-not-taken', 'lookup-nothing-to-send', 'lookup-approval-invalid', 'agent-source-mismatch', 'view-image-refused'] as const;
+export const INVALID_REQUEST_REASONS = ['export-too-large', 'export-view-changed', 'pack-too-large', 'pattern-limit', 'pattern-personal-condition', ...FILE_QUERY_REASONS, 'continue-invalid', 'ai-notes-full', 'ai-notes-entry-too-large', 'lookup-entity-not-taken', 'lookup-nothing-to-send', 'lookup-approval-invalid', 'agent-source-mismatch', 'view-image-refused', 'password-too-short', 'password-too-long', 'password-too-common', 'code-not-correct', 'enrolment-expired'] as const;
 
 /** The three limits of one export: entities, stored relationships, and aggregated or derived relationships. */
 const EXPORT_LIMIT_NAMES = ['entities', 'relationships', 'aggregates'] as const;
@@ -85,6 +85,9 @@ export type EvidenceUnavailableReason = (typeof EVIDENCE_UNAVAILABLE_REASONS)[nu
 
 export type InvalidRequestReason = (typeof INVALID_REQUEST_REASONS)[number];
 
+/** Why a `RATE_LIMITED` is not the request limit: the server's queue for password hashing is full. One with no reason is the limit on requests. */
+export const RATE_LIMITED_REASONS = ['busy'] as const;
+
 /** The status a read-only refusal names. */
 export const READ_ONLY_STATUSES = ['closed', 'archived'] as const;
 
@@ -92,7 +95,7 @@ export const READ_ONLY_STATUSES = ['closed', 'archived'] as const;
 export const SOURCE_CHANGED_STATES = ['repointed', 'removed'] as const;
 
 const reasonsOf = (code: ErrorCode): readonly string[] =>
-  code === 'QUERY_BUDGET_EXCEEDED' ? QUERY_BUDGET_EXCEEDED_REASONS : code === 'CONFLICT' ? CONFLICT_REASONS : code === 'SOURCE_UNAVAILABLE' ? SOURCE_UNAVAILABLE_REASONS : code === 'ACCESS_DENIED' ? ACCESS_DENIED_REASONS : code === 'INVALID_REQUEST' ? INVALID_REQUEST_REASONS : code === 'ASK_UNSUPPORTED' ? ASK_UNSUPPORTED_REASONS : code === 'EVIDENCE_UNAVAILABLE' ? EVIDENCE_UNAVAILABLE_REASONS : [];
+  code === 'QUERY_BUDGET_EXCEEDED' ? QUERY_BUDGET_EXCEEDED_REASONS : code === 'CONFLICT' ? CONFLICT_REASONS : code === 'SOURCE_UNAVAILABLE' ? SOURCE_UNAVAILABLE_REASONS : code === 'ACCESS_DENIED' ? ACCESS_DENIED_REASONS : code === 'INVALID_REQUEST' ? INVALID_REQUEST_REASONS : code === 'ASK_UNSUPPORTED' ? ASK_UNSUPPORTED_REASONS : code === 'EVIDENCE_UNAVAILABLE' ? EVIDENCE_UNAVAILABLE_REASONS : code === 'RATE_LIMITED' ? RATE_LIMITED_REASONS : [];
 
 export const errorDetailsSchema = z.strictObject({
   retained: retainedSchema.optional(),
@@ -104,7 +107,7 @@ export const errorDetailsSchema = z.strictObject({
   pathResultsCap: z.number().int().positive().optional(),
   retryAfterMs: z.number().int().nonnegative().optional(),
   timeoutMs: z.number().int().positive().optional(),
-  reason: z.enum([...QUERY_BUDGET_EXCEEDED_REASONS, ...SOURCE_UNAVAILABLE_REASONS, ...CONFLICT_REASONS, ...ACCESS_DENIED_REASONS, ...INVALID_REQUEST_REASONS, ...ASK_UNSUPPORTED_REASONS, ...EVIDENCE_UNAVAILABLE_REASONS]).optional(),
+  reason: z.enum([...QUERY_BUDGET_EXCEEDED_REASONS, ...SOURCE_UNAVAILABLE_REASONS, ...CONFLICT_REASONS, ...ACCESS_DENIED_REASONS, ...INVALID_REQUEST_REASONS, ...ASK_UNSUPPORTED_REASONS, ...EVIDENCE_UNAVAILABLE_REASONS, ...RATE_LIMITED_REASONS]).optional(),
   /** What a refused ranking offers instead; only with the reason `ranked-read-too-costly`. */
   offer: z.enum(RANKED_READ_OFFERS).optional(),
   status: z.enum(READ_ONLY_STATUSES).optional(),

@@ -10,11 +10,11 @@ const configure = async (signIn: { publicOrigin: string; session?: unknown; mode
 };
 
 describe('the sign-in extension', () => {
-  it('adds no ordinary route and no AI or evidence member, one sign-in route and the admin command', () => {
+  it('adds no ordinary route and no AI or evidence member, its two sign-in routes and the admin command', () => {
     const extension = createIdentityExtension();
 
     expect(extension.routeGroups).toEqual([]);
-    expect(extension.signInRoutes?.map((route) => [route.method, route.url, route.permission, route.withoutRole])).toEqual([['POST', '/v1/auth/logout', 'principal', true]]);
+    expect(extension.signInRoutes?.map((route) => [route.method, route.url, route.permission, route.withoutRole])).toEqual([['POST', '/v1/auth/logout', 'principal', true], ['POST', '/v1/auth/local/links/redeem', 'public', undefined]]);
     for (const member of ['askClassifier', 'caseSummarizer', 'evidencePacks', 'aiAvailability'] as const) expect(extension[member]).toBeUndefined();
     expect(extension.commands?.map((command) => [command.name, command.needsDeployment])).toEqual([['admin', true]]);
   });

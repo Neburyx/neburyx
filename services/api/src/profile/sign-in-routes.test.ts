@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { ExtensionRefusal, type AuditEvent, type ExtensionRoute, type PrincipalResolver, type ProfileExtension, type SignInAnswer, type SignInRequest, type SignInRoute } from '@neburyx/contracts';
+import { errorResponseSchema, ExtensionRefusal, type AuditEvent, type ExtensionRoute, type PrincipalResolver, type ProfileExtension, type SignInAnswer, type SignInRequest, type SignInRoute } from '@neburyx/contracts';
 import { z } from 'zod';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
@@ -114,6 +114,7 @@ describe('a sign-in route that is declared wrongly', () => {
     ['a path that climbs out', { ...get, url: '/v1/auth/../me' }, /not a fixed path/],
     ['a POST with no request schema', postWithoutSchema, /no request schema/],
     ['a GET with a request schema', { ...get, requestSchema: z.strictObject({}) }, /not a POST/],
+    ['a body limit that is no positive whole number', { ...get, bodyLimit: 0 }, /body limit/],
   ];
 
   it.each(wrong)('keeps the application from starting: %s', async (_name, route, message) => {
@@ -195,6 +196,14 @@ describe('the errors of a sign-in route', () => {
     await app.close();
   });
 
+  it('says a full queue is busy, apart from the limit on requests', async () => {
+    const busy = await started(extensionOf({ ...PUBLIC_POST, handler: async () => Promise.reject(new ExtensionRefusal({ code: 'RATE_LIMITED', reason: 'busy', retryAfterMs: 1000 })) }));
+    const response = await busy.app.inject(post);
+    expect([response.statusCode, response.json().error.code, response.json().error.details]).toEqual([429, 'RATE_LIMITED', { reason: 'busy', retryAfterMs: 1000 }]);
+    expect(errorResponseSchema.safeParse(response.json()).success).toBe(true);
+    await busy.app.close();
+  });
+
   it('gives a refusal of the handler its code, and anything else as an internal error that says nothing of it', async () => {
     const refusing = await started(extensionOf({ ...PUBLIC_POST, handler: async () => Promise.reject(new ExtensionRefusal({ code: 'ACCESS_DENIED', reason: 'ai-off', audited: true })) }));
     const refused = await refusing.app.inject(post);
@@ -255,7 +264,8 @@ describe('a sign-in route', () => {
     expect(response.headers['cache-control']).toBe('no-store');
     expect(seen[0]).toMatchObject({ method: 'POST', query: { page: 2 }, body: { name: 'a' }, clientAddress: '198.51.100.7', traceId: response.headers['x-trace-id'] });
     expect(seen[0]?.headers['x-probe']).toBe('yes');
-    expect(Object.keys(seen[0] ?? {}).sort()).toEqual(['body', 'clientAddress', 'headers', 'method', 'query', 'traceId']);
+    expect(Object.keys(seen[0] ?? {}).sort()).toEqual(['body', 'clientAddress', 'headers', 'method', 'query', 'signal', 'traceId']);
+    expect(seen[0]?.signal).toBeInstanceOf(AbortSignal);
     await app.close();
   });
 

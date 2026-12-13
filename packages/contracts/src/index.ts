@@ -1,4 +1,4 @@
-export { ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_REASONS, CONFLICT_REASONS, ERROR_CODES, EVIDENCE_UNAVAILABLE_REASONS, FILE_QUERY_REASONS, INVALID_REQUEST_REASONS, QUERY_BUDGET_EXCEEDED_REASONS, RANKED_READ_OFFERS, errorBodySchema, errorCodeSchema, errorDetailsSchema, partialDetailsSchema, SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
+export { ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_REASONS, CONFLICT_REASONS, ERROR_CODES, EVIDENCE_UNAVAILABLE_REASONS, FILE_QUERY_REASONS, INVALID_REQUEST_REASONS, QUERY_BUDGET_EXCEEDED_REASONS, RANKED_READ_OFFERS, RATE_LIMITED_REASONS, errorBodySchema, errorCodeSchema, errorDetailsSchema, partialDetailsSchema, SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
 export { errorResponseSchema } from './error-response.js';
 export type { AccessDeniedReason, AskUnsupportedReason, ConflictReason, EvidenceUnavailableReason, InvalidRequestReason, ErrorCode, ErrorDetails, ErrorResponse, QueryBudgetExceededReason, RankedReadOffer, SourceUnavailableReason } from './error-codes.js';
 export { ERROR_DETAIL_KEYS, allowedDetails } from './error-details.js';
@@ -18,6 +18,7 @@ export type { EvidencePackAccessAuditDetail, EvidencePackAuditDetail } from './a
 export { EVIDENCE_PACK_REFUSAL_CAUSES, auditTransaction } from './audit.js';
 export type { AgentRunAuditDetail, SchemaReadsCost, AssistantStepAuditDetail, AssistantStepOutcome, AssistantTurnAuditDetail, AssistantTurnOutcome, AiAuditDetail, AskRunAuditDetail, CaseSummaryAuditDetail, NotesAuditDetail, SavedListAuditDetail, AuditDetail, AuditEvent, AuditResult, AuditSink, AuditSinkContext, AuditTransaction, AuditWriteOptions, MountedAuditSink, TokenCount } from './audit.js';
 export { editionSchema, meResponseSchema, permittedSourceSchema, roleSchema } from './me.js';
+export { openedInviteSchema, redeemLinkRequestSchema, type OpenedInvite, type RedeemLinkRequest } from './account-links.js';
 export { identityModeSchema, SIGN_IN_MODES, signInFactsSchema, type IdentityMode, type SignInFacts } from './sign-in.js';
 export type { MeResponse } from './me.js';
 export { PREFERENCE_KEYS, preferencesResponseSchema, preferencesSchema, preferencesWriteRequestSchema, tourPreferenceSchema } from './preferences.js';

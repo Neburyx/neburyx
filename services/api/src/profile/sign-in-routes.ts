@@ -117,17 +117,19 @@ function send(reply: FastifyReply, answer: CheckedAnswer): FastifyReply {
 }
 
 /** Throws, so the application does not start, for a route an extension loaded around the type check could declare wrongly; a method and path another route has is refused by the router. */
-export function mountSignInRoutes(app: FastifyInstance, extension: ProfileExtension, clientAddress: (request: FastifyRequest) => string | undefined = (request) => request.ip): void {
+export function mountSignInRoutes(app: FastifyInstance, extension: ProfileExtension, clientAddress: (request: FastifyRequest) => string | undefined = (request) => request.ip, signalOf?: (request: FastifyRequest) => AbortSignal): void {
   for (const route of extension.signInRoutes ?? []) {
     const named = `the sign-in route ${String(route.method)} ${String(route.url)}`;
     if (route.method !== 'GET' && route.method !== 'POST') throw new Error(`${named} has a method other than GET or POST`);
     if (!SIGN_IN_PATH.test(route.url)) throw new Error(`${named} is not a fixed path under /v1/auth/`);
     if (!isRoutePermission(route.permission)) throw new Error(`${named} declares no known permission`);
     if ((route.method === 'POST') !== (route.requestSchema !== undefined)) throw new Error(`${named} ${route.method === 'POST' ? 'has no request schema' : 'has a request schema but is not a POST'}`);
+    if (route.bodyLimit !== undefined && !(Number.isSafeInteger(route.bodyLimit) && route.bodyLimit > 0)) throw new Error(`${named} declares a body limit that is not a positive whole number`);
     app.route({
       method: route.method,
       url: route.url,
       exposeHeadRoute: false,
+      ...(route.bodyLimit === undefined ? {} : { bodyLimit: route.bodyLimit }),
       config: { permission: route.permission, signIn: true, ...(route.withoutRole === true ? { withoutRole: true as const } : {}) },
       handler: async (request, reply) => {
         const address = clientAddress(request);
@@ -138,6 +140,7 @@ export function mountSignInRoutes(app: FastifyInstance, extension: ProfileExtens
           headers: { ...request.headers },
           ...(address === undefined ? {} : { clientAddress: address }),
           traceId: request.id,
+          ...(signalOf === undefined ? {} : { signal: signalOf(request) }),
           ...(query === undefined ? {} : { query }),
           ...(body === undefined ? {} : { body }),
           ...(route.permission === 'principal' ? { principal: principalOf(request) } : {}),

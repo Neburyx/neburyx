@@ -541,9 +541,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const investigationSources: { current?: NonNullable<ExtensionMount['investigationSourceFor']> } = {};
   const aiNotesCapabilities: { current?: NonNullable<ExtensionMount['aiNotesFor']> } = {};
   const clientAddressFor = identity?.clientAddress;
-  if (options.identity !== undefined) mountSignInRoutes(app, options.identity, clientAddressFor);
+  if (options.identity !== undefined) mountSignInRoutes(app, options.identity, clientAddressFor, signalOf);
   if (options.extension !== undefined) {
-    mountSignInRoutes(app, options.extension, clientAddressFor);
+    mountSignInRoutes(app, options.extension, clientAddressFor, signalOf);
     mountExtensionRoutes(app, options.extension, {
       previewOn: options.previewOn === true,
       audit: options.extensionAudit ?? (options.seams ?? communitySeams()).audit,

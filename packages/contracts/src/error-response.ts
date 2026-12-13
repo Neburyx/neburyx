@@ -1,12 +1,12 @@
 import { z } from 'zod';
-import { ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_REASONS, CONFLICT_REASONS, ERROR_CODES, EVIDENCE_UNAVAILABLE_REASONS, INVALID_REQUEST_REASONS, QUERY_BUDGET_EXCEEDED_REASONS, errorDetailsSchema, partialDetailsSchema, READ_ONLY_STATUSES, SOURCE_CHANGED_STATES, SOURCE_UNAVAILABLE_REASONS, type ErrorCode } from './error-codes.js';
+import { ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_REASONS, CONFLICT_REASONS, ERROR_CODES, EVIDENCE_UNAVAILABLE_REASONS, INVALID_REQUEST_REASONS, QUERY_BUDGET_EXCEEDED_REASONS, RATE_LIMITED_REASONS, errorDetailsSchema, partialDetailsSchema, READ_ONLY_STATUSES, SOURCE_CHANGED_STATES, SOURCE_UNAVAILABLE_REASONS, type ErrorCode } from './error-codes.js';
 import { ERROR_DETAIL_KEYS } from './error-details.js';
 import { ACCESS_DENIED_ENTRIES, ASK_UNSUPPORTED_ENTRIES, CONFLICT_ENTRIES, ERROR_TABLE, EVIDENCE_UNAVAILABLE_ENTRIES, INVALID_REQUEST_ENTRIES, QUERY_BUDGET_EXCEEDED_ENTRIES, SOURCE_UNAVAILABLE_ENTRIES } from './error-table.js';
 
 function variantFor(code: ErrorCode): z.ZodObject {
   const { message, retryable } = ERROR_TABLE[code];
   const keys = code === 'QUERY_BUDGET_EXCEEDED' ? ERROR_DETAIL_KEYS[code].filter((key) => key !== 'reason' && key !== 'offer') : code === 'CONFLICT' || code === 'ACCESS_DENIED' || code === 'INVALID_REQUEST' || code === 'ASK_UNSUPPORTED' || code === 'EVIDENCE_UNAVAILABLE' || code === 'AUDIT_UNAVAILABLE' ? [] : ERROR_DETAIL_KEYS[code];
-  const fields = Object.fromEntries(keys.map((key) => [key, errorDetailsSchema.shape[key]]));
+  const fields = Object.fromEntries(keys.map((key) => [key, code === 'RATE_LIMITED' && key === 'reason' ? z.enum(RATE_LIMITED_REASONS).optional() : errorDetailsSchema.shape[key]]));
   const shape = {
     code: z.literal(code),
     message: z.literal(message),

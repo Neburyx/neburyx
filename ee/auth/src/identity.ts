@@ -1,10 +1,14 @@
 import { fileURLToPath } from 'node:url';
 import type { AuditSink, ExtensionLogger, ProfileExtension, RequestGuard, SignInRoute } from '@neburyx/contracts';
+import type pg from 'pg';
 import { z } from 'zod';
 import { createAdminCommand } from './admin/command.js';
 import { readTotpKey } from './authenticator/totp-key.js';
 import { openPool } from './database.js';
 import { inviteSubcommand } from './invites/invite-command.js';
+import { redeemRoute } from './invites/redeem-route.js';
+import { loadCommonPasswords } from './password/common-passwords.js';
+import { createHashingQueue } from './password/hashing-queue.js';
 import { createRequestChecks, type RequestChecks } from './request-proof/check.js';
 import { clearedCookie } from './request-proof/cookies.js';
 import { createRequestGuard } from './request-proof/guard.js';
@@ -23,6 +27,9 @@ interface Configured {
   readonly limits: SessionLimits;
   readonly checks: RequestChecks;
   readonly preSession: ReturnType<typeof createPreSessionValues>;
+  readonly organization: string | undefined;
+  /** What local accounts need; absent where they are not kept here. */
+  readonly accounts: { readonly totpKey: Buffer; readonly common: ReadonlySet<string> } | undefined;
 }
 
 /** The code of sign-in, loaded wherever `auth.mode` is set. */
@@ -31,6 +38,9 @@ export function createIdentityExtension(): ProfileExtension {
   let opened: SessionStore | undefined;
   let audit: AuditSink | undefined;
   let logger: ExtensionLogger | undefined;
+  let writer: AuditSink | undefined;
+  let database: { readonly pool: pg.Pool; readonly newId: () => string } | undefined;
+  const hashing = createHashingQueue();
 
   const settled = (): Configured => {
     if (configured === undefined) throw new Error('the sign-in code was not configured');
@@ -70,10 +80,16 @@ export function createIdentityExtension(): ProfileExtension {
     },
   };
 
+  const redeem = redeemRoute(() => {
+    const { accounts, https, preSession, organization } = settled();
+    if (accounts === undefined || database === undefined || writer === undefined) return undefined;
+    return { ...database, ...accounts, writer, organization, hashing, https, preSession };
+  });
+
   return {
     name: 'identity',
     routeGroups: [],
-    signInRoutes: [signOut],
+    signInRoutes: [signOut, redeem],
     commands: [createAdminCommand([inviteSubcommand])],
     migrationsDirectory: MIGRATIONS_DIRECTORY,
     attachLogger: (given) => {
@@ -82,17 +98,23 @@ export function createIdentityExtension(): ProfileExtension {
     attachAudit: (sink) => {
       audit = sink;
     },
+    attachDurableAudit: (durable) => {
+      writer = durable;
+    },
     configure: async (_ai, env, { signIn }) => {
       if (signIn === undefined) return { ok: false, problems: ['server.public_url is required where auth.mode is set'] };
       const session = parseSessionSettings(signIn.session);
       if (!session.ok) return { ok: false, problems: session.keys.map((key) => `${key} is not a value that is allowed`) };
+      let accounts: Configured['accounts'];
       if (signIn.mode === 'user_based') {
         if (signIn.totpKeyEnv === undefined) return { ok: false, problems: ['auth.totp_key_env is required where auth.mode is user_based'] };
-        if (readTotpKey(signIn.totpKeyEnv, env) === undefined) return { ok: false, problems: ['the variable auth.totp_key_env names must hold 32 bytes in base64'] };
+        const totpKey = readTotpKey(signIn.totpKeyEnv, env);
+        if (totpKey === undefined) return { ok: false, problems: ['the variable auth.totp_key_env names must hold 32 bytes in base64'] };
+        accounts = { totpKey, common: loadCommonPasswords() };
       }
       const { origin, protocol } = new URL(signIn.publicOrigin);
       const preSession = createPreSessionValues();
-      configured = { https: protocol === 'https:', limits: session.limits, checks: createRequestChecks({ origin, preSession }), preSession };
+      configured = { https: protocol === 'https:', limits: session.limits, checks: createRequestChecks({ origin, preSession }), preSession, organization: signIn.organization, accounts };
       return { ok: true };
     },
     principalResolver: () => createSessionResolver({ checks: { sessionToken: (cookie) => settled().checks.sessionToken(cookie) }, store }),
@@ -104,6 +126,7 @@ export function createIdentityExtension(): ProfileExtension {
     openStores: (context) => {
       const pool = openPool(context, POOL_SIZE);
       opened = createSessionStore({ pool, limits: settled().limits });
+      database = { pool, newId: context.newId };
       let closing: Promise<void> | undefined;
       return { close: () => (closing ??= pool.end()) };
     },

@@ -650,12 +650,12 @@ describe('the body a route takes', () => {
     await expect(started(postOf(limit), { previewOn: true })).rejects.toThrow(/body limit/);
   });
 
-  it('is set in the code of the capture route alone among the extensions', () => {
+  it('is set in the code of the capture route and the redeem route alone among the extensions', () => {
     const ee = new URL('../../../../ee/', import.meta.url).pathname;
     const holders = readdirSync(ee, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && existsSync(join(ee, entry.name, 'src')))
       .flatMap((entry) => readdirSync(join(ee, entry.name, 'src'), { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.ts') && !file.includes('.test.')).map((file) => join(entry.name, 'src', file)))
       .filter((file) => /\bbodyLimit\b/.test(readFileSync(join(ee, file), 'utf8')));
-    expect(holders).toEqual([join('evidence', 'src', 'capture-route.ts')]);
+    expect(holders.sort()).toEqual([join('auth', 'src', 'invites', 'redeem-route.ts'), join('evidence', 'src', 'capture-route.ts')]);
   });
 });

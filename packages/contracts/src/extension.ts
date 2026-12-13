@@ -8,7 +8,7 @@ import type { WatchlistsCapability } from './watchlists.js';
 import type { ChatInvestigation } from './investigations.js';
 import type { CaseSummarizer, SummaryReading } from './summary.js';
 import type { ASK_TEMPLATE_IDS, PACK_PATTERN_TEMPLATE_ID, SAVED_PATTERN_TEMPLATE_ID, AskPatternListing, AskPatternOffer, AskClassifier, AskNarrowedSearchInput, AskNarrowedSearchResult, AskSearchableType, AskResumeInput, AskResumeResult, AskRunResult } from './ask.js';
-import { errorDetailsSchema, EVIDENCE_UNAVAILABLE_REASONS, SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
+import { errorDetailsSchema, EVIDENCE_UNAVAILABLE_REASONS, RATE_LIMITED_REASONS, SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
 import type { AuditEvent, AuditSink } from './audit.js';
 import type { IdentityMode } from './sign-in.js';
 import type { EvidencePackStore } from './evidence-store.js';
@@ -97,6 +97,8 @@ export interface SignInRequest {
   /** The address of the person's machine, as the resolver is told it: absent when it cannot be told. */
   readonly clientAddress?: string;
   readonly traceId: string;
+  /** Aborted when the caller has gone before the answer; absent where a test builds a request without it. */
+  readonly signal?: AbortSignal;
   /** The person of the request, on a `principal` route only. */
   readonly principal?: MeResponse['principal'];
 }
@@ -133,6 +135,8 @@ export interface SignInRoute {
   readonly withoutRole?: true;
   /** The schema of the query string; a repeated parameter arrives as an array. It is the route's to choose: one that accepts any parameters lets the handler answer a malformed link itself, as the return from an identity provider needs. */
   readonly query?: ZodType;
+  /** The largest body the route reads, in bytes; absent, the application's own limit. */
+  readonly bodyLimit?: number;
   /** Required for a `POST` route and refused on a `GET` route: the strict schema of the body. */
   readonly requestSchema?: ZodType;
   /** The strict schema of the body of an answer; a route that declares none answers with no body. */
@@ -475,8 +479,8 @@ export interface ConfigureContext {
   readonly retention?: { readonly evidencePacksDays?: number };
   /** The types of each source with the description the mapping gives each, so that the extension can say at start-up which descriptions it will not use. */
   readonly typeDescriptions?: Readonly<Record<string, TypeDescriptions>>;
-  /** For the sign-in code: the mode, the origin browsers use, as `server.public_url` gave it, the `auth.session` block as written and the name of the variable `auth.totp_key_env` gives. */
-  readonly signIn?: { readonly mode: IdentityMode; readonly publicOrigin: string; readonly session?: unknown; readonly totpKeyEnv?: string };
+  /** For the sign-in code: the mode, the origin browsers use, as `server.public_url` gave it, the `auth.session` block as written the name of the variable `auth.totp_key_env` gives and the organization's name. */
+  readonly signIn?: { readonly mode: IdentityMode; readonly publicOrigin: string; readonly organization?: string; readonly session?: unknown; readonly totpKeyEnv?: string };
 }
 
 export interface ConfigureWarning {
@@ -650,7 +654,7 @@ const sourceBusyRefusalSchema = z.object({ name: named, code: z.literal('SOURCE_
 const cursorInvalidatedRefusalSchema = z.object({ name: named, code: z.literal('CURSOR_INVALIDATED'), reason: none });
 const askIntentInvalidRefusalSchema = z.object({ name: named, code: z.literal('ASK_INTENT_INVALID'), reason: none });
 const budgetRefusalSchema = z.object({ name: named, code: z.literal('QUERY_BUDGET_EXCEEDED'), reason: none, maxPage: z.number().int().positive().optional(), maxHops: z.number().int().positive().optional(), pathResultsCap: z.number().int().positive().optional() });
-const rateLimitedRefusalSchema = z.object({ name: named, code: z.literal('RATE_LIMITED'), reason: none, retryAfterMs: z.number().int().nonnegative().optional() });
+const rateLimitedRefusalSchema = z.object({ name: named, code: z.literal('RATE_LIMITED'), reason: z.enum(RATE_LIMITED_REASONS).optional(), retryAfterMs: z.number().int().nonnegative().optional() });
 const sourceUnavailableRefusalSchema = z
   .object({ name: named, code: z.literal('SOURCE_UNAVAILABLE'), reason: z.enum(SOURCE_UNAVAILABLE_REASONS), retryAfterMs: z.number().int().nonnegative().optional() })
   .refine((fields) => fields.retryAfterMs === undefined || fields.reason === 'repeated-timeouts', { message: 'only repeated-timeouts has a wait' });
