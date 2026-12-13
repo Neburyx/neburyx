@@ -1,3 +1,4 @@
+import { commitTransaction } from '@neburyx/contracts';
 import type { IdentityMode } from '@neburyx/contracts';
 import type pg from 'pg';
 import { IdentityModeMismatchError } from '../identity/errors.js';
@@ -49,7 +50,7 @@ export async function seedFirstStart(pool: pg.Pool, identityMode: IdentityMode =
     );
     const stored = await readIdentity(client);
     if (stored.identityMode !== identityMode) throw new IdentityModeMismatchError(stored.identityMode, identityMode);
-    await client.query('COMMIT');
+    await commitTransaction(client);
   } catch (error) {
     // A failed rollback must not hide the error that caused it; the connection is released either way.
     await client.query('ROLLBACK').catch(() => undefined);

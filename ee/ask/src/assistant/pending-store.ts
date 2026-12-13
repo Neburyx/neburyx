@@ -1,3 +1,4 @@
+import { commitTransaction } from '@neburyx/contracts';
 import { randomUUID } from 'node:crypto';
 import type { StoreContext } from '@neburyx/contracts';
 import pg from 'pg';
@@ -105,7 +106,7 @@ export function createPgAssistantPendingStore(context: StoreContext, deps: Deps 
           await client.query(DELETE_EXPIRED, [entry.userId, at(now), entry.id]);
           const dropped = await client.query(DROP_WAITING, [entry.userId]);
           await client.query(INSERT_WAITING, [entry.id, entry.userId, entry.investigationId, entry.sourceId, entry.mask, at(now), at(entry.expiresAtMs)]);
-          await client.query('COMMIT');
+          await commitTransaction(client);
           return { replaced: droppedOf(dropped.rows) };
         } catch (error) {
           await client.query('ROLLBACK').catch(() => undefined);
@@ -134,7 +135,7 @@ export function createPgAssistantPendingStore(context: StoreContext, deps: Deps 
           await client.query(LOCK_PERSON, [userId]);
           await client.query(DELETE_EXPIRED, [userId, at(now), randomUUID()]);
           const dropped = droppedOf((await client.query(DROP_WAITING, [userId])).rows);
-          await client.query('COMMIT');
+          await commitTransaction(client);
           return dropped;
         } catch (error) {
           await client.query('ROLLBACK').catch(() => undefined);

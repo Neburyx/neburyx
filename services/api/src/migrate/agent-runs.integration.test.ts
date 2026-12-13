@@ -300,6 +300,9 @@ await store.close();
       await expect(store.removeExpired([gone.id], async (ids, query) => { await query('DELETE FROM continuation_probe WHERE run_id = ANY($1::uuid[])', [ids]); throw new Error('hook'); })).rejects.toThrow();
       expect(await count(database)).toBe(2);
       expect(await rows(database.ownerUrl, 'SELECT run_id FROM continuation_probe')).toHaveLength(1);
+      // a statement of the hook that fails and is not passed on aborts the transaction: the COMMIT answers ROLLBACK and nothing was removed
+      await expect(store.removeExpired([gone.id], async (_ids, query) => void (await query('SELECT 1 / 0').catch(() => undefined)))).rejects.toThrow();
+      expect(await count(database)).toBe(2);
       const removed = await store.removeExpired([gone.id, kept.id], async (ids, query) => void (await query('DELETE FROM continuation_probe WHERE run_id = ANY($1::uuid[])', [ids])));
       expect(removed.map((row) => row.id)).toEqual([gone.id]);
       expect(removed[0]?.recordCleared).toBe(false);

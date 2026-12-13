@@ -1,4 +1,4 @@
-import { AGENT_RUN_CAUSES, AGENT_RUN_ENDED_STATES, auditTransaction, agentRunEntrySchema, agentRunLeadsSchema, agentRunStepSchema, type StoreContext } from '@neburyx/contracts';
+import { AGENT_RUN_CAUSES, AGENT_RUN_ENDED_STATES, auditTransaction, agentRunEntrySchema, agentRunLeadsSchema, agentRunStepSchema, type StoreContext, commitTransaction } from '@neburyx/contracts';
 import pg from 'pg';
 import { z } from 'zod';
 import type { ThreadClient, ThreadPool } from '../assistant/thread-store.js';
@@ -274,7 +274,7 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
         try {
           const removed = (await client.query(REMOVE_EXPIRED, [ids])).rows.map((found) => rowOf(found));
           if (removed.length > 0) await hook?.(removed.map((row) => row.id), (text, values) => client.query(text, values));
-          await client.query('COMMIT');
+          await commitTransaction(client);
           return removed;
         } catch (error) {
           await client.query('ROLLBACK').catch(discard);

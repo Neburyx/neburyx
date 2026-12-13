@@ -34,6 +34,8 @@ interface Script {
   readonly cleared?: Date;
   readonly hasThread?: boolean;
   readonly deleted?: number;
+  /** What the COMMIT answers, when not its own name. */
+  readonly commit?: string | undefined;
   readonly listed?: readonly Record<string, unknown>[];
 }
 
@@ -60,7 +62,7 @@ function pool(script: Script = {}) {
       if (/count\(\*\)::int/.test(text)) return { rows: [{ n: script.total ?? script.turns?.length ?? 0 }] };
       if (/SELECT 1 FROM assistant_threads/.test(text)) return { rows: script.hasThread === false ? [] : [{ '?column?': 1 }] };
       if (/FROM assistant_thread_clears/.test(text)) return { rows: script.cleared === undefined ? [] : [{ cleared_at: script.cleared }] };
-      return { rows: [], rowCount: 0 };
+      return { rows: [], rowCount: 0, command: text === 'COMMIT' && 'commit' in script ? script.commit : text };
     },
     release: () => void (released.count += 1),
   };
@@ -363,6 +365,20 @@ describe('the clearing of the caller’s own thread by the Postgres store', () =
     expect(JSON.stringify([(error as Error).message])).not.toMatch(/DRIVER-TEXT|canary-secret-7f3/);
     expect(statements.slice(-2)).toEqual(['COMMIT', 'ROLLBACK']);
     expect(released.count).toBe(1);
+  });
+
+  it('answers the plain fixed error when the COMMIT answers ROLLBACK: it is known that nothing was cleared', async () => {
+    const { held, released } = pool({ commit: 'ROLLBACK' });
+    const error = await createPgAssistantThreadStore(CONTEXT, { createPool: () => held }).clearOwn(INVESTIGATION, OWNER).then(() => undefined, (failure: unknown) => failure);
+    expect(error).toBeInstanceOf(AssistantThreadStoreError);
+    expect(error).not.toBeInstanceOf(AssistantThreadOutcomeUnknownError);
+    expect(released.count).toBe(1);
+  });
+
+  it('says the outcome is not known when the COMMIT answers with no command', async () => {
+    const { held } = pool({ commit: undefined });
+    const error = await createPgAssistantThreadStore(CONTEXT, { createPool: () => held }).clearOwn(INVESTIGATION, OWNER).then(() => undefined, (failure: unknown) => failure);
+    expect(error).toBeInstanceOf(AssistantThreadOutcomeUnknownError);
   });
 
   it.each([/^UPDATE assistant_run_calls/, /^DELETE FROM assistant_threads/, /FOR NO KEY UPDATE/])('does not say the outcome is unknown when %s fails: nothing was committed', async (failAt) => {

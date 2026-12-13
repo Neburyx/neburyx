@@ -1,4 +1,4 @@
-import { layoutDocumentSchema, queryContextDocumentSchema, storedAiNotesSchema, type AiNotesEntryInput, type AuditTransaction, type InvestigationSave, type LayoutDocument, type QueryContextDocument } from '@neburyx/contracts';
+import { layoutDocumentSchema, queryContextDocumentSchema, storedAiNotesSchema, type AiNotesEntryInput, type AuditTransaction, type InvestigationSave, type LayoutDocument, type QueryContextDocument, commitTransaction } from '@neburyx/contracts';
 import type pg from 'pg';
 import { readOnlyStatusOf, type ReadOnlyStatus } from '../investigations/read-only.js';
 import { lockLiveInvestigation } from './locks.js';
@@ -336,7 +336,7 @@ export async function createInvestigation(pool: pg.Pool, input: NewInvestigation
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify(['open-investigation', input.ownerId, input.sourceId, input.caseRef, input.startingEntityType, input.startingStableId])]);
       const existing = await newestReusable(client, { ownerId: input.ownerId, sourceId: input.sourceId, caseRef: input.caseRef, entityType: input.startingEntityType, stableId: input.startingStableId });
       if (existing !== undefined) {
-        await client.query('COMMIT');
+        await commitTransaction(client);
         return { row: existing, created: false };
       }
     }
@@ -350,7 +350,7 @@ export async function createInvestigation(pool: pg.Pool, input: NewInvestigation
        VALUES ($1, $2, 'draft', $3, $4, $5, $6, $7, $8, $9, $10)`,
       [draft.id, input.id, JSON.stringify(draft.layout), JSON.stringify(draft.queryContext), draft.mappingHash, draft.contentHash, draft.nodeCount, draft.edgeCount, draft.countsPolicyVersion, input.ownerId],
     );
-    await client.query('COMMIT');
+    await commitTransaction(client);
     const [row] = created.rows;
     if (row === undefined) throw new Error('the investigation was not returned by its insert');
     return { row: rowOf(row), created: true };
@@ -436,13 +436,13 @@ export async function saveDraft(pool: pg.Pool, write: DraftWrite): Promise<Draft
     const contentHash = write.contentHashOf({ aiNotes: held.ai_notes });
     if (contentHash === held.content_hash) {
       if (held.mapping_hash === write.mappingHash) {
-        await client.query('COMMIT');
+        await commitTransaction(client);
         return { outcome: 'unchanged', version: held.version, save: saveOf(held.saved_at) };
       }
       // the content is the same but was written under another mapping: only the hash moves, and the investigation's last edit does not
       await client.query(`UPDATE saved_views SET mapping_hash = $2, version = version + 1, updated_at = now() WHERE id = $1`, [held.id, write.mappingHash]);
       const rehashed = await client.query<DraftRecord>(DRAFT_STATE, [write.investigationId, write.ownerId]);
-      await client.query('COMMIT');
+      await commitTransaction(client);
       const [current] = rehashed.rows;
       if (current === undefined) throw new Error('the draft was not returned after its write');
       return { outcome: 'saved', version: current.version, save: saveOf(current.saved_at) };
@@ -453,7 +453,7 @@ export async function saveDraft(pool: pg.Pool, write: DraftWrite): Promise<Draft
     );
     await client.query(`UPDATE investigations SET last_edited_at = now() WHERE id = $1`, [write.investigationId]);
     const after = await client.query<DraftRecord>(DRAFT_STATE, [write.investigationId, write.ownerId]);
-    await client.query('COMMIT');
+    await commitTransaction(client);
     const [now] = after.rows;
     if (now === undefined) throw new Error('the draft was not returned after its write');
     return { outcome: 'saved', version: now.version, save: saveOf(now.saved_at) };
@@ -488,7 +488,7 @@ export async function appendAiNotes(pool: pg.Pool, write: AiNotesAppendWrite): P
     }
     const stored = held.ai_notes === null ? { entries: [] } : storedAiNotesSchema.parse(held.ai_notes);
     if (stored.entries.some((entry) => entry.tokenId === write.entry.tokenId)) {
-      await client.query('COMMIT');
+      await commitTransaction(client);
       return { outcome: 'already-stored', version: held.version, save: saveOf(held.saved_at) };
     }
     if (held.version !== write.expectedVersion) {
@@ -507,7 +507,7 @@ export async function appendAiNotes(pool: pg.Pool, write: AiNotesAppendWrite): P
     await client.query(`UPDATE saved_views SET ai_notes = $2, content_hash = $3, version = version + 1, updated_at = now() WHERE id = $1`, [held.id, JSON.stringify(aiNotes), contentHash]);
     await client.query(`UPDATE investigations SET last_edited_at = now() WHERE id = $1`, [write.investigationId]);
     const after = await client.query<DraftRecord>(DRAFT_STATE, [write.investigationId, write.ownerId]);
-    await client.query('COMMIT');
+    await commitTransaction(client);
     const [now] = after.rows;
     if (now === undefined) throw new Error('the draft was not returned after its AI notes were written');
     return { outcome: 'appended', version: now.version, save: saveOf(now.saved_at) };
@@ -533,7 +533,7 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
   try {
     await client.query('BEGIN');
     const answer = await work(client);
-    await client.query('COMMIT');
+    await commitTransaction(client);
     return answer;
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
@@ -812,7 +812,7 @@ export async function readLibrary<T>(pool: pg.Pool, read: (reader: LibraryReader
       listDeletedInvestigations: (query) => listDeletedInvestigations(client, query),
       countDeletedMatching: (query) => countDeletedMatching(client, query),
     });
-    await client.query('COMMIT');
+    await commitTransaction(client);
     return answer;
   } catch (error) {
     // The error that stopped the read is the one to report; a connection whose rollback failed may still hold the transaction, so it is destroyed and not returned to the pool.

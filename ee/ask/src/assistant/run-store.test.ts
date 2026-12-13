@@ -44,7 +44,7 @@ function rig(failure?: Error, rowCount = 1, guard: Guard = {}) {
       if (/FROM assistant_runs WHERE id/.test(text)) return { rows: guard.missing === true ? [] : [{ actor_id: ACTOR, investigation_id: guard.investigationId === undefined ? INVESTIGATION : guard.investigationId, thread_epoch: guard.runEpoch === undefined ? 4 : guard.runEpoch }] };
       if (/FOR SHARE/.test(text)) return { rows: guard.noInvestigation === true ? [] : [{ '?column?': 1 }] };
       if (/AS epoch/.test(text)) return { rows: [{ epoch: guard.current === undefined ? 4 : guard.current }] };
-      return { rowCount, rows: [] };
+      return { rowCount, rows: [], command: text };
     },
     release: () => void (released += 1),
   };

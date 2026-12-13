@@ -1,5 +1,5 @@
 import { serverVersionText } from '../source-test/server-version.js';
-import { sourceTestReportSchema, type SourceTestReport } from '@neburyx/contracts';
+import { sourceTestReportSchema, type SourceTestReport, commitTransaction } from '@neburyx/contracts';
 import { readStoredReport } from '../source-test/stored-report.js';
 import { decideSourceState, type SourceHashes, type StoredCheck } from '../source-state/decide.js';
 import type pg from 'pg';
@@ -54,7 +54,7 @@ export async function recordSourceCheck(db: pg.Pool, check: SourceCheck): Promis
        WHERE sources.id = $1`,
       [report.sourceId],
     );
-    await client.query('COMMIT');
+    await commitTransaction(client);
   } catch (error) {
     // A failed rollback must not hide the error that caused it; the connection is released either way.
     await client.query('ROLLBACK').catch(() => undefined);
@@ -86,7 +86,7 @@ export async function markSourceUnchecked(db: pg.Pool, sourceId: string, reason:
     if ((locked.rowCount ?? 0) > 0 && decideSourceState(await storedChecksOf(client, sourceId), source).decidedBy === null) {
       await client.query(`UPDATE sources SET state = 'unknown', state_reason = $2 WHERE id = $1 AND (state <> 'unknown' OR state_reason IS DISTINCT FROM $2)`, [sourceId, reason]);
     }
-    await client.query('COMMIT');
+    await commitTransaction(client);
   } catch (error) {
     // A failed rollback must not hide the error that caused it; the connection is released either way.
     await client.query('ROLLBACK').catch(() => undefined);
@@ -184,7 +184,7 @@ export async function applyPingState(db: pg.Pool, change: PingStateChange): Prom
     const locked = await client.query('SELECT 1 FROM sources WHERE id = $1 AND removed_at IS NULL FOR UPDATE', [change.sourceId]);
     const source = locked.rows[0];
     if (source === undefined) {
-      await client.query('COMMIT');
+      await commitTransaction(client);
       return false;
     }
     let state = 'unavailable';
@@ -192,7 +192,7 @@ export async function applyPingState(db: pg.Pool, change: PingStateChange): Prom
     if (!change.reachable) {
       const fresher = await client.query(`SELECT 1 FROM source_checks WHERE source_id = $1 AND checked_at > $2 LIMIT 1`, [change.sourceId, change.observedAt]);
       if ((fresher.rowCount ?? 0) > 0) {
-        await client.query('COMMIT');
+        await commitTransaction(client);
         return false;
       }
     } else {
@@ -204,7 +204,7 @@ export async function applyPingState(db: pg.Pool, change: PingStateChange): Prom
       `UPDATE sources SET state = $2, state_reason = $3 WHERE id = $1 AND (state, state_reason) IS DISTINCT FROM ($2, $3)`,
       [change.sourceId, state, reason],
     );
-    await client.query('COMMIT');
+    await commitTransaction(client);
     return (updated.rowCount ?? 0) > 0;
   } catch (error) {
     // A failed rollback must not hide the error that caused it; the connection is released either way.

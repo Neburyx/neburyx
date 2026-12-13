@@ -1,3 +1,4 @@
+import { commitTransaction } from '@neburyx/contracts';
 import type { SourceState } from '@neburyx/contracts';
 import type pg from 'pg';
 import type { SourceModel } from '../mapping/model.js';
@@ -62,7 +63,7 @@ export async function syncSources(pool: pg.Pool, sources: readonly SourceModel[]
       );
     }
     await client.query('UPDATE sources SET removed_at = now(), updated_at = now() WHERE removed_at IS NULL AND NOT (id = ANY($1::text[]))', [ids]);
-    await client.query('COMMIT');
+    await commitTransaction(client);
     return changed;
   } catch (error) {
     // A failed rollback must not hide the error that caused it; the connection is released either way.

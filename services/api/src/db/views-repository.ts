@@ -1,4 +1,4 @@
-import { layoutDocumentSchema, queryContextDocumentSchema, type InvestigationSave, type LayoutDocument, type NamedView, type QueryContextDocument } from '@neburyx/contracts';
+import { layoutDocumentSchema, queryContextDocumentSchema, type InvestigationSave, type LayoutDocument, type NamedView, type QueryContextDocument, commitTransaction } from '@neburyx/contracts';
 import type pg from 'pg';
 import { readOnlyStatusOf, type ReadOnlyStatus } from '../investigations/read-only.js';
 import { lockLiveInvestigation } from './locks.js';
@@ -183,7 +183,7 @@ export async function saveNamedView(pool: pg.Pool, save: ViewSave): Promise<View
       [held.id, save.notes, contentHash, save.viewId],
     );
     await client.query(`UPDATE investigations SET last_edited_at = now() WHERE id = $1`, [save.investigationId]);
-    await client.query('COMMIT');
+    await commitTransaction(client);
     const [draft] = updated.rows;
     if (draft === undefined) throw new Error('the draft was not returned after its write');
     return {
@@ -252,7 +252,7 @@ export async function listNamedViews(pool: pg.Pool, query: ViewListQuery): Promi
       [query.investigationId, after?.createdKey ?? null, after?.id ?? null, query.limit + 1],
     );
     const counted = await client.query<{ total: number }>(`SELECT count(*)::int AS total FROM saved_views WHERE investigation_id = $1 AND kind = 'named' AND deleted_at IS NULL`, [query.investigationId]);
-    await client.query('COMMIT');
+    await commitTransaction(client);
     const shown = page.rows.slice(0, query.limit);
     const last = shown.at(-1);
     return {
@@ -300,7 +300,7 @@ export async function renameNamedView(pool: pg.Pool, rename: ViewRename): Promis
        SELECT v.id, v.name, v.notes, v.created_at, '' AS created_key, v.version, u.display_name FROM changed v JOIN users u ON u.id = v.created_by`,
       [rename.viewId, rename.name],
     );
-    await client.query('COMMIT');
+    await commitTransaction(client);
     const [view] = updated.rows;
     if (view === undefined) throw new Error('the view was not returned after its rename');
     return { outcome: 'renamed', view: viewOf(view) };
@@ -356,7 +356,7 @@ export async function restoreNamedView(pool: pg.Pool, restore: ViewRestore): Pro
     const [draftNow] = written.rows;
     if (draftNow === undefined) throw new Error('the draft was not returned after its restore');
     if (held.content_hash !== from.content_hash) await client.query(`UPDATE investigations SET last_edited_at = now() WHERE id = $1`, [restore.investigationId]);
-    await client.query('COMMIT');
+    await commitTransaction(client);
     return { outcome: 'restored', savedAt: from.created_at.toISOString(), mappingHash: draftNow.mapping_hash, draft: { version: draftNow.version, layout: draftNow.layout, queryContext: draftNow.query_context, notes: draftNow.notes, basedOnViewId: from.id } };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
@@ -406,7 +406,7 @@ export async function deleteNamedView(pool: pg.Pool, deletion: ViewDelete): Prom
        FROM saved_views WHERE investigation_id = $1 AND kind = 'named' AND deleted_at IS NULL`,
       [deletion.investigationId, draft.based_on_view_id, draft.content_hash],
     );
-    await client.query('COMMIT');
+    await commitTransaction(client);
     const [changed] = deleted.rows;
     const [after] = counted.rows;
     if (changed === undefined || after === undefined) throw new Error('the deleted view was not returned');

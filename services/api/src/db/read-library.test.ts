@@ -9,7 +9,8 @@ function fakePool(failing: readonly string[] = []) {
     query: async (sql: string) => {
       statements.push(sql);
       if (failing.some((prefix) => sql.startsWith(prefix))) throw new Error(`${sql} failed`);
-      return { rows: [] };
+      // the database names the command it ran, which a commit is judged by
+      return { rows: [], command: sql };
     },
     release: (destroy?: boolean) => void released.push(destroy),
   };

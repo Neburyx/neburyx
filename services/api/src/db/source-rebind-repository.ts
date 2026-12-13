@@ -1,3 +1,4 @@
+import { commitTransaction } from '@neburyx/contracts';
 import type pg from 'pg';
 
 export type RebindOutcome =
@@ -34,7 +35,7 @@ export async function rebindSource(db: pg.Pool, sourceId: string, identityHash: 
       return { outcome: 'not-tested' };
     }
     const updated = await client.query('UPDATE investigations SET source_identity_hash = $2 WHERE source_id = $1 AND source_identity_hash <> $2', [sourceId, identityHash]);
-    await client.query('COMMIT');
+    await commitTransaction(client);
     return { outcome: 'rebound', count: updated.rowCount ?? 0 };
   } catch (error) {
     // A failed rollback must not hide the error that caused it; the connection is released either way.

@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { PREFERENCE_KEYS, preferencesSchema, type Preferences } from '@neburyx/contracts';
+import { PREFERENCE_KEYS, preferencesSchema, type Preferences, commitTransaction } from '@neburyx/contracts';
 
 export interface PreferenceStore {
   /** The stored preferences of a user, only the keys of the closed list whose stored value is still allowed. */
@@ -39,7 +39,7 @@ export function createPreferenceStore(pool: pg.Pool): PreferenceStore {
           );
         }
         const stored = await read(client, userId);
-        await client.query('COMMIT');
+        await commitTransaction(client);
         return stored;
       } catch (error) {
         await client.query('ROLLBACK').catch(() => undefined);

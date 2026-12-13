@@ -1,3 +1,4 @@
+import { commitTransaction } from '@neburyx/contracts';
 import type pg from 'pg';
 
 const HISTORY_TABLES = ['kysely_migration', 'kysely_migration_lock'];
@@ -12,7 +13,7 @@ async function inTransaction(client: pg.PoolClient, work: () => Promise<void>): 
   await client.query('BEGIN');
   try {
     await work();
-    await client.query('COMMIT');
+    await commitTransaction(client);
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

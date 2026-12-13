@@ -1,3 +1,4 @@
+import { commitTransaction } from '@neburyx/contracts';
 import type { StoreContext } from '@neburyx/contracts';
 import pg from 'pg';
 import { READ_EPOCH } from './thread-epoch.js';
@@ -85,7 +86,7 @@ export interface AssistantRunStore {
 }
 
 interface AssistantClient {
-  query(text: string, values?: readonly unknown[]): Promise<{ readonly rowCount?: number | null; readonly rows?: readonly Record<string, unknown>[] }>;
+  query(text: string, values?: readonly unknown[]): Promise<{ readonly rowCount?: number | null; readonly rows?: readonly Record<string, unknown>[]; readonly command?: string }>;
   release(): void;
 }
 
@@ -166,7 +167,7 @@ export function createPgAssistantRunStore(context: StoreContext, deps: Deps = de
       const made = statement(withText);
       const result = await client.query(made.text, made.values);
       if (made.rows !== undefined && (result.rowCount ?? 0) !== made.rows) throw new AssistantRunStoreError();
-      await client.query('COMMIT');
+      await commitTransaction(client);
       return;
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);

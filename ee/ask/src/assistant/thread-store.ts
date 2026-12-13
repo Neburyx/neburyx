@@ -1,4 +1,4 @@
-import { assistantThreadResponseSchema, assistantThreadTurnWriteSchema, storedAnswerSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type StoreContext, type StoredTurnText } from '@neburyx/contracts';
+import { assistantThreadResponseSchema, assistantThreadTurnWriteSchema, storedAnswerSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type StoreContext, type StoredTurnText, commitTransaction, TransactionNotCommittedError } from '@neburyx/contracts';
 import pg from 'pg';
 import { READ_EPOCH } from './thread-epoch.js';
 import { randomUUID } from 'node:crypto';
@@ -16,7 +16,7 @@ export class AssistantThreadStoreError extends Error {
   }
 }
 
-/** The commit of a clearing failed or was cut off: the thread may or may not have been deleted. Any other failure of a clearing happened before the commit, which is rolled back. */
+/** The commit of a clearing failed, was cut off or was answered with no command: the thread may or may not have been deleted. A commit answered `ROLLBACK`, like any failure before the commit, deleted nothing. */
 export class AssistantThreadOutcomeUnknownError extends AssistantThreadStoreError {}
 
 /** What an append did: the turn was stored, was already there (a retry), or was refused because its investigation is closed, deleted or was cleared since the turn began. */
@@ -211,7 +211,7 @@ export function createPgAssistantThreadStore(context: StoreContext, deps: Deps =
           const threadId = thread?.['id'];
           const seq = numberOf((await client.query(NEXT_SEQ, [threadId])).rows[0]?.['seq']);
           const inserted = await client.query(INSERT_TURN, [checked.id, threadId, seq, checked.at, checked.route, checked.outcome, orNull(checked.cause), checked.questionHash, orNull(checked.intent), orNull(checked.templateId), JSON.stringify(checked.entities), JSON.stringify(checked.citationRefs), checked.steps, orNull(checked.modelRef), orNull(checked.promptVersion), orNull(checked.tokensIn), orNull(checked.tokensOut), orNull(checked.runId), orNull(checked.question), orNull(checked.maskOn), checked.answer === undefined ? null : JSON.stringify(checked.answer), orNull(checked.sensitivityVersion)]);
-          await client.query('COMMIT');
+          await commitTransaction(client);
           return (inserted.rowCount ?? 0) === 0 ? ('duplicate' as const) : ('stored' as const);
         } catch (error) {
           await client.query('ROLLBACK').catch(() => undefined);
@@ -228,7 +228,7 @@ export function createPgAssistantThreadStore(context: StoreContext, deps: Deps =
           const hasThread = (await client.query(HAS_THREAD, [investigationId, userId])).rows[0] !== undefined;
           const epochRow = (await client.query(READ_EPOCH, [investigationId, userId])).rows[0];
           const cleared = hasThread ? undefined : (await client.query(READ_CLEARED, [investigationId, userId])).rows[0];
-          await client.query('COMMIT');
+          await commitTransaction(client);
           const parsed = assistantThreadResponseSchema.parse({
             turns: [...recent].reverse().map((row) => ({
               id: String(row['id']),
@@ -279,11 +279,12 @@ export function createPgAssistantThreadStore(context: StoreContext, deps: Deps =
           await client.query(FORGET_OWN_CLEARING, [investigationId, userId]);
           await client.query(BUMP_PERSON_EPOCH, [investigationId, userId]);
           committing = true;
-          await client.query('COMMIT');
+          await commitTransaction(client);
           return (deleted.rowCount ?? 0) > 0;
         } catch (error) {
           await client.query('ROLLBACK').catch(() => undefined);
-          throw committing ? new AssistantThreadOutcomeUnknownError() : error;
+          // after the COMMIT was sent only an answer of ROLLBACK says that nothing was cleared
+          throw committing && !(error instanceof TransactionNotCommittedError && error.rolledBack) ? new AssistantThreadOutcomeUnknownError() : error;
         }
       }),
     listOwn: (userId, after, limit) =>

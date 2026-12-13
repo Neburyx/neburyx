@@ -1,4 +1,4 @@
-import { auditTransaction, type AuditTransaction, type StoreContext } from '@neburyx/contracts';
+import { auditTransaction, commitTransaction, type AuditTransaction, type StoreContext } from '@neburyx/contracts';
 import pg from 'pg';
 
 export function openPool(context: StoreContext, size: number = context.poolSize): pg.Pool {
@@ -29,8 +29,8 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
       await client.query('ROLLBACK');
       return result;
     }
-    const { command } = await client.query('COMMIT');
-    if (!committed(command)) throw new Error('the transaction did not commit');
+    await commitTransaction(client);
+    committed('COMMIT');
     return result;
   } catch (error) {
     await client.query('ROLLBACK').catch(() => (broken = true));

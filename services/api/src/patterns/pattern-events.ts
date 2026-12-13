@@ -1,3 +1,4 @@
+import { commitTransaction } from '@neburyx/contracts';
 import type pg from 'pg';
 import type { AuditSink } from '@neburyx/contracts';
 import { AppError } from '../errors.js';
@@ -60,7 +61,7 @@ export async function insertPatternEvent(pool: Pick<pg.Pool, 'query' | 'connect'
     await client.query('BEGIN');
     await client.query(`SELECT set_config('statement_timeout', $1, true)`, [String(Math.trunc(timeoutMs))]);
     await client.query(INSERT_EVENT, values);
-    await client.query('COMMIT');
+    await commitTransaction(client);
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;

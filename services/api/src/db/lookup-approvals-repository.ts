@@ -1,3 +1,4 @@
+import { commitTransaction } from '@neburyx/contracts';
 import type pg from 'pg';
 
 /** Who an approval is for and where; it holds no value, no subject and no payload. */
@@ -46,7 +47,7 @@ export function createLookupApprovalStore(pool: pg.Pool): LookupApprovalStore {
         const waiting = Number((await client.query(COUNT_WAITING, [entry.actorId])).rows[0]?.['waiting'] ?? 0);
         const used = waiting >= limit ? await client.query(USE_UP_OLDEST, [entry.actorId, waiting - limit + 1]) : { rows: [] };
         await client.query(INSERT, [entry.id, entry.actorId, entry.investigationId, entry.sourceId, at(now), at(entry.expiresAtMs)]);
-        await client.query('COMMIT');
+        await commitTransaction(client);
         return { usedUp: used.rows.map((row) => String(row['id'])) };
       } catch (error) {
         await client.query('ROLLBACK').catch(() => undefined);

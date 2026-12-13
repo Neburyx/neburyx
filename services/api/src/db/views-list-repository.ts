@@ -1,3 +1,4 @@
+import { commitTransaction } from '@neburyx/contracts';
 import type pg from 'pg';
 import type { ViewPosition } from './views-repository.js';
 
@@ -79,7 +80,7 @@ export async function listOwnedViews(pool: pg.Pool, query: OwnedViewListQuery): 
        WHERE v.kind = 'named' AND v.deleted_at IS NULL AND i.owner_id = $1 AND i.source_id = ANY($2::text[]) AND i.deleted_at IS NULL`,
       [query.ownerId, [...query.sourceIds]],
     );
-    await client.query('COMMIT');
+    await commitTransaction(client);
     const shown = page.rows.slice(0, query.limit);
     const last = shown.at(-1);
     return {
