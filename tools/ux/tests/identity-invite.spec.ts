@@ -64,7 +64,7 @@ async function deployment(context: BrowserContext): Promise<Deployment> {
       const key = openings++ === 0 ? KEY : NEXT_KEY;
       return route.fulfill({
         contentType: 'application/json',
-        body: JSON.stringify({ role: 'investigator', expiresAt: '2027-01-02T03:04:05.000Z', authenticator: { key, uri: `otpauth://totp/Neburyx:ada.reed?secret=${key}&issuer=Neburyx` }, ticket: `ticket-${openings}` }),
+        body: JSON.stringify({ purpose: 'invite', role: 'investigator', expiresAt: '2027-01-02T03:04:05.000Z', authenticator: { key, uri: `otpauth://totp/Neburyx:ada.reed?secret=${key}&issuer=Neburyx` }, ticket: `ticket-${openings}` }),
       });
     }
     const refused = state.finishing.shift();

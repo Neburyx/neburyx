@@ -19,7 +19,7 @@ export { EVIDENCE_PACK_REFUSAL_CAUSES, auditTransaction } from './audit.js';
 export { commitTransaction, TransactionNotCommittedError } from './transaction.js';
 export type { AgentRunAuditDetail, SchemaReadsCost, AssistantStepAuditDetail, AssistantStepOutcome, AssistantTurnAuditDetail, AssistantTurnOutcome, AiAuditDetail, AskRunAuditDetail, CaseSummaryAuditDetail, NotesAuditDetail, SavedListAuditDetail, AuditDetail, AuditEvent, AuditResult, AuditSink, AuditSinkContext, AuditTransaction, AuditWriteOptions, MountedAuditSink, TokenCount } from './audit.js';
 export { editionSchema, meResponseSchema, permittedSourceSchema, roleSchema } from './me.js';
-export { openedInviteSchema, redeemLinkRequestSchema, type OpenedInvite, type RedeemLinkRequest } from './account-links.js';
+export { openedInviteSchema, openedLinkSchema, redeemLinkRequestSchema, type OpenedInvite, type OpenedLink, type RedeemLinkRequest } from './account-links.js';
 export { localLoginRequestSchema, localLoginResponseSchema, localMfaRequestSchema, type LocalLoginRequest, type LocalLoginResponse, type LocalMfaRequest } from './local-sign-in.js';
 export { identityModeSchema, isProviderAddress, SIGN_IN_MODES, signInFactsSchema, ssoLoginRequestSchema, ssoLoginResponseSchema, type IdentityMode, type SignInFacts, type SignInSettings, type SsoLoginRequest, type SsoLoginResponse, type SsoSettings } from './sign-in.js';
 export type { MeResponse } from './me.js';

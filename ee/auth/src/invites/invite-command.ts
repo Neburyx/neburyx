@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { signInNameOf } from '../accounts/sign-in-name.js';
 import type { AdminSubcommand } from '../admin/command.js';
-import { readTotpKey } from '../authenticator/totp-key.js';
+import { linkInstallationOf } from '../admin/link-installation.js';
 import { openPool } from '../database.js';
 import { issueInvite, type NewInvite } from './issue.js';
 
@@ -36,15 +36,6 @@ function readArguments(args: readonly string[]): Arguments {
   return { ok: true, invite: { signInName, displayName: displayName.data, email: email.data, role: role.data } };
 }
 
-/** Why this installation can issue no invite that could be accepted, or what a link needs from it. */
-function installationOf({ env, deployment }: Parameters<AdminSubcommand['run']>[1]): { readonly publicOrigin: string } | { readonly refusal: string } {
-  if (deployment.identityMode !== 'user_based') return { refusal: 'invites are for user-based sign-in: set auth.mode to user_based' };
-  const { publicOrigin, totpKeyEnv } = deployment.signIn ?? {};
-  if (publicOrigin === undefined) return { refusal: 'server.public_url is not set or not allowed, so no link can be made' };
-  if (totpKeyEnv === undefined || readTotpKey(totpKeyEnv, env) === undefined) return { refusal: 'the variable auth.totp_key_env names must hold 32 bytes in base64' };
-  return { publicOrigin };
-}
-
 export const inviteSubcommand: AdminSubcommand = {
   name: 'invite',
   usage: USAGE,
@@ -55,7 +46,7 @@ export const inviteSubcommand: AdminSubcommand = {
       io.stderr.write(`${read.problem}\nusage: neburyx admin ${USAGE}\n`);
       return 2;
     }
-    const installation = installationOf(context);
+    const installation = linkInstallationOf(deployment, context.env, 'invites');
     if ('refusal' in installation) {
       io.stderr.write(`${installation.refusal}\n`);
       return 1;

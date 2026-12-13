@@ -67,7 +67,7 @@ const isProfile = (url: URL): boolean => /^\/v1\/sources\/[^/]+\/profile$/.test(
 /** Stands for a deployment that has issued one invite; the support server has no sign-in of its own. */
 async function openInvitePage(page: Page, opens: boolean): Promise<void> {
   await page.route('**/v1/auth/sign-in', (route) => route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'before' }, body: JSON.stringify({ identityMode: 'user_based', organization: null, syntheticData: false }) }));
-  const invite = { role: 'investigator', expiresAt: '2027-01-02T03:04:05.000Z', authenticator: { key: 'A'.repeat(32), uri: 'otpauth://totp/Neburyx:ada.reed?secret=AAAA' }, ticket: 'ticket' };
+  const invite = { purpose: 'invite', role: 'investigator', expiresAt: '2027-01-02T03:04:05.000Z', authenticator: { key: 'A'.repeat(32), uri: 'otpauth://totp/Neburyx:ada.reed?secret=AAAA' }, ticket: 'ticket' };
   await page.route('**/v1/auth/local/links/redeem', (route) => (opens ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(invite) }) : route.fulfill({ status: 502, body: '' })));
   await page.goto(`/invite#t=${'x'.repeat(43)}`);
   await expect(page.getByRole('button', { name: opens ? 'Finish' : 'Try again' })).toBeVisible();

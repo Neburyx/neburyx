@@ -70,6 +70,7 @@ export async function openInvite({ pool, totpKey, organization }: Redemption, to
   const secret = newTotpSecret();
   const key = base32(secret);
   return {
+    purpose: 'invite',
     role: invite.role,
     expiresAt: invite.expires_at.toISOString(),
     ...(issuer === undefined ? {} : { issuer }),
@@ -78,7 +79,7 @@ export async function openInvite({ pool, totpKey, organization }: Redemption, to
   };
 }
 
-type Finish = Extract<RedeemLinkRequest, { readonly password: string }>;
+type Finish = Extract<RedeemLinkRequest, { readonly password: string; readonly ticket: string }>;
 
 /** Makes the account of a live invite, or nothing: every check that can refuse comes before the password is hashed. */
 export async function acceptInvite(redemption: Redemption, { token, password, code, ticket }: Finish, caller: Caller): Promise<void> {

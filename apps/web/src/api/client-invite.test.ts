@@ -4,7 +4,7 @@ import { createApiClient, type Fetcher } from './client.js';
 
 const PROOF = 'x-neburyx-proof';
 const TOKEN = 't'.repeat(43);
-const OPENED = { role: 'viewer', expiresAt: '2027-01-02T03:04:05.000Z', authenticator: { key: 'A'.repeat(32), uri: 'otpauth://totp/x' }, ticket: 'ticket' };
+const OPENED = { purpose: 'invite', role: 'viewer', expiresAt: '2027-01-02T03:04:05.000Z', authenticator: { key: 'A'.repeat(32), uri: 'otpauth://totp/x' }, ticket: 'ticket' };
 
 function api(answer: (body: string | undefined) => Response) {
   const sent: Array<{ readonly path: string; readonly headers: Readonly<Record<string, string>>; readonly redirect: string | undefined; readonly body: string | undefined }> = [];

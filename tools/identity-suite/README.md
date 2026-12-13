@@ -76,6 +76,16 @@ The time the password step takes is not checked by a test; it is measured on the
 | Every identity screen is usable by keyboard at laptop size | user-based | `tools/ux/tests/identity-invite.spec.ts` | says what to fix after a wrong code and a common password, and gives a new key after a setup that timed out |
 | Every identity screen is usable by keyboard at laptop size | user-based | `tools/ux/tests/identity-invite.spec.ts` | shows only that the invite is over, or how to go on, and offers another try when it cannot be opened |
 | Every identity screen is usable by keyboard at laptop size | user-based | `tools/ux/tests/identity-invite.spec.ts` | keeps what was typed where a new setup cannot be read, and takes a truncated, overlong or unknown link as over |
+| A recovery link works once and expires | user-based | `services/api/src/identity/recovery.integration.test.ts` | replaces the password once, ends every session and starts none, and is recorded |
+| A recovery link works once and expires | user-based | `services/api/src/identity/recovery.integration.test.ts` | is a dead link when |
+| A recovery link works once and expires | user-based | `services/api/src/identity/recovery.integration.test.ts` | cannot be finished when its link is |
+| A recovery link works once and expires | user-based | `services/api/src/identity/recovery-link.integration.test.ts` | is printed once and stored as a hash for 72 hours |
+| A recovery needs the other factor | user-based | `services/api/src/identity/recovery.integration.test.ts` | counts a wrong or used code and keeps the link, until the account locks |
+| A recovery needs the other factor | user-based | `services/api/src/identity/recovery.integration.test.ts` | counts a wrong current password and keeps the link, until the account locks |
+| An authenticator code is accepted once | user-based | `services/api/src/identity/recovery.integration.test.ts` | counts a wrong or used code and keeps the link, until the account locks |
+| Failed authenticator codes count toward a lockout | user-based | `services/api/src/identity/recovery.integration.test.ts` | counts a wrong or used code and keeps the link, until the account locks |
+| A change of credentials ends a sign-in in progress | user-based | `services/api/src/identity/recovery.integration.test.ts` | replaces the password once, ends every session and starts none, and is recorded |
+| A change of credentials ends a sign-in in progress | user-based | `services/api/src/identity/recovery-link.integration.test.ts` | refuses a login challenge made before it |
 
 ## Run once per epic
 
@@ -91,15 +101,13 @@ Runs that need more than CI has. Each row names the run that was made: a date, t
 | Single sign-on maps the provider’s groups to roles | SSO | single sign-on and the group mapping |
 | The break-glass account signs in with a password and an authenticator code | SSO | the break-glass account |
 | An authenticator code is accepted once | SSO | the break-glass account |
-| A recovery link works once and expires | user-based | recovery links |
 | The break-glass account is the only local sign-in with single sign-on, is never locked and is audited | SSO | the break-glass account |
 | A disabled single sign-on account gets no session from a valid provider response | SSO | single sign-on |
 | Every route refuses a disabled person and a person with no role, signed in for real | both | a sweep of the routes with sessions from a real sign-in of each mode |
 | One person reaches nothing of another’s private work | both | a run with sessions from a real sign-in of each mode, and teams with single sign-on |
 | No secret of any flow is in a log, an audit event or a table | both | one run through every flow |
-| A change of credentials ends a sign-in in progress | user-based | recovery links and password change |
+| A change of credentials ends a sign-in in progress | user-based | password change |
 | Lockout and request limits, read through trusted proxies only | SSO | the break-glass account |
-| A recovery needs the other factor | user-based | recovery links |
 | The break-glass account is throttled, limited to allowed addresses and alerts | SSO | the break-glass account |
 | Single sign-on checks issuer, audience, nonce, signature, state and lifetime | SSO | single sign-on |
 | A new installation signs in its first person | both | a test of a new installation up to the first sign-in of each mode |
@@ -107,11 +115,9 @@ Runs that need more than CI has. Each row names the run that was made: a date, t
 | Sign-in and sign-out work in a real browser against the real application | both | single sign-on and the run of the two paths |
 | Every identity screen is usable by keyboard at laptop size | both | the screens recovery, password change, session ended, no access and break-glass, and the menu with single sign-on, with their browser tests |
 | No password, code, token or cookie is in a row or a log line | SSO | single sign-on (client secret, state, nonce, verifier) |
-| An authenticator code is accepted once | user-based | recovery links |
 | An authenticator code is accepted once | user-based | password change |
 | A change of credentials ends a sign-in in progress | SSO | the replacement of the break-glass account |
-| A link token travels in the fragment and no page sends a referrer | user-based | recovery links |
+| A link token travels in the fragment and no page sends a referrer | user-based | the recovery pages |
 | The session token is only in the cookie, stored hashed and revocable, and every change needs its proof | SSO | single sign-on |
 | Passwords are stored as Argon2id hashes and authenticator secrets are encrypted | SSO | the break-glass account |
-| Failed authenticator codes count toward a lockout | user-based | recovery links |
 | Failed authenticator codes count toward a lockout | user-based | password change |

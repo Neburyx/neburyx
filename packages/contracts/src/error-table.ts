@@ -75,6 +75,7 @@ export const INVALID_REQUEST_ENTRIES: Readonly<Record<InvalidRequestReason, Omit
   'password-too-long': { message: 'The password must be at most 128 characters.', retryable: false },
   'sign-in-failed': { message: 'Sign-in failed. Check your details and try again.', retryable: false },
   'password-too-common': { message: 'This password is too common. Choose another one.', retryable: false },
+  'password-not-correct': { message: 'The current password is not correct.', retryable: false },
   'code-not-correct': { message: 'That code is not correct. Enter the newest code from your authenticator.', retryable: false },
   'enrolment-expired': { message: 'This setup timed out. Scan the new code, then enter the newest code from your authenticator.', retryable: false },
   'view-image-refused': { message: 'The picture of this view was not accepted, so no pack was made.', retryable: false },

@@ -10,13 +10,14 @@ import { inviteSubcommand } from './invites/invite-command.js';
 import { redeemRoute } from './invites/redeem-route.js';
 import { createMemoryLoginChallenges } from './local-sign-in/challenges.js';
 import { localSignInRoutes } from './local-sign-in/routes.js';
-import { announceLockout, type LockoutSettings } from './lockout/lockout.js';
+import { announceLockout, type LockedAccount, type LockoutSettings } from './lockout/lockout.js';
 import { loadCommonPasswords } from './password/common-passwords.js';
 import { createHashingQueue } from './password/hashing-queue.js';
 import { createRequestChecks, type RequestChecks } from './request-proof/check.js';
 import { clearedCookie } from './request-proof/cookies.js';
 import { createRequestGuard } from './request-proof/guard.js';
 import { createPreSessionValues } from './request-proof/pre-session.js';
+import { recoveryLinkSubcommand } from './recovery/recovery-command.js';
 import { sessionCleanupTask } from './sessions/cleanup-task.js';
 import { createSessionResolver } from './sessions/resolver.js';
 import { parseSessionSettings, type SessionLimits } from './sessions/settings.js';
@@ -94,20 +95,20 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
     },
   };
 
-  const redeem = redeemRoute(() => {
-    const { accounts, https, preSession, organization } = settled();
-    if (accounts === undefined || database === undefined || writer === undefined) return undefined;
-    return { ...database, ...accounts, writer, organization, hashing, https, preSession };
-  });
-
   const signInRefusalAudit: AuditSink = {
     record: (event) => (audit === undefined ? Promise.reject(new Error('no audit sink')) : audit.record(event)),
   };
+  const onLocked = (account: LockedAccount, traceId: string) => announceLockout(signInRefusalAudit, logger, account, traceId);
+  const redeem = redeemRoute(() => {
+    const { accounts, https, preSession, organization, lockout } = settled();
+    if (accounts === undefined || database === undefined || writer === undefined) return undefined;
+    return { ...database, ...accounts, writer, organization, hashing, https, preSession, lockout, onLocked };
+  });
   const localSignIn = localSignInRoutes(() => {
     const { accounts, https, lockout, throttle } = settled();
     if (accounts === undefined || database === undefined || writer === undefined) return undefined;
     const onUnrecorded = () => logger?.warn({ event: 'identity.audit_failed' }, 'a refused sign-in could not be recorded');
-    return { pool: database.pool, totpKey: accounts.totpKey, hashing, challenges, sessions: store, writer, refusalAudit: signInRefusalAudit, onUnrecorded, https, lockout, throttle, onLocked: (account, traceId) => announceLockout(signInRefusalAudit, logger, account, traceId) };
+    return { pool: database.pool, totpKey: accounts.totpKey, hashing, challenges, sessions: store, writer, refusalAudit: signInRefusalAudit, onUnrecorded, https, lockout, throttle, onLocked };
   });
 
   const keptRoutes = [signOut, redeem, ...localSignIn];
@@ -118,7 +119,7 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
     name: 'identity',
     routeGroups: [],
     signInRoutes,
-    commands: [createAdminCommand([inviteSubcommand, ...accountSubcommands()])],
+    commands: [createAdminCommand([inviteSubcommand, recoveryLinkSubcommand, ...accountSubcommands()])],
     migrationsDirectory: MIGRATIONS_DIRECTORY,
     attachLogger: (given) => {
       logger = given;

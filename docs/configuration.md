@@ -37,6 +37,16 @@ neburyx admin invite --role administrator --name "Jordan Example" jordan.example
 
 In a container, run `node entrypoint.mjs admin invite ...` in the `api` service. The command needs the settings the application starts with (`NEBURYX_CONFIG`, `DATABASE_URL` and the key variable), after the application has started once. It prints a link that works once, for 24 hours. Whoever holds the link can set up the account, so send it to the person on a channel you trust. The sign-in name is 3 to 64 of the letters `a` to `z`, digits and `. _ @ -`; capitals are accepted and stored as small letters.
 
+### Recover an account
+
+A person who lost one of their two factors gets a recovery link, issued on the host:
+
+```bash
+neburyx admin recovery-link --reset password jordan.example
+```
+
+`--reset authenticator` is for a lost authenticator. The link works once, for 72 hours. Issuing it signs the person out everywhere, lifts a lockout and ends any earlier recovery link of the account. Whoever holds it still needs the other factor, so send it to the person on a channel you trust. The break-glass account is not recovered this way. The page that opens this link is not built yet.
+
 ### Disable and enable an account
 
 Where `auth.mode` is set, a person is shut out, or let back in, from the host:

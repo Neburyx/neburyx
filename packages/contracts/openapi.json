@@ -521,8 +521,8 @@
     "/v1/auth/local/links/redeem": {
       "post": {
         "operationId": "redeemLink",
-        "summary": "Open an invite link, or finish it and make the account",
-        "description": "Registered only where a sign-in mode is set. Public, with the pre-session cookie and its proof. The token alone opens the link and uses nothing up; the token with a password, a code and the ticket of an opening makes the account. A link that cannot be used, for whatever reason, is answered NOT_FOUND.",
+        "summary": "Open a link, or finish it",
+        "description": "Registered only where a sign-in mode is set. Public, with the pre-session cookie and its proof. The token alone opens an invite or recovery link and uses nothing up; the answer says which it is. An invite is finished with a password, a code and the ticket of an opening, a password reset with the new password and a code, and an authenticator reset with the current password, a code of the new authenticator and the ticket. The current password is at most 128 code points after NFC normalization; the body is at most 8 KiB. A link that cannot be used, for whatever reason, and a form of another purpose than the link's are answered NOT_FOUND. No session is started.",
         "parameters": [
           {
             "name": "x-neburyx-proof",
@@ -546,20 +546,20 @@
         },
         "responses": {
           "200": {
-            "description": "The link is live: what it gives, the key of a new authenticator and the ticket that finishes with it",
+            "description": "The link is live: what it is for and, where it sets up an authenticator, the new key and the ticket that finishes with it",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OpenedInvite"
+                  "$ref": "#/components/schemas/OpenedLink"
                 }
               }
             }
           },
           "204": {
-            "description": "The account is made. No session is started"
+            "description": "Done: the account is made, or its password or authenticator replaced. No session is started"
           },
           "400": {
-            "description": "A body that is neither form, or a finishing call that is refused, with the reason: INVALID_REQUEST. The link stays usable",
+            "description": "A body that is none of the forms, or a finishing call that is refused, with the reason: INVALID_REQUEST. The link stays usable",
             "content": {
               "application/json": {
                 "schema": {
@@ -609,7 +609,7 @@
             }
           },
           "503": {
-            "description": "The account could not be recorded, so it was not made (AUDIT_UNAVAILABLE)",
+            "description": "The change could not be recorded, so it was not made (AUDIT_UNAVAILABLE)",
             "content": {
               "application/json": {
                 "schema": {
@@ -13198,31 +13198,67 @@
               "ticket"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "token": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "password": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^\\d{6}$"
+              }
+            },
+            "required": [
+              "token",
+              "password",
+              "code"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "token": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "currentPassword": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^\\d{6}$"
+              },
+              "ticket": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            },
+            "required": [
+              "token",
+              "currentPassword",
+              "code",
+              "ticket"
+            ],
+            "additionalProperties": false
           }
         ]
       },
-      "OpenedInvite": {
-        "type": "object",
-        "properties": {
-          "role": {
-            "type": "string",
-            "enum": [
-              "administrator",
-              "investigator",
-              "viewer"
-            ]
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-          },
-          "issuer": {
+      "OpenedLink": {
+        "oneOf": [
+          {
             "type": "object",
             "properties": {
-              "name": {
+              "purpose": {
                 "type": "string",
-                "minLength": 1
+                "const": "invite"
               },
               "role": {
                 "type": "string",
@@ -13231,45 +13267,131 @@
                   "investigator",
                   "viewer"
                 ]
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "issuer": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "administrator",
+                      "investigator",
+                      "viewer"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "role"
+                ],
+                "additionalProperties": false
+              },
+              "authenticator": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[A-Z2-7]{32}$"
+                  },
+                  "uri": {
+                    "type": "string",
+                    "pattern": "^otpauth:\\/\\/totp\\/"
+                  }
+                },
+                "required": [
+                  "key",
+                  "uri"
+                ],
+                "additionalProperties": false
+              },
+              "ticket": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
               }
             },
             "required": [
-              "name",
-              "role"
+              "purpose",
+              "role",
+              "expiresAt",
+              "authenticator",
+              "ticket"
             ],
             "additionalProperties": false
           },
-          "authenticator": {
+          {
             "type": "object",
             "properties": {
-              "key": {
+              "purpose": {
                 "type": "string",
-                "pattern": "^[A-Z2-7]{32}$"
+                "const": "password_reset"
               },
-              "uri": {
+              "expiresAt": {
                 "type": "string",
-                "pattern": "^otpauth:\\/\\/totp\\/"
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
               }
             },
             "required": [
-              "key",
-              "uri"
+              "purpose",
+              "expiresAt"
             ],
             "additionalProperties": false
           },
-          "ticket": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 512
+          {
+            "type": "object",
+            "properties": {
+              "purpose": {
+                "type": "string",
+                "const": "mfa_reset"
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "authenticator": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[A-Z2-7]{32}$"
+                  },
+                  "uri": {
+                    "type": "string",
+                    "pattern": "^otpauth:\\/\\/totp\\/"
+                  }
+                },
+                "required": [
+                  "key",
+                  "uri"
+                ],
+                "additionalProperties": false
+              },
+              "ticket": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            },
+            "required": [
+              "purpose",
+              "expiresAt",
+              "authenticator",
+              "ticket"
+            ],
+            "additionalProperties": false
           }
-        },
-        "required": [
-          "role",
-          "expiresAt",
-          "authenticator",
-          "ticket"
-        ],
-        "additionalProperties": false
+        ]
       },
       "LocalLoginRequest": {
         "type": "object",
@@ -35931,6 +36053,48 @@
                       "reason": {
                         "type": "string",
                         "const": "code-not-correct"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "INVALID_REQUEST"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "The current password is not correct."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "password-not-correct"
                       }
                     },
                     "required": [

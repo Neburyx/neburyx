@@ -10,7 +10,7 @@ import { stringify } from 'yaml';
 import { afterAll, afterEach, beforeAll, expect, vi } from 'vitest';
 import { runExtensionCommand } from '../profile/extension-command.js';
 import { clearRegisteredExtension } from '../profile/extension.js';
-import { rows, runInProcess } from './database.js';
+import { rows, runInProcess, testPool } from './database.js';
 import { startPostgres } from './postgres.js';
 import { startApi, stopApi } from './start-api.js';
 import { SSO_SECRET_ENV } from './sign-in-mapping.js';
@@ -30,7 +30,8 @@ function fromBase32(text: string): Buffer {
   return Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => Number.parseInt(byte, 2)));
 }
 
-export const codeOf = (key: string): string => totpCode(fromBase32(key), totpStepAt(new Date()));
+export const codeAt = (key: string, step: number): string => totpCode(fromBase32(key), step);
+export const codeOf = (key: string): string => codeAt(key, totpStepAt(new Date()));
 export const wrongCodeOf = (key: string): string => {
   const taken = new Set([-2, -1, 0, 1, 2].map((offset) => totpCode(fromBase32(key), totpStepAt(new Date()) + offset)));
   return Array.from({ length: 10 }, (_, digit) => String(digit).repeat(6)).find((code) => !taken.has(code)) ?? '';
@@ -108,13 +109,20 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
 
     const sql = (text: string, values: readonly unknown[] = []) => rows(database.ownerUrl, text, values);
 
+    const commandWith = async (overrides: Readonly<Record<string, string | undefined>>, ...args: readonly string[]) => {
+      let stdout = '';
+      let stderr = '';
+      const io = { stdout: { write: (text: string) => (stdout += text) }, stderr: { write: (text: string) => (stderr += text) } };
+      const code = await runExtensionCommand(['admin', ...args], { ...env, ...overrides }, io, BUILD.extensionLoader);
+      return { code, stdout, stderr };
+    };
+    const command = (...args: readonly string[]) => commandWith({}, ...args);
+
     // made the way a person gets one: the command on the host, then the invite link
     const account = async (name: string, role = 'investigator') => {
-      let out = '';
-      const io = { stdout: { write: (text: string) => (out += text) }, stderr: { write: (text: string) => (out += text) } };
-      const code = await runExtensionCommand(['admin', 'invite', '--role', role, name], env, io, BUILD.extensionLoader);
-      const token = /#t=([A-Za-z0-9_-]{43})$/m.exec(out)?.[1];
-      if (code !== 0 || token === undefined) throw new Error(out);
+      const invited = await command('invite', '--role', role, name);
+      const token = /#t=([A-Za-z0-9_-]{43})$/m.exec(invited.stdout)?.[1];
+      if (invited.code !== 0 || token === undefined) throw new Error(invited.stderr);
       const person = await browser();
       const redeem = '/v1/auth/local/links/redeem';
       const opened = openedInviteSchema.parse((await person.post(redeem, { token })).json());
@@ -136,10 +144,31 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
       server = await start();
     };
 
+    // runs `first` then `second` while the person's row is held, so both wait for it in that order
+    const inLine = async <First, Second>(userId: string, first: () => Promise<First>, second: () => Promise<Second>): Promise<readonly [First, Second]> => {
+      const holder = testPool(database.ownerUrl);
+      opened.push(() => holder.end());
+      const held = await holder.connect();
+      const waiting = (count: number) =>
+        vi.waitFor(async () => expect(await rows(database.adminUrl, `SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).toHaveLength(count), { timeout: 10_000 });
+      try {
+        await held.query('BEGIN');
+        await held.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [userId]);
+        const earlier = first();
+        await waiting(1);
+        const later = second();
+        await waiting(2);
+        await held.query('COMMIT');
+        return [await earlier, await later];
+      } finally {
+        held.release(true);
+      }
+    };
+
     const counted = () => (throttle?.contents() ?? []).map((store) => store.size);
     const later = (ms: number) => void (movedMs += ms);
 
-    return { database, account, browser, sql, sessions, events, restart, counted, later, logged: () => logged, app: () => server.app };
+    return { database, account, command, commandWith, inLine, browser, sql, sessions, events, restart, counted, later, logged: () => logged, app: () => server.app };
   }
 
   return { mappingFile, running, opened };

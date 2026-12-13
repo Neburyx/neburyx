@@ -20,7 +20,7 @@ const REOPEN = 'Open your invite link again to continue.';
 const UNAVAILABLE = 'Sign-in is unavailable right now. Try again shortly.';
 const WRONG_CODE = 'That code is not correct. Enter the newest code from your authenticator.';
 const FACTS: SignInFacts = { identityMode: 'user_based', organization: 'Example Bank (synthetic)', syntheticData: false };
-const INVITE: OpenedInvite = { role: 'investigator', expiresAt: '2027-01-02T03:04:05.000Z', authenticator: { key: KEY, uri: `otpauth://totp/Neburyx:ada.reed?secret=${KEY}` }, ticket: 'ticket-1' };
+const INVITE: OpenedInvite = { purpose: 'invite', role: 'investigator', expiresAt: '2027-01-02T03:04:05.000Z', authenticator: { key: KEY, uri: `otpauth://totp/Neburyx:ada.reed?secret=${KEY}` }, ticket: 'ticket-1' };
 
 const ok = <T,>(value: T) => ({ ok: true as const, value });
 type Code = 'NOT_FOUND' | 'ACCESS_DENIED' | 'INTERNAL_ERROR' | 'RATE_LIMITED' | 'AUDIT_UNAVAILABLE';

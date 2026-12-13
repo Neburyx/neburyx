@@ -10,6 +10,7 @@ export { proofOf } from '../request-proof/proof.js';
 export { acceptTotpStep } from '../authenticator/used-step.js';
 export { totpCode, totpStepAt } from '../authenticator/totp.js';
 export { acceptInvite, type Caller, type Redemption } from '../invites/redeem.js';
+export { openRecovery, replaceAuthenticator, resetPassword, type Recovery } from '../recovery/redeem.js';
 export { createHashingQueue } from '../password/hashing-queue.js';
 export { loadCommonPasswords } from '../password/common-passwords.js';
 export { openSecret } from '../authenticator/secret-box.js';

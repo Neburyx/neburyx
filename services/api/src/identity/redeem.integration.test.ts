@@ -173,16 +173,13 @@ describe('a link that cannot be used', () => {
     const api = await running();
     const expired = await api.invite('expired');
     const revoked = await api.invite('revoked');
-    const reset = await api.invite('reset');
     await rows(api.database.ownerUrl, `UPDATE user_invites SET expires_at = now() - interval '1 second' WHERE login_name = 'expired'`);
     await rows(api.database.ownerUrl, `UPDATE user_invites SET revoked_at = now() WHERE login_name = 'revoked'`);
-    await rows(api.database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name, role) VALUES ('0198c0de-0000-7000-8000-00000000000a', 'local', 'ada', 'Ada', 'administrator')`);
-    await rows(api.database.ownerUrl, `UPDATE user_invites SET purpose = 'password_reset', user_id = '0198c0de-0000-7000-8000-00000000000a' WHERE login_name = 'reset'`);
     const person = await api.browser();
     const before = JSON.stringify(await api.stored());
 
     const answers = new Set<string>();
-    for (const token of ['A'.repeat(43), expired, revoked, reset]) {
+    for (const token of ['A'.repeat(43), expired, revoked]) {
       const response = await person.post({ token });
       const { error } = response.json() as { error: Record<string, unknown> };
       delete error['traceId'];
@@ -218,7 +215,7 @@ describe('a call that is refused', () => {
     await api.close();
   });
 
-  it('takes one of the two forms only, within the size limits', async () => {
+  it('takes one of the forms only, within the size limits', async () => {
     const api = await running();
     const token = await api.invite('sam');
     const person = await api.browser();
@@ -229,7 +226,6 @@ describe('a call that is refused', () => {
       { token: token.slice(1) },
       { token: `${token}A` },
       { token, password: PASSWORD },
-      { token, password: PASSWORD, code: '123456' },
       { ...whole, code: '12345' },
       { ...whole, code: 'abcdef' },
       { ...whole, ticket: 'x'.repeat(513) },
