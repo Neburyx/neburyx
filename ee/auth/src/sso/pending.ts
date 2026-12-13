@@ -14,6 +14,8 @@ export interface PendingSignIns {
   isFull(): Promise<boolean>;
   /** False, with nothing kept, when no more can be held. */
   add(state: string, signIn: PendingSignIn): Promise<boolean>;
+  /** The sign-in of the state, given once and only to the browser that started it; another browser's call leaves it held. */
+  take(state: string, bindingHash: string): Promise<PendingSignIn | undefined>;
 }
 
 export function createPendingSignIns({ now = Date.now, limit = MAX_HELD, lifetimeMs = LIFETIME_MS }: { readonly now?: () => number; readonly limit?: number; readonly lifetimeMs?: number } = {}): PendingSignIns {
@@ -33,6 +35,13 @@ export function createPendingSignIns({ now = Date.now, limit = MAX_HELD, lifetim
       if (full()) return false;
       held.set(state, { signIn, expiresAt: now() + lifetimeMs });
       return true;
+    },
+    take: async (state, bindingHash) => {
+      dropExpired();
+      const entry = held.get(state);
+      if (entry === undefined || entry.signIn.bindingHash !== bindingHash) return undefined;
+      held.delete(state);
+      return entry.signIn;
     },
   };
 }

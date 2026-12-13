@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createIdentityExtension } from '@neburyx/ee-auth';
-import { CLIENT_ID, CLIENT_SECRET, startTestIdp, type TestIdp } from '@neburyx/test-idp';
+import { CLIENT_ID, CLIENT_SECRET, startTestIdp, testBrowser, type TestIdp } from '@neburyx/test-idp';
 import type { FastifyInstance } from 'fastify';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { stringify } from 'yaml';
 import { clearRegisteredExtension } from '../profile/extension.js';
-import { rows, runInProcess } from '../testing/database.js';
+import { rows, runInProcess, testPool } from '../testing/database.js';
 import { startPostgres, type TestPostgres } from '../testing/postgres.js';
 import { startApi, stopApi, webRoot } from '../testing/start-api.js';
 
@@ -19,6 +19,7 @@ const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
 const HOST = 'localhost:8080';
 const ORIGIN = `http://${HOST}`;
 const CALLBACK = `${ORIGIN}/v1/auth/oidc/callback`;
+const PROXIED = 'https://nbx.example';
 const SECRET_ENV = { OIDC_CLIENT_SECRET: CLIENT_SECRET };
 const SIGN_IN_BUILD = { extensionLoader: { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => createIdentityExtension() } };
 
@@ -28,7 +29,7 @@ let idp: TestIdp;
 
 beforeAll(async () => {
   postgres = await startPostgres();
-  idp = await startTestIdp({ redirectUris: [CALLBACK] });
+  idp = await startTestIdp({ redirectUris: [CALLBACK, `${PROXIED}/v1/auth/oidc/callback`] });
 });
 
 afterAll(async () => {
@@ -40,22 +41,22 @@ afterAll(async () => {
 });
 
 let files = 0;
-function mappingFile(auth: Record<string, unknown>): string {
+function mappingFile(auth: Record<string, unknown>, server: Record<string, unknown> = { public_url: ORIGIN }): string {
   const path = join(folder, `${(files += 1)}.yaml`);
-  writeFileSync(path, stringify({ sources: [], auth, server: { public_url: ORIGIN } }));
+  writeFileSync(path, stringify({ sources: [], auth, server }));
   return path;
 }
 
 const ssoOf = (issuer: string) => ({ mode: 'sso', sso: { issuer, client_id: CLIENT_ID, client_secret_env: 'OIDC_CLIENT_SECRET' } });
 
-async function running(auth: Record<string, unknown> = ssoOf(idp.issuer)) {
-  const file = mappingFile(auth);
+async function running(auth: Record<string, unknown> = ssoOf(idp.issuer), server?: Record<string, unknown>, env: Readonly<Record<string, string>> = {}) {
+  const file = mappingFile(auth, server);
   const database = await postgres.newDatabase();
   const migration = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: file }, SHIPPED, SIGN_IN_BUILD);
   expect([migration.code, migration.stderr]).toEqual([0, '']);
   let logged = '';
   const logger = pino({ level: 'trace' }, { write: (line: string) => (logged += line) });
-  const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...SECRET_ENV }, undefined, { ...SIGN_IN_BUILD, logger });
+  const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...SECRET_ENV, ...env }, undefined, { ...SIGN_IN_BUILD, logger });
   if (result.exitCode !== 0) throw new Error(stderr);
   const events = () => rows(database.ownerUrl, `SELECT actor_id, actor_role, action, result, source_id, trace_id FROM audit_events WHERE action = 'auth.signin'`);
   return { app: result.app, database, events, logged: () => logged, close: () => stopApi(result) };
@@ -160,6 +161,183 @@ describe('starting a sign-in at the provider', () => {
     const answer = await login(api.app, await before(api.app));
 
     expect(answer.statusCode).toBe(404);
+    await api.close();
+  });
+});
+
+type Running = Awaited<ReturnType<typeof running>>;
+
+const cookiesOf = (header: unknown): string[] => [header].flat().filter((line): line is string => typeof line === 'string');
+const pairOf = (lines: readonly string[], name: string): string => lines.find((line) => line.startsWith(`${name}=`))?.split(';', 1)[0] ?? '';
+
+/** Starts a sign-in, chooses the person at the provider and gives what the provider sends the browser back with. */
+async function returnedFromProvider(api: Running, subject: string | null) {
+  const started = await login(api.app, await before(api.app));
+  const binding = pairOf(cookiesOf(started.headers['set-cookie']), 'nbx_oidc');
+  const address = new URL(await testBrowser(idp.issuer).signIn(started.json<{ authorizationUrl: string }>().authorizationUrl, subject));
+  return { path: `${address.pathname}${address.search}`, code: address.searchParams.get('code') ?? '', binding };
+}
+
+/** The callback as a browser makes it: from another site, with no `Strict` cookie and no `Origin`. */
+const comeBack = (api: Running, { path, binding }: { readonly path: string; readonly binding: string }) => api.app.inject({ url: path, headers: { host: HOST, cookie: binding, 'sec-fetch-site': 'cross-site' } });
+
+async function signIn(api: Running, subject: string) {
+  const returned = await returnedFromProvider(api, subject);
+  const answer = await comeBack(api, returned);
+  return { answer, returned, session: pairOf(cookiesOf(answer.headers['set-cookie']), 'nbx_session') };
+}
+
+const people = (api: Running) => rows(api.database.ownerUrl, 'SELECT issuer, subject, display_name, email, role, status FROM users WHERE issuer <> $1 ORDER BY subject', ['local']);
+const sessions = (api: Running) => rows(api.database.ownerUrl, 'SELECT id, user_id FROM sessions');
+const me = (api: Running, session: string) => api.app.inject({ url: '/v1/me', headers: { host: HOST, cookie: session } });
+
+/** A redirect to the sign-in page with the outcome and the reference of this request, no session cookie and the binding cookie dropped. */
+function expectRefused(answer: Awaited<ReturnType<typeof comeBack>>, outcome = 'failed') {
+  expect([answer.statusCode, answer.headers['location']]).toEqual([303, `/signin?outcome=${outcome}&traceId=${String(answer.headers['x-trace-id'])}`]);
+  expect(pairOf(cookiesOf(answer.headers['set-cookie']), 'nbx_session')).toBe('');
+}
+
+async function breaks(api: Running, table: string, when: string): Promise<void> {
+  await rows(api.database.ownerUrl, `CREATE FUNCTION refuse_${table}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by the test'; END $$`);
+  await rows(api.database.ownerUrl, `CREATE TRIGGER refuse_${table} BEFORE INSERT ON ${table} FOR EACH ROW ${when} EXECUTE FUNCTION refuse_${table}()`);
+}
+
+describe('coming back from the provider', () => {
+  it('signs in a new person with no role, who may see themselves and sign out and nothing else', async () => {
+    const api = await running();
+
+    const { answer, returned, session } = await signIn(api, 'vik.viewer');
+
+    expect([answer.statusCode, answer.headers['location']]).toEqual([303, '/']);
+    expect(cookiesOf(answer.headers['set-cookie'])).toEqual([expect.stringMatching(/^nbx_session=[^;]+; Path=\/; HttpOnly; SameSite=Strict$/), 'nbx_oidc=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax']);
+    expect([answer.headers['cache-control'], answer.headers['referrer-policy']]).toEqual(['no-store', 'no-referrer']);
+    expect(await people(api)).toEqual([{ issuer: idp.issuer, subject: 'vik.viewer', display_name: 'Vik Viewer', email: 'vik.viewer@example.test', role: null, status: 'active' }]);
+    const seen = await me(api, session);
+    expect(seen.json()).toMatchObject({ principal: { displayName: 'Vik Viewer', role: null }, identityMode: 'sso', sources: [] });
+    const [{ id } = {}] = await rows(api.database.ownerUrl, "SELECT id FROM users WHERE subject = 'vik.viewer'");
+    expect(await api.events()).toEqual([{ actor_id: id, actor_role: 'system', action: 'auth.signin', result: 'success', source_id: null, trace_id: answer.headers['x-trace-id'] }]);
+    const refused = await api.app.inject({ url: '/v1/investigations', headers: { host: HOST, cookie: session } });
+    expect([refused.statusCode, refused.json<{ error: { code: string } }>().error.code]).toEqual([403, 'ACCESS_DENIED']);
+
+    const stored = JSON.stringify([await people(api), await sessions(api), await rows(api.database.ownerUrl, 'SELECT * FROM audit_events')]);
+    for (const secret of [returned.code, session.slice(session.indexOf('=') + 1), returned.binding.slice(returned.binding.indexOf('=') + 1), CLIENT_SECRET]) {
+      expect(secret.length).toBeGreaterThan(10);
+      expect(api.logged()).not.toContain(secret);
+      expect(stored).not.toContain(secret);
+    }
+
+    const out = await api.app.inject({ method: 'POST', url: '/v1/auth/logout', headers: { host: HOST, origin: ORIGIN, cookie: session, 'x-neburyx-proof': String(seen.headers['x-neburyx-proof']) } });
+    expect(out.statusCode).toBe(204);
+    expect((await me(api, session)).statusCode).toBe(401);
+    await api.close();
+  });
+
+  it('keeps one row for one subject, refreshed, and another for another subject with the same email', async () => {
+    const api = await running();
+    await rows(api.database.ownerUrl, "INSERT INTO users (id, issuer, subject, display_name, email, role) VALUES ('0192f000-0000-7000-8000-000000000001', $1, 'another', 'Another', 'vik.viewer@example.test', 'viewer')", [idp.issuer]);
+
+    await Promise.all([signIn(api, 'vik.viewer'), signIn(api, 'vik.viewer')]);
+    await rows(api.database.ownerUrl, "UPDATE users SET display_name = 'Old name', email = NULL, role = 'investigator' WHERE subject = 'vik.viewer'");
+    const { session } = await signIn(api, 'vik.viewer');
+
+    expect((await people(api)).map((row) => [row['subject'], row['display_name'], row['email'], row['role']])).toEqual([
+      ['another', 'Another', 'vik.viewer@example.test', 'viewer'],
+      ['vik.viewer', 'Vik Viewer', 'vik.viewer@example.test', 'investigator'],
+    ]);
+    expect(await sessions(api)).toHaveLength(3);
+    expect((await me(api, session)).json()).toMatchObject({ principal: { role: 'investigator' } });
+    await api.close();
+  });
+
+  it.each([
+    ['the event of the sign-in cannot be stored', 'audit_events', "WHEN (NEW.action = 'auth.signin' AND NEW.result = 'success')"],
+    ['the session cannot be written', 'sessions', ''],
+  ])('keeps nothing when %s', async (_, table, when) => {
+    const api = await running();
+    await breaks(api, table, when);
+
+    const { answer } = await signIn(api, 'vik.viewer');
+
+    expectRefused(answer);
+    expect(await people(api)).toEqual([]);
+    expect(await sessions(api)).toEqual([]);
+    await vi.waitFor(async () => expect((await api.events()).map((event) => event['result'])).toEqual(['failed']));
+    await api.close();
+  });
+
+  it('sends no success line to standard output for a sign-in that was not made', async () => {
+    let written = '';
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation((text) => {
+      written += String(text);
+      return true;
+    });
+    const api = await running(ssoOf(idp.issuer), undefined, { NEBURYX_AUDIT_SINKS: 'postgres,stdout' });
+    await breaks(api, 'sessions', '');
+
+    expectRefused((await signIn(api, 'vik.viewer')).answer);
+
+    await vi.waitFor(() => expect(written).toMatch(/"auth\.signin".*"failed"/));
+    expect(written).not.toMatch(/"auth\.signin".*"success"/);
+    await api.close();
+    stdout.mockRestore();
+  });
+
+  it('refuses a person who is not active, and refreshes nothing', async () => {
+    const api = await running();
+    await rows(api.database.ownerUrl, "INSERT INTO users (id, issuer, subject, display_name, status) VALUES ('0192f000-0000-7000-8000-000000000002', $1, 'vik.viewer', 'Old name', 'disabled')", [idp.issuer]);
+
+    const { answer } = await signIn(api, 'vik.viewer');
+
+    expectRefused(answer);
+    expect((await people(api)).map((row) => [row['display_name'], row['status']])).toEqual([['Old name', 'disabled']]);
+    expect(await sessions(api)).toEqual([]);
+    await api.close();
+  });
+
+  it('refuses a person disabled while the sign-in is under way', async () => {
+    const api = await running();
+    await signIn(api, 'vik.viewer');
+    await rows(api.database.ownerUrl, "UPDATE users SET display_name = 'Old name'");
+    const returned = await returnedFromProvider(api, 'vik.viewer');
+    const owner = testPool(api.database.ownerUrl);
+    const disabling = await owner.connect();
+    await disabling.query('BEGIN');
+    await disabling.query("UPDATE users SET status = 'disabled'");
+    const [{ xid } = { xid: '' }] = (await disabling.query<{ xid: string }>('SELECT txid_current()::text AS xid')).rows;
+
+    const answering = comeBack(api, returned);
+    await vi.waitFor(async () => expect((await owner.query('SELECT 1 FROM pg_locks WHERE NOT granted AND transactionid::text = $1', [xid])).rowCount).toBe(1));
+    await disabling.query('COMMIT');
+    disabling.release();
+    await owner.end();
+
+    expectRefused(await answering);
+    expect((await people(api)).map((row) => [row['display_name'], row['status']])).toEqual([['Old name', 'disabled']]);
+    expect(await sessions(api)).toHaveLength(1);
+    await api.close();
+  });
+
+  it('works through a trusted proxy that ends TLS', async () => {
+    const api = await running(ssoOf(idp.issuer), { public_url: PROXIED, trusted_proxies: ['127.0.0.1'] });
+    const forwarded = { host: 'nbx.example', 'x-forwarded-proto': 'https' };
+    const facts = await api.app.inject({ url: '/v1/auth/sign-in', headers: { ...forwarded, 'x-neburyx-proof-request': '1' } });
+    const started = await login(api.app, { ...forwarded, origin: PROXIED, cookie: pairOf(cookiesOf(facts.headers['set-cookie']), '__Host-nbx_pre'), 'x-neburyx-proof': String(facts.headers['x-neburyx-proof']) });
+    expect(cookiesOf(started.headers['set-cookie'])).toEqual([expect.stringMatching(/^__Host-nbx_oidc=[^;]+; Path=\/; Max-Age=600; HttpOnly; Secure; SameSite=Lax$/)]);
+    const address = new URL(await testBrowser(idp.issuer).signIn(started.json<{ authorizationUrl: string }>().authorizationUrl, 'vik.viewer'));
+    expect(address.origin).toBe(PROXIED);
+
+    const answer = await api.app.inject({ url: `${address.pathname}${address.search}`, headers: { ...forwarded, cookie: pairOf(cookiesOf(started.headers['set-cookie']), '__Host-nbx_oidc') } });
+
+    expect([answer.statusCode, answer.headers['location']]).toEqual([303, '/']);
+    const session = pairOf(cookiesOf(answer.headers['set-cookie']), '__Host-nbx_session');
+    expect((await api.app.inject({ url: '/v1/me', headers: { ...forwarded, cookie: session } })).statusCode).toBe(200);
+    await api.close();
+  });
+
+  it('is unknown with accounts kept in the application', async () => {
+    const api = await running({ mode: 'user_based' });
+
+    expect((await api.app.inject({ url: '/v1/auth/oidc/callback?state=x', headers: { host: HOST } })).statusCode).toBe(404);
     await api.close();
   });
 });

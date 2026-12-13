@@ -162,7 +162,7 @@ describe('a request that names nobody', () => {
     const started = await aiApp(nobody().resolver);
     const registered = registeredRoutesOf(started.app).filter((route) => route.method !== 'HEAD');
     // the sign-in routes are registered only with the sign-in code, which this application does not load
-    expect(registered.map((route) => `${route.method} ${route.url}`).sort()).toEqual([...declared.keys()].filter((label) => !label.startsWith('POST /v1/auth/')).sort());
+    expect(registered.map((route) => `${route.method} ${route.url}`).sort()).toEqual([...declared.keys()].filter((label) => !/^[A-Z]+ \/v1\/auth\//.test(label)).sort());
     for (const route of registered) {
       const label = `${route.method} ${route.url}`;
       expect(declared.get(label), label).toEqual(route.permission !== 'principal' ? [] : route.url === '/v1/me' ? ['nobody'] : ['nobody', 'no role']);

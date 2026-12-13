@@ -6,6 +6,7 @@ import { createOidcProvider, type OidcProvider } from './provider.js';
 import { createSsoRoutes } from './routes.js';
 
 const TRACE = 'trace-1';
+const noRedemption = { redeem: async () => Promise.reject(new Error('no callback in these cases')) };
 
 function routes({ provider, limit, origin = 'https://nbx.example' }: { readonly provider?: OidcProvider; readonly limit?: number; readonly origin?: string } = {}) {
   const events: AuditEvent[] = [];
@@ -24,12 +25,16 @@ function routes({ provider, limit, origin = 'https://nbx.example' }: { readonly 
   const [login] = createSsoRoutes({
     publicOrigin: origin,
     provider: provider ?? {
+      ...noRedemption,
       authorizationUrl: async ({ redirectUri, state }) => {
         asked.push(redirectUri);
         return `https://id.example.test/auth?state=${state}`;
       },
     },
     pending,
+    sessions: { issueFor: async () => undefined },
+    newId: () => '0192f000-0000-7000-8000-000000000009',
+    durableAudit: () => undefined,
     audit: () => ({ record: async (event) => void events.push(event) }),
     logger: () => ({ warn: (fields, message) => logged.push([fields, message]) }),
   });
@@ -110,6 +115,7 @@ describe('starting a sign-in', () => {
     const { start, events, kept, logged } = routes({
       limit: 1,
       provider: {
+        ...noRedemption,
         authorizationUrl: async () => {
           throw Object.assign(new Error('synthetic-marker-secret'), { code: 'OIDC_ENDPOINT_REFUSED' });
         },

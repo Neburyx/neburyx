@@ -204,6 +204,70 @@
         }
       }
     },
+    "/v1/auth/oidc/callback": {
+      "get": {
+        "operationId": "completeSingleSignOn",
+        "summary": "The return from the identity provider",
+        "description": "Public. Registered only in the sso mode. The provider sends the browser here, so no proof is asked for: the state and the cookie of the sign-in are what is checked. It takes whatever parameters the provider adds and always answers with a redirect: into the app with the session cookie, or to the sign-in page with the outcome (failed or timeout) and a trace ID.",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "iss",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "session_state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Signed in, or not signed in; the Location header says which"
+          },
+          "403": {
+            "description": "The connection may not carry a sign-in (ACCESS_DENIED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/local/login": {
       "post": {
         "operationId": "signInWithPassword",

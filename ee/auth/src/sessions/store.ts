@@ -16,12 +16,17 @@ export interface SessionStoreOptions {
   readonly random?: RandomSource;
 }
 
-/** The sign-in's own check and writes, run in the transaction that makes the session, after the person's row is locked; `transaction` is what an audit event of them is recorded through. A `false` makes no session. */
+/** The sign-in's own check and writes, run in the transaction that makes the session, after the person's row is locked and the session is written; `transaction` is what an audit event of them is recorded through. A `false` makes no session. */
 type IssueCheck = (client: pg.PoolClient, transaction: AuditTransaction) => Promise<boolean>;
+
+/** Writes the person in that same transaction, before their row is locked, and gives their id; undefined makes no session and keeps nothing written. */
+type PersonWrite = (client: pg.PoolClient) => Promise<string | undefined>;
 
 export interface SessionStore {
   /** A new token for an active person, given only after the transaction committed; undefined when there is no session. */
   issue(userId: string, check?: IssueCheck): Promise<string | undefined>;
+  /** As `issue`, for a person the sign-in creates or refreshes. */
+  issueFor(person: PersonWrite, check?: IssueCheck): Promise<string | undefined>;
   /** The person of a live session; writes nothing. */
   lookup(token: string): Promise<SessionPerson | undefined>;
   /** Records the activity of a live session and of its person, each at most once a minute, and moves the idle deadline, never past the absolute one. */
@@ -47,20 +52,25 @@ export async function revokeSessions(client: pg.PoolClient, userId: string, at: 
 }
 
 export function createSessionStore({ pool, limits, now = () => new Date(), random }: SessionStoreOptions): SessionStore {
+  const issueFor: SessionStore['issueFor'] = (write, check) =>
+    inTransaction(pool, async (client, transaction) => {
+      const userId = await write(client);
+      if (userId === undefined) return undefined;
+      const person = await client.query<{ status: string }>(LOCK_PERSON, [userId]);
+      if (person.rows[0]?.status !== 'active') return undefined;
+      const token = newSessionToken(random);
+      const at = now();
+      const expiresAt = new Date(at.getTime() + limits.absoluteMs);
+      const idleExpiresAt = new Date(Math.min(at.getTime() + limits.idleMs, expiresAt.getTime()));
+      await client.query('INSERT INTO sessions (id, user_id, created_at, last_seen_at, idle_expires_at, expires_at) VALUES ($1, $2, $3, $3, $4, $5)', [hashSessionToken(token), userId, at, idleExpiresAt, expiresAt]);
+      // after the session, so that an event the check writes is the last write before the commit: a `false` undoes all of it
+      if (check !== undefined && !(await check(client, transaction))) return undefined;
+      return token;
+    }, (token) => token !== undefined);
+
   return {
-    issue(userId, check) {
-      return inTransaction(pool, async (client, transaction) => {
-        const person = await client.query<{ status: string }>(LOCK_PERSON, [userId]);
-        if (person.rows[0]?.status !== 'active') return undefined;
-        if (check !== undefined && !(await check(client, transaction))) return undefined;
-        const token = newSessionToken(random);
-        const at = now();
-        const expiresAt = new Date(at.getTime() + limits.absoluteMs);
-        const idleExpiresAt = new Date(Math.min(at.getTime() + limits.idleMs, expiresAt.getTime()));
-        await client.query('INSERT INTO sessions (id, user_id, created_at, last_seen_at, idle_expires_at, expires_at) VALUES ($1, $2, $3, $3, $4, $5)', [hashSessionToken(token), userId, at, idleExpiresAt, expiresAt]);
-        return token;
-      }, (token) => token !== undefined);
-    },
+    issueFor,
+    issue: (userId, check) => issueFor(async () => userId, check),
 
     async lookup(token) {
       if (!isSessionToken(token)) return undefined;

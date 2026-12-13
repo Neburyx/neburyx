@@ -66,6 +66,7 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
   // the resolver and the guard are taken before the stores are opened, so they reach the store when a request comes
   const store: SessionStore = {
     issue: (userId, check) => openedStore().issue(userId, check),
+    issueFor: (person, check) => openedStore().issueFor(person, check),
     lookup: (token) => openedStore().lookup(token),
     renew: (token) => openedStore().renew(token),
     revoke: (token) => openedStore().revoke(token),
@@ -150,7 +151,21 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
       signInRoutes.length = keptRoutes.length;
       if (signIn.mode === 'sso') {
         const clientOfProvider = createOidcProvider({ settings: signIn.sso, clientSecret: env[signIn.sso.clientSecretEnv] ?? '' });
-        signInRoutes.push(...createSsoRoutes({ publicOrigin: origin, provider: clientOfProvider, pending: createPendingSignIns(), audit: () => audit, logger: () => logger }));
+        signInRoutes.push(
+          ...createSsoRoutes({
+            publicOrigin: origin,
+            provider: clientOfProvider,
+            pending: createPendingSignIns(),
+            sessions: store,
+            newId: () => {
+              if (database === undefined) throw new Error('the sessions are not open');
+              return database.newId();
+            },
+            durableAudit: () => writer,
+            audit: () => audit,
+            logger: () => logger,
+          }),
+        );
       }
       return { ok: true };
     },

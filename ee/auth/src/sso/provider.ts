@@ -8,6 +8,18 @@ const USED_ENDPOINTS = ['authorization_endpoint', 'token_endpoint', 'jwks_uri'] 
 
 export type ProviderOutcome = 'failed' | 'timeout';
 
+interface CodeReturn {
+  readonly redirectUri: string;
+  /** Every parameter the callback was given. */
+  readonly returned: URLSearchParams;
+  readonly state: string;
+  readonly nonce: string;
+  readonly verifier: string;
+}
+
+/** What the ID token says of the person, its signature and claims checked. */
+export type IdTokenClaims = client.IDToken;
+
 interface AuthorizationStart {
   readonly redirectUri: string;
   readonly state: string;
@@ -18,6 +30,8 @@ interface AuthorizationStart {
 export interface OidcProvider {
   /** The address that starts the code flow with PKCE at the provider. */
   authorizationUrl(start: AuthorizationStart): Promise<string>;
+  /** Exchanges the code the callback brought and gives the claims of the ID token. */
+  redeem(callback: CodeReturn): Promise<IdTokenClaims>;
 }
 
 const MAX_CAUSES = 5;
@@ -92,6 +106,17 @@ export function createOidcProvider({ settings, clientSecret, fetch }: { readonly
         code_challenge_method: 'S256',
       });
       return address.href;
+    },
+
+    async redeem({ redirectUri, returned, state, nonce, verifier }) {
+      const configuration = await configured();
+      const address = new URL(redirectUri);
+      address.search = returned.toString();
+      const tokens = await client.authorizationCodeGrant(configuration, address, { expectedState: state, expectedNonce: nonce, pkceCodeVerifier: verifier, idTokenExpected: true });
+      const claims = tokens.claims();
+      // the library judges `exp` and `nbf` with the tolerance, and not a token issued in the future
+      if (claims === undefined || claims.iat > Date.now() / 1000 + CLOCK_TOLERANCE_SECONDS) throw Object.assign(new Error('the ID token is not one of now'), { code: 'OIDC_TOKEN_REFUSED' });
+      return claims;
     },
   };
 }

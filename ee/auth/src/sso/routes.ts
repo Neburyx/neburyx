@@ -1,22 +1,41 @@
 import { ANONYMOUS_ACTOR_ID, ssoLoginRequestSchema, ssoLoginResponseSchema, type AuditSink, type ExtensionLogger, type SignInRoute, type SsoLoginResponse } from '@neburyx/contracts';
 import { randomNonce, randomPKCECodeVerifier, randomState } from 'openid-client';
-import { bindingCookie, bindingHashOf, newBindingValue } from './cookie.js';
+import { z } from 'zod';
+import { setCookie } from '../request-proof/cookies.js';
+import type { SessionStore } from '../sessions/store.js';
+import { bindingCookie, bindingHashOf, clearedBindingCookie, newBindingValue, readBindingValue } from './cookie.js';
 import type { PendingSignIns } from './pending.js';
+import { personOf, writePerson, type WrittenPerson } from './person.js';
 import { providerFailureCodeOf, providerOutcomeOf, type OidcProvider } from './provider.js';
 
 const SIGN_IN_ACTION = 'auth.signin';
 const CALLBACK_PATH = '/v1/auth/oidc/callback';
+const SIGN_IN_PAGE = '/signin';
+
+/** Any parameters, repeated ones included: a bad callback ends at the sign-in page and not as an error answer. */
+const callbackQuerySchema = z.looseObject({});
+
+/** Undefined when a parameter is repeated. */
+function singleParameters(query: unknown): URLSearchParams | undefined {
+  const entries = Object.entries(callbackQuerySchema.parse(query));
+  return entries.every((entry): entry is [string, string] => typeof entry[1] === 'string') ? new URLSearchParams(entries) : undefined;
+}
 
 export interface SsoRouteOptions {
   /** The origin browsers use, as `server.public_url` gave it. */
   readonly publicOrigin: string;
   readonly provider: OidcProvider;
   readonly pending: PendingSignIns;
+  readonly sessions: Pick<SessionStore, 'issueFor'>;
+  /** Makes the id of a person the sign-in creates. */
+  readonly newId: () => string;
+  /** Resolves only once the event is committed. */
+  readonly durableAudit: () => AuditSink | undefined;
   readonly audit: () => AuditSink | undefined;
   readonly logger: () => ExtensionLogger | undefined;
 }
 
-export function createSsoRoutes({ publicOrigin, provider, pending, audit, logger }: SsoRouteOptions): readonly SignInRoute[] {
+export function createSsoRoutes({ publicOrigin, provider, pending, sessions, newId, durableAudit, audit, logger }: SsoRouteOptions): readonly SignInRoute[] {
   const https = publicOrigin.startsWith('https:');
   const redirectUri = `${publicOrigin}${CALLBACK_PATH}`;
 
@@ -52,5 +71,61 @@ export function createSsoRoutes({ publicOrigin, provider, pending, audit, logger
     },
   };
 
-  return [login];
+  /** The person's row, the success event and the session commit together or not at all. */
+  const signIn = async (claims: Parameters<typeof personOf>[0], traceId: string): Promise<string | undefined> => {
+    const person = personOf(claims);
+    if (person === undefined) return undefined;
+    const writer = durableAudit();
+    if (writer === undefined) throw new Error('there is no writer for the event of a sign-in');
+    let written: WrittenPerson | undefined;
+    return sessions.issueFor(
+      async (client) => (written = await writePerson(client, newId(), person))?.id,
+      async (_client, transaction) => {
+        if (written === undefined) return false;
+        await writer.record({ actorId: written.id, actorRole: written.role, action: SIGN_IN_ACTION, result: 'success', traceId }, { transaction });
+        return true;
+      },
+    );
+  };
+
+  const callback: SignInRoute = {
+    method: 'GET',
+    url: CALLBACK_PATH,
+    permission: 'public',
+    query: callbackQuerySchema,
+    handler: async ({ headers, query, traceId }) => {
+      const cookie = headers['cookie'];
+      const binding = readBindingValue(typeof cookie === 'string' ? cookie : undefined, https);
+      const { state } = callbackQuerySchema.parse(query);
+      const held = binding === undefined || typeof state !== 'string' ? undefined : await pending.take(state, bindingHashOf(binding));
+      // only the callback that used a sign-in up drops the cookie; a later sign-in's cookie is left alone
+      const cleared = held === undefined ? [] : [clearedBindingCookie(https)];
+      const refused = async (stage: 'state' | 'response' | 'provider' | 'person' | 'store', error?: unknown) => {
+        const outcome = stage === 'provider' ? providerOutcomeOf(error) : 'failed';
+        logger()?.warn({ event: 'identity.sign_in_failed', stage, outcome, traceId, ...(error === undefined ? {} : { code: providerFailureCodeOf(error) }) }, 'a sign-in did not complete');
+        await recordFailure(traceId);
+        return { redirect: `${SIGN_IN_PAGE}?${new URLSearchParams({ outcome, traceId }).toString()}`, cookies: cleared };
+      };
+
+      if (held === undefined || typeof state !== 'string') return refused('state');
+      const returned = singleParameters(query);
+      if (returned === undefined) return refused('response');
+      let claims;
+      try {
+        claims = await provider.redeem({ redirectUri, returned, state, nonce: held.nonce, verifier: held.verifier });
+      } catch (error) {
+        return refused('provider', error);
+      }
+      let token;
+      try {
+        token = await signIn(claims, traceId);
+      } catch (error) {
+        return refused('store', error);
+      }
+      if (token === undefined) return refused('person');
+      return { redirect: '/', cookies: [setCookie('session', token, https), ...cleared] };
+    },
+  };
+
+  return [login, callback];
 }

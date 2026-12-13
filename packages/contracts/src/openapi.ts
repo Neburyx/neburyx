@@ -101,7 +101,7 @@ const jsonBody = (name: string): Record<string, unknown> => ({
   'application/json': { schema: { $ref: `#/components/schemas/${name}` } },
 });
 
-const PUBLIC_PATHS: ReadonlySet<string> = new Set(['/healthz', '/readyz', '/v1/auth/sign-in', '/v1/auth/oidc/login', '/v1/auth/local/links/redeem', '/v1/auth/local/login', '/v1/auth/local/mfa']);
+const PUBLIC_PATHS: ReadonlySet<string> = new Set(['/healthz', '/readyz', '/v1/auth/sign-in', '/v1/auth/oidc/login', '/v1/auth/oidc/callback', '/v1/auth/local/links/redeem', '/v1/auth/local/login', '/v1/auth/local/mfa']);
 const ROLELESS_PATHS: ReadonlySet<string> = new Set(['/v1/me', '/v1/auth/logout']);
 const NO_ROLE_DENIAL = 'The person has no role (ACCESS_DENIED)';
 const PROOF_DENIAL = 'With a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)';
@@ -212,6 +212,18 @@ export function buildOpenApiDocument(
             '200': { description: 'The address to go to (redirect), or failed, timeout or busy with a trace ID', content: jsonBody('SsoLoginResponse') },
             '400': { description: 'A body that is not the request: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
             '403': { description: 'The pre-session cookie, its proof or the origin is missing or wrong, or the connection may not carry a sign-in (ACCESS_DENIED)', content: jsonBody('ErrorResponse') },
+          },
+        },
+      },
+      '/v1/auth/oidc/callback': {
+        get: {
+          operationId: 'completeSingleSignOn',
+          summary: 'The return from the identity provider',
+          description: 'Public. Registered only in the sso mode. The provider sends the browser here, so no proof is asked for: the state and the cookie of the sign-in are what is checked. It takes whatever parameters the provider adds and always answers with a redirect: into the app with the session cookie, or to the sign-in page with the outcome (failed or timeout) and a trace ID.',
+          parameters: ['state', 'code', 'iss', 'session_state', 'error'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'string' } })),
+          responses: {
+            '303': { description: 'Signed in, or not signed in; the Location header says which' },
+            '403': { description: 'The connection may not carry a sign-in (ACCESS_DENIED)', content: jsonBody('ErrorResponse') },
           },
         },
       },
