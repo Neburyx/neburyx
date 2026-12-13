@@ -13,6 +13,8 @@ import Fastify, {
 import { setMaxListeners } from 'node:events';
 import { AppError, RequestCancelled, codeForFailure, detailsOf, errorResponse, errorStatus } from './errors.js';
 import { localPrincipalResolver, principalOf, resolvePrincipals } from './identity/request-principal.js';
+import { createRequestIdentity, PROOF_HEADER, type RequestIdentity } from './identity/request-checks.js';
+import type { ServerSettings } from './identity/server-settings.js';
 import type { AppStore } from './app-store.js';
 import { deriveReferenceKeys, type ReferenceKeys } from './reference/keys.js';
 import { canonicalLookup, canonicalOpen } from './reference/resolve.js';
@@ -83,7 +85,8 @@ import { createSigner, deriveSigningKey } from './ask/signing-key.js';
 import { COMMUNITY_POLICY_VERSION } from './investigations/draft.js';
 import type { CursorBinding } from './gate/cursor/codec.js';
 import { mountExtensionRoutes, withExtensionAnswer, type ExtensionMount } from './profile/mount.js';
-import { mountSignInRoutes } from './profile/sign-in-routes.js';
+import { mountSignInRoutes, serialized } from './profile/sign-in-routes.js';
+import { IDENTITY_NO_CHECK_MESSAGE } from './profile/extension.js';
 import { privilegedAuditOf, readAuditOf, type AuditSink, type Seams } from './seams/seams.js';
 import { signInFactsOf } from './identity/mode.js';
 import type { RegisteredRoute } from './permissions.js';
@@ -158,6 +161,8 @@ export interface AppOptions {
   readonly extension?: ProfileExtension | undefined;
   /** The sign-in code, loaded where a mode is set: it brings its sign-in routes and none of what `extension` brings. */
   readonly identity?: ProfileExtension;
+  /** The `server` settings, read where a sign-in mode is set: with them and the sign-in code, every request is checked for its connection and proofs. A start always gives them with the code; without them nothing is checked, which only a test may ask for. */
+  readonly server?: ServerSettings | undefined;
   /** The build has the extension's code but it was not loaded (no setting asked for it): the status of evidence packs then says `not-configured`, not that the edition has none. */
   readonly extensionAvailable?: boolean;
 }
@@ -226,6 +231,12 @@ export function seamsOf(app: FastifyInstance): Seams {
 const SIGNAL_LISTENERS = 32;
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
+  let identity: RequestIdentity | undefined;
+  if (options.identity !== undefined && options.server !== undefined) {
+    const guard = options.identity.requestGuard?.();
+    if (guard === undefined) throw new Error(IDENTITY_NO_CHECK_MESSAGE);
+    identity = createRequestIdentity({ settings: options.server, guard, audit: (options.seams ?? communitySeams()).audit });
+  }
   const completed = new WeakSet<FastifyRequest>();
   const cancels = new WeakMap<FastifyRequest, AbortController>();
   /** Aborted when the client closes the connection before the answer is written; the request stream's own close also fires once the body is read, so it is the response's close that counts. */
@@ -266,7 +277,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   function writeParserFailure(socket: Socket, traceId: string, headOnly: boolean): void {
     const body = JSON.stringify(errorResponse('INVALID_REQUEST', traceId));
     socket.end(
-      `HTTP/1.1 400 Bad Request\r\nx-trace-id: ${traceId}\r\ncontent-type: application/json\r\n` +
+      `HTTP/1.1 400 Bad Request\r\nx-trace-id: ${traceId}\r\ncontent-type: application/json\r\n${identity?.rawHeaderLines ?? ''}` +
         `content-length: ${Buffer.byteLength(body)}\r\nconnection: close\r\n\r\n${headOnly ? '' : body}`,
     );
   }
@@ -313,6 +324,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     routerOptions: { maxParamLength: NO_PATH_PARAMETER_LIMIT },
     requestIdHeader: false,
     frameworkErrors: (_error, request, reply) => {
+      identity?.setHeaders(request, reply);
       sendApiError(reply, request, 'INVALID_REQUEST');
       logCompleted(request, reply, false);
     },
@@ -365,6 +377,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.addHook('onRequest', async (request, reply) => {
     inFlight.set(request.raw.socket, [...(inFlight.get(request.raw.socket) ?? []), { request, reply }]);
     reply.header(TRACE_HEADER, request.id);
+    identity?.setHeaders(request, reply);
     // set before the person is resolved, so a refusal says it too
     if (request.routeOptions.config.signIn === true) reply.header('Cache-Control', 'no-store');
     reply.raw.once('close', () => {
@@ -380,7 +393,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     return undefined;
   });
 
-  resolvePrincipals(app, options.seams?.principals ?? options.extension?.principalResolver?.() ?? localPrincipalResolver(options.store), (options.seams ?? communitySeams()).audit);
+  if (identity !== undefined) {
+    app.addHook('onRequest', identity.check);
+    app.addHook('onSend', async (request, reply, payload) => {
+      identity.setHeaders(request, reply);
+      return payload;
+    });
+  }
+  resolvePrincipals(app, options.seams?.principals ?? options.extension?.principalResolver?.() ?? localPrincipalResolver(options.store), (options.seams ?? communitySeams()).audit, identity);
 
   app.addHook('onResponse', async (request, reply) => {
     logCompleted(request, reply, false);
@@ -419,13 +439,20 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.addHook('onClose', async () => limiter.close());
   const access = createSourceAccess({ mapping, seams: options.seams ?? communitySeams(), logger: options.logger, limiter });
 
-  app.get('/v1/auth/sign-in', { exposeHeadRoute: false, config: { permission: 'public' } }, async (_request, reply) => {
+  app.get('/v1/auth/sign-in', { exposeHeadRoute: false, config: { permission: 'public', signIn: true } }, async (request, reply) => {
     void reply.header('Cache-Control', 'no-store');
+    const before = identity?.preSession(request);
+    if (before !== undefined) {
+      if (before.cookie !== undefined) void reply.header('Set-Cookie', serialized(before.cookie));
+      void reply.header(PROOF_HEADER, before.proof);
+    }
     return signInFactsSchema.parse(signInFactsOf(mapping));
   });
 
-  app.get('/v1/me', { exposeHeadRoute: false, config: { permission: 'principal', withoutRole: true } }, async (request) => {
+  app.get('/v1/me', { exposeHeadRoute: false, config: { permission: 'principal', withoutRole: true } }, async (request, reply) => {
     const principal = principalOf(request);
+    const proof = identity?.sessionProof(request);
+    if (proof !== undefined) void reply.header(PROOF_HEADER, proof);
     const [deployment, rows] = await Promise.all([options.store.deployment(), principal.role === null ? [] : options.store.listSources()]);
     const sources = summariesOf(rows, mapping, undefined, options.referenceKeys).map((source) => ({ sourceId: source.id, viewSensitive: true, synthetic: source.synthetic }));
     return meResponseSchema.parse({ ...deployment, principal, edition: options.edition ?? (options.extension === undefined ? 'community' : 'enterprise'), sources });
@@ -513,9 +540,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const investigationLabelLists: { current?: NonNullable<ExtensionMount['investigationLabelsFor']> } = {};
   const investigationSources: { current?: NonNullable<ExtensionMount['investigationSourceFor']> } = {};
   const aiNotesCapabilities: { current?: NonNullable<ExtensionMount['aiNotesFor']> } = {};
-  if (options.identity !== undefined) mountSignInRoutes(app, options.identity);
+  const clientAddressFor = identity?.clientAddress;
+  if (options.identity !== undefined) mountSignInRoutes(app, options.identity, clientAddressFor);
   if (options.extension !== undefined) {
-    mountSignInRoutes(app, options.extension);
+    mountSignInRoutes(app, options.extension, clientAddressFor);
     mountExtensionRoutes(app, options.extension, {
       previewOn: options.previewOn === true,
       audit: options.extensionAudit ?? (options.seams ?? communitySeams()).audit,
@@ -678,7 +706,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     });
 
     const sourceLinks = createSourceLinkService({ mapping, access, entities, edges, audit: readAuditOf(options.seams ?? communitySeams()), references: referenceKeys, logger: options.logger });
-    app.get('/v1/source-links/:ref', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request, reply) => {
+    app.get('/v1/source-links/:ref', { exposeHeadRoute: false, config: { permission: 'principal', navigation: true } }, async (request, reply) => {
       const path = sourceLinkPathSchema.safeParse(request.params);
       const query = sourceLinkQuerySchema.safeParse(request.query);
       const link = path.success ? parseSourceLinkSegment(path.data.ref) : undefined;
@@ -687,6 +715,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
       let address: string;
       try {
+        if (identity !== undefined && !identity.navigationAllowed(request)) throw new AppError('NOT_FOUND');
         address = await sourceLinks.open({ traceId: request.id, principal: principal, link, record: query.data.record, mask: query.data.mask === 'true', headers: request.headers, signal: signalOf(request) });
       } catch (error) {
         if (!(error instanceof AppError) || error.code !== 'NOT_FOUND' || asksForJsonOnly(request.headers.accept)) throw error;
@@ -889,7 +918,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         return exportSchema.parse(await exportService.get({ principal: principal, id: params.data.id }));
       });
 
-      app.get('/v1/exports/:id/download', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request, reply) => {
+      app.get('/v1/exports/:id/download', { exposeHeadRoute: false, config: { permission: 'principal', changesOnRead: true } }, async (request, reply) => {
         const params = profileParamsSchema.safeParse(request.params);
         if (!noQuerySchema.safeParse(request.query).success || !params.success) throw new AppError('INVALID_REQUEST');
         const principal = principalOf(request);

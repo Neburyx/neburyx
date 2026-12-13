@@ -13,6 +13,7 @@ import { queuedAudit } from './queued-audit.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { AuditEvent, AuditSink, Seams } from '../seams/seams.js';
 import type { AppStore } from '../app-store.js';
+import type { ServerSettings } from '../identity/server-settings.js';
 import { memoryAppStore } from './app-store.js';
 import { hidingRedact } from './derived-fixtures.js';
 import { TEST_REFERENCE_KEYS, TestExecutor } from './gate.js';
@@ -125,6 +126,8 @@ export interface ExportRigOptions {
   readonly fileQueries?: FileQueryDeps;
   /** The extension and the switch of the application under test, and the summarizer its seams hold. */
   readonly extension?: ProfileExtension;
+  /** The sign-in code and the server settings, for the tests of what a request under a session must show. */
+  readonly signIn?: { readonly identity: ProfileExtension; readonly server: ServerSettings };
   readonly previewOn?: boolean;
   readonly caseSummarizer?: CaseSummarizer;
   /** Who each request is made by, in place of the one local person. */
@@ -219,6 +222,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
     seams: { ...defaults, ...seams, ...(options.caseSummarizer === undefined ? {} : { caseSummarizer: options.caseSummarizer }), ...(options.principals === undefined ? {} : { principals: options.principals }) },
     referenceKeys: TEST_REFERENCE_KEYS,
     exportFiles: files,
+    ...options.signIn,
     ...(options.extension === undefined ? {} : { extension: options.extension, previewOn: options.previewOn ?? true }),
     ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }),
     ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }),

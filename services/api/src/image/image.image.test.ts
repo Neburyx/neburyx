@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { rows } from '../testing/database.js';
+import { getUnderHost } from '../testing/under-host.js';
 import { docker, dockerOk, dockerStream } from './docker.js';
 import { directKitDependencies, expectedKitPackages, inventoryProblems, WALK_INSTALLED } from './kit-inventory.js';
 import { configurationFilesIn, containsText, extractLayers } from './scan.js';
@@ -18,6 +19,7 @@ import { configurationFilesIn, containsText, extractLayers } from './scan.js';
 const repository = fileURLToPath(new URL('../../../../', import.meta.url));
 const dockerfile = join(repository, 'deploy/docker/Dockerfile');
 const MIGRATIONS_DIRECTORY = join(repository, 'services/api/migrations');
+
 const TAG = `neburyx-image-test:${randomBytes(4).toString('hex')}`;
 const HOST_ALIAS = 'host.docker.internal';
 const STOP_WITHIN_MS = 5000;
@@ -265,7 +267,7 @@ describe('the enterprise code in the one image', () => {
     const folder = mkdtempSync(join(tmpdir(), 'image-mode-'));
     scratch.push(folder);
     const file = join(folder, 'neburyx.yaml');
-    writeFileSync(file, stringify({ auth: { mode: 'sso', organization: 'Example Organization' }, sources: [] }));
+    writeFileSync(file, stringify({ auth: { mode: 'sso', organization: 'Example Organization' }, server: { public_url: 'http://localhost:8080' }, sources: [] }));
     const extra = [...withMapping(file, undefined), '-e', 'NEBURYX_AGENT_ENABLED=off'];
     const database = await postgres.newDatabase();
     await postgresReachableFromContainer();
@@ -277,8 +279,10 @@ describe('the enterprise code in the one image', () => {
     const mapping = await dockerOk(['port', name, '8080/tcp']);
     const url = `http://127.0.0.1:${mapping.split('\n')[0]?.split(':').pop()}`;
     await vi.waitFor(async () => expect((await fetch(`${url}/healthz`)).status).toBe(200), { timeout: 60_000, interval: 250 });
-    expect((await fetch(`${url}/v1/me`)).status).toBe(401);
-    expect(await (await fetch(`${url}/v1/auth/sign-in`)).json()).toEqual({ identityMode: 'sso', organization: 'Example Organization' });
+    // the port is published under another number, so the request names the public address itself, which `fetch` cannot
+    expect((await getUnderHost(`${url}/v1/me`, 'localhost:8080')).status).toBe(401);
+    expect((await getUnderHost(`${url}/v1/me`, 'other.example')).status).toBe(403);
+    expect(JSON.parse((await getUnderHost(`${url}/v1/auth/sign-in`, 'localhost:8080')).body)).toEqual({ identityMode: 'sso', organization: 'Example Organization' });
   });
 
   it('migrates and starts as the preview with both parts set: the AI status route answers and the edition is enterprise', async () => {

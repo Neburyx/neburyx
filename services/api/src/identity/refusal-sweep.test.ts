@@ -161,7 +161,8 @@ describe('a request that names nobody', () => {
     const declared = declaredRefusals();
     const started = await aiApp(nobody().resolver);
     const registered = registeredRoutesOf(started.app).filter((route) => route.method !== 'HEAD');
-    expect(registered.map((route) => `${route.method} ${route.url}`).sort()).toEqual([...declared.keys()].sort());
+    // sign-out is registered only with the sign-in code, which this application does not load
+    expect(registered.map((route) => `${route.method} ${route.url}`).sort()).toEqual([...declared.keys()].filter((label) => label !== 'POST /v1/auth/logout').sort());
     for (const route of registered) {
       const label = `${route.method} ${route.url}`;
       expect(declared.get(label), label).toEqual(route.permission !== 'principal' ? [] : route.url === '/v1/me' ? ['nobody'] : ['nobody', 'no role']);
@@ -205,6 +206,8 @@ describe('a person with no role', () => {
     expect(answers.map((answer) => answer.label)).toEqual(expect.arrayContaining([...EVERY_VARIANT_HAS, ...own]));
     for (const answer of answers) {
       if (answer.label === ALLOWED) expect(answer.status).toBe(200);
+      // sign-out needs no role: it gets as far as its body, which the sweep sends malformed
+      else if (answer.label === 'POST /v1/auth/logout') expect(answer.status).toBe(400);
       else {
         expect(answer.status, answer.label).toBe(403);
         if (!answer.label.startsWith('HEAD ')) expect(answer.code, answer.label).toBe('ACCESS_DENIED');

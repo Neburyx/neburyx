@@ -204,6 +204,7 @@ export function createPackReadRoute(deps: PackRoutesDeps): ExtensionRoute {
   return {
     method: 'GET',
     url: EVIDENCE_PACK_READ_URL,
+    changesOnRead: true,
     permission: 'principal',
     params: evidencePackReadParamsSchema,
     query: evidencePackReadQuerySchema,
@@ -222,6 +223,7 @@ export function createPackDownloadRoute(deps: PackRoutesDeps): ExtensionRoute {
   return {
     method: 'GET',
     url: EVIDENCE_PACK_DOWNLOAD_URL,
+    changesOnRead: true,
     permission: 'principal',
     params: evidencePackReadParamsSchema,
     query: evidencePackReadQuerySchema,

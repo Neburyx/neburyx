@@ -49,11 +49,40 @@ export interface PrincipalRequest {
   readonly method: string;
   readonly cookie: string | undefined;
   readonly origin: string | undefined;
-  readonly clientAddress: string;
+  /** Absent when it cannot be told, as behind a proxy that passed on an address that is none. */
+  readonly clientAddress?: string;
 }
 
 export interface PrincipalResolver {
   readonly resolve: (request: PrincipalRequest) => Promise<MeResponse['principal'] | undefined>;
+}
+
+/** What a request shows of where it comes from, for the check that runs before anyone is resolved. A header sent twice arrives as one joined text, or as a list, and neither matches anything. */
+export interface CheckedRequest {
+  readonly method: string;
+  readonly cookie: string | undefined;
+  readonly origin: string | readonly string[] | undefined;
+  /** `Sec-Fetch-Site`. */
+  readonly fetchSite: string | readonly string[] | undefined;
+  /** `x-neburyx-proof`. */
+  readonly proof: string | readonly string[] | undefined;
+  readonly host: string | undefined;
+  /** Whether the connection may carry a session cookie, as the application judged it from the connection and its settings. */
+  readonly secure: boolean;
+}
+
+/** The sign-in code's part in every request: the proofs a request must carry, and the life of its session. It resolves nobody. */
+export interface RequestGuard {
+  /** Whether the request may go on: `session` for a route of a person, `preSession` for a sign-in request made before there is one. `changes` marks a route that changes something under a safe method. */
+  readonly allows: (request: CheckedRequest, kind: 'session' | 'preSession', changes: boolean) => boolean;
+  /** Whether a navigation, which carries no proof, came from this origin; for the one route that opens in a tab. */
+  readonly allowsNavigation: (request: CheckedRequest) => boolean;
+  /** Renews the session of a request that passed every check, when it shows the application at work. */
+  readonly accepted: (request: CheckedRequest) => Promise<void>;
+  /** The proof of the session the request carries, or undefined when it carries none. */
+  readonly sessionProof: (cookie: string | undefined) => string | undefined;
+  /** What a browser with no session needs before it signs in: the proof, and the cookie unless it already holds a valid one. */
+  readonly preSession: (cookie: string | undefined) => { readonly cookie: SignInCookie | undefined; readonly proof: string };
 }
 
 /** A sign-in route may be open to anyone: it is how a person gets to be known. */
@@ -65,8 +94,8 @@ export interface SignInRequest {
   /** The query string and the body as the route's schemas read them; absent for a route that declares no schema for one. */
   readonly query?: unknown;
   readonly body?: unknown;
-  /** The address of the connection; no forwarding header is read. */
-  readonly clientAddress: string;
+  /** The address of the person's machine, as the resolver is told it: absent when it cannot be told. */
+  readonly clientAddress?: string;
   readonly traceId: string;
   /** The person of the request, on a `principal` route only. */
   readonly principal?: MeResponse['principal'];
@@ -385,6 +414,8 @@ export interface ExtensionRoute {
   readonly permission: ExtensionRoutePermission;
   /** The largest request body in bytes this route takes; absent, the application's default applies. */
   readonly bodyLimit?: number;
+  /** A `GET` that can change stored data or files: with a session it asks for the session's proof, as a change does. */
+  readonly changesOnRead?: true;
   /** The strict schema of the path parameters; a value that does not fit is `INVALID_REQUEST` and the handler does not run. */
   readonly params?: ZodType;
   /** The strict schema of the query string; a value that does not fit is `INVALID_REQUEST` and the handler does not run. */
@@ -444,6 +475,8 @@ export interface ConfigureContext {
   readonly retention?: { readonly evidencePacksDays?: number };
   /** The types of each source with the description the mapping gives each, so that the extension can say at start-up which descriptions it will not use. */
   readonly typeDescriptions?: Readonly<Record<string, TypeDescriptions>>;
+  /** For the sign-in code: the origin browsers use, as `server.public_url` gave it, and the `auth.session` block as written. */
+  readonly signIn?: { readonly publicOrigin: string; readonly session?: unknown };
 }
 
 export interface ConfigureWarning {
@@ -551,6 +584,8 @@ export interface ProfileExtension {
   readonly signInRoutes?: readonly SignInRoute[];
   /** Read once, after `configure`. The sign-in code gives it before any store is opened, as the application reads it before its first database write; with no sign-in mode, undefined keeps the Community default, the one local person. */
   readonly principalResolver?: () => PrincipalResolver | undefined;
+  /** Given by the sign-in code alone, after `configure`: it judges the proofs of every request. A start with a sign-in mode and without it is refused. */
+  readonly requestGuard?: () => RequestGuard | undefined;
   /** The store of evidence packs, once the extension has opened it; absent before that and when the settings leave packs unavailable. A store given to the application through its seams wins over it, and the Community default is used when there is none. */
   readonly evidencePacks?: () => EvidencePackStore | undefined;
   /** The tasks of the job runner that this extension provides, asked for once at start-up; absent, it provides none. A task checks its own settings when it runs. */

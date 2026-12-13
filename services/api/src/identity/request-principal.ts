@@ -1,6 +1,7 @@
 import { ANONYMOUS_ACTOR_ID, type AuditSink, type PrincipalResolver } from '@neburyx/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppStore } from '../app-store.js';
+import type { RequestIdentity } from './request-checks.js';
 import { AppError } from '../errors.js';
 import { isRoutePermission } from '../permissions.js';
 import type { Principal } from '../seams/seams.js';
@@ -20,7 +21,7 @@ export function principalOf(request: FastifyRequest): Principal {
 }
 
 /** Resolves the person of every request of a `principal` route once, and refuses the request before its body is read when there is none, or when the person has no role and the route needs one. */
-export function resolvePrincipals(app: FastifyInstance, resolver: PrincipalResolver, audit: AuditSink): void {
+export function resolvePrincipals(app: FastifyInstance, resolver: PrincipalResolver, audit: AuditSink, identity?: RequestIdentity): void {
   const refused = (request: FastifyRequest, actorId: string): Promise<void> => audit.record({ actorId, actorRole: null, action: ACCESS_DENIED_ACTION, result: 'denied', traceId: request.id });
 
   app.addHook('onRequest', async (request) => {
@@ -28,7 +29,7 @@ export function resolvePrincipals(app: FastifyInstance, resolver: PrincipalResol
     const permission: unknown = request.routeOptions.config.permission;
     if (!isRoutePermission(permission)) throw new Error('the route declares no known permission');
     if (permission === 'public') return;
-    const principal = await resolveOrFail(resolver, request);
+    const principal = await resolveOrFail(resolver, request, identity === undefined ? request.ip : identity.clientAddress(request));
     if (principal === undefined) {
       await refused(request, ANONYMOUS_ACTOR_ID);
       throw new AppError('UNAUTHENTICATED');
@@ -38,12 +39,14 @@ export function resolvePrincipals(app: FastifyInstance, resolver: PrincipalResol
       throw new AppError('ACCESS_DENIED');
     }
     resolved.set(request, principal);
+    // a request is at work for its session only once nothing above has refused it
+    await identity?.accepted(request);
   });
 }
 
-async function resolveOrFail(resolver: PrincipalResolver, request: FastifyRequest): Promise<Principal | undefined> {
+async function resolveOrFail(resolver: PrincipalResolver, request: FastifyRequest, clientAddress: string | undefined): Promise<Principal | undefined> {
   try {
-    return await resolver.resolve({ method: request.method, cookie: request.headers.cookie, origin: request.headers.origin, clientAddress: request.ip });
+    return await resolver.resolve({ method: request.method, cookie: request.headers.cookie, origin: request.headers.origin, ...(clientAddress === undefined ? {} : { clientAddress }) });
   } catch {
     // a resolver's own error must not choose the answer: an application error thrown here would otherwise set the status and code
     throw new Error('the person of the request could not be resolved');

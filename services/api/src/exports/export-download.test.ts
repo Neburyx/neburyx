@@ -7,6 +7,7 @@ import { expireExports, purgeDeletedInvestigations, removePurgedFiles, type Main
 import { createLogger } from '../logger.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { el, exportWebRoot, idsOf, startExportRig, type ExportRig } from '../testing/export-rig.js';
+import { PROVED, sessionGuard, UNPROVED } from '../testing/session-guard.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -215,6 +216,21 @@ describe('GET /v1/exports/{id}/download', () => {
     expect((await rig.download(record.id)).statusCode).toBe(404);
     expect(await rig.files.list()).toEqual([]);
     expect(rig.store.exports.rows[0]).toMatchObject({ status: 'expired' });
+    await rig.stop();
+  });
+
+  it('changes nothing for a download under a session cookie with no proof, and then does with it', async () => {
+    let denied = false;
+    const rig = await startExportRig({ deny: () => denied, signIn: sessionGuard() });
+    const { record } = await ready(rig);
+    denied = true;
+    const before = JSON.stringify(rig.store.exports.rows);
+    expect((await rig.app.inject({ url: `/v1/exports/${record.id}/download`, headers: UNPROVED })).statusCode).toBe(403);
+    // the route registers no HEAD
+    expect((await rig.app.inject({ method: 'HEAD', url: `/v1/exports/${record.id}/download`, headers: UNPROVED })).statusCode).toBe(404);
+    expect([JSON.stringify(rig.store.exports.rows), await rig.files.list()]).toEqual([before, [expect.any(String)]]);
+    expect((await rig.app.inject({ url: `/v1/exports/${record.id}/download`, headers: PROVED })).json()).toMatchObject({ error: { details: { reason: 'access-changed' } } });
+    expect(await rig.files.list()).toEqual([]);
     await rig.stop();
   });
 

@@ -13,6 +13,10 @@ declare module 'fastify' {
     readonly permission?: RoutePermission;
     /** A person with no role may call the route. */
     readonly withoutRole?: true;
+    /** A `GET` that can change stored data or files. */
+    readonly changesOnRead?: true;
+    /** A route that opens in a tab, so it asks for no proof; its handler refuses a navigation another site started. */
+    readonly navigation?: true;
     /** A route of sign-in: no answer of it may be stored. */
     readonly signIn?: true;
   }

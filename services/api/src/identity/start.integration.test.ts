@@ -109,7 +109,7 @@ const modeFolder = mkdtempSync(join(tmpdir(), 'nbx-mode-'));
 afterAll(() => rmSync(modeFolder, { recursive: true, force: true }));
 function modeFile(mode: IdentityMode): string {
   const path = join(modeFolder, `${mode}.yaml`);
-  writeFileSync(path, stringify({ auth: { mode }, sources: [] }));
+  writeFileSync(path, stringify({ auth: { mode }, server: { public_url: 'http://localhost:8080' }, sources: [] }));
   return path;
 }
 const SIGN_IN_BUILD = { extensionLoader: { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => createIdentityExtension() } };
@@ -156,8 +156,8 @@ describe('the identity mode of a database', () => {
     const database = await migrated();
     const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: modeFile('user_based') }, undefined, SIGN_IN_BUILD);
     if (result.exitCode !== 0) throw new Error(stderr);
-    expect((await result.app.inject({ url: '/v1/me' })).statusCode).toBe(401);
-    expect((await result.app.inject({ url: '/v1/auth/sign-in' })).json()).toEqual({ identityMode: 'user_based', organization: null });
+    expect((await result.app.inject({ url: '/v1/me', headers: { host: 'localhost:8080' } })).statusCode).toBe(401);
+    expect((await result.app.inject({ url: '/v1/auth/sign-in', headers: { host: 'localhost:8080' } })).json()).toEqual({ identityMode: 'user_based', organization: null });
     await stopApi(result);
     expect(await rows(database.ownerUrl, 'SELECT identity_mode FROM deployment')).toEqual([{ identity_mode: 'user_based' }]);
     const without = await startApi({ DATABASE_URL: database.appUrl }, undefined, SIGN_IN_BUILD);

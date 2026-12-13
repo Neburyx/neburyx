@@ -100,21 +100,23 @@ const jsonBody = (name: string): Record<string, unknown> => ({
 });
 
 const PUBLIC_PATHS: ReadonlySet<string> = new Set(['/healthz', '/readyz', '/v1/auth/sign-in']);
-const ROLELESS_PATHS: ReadonlySet<string> = new Set(['/v1/me']);
+const ROLELESS_PATHS: ReadonlySet<string> = new Set(['/v1/me', '/v1/auth/logout']);
 const NO_ROLE_DENIAL = 'The person has no role (ACCESS_DENIED)';
+const PROOF_DENIAL = 'With a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)';
+const PROOF_HEADERS = { 'x-neburyx-proof': { description: 'With a sign-in mode: the proof of the cookie the browser holds, which it sends back in the header of the same name', schema: { type: 'string' } } };
 
 /** What every operation of a `principal` route can answer before its own handler runs. */
 function withRefusals(paths: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
   const operationSchema = z.looseObject({ responses: z.record(z.string(), z.unknown()) });
-  const withoutRole = (denial: unknown): unknown => {
-    if (denial === undefined) return { description: NO_ROLE_DENIAL, content: jsonBody('ErrorResponse') };
+  const alsoDenied = (denial: unknown, reason: string): unknown => {
+    if (denial === undefined) return { description: reason, content: jsonBody('ErrorResponse') };
     const { description, ...rest } = z.looseObject({ description: z.string() }).parse(denial);
-    return { ...rest, description: `${description}; or ${NO_ROLE_DENIAL.charAt(0).toLowerCase()}${NO_ROLE_DENIAL.slice(1)}` };
+    return { ...rest, description: `${description}; or ${reason.charAt(0).toLowerCase()}${reason.slice(1)}` };
   };
   const refused = (path: string, operation: unknown): unknown => {
     const { responses, ...rest } = operationSchema.parse(operation);
     const nobody = { description: 'The request names nobody (UNAUTHENTICATED)', content: jsonBody('ErrorResponse') };
-    return { ...rest, responses: { ...responses, '401': nobody, ...(ROLELESS_PATHS.has(path) ? {} : { '403': withoutRole(responses['403']) }) } };
+    return { ...rest, responses: { ...responses, '401': nobody, '403': alsoDenied(ROLELESS_PATHS.has(path) ? responses['403'] : alsoDenied(responses['403'], NO_ROLE_DENIAL), PROOF_DENIAL) } };
   };
   return Object.fromEntries(Object.entries(paths).map(([path, methods]) => [path, PUBLIC_PATHS.has(path) ? methods : Object.fromEntries(Object.entries(z.record(z.string(), z.unknown()).parse(methods)).map(([method, operation]) => [method, refused(path, operation)]))]));
 }
@@ -179,8 +181,22 @@ export function buildOpenApiDocument(
           operationId: 'getSignInFacts',
           summary: 'What a browser with no session learns before signing in',
           description: 'Public. Says how people sign in (none, sso or user_based) and the organization name the operator set, and nothing else. With identity mode none both say there is no sign-in: none and null. It reads no database and no source, and is answered with Cache-Control: no-store.',
+          parameters: [{ name: 'x-neburyx-proof-request', in: 'header', required: false, description: 'With a sign-in mode: the application\'s own page sends 1 to be given the pre-session cookie and its proof', schema: { type: 'string', enum: ['1'] } }],
           responses: {
-            '200': { description: 'The identity mode and the organization name', content: jsonBody('SignInFacts') },
+            '200': { description: 'The identity mode and the organization name', headers: PROOF_HEADERS, content: jsonBody('SignInFacts') },
+            '403': { description: 'With a sign-in mode, the connection may not carry a sign-in (ACCESS_DENIED)', content: jsonBody('ErrorResponse') },
+          },
+        },
+      },
+      '/v1/auth/logout': {
+        post: {
+          operationId: 'signOut',
+          summary: 'End the session of the request',
+          description: 'Registered only where a sign-in mode is set. Ends this session alone and clears the sign-in cookies; a person with no role may call it. It takes no body, or an empty JSON object.',
+          responses: {
+            '204': { description: 'The session has ended and the cookies are cleared' },
+            '400': { description: 'A body other than an empty JSON object: INVALID_REQUEST. The session lives', content: jsonBody('ErrorResponse') },
+            '500': { description: 'The session could not be ended; it lives, and the cookies stay', content: jsonBody('ErrorResponse') },
           },
         },
       },
@@ -189,7 +205,7 @@ export function buildOpenApiDocument(
           operationId: 'getMe',
           summary: 'The calling principal, the edition and the permitted sources',
           responses: {
-            '200': { description: 'The principal', content: jsonBody('MeResponse') },
+            '200': { description: 'The principal', headers: PROOF_HEADERS, content: jsonBody('MeResponse') },
             '500': { description: 'The identity could not be read', content: jsonBody('ErrorResponse') },
           },
         },

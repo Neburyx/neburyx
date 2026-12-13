@@ -4,6 +4,17 @@ The mapping file (the file `NEBURYX_CONFIG` names) holds the sources, their mapp
 
 A setting that is out of range, of the wrong type or not known is refused when the API starts: the message names the key (for example `retention.deleted_investigations_days`), the API does not start and the exit code is 1.
 
+## Sign-in
+
+Where `auth.mode` is set, `server.public_url` must be set too; the keys of `server` and `auth.session` are in [the mapping guide](mapping-guide.md). The application accepts a request for sign-in, or for a person, in these arrangements only:
+
+| Public address | How requests reach the application |
+|---|---|
+| `https` | Through a reverse proxy that ends TLS, is listed in `server.trusted_proxies` and sets `X-Forwarded-Proto: https` (the application itself does not serve TLS) |
+| `http` on `localhost`, `127.0.0.1` or `[::1]` | With that `Host`. Outside a container the application listens on a loopback address; inside one, publish the port on loopback only |
+
+Give the public address a host name of its own: browsers do not separate cookies by port, so another service on the same name shares its trust. Loopback `http` assumes that every program on the machine is trusted.
+
 ## Dev reload
 
 `NEBURYX_DEV=1` makes the API read the mapping file (`NEBURYX_CONFIG`) again when it is saved, so a change shows in the running app with no restart; unset (the default) reads the file once, at start. Any other value is refused when the API starts. It is for development: no shipped file sets it, and it is not for production. The mapping guide describes what a save does and what is refused.

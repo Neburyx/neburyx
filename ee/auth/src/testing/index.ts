@@ -1,0 +1,9 @@
+// The pieces the API's tests drive one at a time; the application loads only the extension.
+export { parseSessionSettings } from '../sessions/settings.js';
+export { createSessionStore } from '../sessions/store.js';
+export { createSessionResolver } from '../sessions/resolver.js';
+export { createRequestChecks } from '../request-proof/check.js';
+export { createRequestGuard } from '../request-proof/guard.js';
+export { createPreSessionValues } from '../request-proof/pre-session.js';
+export { setCookie } from '../request-proof/cookies.js';
+export { proofOf } from '../request-proof/proof.js';

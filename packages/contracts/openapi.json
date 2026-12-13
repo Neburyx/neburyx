@@ -57,13 +57,97 @@
         "operationId": "getSignInFacts",
         "summary": "What a browser with no session learns before signing in",
         "description": "Public. Says how people sign in (none, sso or user_based) and the organization name the operator set, and nothing else. With identity mode none both say there is no sign-in: none and null. It reads no database and no source, and is answered with Cache-Control: no-store.",
+        "parameters": [
+          {
+            "name": "x-neburyx-proof-request",
+            "in": "header",
+            "required": false,
+            "description": "With a sign-in mode: the application's own page sends 1 to be given the pre-session cookie and its proof",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "The identity mode and the organization name",
+            "headers": {
+              "x-neburyx-proof": {
+                "description": "With a sign-in mode: the proof of the cookie the browser holds, which it sends back in the header of the same name",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SignInFacts"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "With a sign-in mode, the connection may not carry a sign-in (ACCESS_DENIED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/logout": {
+      "post": {
+        "operationId": "signOut",
+        "summary": "End the session of the request",
+        "description": "Registered only where a sign-in mode is set. Ends this session alone and clears the sign-in cookies; a person with no role may call it. It takes no body, or an empty JSON object.",
+        "responses": {
+          "204": {
+            "description": "The session has ended and the cookies are cleared"
+          },
+          "400": {
+            "description": "A body other than an empty JSON object: INVALID_REQUEST. The session lives",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "With a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The session could not be ended; it lives, and the cookies stay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -78,6 +162,14 @@
         "responses": {
           "200": {
             "description": "The principal",
+            "headers": {
+              "x-neburyx-proof": {
+                "description": "With a sign-in mode: the proof of the cookie the browser holds, which it sends back in the header of the same name",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -88,6 +180,16 @@
           },
           "401": {
             "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "With a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -136,14 +238,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "500": {
             "description": "The preferences could not be read",
@@ -203,14 +305,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "500": {
             "description": "The preferences could not be stored",
@@ -252,14 +354,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           }
         }
       }
@@ -324,14 +426,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation of this caller (the investigation list only)",
@@ -403,14 +505,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           }
         }
       }
@@ -452,14 +554,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "500": {
             "description": "INTERNAL_ERROR",
@@ -511,14 +613,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "500": {
             "description": "INTERNAL_ERROR",
@@ -580,14 +682,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation, destination or entity, or the entity may not be read (one answer for all)",
@@ -689,14 +791,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "409": {
             "description": "The approval expired (lookup-approval-expired, with approvalMinutes), was used (lookup-approval-used), something changed (lookup-changed), or another lookup of the caller is running (lookup-running)",
@@ -788,14 +890,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "415": {
             "description": "The body is not JSON",
@@ -874,7 +976,7 @@
                 }
               }
             },
-            "description": "The feature of the route group is switched off: ACCESS_DENIED with the reason ai-off; or the person has no role (ACCESS_DENIED)"
+            "description": "The feature of the route group is switched off: ACCESS_DENIED with the reason ai-off; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The source is not configured or not the caller's: NOT_FOUND",
@@ -1003,7 +1105,7 @@
                 }
               }
             },
-            "description": "The feature of the route group is switched off: ACCESS_DENIED with the reason ai-off; or the person has no role (ACCESS_DENIED)"
+            "description": "The feature of the route group is switched off: ACCESS_DENIED with the reason ai-off; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The source is not configured or not the caller's: NOT_FOUND",
@@ -1136,7 +1238,7 @@
                 }
               }
             },
-            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person has no role (ACCESS_DENIED)"
+            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The source or the investigation is not configured or not the caller's: NOT_FOUND",
@@ -1237,7 +1339,7 @@
                 }
               }
             },
-            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person has no role (ACCESS_DENIED)"
+            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The investigation does not exist or is not the caller's: NOT_FOUND",
@@ -1337,7 +1439,7 @@
                 }
               }
             },
-            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person has no role (ACCESS_DENIED)"
+            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The path does not exist where the assistant is not part of the edition: NOT_FOUND",
@@ -1436,7 +1538,7 @@
                 }
               }
             },
-            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person has no role (ACCESS_DENIED)"
+            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The path does not exist where the assistant is not part of the edition: NOT_FOUND",
@@ -1545,7 +1647,7 @@
                 }
               }
             },
-            "description": "A retry with the key after the caller lost the source: ACCESS_DENIED; or the person has no role (ACCESS_DENIED)"
+            "description": "A retry with the key after the caller lost the source: ACCESS_DENIED; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The investigation is deleted, unknown or not the caller's: NOT_FOUND",
@@ -1637,14 +1739,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The agent is not available here: NOT_FOUND",
@@ -1716,14 +1818,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The run is not the caller's, is on another investigation, is unknown or has expired, or the path does not exist where the assistant is not part of the edition: NOT_FOUND",
@@ -1805,14 +1907,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The run is not the caller's, is on another investigation, is unknown, has expired or has no result: NOT_FOUND",
@@ -1914,14 +2016,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The run is not the caller's, is on another investigation, is unknown or has expired: NOT_FOUND",
@@ -2024,14 +2126,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The investigation, the run or its record is not the caller's, is unknown or has expired, or the run has no result: NOT_FOUND",
@@ -2136,14 +2238,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The investigation has no saved list, or the caller may not open it, or it is deleted or unknown, or the caller lost it during the read: NOT_FOUND, all the same",
@@ -2255,14 +2357,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The run is not the caller's, is on another investigation, is unknown or has expired: NOT_FOUND",
@@ -2354,14 +2456,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The run is not the caller's, is on another investigation, is unknown or has expired: NOT_FOUND",
@@ -2471,14 +2573,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The run is not the caller's, is on another investigation, is unknown or has expired: NOT_FOUND",
@@ -2597,7 +2699,7 @@
                 }
               }
             },
-            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person has no role (ACCESS_DENIED)"
+            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The investigation does not exist or is not the caller's: NOT_FOUND",
@@ -2708,7 +2810,7 @@
                 }
               }
             },
-            "description": "The feature of the route group is switched off (ACCESS_DENIED with the reason ai-off), the person is a viewer, or a replay is no longer authorized (ACCESS_DENIED); or the person has no role (ACCESS_DENIED)"
+            "description": "The feature of the route group is switched off (ACCESS_DENIED with the reason ai-off), the person is a viewer, or a replay is no longer authorized (ACCESS_DENIED); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The source or the investigation is not configured or not the caller's: NOT_FOUND",
@@ -2867,7 +2969,7 @@
                 }
               }
             },
-            "description": "The feature of the route group is switched off (ACCESS_DENIED with the reason ai-off); or the person has no role (ACCESS_DENIED)"
+            "description": "The feature of the route group is switched off (ACCESS_DENIED with the reason ai-off); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The route is not mounted, the investigation is not the caller's, or the screening is not the caller's, is expired or does not exist: NOT_FOUND",
@@ -2996,7 +3098,7 @@
                 }
               }
             },
-            "description": "The feature is switched off, the token is not valid for this person, investigation and moment, or the caller may not write the investigation: ACCESS_DENIED; or the person has no role (ACCESS_DENIED)"
+            "description": "The feature is switched off, the token is not valid for this person, investigation and moment, or the caller may not write the investigation: ACCESS_DENIED; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The route is not mounted in this build: NOT_FOUND",
@@ -3115,7 +3217,7 @@
                 }
               }
             },
-            "description": "The feature is switched off: ACCESS_DENIED with the reason ai-off; or the person has no role (ACCESS_DENIED)"
+            "description": "The feature is switched off: ACCESS_DENIED with the reason ai-off; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The investigation is not the caller's, the source is not configured or not readable by the caller, or the route is not mounted in this build: NOT_FOUND",
@@ -3265,14 +3367,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No configured source has this id",
@@ -3334,14 +3436,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No configured source has this id, or the person may not read it (one answer for both)",
@@ -3492,14 +3594,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No configured source has this id, the person may not read it (one answer for these), or the source holds no such entity",
@@ -3619,14 +3721,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such entity, or the source is not configured or may not be read (one answer for all)",
@@ -3833,14 +3935,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "409": {
             "description": "CURSOR_INVALIDATED: start the list again",
@@ -3946,14 +4048,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No configured source has this id, the person may not read it (one answer for these), or the source holds no such entity",
@@ -4091,14 +4193,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation of this caller",
@@ -4186,14 +4288,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation of this caller",
@@ -4291,14 +4393,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation of this caller that is not already deleted",
@@ -4398,14 +4500,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation of this caller",
@@ -4528,7 +4630,7 @@
                 }
               }
             },
-            "description": "ACCESS_DENIED when a replayed key meets access that was revoked, or a Viewer asks for a table export (details.reason export-not-allowed); or the person has no role (ACCESS_DENIED)"
+            "description": "ACCESS_DENIED when a replayed key meets access that was revoked, or a Viewer asks for a table export (details.reason export-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation of this caller, or the source is not readable",
@@ -4689,14 +4791,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation of this caller (the investigation list only)",
@@ -4820,7 +4922,7 @@
                 }
               }
             },
-            "description": "ACCESS_DENIED: a Viewer, or a replayed key that meets access that was revoked; or the person has no role (ACCESS_DENIED)"
+            "description": "ACCESS_DENIED: a Viewer, or a replayed key that meets access that was revoked; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation of this caller, or the source is not readable",
@@ -4972,7 +5074,7 @@
                 }
               }
             },
-            "description": "ACCESS_DENIED with details.reason pack-access-changed (the grant, the role or the policy version changed, or the pack cannot be proved whole for this host) or pack-source-changed (the source is not the one the pack was captured from); or the person has no role (ACCESS_DENIED)"
+            "description": "ACCESS_DENIED with details.reason pack-access-changed (the grant, the role or the policy version changed, or the pack cannot be proved whole for this host) or pack-source-changed (the source is not the one the pack was captured from); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such pack of this caller",
@@ -5082,7 +5184,7 @@
                 }
               }
             },
-            "description": "ACCESS_DENIED with details.reason pack-access-changed or pack-source-changed; or the person has no role (ACCESS_DENIED)"
+            "description": "ACCESS_DENIED with details.reason pack-access-changed or pack-source-changed; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such pack of this caller",
@@ -5154,14 +5256,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such export of this caller",
@@ -5232,7 +5334,7 @@
                 }
               }
             },
-            "description": "ACCESS_DENIED with details.reason access-changed or export-source-changed; or the person has no role (ACCESS_DENIED)"
+            "description": "ACCESS_DENIED with details.reason access-changed or export-source-changed; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such export of this caller, or it has expired",
@@ -5341,14 +5443,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such deleted investigation of this caller that can still be restored",
@@ -5458,14 +5560,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation of this caller",
@@ -5557,14 +5659,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "409": {
             "description": "CURSOR_INVALIDATED: start the list again",
@@ -5664,14 +5766,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation of this caller",
@@ -5789,14 +5891,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation of this caller",
@@ -5914,14 +6016,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such view of an investigation of this caller",
@@ -6029,14 +6131,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such view of an investigation of this caller",
@@ -6154,14 +6256,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such view of an investigation of this caller, or the view is already deleted",
@@ -6259,14 +6361,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No configured source has the reference's id, the person may not read it (one answer for these), or the source holds no such relationship",
@@ -6426,14 +6528,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "One answer for every refusal: no link for this element, or no such element, source or record, or the person may not read it. A request that does not ask for JSON alone gets a short page (text/html, the same words for every reason, with the trace ID, a Content-Security-Policy that allows no script, Cache-Control: no-store); one with Accept: application/json and no text/html gets the JSON error",
@@ -6558,14 +6660,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No configured source has this id, or the person may not read it (one answer for both)",
@@ -6695,14 +6797,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No configured source has this id, or the person may not read it (one answer for both)",
@@ -6832,14 +6934,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The node is not in the source, or the source is not configured or may not be read (one answer for all)",
@@ -6969,14 +7071,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The node is not in the source, or the source is not configured or may not be read (one answer for all)",
@@ -7105,7 +7207,7 @@
                 }
               }
             },
-            "description": "The pattern is another person's shared pattern: only its creator may change, share or unshare it; or the person has no role (ACCESS_DENIED)"
+            "description": "The pattern is another person's shared pattern: only its creator may change, share or unshare it; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such pattern the caller may see, or its source is not configured or may not be read",
@@ -7231,7 +7333,7 @@
                 }
               }
             },
-            "description": "The pattern is another person's shared pattern: only its creator may delete it; or the person has no role (ACCESS_DENIED)"
+            "description": "The pattern is another person's shared pattern: only its creator may delete it; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such pattern the caller may see",
@@ -7333,14 +7435,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such pattern the caller may see (another person's private pattern and a deleted one included), or its source is not configured or may not be read",
@@ -7432,14 +7534,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The source is not configured or may not be read (one answer for both)",
@@ -7549,14 +7651,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The source is not configured or may not be read (one answer for both)",
@@ -7656,14 +7758,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The source is not configured or may not be read (one answer for both)",
@@ -7765,14 +7867,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The source is not configured or may not be read (one answer for both)",
@@ -7882,7 +7984,7 @@
                 }
               }
             },
-            "description": "A replay of a call whose key was used before, after the access of the person to the source was withdrawn; or the person has no role (ACCESS_DENIED)"
+            "description": "A replay of a call whose key was used before, after the access of the person to the source was withdrawn; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The starting entity, or the source (not configured or may not be read: one answer for both), is not found",
@@ -8059,7 +8161,7 @@
                 }
               }
             },
-            "description": "A replay of a call whose key was used before, after the access of the person to the source was withdrawn; or the person has no role (ACCESS_DENIED)"
+            "description": "A replay of a call whose key was used before, after the access of the person to the source was withdrawn; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The pattern, the starting entity or the source is not found, or the pattern is another person's and private (one answer for all)",
@@ -8210,14 +8312,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The source is not configured",
@@ -8316,7 +8418,7 @@
                 }
               }
             },
-            "description": "A replay of a call whose key was used before, after the access of the person to the source was withdrawn; or the person has no role (ACCESS_DENIED)"
+            "description": "A replay of a call whose key was used before, after the access of the person to the source was withdrawn; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The id, the entity type, the node or the source is not found (one answer for all)",
@@ -8466,14 +8568,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "An entity type is not in the mapping, or the source is not configured or may not be read (one answer for all)",
@@ -8583,14 +8685,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "An end is not in the source, or the source is not configured or may not be read (one answer for all)",
@@ -8721,14 +8823,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The source is not configured or the person may not read it (one answer for both)",
@@ -8858,14 +8960,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The node is not in the source, or the source is not configured or may not be read (one answer for all)",
@@ -9005,14 +9107,14 @@
             }
           },
           "403": {
-            "description": "The person has no role (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "500": {
             "description": "The sources could not be read",

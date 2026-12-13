@@ -67,7 +67,7 @@ function checkAnswer(route: SignInRoute, answer: unknown): CheckedAnswer | undef
   return { status, body, cookies, redirect };
 }
 
-function serialized(cookie: SignInCookie): string {
+export function serialized(cookie: SignInCookie): string {
   const sameSite = { strict: 'Strict', lax: 'Lax', none: 'None' }[cookie.sameSite];
   return [
     `${cookie.name}=${cookie.value}`,
@@ -117,7 +117,7 @@ function send(reply: FastifyReply, answer: CheckedAnswer): FastifyReply {
 }
 
 /** Throws, so the application does not start, for a route an extension loaded around the type check could declare wrongly; a method and path another route has is refused by the router. */
-export function mountSignInRoutes(app: FastifyInstance, extension: ProfileExtension): void {
+export function mountSignInRoutes(app: FastifyInstance, extension: ProfileExtension, clientAddress: (request: FastifyRequest) => string | undefined = (request) => request.ip): void {
   for (const route of extension.signInRoutes ?? []) {
     const named = `the sign-in route ${String(route.method)} ${String(route.url)}`;
     if (route.method !== 'GET' && route.method !== 'POST') throw new Error(`${named} has a method other than GET or POST`);
@@ -130,12 +130,13 @@ export function mountSignInRoutes(app: FastifyInstance, extension: ProfileExtens
       exposeHeadRoute: false,
       config: { permission: route.permission, signIn: true, ...(route.withoutRole === true ? { withoutRole: true as const } : {}) },
       handler: async (request, reply) => {
+        const address = clientAddress(request);
         const query = checked(route.query, request.query);
         const body = checked(route.requestSchema, request.body);
         const input: SignInRequest = {
           method: route.method,
           headers: { ...request.headers },
-          clientAddress: request.ip,
+          ...(address === undefined ? {} : { clientAddress: address }),
           traceId: request.id,
           ...(query === undefined ? {} : { query }),
           ...(body === undefined ? {} : { body }),

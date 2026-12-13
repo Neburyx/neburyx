@@ -8,6 +8,7 @@ import { sourcesResponseSchema } from '@neburyx/contracts';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { docker, dockerOk, dockerStream } from '../image/docker.js';
+import { getUnderHost } from '../testing/under-host.js';
 import { planImages } from './image-plan.js';
 import { buildDerivedImage, composeFile, destroyAll, repository, serviceOf, Stack, type EventRecorder, type StackOptions } from './stack.js';
 
@@ -222,6 +223,15 @@ describe('the mapping and the source login', () => {
       expect(me.edition).toBe('community');
       expect((await stack.compose(['logs', '--no-log-prefix', 'api'])).stdout).not.toContain('not-a-real-key');
     });
+  });
+
+  it('starts with a sign-in mode and, on the loopback port it publishes, refuses every person and any other name than the one the mapping gives', async () => {
+    const stack = await newStack({ mapping: { text: "auth: { mode: user_based }\nserver: { public_url: 'http://localhost:8080' }\nsources: []\n" } });
+    const up = await stack.up();
+    expect(up.code, up.code === 0 ? '' : (await stack.compose(['logs', '--no-log-prefix', 'migrate', 'api'])).stdout).toBe(0);
+    expect((await getUnderHost(`${stack.url}/v1/me`, 'localhost:8080')).status).toBe(401);
+    expect((await getUnderHost(`${stack.url}/v1/me`, 'other.example')).status).toBe(403);
+    expect((await stack.compose(['logs', '--no-log-prefix', 'api'])).stdout).toContain('identity.cleartext_in_container');
   });
 
   it('applies no extension migration when no provider key is given and the agent is off', async () => {

@@ -115,7 +115,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
         url: route.url,
         exposeHeadRoute: false,
         ...(route.bodyLimit === undefined ? {} : { bodyLimit: route.bodyLimit }),
-        config: { permission: route.permission },
+        config: { permission: route.permission, ...(route.changesOnRead === true ? { changesOnRead: true as const } : {}) },
         handler: async (request, replyOut) => {
           const principal = principalOf(request);
           let body: unknown;

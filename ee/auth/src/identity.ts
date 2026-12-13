@@ -1,0 +1,111 @@
+import { fileURLToPath } from 'node:url';
+import type { AuditSink, ExtensionLogger, ProfileExtension, RequestGuard, SignInRoute } from '@neburyx/contracts';
+import pg from 'pg';
+import { z } from 'zod';
+import { createRequestChecks, type RequestChecks } from './request-proof/check.js';
+import { clearedCookie } from './request-proof/cookies.js';
+import { createRequestGuard } from './request-proof/guard.js';
+import { createPreSessionValues } from './request-proof/pre-session.js';
+import { sessionCleanupTask } from './sessions/cleanup-task.js';
+import { createSessionResolver } from './sessions/resolver.js';
+import { parseSessionSettings, type SessionLimits } from './sessions/settings.js';
+import { createSessionStore, type SessionStore } from './sessions/store.js';
+
+const MIGRATIONS_DIRECTORY = fileURLToPath(new URL('../../migrations', import.meta.url));
+const POOL_SIZE = 4;
+const SIGN_OUT_ACTION = 'auth.signout';
+
+interface Configured {
+  readonly https: boolean;
+  readonly limits: SessionLimits;
+  readonly checks: RequestChecks;
+  readonly preSession: ReturnType<typeof createPreSessionValues>;
+}
+
+/** The code of sign-in, loaded wherever `auth.mode` is set. */
+export function createIdentityExtension(): ProfileExtension {
+  let configured: Configured | undefined;
+  let opened: SessionStore | undefined;
+  let audit: AuditSink | undefined;
+  let logger: ExtensionLogger | undefined;
+
+  const settled = (): Configured => {
+    if (configured === undefined) throw new Error('the sign-in code was not configured');
+    return configured;
+  };
+  const openedStore = (): SessionStore => {
+    if (opened === undefined) throw new Error('the sessions are not open');
+    return opened;
+  };
+  // the resolver and the guard are taken before the stores are opened, so they reach the store when a request comes
+  const store: SessionStore = {
+    issue: (userId, check) => openedStore().issue(userId, check),
+    lookup: (token) => openedStore().lookup(token),
+    renew: (token) => openedStore().renew(token),
+    revoke: (token) => openedStore().revoke(token),
+    revokeAll: (client, userId, options) => openedStore().revokeAll(client, userId, options),
+    deleteDead: () => openedStore().deleteDead(),
+  };
+
+  const signOut: SignInRoute = {
+    method: 'POST',
+    url: '/v1/auth/logout',
+    permission: 'principal',
+    withoutRole: true,
+    requestSchema: z.strictObject({}).optional(),
+    handler: async (request) => {
+      const { checks, https } = settled();
+      const cookie = request.headers['cookie'];
+      const token = checks.sessionToken(typeof cookie === 'string' ? cookie : undefined);
+      // of two sign-outs at once, the one that ended the session records it
+      if (token !== undefined && (await store.revoke(token)) && request.principal !== undefined) {
+        const lost = () => logger?.warn({ event: 'identity.audit_failed' }, 'a sign-out could not be recorded');
+        if (audit === undefined) lost();
+        else await audit.record({ actorId: request.principal.id, actorRole: request.principal.role, action: SIGN_OUT_ACTION, result: 'success', traceId: request.traceId }).catch(lost);
+      }
+      return { cookies: [clearedCookie('session', https), clearedCookie('preSession', https)] };
+    },
+  };
+
+  return {
+    name: 'identity',
+    routeGroups: [],
+    signInRoutes: [signOut],
+    migrationsDirectory: MIGRATIONS_DIRECTORY,
+    attachLogger: (given) => {
+      logger = given;
+    },
+    attachAudit: (sink) => {
+      audit = sink;
+    },
+    configure: async (_ai, _env, { signIn }) => {
+      if (signIn === undefined) return { ok: false, problems: ['server.public_url is required where auth.mode is set'] };
+      const session = parseSessionSettings(signIn.session);
+      if (!session.ok) return { ok: false, problems: session.keys.map((key) => `${key} is not a value that is allowed`) };
+      const { origin, protocol } = new URL(signIn.publicOrigin);
+      const preSession = createPreSessionValues();
+      configured = { https: protocol === 'https:', limits: session.limits, checks: createRequestChecks({ origin, preSession }), preSession };
+      return { ok: true };
+    },
+    principalResolver: () => createSessionResolver({ checks: { sessionToken: (cookie) => settled().checks.sessionToken(cookie) }, store }),
+    requestGuard: (): RequestGuard => {
+      const { checks, preSession, https } = settled();
+      return createRequestGuard({ checks, preSession, https, store, onRenewalFailure: () => logger?.warn({ event: 'identity.renewal_failed' }, 'a session could not be renewed') });
+    },
+    maintenanceTasks: () => [sessionCleanupTask(store)],
+    openStores: (context) => {
+      const pool = new pg.Pool({
+        connectionString: context.databaseUrl,
+        max: POOL_SIZE,
+        ...(context.connectionStream === undefined ? {} : { stream: context.connectionStream }),
+        connectionTimeoutMillis: context.connectionTimeoutMs,
+        statement_timeout: context.statementTimeoutMs,
+        query_timeout: context.queryTimeoutMs,
+      });
+      pool.on('error', context.onConnectionError);
+      opened = createSessionStore({ pool, limits: settled().limits });
+      let closing: Promise<void> | undefined;
+      return { close: () => (closing ??= pool.end()) };
+    },
+  };
+}

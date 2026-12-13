@@ -1,5 +1,6 @@
 import { rmSync } from 'node:fs';
 import { ASSISTANT_EPOCH_HEADER, assistantEpochHeaderSchema } from '@neburyx/contracts';
+import { createIdentityExtension } from '@neburyx/ee-auth';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from './app.js';
 import { createLogger } from './logger.js';
@@ -26,7 +27,10 @@ async function app(): ReturnType<typeof buildApp> {
 async function productionApp(): ReturnType<typeof buildApp> {
   const mapping = parseMapping(fileOf(baseSource({ id: 'demo' })), 'neburyx.yaml');
   const executor = new TestExecutor(() => Promise.resolve(entityRows(plainNode(['NodeA'], { id: 'A-1' }))));
-  return buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, sourceTester: fakeSourceTester(mapping).tester, gate: testSourceGate(mapping, { executor }).gate });
+  // the sign-in code with no server settings: its routes are mounted and no request is checked
+  const identity = createIdentityExtension();
+  await identity.configure?.({}, {}, { sourceIds: [], signIn: { publicOrigin: 'http://localhost:8080' } });
+  return buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, sourceTester: fakeSourceTester(mapping).tester, gate: testSourceGate(mapping, { executor }).gate, identity });
 }
 
 const committed = loadCommittedDocument();
@@ -520,7 +524,8 @@ describe('the running API against the committed openapi.json', () => {
   ];
 
   it('matches for the operations it documents and for the errors it produces', async () => {
-    expect(await checkContract(await productionApp(), loadCommittedDocument(), productionCases)).toEqual([]);
+    const document = loadCommittedDocument();
+    expect(await checkContract(await productionApp(), document, productionCases)).toEqual([]);
   });
 
   it('matches for every error case of the error model, including thrown errors and framework failures', async () => {

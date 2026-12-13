@@ -95,6 +95,7 @@ Each table lists every key the product accepts at that level. "Required" means t
 | `retention` | no | How long deleted investigations, export files and evidence packs are kept. It belongs to the deployment, not to a source |
 | `ai` | no | The older switch of the AI preview, which decides the Enterprise edition and audit together with `NEBURYX_PROFILE=enterprise`; the AI features do not need it |
 | `auth` | no | How a person is identified. It belongs to the deployment, not to a source |
+| `server` | no | The address browsers use and the proxies in front of the application. Read only with a sign-in mode set |
 
 ### Retention
 
@@ -120,13 +121,14 @@ Everything else about Ask (the provider, the model, the key, the limits, prompt 
 
 ### The auth section
 
-The top-level `auth` block says how a person is identified. It is not the `auth` of a source (`sources[].auth`), which names the login Neburyx uses to read that Neo4j database. Without the block, or without its `mode`, there is no sign-in: everyone who reaches the application acts as one local user. No way to sign in is built yet, so with a mode set every request that needs a person is refused.
+The top-level `auth` block says how a person is identified. It is not the `auth` of a source (`sources[].auth`), which names the login Neburyx uses to read that Neo4j database. Without the block, or without its `mode`, there is no sign-in: everyone who reaches the application acts as one local user. No way to sign in is built yet, so with a mode set every request that needs a person is refused. With a mode set `server.public_url` is required.
 
 <!-- keys: sign-in -->
 | Key | Required | What it does |
 |---|---|---|
 | `mode` | no | `user_based` for accounts kept in Neburyx, or `sso` for the organization's identity provider |
 | `organization` | no | The organization's name, 1 to 300 characters. It is shown to visitors who have not signed in, so do not put anything private in it |
+| `session` | no | How long a sign-in lasts: `idle_minutes` (5 to 720, 30 by default) and `absolute_hours` (up to 168, 12 by default, never shorter than the idle limit) |
 
 ```yaml
 auth:
@@ -135,6 +137,19 @@ sources: []
 ```
 
 The mode is fixed at the first start of the server: it is stored in the application database, and a server whose mapping names another mode does not start. To turn sign-in on, use a fresh application database. Do not remove the `auth` block and run a release that predates this check, which would not compare the mode. A change to the block applies after a restart.
+
+### The server section
+
+The top-level `server` block is read only where `auth.mode` is set.
+
+| Key | Required | What it does |
+|---|---|---|
+| `public_url` | with a mode | The address browsers use: `https://` and a host, or `http://` for `localhost`, `127.0.0.1` or `[::1]` alone. No path, query or user name |
+| `trusted_proxies` | no | The addresses or CIDR ranges of the reverse proxies whose `X-Forwarded-Proto` and `X-Forwarded-For` are believed. Without it, no forwarding header is read |
+
+The application does not serve TLS itself, so an `https` address needs a reverse proxy that ends TLS: a request is accepted when it comes from a trusted proxy that sends `X-Forwarded-Proto: https`; the proxy must overwrite what a client sent, and append or overwrite `X-Forwarded-For` with the address it received the request from. Over loopback `http` the request's `Host` must be that of the public address; outside a container the application must listen on a loopback address, and inside one the port must be published on loopback only. Any other request for sign-in or for a person is refused.
+
+Cookies are not separated by port, so keep the host name of the public address for services you trust alike; loopback `http` assumes that every program on the machine is trusted.
 
 ### A source
 

@@ -231,12 +231,16 @@ export interface RetentionModel {
 interface AuthSettings {
   readonly mode?: Exclude<IdentityMode, 'none'>;
   readonly organization?: string;
+  /** The `auth.session` block as written; read by the sign-in code. */
+  readonly session?: unknown;
 }
 
 export interface MappingModel {
   readonly sources: readonly SourceModel[];
   readonly ai?: AiSettings;
   readonly auth?: AuthSettings;
+  /** The `server` block as written; read where a sign-in mode is set. */
+  readonly server?: unknown;
   /** Absent only in a model that was not loaded from a file; read it with `retentionOf`. */
   readonly retention?: RetentionModel;
 }

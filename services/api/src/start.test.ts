@@ -169,11 +169,13 @@ describe('a mode in a build that has no sign-in code', () => {
 });
 
 describe('a mode in a build with sign-in code', () => {
+  // the loopback address the file names: a request under another name may not sign in or act for a person
+  const HERE = { host: 'localhost:8080' };
   const folder = mkdtempSync(join(tmpdir(), 'sign-in-start-'));
   afterAll(() => rmSync(folder, { recursive: true, force: true }));
   const fileWith = (mode: string | undefined): string => {
     const file = join(folder, `${mode ?? 'none'}.yaml`);
-    writeFileSync(file, stringify({ ...(mode === undefined ? {} : { auth: { mode } }), sources: [] }));
+    writeFileSync(file, stringify({ ...(mode === undefined ? {} : { auth: { mode }, server: { public_url: 'http://localhost:8080' } }), sources: [] }));
     return file;
   };
 
@@ -188,6 +190,8 @@ describe('a mode in a build with sign-in code', () => {
   }
 
   const identityWith = (more: Partial<ProfileExtension>): (() => Promise<ProfileExtension>) => async () => ({ ...createIdentityExtension(), ...more });
+  // for the cases whose `configure` is faked, so the real check has no settings to work from
+  const allowsAll = { allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) };
   const secret = (): Promise<never> => Promise.reject(Object.assign(new Error('synthetic-secret-message'), { code: 'synthetic-secret-code', name: 'synthetic-secret-name' }));
 
   it.each([
@@ -196,6 +200,7 @@ describe('a mode in a build with sign-in code', () => {
     ['a failed configuration', identityWith({ configure: secret }), 'the sign-in code could not be configured\n'],
     ['sign-in code that brings an ordinary route', identityWith({ routeGroups: [{ routes: [] }] }), 'the sign-in code could not be loaded\n'],
     ['no resolver', identityWith({ principalResolver: () => undefined }), 'the sign-in code gave no way to know the person of a request\n'],
+    ['no request check', identityWith({ requestGuard: () => undefined }), 'the sign-in code gave no way to check a request\n'],
     ['problems of its settings', identityWith({ configure: async () => ({ ok: false, problems: ['SOME_SETTING is missing'] }) }), 'invalid configuration: SOME_SETTING is missing\n'],
   ])('stops the start with %s, writing nothing and listening nowhere', async (_name, loadIdentity, message) => {
     const started = run('sso', loadIdentity);
@@ -209,18 +214,18 @@ describe('a mode in a build with sign-in code', () => {
     const cookies: (string | undefined)[] = [];
     const given = { resolve: async ({ cookie }: { readonly cookie: string | undefined }) => (cookies.push(cookie), { id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role: null }) };
     let takes = 0;
-    const started = run('user_based', identityWith({ configure: async () => (started.steps.push('configured'), { ok: true }), principalResolver: () => (started.steps.push('taken'), (takes += 1), takes === 1 ? given : undefined) }));
+    const started = run('user_based', identityWith({ configure: async () => (started.steps.push('configured'), { ok: true }), requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), principalResolver: () => (started.steps.push('taken'), (takes += 1), takes === 1 ? given : undefined) }));
     const result = await start(started.env, started.io);
     if (result.exitCode !== 0) throw new Error(started.errors.join(''));
     expect(started.steps).toEqual(['loaded', 'configured', 'taken', 'store']);
-    const answer = await result.app.inject({ url: '/v1/me', headers: { cookie: 'who=a' } });
+    const answer = await result.app.inject({ url: '/v1/me', headers: { ...HERE, cookie: 'who=a' } });
     expect(answer.json()).toMatchObject({ principal: { displayName: 'Person One', role: null }, sources: [] });
     expect([cookies, takes]).toEqual([['who=a'], 1]);
     await result.app.close();
   });
 
   it('writes each warning of the sign-in code to the log, and starts', async () => {
-    const started = run('sso', identityWith({ configure: async () => ({ ok: true, warnings: [{ event: 'identity.synthetic_warning', message: 'a synthetic warning' }] }) }));
+    const started = run('sso', identityWith({ configure: async () => ({ ok: true, warnings: [{ event: 'identity.synthetic_warning', message: 'a synthetic warning' }] }), requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }) }));
     const result = await start(started.env, started.io);
     if (result.exitCode !== 0) throw new Error(started.errors.join(''));
     expect(started.lines.join('')).toContain('identity.synthetic_warning');
@@ -232,12 +237,12 @@ describe('a mode in a build with sign-in code', () => {
     const result = await start(started.env, started.io);
     if (result.exitCode !== 0) throw new Error(started.errors.join(''));
     expect(started.loads()).toBe(0);
-    for (const url of ['/v1/me', '/v1/ai/status', '/v1/evidence-packs/status']) expect((await result.app.inject({ url })).statusCode, url).toBe(401);
+    for (const url of ['/v1/me', '/v1/ai/status', '/v1/evidence-packs/status']) expect((await result.app.inject({ url, headers: HERE })).statusCode, url).toBe(401);
     // the core's own refusal of the assistant stays, behind the person check
-    expect((await result.app.inject({ method: 'POST', url: '/v1/assistant/turns', payload: {} })).statusCode).toBe(401);
-    for (const url of ['/', '/healthz']) expect((await result.app.inject({ url })).statusCode, url).toBe(200);
-    expect((await result.app.inject({ url: '/readyz' })).statusCode).not.toBe(401);
-    expect((await result.app.inject({ url: '/v1/auth/sign-in' })).json()).toEqual({ identityMode: mode, organization: null });
+    expect((await result.app.inject({ method: 'POST', url: '/v1/assistant/turns', payload: {}, headers: HERE })).statusCode).toBe(401);
+    for (const url of ['/', '/healthz']) expect((await result.app.inject({ url, headers: HERE })).statusCode, url).toBe(200);
+    expect((await result.app.inject({ url: '/readyz', headers: HERE })).statusCode).not.toBe(401);
+    expect((await result.app.inject({ url: '/v1/auth/sign-in', headers: HERE })).json()).toEqual({ identityMode: mode, organization: null });
     await result.app.close();
   });
 
@@ -246,7 +251,7 @@ describe('a mode in a build with sign-in code', () => {
     const started = run('sso', identityWith({ principalResolver: () => person }), { NEBURYX_AGENT_ENABLED: 'off' });
     const result = await start(started.env, started.io);
     if (result.exitCode !== 0) throw new Error(started.errors.join(''));
-    const refused = await result.app.inject({ method: 'POST', url: '/v1/assistant/turns', payload: {} });
+    const refused = await result.app.inject({ method: 'POST', url: '/v1/assistant/turns', payload: {}, headers: HERE });
     expect([refused.statusCode, refused.json().error.details?.reason]).toEqual([403, 'ai-off']);
     await result.app.close();
   });

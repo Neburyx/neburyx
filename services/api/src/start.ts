@@ -3,7 +3,7 @@ import { accessSync, constants, existsSync, statSync, watch } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkAgentSettings } from '@neburyx/contracts';
-import type { AuditSinkContext, ConfigureSourceBudgets, MountedStores, PrincipalResolver, ProfileExtension, RecordJob } from '@neburyx/contracts';
+import type { AuditSinkContext, ConfigureSourceBudgets, MountedStores, PrincipalResolver, ProfileExtension, RecordJob, RequestGuard } from '@neburyx/contracts';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
 import type { AuditQueue } from './audit/queue.js';
@@ -18,6 +18,8 @@ import { createCursorCodec } from './gate/cursor/codec.js';
 import { isInContainer, warnIfExposed } from './exposure.js';
 import { IdentityModeMismatchError, IdentityStartError } from './identity/errors.js';
 import { identityModeOf, SIGN_IN_NOT_IN_BUILD_MESSAGE } from './identity/mode.js';
+import { identityServerOf, LOOPBACK_PUBLISH_MESSAGE } from './identity/start-settings.js';
+import type { ServerSettings } from './identity/server-settings.js';
 import { MappingError } from './mapping/diagnostics.js';
 import { loadMappingFile } from './mapping/load.js';
 import { createDevReloader, type DevReloader } from './mapping/dev-reload.js';
@@ -25,7 +27,7 @@ import { createLiveMapping } from './mapping/live.js';
 import { retentionOf } from './mapping/retention.js';
 import { createSwitchableGate } from './gate/switchable-gate.js';
 import { createSchemaReadTally } from './gate/schema-read-tally.js';
-import { causeOf, EXTENSION_CONFIGURE_FAILED_MESSAGE, EXTENSION_LOGGER_FAILED_MESSAGE, IDENTITY_CONFIGURE_FAILED_MESSAGE, IDENTITY_NO_PERSON_MESSAGE, identityCauseOf, loadIdentityExtension, loadProfileExtension, registeredExtensionLoader, type ExtensionLoader } from './profile/extension.js';
+import { causeOf, EXTENSION_CONFIGURE_FAILED_MESSAGE, EXTENSION_LOGGER_FAILED_MESSAGE, IDENTITY_CONFIGURE_FAILED_MESSAGE, IDENTITY_NO_CHECK_MESSAGE, IDENTITY_NO_PERSON_MESSAGE, identityCauseOf, loadIdentityExtension, loadProfileExtension, registeredExtensionLoader, type ExtensionLoader } from './profile/extension.js';
 import { composeProfileExtensions } from './profile/compose.js';
 import { decidePreviewSwitch, previewInputsOf } from './profile/switch.js';
 import type { MappingModel } from './mapping/model.js';
@@ -344,7 +346,17 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
   // the sign-in code is loaded for a mode alone, whatever the AI and evidence settings, and says who a person is before anything is written
   let identity: ProfileExtension | undefined;
   let principals: PrincipalResolver | undefined;
+  let server: ServerSettings | undefined;
+  let guard: RequestGuard | undefined;
   if (identityMode !== 'none' && loadIdentity !== undefined) {
+    const inContainer = isInContainer(env, io.fileExists ?? existsSync);
+    const read = identityServerOf(mapping.server, { host: config.host, inContainer });
+    if (!read.ok) {
+      for (const problem of read.problems) io.stderr.write(`invalid configuration: ${problem}\n`);
+      return { exitCode: 1 };
+    }
+    server = read.settings;
+    if (read.cleartextInContainer) io.logger.warn({ event: 'identity.cleartext_in_container' }, LOOPBACK_PUBLISH_MESSAGE);
     const loaded = await loadIdentityExtension({ loadIdentity });
     if (!loaded.ok) {
       if (loaded.cause !== undefined) io.logger.error({ event: 'identity.load_failed', cause: loaded.cause }, 'sign-in code could not be loaded');
@@ -354,13 +366,14 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     identity = loaded.extension;
     try {
       identity.attachLogger?.(io.logger);
-      const outcome = await identity.configure?.({}, env, { sourceIds: mapping.sources.map((source) => source.id) });
+      const outcome = await identity.configure?.({}, env, { sourceIds: mapping.sources.map((source) => source.id), signIn: { publicOrigin: read.origin, ...(mapping.auth?.session === undefined ? {} : { session: mapping.auth.session }) } });
       if (outcome !== undefined && !outcome.ok) {
         for (const problem of outcome.problems) io.stderr.write(`invalid configuration: ${problem}\n`);
         return { exitCode: 1 };
       }
       for (const warning of outcome?.warnings ?? []) io.logger.warn({ event: warning.event }, warning.message);
       principals = identity.principalResolver?.();
+      guard = identity.requestGuard?.();
     } catch (error) {
       io.logger.error({ event: 'identity.configure_failed', cause: identityCauseOf(error) }, 'sign-in code could not be configured');
       io.stderr.write(`${IDENTITY_CONFIGURE_FAILED_MESSAGE}\n`);
@@ -368,6 +381,10 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     }
     if (principals === undefined) {
       io.stderr.write(`${IDENTITY_NO_PERSON_MESSAGE}\n`);
+      return { exitCode: 1 };
+    }
+    if (guard === undefined) {
+      io.stderr.write(`${IDENTITY_NO_CHECK_MESSAGE}\n`);
       return { exitCode: 1 };
     }
   }
@@ -513,6 +530,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       seams,
       extension,
       ...(identity === undefined ? {} : { identity }),
+      server,
       extensionAvailable: extension === undefined && loader !== undefined,
       previewOn: extension !== undefined,
       agentOnly,

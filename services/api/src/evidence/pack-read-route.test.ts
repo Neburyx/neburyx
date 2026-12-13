@@ -7,6 +7,7 @@ import { createCaptureRoute, createPackDownloadRoute, createPackReadRoute, runVe
 import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { el, exportWebRoot, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
+import { PROVED, sessionGuard, UNPROVED } from '../testing/session-guard.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -348,6 +349,23 @@ describe('a read of a pack that is served', () => {
     const after = await store.read(packId);
     expect(after?.record).toEqual(first?.record);
     expect(Buffer.from(after?.bytes ?? []).equals(Buffer.from(first?.bytes ?? []))).toBe(true);
+    await rig.stop();
+  });
+});
+
+describe.each(['summary', 'download'] as const)('the %s of a damaged pack under a session cookie', (route) => {
+  it('reads and records nothing with no proof, and finds the damage with it', async () => {
+    const { rig, packId, fileReads } = await started({ rig: { signIn: sessionGuard() }, bytes: () => Buffer.from('not the stored pack') });
+    const url = route === 'summary' ? `/v1/evidence-packs/${packId}` : `/v1/evidence-packs/${packId}/download`;
+    const before = rig.events.length;
+
+    expect((await rig.app.inject({ url, headers: UNPROVED })).statusCode).toBe(403);
+    // the route registers no HEAD
+    expect((await rig.app.inject({ method: 'HEAD', url, headers: UNPROVED })).statusCode).toBe(404);
+    expect(fileReads()).toBe(0);
+    expect(rig.events.slice(before).map((event) => event.action).filter((action) => action.startsWith('evidence.'))).toEqual([]);
+    expect(errorOf(await rig.app.inject({ url, headers: PROVED })).code).toBe('EVIDENCE_PACK_DAMAGED');
+    expect(fileReads()).toBe(1);
     await rig.stop();
   });
 });
