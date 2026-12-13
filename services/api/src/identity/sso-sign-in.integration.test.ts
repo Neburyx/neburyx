@@ -7,12 +7,15 @@ import { fileURLToPath } from 'node:url';
 import { createIdentityExtension } from '@neburyx/ee-auth';
 import { CLIENT_ID, CLIENT_SECRET, TEST_GROUPS, startTestIdp, testBrowser, type TestIdp } from '@neburyx/test-idp';
 import type { FastifyInstance } from 'fastify';
+import type { StartIo } from '../start.js';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { stringify } from 'yaml';
+import { createSourceGate } from '../gate/source-gate.js';
 import { clearRegisteredExtension } from '../profile/extension.js';
 import { rows, runInProcess, testPool } from '../testing/database.js';
-import { startPostgres, type TestPostgres } from '../testing/postgres.js';
+import { baseSource } from '../testing/mapping.js';
+import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { proxyTo, through } from '../testing/socket-proxy.js';
 import { startApi, stopApi, webRoot } from '../testing/start-api.js';
 import { TOTP_ENVIRONMENT, USER_BASED } from '../testing/totp-key.js';
@@ -61,23 +64,30 @@ afterAll(async () => {
 });
 
 let files = 0;
-function mappingFile(auth: Record<string, unknown>, server: Record<string, unknown> = { public_url: ORIGIN }): string {
+function mappingFile(auth: Record<string, unknown>, server: Record<string, unknown> = { public_url: ORIGIN }, sources: readonly unknown[] = []): string {
   const path = join(folder, `${(files += 1)}.yaml`);
-  writeFileSync(path, stringify({ sources: [], auth, server }));
+  writeFileSync(path, stringify({ sources, auth, server }, { aliasDuplicateObjects: false }));
   return path;
 }
 
 /** Room for the many starts one test address makes; the limits have tests of their own. */
 const ssoOf = (issuer: string) => ({ mode: 'sso', sign_in_limits: { per_address: 1000 }, sso: { issuer, client_id: CLIENT_ID, client_secret_env: 'OIDC_CLIENT_SECRET' } });
 
-async function running(auth: Record<string, unknown> = ssoOf(idp.issuer), server?: Record<string, unknown>, env: Readonly<Record<string, string>> = {}) {
-  const file = mappingFile(auth, server);
-  const database = await postgres.newDatabase();
+interface Other {
+  /** The database of a server already running, to stand for a second one beside it. */
+  readonly database?: TestDatabase;
+  readonly io?: Partial<StartIo>;
+  readonly sources?: readonly unknown[];
+}
+
+async function running(auth: Record<string, unknown> = ssoOf(idp.issuer), server?: Record<string, unknown>, env: Readonly<Record<string, string>> = {}, other: Other = {}) {
+  const file = mappingFile(auth, server, other.sources);
+  const database = other.database ?? (await postgres.newDatabase());
   const migration = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: file }, SHIPPED, SIGN_IN_BUILD);
   expect([migration.code, migration.stderr]).toEqual([0, '']);
   let logged = '';
   const logger = pino({ level: 'trace' }, { write: (line: string) => (logged += line) });
-  const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...SECRET_ENV, ...env }, undefined, { ...SIGN_IN_BUILD, logger });
+  const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...SECRET_ENV, ...env }, undefined, { ...SIGN_IN_BUILD, logger, ...other.io });
   if (result.exitCode !== 0) throw new Error(stderr);
   const events = () => rows(database.ownerUrl, `SELECT actor_id, actor_role, action, result, source_id, trace_id FROM audit_events WHERE action = 'auth.signin'`);
   return { app: result.app, database, events, logged: () => logged, close: () => stopApi(result) };
@@ -737,5 +747,102 @@ describe('the role a group gives', () => {
 
     expect(warnings(api, 'identity.no_group_mapped')).toEqual([]);
     await api.close();
+  });
+});
+
+describe('a role that changes while sessions live', () => {
+  /** A source nothing answers at: a read of it is still a call to the gate. */
+  const source = baseSource({ id: 'anything', uri: 'neo4j://127.0.0.1:1' });
+  const asked = (role: 'administrator' | 'investigator' | 'viewer' | undefined, database?: TestDatabase, more: Readonly<Record<string, unknown>> = {}, io?: Partial<StartIo>) =>
+    running({ ...ssoOf(idp.issuer), ...more, sso: { ...ssoOf(idp.issuer).sso, roles: role === undefined ? {} : { [role]: [TEST_GROUPS.viewer] } } }, undefined, { DEMO_USER: 'synthetic', DEMO_PASSWORD: 'synthetic' }, { sources: [source], ...(database === undefined ? {} : { database }), ...(io === undefined ? {} : { io }) });
+  const ofSource = (api: Running, session: string) => api.app.inject({ url: '/v1/entities/anything/node_a/x', headers: { host: HOST, cookie: session } });
+  const answered = (answer: { readonly statusCode: number; json<T>(): T }) => [answer.statusCode, answer.json<{ error?: { code: string } }>().error?.code];
+
+  it('ends what an older session may do when another sign-in finds the group gone, before any source is read', async () => {
+    let reads = 0;
+    const counting = <Read extends object>(read: Read): Read =>
+      new Proxy(read, {
+        get: (target, key) => {
+          const value: unknown = Reflect.get(target, key);
+          return typeof value === 'function' ? (...args: unknown[]): unknown => ((reads += 1), Reflect.apply(value, target, args)) : value;
+        },
+      });
+    const spied: StartIo['openSourceGate'] = (options) => {
+      const opened = createSourceGate(options);
+      return { ...opened, gate: counting(opened.gate) };
+    };
+    const api = await asked('viewer', undefined, {}, { openSourceGate: spied });
+    const without = await asked(undefined, api.database);
+    const { session } = await signIn(api, 'vik.viewer');
+    expect((await ofSource(api, session)).statusCode).not.toBe(403);
+    const readWithRole = reads;
+    expect(readWithRole).toBeGreaterThan(0);
+
+    const later = await signIn(without, 'vik.viewer');
+
+    expect(answered(await ofSource(api, session))).toEqual([403, 'ACCESS_DENIED']);
+    expect((await me(api, session)).json()).toMatchObject({ principal: { role: null }, sources: [] });
+    expect((await me(without, later.session)).json()).toMatchObject({ principal: { role: null } });
+    expect(reads).toBe(readWithRole);
+    await without.close();
+    await api.close();
+  });
+
+  it('leaves a session its role, kept active, until its absolute lifetime, and gives the new one at the next sign-in', async () => {
+    const limits = { session: { idle_minutes: 60, absolute_hours: 2 } };
+    const api = await asked('viewer', undefined, limits);
+    const { session } = await signIn(api, 'vik.viewer');
+    // the group now gives another role, and no one has signed in since
+    const changed = await asked('investigator', api.database, limits);
+    const start = Date.now();
+    const at = (minutes: number) => vi.setSystemTime(start + minutes * 60_000);
+    // as the app's own page asks, which is what keeps a session alive
+    const atWork = () => changed.app.inject({ url: '/v1/me', headers: { host: HOST, cookie: session, 'sec-fetch-site': 'same-origin' } });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      for (const minutes of [50, 100, 115]) {
+        at(minutes);
+        expect((await atWork()).json(), `after ${minutes} minutes`).toMatchObject({ principal: { role: 'viewer' } });
+      }
+      at(121);
+      expect(answered(await atWork())).toEqual([401, 'UNAUTHENTICATED']);
+
+      expect((await me(changed, (await signIn(changed, 'vik.viewer')).session)).json()).toMatchObject({ principal: { role: 'investigator' } });
+    } finally {
+      vi.useRealTimers();
+    }
+    await changed.close();
+    await api.close();
+  });
+
+  it('records each of two changes made at once, the second from what the first left', async () => {
+    const first = await asked('viewer');
+    await signIn(first, 'vik.viewer');
+    const one = await asked('investigator', first.database);
+    const two = await asked('administrator', first.database);
+    const returned = [await returnedFromProvider(one, 'vik.viewer'), await returnedFromProvider(two, 'vik.viewer')] as const;
+    const owner = testPool(first.database.ownerUrl);
+    const holding = await owner.connect();
+    await holding.query('BEGIN');
+    await holding.query("SELECT 1 FROM users WHERE subject = 'vik.viewer' FOR UPDATE");
+
+    const answering = Promise.all([comeBack(one, returned[0]), comeBack(two, returned[1])]);
+    await vi.waitFor(async () => expect((await owner.query('SELECT 1 FROM pg_locks WHERE NOT granted')).rowCount).toBe(2));
+    await holding.query('COMMIT');
+    holding.release();
+    await owner.end();
+
+    expect((await answering).map((answer) => answer.headers['location'])).toEqual(['/', '/']);
+    const events = await rows(first.database.ownerUrl, "SELECT detail FROM audit_events WHERE action = 'user.role.changed' ORDER BY id");
+    const changes = events.map((event) => (event['detail'] as { roleChange: { from: string | null; to: string | null } }).roleChange);
+    expect(changes).toHaveLength(3);
+    const [, earlier, later] = changes;
+    expect(earlier?.from).toBe('viewer');
+    expect(later?.from).toBe(earlier?.to);
+    expect([earlier?.to, later?.to].sort()).toEqual(['administrator', 'investigator']);
+    expect((await people(first))[0]?.['role']).toBe(later?.to);
+    await two.close();
+    await one.close();
+    await first.close();
   });
 });
