@@ -48,6 +48,8 @@ const TYPES: Readonly<Record<string, string>> = {
 const API_PREFIX = '/v1';
 const PROBE_PATHS: ReadonlySet<string> = new Set(['/healthz', '/readyz']);
 
+const SUPPORT_PROOF = 'support-session-proof';
+
 function json(response: ServerResponse, status: number, body: unknown, headers: Readonly<Record<string, string>> = {}): void {
   response.writeHead(status, { 'content-type': 'application/json', ...headers });
   response.end(JSON.stringify(body));
@@ -1128,6 +1130,11 @@ export function createSupportServer(options: SupportServerOptions): Server {
   return createServer((request: IncomingMessage, response: ServerResponse) => {
     void (async () => {
       const path = new URL(request.url ?? '/', 'http://localhost').pathname;
+      // a browser holding this cookie stands for a signed-in one: /v1/me gives the proof, and changes and downloads are refused without it
+      if (/(^|; )support_signed_in=1(;|$)/.test(request.headers.cookie ?? '') && path.startsWith('/v1/')) {
+        if (path === '/v1/me') response.setHeader('x-neburyx-proof', SUPPORT_PROOF);
+        else if ((request.method !== 'GET' || path.endsWith('/download')) && request.headers['x-neburyx-proof'] !== SUPPORT_PROOF) return json(response, 403, { error: { code: 'ACCESS_DENIED', message: 'Access denied.', retryable: false, traceId: 'support' } });
+      }
       const isApi = path === API_PREFIX || path.startsWith(`${API_PREFIX}/`) || PROBE_PATHS.has(path);
       if (request.method === 'POST' && path === '/v1/investigations') return investigations.open(await bodyOf(request), response);
       if (request.method === 'POST' && path === '/v1/graph/read-refs') return investigations.readRefs(await bodyOf(request), response);

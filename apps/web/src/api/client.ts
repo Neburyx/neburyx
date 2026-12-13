@@ -159,6 +159,7 @@ export interface FetchInit {
   readonly body?: string;
   /** Lets the request finish after the page is left; the browser caps the body of such a request. */
   readonly keepalive?: boolean;
+  readonly redirect?: 'error';
 }
 
 export type Fetcher = (input: string, init?: FetchInit) => Promise<Response>;
@@ -471,6 +472,36 @@ async function download(fetcher: Fetcher, path: string, signal: AbortSignal | un
   return { ok: true, value: { blob: new Blob([bytes], { type: response.headers.get('content-type') ?? 'application/octet-stream' }), filename } };
 }
 
+const PROOF_HEADER = 'x-neburyx-proof';
+
+/** Every request of the client goes through here. The server asks for the proof on whatever changes something and on a few reads, so it is sent on all. */
+function proofKeeper(transport: Fetcher) {
+  let proof: string | undefined;
+  let asked = 0;
+  let kept = 0;
+  return {
+    // a request with the proof is not followed elsewhere: the header would go with it
+    send: ((input, init) => transport(input, proof === undefined ? init : { ...init, redirect: 'error', headers: { ...init?.headers, [PROOF_HEADER]: proof } })) satisfies Fetcher,
+    /** Call before asking /v1/me; what it returns keeps that answer's proof, unless a later ask was answered first. */
+    asking(): (given: string | null) => void {
+      const turn = ++asked;
+      return (given) => {
+        if (turn < kept) return;
+        kept = turn;
+        proof = given ?? undefined;
+      };
+    },
+  };
+}
+
+async function meRequest(fetcher: Fetcher, keep: (given: string | null) => void, signal: AbortSignal | undefined): Promise<ApiResult<MeResponse>> {
+  let given: string | null = null;
+  const result = await request(fetcher, '/v1/me', meResponseSchema, signal, undefined, undefined, { onHeaders: (headers) => (given = headers.get(PROOF_HEADER)) });
+  // an answer that was cancelled or could not be read says nothing about the session
+  if (result.ok) keep(given);
+  return result;
+}
+
 const SESSION_ENDED_STATUS = 401;
 
 const agentRunsPath = (investigationId: string): string => `/v1/agent/investigations/${encodeURIComponent(investigationId)}/runs`;
@@ -486,9 +517,11 @@ async function agentCall<T>(fetcher: Fetcher, call: (tracked: Fetcher) => Promis
   return !result.ok && status === SESSION_ENDED_STATUS ? { ok: false, failure: result.failure, sessionEnded: true } : result;
 }
 
-export function createApiClient(fetcher: Fetcher = (input, init) => fetch(input, init)): ApiClient {
+export function createApiClient(transport: Fetcher = (input, init) => fetch(input, init)): ApiClient {
+  const proof = proofKeeper(transport);
+  const fetcher = proof.send;
   return {
-    getMe: (signal) => request(fetcher, '/v1/me', meResponseSchema, signal),
+    getMe: (signal) => meRequest(fetcher, proof.asking(), signal),
     getPreferences: (signal) => request(fetcher, '/v1/me/preferences', preferencesResponseSchema, signal),
     putPreferences: (body, signal) => request(fetcher, '/v1/me/preferences', preferencesResponseSchema, signal, 'PUT', body),
     getAiStatus: (signal) => request(fetcher, '/v1/ai/status', aiStatusResponseSchema, signal),

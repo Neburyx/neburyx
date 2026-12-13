@@ -58,6 +58,16 @@ test.describe('exporting the current view', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Export downloaded.' })).toHaveCount(1);
   });
 
+  test('downloads the file when signed in, where the server refuses a request without the proof', async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: 'support_signed_in', value: '1', url: baseURL ?? '' }]);
+    await openInvestigation(page);
+    expect((await page.request.get('/v1/exports/any/download')).status()).toBe(403);
+    await exportButton(page).click();
+    const download = page.waitForEvent('download');
+    await dialog(page).getByRole('button', { name: 'Download JSON' }).click();
+    expect((await download).suggestedFilename()).toBe('neburyx-export-20261110T101500Z.json');
+  });
+
   test('downloads a CSV export as a zip when CSV is chosen', async ({ page }) => {
     await openInvestigation(page);
     await exportButton(page).click();
