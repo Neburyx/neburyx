@@ -39,6 +39,13 @@ const LIVE = 's.revoked_at IS NULL AND s.expires_at > $2 AND s.idle_expires_at >
 /** Every path that changes who may hold a session takes this lock, so a session being made cannot slip past a revocation. */
 const LOCK_PERSON = 'SELECT status FROM users WHERE id = $1 FOR NO KEY UPDATE';
 
+/** Ends every session of a person inside the caller's transaction, but the one to keep. */
+export async function revokeSessions(client: pg.PoolClient, userId: string, at: Date, keep?: string): Promise<void> {
+  const kept = keep !== undefined && isSessionToken(keep) ? hashSessionToken(keep) : null;
+  await client.query(LOCK_PERSON, [userId]);
+  await client.query('UPDATE sessions SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL AND id IS DISTINCT FROM $3', [userId, at, kept]);
+}
+
 export function createSessionStore({ pool, limits, now = () => new Date(), random }: SessionStoreOptions): SessionStore {
   return {
     issue(userId, check) {
@@ -88,11 +95,7 @@ export function createSessionStore({ pool, limits, now = () => new Date(), rando
       return result.rowCount === 1;
     },
 
-    async revokeAll(client, userId, options = {}) {
-      const keep = options.keep !== undefined && isSessionToken(options.keep) ? hashSessionToken(options.keep) : null;
-      await client.query(LOCK_PERSON, [userId]);
-      await client.query('UPDATE sessions SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL AND id IS DISTINCT FROM $3', [userId, now(), keep]);
-    },
+    revokeAll: (client, userId, options = {}) => revokeSessions(client, userId, now(), options.keep),
 
     async deleteDead() {
       const result = await pool.query('DELETE FROM sessions WHERE revoked_at IS NOT NULL OR expires_at <= $1 OR idle_expires_at <= $1', [now()]);

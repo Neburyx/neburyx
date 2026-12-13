@@ -1,6 +1,7 @@
 import type { AuditSink } from '@neburyx/contracts';
 import type pg from 'pg';
 import { inTransaction } from '../database.js';
+import { revokeSessions } from '../sessions/store.js';
 import { lockSignInName, normalizeSignInName } from './sign-in-name.js';
 
 export interface AccountServiceDependencies {
@@ -49,6 +50,14 @@ const OTHER_ADMINISTRATORS = `SELECT 1 FROM users WHERE status = 'active' AND ro
 
 type Target = 'active' | 'disabled';
 
+/** Everything that would let a disabled person back in; a later enable gives none of it back. */
+async function endAccess(client: pg.PoolClient, userId: string): Promise<void> {
+  await revokeSessions(client, userId, new Date());
+  await client.query('UPDATE local_credentials SET credential_version = credential_version + 1 WHERE user_id = $1', [userId]);
+  // the links of an account are those that recover it; an invite has no account yet
+  await client.query('UPDATE user_invites SET revoked_at = clock_timestamp() WHERE user_id = $1 AND used_at IS NULL AND revoked_at IS NULL', [userId]);
+}
+
 export function createAccountService({ pool, audit, newId }: AccountServiceDependencies): AccountService {
   async function matching(client: pg.PoolClient, selector: AccountSelector, forUpdate = false): Promise<readonly AccountRow[]> {
     const tail = forUpdate ? ' FOR UPDATE' : '';
@@ -94,6 +103,7 @@ export function createAccountService({ pool, audit, newId }: AccountServiceDepen
       // the time of the update and not of the transaction's start, which may be long before the locks were had
       const updated = await client.query('UPDATE users SET status = $2, updated_at = clock_timestamp() WHERE id = $1', [account.id, to]);
       if (updated.rowCount !== 1) throw new Error('the account was not updated');
+      if (to === 'disabled') await endAccess(client, account.id);
       await audit.record({ actorId: 'system', actorRole: 'system', action: to === 'disabled' ? 'user.disable' : 'user.enable', result: 'success', resourceType: 'user', resourceRef: account.id, traceId: newId() }, { transaction });
       return { kind: 'done', id: account.id };
     });

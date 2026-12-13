@@ -215,6 +215,68 @@ describe('a change made while the command waits', () => {
   });
 });
 
+describe('what a disable ends', () => {
+  const sessionOf = (userId: string) =>
+    rows(database.ownerUrl, `INSERT INTO sessions (id, user_id, created_at, last_seen_at, idle_expires_at, expires_at) VALUES (sha256(gen_random_uuid()::text::bytea), $1, now(), now(), now() + interval '1 hour', now() + interval '8 hours')`, [userId]);
+  const credentialsOf = (userId: string) =>
+    rows(database.ownerUrl, `INSERT INTO local_credentials (user_id, password_hash, totp_secret, password_changed_at) VALUES ($1, 'synthetic', '\\x00', now())`, [userId]);
+  const linkOf = (userId: string, purpose: 'password_reset' | 'mfa_reset') =>
+    rows(
+      database.ownerUrl,
+      `INSERT INTO user_invites (id, purpose, user_id, token_hash, created_by, created_at, expires_at) VALUES (gen_random_uuid(), $2, $1, sha256(gen_random_uuid()::text::bytea), '00000000-0000-4000-8000-000000000000', now(), now() + interval '1 day')`,
+      [userId, purpose],
+    );
+  /** What is still usable of each account, and the version its credentials are at. */
+  const held = async (userId: string) => ({
+    sessions: (await rows(database.ownerUrl, 'SELECT 1 FROM sessions WHERE user_id = $1 AND revoked_at IS NULL', [userId])).length,
+    links: (await rows(database.ownerUrl, 'SELECT 1 FROM user_invites WHERE user_id = $1 AND revoked_at IS NULL', [userId])).length,
+    version: (await rows(database.ownerUrl, 'SELECT credential_version FROM local_credentials WHERE user_id = $1', [userId]))[0]?.['credential_version'],
+  });
+
+  async function signedIn(purpose: 'password_reset' | 'mfa_reset'): Promise<string> {
+    const id = await account();
+    await sessionOf(id);
+    await sessionOf(id);
+    await credentialsOf(id);
+    await linkOf(id, purpose);
+    return id;
+  }
+
+  const UNTOUCHED = { sessions: 2, links: 1, version: 1 };
+  const ENDED = { sessions: 0, links: 0, version: 2 };
+
+  it.each(['password_reset', 'mfa_reset'] as const)('is every session, the credential version and an outstanding %s link of that account only', async (purpose) => {
+    const id = await signedIn(purpose);
+    const other = await signedIn(purpose);
+
+    expect(await service.disable({ by: 'id', value: id })).toEqual({ kind: 'done', id });
+
+    expect(await held(id)).toEqual(ENDED);
+    expect(await held(other)).toEqual(UNTOUCHED);
+    expect((await events()).map((event) => event['action'])).toEqual(['user.disable']);
+
+    expect(await service.enable({ by: 'id', value: id })).toEqual({ kind: 'done', id });
+    expect(await held(id)).toEqual(ENDED);
+  });
+
+  it('disables an account that has no credentials, no session and no link', async () => {
+    const id = await sso();
+
+    expect(await service.disable({ by: 'id', value: id })).toEqual({ kind: 'done', id });
+  });
+
+  it.each(['UPDATE ON sessions', 'UPDATE ON local_credentials', 'UPDATE ON user_invites', 'INSERT ON audit_events'])('changes nothing when the database refuses the %s', async (privilege) => {
+    const id = await signedIn('password_reset');
+    await attempt(database.ownerUrl, `REVOKE ${privilege} FROM ${database.appRole}`);
+
+    await expect(service.disable({ by: 'id', value: id })).rejects.toThrow();
+
+    expect(await statusOf(id)).toBe('active');
+    expect(await held(id)).toEqual(UNTOUCHED);
+    expect(await events()).toEqual([]);
+  });
+});
+
 describe('the last active Administrator', () => {
   const administrator = (given: Account = {}): Promise<string> => account({ role: 'administrator', ...given });
 
