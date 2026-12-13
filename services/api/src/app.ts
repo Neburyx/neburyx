@@ -374,7 +374,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     return undefined;
   });
 
-  resolvePrincipals(app, options.seams?.principals ?? options.extension?.principalResolver?.() ?? localPrincipalResolver(options.store));
+  resolvePrincipals(app, options.seams?.principals ?? options.extension?.principalResolver?.() ?? localPrincipalResolver(options.store), (options.seams ?? communitySeams()).audit);
 
   app.addHook('onResponse', async (request, reply) => {
     logCompleted(request, reply, false);
@@ -413,9 +413,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.addHook('onClose', async () => limiter.close());
   const access = createSourceAccess({ mapping, seams: options.seams ?? communitySeams(), logger: options.logger, limiter });
 
-  app.get('/v1/me', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
+  app.get('/v1/me', { exposeHeadRoute: false, config: { permission: 'principal', withoutRole: true } }, async (request) => {
     const principal = principalOf(request);
-    const [deployment, rows] = await Promise.all([options.store.deployment(), options.store.listSources()]);
+    const [deployment, rows] = await Promise.all([options.store.deployment(), principal.role === null ? [] : options.store.listSources()]);
     const sources = summariesOf(rows, mapping, undefined, options.referenceKeys).map((source) => ({ sourceId: source.id, viewSensitive: true, synthetic: source.synthetic }));
     return meResponseSchema.parse({ ...deployment, principal, edition: options.edition ?? (options.extension === undefined ? 'community' : 'enterprise'), sources });
   });

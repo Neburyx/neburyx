@@ -384,14 +384,19 @@ Errors: a body that does not fit is `INVALID_REQUEST`; an unknown or not-readabl
 Every route says who may call it, in its route options:
 
 ```ts
-app.get('/v1/me', { config: { permission: 'principal' } }, handler);
+app.get('/v1/me', { config: { permission: 'principal', withoutRole: true } }, handler);
 ```
 
 - `public`: no sign-in is needed (the health probes). `principal`: a signed-in principal; in Community that is the local one.
 - There is no default. A route with no declaration, or with another value, fails a unit test that reads every route the
   application registers (`services/api/src/permissions.test.ts`). The web build's files are public by construction and are
   not part of the check.
-- Nothing enforces the value at run time yet, because Community has one principal.
+- The person of a request is resolved once for every `principal` route, before the body is read. A request that names
+  nobody is `401` (`UNAUTHENTICATED`), and a person with no role is `403` (`ACCESS_DENIED`) everywhere but `GET /v1/me`,
+  which declares `withoutRole` and answers them with no source. Each of the two refusals queues one `access.denied`
+  event. Community resolves every request of a `principal` route to the one local person, who has a role, so neither of
+  these two refusals is answered there; a route may still answer a `403` of its own.
+- A route an extension adds is always `principal`; one that declares anything else stops the start.
 
 ## Testing a source
 

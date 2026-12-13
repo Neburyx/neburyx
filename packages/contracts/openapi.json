@@ -67,6 +67,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "The identity could not be read",
             "content": {
@@ -92,6 +102,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PreferencesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -143,6 +163,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "The preferences could not be stored",
             "content": {
@@ -168,6 +198,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AiStatusResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -216,6 +256,16 @@
           },
           "400": {
             "description": "INVALID_REQUEST: a limit that is not a positive integer, or a query member this route does not take",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -282,6 +332,16 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -304,6 +364,16 @@
           },
           "400": {
             "description": "A query parameter was sent: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -343,6 +413,16 @@
           },
           "400": {
             "description": "A query parameter was sent: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -392,6 +472,16 @@
           },
           "400": {
             "description": "The body is not valid, the destination does not take this kind of entity (lookup-entity-not-taken), or no field is sendable (lookup-nothing-to-send)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -489,6 +579,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The approval expired (lookup-approval-expired, with approvalMinutes), was used (lookup-approval-used), something changed (lookup-changed), or another lookup of the caller is running (lookup-running)",
             "content": {
@@ -568,6 +668,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "415": {
             "description": "The body is not JSON",
             "content": {
@@ -619,6 +729,16 @@
           },
           "400": {
             "description": "The body is not valid (the question is blank or too long, or a field is unknown), or the gate refused the file query: INVALID_REQUEST with a file-query-* reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -738,6 +858,16 @@
           },
           "400": {
             "description": "The body is not valid, or the token is not valid for this person, source, intent, entities and mask, has expired, or is for an intent the folder no longer holds or has changed: INVALID_REQUEST with the reason continue-invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -869,6 +999,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "403": {
             "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off)",
             "content": {
@@ -956,6 +1096,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AssistantThreadResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1050,6 +1200,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "403": {
             "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off)",
             "content": {
@@ -1131,6 +1291,16 @@
           },
           "400": {
             "description": "The body is absent, holds no id, more than 100, a repeated id, an id that is not a UUID or a member that is not allowed: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1238,6 +1408,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "403": {
             "description": "A retry with the key after the caller lost the source: ACCESS_DENIED",
             "content": {
@@ -1327,6 +1507,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "The agent is not available here: NOT_FOUND",
             "content": {
@@ -1378,6 +1568,16 @@
           },
           "400": {
             "description": "An id is not a UUID, or a query parameter was sent: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1447,6 +1647,16 @@
           },
           "400": {
             "description": "An id is not a UUID, or a query parameter was sent: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1536,6 +1746,16 @@
           },
           "400": {
             "description": "An id is not a UUID, or a query parameter was sent: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1634,6 +1854,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "The investigation, the run or its record is not the caller's, is unknown or has expired, or the run has no result: NOT_FOUND",
             "content": {
@@ -1718,6 +1948,16 @@
           },
           "400": {
             "description": "The id is not a UUID, or a query parameter other than mask was sent: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1825,6 +2065,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "The run is not the caller's, is on another investigation, is unknown or has expired: NOT_FOUND",
             "content": {
@@ -1896,6 +2146,16 @@
           },
           "400": {
             "description": "An id is not a UUID, or a query parameter was sent: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1993,6 +2253,16 @@
           },
           "400": {
             "description": "An id is not a UUID, or the body is absent, is not an object, holds another member or another decision: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2100,6 +2370,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "403": {
             "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off)",
             "content": {
@@ -2193,6 +2473,16 @@
           },
           "400": {
             "description": "The body is not valid, the request has a query string, or the idempotency key is missing or malformed: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2350,6 +2640,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "403": {
             "description": "The feature of the route group is switched off (ACCESS_DENIED with the reason ai-off)",
             "content": {
@@ -2469,6 +2769,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "403": {
             "description": "The feature is switched off, the token is not valid for this person, investigation and moment, or the caller may not write the investigation: ACCESS_DENIED",
             "content": {
@@ -2570,6 +2880,16 @@
           },
           "400": {
             "description": "The mask is not true or false: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2725,6 +3045,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No configured source has this id",
             "content": {
@@ -2766,6 +3096,16 @@
           },
           "400": {
             "description": "A body or a query parameter was sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2912,6 +3252,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No configured source has this id, the person may not read it (one answer for these), or the source holds no such entity",
             "content": {
@@ -3011,6 +3361,16 @@
           },
           "400": {
             "description": "The body is not valid, or the reference or the masked value is refused (one answer for all)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3213,6 +3573,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "CURSOR_INVALIDATED: start the list again",
             "content": {
@@ -3298,6 +3668,16 @@
           },
           "400": {
             "description": "The body or the query is not valid, the entity type is not in the mapping, or the entity names another source than the request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3431,6 +3811,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No such investigation of this caller",
             "content": {
@@ -3498,6 +3888,16 @@
           },
           "400": {
             "description": "The title or expectedVersion is not valid, or a field is not known",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3591,6 +3991,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No such investigation of this caller that is not already deleted",
             "content": {
@@ -3670,6 +4080,16 @@
           },
           "400": {
             "description": "The status or expectedVersion is not valid, or a field is not known",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3773,6 +4193,16 @@
           },
           "400": {
             "description": "The body is not valid, the key is missing or malformed, a reference of a keyed type is not a token, or the view holds more than one export can (details.reason export-too-large with details.maxEntities, maxRelationships, maxAggregates and exceeded); SOURCE_MISMATCH when a reference names another source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3939,6 +4369,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No such investigation of this caller (the investigation list only)",
             "content": {
@@ -4035,6 +4475,16 @@
           },
           "400": {
             "description": "The body is not valid, the key is missing or malformed, the view holds more than one pack can (details.reason pack-too-large with details.maxEntities, maxRelationships, maxAggregates and exceeded), or an item no longer resolves or may not be exported (details.reason export-view-changed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4185,6 +4635,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "403": {
             "description": "ACCESS_DENIED with details.reason pack-access-changed (the grant, the role or the policy version changed, or the pack cannot be proved whole for this host) or pack-source-changed (the source is not the one the pack was captured from)",
             "content": {
@@ -4285,6 +4745,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "403": {
             "description": "ACCESS_DENIED with details.reason pack-access-changed or pack-source-changed",
             "content": {
@@ -4354,6 +4824,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No such export of this caller",
             "content": {
@@ -4401,6 +4881,16 @@
                 "schema": {
                   "type": "string",
                   "description": "The one CSV file of a table export: the header lines, the shown headings, then the listed rows in order"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -4511,6 +5001,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No such deleted investigation of this caller that can still be restored",
             "content": {
@@ -4608,6 +5108,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No such investigation of this caller",
             "content": {
@@ -4679,6 +5189,16 @@
           },
           "400": {
             "description": "A limit that is not a whole number of at least 1, or an unknown query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4766,6 +5286,16 @@
           },
           "400": {
             "description": "A limit that is not a whole number of at least 1, or an unknown query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4879,6 +5409,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No such investigation of this caller",
             "content": {
@@ -4984,6 +5524,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No such view of an investigation of this caller",
             "content": {
@@ -5071,6 +5621,16 @@
           },
           "400": {
             "description": "If-Match is missing or not a quoted whole number, or a body was sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5184,6 +5744,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No such view of an investigation of this caller, or the view is already deleted",
             "content": {
@@ -5261,6 +5831,16 @@
           },
           "400": {
             "description": "A query parameter other than mask was sent, the segment is not the base64url text of a stored relationship reference, or is longer than the bound, the reference is of another form, or the mapping has no such relationship type between those entity types with a stable ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5416,6 +5996,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "One answer for every refusal: no link for this element, or no such element, source or record, or the person may not read it. A request that does not ask for JSON alone gets a short page (text/html, the same words for every reason, with the trace ID, a Content-Security-Policy that allows no script, Cache-Control: no-store); one with Accept: application/json and no text/html gets the JSON error",
             "content": {
@@ -5520,6 +6110,16 @@
           },
           "400": {
             "description": "The body or the query is not valid, or the text is not 1 to 200 characters (2 to 200 with typeahead)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5645,6 +6245,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No configured source has this id, or the person may not read it (one answer for both)",
             "content": {
@@ -5754,6 +6364,16 @@
           },
           "400": {
             "description": "The body is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5879,6 +6499,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "The node is not in the source, or the source is not configured or may not be read (one answer for all)",
             "content": {
@@ -5980,6 +6610,16 @@
           },
           "400": {
             "description": "The body is not a valid change, or what it holds is refused (see `details.reason`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6104,6 +6744,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "403": {
             "description": "The pattern is another person's shared pattern: only its creator may delete it",
             "content": {
@@ -6203,6 +6853,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No such pattern the caller may see (another person's private pattern and a deleted one included), or its source is not configured or may not be read",
             "content": {
@@ -6274,6 +6934,16 @@
           },
           "400": {
             "description": "The body is not an envelope of `sourceId`, a `definition` object and an optional `mask`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6379,6 +7049,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "The source is not configured or may not be read (one answer for both)",
             "content": {
@@ -6458,6 +7138,16 @@
           },
           "400": {
             "description": "The body is not a valid save request, the definition or parameters are refused, or a limit is reached (see `details.reason`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6555,6 +7245,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "The source is not configured or may not be read (one answer for both)",
             "content": {
@@ -6637,6 +7337,16 @@
           },
           "400": {
             "description": "The body is not valid, the anchor is not of the definition's anchor type, the definition has a problem for the source, or the idempotency key is missing or malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6812,6 +7522,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "403": {
             "description": "A replay of a call whose key was used before, after the access of the person to the source was withdrawn",
             "content": {
@@ -6960,6 +7680,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "The source is not configured",
             "content": {
@@ -7031,6 +7761,16 @@
           },
           "400": {
             "description": "The body or the parameters are not valid, the idempotency key is missing or malformed, or the request names an attribute or relationship type the mapping does not join",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7186,6 +7926,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "An entity type is not in the mapping, or the source is not configured or may not be read (one answer for all)",
             "content": {
@@ -7275,6 +8025,16 @@
           },
           "400": {
             "description": "The body is not valid, or names a relationship type or entity type the mapping does not have",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7401,6 +8161,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "The source is not configured or the person may not read it (one answer for both)",
             "content": {
@@ -7510,6 +8280,16 @@
           },
           "400": {
             "description": "The body is not valid, or names a neighbor type or relationship type that is not mapped for the node, or a page size below 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7637,6 +8417,16 @@
           },
           "400": {
             "description": "A query parameter was sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -30777,6 +31567,34 @@
                       }
                     },
                     "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "UNAUTHENTICATED"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "Sign in to continue."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
                   }
                 },
                 "required": [

@@ -10,6 +10,8 @@ import { TABLE_TABS, type TableTab } from './table-csv.js';
 /** The id the system principal and the system actor of an event are stored under. */
 export const SYSTEM_ACTOR_ID = '00000000-0000-4000-8000-000000000000';
 
+export const ANONYMOUS_ACTOR_ID = '00000000-0000-4000-8000-000000000001';
+
 export const AUDIT_RESULTS = ['success', 'denied', 'partial', 'refused', 'failed'] as const;
 export type AuditResult = (typeof AUDIT_RESULTS)[number];
 

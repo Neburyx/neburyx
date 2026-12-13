@@ -22,7 +22,7 @@ describe('the clearing route of the document', () => {
   it('is a POST with the strict empty body and the one-member answer, and says what it deletes and what it keeps', () => {
     const post = (buildOpenApiDocument().paths['/v1/assistant/investigations/{id}/thread/clear'] as { post: { requestBody: unknown; responses: Record<string, unknown>; description: string } }).post;
     expect(JSON.stringify(post.requestBody)).toContain('AssistantThreadClearRequest');
-    expect(Object.keys(post.responses)).toEqual(['200', '400', '403', '404', '415', '500']);
+    expect(Object.keys(post.responses)).toEqual(['200', '400', '401', '403', '404', '415', '500']);
     expect(post.description).toMatch(/blanks the text sent to the model/);
     const schemas = buildOpenApiDocument().components.schemas as Record<string, { additionalProperties?: unknown; properties?: Record<string, unknown> }>;
     expect(Object.keys(schemas['AssistantThreadClearResponse']?.properties ?? {})).toEqual(['cleared']);
@@ -209,11 +209,18 @@ describe('buildOpenApiDocument', () => {
     });
   });
 
+  it('declares the refusal of a request that names nobody on every operation but the probes', () => {
+    const paths = buildOpenApiDocument().paths as Record<string, Record<string, { responses: Record<string, unknown> }>>;
+    for (const [path, methods] of Object.entries(paths)) {
+      for (const [method, operation] of Object.entries(methods)) expect('401' in operation.responses, `${method} ${path}`).toBe(path !== '/healthz' && path !== '/readyz');
+    }
+  });
+
   it('describes the list of investigations with its query, its answers and no 403', () => {
     const document = buildOpenApiDocument();
     const { get: list } = z.object({ get: z.object({ parameters: z.array(z.object({ name: z.string(), schema: z.record(z.string(), z.unknown()) })), responses: z.record(z.string(), z.unknown()) }) }).parse(document.paths['/v1/investigations']);
     expect(list.parameters.map((parameter) => parameter.name)).toEqual(['limit', 'cursor', 'status', 'deleted', 'source', 'q', 'sort']);
-    expect(Object.keys(list.responses)).toEqual(['200', '400', '409', '422', '500']);
+    expect(Object.keys(list.responses)).toEqual(['200', '400', '401', '409', '422', '500']);
     const { minimum, maximum } = z.object({ minimum: z.number(), maximum: z.number() }).parse(list.parameters[0]?.schema);
     expect([minimum, maximum], 'the documented bounds are the ones the service enforces').toEqual([1, MAX_INVESTIGATION_LIST_LIMIT]);
     expect(MAX_INVESTIGATION_LIST_LIMIT).toBe(100);
@@ -252,7 +259,7 @@ describe('buildOpenApiDocument', () => {
     const document = buildOpenApiDocument();
     const route = (document.paths as Record<string, { post: { parameters: { name: string; in: string; required: boolean }[]; responses: Record<string, unknown> } }>)['/v1/patterns/run']?.post;
     expect(route?.parameters).toEqual([expect.objectContaining({ name: 'Idempotency-Key', in: 'header', required: true })]);
-    expect(Object.keys(route?.responses ?? {})).toEqual(['200', '400', '403', '404', '409', '415', '422', '429', '500', '503', '504']);
+    expect(Object.keys(route?.responses ?? {})).toEqual(['200', '400', '401', '403', '404', '409', '415', '422', '429', '500', '503', '504']);
     const answers = (document.components.schemas.PatternRunResponse as { anyOf: { properties: { status: { const: string } } }[] }).anyOf;
     expect(answers.map((answer) => answer.properties.status.const)).toEqual(['ok', 'heavy']);
   });

@@ -11,6 +11,8 @@ export interface RegisteredRoute {
 declare module 'fastify' {
   interface FastifyContextConfig {
     readonly permission?: RoutePermission;
+    /** A person with no role may call the route. */
+    readonly withoutRole?: true;
   }
 }
 

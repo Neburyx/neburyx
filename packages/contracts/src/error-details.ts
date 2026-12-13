@@ -9,6 +9,7 @@ export const ERROR_DETAIL_KEYS: Readonly<Record<ErrorCode, readonly DetailKey[]>
   SOURCE_UNAVAILABLE: ['reason', 'retryAfterMs'],
   SOURCE_BUSY: [],
   RATE_LIMITED: ['retryAfterMs'],
+  UNAUTHENTICATED: [],
   ACCESS_DENIED: ['reason'],
   CURSOR_INVALIDATED: [],
   PARTIAL_RESULT: ['retained', 'requested'],

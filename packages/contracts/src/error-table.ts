@@ -97,6 +97,7 @@ export const ERROR_TABLE: Readonly<Record<ErrorCode, ErrorEntry>> = {
   SOURCE_UNAVAILABLE: { ...SOURCE_UNAVAILABLE_ENTRIES.unreachable, status: 503 },
   SOURCE_BUSY: { message: 'The data source is busy. Try again shortly.', status: 503, retryable: true },
   RATE_LIMITED: { message: 'Too many requests. Try again shortly.', status: 429, retryable: true },
+  UNAUTHENTICATED: { message: 'Sign in to continue.', status: 401, retryable: false },
   ACCESS_DENIED: { message: 'You do not have access to this.', status: 403, retryable: false },
   CURSOR_INVALIDATED: { message: 'This page of results is no longer valid. Start again.', status: 409, retryable: false },
   PARTIAL_RESULT: { message: 'Some results could not be loaded.', status: 206, retryable: true },

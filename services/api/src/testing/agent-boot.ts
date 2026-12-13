@@ -1,8 +1,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { aiStatusResponseSchema, AGENT_ENABLED_VARIABLE, type AuditEvent, type ConfigureContext, type StoreContext } from '@neburyx/contracts';
-import { createEnterpriseExtension, createMemoryAgentRunStore, type AgentRunDeps, type AgentRunStore, type RunAuditReader, type SavedListStore } from '@neburyx/ee-ask';
+import { aiStatusResponseSchema, AGENT_ENABLED_VARIABLE, type AuditEvent, type ConfigureContext, type PrincipalResolver, type StoreContext } from '@neburyx/contracts';
+import { createEnterpriseExtension, createMemoryAgentRunStore, type AgentRunDeps, type AgentRunStore, type AssistantThreadStore, type RunAuditReader, type SavedListStore } from '@neburyx/ee-ask';
 import pino from 'pino';
 import { stringify } from 'yaml';
 import { registeredRoutesOf } from '../app.js';
@@ -43,16 +43,16 @@ export const ASSISTANT_ONLY = { NEBURYX_ASK_ENABLED: 'off', NEBURYX_SUMMARY_ENAB
 /** The old switch with Ask on: it needs a key and the folder of intents. */
 export const OLD_SWITCH_ASK = { NEBURYX_CONFIG: oldSwitch, NEBURYX_PROFILE: 'enterprise', NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo']) };
 
-const sourceGate = (closed: string[]): SourceGate => ({
-  gate: { run: () => Promise.reject(new Error('not used')), runMany: () => Promise.reject(new Error('not used')), fileQuery: () => Promise.reject(new Error('not used')) },
-  system: { run: () => Promise.reject(new AppError('SOURCE_UNAVAILABLE', undefined, 'unreachable')) },
+const sourceGate = (closed: string[], calls: string[]): SourceGate => ({
+  gate: { run: () => (calls.push('run'), Promise.reject(new Error('not used'))), runMany: () => (calls.push('runMany'), Promise.reject(new Error('not used'))), fileQuery: () => (calls.push('fileQuery'), Promise.reject(new Error('not used'))) },
+  system: { run: () => (calls.push('system'), Promise.reject(new AppError('SOURCE_UNAVAILABLE', undefined, 'unreachable'))) },
   indexes: { read: () => Promise.resolve('unverified') },
   catalog: { find: () => undefined, isEnabled: () => true },
   close: () => (closed.push('gate'), Promise.resolve()),
 });
 
 /** One start with the real extension over stores that open no connection: whether it was loaded, what it configured, which stores it opened, what it logged, and the order things closed in. */
-export async function boot(env: Record<string, string>, options: { readonly plan?: Parameters<typeof createEnterpriseExtension>[0] extends infer O ? O extends { agentPlan?: infer P } ? P : never : never; readonly build?: 'with-extension' | 'without-extension'; readonly modelBaseUrl?: string; readonly appStore?: MemoryAppStore; readonly savedListStore?: (context: StoreContext) => SavedListStore } = {}) {
+export async function boot(env: Record<string, string>, options: { readonly plan?: Parameters<typeof createEnterpriseExtension>[0] extends infer O ? O extends { agentPlan?: infer P } ? P : never : never; readonly build?: 'with-extension' | 'without-extension'; readonly modelBaseUrl?: string; readonly appStore?: MemoryAppStore; readonly savedListStore?: (context: StoreContext) => SavedListStore; readonly principals?: PrincipalResolver; readonly assistantThreadStore?: () => AssistantThreadStore } = {}) {
   const lines: { event?: string; level?: number }[] = [];
   const errors: string[] = [];
   const opened: string[] = [];
@@ -78,12 +78,15 @@ export async function boot(env: Record<string, string>, options: { readonly plan
     ...(env[AGENT_ENABLED_VARIABLE] === 'off' || (env['NEBURYX_ASK_API_KEY'] ?? '') !== '' || options.plan !== undefined
       ? {}
       : { runStore: refuse('ask-run-store'), summaryRunStore: refuse('summary-run-store'), assistantRunStore: refuse('assistant-run-store'), assistantThreadStore: refuse('assistant-thread-store'), assistantPendingStore: refuse('assistant-pending-store') }),
+    ...(options.assistantThreadStore === undefined ? {} : { assistantThreadStore: options.assistantThreadStore }),
   });
   const configure = extension.configure?.bind(extension);
   const watched = Object.assign(Object.create(extension) as typeof extension, {
     configure: configure === undefined ? undefined : async (settings: Parameters<typeof configure>[0], given: Parameters<typeof configure>[1], context: ConfigureContext) => (contexts.push(context), configure(settings, given, context)),
+    ...(options.principals === undefined ? {} : { principalResolver: () => options.principals }),
   });
   const closed: string[] = [];
+  const gateCalls: string[] = [];
   const appStore = options.appStore;
   let loads = 0;
   const io: StartIo = {
@@ -97,7 +100,7 @@ export async function boot(env: Record<string, string>, options: { readonly plan
       return { ...store, sink: { record: async (event: AuditEvent, writeOptions?: Parameters<typeof store.sink.record>[1]) => (audits.push(event), event.action === 'agent.run.closed' && order.push('closing-event'), store.sink.record(event, writeOptions)) }, close: async (limit?: number) => (order.push('audit-store'), store.close(limit)) } as typeof store;
     },
     openSourceGate: () => {
-      const gate = sourceGate(closed);
+      const gate = sourceGate(closed, gateCalls);
       return { ...gate, close: () => (order.push('gate'), gate.close()) };
     },
     startupProblem: () => undefined,
@@ -107,7 +110,7 @@ export async function boot(env: Record<string, string>, options: { readonly plan
     ...(options.build === 'without-extension' ? { extensionLoader: undefined } : { extensionLoader: { load: async () => ((loads += 1), watched) } }),
   };
   const result = await start({ ...DATABASE_ENV, ...env }, io);
-  return { result, lines, errors, opened, order, contexts, composed, audits, extension, memoryRuns, loads: () => loads };
+  return { result, gateCalls, lines, errors, opened, order, contexts, composed, audits, extension, memoryRuns, loads: () => loads };
 }
 
 export type Booted = Awaited<ReturnType<typeof boot>>;

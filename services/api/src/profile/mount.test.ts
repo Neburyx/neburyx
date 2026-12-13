@@ -476,7 +476,7 @@ describe('the check of the source that an extension is given', () => {
   async function seenWith(askSourceReadableFor: Parameters<typeof mountExtensionRoutes>[2]['askSourceReadableFor']): Promise<ExtensionRequest | undefined> {
     const app = Fastify();
     let seen: ExtensionRequest | undefined;
-    resolvePrincipals(app, { resolve: async () => ({ id: 'p-1', displayName: 'Synthetic Person', role: 'investigator' }) });
+    resolvePrincipals(app, { resolve: async () => ({ id: 'p-1', displayName: 'Synthetic Person', role: 'investigator' }) }, { record: async () => undefined });
     mountExtensionRoutes(app, extensionOf(async (request) => ((seen = request), 'ok')), {
       previewOn: true,
       audit: { record: async () => undefined },

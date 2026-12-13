@@ -1,8 +1,11 @@
-import type { PrincipalResolver } from '@neburyx/contracts';
+import { ANONYMOUS_ACTOR_ID, type AuditSink, type PrincipalResolver } from '@neburyx/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppStore } from '../app-store.js';
+import { AppError } from '../errors.js';
 import { isRoutePermission } from '../permissions.js';
 import type { Principal } from '../seams/seams.js';
+
+const ACCESS_DENIED_ACTION = 'access.denied';
 
 const resolved = new WeakMap<FastifyRequest, Principal>();
 
@@ -16,15 +19,21 @@ export function principalOf(request: FastifyRequest): Principal {
   return principal;
 }
 
-/** Resolves the person of every request of a `principal` route once, before its body is read. */
-export function resolvePrincipals(app: FastifyInstance, resolver: PrincipalResolver): void {
+/** Resolves the person of every request of a `principal` route once, and refuses the request before its body is read when there is none, or when the person has no role and the route needs one. */
+export function resolvePrincipals(app: FastifyInstance, resolver: PrincipalResolver, audit: AuditSink): void {
+  const refused = (request: FastifyRequest, actorId: string): Promise<void> => audit.record({ actorId, actorRole: null, action: ACCESS_DENIED_ACTION, result: 'denied', traceId: request.id });
+
   app.addHook('onRequest', async (request) => {
     if (request.is404) return;
     const permission: unknown = request.routeOptions.config.permission;
     if (!isRoutePermission(permission)) throw new Error('the route declares no known permission');
     if (permission === 'public') return;
     const principal = await resolveOrFail(resolver, request);
-    if (principal !== undefined) resolved.set(request, principal);
+    if (principal === undefined) {
+      await refused(request, ANONYMOUS_ACTOR_ID);
+      throw new AppError('UNAUTHENTICATED');
+    }
+    resolved.set(request, principal);
   });
 }
 

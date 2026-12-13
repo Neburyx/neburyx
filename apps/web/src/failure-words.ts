@@ -69,6 +69,7 @@ const TABLE: { readonly [C in FailureCode]: Entry } = {
     const wait = retryAfterMsOf(failure);
     return { text: wait === undefined ? 'Too many requests. Try again in a moment.' : rateLimitedSentence(Math.ceil(wait / 1000)), action: 'try-again', ...(wait === undefined ? {} : { waitMs: wait }) };
   },
+  UNAUTHENTICATED: said('Sign in to continue.', 'close'),
   ACCESS_DENIED: said('You may not do this on this source.', 'close'),
   CURSOR_INVALIDATED: said('This list is out of date. Start it again.', 'close'),
   PARTIAL_RESULT: said('Only part of the answer could be read, so it is not complete.', 'close'),
