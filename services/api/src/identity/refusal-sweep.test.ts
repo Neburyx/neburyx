@@ -134,7 +134,8 @@ describe('a request that names nobody', () => {
       if (answer.label.startsWith('HEAD ')) expect(answer.bodyLength, answer.label).toBe(0);
       else expect(answer.code, answer.label).toBe('UNAUTHENTICATED');
     }
-    expect(openRoutes(app)).toEqual(['/healthz', '/readyz']);
+    expect(openRoutes(app)).toEqual(['/healthz', '/readyz', '/v1/auth/sign-in']);
+    expect((await app.inject({ url: '/healthz' })).statusCode).toBe(200);
     await app.close();
   });
 

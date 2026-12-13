@@ -8,6 +8,7 @@ const closed = await closedSetOf(rig);
 
 /** Routes of the API that the closed set does not build, each with the reason. Every other route under /v1 must be requested by the builder of the closed set. */
 export const NOT_IN_THE_CLOSED_SET: Readonly<Record<string, string>> = {
+  'GET /v1/auth/sign-in': 'reads no source',
   'GET /v1/me': 'reads no source',
   'GET /v1/ai/status': 'reads no source',
   'POST /v1/investigations/:id/evidence-packs': 'in this build it refuses before any read; with the evidence code its reads are the shown reader of the exports, covered by the closed set of the reads by references',

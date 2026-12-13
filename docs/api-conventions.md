@@ -387,7 +387,7 @@ Every route says who may call it, in its route options:
 app.get('/v1/me', { config: { permission: 'principal', withoutRole: true } }, handler);
 ```
 
-- `public`: no sign-in is needed (the health probes). `principal`: a signed-in principal; in Community that is the local one.
+- `public`: no sign-in is needed (the health probes and the sign-in facts, `GET /v1/auth/sign-in`). `principal`: a signed-in principal; in Community that is the local one.
 - There is no default. A route with no declaration, or with another value, fails a unit test that reads every route the
   application registers (`services/api/src/permissions.test.ts`). The web build's files are public by construction and are
   not part of the check.

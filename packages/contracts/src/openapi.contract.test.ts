@@ -35,6 +35,12 @@ describe('the committed packages/contracts/openapi.json', () => {
     });
   });
 
+  it('declares every identity mode on GET /v1/me and on the sign-in facts', () => {
+    const modes = { enum: ['none', 'sso', 'user_based'] };
+    expect(buildOpenApiDocument().components.schemas.MeResponse).toMatchObject({ properties: { identityMode: modes } });
+    expect(buildOpenApiDocument().components.schemas.SignInFacts).toMatchObject({ properties: { identityMode: modes } });
+  });
+
   it('differs from a document built from a changed GET /readyz schema', () => {
     expect(buildOpenApiDocument(undefined, undefined, undefined, readyResponseSchema.extend({ extra: z.string() }))).not.toEqual(committed);
   });

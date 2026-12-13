@@ -52,6 +52,25 @@
         }
       }
     },
+    "/v1/auth/sign-in": {
+      "get": {
+        "operationId": "getSignInFacts",
+        "summary": "What a browser with no session learns before signing in",
+        "description": "Public. Says how people sign in (none, sso or user_based) and the organization name the operator set, and nothing else. With identity mode none both say there is no sign-in: none and null. It reads no database and no source, and is answered with Cache-Control: no-store.",
+        "responses": {
+          "200": {
+            "description": "The identity mode and the organization name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInFacts"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me": {
       "get": {
         "operationId": "getMe",
@@ -12479,6 +12498,35 @@
           "lists",
           "elements",
           "coverage"
+        ],
+        "additionalProperties": false
+      },
+      "SignInFacts": {
+        "type": "object",
+        "properties": {
+          "identityMode": {
+            "type": "string",
+            "enum": [
+              "none",
+              "sso",
+              "user_based"
+            ]
+          },
+          "organization": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "identityMode",
+          "organization"
         ],
         "additionalProperties": false
       },
