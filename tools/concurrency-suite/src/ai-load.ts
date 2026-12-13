@@ -23,13 +23,22 @@ export interface LoadScenario {
 
 const DEFAULT_KINDS: readonly Route[] = ['ask', 'summary'];
 
-/** Event-loop rounds before reads are answered, so that the next read of a request has reached the source whatever else is running. */
-const SETTLE_ROUNDS = 5;
+/**
+ * Waits until every request not yet answered is at the person's slots, waiting for one or holding one with its read at the source. From there nothing moves until the test answers a read or moves the
+ * clock, so what a run measures does not depend on how long loopback I/O, the model or a check worker took.
+ */
+async function atRest(rig: Rig, unanswered: () => number): Promise<void> {
+  await rig.until(() => {
+    const { held, waiting } = rig.personHolds();
+    return rig.held.length === held && held + waiting === unanswered();
+  }, 'every unanswered request is at the slots');
+}
 
-/** Answers every read held at the source, then lets `readMs` of the suite's clock pass. */
-async function pass(rig: Rig, readMs: number): Promise<void> {
-  for (let turns = 0; turns < SETTLE_ROUNDS; turns += 1) await rig.settle();
+/** Answers every read held at the source, then lets `readMs` of the suite's clock pass, each once the requests are at rest. */
+async function pass(rig: Rig, readMs: number, unanswered: () => number): Promise<void> {
+  await atRest(rig, unanswered);
   for (const read of rig.held.splice(0)) read.answer();
+  await atRest(rig, unanswered);
   await rig.advance(readMs);
 }
 
@@ -45,15 +54,22 @@ export async function timeManualExpand(base: RigOptions, scenario: LoadScenario)
   const rig = await startRig({ ...base, summary: true, ...(scenario.aiShare === undefined ? {} : { aiShare: scenario.aiShare }) });
   try {
     const kinds = scenario.kinds ?? DEFAULT_KINDS;
-    const ai = Array.from({ length: scenario.aiRequests }, (_, index) => rig.http(undefined, kinds[index % kinds.length] ?? 'ask'));
-    await rig.until(() => scenario.aiRequests === 0 || rig.personHolds().held + rig.personHolds().waiting === scenario.aiRequests, 'the AI requests reach the slots');
-    await rig.settle();
+    let sent = 0;
+    let done = 0;
+    const unanswered = (): number => sent - done;
+    const send = (route: Route): Promise<HttpAnswer> => {
+      sent += 1;
+      return rig.http(undefined, route).then((answer) => ((done += 1), answer));
+    };
+    const ai = Array.from({ length: scenario.aiRequests }, (_, index) => send(kinds[index % kinds.length] ?? 'ask'));
+    await atRest(rig, unanswered);
     const person = rig.personHolds();
     const aiInFlight = person.held + person.waiting;
     const startedAt = rig.now();
     let answered = false;
-    const expand = rig.http(undefined, 'expand').then((answer) => ((answered = true), answer));
-    for (let turn = 0; turn < 400 && !answered; turn += 1) await pass(rig, scenario.readMs);
+    const expand = send('expand').then((answer) => ((answered = true), answer));
+    for (let turn = 0; turn < 400 && !answered; turn += 1) await pass(rig, scenario.readMs, unanswered);
+    if (!answered) throw new Error('the manual expand was not answered');
     const expandMs = rig.now() - startedAt;
     const answer = await expand;
     if (answer.status !== 200) throw new Error(`the manual expand was answered ${answer.status}`);

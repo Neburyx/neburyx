@@ -1,6 +1,7 @@
 import { rmSync } from 'node:fs';
 import { expect } from 'vitest';
 import { Agent, request as httpRequest } from 'node:http';
+import { join } from 'node:path';
 import { buildApp, registeredRoutesOf } from '../../../services/api/src/app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../../../services/api/src/gate/executor.js';
 import { edgeRefSegmentOf, sourceLinkSegmentOf, type AskClassifier, type CaseSummarizer, type ProfileExtension } from '@neburyx/contracts';
@@ -23,7 +24,6 @@ import { entityRows } from '../../../services/api/src/testing/entity-fixtures.js
 import { LOCAL_PRINCIPAL, TestExecutor, gateRequest } from '../../../services/api/src/testing/gate.js';
 import { baseSource, fileOf } from '../../../services/api/src/testing/mapping.js';
 import { plainNode, plainRelationship } from '../../../services/api/src/testing/normalize-fixtures.js';
-import { portOf } from '../../../services/api/src/testing/raw-request.js';
 import { onlineIndexesOf, schemaAnswer, withSchema } from '../../../services/api/src/testing/search-fixtures.js';
 import { testSourceGate } from '../../../services/api/src/testing/source-gate.js';
 import { makeWebRoot } from '../../../services/api/src/testing/web-root.js';
@@ -212,8 +212,9 @@ export async function startRig(options: RigOptions = {}): Promise<Rig> {
   const parts = testSourceGate(mapping, { executor, seams, clock: () => clock.now });
   const webRoot = makeWebRoot();
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams: { ...seams, ...(options.caseSummarizer === undefined ? {} : { caseSummarizer: options.caseSummarizer }), ...(options.askClassifier === undefined ? {} : { askClassifier: options.askClassifier }) }, limiter, ...(options.extension === undefined ? {} : { extension: options.extension, previewOn: true }), sourceTester: { run: () => Promise.resolve({ sourceId: SOURCE } as never) } });
-  await app.listen({ port: 0, host: '127.0.0.1' });
-  const base = `http://127.0.0.1:${portOf(app)}`;
+  // a Unix socket, not a port: a port a run has just used can be given out again while its old connections are still closing, and a connect to it then stalls
+  const socketPath = join(webRoot, 'api.sock');
+  await app.listen({ path: socketPath });
   /** A burst of simultaneous connections can overrun a loopback listener's backlog, so the client holds at most 64 sockets open and the rest of a burst queues behind them. */
   const sockets = new Agent({ keepAlive: true, maxSockets: 64 });
 
@@ -264,7 +265,7 @@ export async function startRig(options: RigOptions = {}): Promise<Rig> {
             : route === 'summary'
               ? JSON.stringify({ investigationId: summaryInvestigation, sourceId, entities: [{ sourceId, entityType: 'node_a', stableId: 'H-1' }] })
               : undefined;
-        const call = httpRequest(`${base}${path}`, { agent: sockets, method: body === undefined ? 'GET' : 'POST', ...(body === undefined ? {} : { headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), ...(route === 'summary' ? { 'idempotency-key': `concurrency-key-${String((keys += 1)).padStart(8, '0')}` } : {}) } }) }, (response) => {
+        const call = httpRequest({ socketPath, path, agent: sockets, method: body === undefined ? 'GET' : 'POST', ...(body === undefined ? {} : { headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), ...(route === 'summary' ? { 'idempotency-key': `concurrency-key-${String((keys += 1)).padStart(8, '0')}` } : {}) } }) }, (response) => {
           const chunks: Buffer[] = [];
           response.on('data', (chunk: Buffer) => chunks.push(chunk));
           response.on('end', () => {
@@ -277,7 +278,7 @@ export async function startRig(options: RigOptions = {}): Promise<Rig> {
       }),
     get: (path) =>
       new Promise<number>((resolve, reject) => {
-        const call = httpRequest(`${base}${path}`, { agent: sockets }, (response) => {
+        const call = httpRequest({ socketPath, path, agent: sockets }, (response) => {
           response.resume();
           response.on('end', () => resolve(response.statusCode ?? 0));
         });
