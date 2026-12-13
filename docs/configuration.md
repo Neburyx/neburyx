@@ -17,6 +17,8 @@ Give the public address a host name of its own: browsers do not separate cookies
 
 With `auth.mode: user_based`, `auth.totp_key_env` names the environment variable that holds the key of the authenticator secrets: 32 random bytes in base64, as `openssl rand -base64 32` prints. The application does not start without it. Keep it with your other secrets and keep a copy: with another key, no stored authenticator can be read.
 
+Sign-ins in progress are held in the application's memory: run one API process where `auth.mode` is set, and expect a restart to end a sign-in that was half done.
+
 ### Invite a person
 
 In user-based mode the first accounts are made with invites, issued on the host by someone who can run commands there:

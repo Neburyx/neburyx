@@ -7,6 +7,8 @@ import { readTotpKey } from './authenticator/totp-key.js';
 import { openPool } from './database.js';
 import { inviteSubcommand } from './invites/invite-command.js';
 import { redeemRoute } from './invites/redeem-route.js';
+import { createMemoryLoginChallenges } from './local-sign-in/challenges.js';
+import { localSignInRoutes } from './local-sign-in/routes.js';
 import { loadCommonPasswords } from './password/common-passwords.js';
 import { createHashingQueue } from './password/hashing-queue.js';
 import { createRequestChecks, type RequestChecks } from './request-proof/check.js';
@@ -41,6 +43,7 @@ export function createIdentityExtension(): ProfileExtension {
   let writer: AuditSink | undefined;
   let database: { readonly pool: pg.Pool; readonly newId: () => string } | undefined;
   const hashing = createHashingQueue();
+  const challenges = createMemoryLoginChallenges();
 
   const settled = (): Configured => {
     if (configured === undefined) throw new Error('the sign-in code was not configured');
@@ -86,10 +89,20 @@ export function createIdentityExtension(): ProfileExtension {
     return { ...database, ...accounts, writer, organization, hashing, https, preSession };
   });
 
+  const signInRefusalAudit: AuditSink = {
+    record: (event) => (audit === undefined ? Promise.reject(new Error('no audit sink')) : audit.record(event)),
+  };
+  const localSignIn = localSignInRoutes(() => {
+    const { accounts, https } = settled();
+    if (accounts === undefined || database === undefined || writer === undefined) return undefined;
+    const onUnrecorded = () => logger?.warn({ event: 'identity.audit_failed' }, 'a refused sign-in could not be recorded');
+    return { pool: database.pool, totpKey: accounts.totpKey, hashing, challenges, sessions: store, writer, refusalAudit: signInRefusalAudit, onUnrecorded, https };
+  });
+
   return {
     name: 'identity',
     routeGroups: [],
-    signInRoutes: [signOut, redeem],
+    signInRoutes: [signOut, redeem, ...localSignIn],
     commands: [createAdminCommand([inviteSubcommand])],
     migrationsDirectory: MIGRATIONS_DIRECTORY,
     attachLogger: (given) => {

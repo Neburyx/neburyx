@@ -26,11 +26,19 @@ const derive = (password: string, salt: Buffer, parameters: Argon2Parameters, le
 
 const unpadded = (bytes: Buffer): string => bytes.toString('base64').replace(/=+$/, '');
 
+const encoded = (parameters: Argon2Parameters, salt: Buffer, hash: Buffer): string =>
+  `$argon2id$v=19$m=${parameters.memoryKiB},t=${parameters.passes},p=${parameters.lanes}$${unpadded(salt)}$${unpadded(hash)}`;
+
+/** A stored string no password matches, which costs a verification what a real one costs. */
+export function unmatchableHash(parameters: Argon2Parameters = PASSWORD_PARAMETERS): string {
+  return encoded(parameters, randomBytes(SALT_BYTES), randomBytes(HASH_BYTES));
+}
+
 /** The string to store: the algorithm, its parameters, a fresh salt and the hash. */
 export async function hashPassword(password: string, parameters: Argon2Parameters = PASSWORD_PARAMETERS): Promise<string> {
   const salt = randomBytes(SALT_BYTES);
   const hash = await derive(password, salt, parameters, HASH_BYTES);
-  return `$argon2id$v=19$m=${parameters.memoryKiB},t=${parameters.passes},p=${parameters.lanes}$${unpadded(salt)}$${unpadded(hash)}`;
+  return encoded(parameters, salt, hash);
 }
 
 /** Verifies with the parameters the string carries; a string of another form verifies nothing. */

@@ -20,6 +20,7 @@ export { commitTransaction, TransactionNotCommittedError } from './transaction.j
 export type { AgentRunAuditDetail, SchemaReadsCost, AssistantStepAuditDetail, AssistantStepOutcome, AssistantTurnAuditDetail, AssistantTurnOutcome, AiAuditDetail, AskRunAuditDetail, CaseSummaryAuditDetail, NotesAuditDetail, SavedListAuditDetail, AuditDetail, AuditEvent, AuditResult, AuditSink, AuditSinkContext, AuditTransaction, AuditWriteOptions, MountedAuditSink, TokenCount } from './audit.js';
 export { editionSchema, meResponseSchema, permittedSourceSchema, roleSchema } from './me.js';
 export { openedInviteSchema, redeemLinkRequestSchema, type OpenedInvite, type RedeemLinkRequest } from './account-links.js';
+export { localLoginRequestSchema, localLoginResponseSchema, localMfaRequestSchema, type LocalLoginRequest, type LocalLoginResponse, type LocalMfaRequest } from './local-sign-in.js';
 export { identityModeSchema, SIGN_IN_MODES, signInFactsSchema, type IdentityMode, type SignInFacts } from './sign-in.js';
 export type { MeResponse } from './me.js';
 export { PREFERENCE_KEYS, preferencesResponseSchema, preferencesSchema, preferencesWriteRequestSchema, tourPreferenceSchema } from './preferences.js';

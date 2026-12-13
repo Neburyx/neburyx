@@ -13,3 +13,5 @@ export { acceptInvite, type Caller, type Redemption } from '../invites/redeem.js
 export { createHashingQueue } from '../password/hashing-queue.js';
 export { loadCommonPasswords } from '../password/common-passwords.js';
 export { openSecret } from '../authenticator/secret-box.js';
+export { createMemoryLoginChallenges } from '../local-sign-in/challenges.js';
+export { passwordStep, type LocalSignIn } from '../local-sign-in/sign-in.js';
