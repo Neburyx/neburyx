@@ -1104,3 +1104,109 @@ describe('memberships and the claim', () => {
     await one.close();
   });
 });
+
+describe('the record of a change of memberships', () => {
+  const SQL = "SELECT actor_id, actor_role, result, source_id, trace_id, at, detail FROM audit_events WHERE action = 'team.membership.changed' ORDER BY id";
+  const changes = (api: Running) => rows(api.database.ownerUrl, SQL);
+  const changesOf = async (api: Running, subject: string) => (await rows(api.database.ownerUrl, SQL.replace('ORDER BY id', 'AND actor_id = (SELECT id FROM users WHERE subject = $1) ORDER BY id'), [subject])).map((event) => event['detail']);
+  /** The queue writes in order, so once this person's event is stored every earlier one is. */
+  const drained = async (api: Running, subject = 'alex.admin') => {
+    await signIn(api, subject);
+    await vi.waitFor(async () => expect(await changesOf(api, subject)).toHaveLength(1));
+  };
+
+  it('is one event with the counts and the person, and names no group', async () => {
+    const api = await running({ ...ssoOf(idp.issuer), sso: { ...ssoOf(idp.issuer).sso, roles: { viewer: [TEST_GROUPS.viewer] } } });
+
+    await signIn(api, 'vik.viewer');
+    await vi.waitFor(async () => expect(await changes(api)).toHaveLength(1));
+
+    const [vik] = await rows(api.database.ownerUrl, "SELECT id FROM users WHERE subject = 'vik.viewer'");
+    const [signedIn] = await rows(api.database.ownerUrl, "SELECT trace_id FROM audit_events WHERE action = 'auth.signin'");
+    const [event] = await changes(api);
+    expect(event).toEqual({ actor_id: vik?.['id'], actor_role: 'viewer', result: 'success', source_id: null, trace_id: signedIn?.['trace_id'], at: expect.any(Date), detail: { membershipChange: { added: 1, removed: 0 } } });
+    expect(JSON.stringify(event)).not.toContain('neburyx-');
+    await api.close();
+  });
+
+  it('counts what was added and what was removed', async () => {
+    const first = await running({ ...ssoOf(idp.issuer), sso: { ...ssoOf(idp.issuer).sso, groups_claim: 'memberOf' } });
+    const then = await running({ ...ssoOf(idp.issuer), sso: { ...ssoOf(idp.issuer).sso, groups_claim: 'departments' } }, undefined, {}, { database: first.database });
+
+    await signIn(first, 'moves.teams');
+    await vi.waitFor(async () => expect(await changesOf(first, 'moves.teams')).toHaveLength(1));
+    await signIn(then, 'moves.teams');
+    await vi.waitFor(async () => expect(await changesOf(first, 'moves.teams')).toHaveLength(2));
+
+    expect(await changesOf(first, 'moves.teams')).toEqual([{ membershipChange: { added: 2, removed: 0 } }, { membershipChange: { added: 1, removed: 1 } }]);
+    await then.close();
+    await first.close();
+  });
+
+  it('is not written for a sign-in that changes no membership', async () => {
+    const api = await running();
+    await signIn(api, 'vik.viewer');
+
+    await signIn(api, 'vik.viewer');
+    await signIn(api, 'nora.nogroup');
+    await drained(api);
+
+    expect(await changes(api)).toHaveLength(2);
+    expect(await changesOf(api, 'vik.viewer')).toEqual([{ membershipChange: { added: 1, removed: 0 } }]);
+    await api.close();
+  });
+
+  it('is not written for a sign-in that is not completed', async () => {
+    const api = await running();
+    await breaks(api, 'sessions', '');
+    expectRefused((await signIn(api, 'vik.viewer')).answer);
+    await rows(api.database.ownerUrl, 'DROP TRIGGER refuse_sessions ON sessions');
+
+    await drained(api);
+
+    expect(await changes(api)).toHaveLength(1);
+    await api.close();
+  });
+
+  it('is one event for a sign-in that only removes', async () => {
+    const api = await running();
+    await signIn(api, 'nora.nogroup');
+    await rows(api.database.ownerUrl, "INSERT INTO teams (id, origin, external_group_id, name) VALUES ('0192f000-0000-7000-8000-0000000000b6', 'sso', 'left-team', 'left-team')");
+    await rows(api.database.ownerUrl, "INSERT INTO team_members (team_id, user_id) SELECT '0192f000-0000-7000-8000-0000000000b6', id FROM users WHERE subject = 'nora.nogroup'");
+
+    await signIn(api, 'nora.nogroup');
+    await drained(api);
+
+    expect(await changesOf(api, 'nora.nogroup')).toEqual([{ membershipChange: { added: 0, removed: 1 } }]);
+    await api.close();
+  });
+
+  it('is not written for a sign-in whose commit fails', async () => {
+    const api = await running();
+    // refused at the commit itself, after every write of the sign-in
+    await rows(api.database.ownerUrl, "CREATE FUNCTION refuse_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by the test'; END $$");
+    await rows(api.database.ownerUrl, 'CREATE CONSTRAINT TRIGGER refuse_commit AFTER INSERT ON sessions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_commit()');
+    expectRefused((await signIn(api, 'vik.viewer')).answer);
+    await rows(api.database.ownerUrl, 'DROP TRIGGER refuse_commit ON sessions');
+
+    await drained(api);
+
+    expect(await changes(api)).toHaveLength(1);
+    expect(await members(api)).toHaveLength(1);
+    await api.close();
+  });
+
+  it('does not refuse the sign-in when it cannot be written', async () => {
+    const api = await running(ssoOf(idp.issuer), undefined, { NEBURYX_AUDIT_RETRY_LIMIT: '0' });
+    await breaks(api, 'audit_events', "WHEN (NEW.action = 'team.membership.changed')");
+
+    const { answer, session } = await signIn(api, 'vik.viewer');
+
+    expect(answer.headers['location']).toBe('/');
+    expect((await me(api, session)).statusCode).toBe(200);
+    expect(await members(api)).toHaveLength(1);
+    await vi.waitFor(() => expect(api.logged()).toContain('"event":"audit.event_failed"'), { timeout: 4000 });
+    expect(await changes(api)).toEqual([]);
+    await api.close();
+  });
+});

@@ -463,3 +463,27 @@ describe('the detail of a role change', () => {
     for (const roleChange of [{ from: null }, { from: 'root', to: null }, { from: null, to: 'viewer', groups: ['admins'] }]) expect(auditDetailSchema.safeParse({ roleChange }).success).toBe(false);
   });
 });
+
+describe('the detail of a membership change', () => {
+  it('holds the counts added and removed and nothing else', () => {
+    for (const membershipChange of [{ added: 2, removed: 0 }, { added: 0, removed: 1 }]) expect(auditDetailSchema.parse({ membershipChange })).toEqual({ membershipChange });
+    for (const membershipChange of [{ added: 1 }, { added: -1, removed: 0 }, { added: 1.5, removed: 0 }, { added: 1, removed: 0, groups: ['admins'] }]) expect(auditDetailSchema.safeParse({ membershipChange }).success).toBe(false);
+  });
+
+  it('is never the shape of a role change as well, to the type or the schema', () => {
+    // @ts-expect-error one shape at a time
+    const both: AuditDetail = { roleChange: { from: null, to: null }, membershipChange: { added: 0, removed: 0 } };
+    expect(auditDetailSchema.safeParse(both).success).toBe(false);
+  });
+
+  it('nor the shape of counts, of a reason or of a run of a list, to the type or the schema', () => {
+    const membershipChange = { added: 0, removed: 0 };
+    // @ts-expect-error one shape at a time
+    const counts: AuditDetail = { membershipChange, counts: { nodes: 0, edges: 0, missing: 0 } };
+    // @ts-expect-error one shape at a time
+    const reason: AuditDetail = { membershipChange, reason: 'timeout' };
+    // @ts-expect-error one shape at a time
+    const cut: AuditDetail = { membershipChange, cut: { values: 1, limit: 1 } };
+    for (const both of [counts, reason, cut]) expect(auditDetailSchema.safeParse(both).success).toBe(false);
+  });
+});

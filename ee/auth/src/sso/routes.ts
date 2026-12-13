@@ -5,10 +5,11 @@ import { cookieName, readCookie, setCookie } from '../request-proof/cookies.js';
 import type { SessionStore } from '../sessions/store.js';
 import type { SignInThrottle } from '../sign-in-limits/throttle.js';
 import { bindingCookie, bindingHashOf, newBindingValue, readBindingValue } from './cookie.js';
+import { recordMemberships } from './membership-record.js';
 import type { PendingSignIns } from './pending.js';
 import { personOf, writePerson, writeRole, type WrittenPerson } from './person.js';
 import { returnPathOf } from './return-path.js';
-import { syncTeams } from './teams.js';
+import { syncTeams, type MembershipChange } from './teams.js';
 import { DEFAULT_GROUPS_CLAIM, groupsClaimOf, roleOf } from './role.js';
 import { providerFailureCodeOf, providerOutcomeOf, type OidcProvider } from './provider.js';
 
@@ -103,12 +104,13 @@ export function createSsoRoutes({ publicOrigin, provider, roles, groupsClaim = D
     if (read.kind === 'unreadable') logger()?.warn({ event: 'identity.groups_unreadable', claim: groupsClaim, traceId }, 'the groups claim of a sign-in could not be read');
     const role = roleOf(read, roles);
     let written: WrittenPerson | undefined;
-    return sessions.issueFor(
+    let memberships: MembershipChange | undefined;
+    const token = await sessions.issueFor(
       async (client) => {
         written = await writePerson(client, newId(), person);
         if (written !== undefined && written.role !== role) await writeRole(client, written.id, role);
         // a list that could not be read changes no membership: removing every team for it would be wrong
-        if (written !== undefined && read.kind !== 'unreadable') await syncTeams(client, written.id, read.kind === 'read' ? read.groups : [], newId);
+        if (written !== undefined && read.kind !== 'unreadable') memberships = await syncTeams(client, written.id, read.kind === 'read' ? read.groups : [], newId);
         return written?.id;
       },
       async (_client, transaction) => {
@@ -120,6 +122,9 @@ export function createSsoRoutes({ publicOrigin, provider, roles, groupsClaim = D
         return claim();
       },
     );
+    // a token means the transaction committed
+    if (token !== undefined && written !== undefined && memberships !== undefined) await recordMemberships({ audit: audit(), logger: logger() }, { actorId: written.id, actorRole: role, traceId }, memberships);
+    return token;
   };
 
   const callback: SignInRoute = {
