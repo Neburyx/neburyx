@@ -6,13 +6,13 @@ import { READ_WAIT_MS } from './read-wait.js';
 const PROOF = 'x-neburyx-proof';
 const refusal = () => new Response(JSON.stringify({ error: { code: 'UNAUTHENTICATED', message: ERROR_TABLE.UNAUTHENTICATED.message, retryable: false, traceId: 't' } }), { status: 401 });
 
-function api(answer: (path: string) => Response | Promise<Response>) {
+function api(answer: (path: string) => Response | Promise<Response>, signInRequired = false) {
   const sent: Array<{ readonly path: string; readonly headers: Readonly<Record<string, string>>; readonly redirect: string | undefined }> = [];
   const fetcher: Fetcher = async (path, init) => {
     sent.push({ path, headers: init?.headers ?? {}, redirect: init?.redirect });
     return answer(path);
   };
-  return { client: createApiClient(fetcher), sent };
+  return { client: createApiClient(fetcher, { signInRequired }), sent };
 }
 
 describe('the requests made before there is a session', () => {
@@ -40,87 +40,95 @@ describe('the requests made before there is a session', () => {
   });
 });
 
-describe('what waits for /v1/me', () => {
-  it('sends nothing else until it has answered, and nothing at all when nobody is signed in', async () => {
-    let answer: (response: Response) => void = () => {};
-    const { client, sent } = api((path) => (path === '/v1/me' ? new Promise<Response>((resolve) => void (answer = resolve)) : new Response('{}')));
-    const me = client.getMe();
+const ME = { principal: { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Ada', role: 'investigator' }, edition: 'community', identityMode: 'none', sources: [] };
+const found = () => new Response(JSON.stringify(ME));
+const other = () => new Response('{}');
+
+describe('what waits for /v1/me where people sign in', () => {
+  const signIn = (answer: (path: string) => Response | Promise<Response>) => api(answer, true);
+  const paths = (sent: ReadonlyArray<{ readonly path: string }>) => sent.map((request) => request.path);
+
+  it('sends nothing before a person is found, from the start', async () => {
+    const { client, sent } = signIn((path) => (path === '/v1/me' ? found() : other()));
     const sources = client.getSources();
     await Promise.resolve();
-    expect(sent.map((request) => request.path)).toEqual(['/v1/me']);
-    answer(refusal());
-    await me;
-    expect(await sources).toMatchObject({ ok: false, failure: { code: 'UNAUTHENTICATED' } });
+    expect(paths(sent)).toEqual([]);
+    await client.getMe();
+    await sources;
+    expect(paths(sent)).toEqual(['/v1/me', '/v1/sources']);
+  });
+
+  it.each([
+    ['nobody is signed in', 'UNAUTHENTICATED'],
+    ['the server refuses the connection', 'ACCESS_DENIED'],
+  ] as const)('answers what it kept back with the refusal when %s', async (_name, code) => {
+    const { status, message, retryable } = ERROR_TABLE[code];
+    const { client, sent } = signIn((path) => (path === '/v1/me' ? new Response(JSON.stringify({ error: { code, message, retryable, traceId: 't' } }), { status }) : other()));
+    const before = client.getSources();
+    await client.getMe();
+    expect(await before).toMatchObject({ ok: false, failure: { code } });
     await client.getAiStatus();
-    expect(sent.map((request) => request.path)).toEqual(['/v1/me']);
+    expect(paths(sent)).toEqual(['/v1/me']);
   });
 
-  it('sends what waited once a person is found', async () => {
-    const me = { principal: { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Ada', role: 'investigator' }, edition: 'community', identityMode: 'none', sources: [] };
-    const { client, sent } = api((path) => new Response(path === '/v1/me' ? JSON.stringify(me) : '{}'));
-    const read = client.getMe();
-    const sources = client.getSources();
-    await Promise.all([read, sources]);
-    expect(sent.map((request) => request.path)).toEqual(['/v1/me', '/v1/sources']);
-  });
-
-  it('lets a stopped request go at once, without sending it', async () => {
-    const { client, sent } = api((path) => (path === '/v1/me' ? new Promise<Response>(() => {}) : new Response('{}')));
-    void client.getMe();
-    const stop = new AbortController();
-    const sources = client.getSources(stop.signal);
-    stop.abort();
-    expect(await sources).toEqual({ ok: false, failure: { code: 'ABORTED' } });
-    expect(sent.map((request) => request.path)).toEqual(['/v1/me']);
-  });
-
-  it('keeps nothing back for longer than a read is waited for', async () => {
+  it.each([
+    ['a gateway error', () => new Response('', { status: 502 })],
+    ['no answer at all', () => new Promise<Response>(() => {})],
+    ['a failure of the server', () => new Response(JSON.stringify({ error: { code: 'INTERNAL_ERROR', message: ERROR_TABLE.INTERNAL_ERROR.message, retryable: ERROR_TABLE.INTERNAL_ERROR.retryable, traceId: 't' } }), { status: 500 })],
+  ])('releases nothing after %s, and everything once a later read finds a person', async (_name, failure) => {
     vi.useFakeTimers();
     try {
-      const { client, sent } = api((path) => (path === '/v1/me' ? new Promise<Response>(() => {}) : new Response('{}')));
+      let read = 0;
+      const { client, sent } = signIn((path) => (path !== '/v1/me' ? other() : ++read === 1 ? failure() : found()));
       void client.getMe();
       void client.getSources();
-      await vi.advanceTimersByTimeAsync(READ_WAIT_MS);
-      expect(sent.map((request) => request.path)).toEqual(['/v1/me', '/v1/sources']);
+      await vi.advanceTimersByTimeAsync(READ_WAIT_MS * 2);
+      expect(paths(sent)).toEqual(['/v1/me']);
+      await client.getMe();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(paths(sent)).toEqual(['/v1/me', '/v1/me', '/v1/sources']);
     } finally {
       vi.useRealTimers();
     }
   });
 
+  it('lets a stopped request go at once, without sending it', async () => {
+    const { client, sent } = signIn((path) => (path === '/v1/me' ? new Promise<Response>(() => {}) : other()));
+    void client.getMe();
+    const stop = new AbortController();
+    const sources = client.getSources(stop.signal);
+    stop.abort();
+    expect(await sources).toEqual({ ok: false, failure: { code: 'ABORTED' } });
+    expect(paths(sent)).toEqual(['/v1/me']);
+  });
+
   it('goes by the newest answer of overlapping reads', async () => {
     const answers: Array<(response: Response) => void> = [];
-    const { client, sent } = api((path) => (path === '/v1/me' ? new Promise<Response>((resolve) => void answers.push(resolve)) : new Response('{}')));
+    const { client, sent } = signIn((path) => (path === '/v1/me' ? new Promise<Response>((resolve) => void answers.push(resolve)) : other()));
     const older = client.getMe();
     const newer = client.getMe();
     answers[1]?.(refusal());
     await newer;
-    answers[0]?.(new Response('', { status: 502 }));
+    answers[0]?.(found());
     await older;
     await client.getSources();
-    expect(sent.map((request) => request.path)).toEqual(['/v1/me', '/v1/me']);
-  });
-
-  it('keeps the rest back when the server refuses the connection', async () => {
-    const answer = () => new Response(JSON.stringify({ error: { code: 'ACCESS_DENIED', message: ERROR_TABLE.ACCESS_DENIED.message, retryable: ERROR_TABLE.ACCESS_DENIED.retryable, traceId: 't' } }), { status: 403 });
-    const { client, sent } = api((path) => (path === '/v1/me' ? answer() : new Response('{}')));
-    await client.getMe();
-    expect(await client.getSources()).toMatchObject({ ok: false, failure: { code: 'ACCESS_DENIED' } });
-    expect(sent.map((request) => request.path)).toEqual(['/v1/me']);
+    expect(paths(sent)).toEqual(['/v1/me', '/v1/me']);
   });
 
   it('keeps nothing back once a person was found, whatever a later read says', async () => {
-    const me = { principal: { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Ada', role: 'investigator' }, edition: 'community', identityMode: 'none', sources: [] };
-    const answers = [new Response(JSON.stringify(me)), refusal()];
-    const { client, sent } = api((path) => (path === '/v1/me' ? (answers.shift() ?? refusal()) : new Response('{}')));
+    const answers = [found(), refusal()];
+    const { client, sent } = signIn((path) => (path === '/v1/me' ? (answers.shift() ?? refusal()) : other()));
     await client.getMe();
     await client.getMe();
     await client.getSources();
-    expect(sent.map((request) => request.path)).toEqual(['/v1/me', '/v1/me', '/v1/sources']);
+    expect(paths(sent)).toEqual(['/v1/me', '/v1/me', '/v1/sources']);
   });
+});
 
-  it('lets the rest go when the read fails for another reason', async () => {
-    const { client, sent } = api((path) => new Response('', { status: path === '/v1/me' ? 502 : 200 }));
-    await client.getMe();
+describe('where the page does not say that people sign in', () => {
+  it('sends every request as it is made, whatever /v1/me does', async () => {
+    const { client, sent } = api((path) => (path === '/v1/me' ? new Promise<Response>(() => {}) : other()));
+    void client.getMe();
     await client.getSources();
     expect(sent.map((request) => request.path)).toEqual(['/v1/me', '/v1/sources']);
   });

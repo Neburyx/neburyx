@@ -136,7 +136,8 @@ bindBuiltInCompare(state, panels, menus, selectionActions, evidence);
 const keyBindings = createKeyBindingRegistry();
 registerBuiltInKeyBindings(keyBindings);
 bindPathsActions(state, menus, selectionActions, keyBindings);
-const client = createApiClient();
+// the server writes the tag into the page of a deployment where people sign in
+const client = createApiClient(undefined, { signInRequired: document.querySelector('meta[name="neburyx-identity"]') !== null });
 registerInvestigationMenu(slots, client);
 registerExport(slots, client);
 registerAiControls(slots);

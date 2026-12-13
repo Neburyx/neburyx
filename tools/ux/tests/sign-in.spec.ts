@@ -34,6 +34,12 @@ async function deployment(context: BrowserContext): Promise<Deployment> {
     const { pathname } = new URL(request.url());
     if (pathname.startsWith('/v1/')) state.asked.push(pathname);
   });
+  // the server says in the page itself that people sign in here
+  await context.route((url) => !url.pathname.startsWith('/v1/'), async (route) => {
+    if (route.request().resourceType() !== 'document') return route.fallback();
+    const response = await route.fetch();
+    return route.fulfill({ response, body: (await response.text()).replace('</head>', '<meta name="neburyx-identity" content="user_based" /></head>') });
+  });
   await context.route((url) => url.pathname === '/v1/me', async (route) => {
     if (!state.signedIn) return route.fulfill({ status: 401, contentType: 'application/json', body: refusal('UNAUTHENTICATED', 'Sign in to continue.') });
     const response = await route.fetch();
@@ -163,4 +169,13 @@ test('takes a pasted code, is walked with Tab, and shows nothing typed when the 
   await expect(page.getByLabel('Password')).toHaveValue('');
   await expect(page.getByLabel('Digit 1 of 6')).toHaveCount(0);
   for (const secret of [PASSWORD, CHALLENGE, '123456']) expect(await seen()).not.toContain(secret);
+});
+
+test('asks for nothing but who is there while that cannot be told', async ({ page, context }) => {
+  const state = await deployment(context);
+  await context.route((url) => url.pathname === '/v1/me', (route) => route.fulfill({ status: 502, body: '' }));
+  await page.goto('/sources');
+  await expect(page.getByRole('navigation')).toBeVisible();
+  await expect(page.getByRole('button', { name: /try again/i }).first()).toBeVisible();
+  expect(state.asked.filter((path) => path !== '/v1/me')).toEqual([]);
 });

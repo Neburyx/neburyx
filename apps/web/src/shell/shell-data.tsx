@@ -31,8 +31,18 @@ export function createShellData(client: ApiClient): ReadableStore<ShellData> {
   let organizationAsked = false;
   const combine = (): ShellData => ({ me: me.getState(), aiStatus: aiStatus.getState(), sources: sources.getState(), organization, reload, reloadSources: sources.reload, reloadMe: me.reload });
   const store = createStore(combine());
+  let unidentified = false;
   me.subscribe(() => {
     store.setState(combine());
+    if (retainedFailure(me.getState()) !== undefined) unidentified = true;
+    else if (unidentified && answeredData(me.getState()) !== undefined) {
+      unidentified = false;
+      // where people sign in, the client sent nothing while it could not tell who was there, so what gave up waiting is read again
+      if (answeredData(me.getState())?.identityMode !== 'none') {
+        if (retainedFailure(aiStatus.getState()) !== undefined) aiStatus.reload();
+        if (retainedFailure(sources.getState()) !== undefined) sources.reload();
+      }
+    }
     if (organizationAsked || answeredData(me.getState())?.identityMode !== 'user_based') return;
     organizationAsked = true;
     void client.getSignInFacts().then((facts) => {

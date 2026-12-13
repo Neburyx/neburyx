@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Socket } from 'node:net';
 import fastifyStatic from '@fastify/static';
+import { entryPageOf } from './identity/entry-page.js';
 import { EVIDENCE_PACK_CAPTURE_URL, EVIDENCE_PACK_INVESTIGATION_LIST_URL, EVIDENCE_PACK_LIST_MAX_LIMIT, EVIDENCE_PACK_LIST_URL, evidencePackListQuerySchema, INVESTIGATION_LABEL_IDS_MAX, EVIDENCE_PACK_DOWNLOAD_URL, EVIDENCE_PACK_READ_URL, evidencePackReadParamsSchema, evidencePackReadQuerySchema, type EvidencePackStatus, type AuditCounts, type ErrorCode, type ProfileExtension, aiStatusResponseSchema, evidencePackStatusSchema, lookupDestinationsResponseSchema, lookupDenyRequestSchema, lookupDenyResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, lookupSendRequestSchema, lookupSendResponseSchema, preferencesResponseSchema, preferencesWriteRequestSchema, deleteInvestigationResponseSchema, deleteViewRequestSchema, pathsRequestSchema, pathsResponseSchema, deleteViewResponseSchema, restoreInvestigationRequestSchema, MAX_DRAFT_DOCUMENT_BYTES, readRefsRequestSchema, readRefsResponseSchema, exportRequestSchema, exportSchema, createExportResponseSchema, draftWriteRequestSchema, draftWriteResponseSchema, renameRequestSchema, renameResponseSchema, statusChangeRequestSchema, statusChangeResponseSchema, derivedNeighborsRequestSchema, derivedNeighborsResponseSchema, templateListQuerySchema, patternValidateRequestSchema, patternRunRequestSchema, patternRunResponseSchema, savedPatternRunRequestSchema, savedPatternRunResponseSchema, patternPreviewResponseSchema, patternValidateResponseSchema, savePatternRequestSchema, savedPatternSchema, patternListQuerySchema, patternListResponseSchema, changePatternRequestSchema, deletePatternResponseSchema, templateListResponseSchema, templateRunRequestSchema, templateRunResponseSchema, coverageRequestSchema, coverageResponseSchema, degreePreviewRequestSchema, edgeDetailSchema, edgePathSchema, entityLookupRequestSchema, degreePreviewSchema, entityPathSchema, entityQuerySchema, expandRequestSchema, expandResponseSchema, healthResponseSchema, signInFactsSchema, investigationListQuerySchema, investigationListResponseSchema, investigationResponseSchema, meResponseSchema, nodeSchema, parseEdgeRefSegment, parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, openInvestigationRequestSchema, openInvestigationResponseSchema, readyResponseSchema, searchMoreRequestSchema, searchMoreAnswerSchema, searchRequestSchema, searchResultSchema, sourceProfileSchema, sourceTestReportSchema, sourcesResponseSchema, watchlistsResponseSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewListQuerySchema, viewListResponseSchema, ownedViewListResponseSchema, namedViewSchema } from '@neburyx/contracts';
 import { z } from 'zod';
 import Fastify, {
@@ -88,7 +89,7 @@ import { mountExtensionRoutes, withExtensionAnswer, type ExtensionMount } from '
 import { mountSignInRoutes, serialized } from './profile/sign-in-routes.js';
 import { IDENTITY_NO_CHECK_MESSAGE } from './profile/extension.js';
 import { privilegedAuditOf, readAuditOf, type AuditSink, type Seams } from './seams/seams.js';
-import { signInFactsOf } from './identity/mode.js';
+import { identityModeOf, signInFactsOf } from './identity/mode.js';
 import type { RegisteredRoute } from './permissions.js';
 import { allUnknown, type ReachabilityView } from './source-ping/cache.js';
 import type { SourceTester } from './source-test/tester.js';
@@ -367,9 +368,13 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     }
   });
 
+  // where people sign in, no spelling of the entry page is served as the built file: each falls to the handler that answers with the tagged page
+  const entryPage = entryPageOf(options.webRoot, identityModeOf(options.mapping ?? { sources: [] }));
+  const builtFile = (pathname: string): boolean => entryPage === undefined || (pathname !== '/' && pathname !== '/index.html');
+
   registeringWebFiles = true;
   try {
-    await app.register(fastifyStatic, { root: options.webRoot });
+    await app.register(fastifyStatic, { root: options.webRoot, allowedPath: builtFile });
   } finally {
     registeringWebFiles = false;
   }
@@ -422,7 +427,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.setNotFoundHandler(async (request, reply) => {
     const servesPage = (request.method === 'GET' || request.method === 'HEAD') && !isApiPath(request.url);
     if (!servesPage) return sendApiError(reply, request, 'NOT_FOUND');
-    return reply.sendFile('index.html');
+    if (entryPage === undefined) return reply.sendFile('index.html');
+    // kept in no cache and with no validator, so a deployment whose sign-in mode changed is never answered from an older copy
+    return reply.header('cache-control', 'no-store').type('text/html; charset=utf-8').send(entryPage);
   });
 
   app.get('/healthz', { config: { permission: 'public' } }, async () => healthResponseSchema.parse({ status: 'ok' }));

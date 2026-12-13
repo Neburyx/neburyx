@@ -511,30 +511,43 @@ function proofKeeper(transport: Fetcher) {
 /** The routes that answer before anyone is known. */
 const ASKED_BY_ANYONE = /^\/v1\/(me$|auth\/)/;
 
-/** Settles when `first` does, or as the caller's own abort, so a request that is stopped while it waits never goes out. */
-function waitedFor(first: Promise<void>, signal: AbortSignal | null | undefined): Promise<void> {
-  if (signal === null || signal === undefined) return first;
-  return new Promise((resolve, reject) => {
-    const stopped = (): void => reject(new DOMException('the request was stopped', 'AbortError'));
-    if (signal.aborted) return stopped();
-    signal.addEventListener('abort', stopped, { once: true });
-    void first.then(() => {
-      signal.removeEventListener('abort', stopped);
-      resolve();
-    });
-  });
+/** The requests that wait for the first decision. A request that is stopped while it waits is let go of at once and never goes out. */
+function waitingRoom() {
+  const waiting = new Set<() => void>();
+  let open = false;
+  return {
+    opened: (): boolean => open,
+    openAll(): void {
+      open = true;
+      for (const go of waiting) go();
+      waiting.clear();
+    },
+    wait(signal: AbortSignal | null | undefined): Promise<void> {
+      return new Promise((resolve, reject) => {
+        const stopped = (): void => {
+          waiting.delete(go);
+          reject(new DOMException('the request was stopped', 'AbortError'));
+        };
+        const go = (): void => {
+          signal?.removeEventListener('abort', stopped);
+          resolve();
+        };
+        if (signal?.aborted === true) return stopped();
+        signal?.addEventListener('abort', stopped, { once: true });
+        waiting.add(go);
+      });
+    },
+  };
 }
 
 /**
- * Until the first answer of `/v1/me`, and where that says nobody is signed in, nothing else is sent: a signed-out browser asks for no saved work and no
- * data. A request that is kept back is answered as the server would answer it. A refusal of the read, as of a connection the server does not accept, keeps the rest back too;
- * a read that fails for another reason, or takes too long, keeps nothing back. Once a person has been found, nothing is kept back again: what ends a session is the server's to say.
+ * Where the page says that people sign in, nothing is sent but `/v1/me` and the sign-in routes until a read of `/v1/me` has found a person: a signed-out
+ * browser asks for no saved work and no data. Where that read is refused, what was kept back is answered with the same refusal. A read that says neither,
+ * one that did not arrive among them, releases nothing. Once a person has been found, nothing is kept back again: what ends a session is the server's to say.
  */
 function admission(send: Fetcher) {
-  let first: Promise<void> | undefined;
-  let release: () => void = () => {};
-  let decided = false;
-  /** Why nothing is sent: what the server answered the first read of `/v1/me` with. */
+  const room = waitingRoom();
+  /** Why nothing is sent: what the server answered the read of `/v1/me` with. */
   let refusal: 'UNAUTHENTICATED' | 'ACCESS_DENIED' | undefined;
   let someone = false;
   let asked = 0;
@@ -543,40 +556,41 @@ function admission(send: Fetcher) {
     const { status, message, retryable } = ERROR_TABLE[code];
     return new Response(JSON.stringify({ error: { code, message, retryable, traceId: 'not-sent' } }), { status });
   };
-  const open = (): void => {
-    decided = true;
-    first = undefined;
-    release();
+  const decided = (turn: number): void => {
+    kept = turn;
+    room.openAll();
   };
   const fetcher: Fetcher = async (path, init) => {
     if (ASKED_BY_ANYONE.test(path)) return send(path, init);
-    if (first !== undefined) await waitedFor(first, init?.signal);
+    if (!room.opened()) await room.wait(init?.signal);
     return refusal === undefined ? send(path, init) : refused(refusal);
   };
   return {
     fetcher,
-    /** Takes note of a read of `/v1/me`; an answer to an older read than one already heard says nothing. */
+    /** Takes note of a read of `/v1/me`; an answer to an older read than one already taken says nothing. */
     hear<T>(read: Promise<ApiResult<T>>): Promise<ApiResult<T>> {
       const turn = ++asked;
-      if (!decided && first === undefined) first = new Promise((resolve) => (release = resolve));
-      void read.then((result) => {
-        // a stopped read says nothing; it keeps the rest back only while a newer one is on its way
-        if (!result.ok && result.failure.code === 'ABORTED') {
-          if (turn === asked) open();
-          return;
-        }
-        if (turn < kept) return;
-        kept = turn;
-        if (result.ok) {
-          someone = true;
-          refusal = undefined;
-        } else if (!someone && (result.failure.code === 'UNAUTHENTICATED' || result.failure.code === 'ACCESS_DENIED')) refusal = result.failure.code;
-        open();
-      }, open);
+      void read.then(
+        (result) => {
+          if (turn < kept) return;
+          if (result.ok) {
+            someone = true;
+            refusal = undefined;
+            decided(turn);
+          } else if (!someone && (result.failure.code === 'UNAUTHENTICATED' || result.failure.code === 'ACCESS_DENIED')) {
+            refusal = result.failure.code;
+            decided(turn);
+          }
+        },
+        () => undefined,
+      );
       return read;
     },
   };
 }
+
+/** Where nobody signs in, or the page does not say that somebody does, every request goes out as it is made. */
+const openToAll = (send: Fetcher) => ({ fetcher: send, hear: <T,>(read: Promise<ApiResult<T>>): Promise<ApiResult<T>> => read });
 
 async function meRequest(fetcher: Fetcher, keep: (given: string | null) => void, signal: AbortSignal | undefined): Promise<ApiResult<MeResponse>> {
   let given: string | null = null;
@@ -647,9 +661,14 @@ async function agentCall<T>(fetcher: Fetcher, call: (tracked: Fetcher) => Promis
   return !result.ok && status === SESSION_ENDED_STATUS ? { ok: false, failure: result.failure, sessionEnded: true } : result;
 }
 
-export function createApiClient(transport: Fetcher = (input, init) => fetch(input, init)): ApiClient {
+export interface ApiClientOptions {
+  /** The page says that people sign in here, so the client keeps everything back until it knows who is there. */
+  readonly signInRequired?: boolean;
+}
+
+export function createApiClient(transport: Fetcher = (input, init) => fetch(input, init), { signInRequired = false }: ApiClientOptions = {}): ApiClient {
   const proof = proofKeeper(transport);
-  const gate = admission(proof.send);
+  const gate = signInRequired ? admission(proof.send) : openToAll(proof.send);
   const fetcher = gate.fetcher;
   const preSession = preSessionRequests(fetcher);
   return {

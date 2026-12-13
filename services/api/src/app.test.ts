@@ -76,6 +76,27 @@ describe('the web build', () => {
   });
 });
 
+describe('the entry page where people sign in', () => {
+  const signIn = async () => buildApp({ webRoot, logger: pino({ level: 'silent' }), store: memoryAppStore(), mapping: { sources: [], auth: { mode: 'user_based', organization: 'Example Bank (synthetic)' } } });
+  const TAG = '<meta name="neburyx-identity" content="user_based" />';
+
+  it.each(['/', '/index.html', '/index%2Ehtml', '/%69ndex.html', '/./index.html', '/signin', '/investigations/abc', '/?x=1'])('says the mode and nothing else at %s, and is kept in no cache', async (url) => {
+    const response = await (await signIn()).inject({ method: 'GET', url, headers: { 'if-none-match': '*', 'if-modified-since': new Date(0).toUTCString() } });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/html');
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect([response.headers.etag, response.headers['last-modified']]).toEqual([undefined, undefined]);
+    expect(response.body).toBe(INDEX_HTML.replace('</head>', `${TAG}</head>`));
+    expect(response.body).not.toContain('Example Bank');
+  });
+
+  it('leaves the files of the build and the API as they are', async () => {
+    const server = await signIn();
+    expect((await server.inject({ method: 'GET', url: '/assets/app.js' })).body).toBe(APP_JS);
+    expect((await server.inject({ method: 'GET', url: '/v1/index.html' })).statusCode).toBe(404);
+  });
+});
+
 describe('GET /v1/me', () => {
   it('answers with the identity the store holds', async () => {
     const response = await (await app()).inject({ method: 'GET', url: '/v1/me' });

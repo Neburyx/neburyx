@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-export const INDEX_HTML = '<!doctype html><title>fixture</title>';
+export const INDEX_HTML = '<!doctype html><head><title>fixture</title></head>';
 export const V1_FILE = 'served from the v1 folder of the web build';
 export const NOTICES_FILE = 'THIRD-PARTY-NOTICES.md';
 export const APP_JS = 'export const fixture = true;';
