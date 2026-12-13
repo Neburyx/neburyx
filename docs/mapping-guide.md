@@ -140,6 +140,7 @@ The top-level `auth` block says how a person is identified. It is not the `auth`
 | `issuer` | yes | The provider's issuer address: `https`, or `http` on this machine only, with no user name, password, query or fragment |
 | `client_id` | yes | The client ID the provider gave this installation |
 | `client_secret_env` | yes | The name of the environment variable that holds the client secret. The secret itself never goes in this file |
+| `scopes` | no | A list of up to 20 further scopes to ask the provider for, such as one that releases groups. `openid profile email` are always asked for |
 
 ```yaml
 auth:

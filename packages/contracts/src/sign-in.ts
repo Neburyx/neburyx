@@ -20,10 +20,25 @@ export interface SsoSettings {
   readonly issuer: string;
   readonly clientId: string;
   readonly clientSecretEnv: string;
+  /** Asked for beside `openid profile email`, which are always asked. */
+  readonly scopes?: readonly string[];
 }
 
 /** What the sign-in code is configured with: the provider with the `sso` mode, and with that mode alone. */
 export type SignInSettings = { readonly mode: 'sso'; readonly sso: SsoSettings } | { readonly mode: 'user_based' };
+
+/** The page of the app a person came from; judged before it is kept. */
+export const ssoLoginRequestSchema = z.strictObject({ returnPath: z.string().max(2048).optional() });
+
+export type SsoLoginRequest = z.infer<typeof ssoLoginRequestSchema>;
+
+/** The provider's address to go to, or why there is none, with the reference support finds it by. */
+export const ssoLoginResponseSchema = z.discriminatedUnion('outcome', [
+  z.strictObject({ outcome: z.literal('redirect'), authorizationUrl: z.string().min(1) }),
+  z.strictObject({ outcome: z.enum(['failed', 'timeout', 'busy']), traceId: z.string().min(1) }),
+]);
+
+export type SsoLoginResponse = z.infer<typeof ssoLoginResponseSchema>;
 
 /** An authority after `//` with no `@`, and only the characters RFC 3986 allows elsewhere, a fragment left out. */
 const WRITTEN_ADDRESS = /^https?:\/\/[A-Za-z0-9\-._~!$&'()*+,;=%:[\]]+([/?][A-Za-z0-9\-._~!$&'()*+,;=%:@/?[\]]*)?$/i;

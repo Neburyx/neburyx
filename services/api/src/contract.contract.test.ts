@@ -15,6 +15,7 @@ import { TestExecutor } from './testing/gate.js';
 import { testSourceGate } from './testing/source-gate.js';
 import { parseMapping } from './mapping/load.js';
 import { baseSource, fileOf } from './testing/mapping.js';
+import { SSO_SECRET_ENV } from './testing/sign-in-mapping.js';
 
 const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
@@ -29,7 +30,8 @@ async function productionApp(): ReturnType<typeof buildApp> {
   const executor = new TestExecutor(() => Promise.resolve(entityRows(plainNode(['NodeA'], { id: 'A-1' }))));
   // the sign-in code with no server settings: its routes are mounted and no request is checked
   const identity = createIdentityExtension();
-  await identity.configure?.({}, { OIDC_CLIENT_SECRET: 'synthetic-client-secret' }, { sourceIds: [], signIn: { mode: 'sso', sso: { issuer: 'https://id.example.test', clientId: 'neburyx', clientSecretEnv: 'OIDC_CLIENT_SECRET' }, publicOrigin: 'http://localhost:8080' } });
+  const sso = { issuer: 'https://id.example.test', clientId: 'neburyx', clientSecretEnv: 'OIDC_CLIENT_SECRET' };
+  await identity.configure?.({}, SSO_SECRET_ENV, { sourceIds: [], signIn: { mode: 'sso', sso, publicOrigin: 'http://localhost:8080' } });
   return buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, sourceTester: fakeSourceTester(mapping).tester, gate: testSourceGate(mapping, { executor }).gate, identity });
 }
 

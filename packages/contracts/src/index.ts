@@ -21,7 +21,7 @@ export type { AgentRunAuditDetail, SchemaReadsCost, AssistantStepAuditDetail, As
 export { editionSchema, meResponseSchema, permittedSourceSchema, roleSchema } from './me.js';
 export { openedInviteSchema, redeemLinkRequestSchema, type OpenedInvite, type RedeemLinkRequest } from './account-links.js';
 export { localLoginRequestSchema, localLoginResponseSchema, localMfaRequestSchema, type LocalLoginRequest, type LocalLoginResponse, type LocalMfaRequest } from './local-sign-in.js';
-export { identityModeSchema, isProviderAddress, SIGN_IN_MODES, signInFactsSchema, type IdentityMode, type SignInFacts, type SignInSettings, type SsoSettings } from './sign-in.js';
+export { identityModeSchema, isProviderAddress, SIGN_IN_MODES, signInFactsSchema, ssoLoginRequestSchema, ssoLoginResponseSchema, type IdentityMode, type SignInFacts, type SignInSettings, type SsoLoginRequest, type SsoLoginResponse, type SsoSettings } from './sign-in.js';
 export type { MeResponse } from './me.js';
 export { PREFERENCE_KEYS, preferencesResponseSchema, preferencesSchema, preferencesWriteRequestSchema, tourPreferenceSchema } from './preferences.js';
 export type { Preferences, PreferencesResponse, PreferencesWriteRequest } from './preferences.js';

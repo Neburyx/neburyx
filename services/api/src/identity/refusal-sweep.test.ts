@@ -161,7 +161,7 @@ describe('a request that names nobody', () => {
     const declared = declaredRefusals();
     const started = await aiApp(nobody().resolver);
     const registered = registeredRoutesOf(started.app).filter((route) => route.method !== 'HEAD');
-    // sign-out and the redeeming of links are registered only with the sign-in code, which this application does not load
+    // the sign-in routes are registered only with the sign-in code, which this application does not load
     expect(registered.map((route) => `${route.method} ${route.url}`).sort()).toEqual([...declared.keys()].filter((label) => !label.startsWith('POST /v1/auth/')).sort());
     for (const route of registered) {
       const label = `${route.method} ${route.url}`;

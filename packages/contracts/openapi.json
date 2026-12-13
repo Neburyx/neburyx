@@ -155,6 +155,55 @@
         }
       }
     },
+    "/v1/auth/oidc/login": {
+      "post": {
+        "operationId": "startSingleSignOn",
+        "summary": "Start a sign-in at the identity provider",
+        "description": "Public. Registered only in the sso mode. The request carries the pre-session cookie, its proof and the public origin. The answer gives the provider's address for the code flow with PKCE and sets the cookie that binds the sign-in to this browser for 10 minutes, or says why there is none, with the reference support finds it by.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SsoLoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The address to go to (redirect), or failed, timeout or busy with a trace ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoLoginResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A body that is not the request: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The pre-session cookie, its proof or the origin is missing or wrong, or the connection may not carry a sign-in (ACCESS_DENIED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/local/login": {
       "post": {
         "operationId": "signInWithPassword",
@@ -12940,6 +12989,60 @@
           "syntheticData"
         ],
         "additionalProperties": false
+      },
+      "SsoLoginRequest": {
+        "type": "object",
+        "properties": {
+          "returnPath": {
+            "type": "string",
+            "maxLength": 2048
+          }
+        },
+        "additionalProperties": false
+      },
+      "SsoLoginResponse": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "string",
+                "const": "redirect"
+              },
+              "authorizationUrl": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "outcome",
+              "authorizationUrl"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "failed",
+                  "timeout",
+                  "busy"
+                ]
+              },
+              "traceId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "outcome",
+              "traceId"
+            ],
+            "additionalProperties": false
+          }
+        ]
       },
       "RedeemLinkRequest": {
         "anyOf": [

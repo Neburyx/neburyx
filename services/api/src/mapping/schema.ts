@@ -263,10 +263,15 @@ export const sourceConnectionSchema = sourceSchema.pick({ id: true, uri: true, d
 
 /** How a person is identified. With no `mode` there is no sign-in, and `organization` alone changes nothing. */
 // `server`, `auth.session`, `auth.lockout` and `auth.sign_in_limits` are read only where a mode is set, by the code that uses them, which names a bad key and never its value
+const MAX_SCOPES = 20;
+const MAX_SCOPE_LENGTH = 256;
+
 const ssoSettingsSchema = z.strictObject({
   issuer: z.string().max(2048).refine((address) => isProviderAddress(address) && !address.includes('?'), { message: 'must be an https address, or http on this machine, with no user name, password, query or fragment' }),
   client_id: name.refine((text) => !/[\u0000-\u001f\u007f-\u009f]/.test(text), { message: 'must hold no control character' }),
   client_secret_env: envName,
+  // a scope token of RFC 6749 §3.3
+  scopes: z.array(z.string().max(MAX_SCOPE_LENGTH).regex(/^[\x21\x23-\x5B\x5D-\x7E]+$/, { message: 'must be a scope name, with no space, quote or backslash' })).max(MAX_SCOPES).optional(),
 });
 
 const authSettingsSchema = z.strictObject({ mode: z.enum(SIGN_IN_MODES).optional(), organization: description.optional(), session: z.unknown().optional(), lockout: z.unknown().optional(), sign_in_limits: z.unknown().optional(), totp_key_env: envName.optional(), sso: ssoSettingsSchema.optional() }).superRefine((auth, context) => {

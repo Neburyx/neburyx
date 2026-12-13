@@ -1,0 +1,97 @@
+import { isProviderAddress, type SsoSettings } from '@neburyx/contracts';
+import * as client from 'openid-client';
+
+const CALL_TIMEOUT_SECONDS = 5;
+const CLOCK_TOLERANCE_SECONDS = 60;
+const STANDARD_SCOPES = ['openid', 'profile', 'email'];
+const USED_ENDPOINTS = ['authorization_endpoint', 'token_endpoint', 'jwks_uri'] as const;
+
+export type ProviderOutcome = 'failed' | 'timeout';
+
+interface AuthorizationStart {
+  readonly redirectUri: string;
+  readonly state: string;
+  readonly nonce: string;
+  readonly verifier: string;
+}
+
+export interface OidcProvider {
+  /** The address that starts the code flow with PKCE at the provider. */
+  authorizationUrl(start: AuthorizationStart): Promise<string>;
+}
+
+const MAX_CAUSES = 5;
+const CODE = /^[A-Za-z0-9_]{1,64}$/;
+const ENDPOINT_REFUSED = 'OIDC_ENDPOINT_REFUSED';
+
+/** The error and what caused it: the client library re-wraps a timeout that cuts a body short, and a network failure says why only there. */
+function chainOf(error: unknown): Error[] {
+  const chain: Error[] = [];
+  for (let at = error; at instanceof Error && chain.length < MAX_CAUSES; at = at.cause) chain.push(at);
+  return chain;
+}
+
+const codeIn = (error: Error): string | undefined => ('code' in error && typeof error.code === 'string' && CODE.test(error.code) ? error.code : undefined);
+
+/** Whether a failed call to the provider ran out of time. */
+export function providerOutcomeOf(error: unknown): ProviderOutcome {
+  return chainOf(error).some((cause) => cause.name === 'TimeoutError' || codeIn(cause) === 'OAUTH_TIMEOUT') ? 'timeout' : 'failed';
+}
+
+/** A fixed code for the log: a message or a value of an error may quote what the provider sent. */
+export function providerFailureCodeOf(error: unknown): string {
+  return chainOf(error).map(codeIn).find((code) => code !== undefined) ?? 'UNKNOWN';
+}
+
+/** The method the provider says it takes; one that says nothing takes `client_secret_basic`. */
+function clientAuthentication(secret: string): client.ClientAuth {
+  const basic = client.ClientSecretBasic(secret);
+  const post = client.ClientSecretPost(secret);
+  return (as, metadata, body, headers) => {
+    const methods = as.token_endpoint_auth_methods_supported;
+    (methods === undefined || methods.includes('client_secret_basic') ? basic : post)(as, metadata, body, headers);
+  };
+}
+
+/** The provider is looked up at the first call that needs it and kept from then on; a failed look-up is tried again at the next. */
+export function createOidcProvider({ settings, clientSecret, fetch }: { readonly settings: SsoSettings; readonly clientSecret: string; readonly fetch?: client.CustomFetch }): OidcProvider {
+  const issuer = new URL(settings.issuer);
+  const scope = [...new Set([...STANDARD_SCOPES, ...(settings.scopes ?? [])])].join(' ');
+  let discovered: Promise<client.Configuration> | undefined;
+
+  const discover = async (): Promise<client.Configuration> => {
+    const configuration = await client.discovery(issuer, settings.clientId, { [client.clockTolerance]: CLOCK_TOLERANCE_SECONDS }, clientAuthentication(clientSecret), {
+      timeout: CALL_TIMEOUT_SECONDS,
+      // the ID token's signature is checked even though it arrives over TLS; `http` is a provider on this machine only
+      execute: [client.enableNonRepudiationChecks, ...(issuer.protocol === 'http:' ? [client.allowInsecureRequests] : [])],
+      ...(fetch === undefined ? {} : { [client.customFetch]: fetch }),
+    });
+    const metadata = configuration.serverMetadata();
+    for (const name of USED_ENDPOINTS) {
+      const endpoint = metadata[name];
+      if (endpoint === undefined || !isProviderAddress(endpoint)) throw Object.assign(new Error(`the provider's ${name} is not an address that may be used`), { code: ENDPOINT_REFUSED });
+    }
+    return configuration;
+  };
+
+  const configured = (): Promise<client.Configuration> =>
+    (discovered ??= discover().catch((error: unknown) => {
+      discovered = undefined;
+      throw error;
+    }));
+
+  return {
+    async authorizationUrl({ redirectUri, state, nonce, verifier }) {
+      const configuration = await configured();
+      const address = client.buildAuthorizationUrl(configuration, {
+        redirect_uri: redirectUri,
+        scope,
+        state,
+        nonce,
+        code_challenge: await client.calculatePKCECodeChallenge(verifier),
+        code_challenge_method: 'S256',
+      });
+      return address.href;
+    },
+  };
+}

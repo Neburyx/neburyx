@@ -44,6 +44,7 @@
     "@neburyx/ee-auth": "workspace:*",
     "@neburyx/ee-evidence": "workspace:*",
     "@neburyx/test-containers": "workspace:*",
+    "@neburyx/test-idp": "workspace:*",
     "@neburyx/test-neo4j": "workspace:*",
     "@testcontainers/neo4j": "12.2.1",
     "@testcontainers/postgresql": "12.2.1",

@@ -21,6 +21,9 @@ import { sessionCleanupTask } from './sessions/cleanup-task.js';
 import { createSessionResolver } from './sessions/resolver.js';
 import { parseSessionSettings, type SessionLimits } from './sessions/settings.js';
 import { configureSignIn } from './settings.js';
+import { createPendingSignIns } from './sso/pending.js';
+import { createOidcProvider } from './sso/provider.js';
+import { createSsoRoutes } from './sso/routes.js';
 import { createSessionStore, type SessionStore } from './sessions/store.js';
 import { parseThrottlingSettings } from './sign-in-limits/settings.js';
 import { createMemorySignInThrottle, type SignInThrottle } from './sign-in-limits/throttle.js';
@@ -106,10 +109,14 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
     return { pool: database.pool, totpKey: accounts.totpKey, hashing, challenges, sessions: store, writer, refusalAudit: signInRefusalAudit, onUnrecorded, https, lockout, throttle, onLocked: (account, traceId) => announceLockout(signInRefusalAudit, logger, account, traceId) };
   });
 
+  const keptRoutes = [signOut, redeem, ...localSignIn];
+  // the application reads the routes when it is built, after `configure` has added those of the mode
+  const signInRoutes: SignInRoute[] = [...keptRoutes];
+
   return {
     name: 'identity',
     routeGroups: [],
-    signInRoutes: [signOut, redeem, ...localSignIn],
+    signInRoutes,
     commands: [createAdminCommand([inviteSubcommand, ...accountSubcommands()])],
     migrationsDirectory: MIGRATIONS_DIRECTORY,
     attachLogger: (given) => {
@@ -140,6 +147,11 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
       const { origin, protocol } = new URL(signIn.publicOrigin);
       const preSession = createPreSessionValues();
       configured = { https: protocol === 'https:', limits: session.limits, checks: createRequestChecks({ origin, preSession }), preSession, organization: signIn.organization, accounts, lockout: throttling.lockout, throttle };
+      signInRoutes.length = keptRoutes.length;
+      if (signIn.mode === 'sso') {
+        const clientOfProvider = createOidcProvider({ settings: signIn.sso, clientSecret: env[signIn.sso.clientSecretEnv] ?? '' });
+        signInRoutes.push(...createSsoRoutes({ publicOrigin: origin, provider: clientOfProvider, pending: createPendingSignIns(), audit: () => audit, logger: () => logger }));
+      }
       return { ok: true };
     },
     principalResolver: () => createSessionResolver({ checks: { sessionToken: (cookie) => settled().checks.sessionToken(cookie) }, store }),

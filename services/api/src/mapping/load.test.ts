@@ -311,6 +311,12 @@ describe('the auth section', () => {
 
   const provider = (issuer: string) => ({ mode: 'sso', sso: { ...SSO_PROVIDER, issuer } });
 
+  it('keeps the listed scopes as they are written', () => {
+    const scopes = ['groups', 'urn:example:scope', 'openid'];
+
+    expect(parseMapping(withAuth({ mode: 'sso', sso: { ...SSO_PROVIDER, scopes } }), 'neburyx.yaml').auth).toMatchObject({ sso: { scopes } });
+  });
+
   it.each(['https://id.example.test/tenant/v2.0', 'http://localhost:9400', 'http://127.0.0.1:9400', 'http://[::1]:9400'])('accepts sso with the issuer %s', (issuer) => {
     expect(parseMapping(withAuth(provider(issuer)), 'neburyx.yaml').auth).toEqual({ mode: 'sso', sso: { issuer, clientId: SSO_PROVIDER.client_id, clientSecretEnv: SSO_PROVIDER.client_secret_env } });
   });
@@ -344,6 +350,12 @@ describe('the auth section', () => {
 
   it.each([
     ['sso with no provider', { mode: 'sso' }, 'auth.sso'],
+    ['a scope with a space', { mode: 'sso', sso: { ...SSO_PROVIDER, scopes: ['groups offline_access'] } }, 'auth.sso.scopes[0]'],
+    ['a scope with a quote', { mode: 'sso', sso: { ...SSO_PROVIDER, scopes: ['groups', '"x"'] } }, 'auth.sso.scopes[1]'],
+    ['an empty scope', { mode: 'sso', sso: { ...SSO_PROVIDER, scopes: [''] } }, 'auth.sso.scopes[0]'],
+    ['more scopes than are taken', { mode: 'sso', sso: { ...SSO_PROVIDER, scopes: Array.from({ length: 21 }, (_, index) => `scope-${index}`) } }, 'auth.sso.scopes'],
+    ['a scope longer than is taken', { mode: 'sso', sso: { ...SSO_PROVIDER, scopes: ['a'.repeat(257)] } }, 'auth.sso.scopes[0]'],
+    ['scopes that are not a list', { mode: 'sso', sso: { ...SSO_PROVIDER, scopes: 'groups' } }, 'auth.sso.scopes'],
     ['a provider with no issuer', { mode: 'sso', sso: { ...SSO_PROVIDER, issuer: undefined } }, 'auth.sso.issuer'],
     ['a provider with no client', { mode: 'sso', sso: { ...SSO_PROVIDER, client_id: undefined } }, 'auth.sso.client_id'],
     ['a provider with no secret variable', { mode: 'sso', sso: { ...SSO_PROVIDER, client_secret_env: undefined } }, 'auth.sso.client_secret_env'],
