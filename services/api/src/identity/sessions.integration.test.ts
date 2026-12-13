@@ -102,9 +102,10 @@ describe('the person of a request', () => {
     const expired = await api.issued();
     const revoked = await api.issued();
     const ofDisabled = await api.issued(BEA);
-    const newest = (column: string, value: string, offset: number) => rows(api.database.ownerUrl, `UPDATE sessions SET ${column} = ${value} WHERE id = (SELECT id FROM sessions ORDER BY created_at DESC OFFSET ${offset} LIMIT 1)`);
-    await newest('idle_expires_at', `now() - interval '1 second'`, 2);
-    await newest('revoked_at', 'now()', 1);
+    // named by token, and ended well in the past: neither the order two sessions were made in nor the gap between the database's clock and the application's decides which session is which
+    const end = (column: string, value: string, token: string) => rows(api.database.ownerUrl, `UPDATE sessions SET ${column} = ${value} WHERE id = sha256(convert_to('${token}', 'UTF8')) RETURNING id`);
+    expect(await end('idle_expires_at', `now() - interval '1 hour'`, expired)).toHaveLength(1);
+    expect(await end('revoked_at', 'now()', revoked)).toHaveLength(1);
     await rows(api.database.ownerUrl, `UPDATE users SET status = 'disabled' WHERE id = '${BEA}'`);
     const unknown = `${'z'.repeat(42)}A`;
     const cookies = [undefined, '', `nbx_session=${unknown}`, `nbx_session=${expired}`, `nbx_session=${revoked}`, `nbx_session=${ofDisabled}`, 'nbx_session=short', `__Host-nbx_session=${live}`, `nbx_session=${live}; nbx_session=${live}`];
