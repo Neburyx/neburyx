@@ -149,6 +149,28 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:integration
 
+  # The identity tests of the accounts package, the application and the browser, by the one command a person runs; no other job runs them.
+  identity:
+    runs-on: ubuntu-26.04
+    steps:
+      - run: |
+          docker version
+          docker compose version
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      # The cache key names the Playwright version in package.json of tools/ux; change both together.
+      - uses: actions/cache@v4.2.3
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.64.1-${{ runner.os }}
+      - run: pnpm --filter @neburyx/ux-tests exec playwright install chromium
+        timeout-minutes: 10
+      - run: pnpm test:identity
+
   changes:
     runs-on: ubuntu-26.04
     outputs:
@@ -289,6 +311,8 @@ jobs:
       - run: pnpm --filter @neburyx/ux-tests exec playwright install chromium
         timeout-minutes: 10
       - run: pnpm test:ux --project=laptop-1440 --project=laptop-1280 --shard=${{ matrix.shard }}/3
+        env:
+          NBX_UX_WITHOUT_IDENTITY: '1'
       - uses: actions/upload-artifact@v4.6.2
         if: always()
         with:

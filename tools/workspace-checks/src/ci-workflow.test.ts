@@ -90,6 +90,19 @@ describe('CI workflow', () => {
     expect(script === 'knip' || Object.keys(rootScripts).includes(script)).toBe(true);
   });
 
+  it('runs the identity tests by their one command in a job of their own, with the browser it needs', () => {
+    expect(workflow.jobs['identity']?.steps.map((step) => step.uses?.split('@')[0] ?? step.run)).toEqual([
+      PRINT_DOCKER_VERSIONS,
+      'actions/checkout',
+      'actions/setup-node',
+      'corepack enable',
+      'pnpm install --frozen-lockfile',
+      'actions/cache',
+      'pnpm --filter @neburyx/ux-tests exec playwright install chromium',
+      'pnpm test:identity',
+    ]);
+  });
+
   it('runs the unit tests in a job per group of packages, each ending with the root script of its group', () => {
     const job = workflow.jobs['unit'];
     expect(job?.strategy?.['fail-fast']).toBe(false);
@@ -103,8 +116,8 @@ describe('CI workflow', () => {
     const names = packages.map((pkg) => pkg.name);
     const EXACT: Record<string, string> = {
       web: 'pnpm build:deps && pnpm --workspace-concurrency=1 --fail-if-no-match --filter @neburyx/web test',
-      api: 'pnpm build:deps && pnpm --workspace-concurrency=1 --fail-if-no-match --filter @neburyx/api test',
-      rest: 'pnpm build:deps && pnpm --workspace-concurrency=1 --fail-if-no-match --filter "!@neburyx/web" --filter "!@neburyx/api" --filter "!neburyx" test',
+      api: 'pnpm build:deps && pnpm --workspace-concurrency=1 --fail-if-no-match --filter @neburyx/api test:except-identity',
+      rest: 'pnpm build:deps && pnpm --workspace-concurrency=1 --fail-if-no-match --filter "!@neburyx/web" --filter "!@neburyx/api" --filter "!neburyx" --filter "!@neburyx/ee-auth" test',
     };
     const selected = (group: string): string[] => {
       const script = rootScripts[`test:unit:${group}`] ?? '';
@@ -115,12 +128,14 @@ describe('CI workflow', () => {
       const taken = filters.filter((filter) => !filter.startsWith('!'));
       return taken.length > 0 ? taken : names.filter((name) => !left.includes(name));
     };
-    const all = ['web', 'api', 'rest'].flatMap(selected);
+    // the tests of this package are run by the identity job, through `pnpm test:identity`, and in no group
+    expect(rootScripts['test:identity']).toContain('--filter @neburyx/ee-auth test');
+    const all = [...['web', 'api', 'rest'].flatMap(selected), '@neburyx/ee-auth'];
     expect([...all].sort()).toEqual([...names].sort());
   });
 
   it('defines exactly these jobs, and none of them runs the Neo4j tests: those run against the developer\'s Neo4j server', () => {
-    expect(Object.keys(workflow.jobs).sort()).toEqual(['build', 'changes', 'compose', 'compose-images', 'contract', 'dco', 'image', 'integration', 'kit-artifacts', 'kit-contracts', 'licences', 'lint', 'quickstart', 'typecheck', 'unit', 'unused-code', 'ux', 'ux-benchmark']);
+    expect(Object.keys(workflow.jobs).sort()).toEqual(['build', 'changes', 'compose', 'compose-images', 'contract', 'dco', 'identity', 'image', 'integration', 'kit-artifacts', 'kit-contracts', 'licences', 'lint', 'quickstart', 'typecheck', 'unit', 'unused-code', 'ux', 'ux-benchmark']);
     const runs = Object.values(workflow.jobs).flatMap((job) => job.steps.flatMap((step) => step.run ?? []));
     expect(runs.filter((run) => run.includes('test:neo4j'))).toEqual([]);
   });

@@ -1,0 +1,110 @@
+# Identity suite
+
+One command runs the identity tests of the accounts package, the application and the browser:
+
+```bash
+pnpm test:identity
+```
+
+It needs Docker (the tests start Postgres) and the browser of `pnpm test:ux`. CI runs it in the `identity` job, and
+those tests run in no other job.
+
+The register below says what proves each case. A test of this package fails when a named test is gone, when the
+command does not run its file, when CI does not run the command, or when a case has no row. The command ends by
+printing what is not proved yet. A case that is proved in one mode and not yet in another has a row in each table.
+The mode `no mode` marks a test that runs with no identity mode, with test principals where it needs a person.
+
+A browser spec of sign-in is named `tools/ux/tests/identity-*.spec.ts`. The command runs the specs of that name and the
+`ux` jobs of CI leave them out, so a spec of sign-in under another name is not part of the suite.
+
+The time the password step takes is not checked by a test; it is measured on the built image.
+
+## Proved
+
+| Case | Mode | File | Test |
+|---|---|---|---|
+| A local sign-in needs a password and an authenticator code | user-based | `services/api/src/identity/local-sign-in.integration.test.ts` | goes from an invite to the person |
+| A local sign-in needs a password and an authenticator code | user-based | `services/api/src/identity/local-sign-in.integration.test.ts` | is answered the same whatever was wrong |
+| An authenticator code is accepted once | user-based | `services/api/src/identity/local-sign-in.integration.test.ts` | takes one code once, even from two requests at the same moment |
+| An invite link works once and expires | user-based | `services/api/src/identity/redeem.integration.test.ts` | then makes one account, once, with no session |
+| An invite link works once and expires | user-based | `services/api/src/identity/redeem.integration.test.ts` | makes one account of two calls at once |
+| An invite link works once and expires | user-based | `services/api/src/identity/redeem.integration.test.ts` | gives the name a new invite and the old link nothing |
+| Disabling an account ends its sessions | user-based | `services/api/src/identity/account-refusal.integration.test.ts` | is refused from then on where the person signed in with a password and a code |
+| Disabling an account ends its sessions | SSO | `services/api/src/identity/account-refusal.integration.test.ts` | is refused from then on in SSO mode |
+| A restart refuses an earlier sign-in challenge | user-based | `services/api/src/identity/local-sign-in.integration.test.ts` | is what a challenge gets after five minutes, and after a restart |
+| Every route refuses a request with no session | both | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route that needs a person |
+| Every route refuses a request with no session | user-based | `services/api/src/identity/sessions.integration.test.ts` | answers 401 to an ended session that shows its proof |
+| Every route refuses a person with no role | both | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts |
+| One person reaches nothing of another’s private work | no mode | `services/api/src/identity/saved-work-isolation.integration.test.ts` | answers another person by ID exactly as an unknown ID does |
+| One person reaches nothing of another’s private work | no mode | `services/api/src/identity/saved-evidence-isolation.integration.test.ts` | and another person can do none of it, by ID or by list |
+| Passwords are stored as Argon2id hashes and authenticator secrets are encrypted | no mode | `ee/auth/src/password/password.test.ts` | carries its parameters and its own salt, and verifies that password alone |
+| Passwords are stored as Argon2id hashes and authenticator secrets are encrypted | no mode | `ee/auth/src/authenticator/authenticator.test.ts` | opens with its key and context, and holds no copy of the secret |
+| Passwords are stored as Argon2id hashes and authenticator secrets are encrypted | user-based | `services/api/src/identity/redeem.integration.test.ts` | then makes one account, once, with no session |
+| No password, code, token or cookie is in a row or a log line | user-based | `services/api/src/identity/local-sign-in.integration.test.ts` | is no password, code, challenge or session token in any row or log line |
+| The password step answers the same whoever is named | user-based | `services/api/src/identity/local-sign-in.integration.test.ts` | answers every name alike, and counts only the wrong password of an account that can sign in |
+| The password step answers the same whoever is named | user-based | `services/api/src/identity/local-sign-in.integration.test.ts` | verifies one password whoever is named |
+| A change of credentials ends a sign-in in progress | user-based | `services/api/src/identity/local-sign-in.integration.test.ts` | spends no code of credentials that changed since the password step |
+| A change of credentials ends a sign-in in progress | user-based | `services/api/src/identity/account-refusal.integration.test.ts` | stays refused for a password step taken before a disable and an enable |
+| The session token is only in the cookie, stored hashed and revocable, and every change needs its proof | user-based | `services/api/src/identity/local-sign-in.integration.test.ts` | goes from an invite to the person |
+| The session token is only in the cookie, stored hashed and revocable, and every change needs its proof | user-based | `services/api/src/identity/local-sign-in.integration.test.ts` | is no password, code, challenge or session token in any row or log line |
+| The session token is only in the cookie, stored hashed and revocable, and every change needs its proof | user-based | `services/api/src/identity/sessions.integration.test.ts` | ends that session alone, clears both cookies and records it once |
+| The session token is only in the cookie, stored hashed and revocable, and every change needs its proof | user-based | `services/api/src/identity/sessions.integration.test.ts` | changes nothing until the request shows the proof |
+| A link token travels in the fragment and no page sends a referrer | no mode | `services/api/src/identity/request-checks.test.ts` | are on every answer, errors, web files and unknown paths included |
+| A link token travels in the fragment and no page sends a referrer | user-based | `services/api/src/identity/invite.integration.test.ts` | stores one invite with the hash of its token, records it and prints the link once |
+| The last active Administrator stays | SSO | `services/api/src/identity/account-service.integration.test.ts` | keeps one of two disabled at the same moment |
+| The last active Administrator stays | user-based | `services/api/src/identity/account-commands.integration.test.ts` | acts on the account the acceptance made when that is first |
+| An installation keeps the identity mode of its first start | both | `services/api/src/identity/start.integration.test.ts` | from the first start on, and the same mode starts again |
+| An installation keeps the identity mode of its first start | both | `services/api/src/identity/start.integration.test.ts` | with both named and changes no record |
+| An installation keeps the identity mode of its first start | SSO | `services/api/src/identity/start.integration.test.ts` | refused at the start of the server, prints that one message and no address or password |
+| An installation keeps the identity mode of its first start | both | `services/api/src/identity/start.integration.test.ts` | lets only the server whose mode is stored listen when two start at once on an empty database |
+| With no identity mode the application behaves as without sign-in | no mode | `services/api/src/identity/sessions.integration.test.ts` | with no mode mounts no sign-out, adds no header and no task |
+| An installation without sign-in keeps its work through an upgrade | no mode | `services/api/src/identity/start.integration.test.ts` | keeps the saved work of a database an earlier release set up, started with no mode |
+| Failed authenticator codes count toward a lockout | user-based | `services/api/src/identity/sign-in-throttling.integration.test.ts` | by wrong passwords and wrong codes together, once, and says so to no one |
+| A restart clears request counts and keeps a lockout | user-based | `services/api/src/identity/sign-in-throttling.integration.test.ts` | starts again after a restart, which also ends a sign-in in progress |
+| A restart clears request counts and keeps a lockout | user-based | `services/api/src/identity/sign-in-throttling.integration.test.ts` | by wrong passwords and wrong codes together, once, and says so to no one |
+| Lockout and request limits, read through trusted proxies only | user-based | `services/api/src/identity/sign-in-throttling.integration.test.ts` | by wrong passwords and wrong codes together, once, and says so to no one |
+| Lockout and request limits, read through trusted proxies only | user-based | `services/api/src/identity/sign-in-throttling.integration.test.ts` | holds one name to its limit, in any case, whether or not anybody has it |
+| Lockout and request limits, read through trusted proxies only | user-based | `services/api/src/identity/sign-in-throttling.integration.test.ts` | holds one address to its limit, whatever it says it forwards for |
+| Lockout and request limits, read through trusted proxies only | user-based | `services/api/src/identity/sign-in-throttling.integration.test.ts` | counts the clients behind a trusted proxy apart |
+| Lockout and request limits, read through trusted proxies only | user-based | `services/api/src/identity/sign-in-throttling.integration.test.ts` | says it is busy once everybody together reaches the limit, and records none of it |
+| Lockout and request limits, read through trusted proxies only | user-based | `services/api/src/identity/sign-in-throttling.integration.test.ts` | holds a name and everybody to their limits also behind a trusted proxy |
+| Every identity screen is usable by keyboard at laptop size | user-based | `tools/ux/tests/identity-menu.spec.ts` | shows who is signed in, opens the menu above the block by keyboard and returns focus on Escape |
+
+## Run once per epic
+
+Runs that need more than CI has. Each row names the run that was made: a date, the commit and the image.
+
+| Case | Mode | File | Test | Recorded run |
+|---|---|---|---|---|
+
+## Pending
+
+| Case | Mode | Missing |
+|---|---|---|
+| Single sign-on maps the provider’s groups to roles | SSO | single sign-on and the group mapping |
+| The break-glass account signs in with a password and an authenticator code | SSO | the break-glass account |
+| An authenticator code is accepted once | SSO | the break-glass account |
+| A recovery link works once and expires | user-based | recovery links |
+| The break-glass account is the only local sign-in with single sign-on, is never locked and is audited | SSO | the break-glass account |
+| A disabled single sign-on account gets no session from a valid provider response | SSO | single sign-on |
+| Every route refuses a disabled person and a person with no role, signed in for real | both | a sweep of the routes with sessions from a real sign-in of each mode |
+| One person reaches nothing of another’s private work | both | a run with sessions from a real sign-in of each mode, and teams with single sign-on |
+| No secret of any flow is in a log, an audit event or a table | both | one run through every flow |
+| A change of credentials ends a sign-in in progress | user-based | recovery links and password change |
+| Lockout and request limits, read through trusted proxies only | SSO | the break-glass account |
+| A recovery needs the other factor | user-based | recovery links |
+| The break-glass account is throttled, limited to allowed addresses and alerts | SSO | the break-glass account |
+| Single sign-on checks issuer, audience, nonce, signature, state and lifetime | SSO | single sign-on |
+| A new installation signs in its first person | both | a test of a new installation up to the first sign-in of each mode |
+| Single sign-on works against an independent identity provider | SSO | the run against Keycloak |
+| Sign-in and sign-out work in a real browser against the real application | both | the sign-in pages, single sign-on and the run of the two paths |
+| Every identity screen is usable by keyboard at laptop size | both | the screens sign-in, code, accept invite, recovery, password change, session ended, no access, too many attempts and break-glass, and the menu with single sign-on, with their browser tests |
+| No password, code, token or cookie is in a row or a log line | SSO | single sign-on (client secret, state, nonce, verifier) |
+| An authenticator code is accepted once | user-based | recovery links |
+| An authenticator code is accepted once | user-based | password change |
+| A change of credentials ends a sign-in in progress | SSO | the replacement of the break-glass account |
+| A link token travels in the fragment and no page sends a referrer | user-based | recovery links |
+| The session token is only in the cookie, stored hashed and revocable, and every change needs its proof | SSO | single sign-on |
+| Passwords are stored as Argon2id hashes and authenticator secrets are encrypted | SSO | the break-glass account |
+| Failed authenticator codes count toward a lockout | user-based | recovery links |
+| Failed authenticator codes count toward a lockout | user-based | password change |

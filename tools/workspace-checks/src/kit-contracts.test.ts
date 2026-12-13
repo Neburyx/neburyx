@@ -172,10 +172,10 @@ describe('the allowlist test of the Assistant', () => {
     expect(allowlistProblems(script.replaceAll(ALLOWLIST, 'src/other.test.ts'))).toEqual([`the run under the pack banking-fraud does not name ${ALLOWLIST}`, `the run under the pack insurance-claims does not name ${ALLOWLIST}`]);
   });
 
-  it('is reached by the unit job: its rest group runs the test script of every package but the web client, the API and the root', () => {
+  it('is reached by the unit job: its rest group runs the test script of every package but the web client, the API, the accounts package (the identity job runs it) and the root', () => {
     const ci = workflowSchema.parse(parse(read('.github', 'workflows', 'ci.yml')));
     expect(unitSchema.parse(ci.jobs['unit']).steps.at(-1)?.run).toBe('pnpm test:unit:${{ matrix.group }}');
-    expect(scriptsOf()['test:unit:rest']).toBe('pnpm build:deps && pnpm --workspace-concurrency=1 --fail-if-no-match --filter "!@neburyx/web" --filter "!@neburyx/api" --filter "!neburyx" test');
+    expect(scriptsOf()['test:unit:rest']).toBe('pnpm build:deps && pnpm --workspace-concurrency=1 --fail-if-no-match --filter "!@neburyx/web" --filter "!@neburyx/api" --filter "!neburyx" --filter "!@neburyx/ee-auth" test');
   });
 });
 

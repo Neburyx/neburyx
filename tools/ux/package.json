@@ -7,6 +7,7 @@
     "test": "vitest run --passWithNoTests",
     "check:profile": "node scripts/check-profile.mjs",
     "test:ux": "playwright test",
+    "test:identity": "playwright test tests/identity- --pass-with-no-tests",
     "mutate": "node src/mutate.ts"
   },
   "dependencies": {

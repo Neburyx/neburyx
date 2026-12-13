@@ -19,6 +19,9 @@ const chrome = process.env['NEBURYX_UX_CHROME'];
 /** The address of a running image of the product: given, the agent-image project checks it in its own folder and no local server starts; absent, the project does not exist. */
 const image = process.env['NEBURYX_UX_IMAGE_URL'];
 
+/** Set where the identity specs run by another command (`pnpm test:identity`), so CI runs each spec once. */
+const elsewhere = process.env['NBX_UX_WITHOUT_IDENTITY'] === '1' ? [/[/\\]identity-[^/\\]*\.spec\.ts$/] : [];
+
 export default defineConfig({
   testDir: 'tests',
   fullyParallel: false,
@@ -35,8 +38,8 @@ export default defineConfig({
     image === undefined
       ? [
           // every spec at the wide size, except the benchmarks and the specs made for the narrow one; the lists are in src/widths.ts
-          { name: WIDE, testIgnore: [/benchmark/, ...ONLY_1280.map(patternOf)], use: { viewport: { width: 1440, height: 900 } } },
-          { name: NARROW, testMatch: [...WIDTH_DEPENDENT, ...ONLY_1280].map(patternOf), use: { viewport: { width: 1280, height: 720 } } },
+          { name: WIDE, testIgnore: [/benchmark/, ...ONLY_1280.map(patternOf), ...elsewhere], use: { viewport: { width: 1440, height: 900 } } },
+          { name: NARROW, testMatch: [...WIDTH_DEPENDENT, ...ONLY_1280].map(patternOf), testIgnore: elsewhere, use: { viewport: { width: 1280, height: 720 } } },
           // alone and last, so nothing else runs while a measurement is taken
           { name: BENCHMARK, testMatch: /benchmark/, dependencies: [WIDE, NARROW], use: { viewport: { width: 1280, height: 720 } } },
         ]
