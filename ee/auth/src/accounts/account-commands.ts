@@ -10,7 +10,7 @@ export type OpenAccountService = (deployment: ExtensionCommandDeployment) => { r
 
 const openAccountService: OpenAccountService = (deployment) => {
   const pool = openPool(deployment.database);
-  return { service: createAccountService({ pool, audit: deployment.audit, newId: deployment.database.newId }), close: () => pool.end() };
+  return { service: createAccountService({ pool, writer: deployment.audit, newId: deployment.database.newId }), close: () => pool.end() };
 };
 
 const SELECTORS = '<sign-in name> | --id <account id> | --email <address>';
@@ -43,7 +43,7 @@ function listed(candidates: readonly AccountCandidate[], lastChanged: boolean): 
   return candidates.map((candidate) => `  ${candidate.id}  ${printable(candidate.displayName)}${lastChanged && candidate.status === 'disabled' ? `  (Last changed ${candidate.lastChanged.toISOString()})` : ''}\n`).join('');
 }
 
-function refusalOf(outcome: Exclude<AccountOutcome, { kind: 'done' }>, verb: 'disable' | 'enable', selector: AccountSelector): string {
+function refusalOf(outcome: Exclude<AccountOutcome, { kind: 'done' | 'invite-revoked' }>, verb: 'disable' | 'enable', selector: AccountSelector): string {
   switch (outcome.kind) {
     case 'not-found':
       return 'no account matches\n';
@@ -82,11 +82,12 @@ function accountSubcommand(verb: 'disable' | 'enable', open: OpenAccountService)
       const { service, close } = open(deployment);
       try {
         const outcome = await service[verb](selector);
-        if (outcome.kind !== 'done') {
+        if (outcome.kind !== 'done' && outcome.kind !== 'invite-revoked') {
           io.stderr.write(refusalOf(outcome, verb, selector));
           return 1;
         }
-        io.stdout.write(`account ${outcome.id} is ${verb}d\n`);
+        if (outcome.kind === 'done') io.stdout.write(`account ${outcome.id} is ${verb}d\n`);
+        if (outcome.inviteId !== undefined) io.stdout.write(`invite ${outcome.inviteId} is revoked\n`);
         return 0;
       } finally {
         await close();

@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import type { AuditSink, ExtensionLogger, ProfileExtension, RequestGuard, SignInRoute } from '@neburyx/contracts';
 import type pg from 'pg';
 import { z } from 'zod';
+import { accountSubcommands } from './accounts/account-commands.js';
 import { createAdminCommand } from './admin/command.js';
 import { readTotpKey } from './authenticator/totp-key.js';
 import { openPool } from './database.js';
@@ -103,7 +104,7 @@ export function createIdentityExtension(): ProfileExtension {
     name: 'identity',
     routeGroups: [],
     signInRoutes: [signOut, redeem, ...localSignIn],
-    commands: [createAdminCommand([inviteSubcommand])],
+    commands: [createAdminCommand([inviteSubcommand, ...accountSubcommands()])],
     migrationsDirectory: MIGRATIONS_DIRECTORY,
     attachLogger: (given) => {
       logger = given;

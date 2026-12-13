@@ -29,6 +29,20 @@ neburyx admin invite --role administrator --name "Jordan Example" jordan.example
 
 In a container, run `node entrypoint.mjs admin invite ...` in the `api` service. The command needs the settings the application starts with (`NEBURYX_CONFIG`, `DATABASE_URL` and the key variable), after the application has started once. It prints a link that works once, for 24 hours. Whoever holds the link can set up the account, so send it to the person on a channel you trust. The sign-in name is 3 to 64 of `a-z 0-9 . _ @ -`. No page accepts the link yet.
 
+### Disable and enable an account
+
+Where `auth.mode` is set, a person is shut out, or let back in, from the host:
+
+```bash
+neburyx admin disable jordan.example
+```
+
+```bash
+neburyx admin enable jordan.example
+```
+
+A local account is named by its sign-in name, any account by `--id <account id>`, and an SSO account by `--email <address>`; where several accounts match, the command lists their IDs and changes nothing. Disabling ends every session of the person and revokes their recovery links, and revokes an open invite of the sign-in name, even where no account was made yet. It keeps everything the person saved. Enabling gives back the same account, not the sessions or links. The last active Administrator and the break-glass account cannot be disabled. Both commands exit 0 when done, 1 when refused and 2 for wrong arguments.
+
 ## Dev reload
 
 `NEBURYX_DEV=1` makes the API read the mapping file (`NEBURYX_CONFIG`) again when it is saved, so a change shows in the running app with no restart; unset (the default) reads the file once, at start. Any other value is refused when the API starts. It is for development: no shipped file sets it, and it is not for production. The mapping guide describes what a save does and what is refused.

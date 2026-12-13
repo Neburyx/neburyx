@@ -42,7 +42,7 @@ beforeEach(async () => {
   expect([migrated.code, migrated.stderr]).toEqual([0, '']);
   pool = testPool(database.appUrl);
   audit = createCommandAuditStore({ databaseUrl: database.appUrl, poolSize: 2, connectionTimeoutMs: 5000, statementTimeoutMs: 5000, queryTimeoutMs: 5000, newId: uuidv7, onConnectionError: () => undefined, onWriteRefused: () => undefined });
-  service = createAccountService({ pool, audit: audit.sink, newId: uuidv7 });
+  service = createAccountService({ pool, writer: audit.sink, newId: uuidv7 });
   await account({ id: SEEDED, subject: 'local', role: 'administrator', name: 'Local user' });
   return async () => {
     await audit.close();
@@ -277,6 +277,80 @@ describe('what a disable ends', () => {
   });
 });
 
+describe('the open invite of a sign-in name', () => {
+  const invite = async (loginName: string, state: 'open' | 'used' | 'revoked' | 'expired' = 'open'): Promise<string> => {
+    const [row] = await rows(
+      database.ownerUrl,
+      `INSERT INTO user_invites (id, purpose, login_name, display_name, role, token_hash, created_by, created_at, expires_at, used_at, revoked_at)
+       VALUES (gen_random_uuid(), 'invite', $1, 'Sample Person', 'investigator', sha256(gen_random_uuid()::text::bytea), '00000000-0000-4000-8000-000000000000', now() - interval '2 days', now() + $2::interval, $3, $4) RETURNING id`,
+      [loginName, state === 'expired' ? '-1 hour' : '1 day', state === 'used' ? new Date() : null, state === 'revoked' ? new Date() : null],
+    );
+    return String(row?.['id']);
+  };
+  const revokedAt = async (id: string): Promise<unknown> => (await rows(database.ownerUrl, 'SELECT revoked_at FROM user_invites WHERE id = $1', [id]))[0]?.['revoked_at'];
+  const inviteEvent = (id: string) => ({ ...systemEvent('user.invite.revoke', id), resource_type: 'user_invite' });
+  const disable = () => service.disable({ by: 'name', value: 'Sample.Person' });
+
+  it.each([0, 1, 2])('is revoked and recorded when %i disabled accounts and no active one have the name', async (accounts) => {
+    for (let made = 0; made < accounts; made += 1) await account({ loginName: 'sample.person', status: 'disabled' });
+    const id = await invite('sample.person');
+
+    expect(await disable()).toEqual({ kind: 'invite-revoked', inviteId: id });
+
+    expect(await revokedAt(id)).toBeInstanceOf(Date);
+    expect(await events()).toEqual([expect.objectContaining(inviteEvent(id))]);
+  });
+
+  it('is revoked with the disabling of the active account of its name, both recorded', async () => {
+    const accountId = await account({ loginName: 'sample.person' });
+    const id = await invite('sample.person');
+
+    expect(await service.disable({ by: 'id', value: accountId })).toEqual({ kind: 'done', id: accountId, inviteId: id });
+
+    expect(await statusOf(accountId)).toBe('disabled');
+    expect(await events()).toEqual(expect.arrayContaining([expect.objectContaining(systemEvent('user.disable', accountId)), expect.objectContaining(inviteEvent(id))]));
+    expect(await events()).toHaveLength(2);
+  });
+
+  it.each([
+    ['the last active Administrator', { role: 'administrator' }, 'last-administrator'],
+    ['the break-glass account', { role: 'administrator', breakGlass: true }, 'break-glass'],
+  ] as const)('stays with the account of its name that is %s', async (_name, given, kind) => {
+    const accountId = await account({ loginName: 'sample.person', ...given });
+    const id = await invite('sample.person');
+
+    expect(await disable()).toEqual({ kind });
+
+    expect([await statusOf(accountId), await revokedAt(id)]).toEqual(['active', null]);
+    expect(await events()).toEqual([]);
+  });
+
+  it.each(['used', 'expired'] as const)('is not revoked once %s, and the command is refused as with no invite', async (state) => {
+    const id = await invite('sample.person', state);
+
+    expect(await disable()).toEqual({ kind: 'not-found' });
+
+    expect(await revokedAt(id)).toBeNull();
+    expect(await events()).toEqual([]);
+  });
+
+  it.each([
+    ['alone', false],
+    ['with its account', true],
+  ])('changes nothing when an event of revoking it %s cannot be written', async (_name, withAccount) => {
+    const accountId = withAccount ? await account({ loginName: 'sample.person' }) : undefined;
+    const id = await invite('sample.person');
+    // the first event of the change is stored and the invite's is refused
+    await attempt(database.ownerUrl, `ALTER TABLE audit_events ADD CONSTRAINT no_invite_events CHECK (action <> 'user.invite.revoke')`);
+
+    await expect(disable()).rejects.toThrow();
+
+    expect(await revokedAt(id)).toBeNull();
+    if (accountId !== undefined) expect(await statusOf(accountId)).toBe('active');
+    expect(await events()).toEqual([]);
+  });
+});
+
 describe('the last active Administrator', () => {
   const administrator = (given: Account = {}): Promise<string> => account({ role: 'administrator', ...given });
 
@@ -304,7 +378,7 @@ describe('the last active Administrator', () => {
     const pair = [await administrator(), await administrator()];
     await rows(database.adminUrl, `DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET default_transaction_isolation = ''repeatable read''', current_database()); END $$`);
     const fresh = testPool(database.appUrl);
-    const isolated = createAccountService({ pool: fresh, audit: audit.sink, newId: uuidv7 });
+    const isolated = createAccountService({ pool: fresh, writer: audit.sink, newId: uuidv7 });
     try {
       const outcomes = await queued(
         (holder) => holder.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify(['active-administrators'])]),

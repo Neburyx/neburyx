@@ -85,6 +85,17 @@ describe.each(['disable', 'enable'] as const)('neburyx admin %s', (verb) => {
   });
 });
 
+describe('a disable that revokes an invite', () => {
+  it.each([
+    [{ kind: 'done', id: ID, inviteId: 'invite-id' }, `account ${ID} is disabled\ninvite invite-id is revoked\n`],
+    [{ kind: 'invite-revoked', inviteId: 'invite-id' }, 'invite invite-id is revoked\n'],
+  ] as const)('says so and exits 0 when the outcome is %o', async (outcome, sentences) => {
+    const { code, stdout, stderr } = await run('disable', ['sample.person'], outcome);
+
+    expect({ code, stdout, stderr }).toEqual({ code: 0, stdout: sentences, stderr: '' });
+  });
+});
+
 describe('a selector that matches several accounts', () => {
   const lastChanged = new Date('2026-01-02T03:04:05Z');
   const outcome: AccountOutcome = {

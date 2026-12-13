@@ -2,9 +2,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ExtensionCommand, IdentityMode } from '@neburyx/contracts';
+import type { IdentityMode } from '@neburyx/contracts';
 import { openedInviteSchema } from '@neburyx/contracts';
-import { accountSubcommands, createIdentityExtension, lockSignInName } from '@neburyx/ee-auth';
+import { createIdentityExtension, lockSignInName } from '@neburyx/ee-auth';
 import { totpCode, totpStepAt } from '@neburyx/ee-auth/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAppStore } from '../app-store.js';
@@ -59,26 +59,11 @@ function mappingFile(mode: IdentityMode): string {
 }
 
 async function neburyx(database: TestDatabase, mode: IdentityMode, ...args: readonly string[]) {
-  const path = mappingFile(mode);
+  const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: mappingFile(mode), ...TOTP_ENVIRONMENT };
   let stdout = '';
   let stderr = '';
   const io = { stdout: { write: (text: string) => (stdout += text) }, stderr: { write: (text: string) => (stderr += text) } };
-  const subcommands = accountSubcommands();
-  const admin: ExtensionCommand = {
-    name: 'admin',
-    usage: 'x',
-    needsDeployment: true,
-    run: (given, env, out, deployment) => {
-      const subcommand = subcommands.find((candidate) => candidate.name === given[0]);
-      if (subcommand === undefined || deployment === undefined) throw new Error('no subcommand');
-      return subcommand.run(given.slice(1), { env, io: out, deployment });
-    },
-  };
-  const loader = {
-    load: () => Promise.resolve({ name: 'test', routeGroups: [], commands: [admin] }),
-    loadIdentity: () => Promise.resolve({ name: 'identity', routeGroups: [] }),
-  };
-  const code = await runExtensionCommand(['admin', ...args], { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: path }, io, loader);
+  const code = await runExtensionCommand(['admin', ...args], env, io, SIGN_IN.extensionLoader);
   return { code, stdout, stderr };
 }
 
@@ -176,10 +161,10 @@ async function inviting() {
   const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT };
   const { result, stderr } = await startApi(env, undefined, SIGN_IN);
   if (result.exitCode !== 0) throw new Error(stderr);
-  const invite = async (name: string) => {
+  const invite = async (name: string, role = 'investigator') => {
     let out = '';
     const io = { stdout: { write: (text: string) => (out += text) }, stderr: { write: (text: string) => (out += text) } };
-    const code = await runExtensionCommand(['admin', 'invite', '--role', 'investigator', name], env, io, SIGN_IN.extensionLoader);
+    const code = await runExtensionCommand(['admin', 'invite', '--role', role, name], env, io, SIGN_IN.extensionLoader);
     return { code, out, token: /#t=([A-Za-z0-9_-]{43})$/m.exec(out)?.[1] ?? '' };
   };
   const redeem = async (token: string) => {
@@ -245,6 +230,42 @@ describe('an enable and an invite of one sign-in name', () => {
     } finally {
       held.release(true);
       await holder.end();
+      await api.close();
+    }
+  });
+});
+
+describe('a disable and the acceptance of an invite of one name', () => {
+  it('leaves the link dead when the disable is first', async () => {
+    const api = await inviting();
+    try {
+      const invited = await api.invite('sample.person');
+
+      const run = await neburyx(api.database, 'user_based', 'disable', 'sample.person');
+
+      expect(run.code).toBe(0);
+      expect(run.stdout).toMatch(/^invite [0-9a-f-]{36} is revoked\n$/);
+      await expect(api.redeem(invited.token)).rejects.toThrow();
+      expect(await rows(api.database.ownerUrl, `SELECT 1 FROM users WHERE login_name = 'sample.person'`)).toEqual([]);
+    } finally {
+      await api.close();
+    }
+  });
+
+  it.each([
+    ['disabled', 'investigator', 0, 'disabled'],
+    ['refused as the only Administrator', 'administrator', 1, 'active'],
+  ])('acts on the account the acceptance made when that is first: it is %s', async (_name, role, code, status) => {
+    const api = await inviting();
+    try {
+      const invited = await api.invite('sample.person', role);
+      await api.redeem(invited.token);
+
+      expect((await neburyx(api.database, 'user_based', 'disable', 'sample.person')).code).toBe(code);
+
+      expect(await rows(api.database.ownerUrl, `SELECT status FROM users WHERE login_name = 'sample.person'`)).toEqual([{ status }]);
+      expect(await rows(api.database.ownerUrl, `SELECT 1 FROM audit_events WHERE action = 'user.invite.revoke'`)).toEqual([]);
+    } finally {
       await api.close();
     }
   });
