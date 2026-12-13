@@ -89,7 +89,7 @@ describe('a re-pointed or removed source: no source read', () => {
 
   it('answers another user as not found, as for any investigation', async () => {
     const store = seeded();
-    const { app } = await started({ ...store, current: () => Promise.resolve({ ...LOCAL_IDENTITY, principal: { ...LOCAL_IDENTITY.principal, id: OTHER } }) });
+    const { app } = await started({ ...store, localPrincipal: () => Promise.resolve({ ...LOCAL_IDENTITY.principal, id: OTHER }) });
     expect((await app.inject({ method: 'GET', url: `/v1/investigations/${REPOINTED}` })).statusCode).toBe(404);
     expect((await app.inject({ method: 'GET', url: `/v1/investigations/${REMOVED}` })).statusCode).toBe(404);
     await app.close();
@@ -158,7 +158,7 @@ describe('a re-pointed or removed source refuses writes', () => {
     const staleRename = await app.inject({ method: 'PUT', url: `/v1/investigations/${REPOINTED}`, payload: { title: 'Renamed', expectedVersion: 99 } });
     expect(staleRename.json().error.details.reason).toBe('source-changed');
     await app.close();
-    const other = await started({ ...store, current: () => Promise.resolve({ ...LOCAL_IDENTITY, principal: { ...LOCAL_IDENTITY.principal, id: OTHER } }) });
+    const other = await started({ ...store, localPrincipal: () => Promise.resolve({ ...LOCAL_IDENTITY.principal, id: OTHER }) });
     expect((await write.draft(other.app, REPOINTED)).statusCode).toBe(404);
     await other.app.close();
   });

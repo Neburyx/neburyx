@@ -201,11 +201,11 @@ export async function startExportRig(options: ExportRigOptions = {}) {
   const memory = memoryAppStore();
   const store = options.store ?? memory;
   if (options.principal !== undefined) {
-    const original = store.current.bind(store);
-    store.current = async () => {
-      const identity = await original();
+    const original = store.localPrincipal.bind(store);
+    store.localPrincipal = async () => {
+      const principal = await original();
       const { role, id } = options.principal?.() ?? {};
-      return { ...identity, principal: { ...identity.principal, ...(role === undefined ? {} : { role }), ...(id === undefined ? {} : { id }) } };
+      return { ...principal, ...(role === undefined ? {} : { role }), ...(id === undefined ? {} : { id }) };
     };
   }
   const app = await buildApp({

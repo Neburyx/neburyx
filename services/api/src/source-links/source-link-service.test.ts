@@ -42,7 +42,7 @@ async function open(node: GraphNode, mask = false, value = 'ID-1') {
     references: keys,
     logger: { warn: () => undefined },
   });
-  const principal = (await memoryAppStore().current()).principal;
+  const principal = (await memoryAppStore().localPrincipal());
   const token = makeToken(keys, { sourceId: 'demo', entityType: 'person' }, value);
   return { events, result: service.open({ traceId: 'tr-1', principal, link: { form: 'entity', ref: { sourceId: 'demo', entityType: 'person', stableId: token } }, mask, headers: {} }) };
 }

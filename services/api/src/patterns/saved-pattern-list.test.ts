@@ -11,7 +11,7 @@ import { codeOf, DEFINITION, OTHER_IDENTITY, PATTERN_ENTITIES, PATTERN_RELATIONS
 const get = (context: PatternApp, query: string) => context.app.inject({ method: 'GET', url: `/v1/patterns${query}` });
 
 async function fill(context: PatternApp, count: number, principal?: Principal): Promise<void> {
-  const owner = principal ?? (await context.store.current()).principal;
+  const owner = principal ?? (await context.store.localPrincipal());
   for (let index = 0; index < count; index += 1) {
     const kind = index % 2 === 0;
     await context.store.savePattern(

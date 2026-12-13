@@ -287,7 +287,7 @@ describe('the same key', () => {
     const rig = await startExportRig();
     const investigation = await rig.open();
     const key = rig.newKey();
-    await rig.store.startIdempotent({ userId: String(rig.store.exports.keys[0]?.userId ?? (await rig.store.current()).principal.id), key, fingerprint: 'x', policyVersion: 'none' });
+    await rig.store.startIdempotent({ userId: String(rig.store.exports.keys[0]?.userId ?? (await rig.store.localPrincipal()).id), key, fingerprint: 'x', policyVersion: 'none' });
     expect((await rig.create(investigation.id, body(), key)).json()).toMatchObject({ error: { code: 'CONFLICT' } });
     await rig.stop();
   });
@@ -393,7 +393,7 @@ describe('the expiry task', () => {
   it('fails a pending row older than fifteen minutes, removes old temporary files and idempotency keys, and counts a file no row names without deleting it', async () => {
     const rig = await startExportRig();
     const investigation = await rig.open();
-    await rig.store.insertExport({ id: '11111111-1111-4111-8111-111111111111', investigationId: investigation.id, requestedBy: (await rig.store.current()).principal.id, policyVersion: 'none', sourceIdentityHash: 'x', kind: 'view', format: 'json', retentionDays: 7 });
+    await rig.store.insertExport({ id: '11111111-1111-4111-8111-111111111111', investigationId: investigation.id, requestedBy: (await rig.store.localPrincipal()).id, policyVersion: 'none', sourceIdentityHash: 'x', kind: 'view', format: 'json', retentionDays: 7 });
     await rig.create(investigation.id, body());
     const unnamed = await rig.files.write('22222222-2222-4222-8222-222222222222', Buffer.from('x'));
     rig.store.exports.clock.now += 16 * 60_000;
@@ -523,7 +523,7 @@ describe('calls that were killed, and the codes a retry meets', () => {
     const rig = await startExportRig();
     const investigation = await rig.open();
     const key = rig.newKey();
-    await rig.store.startIdempotent({ userId: (await rig.store.current()).principal.id, key, fingerprint: 'other', policyVersion: 'none' });
+    await rig.store.startIdempotent({ userId: (await rig.store.localPrincipal()).id, key, fingerprint: 'other', policyVersion: 'none' });
     expect((await rig.create(investigation.id, body(), key)).json()).toMatchObject({ error: { code: 'CONFLICT' } });
     rig.store.exports.clock.now += 16 * 60_000;
     const retry = await rig.create(investigation.id, body(), key);
@@ -577,7 +577,7 @@ describe('calls that were killed, and the codes a retry meets', () => {
   it('removes a finished file whose row never got its key: the stale pending row is failed and the file goes, and the purge removes it too', async () => {
     const rig = await startExportRig();
     const investigation = await rig.open();
-    const principal = (await rig.store.current()).principal.id;
+    const principal = (await rig.store.localPrincipal()).id;
     const id = '33333333-3333-4333-8333-333333333333';
     await rig.store.insertExport({ id, investigationId: investigation.id, requestedBy: principal, policyVersion: 'none', sourceIdentityHash: 'x', kind: 'view', format: 'json', retentionDays: 7 });
     await rig.files.write(id, Buffer.from('x'));

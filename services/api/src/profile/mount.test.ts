@@ -48,7 +48,7 @@ describe('what the mount gives an extension handler', () => {
     const { app, events } = await started(extensionOf(async (request) => ((seen = request), 'ok')), { previewOn: true });
     const answer = await app.inject({ url: URL_OF_ROUTE });
     expect(answer.statusCode).toBe(200);
-    const { principal } = await memoryAppStore().current();
+    const principal = await memoryAppStore().localPrincipal();
     expect(seen).toMatchObject({ previewOn: true, traceId: answer.headers['x-trace-id'], principalId: principal.id, principalRole: principal.role });
     const event: AuditEvent = { actorId: 'a', actorRole: null, action: 'x', result: 'success', traceId: 't' };
     await seen?.audit.record(event);
@@ -387,7 +387,7 @@ describe('the check of the source that an extension is given', () => {
   async function seenWith(askSourceReadableFor: Parameters<typeof mountExtensionRoutes>[3]['askSourceReadableFor']): Promise<ExtensionRequest | undefined> {
     const app = Fastify();
     let seen: ExtensionRequest | undefined;
-    mountExtensionRoutes(app, extensionOf(async (request) => ((seen = request), 'ok')), { current: async () => ({ principal: { id: 'p-1', role: 'investigator' } }) } as never, {
+    mountExtensionRoutes(app, extensionOf(async (request) => ((seen = request), 'ok')), { localPrincipal: async () => ({ id: 'p-1', role: 'investigator' }) } as never, {
       previewOn: true,
       audit: { record: async () => undefined },
       askClassifier: communityAskClassifier,

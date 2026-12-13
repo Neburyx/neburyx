@@ -105,7 +105,7 @@ describe('a source that answers', () => {
     expect(result.out).toContain('Mapping: 2 entity types, 2 relationship types, 0 derived rules\nRead-only: not verified\nLogin can write: unknown\nMapping checks: pass\nChecked at: 2026-11-02T10:00:00.000Z\n');
     expect(result.store.checks).toHaveLength(1);
     expect(result.fake.drivers[0]?.closeCalls).toBe(1);
-    expect(result.store.checks[0]).toMatchObject({ triggeredBy: (await result.store.current()).principal.id });
+    expect(result.store.checks[0]).toMatchObject({ triggeredBy: (await result.store.localPrincipal()).id });
   });
 
   it('prints that the privileges were inspected and the login cannot write, for a listing with no right beyond reading', async () => {
@@ -399,14 +399,14 @@ describe('a configuration or database problem', () => {
     ['42703', undefined, 'the database schema is behind this version; run neburyx migrate\n'],
   ])('exits 1 with a plain line when the database fails with code %s and message %s, with no connection detail', async (code, text, line) => {
     const failure = Object.assign(new Error(text ?? 'MARKER_DB_PASSWORD at db.example.test'), code === undefined ? {} : { code });
-    const store: CommandStore = { ...memoryAppStore(), current: () => Promise.reject(failure) };
+    const store: CommandStore = { ...memoryAppStore(), localPrincipal: () => Promise.reject(failure) };
     const result = await run(['--name', 'alpha'], env(), { rows: [SERVER_ROW] }, { openStore: () => store });
     expect([result.code, result.err]).toEqual([1, line]);
     expect(result.err).not.toContain('MARKER');
   });
 
   it('exits 1 and says the API must be started once when the local identity is missing', async () => {
-    const store: CommandStore = { ...memoryAppStore(), current: () => Promise.reject(new Error('the deployment row or the local user is missing')) };
+    const store: CommandStore = { ...memoryAppStore(), localPrincipal: () => Promise.reject(new Error('the deployment row or the local user is missing')) };
     const result = await run(['--name', 'alpha'], env(), { rows: [SERVER_ROW] }, { openStore: () => store });
     expect([result.code, result.err]).toEqual([1, 'the local identity is missing; start the API once so that it creates it\n']);
   });

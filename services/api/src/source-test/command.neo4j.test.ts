@@ -82,7 +82,7 @@ describe(`neburyx test-source against the dev Neo4j server`, () => {
     expect(report.degreeChecks.status).toBe('pass');
     expect(result.out).toContain(`Degree counts: pass\n${report.degreeChecks.types.map((entry) => `  ${entry.entityType}: cheap (${entry.relationshipTypes.join(', ')})\n`).join('')}  found on ${report.degreeChecks.foundOn}\n`);
 
-    const user = (await store.current()).principal.id;
+    const user = (await store.localPrincipal()).id;
     const checks = await rows(database.ownerUrl, `SELECT triggered_by, outcome FROM source_checks WHERE source_id = 'alpha' ORDER BY checked_at`);
     expect(checks).toEqual([{ triggered_by: user, outcome: 'pass' }, { triggered_by: user, outcome: 'pass' }]);
     const sources = await rows(database.ownerUrl, 'SELECT id, removed_at, updated_at FROM sources ORDER BY id');

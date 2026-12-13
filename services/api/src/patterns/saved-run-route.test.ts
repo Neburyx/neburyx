@@ -36,7 +36,7 @@ async function saved(context: PatternApp, body: Record<string, unknown> = { kind
   expect(response.statusCode).toBe(201);
   return (response.json() as { id: string }).id;
 }
-const lastRun = async (context: PatternApp, id: string) => (await context.store.readPattern(id, (await context.store.current()).principal.id))?.lastRunAt;
+const lastRun = async (context: PatternApp, id: string) => (await context.store.readPattern(id, (await context.store.localPrincipal()).id))?.lastRunAt;
 
 describe('POST /v1/patterns/{id}/run', () => {
   it('runs a saved definition and answers what the run route answers, with the path of each match, and records the time of the run', async () => {
@@ -105,7 +105,7 @@ describe('POST /v1/patterns/{id}/run', () => {
       const response = await post(where, target, { anchor: ANCHOR });
       expect({ status: response.statusCode, code: codeOf(response) }).toEqual({ status: 404, code: 'NOT_FOUND' });
     }
-    const principal = (await context.store.current()).principal;
+    const principal = (await context.store.localPrincipal());
     await context.store.deletePattern({ id, ownerId: principal.id, expectedVersion: 1, retentionDays: 30 }, { principal, traceId: 't', audit: context.audit.sink });
     expect(codeOf(await post(context, id, { anchor: ANCHOR }, 'another-key-of-sixteen-chars'))).toBe('NOT_FOUND');
     expect(reads(context)).toHaveLength(0);
@@ -116,7 +116,7 @@ describe('POST /v1/patterns/{id}/run', () => {
   it('runs a shared pattern for another person and records no run for it', async () => {
     const context = await started();
     const id = await saved(context);
-    const principal = (await context.store.current()).principal;
+    const principal = (await context.store.localPrincipal());
     const held = await context.store.readPattern(id, principal.id);
     if (held === undefined) throw new Error('no row');
     (context.store as unknown as { patternRows: unknown[] }).patternRows.splice(0, 1, { ...held, visibility: 'shared' });
@@ -192,7 +192,7 @@ describe('an idempotent saved run', () => {
   it('answers NOT_FOUND for a replay after the pattern was made private again, ACCESS_DENIED after its source left the mapping, and CONFLICT after the policy changed', async () => {
     const context = await started();
     const id = await saved(context);
-    const principal = (await context.store.current()).principal;
+    const principal = (await context.store.localPrincipal());
     const held = await context.store.readPattern(id, principal.id);
     if (held === undefined) throw new Error('no row');
     const rows = (context.store as unknown as { patternRows: unknown[] }).patternRows;

@@ -88,7 +88,7 @@ describe('the source_checks table', () => {
 describe('a stored run', () => {
   it('keeps the outcome, the server text, the report and who started it, and null for a startup run', async () => {
     const { database, store } = await openStore();
-    const user = (await store.current()).principal.id;
+    const user = (await store.localPrincipal()).id;
     await store.recordSourceCheck(checkOf(uuidv7(), pass('alpha', at(1)), user));
     await store.recordSourceCheck(checkOf(uuidv7(), failed(at(2)), user));
     await store.recordSourceCheck(checkOf(uuidv7(), pass('alpha', at(3)), null));
@@ -209,7 +209,7 @@ describe('the tester and the route over the real database', () => {
     ]);
     expect([one.statusCode, two.statusCode]).toEqual([200, 200]);
     const stored = await rows(database.ownerUrl, 'SELECT triggered_by FROM source_checks');
-    const user = (await store.current()).principal.id;
+    const user = (await store.localPrincipal()).id;
     expect(stored.map((row) => row['triggered_by'])).toEqual([user, user]);
     await app.close();
   });
@@ -218,7 +218,7 @@ describe('the tester and the route over the real database', () => {
 describe('the in-memory tester used by the other suites', () => {
   it('stores the report it returns', async () => {
     const parts = fakeSourceTester(mapping);
-    const report = await parts.tester.run({ traceId: 'tr-test', principal: (await parts.store.current()).principal, sourceId: 'alpha' });
+    const report = await parts.tester.run({ traceId: 'tr-test', principal: (await parts.store.localPrincipal()), sourceId: 'alpha' });
     expect(parts.store.checks.map((check) => check.report)).toEqual([report]);
   });
 });

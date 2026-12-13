@@ -18,8 +18,7 @@ const tokenClaims = (id: string): Principal => {
 
 async function identityStoreResult(id: string): Promise<Principal> {
   const store = memoryStoreWith({});
-  const real = await store.current();
-  return { ...real.principal, id };
+  return { ...(await store.localPrincipal()), id };
 }
 
 const SOURCES: readonly (readonly [string, (id: string) => Promise<Principal> | Principal])[] = [

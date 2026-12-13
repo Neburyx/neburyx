@@ -19,13 +19,14 @@ import { listSourceRows, syncSources, type SourceRow } from './db/sources-reposi
 import { rebindSource, type RebindOutcome } from './db/source-rebind-repository.js';
 import type { SourceModel } from './mapping/model.js';
 import { toStartError } from './identity/errors.js';
-import type { Identity } from './identity/identity.js';
+import type { Deployment } from './identity/identity.js';
+import type { Principal } from './seams/seams.js';
 
 export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore, ExportStore, PatternStore, PreferenceStore, LookupApprovalStore {
   initialize(): Promise<void>;
-  current(): Promise<Identity>;
+  deployment(): Promise<Deployment>;
   /** The one person of the Community default; read once, as nothing changes it while the process runs. */
-  localPrincipal(): Promise<Identity['principal']>;
+  localPrincipal(): Promise<Principal>;
   syncSources(sources: readonly SourceModel[]): Promise<readonly string[]>;
   listSources(): Promise<readonly SourceRow[]>;
   hasActiveSource(sourceId: string): Promise<boolean>;
@@ -85,8 +86,8 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
 
   const reportPending = pendingReporter(options.onMigrationsPending);
 
-  let local: Identity['principal'] | undefined;
-  async function localPrincipal(): Promise<Identity['principal']> {
+  let local: Principal | undefined;
+  async function localPrincipal(): Promise<Principal> {
     local ??= (await readIdentity(pool)).principal;
     return local;
   }
@@ -112,7 +113,10 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
         throw toStartError(error);
       }
     },
-    current: () => readIdentity(pool),
+    deployment: async () => {
+      const { edition, identityMode } = await readIdentity(pool);
+      return { edition, identityMode };
+    },
     localPrincipal,
     syncSources: (sources) => syncSources(pool, sources),
     listSources: () => listSourceRows(pool),

@@ -1284,7 +1284,7 @@ describe('the startup check in start', () => {
         // the command, in its own process, finds the mapping fixed and stores its report in the same database
         const { gate } = testSourceGate(mapping, { executor: serverExecutor() });
         const tester = createSourceTester({ gate, mapping, store: parts.store });
-        await tester.run({ traceId: 'tr-command', principal: (await parts.store.current()).principal, sourceId: 'alpha' });
+        await tester.run({ traceId: 'tr-command', principal: (await parts.store.localPrincipal()), sourceId: 'alpha' });
         await vi.waitFor(async () => expect((await parts.store.listSources())[0]).toMatchObject({ id: 'alpha', state: 'connected' }), { timeout: 5000, interval: 20 });
         await result.app.close();
       });

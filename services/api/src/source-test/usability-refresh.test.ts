@@ -17,7 +17,7 @@ describe('refreshing the record from the stored checks', () => {
   it('takes the verdict of a check stored by another process, and ignores the checks of another mapping', async () => {
     const store = memoryAppStore();
     const { tester } = fakeSourceTester(mapping, undefined, store);
-    await tester.run({ traceId: 't', principal: (await store.current()).principal, sourceId: 'alpha' });
+    await tester.run({ traceId: 't', principal: (await store.localPrincipal()), sourceId: 'alpha' });
     const record = createUsabilityRecord();
     await refreshUsability(store, record, mapping, SINCE, logger());
     expect(record.verdictOf('alpha')).toBe('usable');
@@ -29,7 +29,7 @@ describe('refreshing the record from the stored checks', () => {
   it('ignores a check stored before the process started', async () => {
     const store = memoryAppStore();
     const { tester } = fakeSourceTester(mapping, undefined, store);
-    await tester.run({ traceId: 't', principal: (await store.current()).principal, sourceId: 'alpha' });
+    await tester.run({ traceId: 't', principal: (await store.localPrincipal()), sourceId: 'alpha' });
     const record = createUsabilityRecord();
     await refreshUsability(store, record, mapping, '2026-11-02T11:00:00.000Z', logger());
     expect(record.verdictOf('alpha')).toBe('unchecked');

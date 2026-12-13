@@ -238,14 +238,14 @@ describe('an earlier release', () => {
     const database = await postgres.newDatabase();
     expect((await runInProcess(envFor(database), earlier)).code).toBe(0);
     const before = createAppStore(database.appUrl, () => undefined, { migrationsDirectory: earlier });
-    let stored: { sources: unknown; checks: unknown; identity: unknown };
+    let stored: { sources: unknown; checks: unknown; deployment: unknown; principal: unknown };
     try {
       await before.initialize();
       await before.syncSources(mapping.sources);
       const report: SourceTestReport = reportFromServer(alpha, SERVER, null, new Date(Date.UTC(2026, 10, 2, 10, 0, 0)).toISOString());
       await before.recordSourceCheck({ id: '0192f000-0000-7000-8000-0000000000c1', report, triggeredBy: null, identityHash: identityHashOf(alpha), configHash: alpha.configHash });
       const checked = [{ id: alpha.id, identityHash: identityHashOf(alpha), configHash: alpha.configHash }];
-      stored = { sources: await before.listSources(), checks: await before.latestChecksFor(checked), identity: await before.current() };
+      stored = { sources: await before.listSources(), checks: await before.latestChecksFor(checked), deployment: await before.deployment(), principal: await before.localPrincipal() };
     } finally {
       await before.close();
     }
@@ -255,7 +255,7 @@ describe('an earlier release', () => {
     const after = createAppStore(database.appUrl, () => undefined, { migrationsDirectory: earlier });
     try {
       const checked = [{ id: alpha.id, identityHash: identityHashOf(alpha), configHash: alpha.configHash }];
-      expect({ sources: await after.listSources(), checks: await after.latestChecksFor(checked), identity: await after.current() }).toEqual(stored);
+      expect({ sources: await after.listSources(), checks: await after.latestChecksFor(checked), deployment: await after.deployment(), principal: await after.localPrincipal() }).toEqual(stored);
       expect((await after.readiness()).migrations).toBe('ok');
     } finally {
       await after.close();

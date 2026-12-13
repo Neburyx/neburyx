@@ -91,7 +91,7 @@ export interface PatternAppOptions extends MemoryAppStoreOptions {
 
 export async function patternApp(options: PatternAppOptions = {}) {
   const base: MemoryAppStore = options.sharing ?? memoryStoreWith(options);
-  const store: MemoryAppStore = options.identity === undefined ? base : { ...base, current: () => Promise.resolve(options.identity as Identity) };
+  const store: MemoryAppStore = options.identity === undefined ? base : { ...base, localPrincipal: () => Promise.resolve((options.identity as Identity).principal) };
   const audit = recordingAudit();
   const mapping = options.mapping ?? SAVED_PATTERN_MAPPING;
   const [first] = mapping.sources;

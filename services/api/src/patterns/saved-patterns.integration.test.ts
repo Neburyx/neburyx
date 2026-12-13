@@ -34,7 +34,7 @@ async function started() {
   await store.initialize();
   const pool = testPool(seeded.database.appUrl);
   pools.push(pool);
-  const { principal } = await store.current();
+  const principal = await store.localPrincipal();
   const events: AuditEvent[] = [];
   const seen: number[] = [];
   const audit: AuditSink = {

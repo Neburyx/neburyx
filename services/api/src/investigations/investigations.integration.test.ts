@@ -72,7 +72,7 @@ const body = (overrides: Record<string, unknown> = {}) => ({ sourceId: 'demo', e
 const count = async (database: TestDatabase, table: 'investigations' | 'saved_views') => Number((await rows(database.ownerUrl, `SELECT count(*)::int AS n FROM ${table}`))[0]?.['n']);
 
 function asUser(store: AppStore, id: string): AppStore {
-  return { ...store, current: async () => ({ ...(await store.current()), principal: { ...(await store.current()).principal, id } }) };
+  return { ...store, localPrincipal: async () => ({ ...(await store.localPrincipal()), id }) };
 }
 
 async function secondUser(database: TestDatabase): Promise<string> {

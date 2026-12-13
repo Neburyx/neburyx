@@ -94,7 +94,7 @@ export async function withExtensionAnswer(extension: ProfileExtension | undefine
   return has === undefined ? answer : { ...answer, savedCheckedList: has };
 }
 
-export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExtension, store: Pick<AppStore, 'current'>, mount: ExtensionMount): void {
+export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExtension, store: Pick<AppStore, 'localPrincipal'>, mount: ExtensionMount): void {
   for (const group of extension.routeGroups) {
     for (const route of group.routes) {
       if (route.stream !== undefined) {
@@ -114,7 +114,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
         ...(route.bodyLimit === undefined ? {} : { bodyLimit: route.bodyLimit }),
         config: { permission: route.permission },
         handler: async (request, replyOut) => {
-          const { principal } = await store.current();
+          const principal = await store.localPrincipal();
           let body: unknown;
           const live = mount.previewOn && route.active?.() !== false;
           // with the switch off, or the feature of the route off, the route group refuses before it reads the body, so a refusal is audited whatever the body is

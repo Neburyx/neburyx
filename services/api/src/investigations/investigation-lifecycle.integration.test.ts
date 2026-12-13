@@ -123,8 +123,8 @@ describe('the status of an investigation against Postgres', () => {
     const otherId = uuidv7();
     await rows(database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name) VALUES ($1, 'issuer', 'second', 'Second')`, [otherId]);
     for (const role of ['administrator', 'investigator'] as const) {
-      const current = await store.current();
-      const other = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: { ...store, current: () => Promise.resolve({ ...current, principal: { ...current.principal, id: otherId, role } }) }, mapping, gate: testSourceGate(mapping).gate });
+      const principal = await store.localPrincipal();
+      const other = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: { ...store, localPrincipal: () => Promise.resolve({ ...principal, id: otherId, role }) }, mapping, gate: testSourceGate(mapping).gate });
       const changed = await other.inject({ method: 'POST', url: `/v1/investigations/${id}/status`, payload: { status: 'closed', expectedVersion: 1 } });
       const renamed = await other.inject({ method: 'PUT', url: `/v1/investigations/${id}`, payload: { title: 'Mine now', expectedVersion: 1 } });
       expect([changed.statusCode, renamed.statusCode]).toEqual([404, 404]);

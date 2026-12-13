@@ -181,7 +181,7 @@ describe('requests that are not counted', () => {
   it('never counts the capabilities check of a source, which reads it many times through the same gate as the routes', async () => {
     const { app, limiter, send, executor, parts } = await started(undefined, undefined, serverExecutor());
     const tester = createSourceTester({ gate: parts.gate, mapping, store: memoryAppStore(), clock: () => Date.UTC(2026, 10, 2, 10, 0, 0) });
-    const principal = (await memoryAppStore().current()).principal;
+    const principal = (await memoryAppStore().localPrincipal());
     const before = executor.calls.length;
     for (let i = 0; i < LIMIT * 3; i += 1) await tester.run({ traceId: `tr-${i}`, principal, sourceId: 'demo' });
     expect(executor.calls.length).toBeGreaterThan(before + LIMIT * 3);
@@ -231,7 +231,7 @@ describe('the rate flag', () => {
     const parts = testSourceGate(mapping, { executor });
     const access = createSourceAccess({ mapping, seams: communitySeams(), logger: { warn: () => undefined }, limiter: createRequestLimiter({ startSweep: () => () => undefined }) });
     const reader = createEntityReader({ gate: parts.gate, mapping, access });
-    const request = { traceId: 'tr-1', principal: (await memoryAppStore().current()).principal, sourceId: 'demo', entityType: 'node_a', stableId: 'H-1', mask: false };
+    const request = { traceId: 'tr-1', principal: (await memoryAppStore().localPrincipal()), sourceId: 'demo', entityType: 'node_a', stableId: 'H-1', mask: false };
     await reader.read(request);
     await reader.read({ ...request, rate: 'count' });
     const loads = executor.calls.filter((call) => call.templateId === ENTITY_LOAD_ID);

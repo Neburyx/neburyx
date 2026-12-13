@@ -39,7 +39,7 @@ async function started() {
   await store.initialize();
   const pool = testPool(seeded.database.appUrl);
   pools.push(pool);
-  const { principal: a } = await store.current();
+  const a = await store.localPrincipal();
   const bId = randomUUID();
   await rows(seeded.database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name) VALUES ($1, 'issuer', 'second', 'Second person')`, [bId]);
   const b: Principal = { id: bId, displayName: 'Second person', role: 'investigator' };

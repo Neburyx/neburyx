@@ -98,7 +98,7 @@ describe('GET /healthz', () => {
   });
 
   it('answers 200 while every database call fails', async () => {
-    const failing = { ...memoryAppStore(), current: () => Promise.reject(new Error('database down')) };
+    const failing = { ...memoryAppStore(), deployment: () => Promise.reject(new Error('database down')) };
     const server = await buildApp({ webRoot, logger: pino({ level: 'silent' }), store: failing });
     const response = await server.inject({ method: 'GET', url: '/healthz' });
     expect(response.statusCode).toBe(200);
@@ -150,7 +150,7 @@ describe('closing the app', () => {
     const stopping = new Promise<void>((resolve) => (runnerStopping = resolve));
     const store = {
       ...memoryAppStore(),
-      current: () => {
+      deployment: () => {
         requestEntered();
         return new Promise<never>(() => undefined);
       },

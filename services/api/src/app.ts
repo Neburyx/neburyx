@@ -415,22 +415,22 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   app.get('/v1/me', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
     const principal = principalOf(request);
-    const [identity, rows] = await Promise.all([options.store.current(), options.store.listSources()]);
+    const [deployment, rows] = await Promise.all([options.store.deployment(), options.store.listSources()]);
     const sources = summariesOf(rows, mapping, undefined, options.referenceKeys).map((source) => ({ sourceId: source.id, viewSensitive: true, synthetic: source.synthetic }));
-    return meResponseSchema.parse({ ...identity, principal, edition: options.edition ?? (options.extension === undefined ? 'community' : 'enterprise'), sources });
+    return meResponseSchema.parse({ ...deployment, principal, edition: options.edition ?? (options.extension === undefined ? 'community' : 'enterprise'), sources });
   });
 
   app.get('/v1/me/preferences', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
     if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
-    const identity = await options.store.current();
-    return preferencesResponseSchema.parse({ preferences: await options.store.readPreferences(identity.principal.id) });
+    const principal = principalOf(request);
+    return preferencesResponseSchema.parse({ preferences: await options.store.readPreferences(principal.id) });
   });
 
   app.put('/v1/me/preferences', { config: { permission: 'principal' } }, async (request) => {
     const body = preferencesWriteRequestSchema.safeParse(request.body);
     if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
-    const identity = await options.store.current();
-    return preferencesResponseSchema.parse({ preferences: await options.store.writePreferences(identity.principal.id, body.data.preferences) });
+    const principal = principalOf(request);
+    return preferencesResponseSchema.parse({ preferences: await options.store.writePreferences(principal.id, body.data.preferences) });
   });
   app.get('/v1/ai/status', { exposeHeadRoute: false, config: { permission: 'principal' } }, async () => aiStatusResponseSchema.parse(options.extension?.aiAvailability?.() ?? { ask: { available: false }, summary: { available: false }, assistant: { available: false }, ...(options.agentUnavailable === undefined ? {} : { agent: { available: false, reason: options.agentUnavailable } }) }));
 
@@ -554,8 +554,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const latest = await options.store.latestChecksFor(checked, (sourceId) => options.logger.warn({ event: 'source.check_unreadable', sourceId }, 'a stored check could not be read'));
     // the figures of a stored check were read, and audited, when the check ran; the list says whether handing them out again needs an event of its own
     if (latest.length > 0 && dispositionOf(options.persistedPayloads ?? PERSISTED_PAYLOADS, 'sources.stored-check') === 'delivery-event') {
-      const identity = await options.store.current();
-      await recordDelivery(readAuditOf(options.seams ?? communitySeams()), { actorId: identity.principal.id, actorRole: identity.principal.role, action: 'source.list', result: 'success', traceId: request.id }, options.logger);
+      const principal = principalOf(request);
+      await recordDelivery(readAuditOf(options.seams ?? communitySeams()), { actorId: principal.id, actorRole: principal.role, action: 'source.list', result: 'success', traceId: request.id }, options.logger);
     }
     return sourcesResponseSchema.parse({ items: summariesOf(rows, mapping, new Map(latest.map((check) => [check.sourceId, check.report])), options.referenceKeys), nextCursor: null });
   });
@@ -589,9 +589,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const params = profileParamsSchema.safeParse(request.params);
     if (!params.success) throw new AppError('INVALID_REQUEST');
     if (options.sourceTester === undefined) throw new AppError('INTERNAL_ERROR');
-    const identity = await options.store.current();
-    await access.require({ traceId: request.id, principal: identity.principal, sourceId: params.data.id, auditAction: SOURCE_TEST_AUDIT_ACTION, rate: 'count' });
-    const report = await options.sourceTester.run({ traceId: request.id, principal: identity.principal, sourceId: params.data.id });
+    const principal = principalOf(request);
+    await access.require({ traceId: request.id, principal: principal, sourceId: params.data.id, auditAction: SOURCE_TEST_AUDIT_ACTION, rate: 'count' });
+    const report = await options.sourceTester.run({ traceId: request.id, principal: principal, sourceId: params.data.id });
     return sourceTestReportSchema.parse(report);
   });
 
@@ -602,8 +602,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const path = entityPathSchema.safeParse(request.params);
       const query = entityQuerySchema.safeParse(request.query);
       if (!path.success || !query.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const node = await entities.read({ traceId: request.id, principal: identity.principal, ...path.data, mask: query.data.mask === 'true', rate: 'count', signal: signalOf(request) });
+      const principal = principalOf(request);
+      const node = await entities.read({ traceId: request.id, principal: principal, ...path.data, mask: query.data.mask === 'true', rate: 'count', signal: signalOf(request) });
       return nodeSchema.parse(node);
     });
 
@@ -619,8 +619,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.post('/v1/lookup/prepare', { config: { permission: 'principal' } }, async (request, reply) => {
       const body = lookupPrepareRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const prepared = await lookupPreparer.prepare({ traceId: request.id, principal: identity.principal, request: body.data, signal: signalOf(request) });
+      const principal = principalOf(request);
+      const prepared = await lookupPreparer.prepare({ traceId: request.id, principal: principal, request: body.data, signal: signalOf(request) });
       void reply.header('Cache-Control', 'no-store');
       return lookupPrepareResponseSchema.parse(prepared);
     });
@@ -640,15 +640,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.post('/v1/lookup/send', { config: { permission: 'principal' } }, async (request, reply) => {
       const body = lookupSendRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
+      const principal = principalOf(request);
       void reply.header('Cache-Control', 'no-store');
-      return lookupSendResponseSchema.parse(await lookupSender.send({ traceId: request.id, principal: identity.principal, request: body.data, signal: signalOf(request) }));
+      return lookupSendResponseSchema.parse(await lookupSender.send({ traceId: request.id, principal: principal, request: body.data, signal: signalOf(request) }));
     });
     app.post('/v1/lookup/deny', { config: { permission: 'principal' } }, async (request, reply) => {
       const body = lookupDenyRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      await lookupSender.deny({ traceId: request.id, principal: identity.principal, approvalToken: body.data.approvalToken });
+      const principal = principalOf(request);
+      await lookupSender.deny({ traceId: request.id, principal: principal, approvalToken: body.data.approvalToken });
       void reply.header('Cache-Control', 'no-store');
       return lookupDenyResponseSchema.parse({ denied: true });
     });
@@ -659,8 +659,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const query = entityQuerySchema.safeParse(request.query);
       const ref = path.success ? parseEdgeRefSegment(path.data.ref) : undefined;
       if (!path.success || !query.success || ref === undefined) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const detail = await edges.read({ traceId: request.id, principal: identity.principal, ref, mask: query.data.mask === 'true', rate: 'count', signal: signalOf(request) });
+      const principal = principalOf(request);
+      const detail = await edges.read({ traceId: request.id, principal: principal, ref, mask: query.data.mask === 'true', rate: 'count', signal: signalOf(request) });
       return edgeDetailSchema.parse(detail);
     });
 
@@ -670,11 +670,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const query = sourceLinkQuerySchema.safeParse(request.query);
       const link = path.success ? parseSourceLinkSegment(path.data.ref) : undefined;
       if (!path.success || !query.success || link === undefined || (link.form === 'entity') === (query.data.record !== undefined)) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
+      const principal = principalOf(request);
       reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
       let address: string;
       try {
-        address = await sourceLinks.open({ traceId: request.id, principal: identity.principal, link, record: query.data.record, mask: query.data.mask === 'true', headers: request.headers, signal: signalOf(request) });
+        address = await sourceLinks.open({ traceId: request.id, principal: principal, link, record: query.data.record, mask: query.data.mask === 'true', headers: request.headers, signal: signalOf(request) });
       } catch (error) {
         if (!(error instanceof AppError) || error.code !== 'NOT_FOUND' || asksForJsonOnly(request.headers.accept)) throw error;
         return reply.code(404).header('content-type', 'text/html; charset=utf-8').header('content-security-policy', REFUSAL_PAGE_CSP).header('x-content-type-options', 'nosniff').send(refusalPage(request.id));
@@ -685,9 +685,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.post('/v1/entities/lookup', { config: { permission: 'principal' } }, async (request) => {
       const body = entityLookupRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
+      const principal = principalOf(request);
       const lookup = canonicalLookup(mapping, referenceKeys, body.data);
-      const node = await entities.read({ traceId: request.id, principal: identity.principal, sourceId: body.data.sourceId, ...lookup, mask: body.data.mask === true, rate: 'count', signal: signalOf(request) });
+      const node = await entities.read({ traceId: request.id, principal: principal, sourceId: body.data.sourceId, ...lookup, mask: body.data.mask === true, rate: 'count', signal: signalOf(request) });
       return nodeSchema.parse(node);
     });
 
@@ -695,18 +695,18 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.post('/v1/search/entities', { config: { permission: 'principal' } }, async (request) => {
       const body = searchRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
+      const principal = principalOf(request);
       const narrowing = body.data.typeahead === true ? {} : { ...(body.data.startsWith === true ? { startsWith: true } : {}), ...(body.data.entityTypes === undefined ? {} : { entityTypes: body.data.entityTypes }), ...(body.data.matchModes === undefined ? {} : { matchModes: body.data.matchModes }) };
-      const result = await searching.search({ traceId: request.id, principal: identity.principal, sourceId: body.data.sourceId, text: body.data.text, mask: body.data.mask === true, typeahead: body.data.typeahead === true, signal: signalOf(request), ...narrowing });
+      const result = await searching.search({ traceId: request.id, principal: principal, sourceId: body.data.sourceId, text: body.data.text, mask: body.data.mask === true, typeahead: body.data.typeahead === true, signal: signalOf(request), ...narrowing });
       return searchResultSchema.parse(result);
     });
 
     app.post('/v1/search/entities/more', { config: { permission: 'principal' } }, async (request) => {
       const body = searchMoreRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
+      const principal = principalOf(request);
       const { sourceId, text, group, cursor, entityTypes, exactRefs } = body.data;
-      const asked = { traceId: request.id, principal: identity.principal, sourceId, text, group, cursor, mask: body.data.mask === true, signal: signalOf(request), ...(entityTypes === undefined ? {} : { entityTypes }), ...(exactRefs === undefined ? {} : { exactRefs }) };
+      const asked = { traceId: request.id, principal: principal, sourceId, text, group, cursor, mask: body.data.mask === true, signal: signalOf(request), ...(entityTypes === undefined ? {} : { entityTypes }), ...(exactRefs === undefined ? {} : { exactRefs }) };
       return searchMoreAnswerSchema.parse(group === 'startsWith' ? await searching.moreStartsWith(asked) : await searching.more(asked));
     });
 
@@ -716,8 +716,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.post('/v1/graph/preview-expansion', { config: { permission: 'principal' } }, async (request) => {
       const body = degreePreviewRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const preview = await degrees.preview({ traceId: request.id, principal: identity.principal, sourceId: body.data.sourceId, ...body.data.ref, mask: body.data.mask === true, signal: signalOf(request) });
+      const principal = principalOf(request);
+      const preview = await degrees.preview({ traceId: request.id, principal: principal, sourceId: body.data.sourceId, ...body.data.ref, mask: body.data.mask === true, signal: signalOf(request) });
       return degreePreviewSchema.parse(preview);
     });
 
@@ -725,8 +725,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.post('/v1/graph/derived-neighbors', { config: { permission: 'principal' } }, async (request) => {
       const body = derivedNeighborsRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await derivedNeighbors.derive({ traceId: request.id, principal: identity.principal, sourceId: body.data.sourceId, ...body.data.ref, mask: body.data.mask === true, signal: signalOf(request) });
+      const principal = principalOf(request);
+      const answer = await derivedNeighbors.derive({ traceId: request.id, principal: principal, sourceId: body.data.sourceId, ...body.data.ref, mask: body.data.mask === true, signal: signalOf(request) });
       return derivedNeighborsResponseSchema.parse(answer);
     });
 
@@ -734,9 +734,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.post('/v1/graph/paths', { config: { permission: 'principal' } }, async (request) => {
       const body = pathsRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
+      const principal = principalOf(request);
       const { mask, ...asked } = body.data;
-      const answer = await paths.find({ ...asked, traceId: request.id, principal: identity.principal, mask: mask === true, signal: signalOf(request) });
+      const answer = await paths.find({ ...asked, traceId: request.id, principal: principal, mask: mask === true, signal: signalOf(request) });
       return pathsResponseSchema.parse(answer);
     });
 
@@ -755,8 +755,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = templateRunRequestSchema.safeParse(request.body);
       const key = idempotencyKeyOf(request.headers['idempotency-key']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success || key === undefined) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const principal = identity.principal;
+      const principal = principalOf(request);
       const sourceId = body.data.sourceId;
       const answer = await runOnce(
         { store: options.store, policy: runSeams.policy, policyVersion: runPolicyVersion },
@@ -776,8 +775,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = patternRunRequestSchema.safeParse(request.body);
       const key = idempotencyKeyOf(request.headers['idempotency-key']);
       if (!noQuerySchema.safeParse(request.query).success || !body.success || key === undefined) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const principal = identity.principal;
+      const principal = principalOf(request);
       const sourceId = body.data.sourceId;
       const answer = await runOnce(
         { store: options.store, policy: runSeams.policy, policyVersion: runPolicyVersion },
@@ -796,8 +794,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.post('/v1/graph/read-refs', { config: { permission: 'principal' } }, async (request) => {
       const body = readRefsRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await readRefs.read({ traceId: request.id, principal: identity.principal, request: body.data, signal: signalOf(request) });
+      const principal = principalOf(request);
+      const answer = await readRefs.read({ traceId: request.id, principal: principal, request: body.data, signal: signalOf(request) });
       return readRefsResponseSchema.parse(answer);
     });
 
@@ -807,8 +805,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.post('/v1/graph/coverage', { config: { permission: 'principal' } }, async (request) => {
       const body = coverageRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await coverage.coverage({ traceId: request.id, principal: identity.principal, sourceId: body.data.sourceId, mask: body.data.mask === true, entities: body.data.entities });
+      const principal = principalOf(request);
+      const answer = await coverage.coverage({ traceId: request.id, principal: principal, sourceId: body.data.sourceId, mask: body.data.mask === true, entities: body.data.entities });
       return coverageResponseSchema.parse(answer);
     });
 
@@ -816,8 +814,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.post('/v1/patterns/validate', { config: { permission: 'principal' } }, async (request) => {
       const body = patternValidateRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await patternValidate.validate({ traceId: request.id, principal: identity.principal, sourceId: body.data.sourceId, definition: body.data.definition, mask: body.data.mask === true });
+      const principal = principalOf(request);
+      const answer = await patternValidate.validate({ traceId: request.id, principal: principal, sourceId: body.data.sourceId, definition: body.data.definition, mask: body.data.mask === true });
       return patternValidateResponseSchema.parse(answer);
     });
 
@@ -825,8 +823,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.post('/v1/patterns/preview', { config: { permission: 'principal' } }, async (request) => {
       const body = patternValidateRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await patternPreview.preview({ traceId: request.id, principal: identity.principal, sourceId: body.data.sourceId, definition: body.data.definition, mask: body.data.mask === true });
+      const principal = principalOf(request);
+      const answer = await patternPreview.preview({ traceId: request.id, principal: principal, sourceId: body.data.sourceId, definition: body.data.definition, mask: body.data.mask === true });
       return patternPreviewResponseSchema.parse(answer);
     });
 
@@ -855,8 +853,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         const body = exportRequestSchema.safeParse(request.body);
         const key = idempotencyKeyOf(request.headers['idempotency-key']);
         if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success || key === undefined) throw new AppError('INVALID_REQUEST');
-        const identity = await options.store.current();
-        const principal = identity.principal;
+        const principal = principalOf(request);
         const stored = await options.store.readInvestigation(params.data.id, principal.id);
         if (stored === undefined) throw new AppError('NOT_FOUND');
         const answer = await runOnce(
@@ -875,15 +872,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       app.get('/v1/exports/:id', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
         const params = profileParamsSchema.safeParse(request.params);
         if (!noQuerySchema.safeParse(request.query).success || !params.success) throw new AppError('INVALID_REQUEST');
-        const identity = await options.store.current();
-        return exportSchema.parse(await exportService.get({ principal: identity.principal, id: params.data.id }));
+        const principal = principalOf(request);
+        return exportSchema.parse(await exportService.get({ principal: principal, id: params.data.id }));
       });
 
       app.get('/v1/exports/:id/download', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request, reply) => {
         const params = profileParamsSchema.safeParse(request.params);
         if (!noQuerySchema.safeParse(request.query).success || !params.success) throw new AppError('INVALID_REQUEST');
-        const identity = await options.store.current();
-        const file = await exportService.download({ traceId: request.id, principal: identity.principal, id: params.data.id });
+        const principal = principalOf(request);
+        const file = await exportService.download({ traceId: request.id, principal: principal, id: params.data.id });
         return reply
           .header('content-type', file.contentType)
           .header('content-disposition', `attachment; filename="${file.filename}"`)
@@ -897,9 +894,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.post('/v1/graph/expand', { config: { permission: 'principal' } }, async (request) => {
       const body = expandRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
+      const principal = principalOf(request);
       const { sourceId, ref, relTypes, neighborTypes, direction, filters, rank, window, limit, cursors, mask } = body.data;
-      const answer = await expansions.expand({ traceId: request.id, principal: identity.principal, sourceId, entityType: ref.entityType, stableId: ref.stableId, ...(relTypes === undefined ? {} : { relTypes }), neighborTypes, direction: direction ?? 'both', signal: signalOf(request), ...(filters === undefined ? {} : { filters }), ...(rank === undefined ? {} : { rank }), ...(window === undefined ? {} : { window }), ...(limit === undefined ? {} : { limit }), ...(cursors === undefined ? {} : { cursors }), mask: mask === true });
+      const answer = await expansions.expand({ traceId: request.id, principal: principal, sourceId, entityType: ref.entityType, stableId: ref.stableId, ...(relTypes === undefined ? {} : { relTypes }), neighborTypes, direction: direction ?? 'both', signal: signalOf(request), ...(filters === undefined ? {} : { filters }), ...(rank === undefined ? {} : { rank }), ...(window === undefined ? {} : { window }), ...(limit === undefined ? {} : { limit }), ...(cursors === undefined ? {} : { cursors }), mask: mask === true });
       return expandResponseSchema.parse(answer);
     });
     askSourceChecks.current = ({ principal, traceId }) => (sourceId) => access.require({ traceId, principal, sourceId, auditAction: 'ask.question' });
@@ -938,8 +935,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.post('/v1/investigations', { config: { permission: 'principal' } }, async (request, reply) => {
       const body = openInvestigationRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await investigations.open({ traceId: request.id, principal: identity.principal, request: canonicalOpen(mapping, referenceKeys, body.data), signal: signalOf(request) });
+      const principal = principalOf(request);
+      const answer = await investigations.open({ traceId: request.id, principal: principal, request: canonicalOpen(mapping, referenceKeys, body.data), signal: signalOf(request) });
       return reply
         .code(answer.created ? 201 : 200)
         .header('etag', `"${answer.body.investigation.version}"`)
@@ -949,9 +946,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.get('/v1/investigations', { config: { permission: 'principal' } }, async (request) => {
       const query = investigationListQuerySchema.safeParse(request.query);
       if (!query.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
+      const principal = principalOf(request);
       const { limit, cursor, status, deleted, source, q } = query.data;
-      const answer = await investigations.list({ principal: identity.principal, limit, cursor, status, deleted: deleted === 'true', sourceId: source, text: q });
+      const answer = await investigations.list({ principal: principal, limit, cursor, status, deleted: deleted === 'true', sourceId: source, text: q });
       return investigationListResponseSchema.parse(answer);
     });
 
@@ -960,8 +957,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = draftWriteRequestSchema.safeParse(request.body);
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success || !expected.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await investigations.saveDraft({ id: params.data.id, principal: identity.principal, expectedVersion: expected.data, draft: body.data });
+      const principal = principalOf(request);
+      const answer = await investigations.saveDraft({ id: params.data.id, principal: principal, expectedVersion: expected.data, draft: body.data });
       return reply.header('etag', `"${answer.version}"`).send(draftWriteResponseSchema.parse(answer));
     });
 
@@ -969,8 +966,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const params = profileParamsSchema.safeParse(request.params);
       const body = renameRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await investigations.rename({ id: params.data.id, principal: identity.principal, expectedVersion: body.data.expectedVersion, title: body.data.title });
+      const principal = principalOf(request);
+      const answer = await investigations.rename({ id: params.data.id, principal: principal, expectedVersion: body.data.expectedVersion, title: body.data.title });
       return reply.header('etag', `"${answer.investigation.version}"`).send(renameResponseSchema.parse(answer));
     });
 
@@ -978,8 +975,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const params = profileParamsSchema.safeParse(request.params);
       const body = statusChangeRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await investigations.changeStatus({ traceId: request.id, id: params.data.id, principal: identity.principal, expectedVersion: body.data.expectedVersion, status: body.data.status });
+      const principal = principalOf(request);
+      const answer = await investigations.changeStatus({ traceId: request.id, id: params.data.id, principal: principal, expectedVersion: body.data.expectedVersion, status: body.data.status });
       return reply.header('etag', `"${answer.investigation.version}"`).send(statusChangeResponseSchema.parse(answer));
     });
 
@@ -987,8 +984,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const params = profileParamsSchema.safeParse(request.params);
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !expected.success || (request.body !== undefined && request.body !== null)) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await investigations.delete({ traceId: request.id, id: params.data.id, principal: identity.principal, expectedVersion: expected.data });
+      const principal = principalOf(request);
+      const answer = await investigations.delete({ traceId: request.id, id: params.data.id, principal: principal, expectedVersion: expected.data });
       return reply.header('etag', `"${answer.version}"`).send(deleteInvestigationResponseSchema.parse(answer));
     });
 
@@ -996,8 +993,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const params = profileParamsSchema.safeParse(request.params);
       const body = restoreInvestigationRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await withExtensionAnswer(options.extension, await investigations.restore({ traceId: request.id, id: params.data.id, principal: identity.principal, expectedVersion: body.data.expectedVersion }), request.log);
+      const principal = principalOf(request);
+      const answer = await withExtensionAnswer(options.extension, await investigations.restore({ traceId: request.id, id: params.data.id, principal: principal, expectedVersion: body.data.expectedVersion }), request.log);
       return reply.header('etag', `"${answer.investigation.version}"`).send(investigationResponseSchema.parse(answer));
     });
 
@@ -1006,37 +1003,37 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.get('/v1/patterns', { config: { permission: 'principal' } }, async (request) => {
       const query = patternListQuerySchema.safeParse(request.query);
       if (!query.success || (request.body !== undefined && request.body !== null)) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      return patternListResponseSchema.parse(await savedPatterns.list({ traceId: request.id, principal: identity.principal, sourceId: query.data.sourceId, limit: query.data.limit, cursor: query.data.cursor }));
+      const principal = principalOf(request);
+      return patternListResponseSchema.parse(await savedPatterns.list({ traceId: request.id, principal: principal, sourceId: query.data.sourceId, limit: query.data.limit, cursor: query.data.cursor }));
     });
     app.put('/v1/patterns/:id', { config: { permission: 'principal' } }, async (request, reply) => {
       const params = profileParamsSchema.safeParse(request.params);
       const body = changePatternRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const changed = savedPatternSchema.parse(await savedPatterns.change({ traceId: request.id, principal: identity.principal, id: params.data.id, request: body.data }));
+      const principal = principalOf(request);
+      const changed = savedPatternSchema.parse(await savedPatterns.change({ traceId: request.id, principal: principal, id: params.data.id, request: body.data }));
       return reply.header('etag', `"${changed.version}"`).send(changed);
     });
     app.delete('/v1/patterns/:id', { config: { permission: 'principal' } }, async (request, reply) => {
       const params = profileParamsSchema.safeParse(request.params);
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !expected.success || (request.body !== undefined && request.body !== null)) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await savedPatterns.delete({ traceId: request.id, principal: identity.principal, id: params.data.id, expectedVersion: expected.data });
+      const principal = principalOf(request);
+      const answer = await savedPatterns.delete({ traceId: request.id, principal: principal, id: params.data.id, expectedVersion: expected.data });
       return reply.header('etag', `"${answer.version}"`).send(deletePatternResponseSchema.parse(answer));
     });
     app.post('/v1/patterns/:id/copy', { config: { permission: 'principal' } }, async (request, reply) => {
       const params = profileParamsSchema.safeParse(request.params);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !z.strictObject({}).nullish().safeParse(request.body).success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const copied = savedPatternSchema.parse(await savedPatterns.copy({ traceId: request.id, principal: identity.principal, id: params.data.id }));
+      const principal = principalOf(request);
+      const copied = savedPatternSchema.parse(await savedPatterns.copy({ traceId: request.id, principal: principal, id: params.data.id }));
       return reply.code(201).header('etag', `"${copied.version}"`).send(copied);
     });
     app.post('/v1/patterns', { config: { permission: 'principal' } }, async (request, reply) => {
       const body = savePatternRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const saved = savedPatternSchema.parse(await savedPatterns.save({ traceId: request.id, principal: identity.principal, request: body.data }));
+      const principal = principalOf(request);
+      const saved = savedPatternSchema.parse(await savedPatterns.save({ traceId: request.id, principal: principal, request: body.data }));
       return reply.code(201).header('etag', `"${saved.version}"`).send(saved);
     });
 
@@ -1046,8 +1043,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = savedPatternRunRequestSchema.safeParse(request.body);
       const key = idempotencyKeyOf(request.headers['idempotency-key']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success || key === undefined) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const principal = identity.principal;
+      const principal = principalOf(request);
       const pattern = await savedRuns.find({ principal, id: params.data.id });
       const sourceId = pattern.sourceId;
       const answer = await runOnce(
@@ -1069,8 +1065,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = saveViewRequestSchema.safeParse(request.body);
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success || !expected.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await views.save({ id: params.data.id, principal: identity.principal, expectedDraftVersion: expected.data, request: body.data });
+      const principal = principalOf(request);
+      const answer = await views.save({ id: params.data.id, principal: principal, expectedDraftVersion: expected.data, request: body.data });
       return reply.code(201).header('etag', `"${answer.draft.version}"`).send(saveViewResponseSchema.parse(answer));
     });
 
@@ -1078,8 +1074,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.get('/v1/views', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
       const query = viewListQuerySchema.safeParse(request.query);
       if (!query.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await ownedViews.list({ principal: identity.principal, limit: query.data.limit, cursor: query.data.cursor });
+      const principal = principalOf(request);
+      const answer = await ownedViews.list({ principal: principal, limit: query.data.limit, cursor: query.data.cursor });
       return ownedViewListResponseSchema.parse(answer);
     });
 
@@ -1087,8 +1083,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const params = profileParamsSchema.safeParse(request.params);
       const query = viewListQuerySchema.safeParse(request.query);
       if (!params.success || !query.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await views.list({ id: params.data.id, principal: identity.principal, limit: query.data.limit, cursor: query.data.cursor });
+      const principal = principalOf(request);
+      const answer = await views.list({ id: params.data.id, principal: principal, limit: query.data.limit, cursor: query.data.cursor });
       return viewListResponseSchema.parse(answer);
     });
 
@@ -1098,8 +1094,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = renameViewRequestSchema.safeParse(request.body);
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success || !expected.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await views.rename({ id: params.data.id, viewId: params.data.viewId, principal: identity.principal, expectedVersion: expected.data, name: body.data.name });
+      const principal = principalOf(request);
+      const answer = await views.rename({ id: params.data.id, viewId: params.data.viewId, principal: principal, expectedVersion: expected.data, name: body.data.name });
       return reply.header('etag', `"${answer.version}"`).send(namedViewSchema.parse(answer));
     });
 
@@ -1108,8 +1104,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = deleteViewRequestSchema.safeParse(request.body ?? {});
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success || !expected.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await views.delete({ id: params.data.id, viewId: params.data.viewId, principal: identity.principal, expectedVersion: expected.data, note: body.data.note ?? null });
+      const principal = principalOf(request);
+      const answer = await views.delete({ id: params.data.id, viewId: params.data.viewId, principal: principal, expectedVersion: expected.data, note: body.data.note ?? null });
       return reply.header('etag', `"${answer.version}"`).send(deleteViewResponseSchema.parse(answer));
     });
 
@@ -1117,16 +1113,16 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const params = viewParamsSchema.safeParse(request.params);
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !expected.success || (request.body !== undefined && request.body !== null)) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await views.restore({ id: params.data.id, viewId: params.data.viewId, principal: identity.principal, expectedDraftVersion: expected.data });
+      const principal = principalOf(request);
+      const answer = await views.restore({ id: params.data.id, viewId: params.data.viewId, principal: principal, expectedDraftVersion: expected.data });
       return reply.header('etag', `"${answer.draft.version}"`).send(restoreViewResponseSchema.parse(answer));
     });
 
     app.get('/v1/investigations/:id', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request, reply) => {
       const params = profileParamsSchema.safeParse(request.params);
       if (!noQuerySchema.safeParse(request.query).success || !params.success) throw new AppError('INVALID_REQUEST');
-      const identity = await options.store.current();
-      const answer = await withExtensionAnswer(options.extension, await investigations.read({ id: params.data.id, principal: identity.principal }), request.log);
+      const principal = principalOf(request);
+      const answer = await withExtensionAnswer(options.extension, await investigations.read({ id: params.data.id, principal: principal }), request.log);
       return reply.header('etag', `"${answer.investigation.version}"`).send(investigationResponseSchema.parse(answer));
     });
   }

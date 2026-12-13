@@ -80,7 +80,7 @@ describe('serve', () => {
 
   it('drops a request that is still being answered after the grace period, then exits 0', async () => {
     const run = signals();
-    const hanging = (): ReturnType<typeof memoryAppStore> => ({ ...memoryAppStore(), current: () => new Promise(() => undefined) });
+    const hanging = (): ReturnType<typeof memoryAppStore> => ({ ...memoryAppStore(), localPrincipal: () => new Promise(() => undefined) });
     const started = await serve(ENV, { ...io(), openStore: hanging }, run.signals, QUICK);
     if (started.exitCode !== 0) throw new Error('the server did not start');
     const address = started.app.server.address();
@@ -110,7 +110,7 @@ describe('serve and the writer of the events of reads', () => {
     const calls: number[] = [];
     const store = createMemoryAuditStore();
     store.closeAdmission = () => void calls.push(Date.now());
-    const hanging = (): ReturnType<typeof memoryAppStore> => ({ ...memoryAppStore(), current: () => new Promise(() => undefined) });
+    const hanging = (): ReturnType<typeof memoryAppStore> => ({ ...memoryAppStore(), localPrincipal: () => new Promise(() => undefined) });
     const started = await serve(ENV, { ...io(), openStore: hanging, openAuditStore: () => store }, run.signals, { graceMs: 300, deadlineMs: 2000 });
     if (started.exitCode !== 0) throw new Error('the server did not start');
     const address = started.app.server.address();

@@ -214,7 +214,7 @@ describe('the profile of a configured source', () => {
   it('answers without reading the store, so it works while the database is down', async () => {
     const store = memoryStoreWith({});
     const tripped = vi.fn(() => Promise.reject(new Error('the store must not be called')));
-    const guarded: AppStore = { ...store, listSources: tripped, current: tripped, syncSources: tripped, readiness: tripped };
+    const guarded: AppStore = { ...store, listSources: tripped, deployment: tripped, syncSources: tripped, readiness: tripped };
     const app = await appFor(mappingOf(fullSource()), guarded);
     expect((await profileOf(app)).body.sourceId).toBe('demo');
     expect(tripped).not.toHaveBeenCalled();

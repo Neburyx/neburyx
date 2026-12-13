@@ -40,7 +40,7 @@ async function running(extra: Parameters<typeof startRig>[2] = {}) {
   directories.push(directory);
   const files = createExportFileStore(directory);
   const rig = await startRig(postgres, mapping, { exportFiles: files, ...extra });
-  const principal = (await rig.store.current()).principal.id;
+  const principal = (await rig.store.localPrincipal()).id;
   const create = (id: string, key = `key-${randomUUID()}`, body: object = { kind: 'view', format: 'json', entities: [entity] }) =>
     rig.app.inject({ method: 'POST', url: `/v1/investigations/${id}/exports`, headers: { 'content-type': 'application/json', 'idempotency-key': key }, payload: body });
   const maintenance = { store: rig.store, exports: rig.store, files, audit: { record: () => Promise.resolve() }, logger: silent };
@@ -174,7 +174,7 @@ describe('exports against Postgres', () => {
     await create(opened.investigation.id, key);
     expect((await create(opened.investigation.id, key, { kind: 'view', format: 'csv', entities: [entity] })).json()).toMatchObject({ error: { code: 'CONFLICT' } });
     const busy = `key-${randomUUID()}`;
-    const principal = (await rig.store.current()).principal.id;
+    const principal = (await rig.store.localPrincipal()).id;
     await rows(rig.database.ownerUrl, `INSERT INTO export_idempotency (user_id, key, fingerprint, policy_version) VALUES ($1, $2, 'x', 'none')`, [principal, busy]);
     expect((await create(opened.investigation.id, busy)).json()).toMatchObject({ error: { code: 'CONFLICT' } });
   });
@@ -182,7 +182,7 @@ describe('exports against Postgres', () => {
   it('frees the key of a call that never answered after fifteen minutes', async () => {
     const { rig, create } = await running();
     const opened = await rig.open();
-    const principal = (await rig.store.current()).principal.id;
+    const principal = (await rig.store.localPrincipal()).id;
     const key = `key-${randomUUID()}`;
     await rows(rig.database.ownerUrl, `INSERT INTO export_idempotency (user_id, key, fingerprint, policy_version) VALUES ($1, $2, 'x', 'none')`, [principal, key]);
     expect((await create(opened.investigation.id, key)).json()).toMatchObject({ error: { code: 'CONFLICT' } });

@@ -194,7 +194,7 @@ describe('an investigation that starts at a long reference, on PostgreSQL', () =
     const executor = new TestExecutor(withOnlineIndexes(unkeyed.sources[0] ?? demo, (call) => Promise.resolve(entityRows(plainNode(['Handle'], { handleValue: call.parameters['stableId'] })))));
     const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping: unkeyed, gate: testSourceGate(unkeyed, { executor, referenceKeys: TEST_REFERENCE_KEYS }).gate, referenceKeys: TEST_REFERENCE_KEYS });
     const token = makeToken(TEST_REFERENCE_KEYS, { sourceId: 'demo', entityType: 'handle' }, 'h-1');
-    const principal = (await store.current()).principal.id;
+    const principal = (await store.localPrincipal()).id;
     const id = '0192f000-0000-7000-8000-0000000000d1';
     const [first] = unkeyed.sources;
     await rows(database.ownerUrl, `INSERT INTO investigations (id, source_id, source_identity_hash, owner_id, title, case_ref, starting_entity_type, starting_stable_id) VALUES ('${id}', 'demo', '${identityHashOf(first ?? demo)}', '${principal}', 'Handle', 'CASE-K', 'handle', '${token}')`);

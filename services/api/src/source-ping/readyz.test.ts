@@ -86,7 +86,7 @@ describe('GET /readyz', () => {
   it('answers within the readiness limit and never calls the executor, while the gate is made to wait for a read slot that never comes', async () => {
     const executor = new TestExecutor();
     const parts = testSourceGate(mapping, { executor, seams: { ...testSourceGateSeams(), coordinator: { acquireRead: () => new Promise(() => undefined) } } });
-    const held = parts.gate.run({ traceId: 'tr-held', principal: (await memoryAppStore().current()).principal, sourceId: 'alpha', templateId: 'capabilities', params: {}, limit: 1 });
+    const held = parts.gate.run({ traceId: 'tr-held', principal: (await memoryAppStore().localPrincipal()), sourceId: 'alpha', templateId: 'capabilities', params: {}, limit: 1 });
     held.catch(() => undefined);
     const app = await appWith();
     const started = Date.now();

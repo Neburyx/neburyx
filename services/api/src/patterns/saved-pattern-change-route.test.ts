@@ -225,7 +225,7 @@ describe('DELETE /v1/patterns/{id}', () => {
 
   it('no longer counts a deleted pattern towards the 200 of the caller on a source', async () => {
     const context = await patternApp();
-    const owner = (await context.store.current()).principal;
+    const owner = (await context.store.localPrincipal());
     const first = await saved(context);
     for (let index = 0; index < 199; index += 1) await context.store.savePattern({ sourceId: 'demo', name: `p${index}`, kind: 'definition', presetId: null, templateId: null, templateVersion: null, params: null, definition: DEFINITION, anchor: null }, { principal: owner, traceId: 't', audit: context.audit.sink });
     expect(reasonOf(await send(context, 'POST', '/v1/patterns', { sourceId: 'demo', kind: 'definition', name: 'x', definition: DEFINITION }))).toBe('pattern-limit');

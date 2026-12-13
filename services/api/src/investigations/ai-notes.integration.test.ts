@@ -76,7 +76,7 @@ const body = (overrides: Record<string, unknown> = {}) => ({ sourceId: 'demo', e
 const count = async (database: TestDatabase, table: 'investigations' | 'saved_views') => Number((await rows(database.ownerUrl, `SELECT count(*)::int AS n FROM ${table}`))[0]?.['n']);
 
 function asUser(store: AppStore, id: string): AppStore {
-  return { ...store, current: async () => ({ ...(await store.current()), principal: { ...(await store.current()).principal, id } }) };
+  return { ...store, localPrincipal: async () => ({ ...(await store.localPrincipal()), id }) };
 }
 
 async function secondUser(database: TestDatabase): Promise<string> {
@@ -92,7 +92,7 @@ describe('the AI notes of a draft against Postgres', () => {
     const running_ = await running();
     const response = await running_.post(body());
     const id = openInvestigationResponseSchema.parse(response.json()).investigation.id;
-    const { principal } = await running_.store.current();
+    const principal = await running_.store.localPrincipal();
     const append = (tokenId: string, expectedVersion: number) => running_.store.appendAiNotes({ investigationId: id, ownerId: principal.id, expectedVersion, entry: entry(tokenId), maxEntries: AI_NOTES_MAX_ENTRIES, contentHashOf: ({ layout, queryContext, notes, aiNotes }) => contentHashOf({ layout, queryContext }, notes, aiNotes) });
     const draft = async () => (await rows(running_.database.ownerUrl, `SELECT version, ai_notes, content_hash, notes FROM saved_views WHERE investigation_id = $1 AND kind = 'draft'`, [id]))[0];
     return { ...running_, id, principal, append, draft };
@@ -180,7 +180,7 @@ describe('the AI notes routes against Postgres, for two people', () => {
 
   it('stores a copy for its owner on the real draft row, and keeps it from another person, for whom the read is not found and the copy is refused', async () => {
     const { database, app, post, store } = await running();
-    const owner = (await store.current()).principal.id;
+    const owner = (await store.localPrincipal()).id;
     const investigationId = openInvestigationResponseSchema.parse((await post(body())).json()).investigation.id;
     const author = await appFor(database, undefined);
     const copied = await author.app.inject({ method: 'POST', url: `/v1/investigations/${investigationId}/draft/ai-notes`, payload: { summaryToken: tokenOf(investigationId, owner), version: 1 } });

@@ -22,7 +22,7 @@ const SHIPPED_MIGRATIONS = fileURLToPath(new URL('../../migrations', import.meta
 const USAGE_ERROR = 2;
 const FAILURE = 1;
 
-export type CommandStore = Pick<AppStore, 'current' | 'hasActiveSource' | 'recordSourceCheck' | 'close'>;
+export type CommandStore = Pick<AppStore, 'localPrincipal' | 'hasActiveSource' | 'recordSourceCheck' | 'close'>;
 
 export interface TestSourceIo {
   readonly stdout: { write(text: string): unknown };
@@ -191,7 +191,7 @@ export async function runTestSourceCommand(args: readonly string[], env: Readonl
       throw new CommandFailure(`the audit store cannot take a write${error instanceof StoreProbeError ? ` (${error.cause_})` : ''}: the database must hold the audit_events table (run neburyx migrate) and the login must be allowed to insert into it\n`);
     }
     sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams: { ...communitySeams(), audit: auditStore.sink, readAudit: auditStore.sink }, logger, ...(io.clock === undefined ? {} : { clock: io.clock }) });
-    const identity = await store.current().catch((error: unknown) => {
+    const principal = await store.localPrincipal().catch((error: unknown) => {
       throw new CommandFailure(databaseMessage(error) ?? IDENTITY_MESSAGE);
     });
     const probed: { answer?: ProbeAnswer } = {};
@@ -202,7 +202,7 @@ export async function runTestSourceCommand(args: readonly string[], env: Readonl
       return probed.answer;
     };
     const tester = createSourceTester({ gate: sourceGate.gate, mapping, store, ...(io.clock === undefined ? {} : { clock: io.clock }), ...(parsed.writeProbe ? { probe } : {}), logger });
-    const report = await tester.run({ traceId: `tr-cli-${Date.now()}`, principal: identity.principal, sourceId: name });
+    const report = await tester.run({ traceId: `tr-cli-${Date.now()}`, principal, sourceId: name });
     io.stdout.write(reportLines(report) + (parsed.writeProbe ? `${probeLine(report, probed.answer)}\n` : ''));
     return report.outcome === 'fail' ? FAILURE : 0;
   } catch (error) {

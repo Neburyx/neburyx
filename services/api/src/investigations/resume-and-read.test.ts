@@ -55,7 +55,7 @@ async function started(answer: ExecuteOutcome = entityRows(WIDGET), store: Memor
   return { app, store, executor };
 }
 
-const asOther = (store: MemoryAppStore): MemoryAppStore => ({ ...store, current: () => Promise.resolve({ ...LOCAL_IDENTITY, principal: { ...LOCAL_IDENTITY.principal, id: OTHER } }) });
+const asOther = (store: MemoryAppStore): MemoryAppStore => ({ ...store, localPrincipal: () => Promise.resolve({ ...LOCAL_IDENTITY.principal, id: OTHER }) });
 
 const draftFor = (investigationId: string, id: string) => {
   const documents = initialDraftDocuments({ entityType: 'widget', stableId: 'W-1' });

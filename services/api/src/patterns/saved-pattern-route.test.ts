@@ -163,7 +163,7 @@ describe('POST /v1/patterns, a definition', () => {
 
   it('refuses the 201st pattern of the caller on a source with pattern-limit and no row', async () => {
     const context = await patternApp();
-    const owner = (await context.store.current()).principal;
+    const owner = (await context.store.localPrincipal());
     for (let index = 0; index < PATTERN_LIMITS.patternsPerSource; index += 1) {
       const filled = await context.store.savePattern({ sourceId: 'demo', name: `p${index}`, kind: 'definition', presetId: null, templateId: null, templateVersion: null, params: null, definition: DEFINITION, anchor: null }, { principal: owner, traceId: 't', audit: context.audit.sink });
       expect(filled.outcome).toBe('saved');

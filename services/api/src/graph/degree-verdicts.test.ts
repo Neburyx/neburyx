@@ -74,7 +74,7 @@ async function started(): Promise<Rig> {
 const person = { sourceId: 'alpha', ref: { entityType: 'person', stableId: 'P-1' } };
 const preview = (rig: Rig) => rig.app.inject({ method: 'POST', url: '/v1/graph/preview-expansion', payload: person });
 const templatesRead = (rig: Rig) => rig.executor.calls.map((call) => call.templateId).filter((id) => id.startsWith('degree-preview'));
-const principal = async (rig: Rig) => (await rig.store.current()).principal;
+const principal = async (rig: Rig) => (await rig.store.localPrincipal());
 
 describe('which read a degree preview uses', () => {
   it('reads a source no check has reached with the bounded read: unchecked is usable', async () => {
@@ -128,7 +128,7 @@ describe('which read a degree preview uses', () => {
   it('takes the verdict of a check that another process stored, through the refresh of the record', async () => {
     const rig = await started();
     const other = memoryAppStore();
-    await createSourceTester({ gate: testSourceGate(mapping, { executor: new TestExecutor((call) => Promise.resolve(call.templateId === 'capabilities' ? { status: 'rows', rows: [SERVER_FACTS] } : call.templateId === DEGREE_PROBE_ID ? { status: 'rows', rows: [{ outgoing: 0, incoming: 0 }], plan: CHEAP_PLAN } : call.templateId === PRIVILEGES_ID ? { status: 'unavailable', reason: 'refused' } : fittingSchemaAnswer(call))) }).gate, mapping, store: other, clock: () => CHECKED_AT }).run({ traceId: 't3', principal: (await other.current()).principal, sourceId: 'alpha' });
+    await createSourceTester({ gate: testSourceGate(mapping, { executor: new TestExecutor((call) => Promise.resolve(call.templateId === 'capabilities' ? { status: 'rows', rows: [SERVER_FACTS] } : call.templateId === DEGREE_PROBE_ID ? { status: 'rows', rows: [{ outgoing: 0, incoming: 0 }], plan: CHEAP_PLAN } : call.templateId === PRIVILEGES_ID ? { status: 'unavailable', reason: 'refused' } : fittingSchemaAnswer(call))) }).gate, mapping, store: other, clock: () => CHECKED_AT }).run({ traceId: 't3', principal: (await other.localPrincipal()), sourceId: 'alpha' });
     await refreshUsability(other, rig.record, mapping, '2026-11-02T09:00:00.000Z', { warn: () => undefined });
     await preview(rig);
     expect(templatesRead(rig)).toEqual([DEGREE_PREVIEW_CHEAP_ID]);
