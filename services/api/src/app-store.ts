@@ -1,7 +1,7 @@
 import { createPatternStore, type PatternStore } from './db/patterns-repository.js';
 import { createPreferenceStore, type PreferenceStore } from './db/preferences-repository.js';
 import { createLookupApprovalStore, type LookupApprovalStore } from './db/lookup-approvals-repository.js';
-import type { ReadyChecks } from '@neburyx/contracts';
+import type { IdentityMode, ReadyChecks } from '@neburyx/contracts';
 import { createPool } from './db/pool.js';
 import { createAddressCache, type AddressCache } from './db/lookup.js';
 import { checkMigrations, pingDatabase } from './db/readiness-repository.js';
@@ -23,7 +23,8 @@ import type { Deployment } from './identity/identity.js';
 import type { Principal } from './seams/seams.js';
 
 export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore, ExportStore, PatternStore, PreferenceStore, LookupApprovalStore {
-  initialize(): Promise<void>;
+  /** Writes the first rows with this identity mode. */
+  initialize(identityMode?: IdentityMode): Promise<void>;
   deployment(): Promise<Deployment>;
   /** The one person of the Community default; read once, as nothing changes it while the process runs. */
   localPrincipal(): Promise<Principal>;
@@ -105,9 +106,9 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
   }
 
   return {
-    async initialize(): Promise<void> {
+    async initialize(identityMode = 'none'): Promise<void> {
       try {
-        await seedFirstStart(pool);
+        await seedFirstStart(pool, identityMode);
         await localPrincipal();
       } catch (error) {
         throw toStartError(error);

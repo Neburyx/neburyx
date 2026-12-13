@@ -294,3 +294,27 @@ describe('the node allowlist', () => {
     expect(parseMapping(`%YAML 1.2\n---\n${fileOf(baseSource())}`, 'neburyx.yaml').sources).toHaveLength(1);
   });
 });
+
+describe('the auth section', () => {
+  const withAuth = (auth: unknown): string => `auth: ${JSON.stringify(auth)}\nsources: []\n`;
+
+  it.each([
+    ['nothing', undefined],
+    ['an empty block', {}],
+    ['a name with no mode', { organization: 'Example Organization' }],
+    ['user_based', { mode: 'user_based' }],
+    ['sso with a name of 300 characters', { mode: 'sso', organization: 'x'.repeat(300) }],
+  ])('accepts %s', (_what, auth) => {
+    expect(parseMapping(auth === undefined ? 'sources: []\n' : withAuth(auth), 'neburyx.yaml').auth).toEqual(auth);
+  });
+
+  it.each([
+    ['another mode', { mode: 'none' }, 'auth.mode'],
+    ['another key', { mode: 'sso', provider: 'x' }, 'auth.provider'],
+    ['an empty name', { organization: '' }, 'auth.organization'],
+    ['a name of 301 characters', { organization: 'x'.repeat(301) }, 'auth.organization'],
+    ['a name with a line break', { organization: 'a\nb' }, 'auth.organization'],
+  ])('refuses %s, naming the setting', (_what, auth, said) => {
+    expect(() => parseMapping(withAuth(auth), 'neburyx.yaml')).toThrow(said);
+  });
+});

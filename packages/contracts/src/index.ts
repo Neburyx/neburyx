@@ -17,7 +17,8 @@ export { AGENT_RUN_ANSWER_NOT_KEPT_REASONS, AGENT_RUN_CAUSES, AGENT_RUN_DECISION
 export type { EvidencePackAccessAuditDetail, EvidencePackAuditDetail } from './audit.js';
 export { EVIDENCE_PACK_REFUSAL_CAUSES } from './audit.js';
 export type { AgentRunAuditDetail, SchemaReadsCost, AssistantStepAuditDetail, AssistantStepOutcome, AssistantTurnAuditDetail, AssistantTurnOutcome, AiAuditDetail, AskRunAuditDetail, CaseSummaryAuditDetail, NotesAuditDetail, SavedListAuditDetail, AuditDetail, AuditEvent, AuditResult, AuditSink, AuditSinkContext, AuditTransaction, AuditWriteOptions, MountedAuditSink, TokenCount } from './audit.js';
-export { editionSchema, identityModeSchema, meResponseSchema, permittedSourceSchema, roleSchema } from './me.js';
+export { editionSchema, meResponseSchema, permittedSourceSchema, roleSchema } from './me.js';
+export { identityModeSchema, SIGN_IN_MODES, signInFactsSchema, type IdentityMode, type SignInFacts } from './sign-in.js';
 export type { MeResponse } from './me.js';
 export { PREFERENCE_KEYS, preferencesResponseSchema, preferencesSchema, preferencesWriteRequestSchema, tourPreferenceSchema } from './preferences.js';
 export type { Preferences, PreferencesResponse, PreferencesWriteRequest } from './preferences.js';

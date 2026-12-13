@@ -69,6 +69,17 @@ describe('the reload step', () => {
     expect(step).toEqual({ kind: 'refused', message: `${message}: it applies after a restart` });
   });
 
+  it.each([
+    ['a mode added', undefined, { mode: 'sso' }],
+    ['a mode removed', { mode: 'sso' }, undefined],
+    ['a mode changed', { mode: 'sso' }, { mode: 'user_based' }],
+    ['the organization alone changed', { mode: 'sso', organization: 'A' }, { mode: 'sso', organization: 'B' }],
+  ])('refuses %s with the restart message', (_what, before, after) => {
+    const text = (auth: unknown) => stringify({ ...(auth === undefined ? {} : { auth }), sources: [baseSource()] });
+    const step = reloadStep({ path: fileWith(text(after)), held: parseMapping(text(before), 'held.yaml'), extensionLoaded: false });
+    expect(step).toEqual({ kind: 'refused', message: 'the auth section changed: it applies after a restart' });
+  });
+
   it('refuses a change of the ai section with the restart message', () => {
     const text = stringify({ ai: { preview: true }, sources: [baseSource()] });
     const step = reloadStep({ path: fileWith(text), held: held(baseSource()), extensionLoaded: false });

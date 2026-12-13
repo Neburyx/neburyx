@@ -1,4 +1,4 @@
-import type { AiSettings, FilterKind, IconKey, PatternDefinition, PiiClass, PresetTemplate, ScreeningRoles, StyleOperator, StyleTone, StyleValue } from '@neburyx/contracts';
+import type { AiSettings, IdentityMode, FilterKind, IconKey, PatternDefinition, PiiClass, PresetTemplate, ScreeningRoles, StyleOperator, StyleTone, StyleValue } from '@neburyx/contracts';
 import { buildLinkAddress } from './link-address.js';
 
 /** The most properties a source may list under `search` in all its entity types: each is a branch of the one search read. */
@@ -227,9 +227,16 @@ export interface RetentionModel {
   readonly evidencePacksDays?: number;
 }
 
+/** The `auth` block as written: how a person is identified, and the name a sign-in page shows. */
+interface AuthSettings {
+  readonly mode?: Exclude<IdentityMode, 'none'>;
+  readonly organization?: string;
+}
+
 export interface MappingModel {
   readonly sources: readonly SourceModel[];
   readonly ai?: AiSettings;
+  readonly auth?: AuthSettings;
   /** Absent only in a model that was not loaded from a file; read it with `retentionOf`. */
   readonly retention?: RetentionModel;
 }

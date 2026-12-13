@@ -1,3 +1,4 @@
+import type { IdentityMode } from '@neburyx/contracts';
 import type pg from 'pg';
 import type { Identity } from '../identity/identity.js';
 import { uuidv7 } from '../identity/uuid.js';
@@ -28,11 +29,11 @@ export async function readIdentity(db: pg.Pool | pg.PoolClient): Promise<Identit
   };
 }
 
-export async function seedFirstStart(pool: pg.Pool): Promise<void> {
+export async function seedFirstStart(pool: pg.Pool, identityMode: IdentityMode = 'none'): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query(`INSERT INTO deployment (edition, identity_mode) VALUES ('community', 'none') ON CONFLICT DO NOTHING`);
+    await client.query(`INSERT INTO deployment (edition, identity_mode) VALUES ('community', $1) ON CONFLICT DO NOTHING`, [identityMode]);
     await client.query(
       `INSERT INTO users (id, issuer, subject, display_name, role, status) VALUES ($1, $2, $2, $3, 'administrator', 'active')
        ON CONFLICT (issuer, subject) DO NOTHING`,

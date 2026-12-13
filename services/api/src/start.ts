@@ -17,6 +17,7 @@ import { deriveSigningKey } from './ask/signing-key.js';
 import { createCursorCodec } from './gate/cursor/codec.js';
 import { isInContainer, warnIfExposed } from './exposure.js';
 import { IdentityStartError } from './identity/errors.js';
+import { identityModeOf, SIGN_IN_NOT_IN_BUILD_MESSAGE } from './identity/mode.js';
 import { MappingError } from './mapping/diagnostics.js';
 import { loadMappingFile } from './mapping/load.js';
 import { createDevReloader, type DevReloader } from './mapping/dev-reload.js';
@@ -234,6 +235,13 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     }
   }
 
+  // before anything is written: the first start fixes the mode, and a build that cannot serve it must not
+  const identityMode = identityModeOf(mapping);
+  if (identityMode !== 'none') {
+    io.stderr.write(`${SIGN_IN_NOT_IN_BUILD_MESSAGE}\n`);
+    return { exitCode: 1 };
+  }
+
   let lookup: LookupRegistry = EMPTY_LOOKUP;
   if (config.lookupConfig !== undefined) {
     try {
@@ -363,7 +371,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     );
     // the checks that count for this process are the ones stored from here on
     const startedAt = new Date().toISOString();
-    await store.initialize();
+    await store.initialize(identityMode);
     const openedStore = store;
     const exportFiles = createExportFileStore(config.exportDirectory);
     const usability = createUsabilityRecord();

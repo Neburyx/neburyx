@@ -33,6 +33,16 @@ async function run(env: Record<string, string>) {
   return { code, err: err.join(''), loaded };
 }
 
+describe('the migrate command and a mode this build cannot serve', () => {
+  it.each(['sso', 'user_based'])('stops for %s as the start does, applying nothing', async (mode) => {
+    const path = join(folder, `${mode}.yaml`);
+    writeFileSync(path, stringify({ auth: { mode }, sources: [] }));
+    const result = await run({ NEBURYX_CONFIG: path });
+    expect([result.code, result.err]).toEqual([1, 'invalid configuration: auth.mode is set but this build has no sign-in code\n']);
+    expect(applied.calls).toEqual([]);
+  });
+});
+
 describe('the migrate command and the AI extension', () => {
   it('stops as the start does when the agent\'s switch is on in a build without the agent\'s code, applying nothing', async () => {
     const err: string[] = [];

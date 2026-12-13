@@ -1,10 +1,10 @@
 import { z } from 'zod';
+import { identityModeSchema } from './sign-in.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export const roleSchema = z.enum(['administrator', 'investigator', 'viewer']);
 export const editionSchema = z.enum(['community', 'enterprise']);
-export const identityModeSchema = z.enum(['none']);
 
 export const permittedSourceSchema = z.strictObject({
   sourceId: z.string().min(1),

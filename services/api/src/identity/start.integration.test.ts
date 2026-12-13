@@ -1,9 +1,14 @@
 import { rmSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import type { IdentityMode } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createAppStore } from '../app-store.js';
 import { runCli } from '../testing/cli.js';
 import { rows } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { startApi, stopApi, webRoot } from '../testing/start-api.js';
+
+const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
 
 let postgres: TestPostgres;
 
@@ -79,5 +84,46 @@ describe('the first start', () => {
     await stopApi(second.result);
     expect(JSON.stringify(await stored(database))).toBe(before);
     expect((await stored(database)).users).toHaveLength(1);
+  });
+});
+
+/** One first start of a build that has sign-in code, without the server around it. */
+async function initialize(database: TestDatabase, mode: IdentityMode): Promise<void> {
+  const store = createAppStore(database.appUrl, () => undefined, { migrationsDirectory: SHIPPED });
+  try {
+    await store.initialize(mode);
+  } finally {
+    await store.close();
+  }
+}
+
+describe('the identity mode of a database', () => {
+  it('has no deployment row after migrate alone', async () => {
+    const database = await migrated();
+    expect(await stored(database)).toEqual({ deployment: [], users: [] });
+  });
+
+  it.each(['sso', 'user_based'] as const)('is %s from the first start on, and the same mode starts again', async (mode) => {
+    const database = await migrated();
+    await initialize(database, mode);
+    const first = await stored(database);
+    expect(first.deployment[0]).toMatchObject({ identity_mode: mode });
+    await initialize(database, mode);
+    expect(await stored(database)).toEqual(first);
+  });
+
+  it('keeps the saved work of a database an earlier release set up, started with no mode', async () => {
+    const database = await migrated();
+    const user = '0192f000-0000-7000-8000-0000000000a1';
+    const investigation = '0192f000-0000-7000-8000-0000000000b1';
+    await rows(database.ownerUrl, `INSERT INTO deployment (edition, identity_mode) VALUES ('community', 'none')`);
+    await rows(database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name, role) VALUES ('${user}', 'local', 'local', 'Local workspace', 'administrator')`);
+    await rows(database.ownerUrl, `INSERT INTO sources (id, alias, connector, uri, database, secret_ref, config_hash, identity_hash) VALUES ('demo', 'Demo', 'neo4j', 'neo4j://graph.example.test', 'neo4j', 'env:DEMO', 'a', 'b')`);
+    await rows(database.ownerUrl, `INSERT INTO investigations (id, source_id, source_identity_hash, owner_id, title) VALUES ('${investigation}', 'demo', 'b', '${user}', 'Synthetic referral')`);
+
+    const { result } = await startApi({ DATABASE_URL: database.appUrl });
+    expect(result.exitCode).toBe(0);
+    await stopApi(result);
+    expect(await rows(database.ownerUrl, 'SELECT id, owner_id, title FROM investigations')).toEqual([{ id: investigation, owner_id: user, title: 'Synthetic referral' }]);
   });
 });

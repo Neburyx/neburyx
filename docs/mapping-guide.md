@@ -94,6 +94,7 @@ Each table lists every key the product accepts at that level. "Required" means t
 | `sources` | yes | The list of sources. The product reads every source in the file |
 | `retention` | no | How long deleted investigations, export files and evidence packs are kept. It belongs to the deployment, not to a source |
 | `ai` | no | The older switch of the AI preview, which decides the Enterprise edition and audit together with `NEBURYX_PROFILE=enterprise`; the AI features do not need it |
+| `auth` | no | How a person is identified. It belongs to the deployment, not to a source |
 
 ### Retention
 
@@ -116,6 +117,22 @@ The `ai` block is optional and holds one key. It belongs to the deployment, not 
 | `preview` | no | `true` is the older switch of the AI preview, together with `NEBURYX_PROFILE=enterprise` |
 
 Everything else about Ask (the provider, the model, the key, the limits, prompt caching and the folder of intents) is set in the environment, not in the mapping file. A mapping file that still has one of the old keys (`provider`, `model`, `key`, `effort`, `timeout_ms`, `max_retries`, `max_tokens`, `cache`) is refused at start, and the message names the variable that replaces it. The variables, the folder and the upgrade are in [Switch the AI features on](ai-preview.md).
+
+### The auth section
+
+The top-level `auth` block says how a person is identified. It is not the `auth` of a source (`sources[].auth`), which names the login Neburyx uses to read that Neo4j database. Without the block, or without its `mode`, there is no sign-in: everyone who reaches the application acts as one local user.
+
+<!-- keys: sign-in -->
+| Key | Required | What it does |
+|---|---|---|
+| `mode` | no | `user_based` for accounts kept in Neburyx, or `sso` for the organization's identity provider |
+| `organization` | no | The organization's name, 1 to 300 characters. It is shown to visitors who have not signed in, so do not put anything private in it |
+
+```yaml
+auth:
+  organization: Example Organization
+sources: []
+```
 
 ### A source
 

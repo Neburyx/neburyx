@@ -19,6 +19,9 @@ export function createLiveMapping(initial: MappingModel): LiveMapping {
     get ai() {
       return held.ai;
     },
+    get auth() {
+      return held.auth;
+    },
     get retention() {
       return held.retention;
     },

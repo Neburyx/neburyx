@@ -3,6 +3,7 @@ import { AGENT_NOT_IN_BUILD_MESSAGE, evidenceSettingsPresent, extensionWanted, r
 import { resolve } from 'node:path';
 import { ConfigError } from '../config.js';
 import { unreachableMessage } from '../db/connect-timeout.js';
+import { identityModeOf, SIGN_IN_NOT_IN_BUILD_MESSAGE } from '../identity/mode.js';
 import { MappingError } from '../mapping/diagnostics.js';
 import { loadMappingFile } from '../mapping/load.js';
 import type { MappingModel } from '../mapping/model.js';
@@ -39,6 +40,11 @@ export async function runMigrateCommand(env: Readonly<Record<string, string | un
       io.stderr.write(`${error.message}\n`);
       return 1;
     }
+  }
+
+  if (identityModeOf(mapping) !== 'none') {
+    io.stderr.write(`${SIGN_IN_NOT_IN_BUILD_MESSAGE}\n`);
+    return 1;
   }
 
   let decision;

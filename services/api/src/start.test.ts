@@ -151,6 +151,22 @@ describe('the maintenance tasks at start', () => {
   });
 });
 
+describe('a mode in a build that has no sign-in code', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'sign-in-mode-'));
+  afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+  it.each(['sso', 'user_based'])('stops the start for %s before a store is opened, so no mode is written', async (mode) => {
+    const file = join(folder, `${mode}.yaml`);
+    writeFileSync(file, stringify({ auth: { mode }, sources: [] }));
+    const openStore = vi.fn(memoryAppStore);
+    const run = io({ portOverride: 0, openStore });
+    const result = await start({ ...DATABASE_ENV, NEBURYX_CONFIG: file }, run.io);
+    expect(result).toEqual({ exitCode: 1 });
+    expect(run.errors.join('')).toBe('invalid configuration: auth.mode is set but this build has no sign-in code\n');
+    expect(openStore).not.toHaveBeenCalled();
+  });
+});
+
 describe('the budgets an extension is configured with', () => {
   it('are the maximum hops, path results and page of each source of the mapping, by its id', () => {
     const mapping = mappingOf(sourceWith('alpha'), sourceWith('beta', { budgets: { max_hops: 2, path_results_cap: 10, max_page: 20 } }));

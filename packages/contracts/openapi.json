@@ -40220,7 +40220,9 @@
           "identityMode": {
             "type": "string",
             "enum": [
-              "none"
+              "none",
+              "sso",
+              "user_based"
             ]
           },
           "sources": {

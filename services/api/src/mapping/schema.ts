@@ -1,5 +1,5 @@
 import { RESERVED_SOURCE_IDS } from './reserved-source-ids.js';
-import { addressableTextOfAtMost, aiSettingsSchema, BUILT_IN_DEFINITION_LIMITS, FILTER_KINDS, iconKeySchema, MAX_CASE_REF_LENGTH, MAX_PROPERTY_LABEL, MAX_PROPERTY_UNIT, MAX_STABLE_ID_LENGTH, MAX_STYLE_LABEL, PII_CLASSES, presetTemplateSchema, STYLE_OPERATORS, type PiiClass } from '@neburyx/contracts';
+import { addressableTextOfAtMost, aiSettingsSchema, BUILT_IN_DEFINITION_LIMITS, FILTER_KINDS, iconKeySchema, MAX_CASE_REF_LENGTH, MAX_PROPERTY_LABEL, MAX_PROPERTY_UNIT, MAX_STABLE_ID_LENGTH, MAX_STYLE_LABEL, PII_CLASSES, presetTemplateSchema, STYLE_OPERATORS, type PiiClass, SIGN_IN_MODES } from '@neburyx/contracts';
 import { z } from 'zod';
 import { isWellFormed } from '../reference/well-formed.js';
 import { budgetsSchema } from './budgets.js';
@@ -261,7 +261,10 @@ const sourceSchema = z.strictObject({
 /** The connection part of a source entry: the one check of an id, an address, a database name and the two environment variable names that a mapping file and `neburyx init` share. */
 export const sourceConnectionSchema = sourceSchema.pick({ id: true, uri: true, database: true, auth: true });
 
-export const mappingFileSchema = z.strictObject({ sources: z.array(sourceSchema), retention: retentionSchema.optional(), ai: aiSettingsSchema.optional() });
+/** How a person is identified. With no `mode` there is no sign-in, and `organization` alone changes nothing. */
+const authSettingsSchema = z.strictObject({ mode: z.enum(SIGN_IN_MODES).optional(), organization: description.optional() });
+
+export const mappingFileSchema = z.strictObject({ sources: z.array(sourceSchema), retention: retentionSchema.optional(), ai: aiSettingsSchema.optional(), auth: authSettingsSchema.optional() });
 
 export type RawMappingFile = z.infer<typeof mappingFileSchema>;
 export type RawSource = z.infer<typeof sourceSchema>;

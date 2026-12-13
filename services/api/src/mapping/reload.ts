@@ -25,7 +25,7 @@ function connectionProblem(before: SourceModel, after: SourceModel): string | un
 }
 
 /**
- * Reads the mapping file again, as at start, and says what a reload would do with it: refuse it (an invalid file; a change that applies only after a restart: the `ai` section,
+ * Reads the mapping file again, as at start, and says what a reload would do with it: refuse it (an invalid file; a change that applies only after a restart: the `ai` or `auth` section,
  * the connection of a source the process already holds, and, with the enterprise extension loaded, the set of sources or a budget), find it the same as the held mapping, or accept it.
  * Nothing is replaced here; the answer carries the new mapping for the caller to swap in.
  */
@@ -39,6 +39,7 @@ export function reloadStep(input: ReloadInput): ReloadStep {
   }
   const held = input.held;
   if (!isDeepStrictEqual(held.ai, next.ai)) return { kind: 'refused', message: `the ai section changed: ${RESTART}` };
+  if (!isDeepStrictEqual(held.auth, next.auth)) return { kind: 'refused', message: `the auth section changed: ${RESTART}` };
 
   const before = new Map(held.sources.map((source) => [source.id, source]));
   const after = new Map(next.sources.map((source) => [source.id, source]));
