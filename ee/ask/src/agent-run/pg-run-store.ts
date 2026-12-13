@@ -1,4 +1,4 @@
-import { AGENT_RUN_CAUSES, AGENT_RUN_ENDED_STATES, agentRunEntrySchema, agentRunLeadsSchema, agentRunStepSchema, type StoreContext } from '@neburyx/contracts';
+import { AGENT_RUN_CAUSES, AGENT_RUN_ENDED_STATES, auditTransaction, agentRunEntrySchema, agentRunLeadsSchema, agentRunStepSchema, type StoreContext } from '@neburyx/contracts';
 import pg from 'pg';
 import { z } from 'zod';
 import type { ThreadClient, ThreadPool } from '../assistant/thread-store.js';
@@ -179,8 +179,9 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
           const current = (await client.query(IS_MARKED, [id])).rows[0];
           return current !== undefined && current[column] === true ? ('already' as const) : ('lost' as const);
         }
-        await write({ query: (text, params) => client.query(text, params as unknown[]) });
-        await client.query('COMMIT');
+        const held = auditTransaction((text, params) => client.query(text, params as unknown[]));
+        await write(held.transaction);
+        held.committed((await client.query('COMMIT')).command);
         return 'logged' as const;
       } catch (error) {
         await client.query('ROLLBACK').catch(discard);
@@ -221,12 +222,13 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
             await client.query('ROLLBACK');
             return lost();
           }
+          const held = auditTransaction((text, params) => client.query(text, params as unknown[]));
           try {
-            await write({ query: (text, params) => client.query(text, params as unknown[]) });
+            await write(held.transaction);
           } catch {
             throw new DecisionNotRecordedError();
           }
-          await client.query('COMMIT');
+          held.committed((await client.query('COMMIT')).command);
           return { won: true as const };
         } catch (error) {
           await client.query('ROLLBACK').catch(discard);

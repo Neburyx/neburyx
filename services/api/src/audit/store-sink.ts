@@ -103,7 +103,8 @@ function valuesOf(event: AuditEvent, context: AuditSinkContext, detail: string |
   return [
     context.newId(),
     event.actorId === SYSTEM_ACTOR ? SYSTEM_ACTOR_ID : event.actorId,
-    event.actorRole ?? SYSTEM_ACTOR,
+    // the principal of the product's own reads has no role: it is still the system, and only it is
+    event.actorRole ?? (event.actorId === SYSTEM_ACTOR || event.actorId === SYSTEM_ACTOR_ID ? SYSTEM_ACTOR : null),
     event.action,
     event.result,
     event.sourceId ?? null,

@@ -33,7 +33,7 @@ export interface AuditWiring {
   readonly queue: AuditQueue;
   /** Where ordinary events of the application go. */
   readonly audit: AuditSink;
-  /** Where the event of a read of a source goes: the built-in store, awaited, so a failure refuses the read; the stdout copy, when chosen, is queued after the store has accepted the event and never delays or refuses the read. */
+  /** Where the event of a read of a source goes: the built-in store, awaited, so a failure refuses the read; the stdout copy, when chosen, is queued after the store has accepted the event (inside a caller's transaction, after its commit) and never delays or refuses the read. */
   readonly readAudit: AuditSink;
   /** Where the events of privileged actions go, written directly: the built-in store. Never the queue. */
   readonly privilegedAudit: AuditSink;
@@ -53,7 +53,10 @@ export function wireAudit(input: AuditWiringInput): AuditWiring {
     readAudit: {
       async record(event, options) {
         await input.store.sink.record(event, options);
-        if (copyQueue !== undefined) await copyQueue.sink.record(event);
+        if (copyQueue === undefined) return;
+        // an event in a caller's transaction is not stored until that commits
+        if (options?.transaction === undefined) await copyQueue.sink.record(event);
+        else options.transaction.afterCommit?.(() => void copyQueue.sink.record(event));
       },
     },
     privilegedAudit: input.store.sink,

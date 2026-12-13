@@ -469,7 +469,7 @@ export function parseAuditDetail(value: unknown): AuditDetail {
 
 export interface AuditEvent {
   readonly actorId: string;
-  /** `system` for work no person started, such as the purge of deleted investigations; `null` is the system principal of a read. */
+  /** `system` for work no person started, such as the purge of deleted investigations; `null` for an actor with no role. The store records the system actor as `system` even when its role is `null`, as on a read the product makes for itself. */
   readonly actorRole: z.infer<typeof roleSchema> | null | 'system';
   readonly action: string;
   readonly result: AuditResult;
@@ -485,6 +485,27 @@ export interface AuditEvent {
 /** A database transaction a privileged event is inserted through, so it commits or rolls back with the change it records. */
 export interface AuditTransaction {
   query(text: string, values?: readonly unknown[]): Promise<unknown>;
+  /** Runs `run` once the transaction has committed, and never otherwise. Without it, what may leave the database only after the commit is not sent at all. */
+  readonly afterCommit?: (run: () => void) => void;
+}
+
+/** The transaction an owner hands with its events, and what the owner calls with the command its COMMIT answered. What waits is run only on `COMMIT`: an aborted transaction answers `ROLLBACK` without an error, and an answer that names no command leaves the outcome unknown. */
+export function auditTransaction(query: AuditTransaction['query']): { readonly transaction: AuditTransaction; readonly committed: (command: string | undefined) => void } {
+  const waiting: (() => void)[] = [];
+  return {
+    transaction: { query, afterCommit: (run) => void waiting.push(run) },
+    committed: (command) => {
+      const due = waiting.splice(0);
+      if (command !== 'COMMIT') return;
+      for (const run of due) {
+        try {
+          run();
+        } catch {
+          // the change is committed: what follows it cannot make it have failed
+        }
+      }
+    },
+  };
 }
 
 /** What a caller may hand a sink beside the event. */

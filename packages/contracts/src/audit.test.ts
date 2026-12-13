@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { ASSISTANT_STEP_CODES, ASSISTANT_STEP_OUTCOMES, aiAuditDetailSchema, assistantTurnAuditDetailSchema, auditDetailSchema, isTokenCount, parseAiAuditDetail, parseAuditDetail, tokenCount, type AiAuditDetail, type AuditDetail, type AuditEvent, type TokenCount } from './audit.js';
+import { ASSISTANT_STEP_CODES, ASSISTANT_STEP_OUTCOMES, aiAuditDetailSchema, assistantTurnAuditDetailSchema, auditDetailSchema, isTokenCount, auditTransaction, parseAiAuditDetail, parseAuditDetail, tokenCount, type AiAuditDetail, type AuditDetail, type AuditEvent, type TokenCount } from './audit.js';
 
 const SHA = 'a'.repeat(64);
 
@@ -420,5 +420,39 @@ describe('the detail of an outside lookup', () => {
     expect(parsesLookup({ ...outcome, outcome: 'unavailable' })).toBe(false);
     expect(parsesLookup({ ...outcome, code: 'invalid-answer' })).toBe(false);
     expect(parsesLookup({ ...outcome, outcome: 'unavailable', code: 'any text at all' })).toBe(false);
+  });
+});
+
+describe('what waits for the commit of a transaction', () => {
+  const waiting = () => {
+    const held = auditTransaction(() => Promise.resolve());
+    const ran: string[] = [];
+    held.transaction.afterCommit?.(() => ran.push('copy'));
+    return { held, ran };
+  };
+
+  it('runs once on COMMIT, however often the commit is reported', () => {
+    const { held, ran } = waiting();
+    expect(ran).toEqual([]);
+    held.committed('COMMIT');
+    held.committed('COMMIT');
+    expect(ran).toEqual(['copy']);
+  });
+
+  it.each(['ROLLBACK', undefined])('never runs when the COMMIT answers %s', (command) => {
+    const { held, ran } = waiting();
+    held.committed(command);
+    held.committed('COMMIT');
+    expect(ran).toEqual([]);
+  });
+
+  it('keeps a committed change a success when one of them throws, and still runs the others', () => {
+    const { held, ran } = waiting();
+    held.transaction.afterCommit?.(() => {
+      throw new Error('closed');
+    });
+    held.transaction.afterCommit?.(() => ran.push('next'));
+    expect(() => held.committed('COMMIT')).not.toThrow();
+    expect(ran).toEqual(['copy', 'next']);
   });
 });

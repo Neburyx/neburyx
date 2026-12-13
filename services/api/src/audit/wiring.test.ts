@@ -45,6 +45,20 @@ describe('where the audit events go', () => {
     await vi.waitFor(() => expect(wiring.copyQueue?.counts().failed).toBe(1));
   });
 
+  it('copies an event written in a transaction only once that transaction has committed, and never one that did not', async () => {
+    const out = recorder();
+    const wiring = wireAudit({ sinkNames: ['postgres', 'stdout'], store: storeOf(recorder().sink), settings: SETTINGS, logger, stdout: out.sink });
+    const commit: (() => void)[] = [];
+    const query = () => Promise.resolve();
+    await wiring.readAudit.record({ ...event, action: 'rolled.back' }, { transaction: { query, afterCommit: () => undefined } });
+    await wiring.readAudit.record({ ...event, action: 'commit.unknown' }, { transaction: { query } });
+    await wiring.readAudit.record({ ...event, action: 'committed' }, { transaction: { query, afterCommit: (run) => commit.push(run) } });
+    await vi.waitFor(() => expect(wiring.copyQueue?.counts().queued).toBe(0));
+    expect(out.seen).toEqual([]);
+    for (const run of commit) run();
+    await vi.waitFor(() => expect(out.seen).toEqual(['committed']));
+  });
+
   it('sends each ordinary event to both sinks when both are chosen', async () => {
     const store = recorder();
     const out = recorder();

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { savedCheckedListDocumentSchema, type AuditTransaction, type SavedCheckedListDocument, type StoreContext } from '@neburyx/contracts';
+import { auditTransaction, savedCheckedListDocumentSchema, type AuditTransaction, type SavedCheckedListDocument, type StoreContext } from '@neburyx/contracts';
 import pg from 'pg';
 import { z } from 'zod';
 import type { ThreadClient, ThreadPool } from '../assistant/thread-store.js';
@@ -135,7 +135,7 @@ async function investigationOf(client: ThreadClient, sql: string, investigationI
   return { status: status.data, sourceIdentity: String(found['source_identity_hash']) };
 }
 
-function transactionOf(client: ThreadClient): SavedListTransaction {
+function transactionOf(client: ThreadClient, audit: AuditTransaction): SavedListTransaction {
   return {
     holdInvestigation: (investigationId, ownerId) => investigationOf(client, HOLD, investigationId, ownerId),
     async runBindings(runId) {
@@ -153,7 +153,7 @@ function transactionOf(client: ThreadClient): SavedListTransaction {
       await statement(client, INSERT, [parsed.listId, investigationId, parsed.sourceId, parsed.savedBy, parsed.runId, bindings.policyVersion, bindings.mask, bindings.mappingVersion, bindings.planVersion, bindings.sourceIdentity, JSON.stringify(parsed), contentHashOf(parsed)]);
       return removed === undefined ? {} : { replaced: String(removed['id']) };
     },
-    audit: { query: (text, values) => client.query(text, values) },
+    audit,
   };
 }
 
@@ -185,18 +185,19 @@ export function createPgSavedListStore(context: StoreContext, deps: Deps = defau
       const rollBack = (): Promise<unknown> => client.query('ROLLBACK').catch(() => (broken = true));
       try {
         await statement(client, 'BEGIN', []);
+        const held = auditTransaction((text, values) => client.query(text, values));
         let result: Awaited<ReturnType<typeof work>>;
         try {
-          result = await work(transactionOf(client));
+          result = await work(transactionOf(client, held.transaction));
         } catch (error) {
           await rollBack();
           throw error;
         }
         try {
-          await statement(client, 'COMMIT', []);
+          held.committed((await client.query('COMMIT', [])).command);
         } catch (error) {
           await rollBack();
-          throw error;
+          throw isUniqueViolation(error) ? new SavedListTakenError() : new SavedListStoreError();
         }
         return result;
       } finally {

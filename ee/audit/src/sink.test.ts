@@ -104,11 +104,13 @@ describe('recording an event', () => {
     expect(calls[0]?.values).toEqual([NEW_ID, EVENT.actorId, 'investigator', 'graph.expand', 'success', null, null, null, null, 'tr-1', null]);
   });
 
-  it('stores the system actor under the system id, and a null role as the role system', async () => {
+  it('stores the system actor under the system id and as the role system, and a person with no role as null', async () => {
     const { mounted, calls } = rig();
     await mounted.sink.record({ ...EVENT, actorId: 'system', actorRole: 'system' });
     await mounted.sink.record({ ...EVENT, actorId: SYSTEM_ACTOR_ID, actorRole: null });
-    expect(calls.map((call) => [call.values[1], call.values[2]])).toEqual([[SYSTEM_ACTOR_ID, 'system'], [SYSTEM_ACTOR_ID, 'system']]);
+    await mounted.sink.record({ ...EVENT, actorId: 'system', actorRole: null });
+    await mounted.sink.record({ ...EVENT, actorRole: null });
+    expect(calls.map((call) => [call.values[1], call.values[2]])).toEqual([[SYSTEM_ACTOR_ID, 'system'], [SYSTEM_ACTOR_ID, 'system'], [SYSTEM_ACTOR_ID, 'system'], [EVENT.actorId, null]]);
   });
 
   it('writes the AI fields of a model call as counts and codes', async () => {

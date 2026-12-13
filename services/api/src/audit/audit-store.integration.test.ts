@@ -150,7 +150,7 @@ describe('the audit table with the AI extension', () => {
     await migrated(previewOn(database), SHIPPED, { extensionLoader: loader });
     expect(await tableCount(database.ownerUrl)).toBe(1);
     expect(await traceIndexes(database.ownerUrl)).toBe(1);
-    expect((await auditNames(database.ownerUrl)).map((row) => row['name'])).toEqual([CORE_AUDIT_MIGRATION]);
+    expect((await auditNames(database.ownerUrl)).map((row) => row['name'])).toEqual([CORE_AUDIT_MIGRATION, '0029-audit-role-optional']);
     expect((await eeNames(database.ownerUrl)).map((row) => row['name'])).toEqual(expect.arrayContaining(['0001-audit-events', '0003-ask-plans']));
     expect(await attempt(database.appUrl, `UPDATE audit_events SET action = 'x'`)).toContain('permission denied');
   });
@@ -177,7 +177,7 @@ describe('the audit table with the AI extension', () => {
     expect(await tableCount(database.ownerUrl)).toBe(1);
     expect(await traceIndexes(database.ownerUrl)).toBe(1);
     expect(await eeNames(database.ownerUrl)).toEqual(before);
-    expect((await auditNames(database.ownerUrl)).map((row) => row['name'])).toEqual([CORE_AUDIT_MIGRATION]);
+    expect((await auditNames(database.ownerUrl)).map((row) => row['name'])).toEqual([CORE_AUDIT_MIGRATION, '0029-audit-role-optional']);
     expect(await attempt(database.appUrl, `UPDATE audit_events SET action = 'x'`)).toContain('permission denied');
     await expect(storeFor(database).probe()).resolves.toBeUndefined();
   });

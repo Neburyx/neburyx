@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { link, open, readFile, unlink, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PACK_FILE_NAMES, EvidencePackError, EVIDENCE_PACK_FINDINGS_MAX, isSafePackId, isValidPackInput, type EvidencePackInput, type EvidencePackListQuery, type EvidencePackPage, type EvidencePackRecord, type EvidencePackStore } from '@neburyx/contracts';
+import { auditTransaction, PACK_FILE_NAMES, EvidencePackError, EVIDENCE_PACK_FINDINGS_MAX, isSafePackId, isValidPackInput, type EvidencePackInput, type EvidencePackListQuery, type EvidencePackPage, type EvidencePackRecord, type EvidencePackStore } from '@neburyx/contracts';
 import { sha256Hex } from './checksums.js';
 import { readPack } from './read-pack.js';
 import { parseChecksums } from './verify-pack.js';
@@ -16,7 +16,7 @@ export interface EvidenceDb {
 
 /** A connection a transaction runs on. */
 export interface EvidenceClient {
-  query(text: string, values?: readonly unknown[]): Promise<{ readonly rows: readonly Record<string, unknown>[] }>;
+  query(text: string, values?: readonly unknown[]): Promise<{ readonly rows: readonly Record<string, unknown>[]; readonly command?: string }>;
   release(error?: boolean): void;
 }
 
@@ -188,9 +188,10 @@ export function createLocalEvidencePackStore(options: { readonly directory: stri
           const row = inserted.rows[0];
           if (row === undefined) throw new Error('the insert returned no row');
           const record = recordOf(row);
-          await inTransaction(record, client);
+          const held = auditTransaction((text, values) => client.query(text, values));
+          await inTransaction(record, held.transaction);
           commitSent = true;
-          await client.query('COMMIT');
+          held.committed((await client.query('COMMIT')).command);
           return record;
         } catch (error) {
           // a rollback that fails leaves the connection unusable: it is not given back to the pool

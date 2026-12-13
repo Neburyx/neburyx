@@ -77,7 +77,7 @@ export interface AssistantThreadStore {
 }
 
 export interface ThreadClient {
-  query(text: string, values?: readonly unknown[]): Promise<{ readonly rows: readonly Record<string, unknown>[]; readonly rowCount?: number | null }>;
+  query(text: string, values?: readonly unknown[]): Promise<{ readonly rows: readonly Record<string, unknown>[]; readonly rowCount?: number | null; readonly command?: string }>;
   release(): void;
 }
 

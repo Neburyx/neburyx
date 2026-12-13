@@ -55,7 +55,7 @@ describe('the audit_events table of the preview', () => {
       { column_name: 'id', data_type: 'uuid', is_nullable: 'NO' },
       { column_name: 'at', data_type: 'timestamp with time zone', is_nullable: 'NO' },
       { column_name: 'actor_id', data_type: 'uuid', is_nullable: 'NO' },
-      { column_name: 'actor_role', data_type: 'text', is_nullable: 'NO' },
+      { column_name: 'actor_role', data_type: 'text', is_nullable: 'YES' },
       { column_name: 'action', data_type: 'text', is_nullable: 'NO' },
       { column_name: 'result', data_type: 'text', is_nullable: 'NO' },
       { column_name: 'source_id', data_type: 'text', is_nullable: 'YES' },
@@ -90,6 +90,8 @@ describe('the audit_events table of the preview', () => {
     const database = await migratedWithPreview();
     expect(await attempt(database.appUrl, INSERT_AUDIT, AUDIT_ROW({ result: 'ok' }))).toMatch(/audit_events_result_known/);
     for (const [index, column] of ['id', 'actor_id', 'actor_role', 'action', 'result', 'trace_id'].entries()) {
+      // an actor may have no role
+      if (column === 'actor_role') continue;
       const values = [...AUDIT_ROW()];
       values[index] = null;
       expect(await attempt(database.appUrl, INSERT_AUDIT, values), column).toMatch(/null value|violates not-null/);

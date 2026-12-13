@@ -15,7 +15,7 @@ export { AI_CACHE_TTLS, AI_DEFAULTS, AI_EFFORTS, AI_LIMITS, AI_PROVIDERS, SUMMAR
 export type { AiCacheTtl, AiEffort, AiSettings, AiStatusResponse } from './ai.js';
 export { AGENT_RUN_ANSWER_NOT_KEPT_REASONS, AGENT_RUN_CAUSES, AGENT_RUN_DECISION_REFUSAL_CAUSES, ASSISTANT_STEP_CODES, ASSISTANT_STEP_RUN_PREFIXES, AGENT_RUN_ENDED_STATES, AGENT_RUN_EXPIRY_REASONS, AGENT_RUN_REFUSALS, agentRunAuditDetailSchema, ASSISTANT_STEP_OUTCOMES, ASSISTANT_STEP_TOOL_KINDS, ASSISTANT_TURN_OUTCOMES, assistantStepAuditDetailSchema, assistantTurnAuditDetailSchema, AUDIT_RESULTS, CASE_SUMMARY_OUTCOMES, ANONYMOUS_ACTOR_ID, SYSTEM_ACTOR_ID, aiAuditDetailSchema, caseSummaryAuditDetailSchema, notesAuditDetailSchema, askRunAuditDetailSchema, auditDetailSchema, isTokenCount, parseAiAuditDetail, parseAuditDetail, tokenCount } from './audit.js';
 export type { EvidencePackAccessAuditDetail, EvidencePackAuditDetail } from './audit.js';
-export { EVIDENCE_PACK_REFUSAL_CAUSES } from './audit.js';
+export { EVIDENCE_PACK_REFUSAL_CAUSES, auditTransaction } from './audit.js';
 export type { AgentRunAuditDetail, SchemaReadsCost, AssistantStepAuditDetail, AssistantStepOutcome, AssistantTurnAuditDetail, AssistantTurnOutcome, AiAuditDetail, AskRunAuditDetail, CaseSummaryAuditDetail, NotesAuditDetail, SavedListAuditDetail, AuditDetail, AuditEvent, AuditResult, AuditSink, AuditSinkContext, AuditTransaction, AuditWriteOptions, MountedAuditSink, TokenCount } from './audit.js';
 export { editionSchema, meResponseSchema, permittedSourceSchema, roleSchema } from './me.js';
 export { identityModeSchema, SIGN_IN_MODES, signInFactsSchema, type IdentityMode, type SignInFacts } from './sign-in.js';
