@@ -10,6 +10,7 @@ import type { CaseSummarizer, SummaryReading } from './summary.js';
 import type { ASK_TEMPLATE_IDS, PACK_PATTERN_TEMPLATE_ID, SAVED_PATTERN_TEMPLATE_ID, AskPatternListing, AskPatternOffer, AskClassifier, AskNarrowedSearchInput, AskNarrowedSearchResult, AskSearchableType, AskResumeInput, AskResumeResult, AskRunResult } from './ask.js';
 import { errorDetailsSchema, EVIDENCE_UNAVAILABLE_REASONS, SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
 import type { AuditEvent, AuditSink } from './audit.js';
+import type { IdentityMode } from './sign-in.js';
 import type { EvidencePackStore } from './evidence-store.js';
 import type { CapturedView } from './evidence-capture.js';
 import type { PresetTemplate } from './mapping.js';
@@ -446,11 +447,32 @@ export interface ExtensionCommandIo {
   readonly stderr: { write(text: string): unknown };
 }
 
-/** A command of the `neburyx` command line that an extension provides. It runs before any configuration is read, and resolves to the exit code of the process. */
+/** A person at the terminal of a command. Both calls fail when the input ends or the person interrupts, with the terminal restored. */
+export interface ExtensionCommandTerminal {
+  ask(question: string): Promise<string>;
+  /** As `ask`, and what is typed is shown nowhere. */
+  askSecret(question: string): Promise<string>;
+}
+
+/** What a command that works on an installation is given: its identity settings, its application database and the durable audit writer. It is given no way to read a source. */
+export interface ExtensionCommandDeployment {
+  /** The mode the database stores, which is the one the configuration names. */
+  readonly identityMode: IdentityMode;
+  readonly organization: string | null;
+  readonly database: StoreContext;
+  /** Resolves only once the row is committed; with `options.transaction` it is inserted through the command's transaction and commits or rolls back with it. */
+  readonly audit: AuditSink;
+  /** Absent unless both standard input and standard output are terminals. */
+  readonly terminal?: ExtensionCommandTerminal;
+}
+
+/** A command of the `neburyx` command line that an extension provides, resolving to the exit code of the process. */
 export interface ExtensionCommand {
   readonly name: string;
   readonly usage: string;
-  readonly run: (args: readonly string[], env: Readonly<Record<string, string | undefined>>, io: ExtensionCommandIo) => Promise<number>;
+  /** The command works on an installation: it runs only when the configuration and the database agree, and is given `ExtensionCommandDeployment`. Absent, no configuration is read and no database is opened. */
+  readonly needsDeployment?: boolean;
+  readonly run: (args: readonly string[], env: Readonly<Record<string, string | undefined>>, io: ExtensionCommandIo, deployment?: ExtensionCommandDeployment) => Promise<number>;
 }
 
 /** A task of the job runner that an extension provides: its name, a cron schedule and what it runs. */

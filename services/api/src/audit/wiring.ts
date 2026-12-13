@@ -1,7 +1,7 @@
 import type { AuditCounts, AuditSink } from '@neburyx/contracts';
 import { createAuditQueue, type AuditLogger, type AuditQueue } from './queue.js';
 import type { AuditSettings, AuditSinkName } from './settings.js';
-import type { AuditStore } from './store-sink.js';
+import { createAuditStore, type AuditStore } from './store-sink.js';
 import { createStdoutSink } from './stdout-sink.js';
 
 /** The counts of every queue of the process added together. */
@@ -12,6 +12,11 @@ export function combinedCounts(counters: readonly (() => AuditCounts)[]): AuditC
 /** Stops every queue under one deadline, so a graceful stop waits for the slowest and not for each in turn. */
 export async function stopQueues(queues: readonly ({ stop(limitMs: number): Promise<void> } | undefined)[], limitMs: number): Promise<void> {
   await Promise.all(queues.map((queue) => queue?.stop(limitMs)));
+}
+
+/** The store of a command of the host, which runs beside the application: what it writes is written before the command goes on, and it has no queue. */
+export function createCommandAuditStore(context: Parameters<typeof createAuditStore>[0]): AuditStore {
+  return createAuditStore(context);
 }
 
 export interface AuditWiringInput {

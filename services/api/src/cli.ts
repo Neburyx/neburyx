@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline/promises';
 import { runSourceRebindCommand } from './source-rebind/command.js';
 import { runInitCommand } from './init/command.js';
 import { runTestSourceCommand } from './source-test/command.js';
+import { commandTerminalOf } from './profile/command-terminal.js';
 import { runExtensionCommand } from './profile/extension-command.js';
 import { registeredExtensionLoader } from './profile/extension.js';
 
@@ -45,7 +46,7 @@ if (command === 'source') {
 }
 
 if (command === undefined) {
-  const code = await runExtensionCommand(process.argv.slice(2), process.env, { stdout: process.stdout, stderr: process.stderr }, registeredExtensionLoader());
+  const code = await runExtensionCommand(process.argv.slice(2), process.env, { stdout: process.stdout, stderr: process.stderr }, registeredExtensionLoader(), { terminal: commandTerminalOf(process.stdin, process.stdout) });
   if (code !== undefined) process.exit(code);
 }
 

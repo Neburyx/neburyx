@@ -30,6 +30,12 @@ export async function readIdentity(db: pg.Pool | pg.PoolClient): Promise<Identit
   };
 }
 
+/** The mode the deployment row holds; absent before the first start. */
+export async function readStoredIdentityMode(db: pg.Pool): Promise<IdentityMode | undefined> {
+  const result = await db.query<{ identity_mode: IdentityMode }>('SELECT identity_mode FROM deployment');
+  return result.rows[0]?.identity_mode;
+}
+
 /** Writes the first rows if no one has, and refuses a database that holds another mode than the one asked for. The row of the winner of two first starts is the one both compare with. */
 export async function seedFirstStart(pool: pg.Pool, identityMode: IdentityMode = 'none'): Promise<void> {
   const client = await pool.connect();

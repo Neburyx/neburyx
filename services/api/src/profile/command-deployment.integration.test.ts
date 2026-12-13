@@ -1,0 +1,128 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { ExtensionCommand, IdentityMode } from '@neburyx/contracts';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createAppStore } from '../app-store.js';
+import { runCli } from '../testing/cli.js';
+import { rows } from '../testing/database.js';
+import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
+import { runExtensionCommand } from './extension-command.js';
+
+const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
+const folder = mkdtempSync(join(tmpdir(), 'command-deployment-'));
+let postgres: TestPostgres;
+
+beforeAll(async () => {
+  postgres = await startPostgres();
+});
+
+afterAll(async () => {
+  await postgres.stop();
+  rmSync(folder, { recursive: true, force: true });
+});
+
+function mappingFile(mode: IdentityMode): string {
+  const path = join(folder, `${mode}.yaml`);
+  writeFileSync(path, mode === 'none' ? 'sources: []\n' : `auth: {"mode": "${mode}", "organization": "Example Organization"}\nsources: []\n`);
+  return path;
+}
+
+async function migrated(): Promise<TestDatabase> {
+  const database = await postgres.newDatabase();
+  expect((await runCli(['migrate'], { DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole }).done).code).toBe(0);
+  return database;
+}
+
+async function startedAs(mode: IdentityMode): Promise<TestDatabase> {
+  const database = await migrated();
+  const store = createAppStore(database.appUrl, () => undefined, { migrationsDirectory: SHIPPED });
+  try {
+    await store.initialize(mode);
+  } finally {
+    await store.close();
+  }
+  return database;
+}
+
+async function run(database: TestDatabase, mode: IdentityMode, command: ExtensionCommand['run']) {
+  let out = '';
+  let err = '';
+  const io = { stdout: { write: (text: string) => (out += text) }, stderr: { write: (text: string) => (err += text) } };
+  const loader = { load: () => Promise.resolve({ name: 'test', routeGroups: [], commands: [{ name: 'hello', usage: 'x', needsDeployment: true, run: command }] }) };
+  const code = await runExtensionCommand(['hello'], { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: mappingFile(mode) }, io, loader);
+  return { code, out, err };
+}
+
+/** A change and its event in one transaction of the command's own connection, ended as the caller says. */
+function changing(end: 'COMMIT' | 'ROLLBACK'): ExtensionCommand['run'] {
+  return async (_args, _env, _io, deployment) => {
+    if (deployment === undefined) throw new Error('no deployment');
+    const client = new pg.Client({ connectionString: deployment.database.databaseUrl });
+    await client.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`INSERT INTO users (id, issuer, subject, display_name, role) VALUES ($1, 'local', 'synthetic', 'Synthetic Person', 'viewer')`, [deployment.database.newId()]);
+      try {
+        await deployment.audit.record({ actorId: randomUUID(), actorRole: 'administrator', action: 'export.create', result: 'success', traceId: 'tr-command' }, { transaction: client });
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      }
+      await client.query(end);
+      return 0;
+    } finally {
+      await client.end();
+    }
+  };
+}
+
+const changes = async (database: TestDatabase) => ({
+  users: await rows(database.ownerUrl, `SELECT subject FROM users WHERE subject = 'synthetic'`),
+  events: await rows(database.ownerUrl, `SELECT action FROM audit_events WHERE trace_id = 'tr-command'`),
+});
+
+describe('a command against an installation', () => {
+  it('is given the identity settings, and its change and its event commit together', async () => {
+    const database = await startedAs('sso');
+    let seen: unknown;
+    const result = await run(database, 'sso', (args, env, io, deployment) => {
+      seen = { mode: deployment?.identityMode, organization: deployment?.organization, terminal: deployment?.terminal, members: Object.keys(deployment ?? {}).sort() };
+      return changing('COMMIT')(args, env, io, deployment);
+    });
+    expect([result.code, result.err]).toEqual([0, '']);
+    expect(seen).toEqual({ mode: 'sso', organization: 'Example Organization', terminal: undefined, members: ['audit', 'database', 'identityMode', 'organization'] });
+    expect(await changes(database)).toEqual({ users: [{ subject: 'synthetic' }], events: [{ action: 'export.create' }] });
+  });
+
+  it('keeps neither the change nor the event when the command rolls back', async () => {
+    const database = await startedAs('none');
+    expect((await run(database, 'none', changing('ROLLBACK'))).code).toBe(0);
+    expect(await changes(database)).toEqual({ users: [], events: [] });
+  });
+
+  it('rolls the change back when the event cannot be written', async () => {
+    const database = await startedAs('none');
+    await rows(database.ownerUrl, `REVOKE INSERT ON audit_events FROM "${database.appRole}"`);
+    const result = await run(database, 'none', changing('COMMIT'));
+    expect([result.code, result.err]).toEqual([1, 'the command failed\n']);
+    expect(await changes(database)).toEqual({ users: [], events: [] });
+  });
+
+  it.each([
+    ['the database has not been migrated', () => postgres.newDatabase(), 'none', 'the database has not been migrated; run neburyx migrate'],
+    ['no API has started on the database', migrated, 'none', 'the database has no deployment yet; start the API once, then run this again'],
+    ['the database stores another mode than the file', () => startedAs('sso'), 'user_based', 'this database was set up with identity mode sso and the configuration names user_based; the mode is fixed at the first start'],
+  ] as const)('does not run when %s, and writes nothing', async (_what, prepare, mode, sentence) => {
+    const database = await prepare();
+    const command = vi.fn<ExtensionCommand['run']>();
+    const result = await run(database, mode, command);
+    expect([result.code, result.out, result.err]).toEqual([1, '', `${sentence}\n`]);
+    expect(command).not.toHaveBeenCalled();
+    const tables = await rows(database.ownerUrl, `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'deployment'`);
+    if (tables.length > 0) expect(await rows(database.ownerUrl, 'SELECT identity_mode FROM deployment')).toEqual(mode === 'user_based' ? [{ identity_mode: 'sso' }] : []);
+  });
+});
