@@ -1,3 +1,4 @@
+import ts from 'typescript';
 import type { SourceFile } from './tree.js';
 import type { Violation } from './violations.js';
 
@@ -15,20 +16,34 @@ const TEAM_SYNC_STATEMENTS: readonly string[] = [
   `DELETE FROM team_members m USING teams t WHERE t.id = m.team_id AND t.origin = 'sso' AND m.user_id = $1 AND m.team_id <> ALL ($2::uuid[])`,
   `INSERT INTO team_members (team_id, user_id, synced_at) SELECT id, $2, now() FROM unnest($1::uuid[]) AS named (id)
    ON CONFLICT (team_id, user_id) DO NOTHING`,
-  `UPDATE team_members SET synced_at = GREATEST(synced_at, now()) WHERE user_id = $2 AND team_id = ANY ($1::uuid[])`,
+  `UPDATE team_members SET synced_at = now() WHERE user_id = $2 AND team_id = ANY ($1::uuid[]) AND (synced_at IS NULL OR synced_at < now())`,
 ];
-
-/** Each statement as the whole text of a literal, however it is indented. */
-const statementPattern = (statement: string): RegExp => new RegExp(`[\`']${statement.split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+')}[\`']`);
 
 const SCHEMA = String.raw`(?:ONLY\s+)?(?:"?public"?\s*\.\s*)?"?`;
 /** A query builder's call, with the table as its first text or as one of a list. */
 const BUILDER = String.raw`(?:selectFrom|insertInto|updateTable|deleteFrom|innerJoin|leftJoin|rightJoin|fullJoin|crossJoin)\(\s*(?:\[[^\]]*?)?['"\x60](?:public\.)?`;
 /** The table of memberships by its name alone, and the table of teams where a statement or a query builder reads or writes it. */
-const TEAM_TABLES = new RegExp(String.raw`\bteam_members\b|\b(?:FROM|JOIN|INTO|UPDATE|USING)\s+${SCHEMA}teams\b|\b${BUILDER}teams\b`, 'gi');
+const TEAM_TABLES = new RegExp(String.raw`\bteam_members\b|\b(?:FROM|JOIN|INTO|UPDATE|USING|TABLE)\s+${SCHEMA}teams\b|\bFROM\s+[\w."]+(?:\s+(?:AS\s+)?\w+)?(?:\s*,\s*[\w."]+(?:\s+(?:AS\s+)?\w+)?)*?\s*,\s*${SCHEMA}teams\b|\b${BUILDER}teams\b`, 'gi');
 
-/** The sync's own statements taken out, each once, with the lines they held left in place. */
-const withoutSync = (text: string): string => TEAM_SYNC_STATEMENTS.reduce((left, statement) => left.replace(statementPattern(statement), (found) => found.replace(/[^\n]/g, '')), text);
+const oneLine = (statement: string): string => statement.split(/\s+/).join(' ').trim();
+
+/** The sync's own statements taken out, each once, with the lines they held left in place. Only an argument of a call that is that literal and nothing else counts, in brackets or not: a text something is joined to is another statement. */
+function withoutSync(text: string): string {
+  const left = new Set(TEAM_SYNC_STATEMENTS.map(oneLine));
+  const spans: (readonly [number, number])[] = [];
+  const source = ts.createSourceFile('sync.ts', text, ts.ScriptTarget.Latest, true);
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      for (let argument of node.arguments) {
+        while (ts.isParenthesizedExpression(argument)) argument = argument.expression;
+        if (ts.isStringLiteralLike(argument) && left.delete(oneLine(argument.text))) spans.push([argument.getStart(source), argument.getEnd()]);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return spans.sort((a, b) => b[0] - a[0]).reduce((kept, [start, end]) => kept.slice(0, start) + kept.slice(start, end).replace(/[^\n]/g, '') + kept.slice(end), text);
+}
 
 /** Test files and test support build rows to prove what a membership does, and this file names what it looks for. */
 function isExempt(path: string): boolean {

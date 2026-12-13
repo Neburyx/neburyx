@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { recordMemberships } from './membership-record.js';
 
 const ACTOR = { actorId: '0192f000-0000-7000-8000-000000000001', actorRole: 'viewer', traceId: 'tr-1' } as const;
-const logger = () => ({ warn: vi.fn() }) as unknown as ExtensionLogger;
+const logger = () => ({ warn: vi.fn<ExtensionLogger['warn']>() });
 
 describe('recording a change of memberships', () => {
   it.each([
@@ -36,7 +36,7 @@ describe('recording a change of memberships', () => {
   });
 
   it('answers though the warning cannot be written', async () => {
-    const throwing = { warn: () => { throw new Error('no log'); } } as unknown as ExtensionLogger;
+    const throwing: ExtensionLogger = { warn: () => { throw new Error('no log'); } };
 
     await expect(recordMemberships({ audit: undefined, logger: throwing }, ACTOR, { added: 1, removed: 0 })).resolves.toBeUndefined();
   });

@@ -93,7 +93,7 @@ export function createSsoRoutes({ publicOrigin, provider, roles, groupsClaim = D
     },
   };
 
-  /** The person's row, role and teams, the events and the session commit together or not at all. */
+  /** The person's row, role and teams, the durable events and the session commit together or not at all; the event of a membership change is queued after the commit. */
   const signIn = async (claims: Parameters<typeof personOf>[0], traceId: string, claim: () => boolean): Promise<string | undefined> => {
     const person = personOf(claims);
     if (person === undefined) return undefined;

@@ -28,6 +28,6 @@ export async function syncTeams(client: Pick<pg.ClientBase, 'query'>, userId: st
      ON CONFLICT (team_id, user_id) DO NOTHING`,
     [ids, userId],
   );
-  await client.query('UPDATE team_members SET synced_at = GREATEST(synced_at, now()) WHERE user_id = $2 AND team_id = ANY ($1::uuid[])', [ids, userId]);
+  await client.query('UPDATE team_members SET synced_at = now() WHERE user_id = $2 AND team_id = ANY ($1::uuid[]) AND (synced_at IS NULL OR synced_at < now())', [ids, userId]);
   return { added: added.rowCount ?? 0, removed: removed.rowCount ?? 0 };
 }

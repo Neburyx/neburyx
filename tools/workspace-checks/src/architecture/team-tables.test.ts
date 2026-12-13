@@ -20,6 +20,9 @@ describe('the tables of teams named outside the sync', () => {
     'SELECT 1 FROM ONLY public.teams',
     "db.selectFrom(['public.teams as t'])",
     "db.selectFrom(['users', 'teams'])",
+    'TABLE public.teams',
+    'SELECT * FROM users, teams',
+    'SELECT * FROM users u, sessions AS s, public.teams t',
   ])('reports %s', (text) => {
     for (const path of ['services/api/src/identity/request-principal.ts', 'services/api/src/gate/gate.ts', 'ee/auth/src/sessions/store.ts']) expect(check(text, path)).toMatchObject([{ rule: 'team-tables', file: path, line: 1 }]);
   });
@@ -42,6 +45,29 @@ describe('the tables of teams named outside the sync', () => {
 
     expect(added).not.toBe(sync());
     expect(check(added, 'ee/auth/src/sso/teams.ts').length).toBeGreaterThan(0);
+  });
+
+  it('reports a statement of the sync with more joined to it', () => {
+    const joined = sync().replace("AND (synced_at IS NULL OR synced_at < now())'", "AND (synced_at IS NULL OR synced_at < now())' + ' RETURNING team_id'");
+
+    expect(joined).not.toBe(sync());
+    expect(check(joined, 'ee/auth/src/sso/teams.ts').length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['in brackets', "(SYNC) + ' RETURNING team_id'"],
+    ['twice in brackets', "((SYNC)) + ' RETURNING team_id'"],
+    ['before it', "'WITH x AS (SELECT 1) ' + SYNC"],
+  ])('reports a statement joined %s', (_, expression) => {
+    const literal = "'UPDATE team_members SET synced_at = now() WHERE user_id = $2 AND team_id = ANY ($1::uuid[]) AND (synced_at IS NULL OR synced_at < now())'";
+    const joined = sync().replace(literal, () => expression.replace('SYNC', () => literal));
+
+    expect(joined).not.toBe(sync());
+    expect(check(joined, 'ee/auth/src/sso/teams.ts').length).toBeGreaterThan(0);
+  });
+
+  it('accepts a statement of the sync in brackets', () => {
+    expect(check("client.query(('DELETE FROM team_members m USING teams t WHERE t.id = m.team_id AND t.origin = \\'sso\\' AND m.user_id = $1 AND m.team_id <> ALL ($2::uuid[])'), []);", 'ee/auth/src/sso/teams.ts')).toEqual([]);
   });
 
   it('accepts the sync as it is, the tests and words that name no table', () => {
