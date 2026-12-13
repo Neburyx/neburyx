@@ -9,7 +9,7 @@ import type { Files } from './files.js';
 import { LockHeld } from './lock.js';
 import { MappingUnusable } from './mapping.js';
 import type { Supervision } from './supervisor.js';
-import { BUILDS, up, type Dependencies } from './up.js';
+import { BUILD_ARGS, up, type Dependencies } from './up.js';
 
 const HOME = '/home/dev';
 const SETTINGS = `${HOME}/.config/neburyx/dev.env`;
@@ -158,8 +158,7 @@ describe('pnpm dev', () => {
   it('builds, migrates with the migration login, then supervises the compilers, the web dev server and the API', async () => {
     const { deps, calls, supervision } = rig();
     expect(await up(deps)).toBe(0);
-    expect(calls.filter((call) => call.command === 'pnpm').map((call) => call.args[1])).toEqual(BUILDS.map((build) => build.filter));
-    expect(BUILDS.map((build) => build.filter)).toEqual(['@neburyx/contracts', '@neburyx/ee-audit', '@neburyx/ee-ai-runtime', '@neburyx/ee-assistant-agent', '@neburyx/ee-ask', '@neburyx/ee-auth', '@neburyx/api', '@neburyx/web']);
+    expect(calls.filter((call) => call.command === 'pnpm').map((call) => call.args)).toEqual([BUILD_ARGS]);
     expect(calls.at(-1)?.args).toEqual([join(ROOT, 'tools/dev/entry/enterprise-entry.mjs'), join(ROOT, 'services/api/dist/cli.js'), 'migrate']);
     expect(calls.at(-1)?.options.env).toEqual({ PATH: '/bin', HOME, DATABASE_MIGRATION_URL: 'postgres://mig:MIGPW@elsewhere.example.test/x', DATABASE_APP_ROLE: 'x_app', NEBURYX_CONFIG: MAPPING });
     const given = supervision();
@@ -185,7 +184,7 @@ describe('pnpm dev', () => {
     const { deps, calls, supervision } = rig();
     await up(deps);
     const others = [...calls.map((call) => call.options.env ?? {}), ...(supervision()?.children.map((child) => child.env) ?? [])];
-    expect(others.length).toBeGreaterThan(5);
+    expect(others.length).toBeGreaterThan(4);
     for (const env of others) for (const value of ['readerlogin', 'loginsecret', '10.0.0.9', 'APPPW']) expect(JSON.stringify(env)).not.toContain(value);
     for (const call of calls) for (const value of VALUES) expect(JSON.stringify(call.args)).not.toContain(value);
   });
@@ -237,7 +236,7 @@ describe('a start that cannot go ahead', () => {
   });
 
   it.each([
-    ['a build', (call: Call) => call.args.includes('@neburyx/api')],
+    ['a build', (call: Call) => call.args.includes('build')],
     ['the migration', (call: Call) => call.args.at(-1) === 'migrate'],
   ])('stops before the API starts when %s fails', async (_name, fail) => {
     const { deps, supervision } = rig({ fail });

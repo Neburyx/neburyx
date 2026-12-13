@@ -6,7 +6,7 @@ The command behind `pnpm dev`. It is a developer tool: it runs other programs wi
 - `src/config.ts` also reads the AI settings file of `pnpm dev:enterprise` (`NEBURYX_DEV_AI_CONFIG`, or `~/.config/neburyx/dev-ai.env`): the same mode rule, only the AI settings the command passes to the API (`AI_FILE_VARIABLES` in `src/environments.ts`), the shell winning.
 - `src/mapping.ts`: the checks of the env file that holds the source logins.
 - `src/external.ts`: the three database settings.
-- `src/up.ts`: the steps of the command: check the settings, take the lock, build, migrate, supervise.
+- `src/up.ts`: the steps of the command: check the settings, take the lock, build the API and the web app with every workspace package they depend on, migrate, supervise.
 - `src/cursor-key.ts`: the cursor key of the API, kept from run to run in a file beside the settings file.
 - `src/environments.ts`: the short environment each child gets. The API never receives the migration login.
 - `src/lock.ts`: the machine-wide lock; `src/supervisor.ts` restarts the API when its build output changes and tells a start that never becomes ready from a crash after it was ready.

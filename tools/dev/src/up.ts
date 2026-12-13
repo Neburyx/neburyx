@@ -25,16 +25,8 @@ export interface Dependencies {
   readonly lock: Pick<LockOptions, 'folder' | 'alive' | 'beforeTakeover'>;
 }
 
-export const BUILDS: readonly { readonly name: string; readonly filter: string }[] = [
-  { name: 'the contracts', filter: '@neburyx/contracts' },
-  { name: 'the enterprise audit sink', filter: '@neburyx/ee-audit' },
-  { name: 'the AI runtime', filter: '@neburyx/ee-ai-runtime' },
-  { name: 'the assistant agent', filter: '@neburyx/ee-assistant-agent' },
-  { name: 'the enterprise extension', filter: '@neburyx/ee-ask' },
-  { name: 'the sign-in extension', filter: '@neburyx/ee-auth' },
-  { name: 'the API', filter: '@neburyx/api' },
-  { name: 'the web app', filter: '@neburyx/web' },
-];
+/** Selected by dependency: the enterprise packages the entry script loads are dependencies of the API, so none is named here. */
+export const BUILD_ARGS: readonly string[] = ['--fail-if-no-match', '--filter', '@neburyx/api...', '--filter', '@neburyx/web...', 'build'];
 
 /** The script that registers the loader of the enterprise extension and then starts the file it is given, as the image's entry script does; the extension loads only when both parts of the switch are set. */
 const ENTRY_SCRIPT = 'tools/dev/entry/enterprise-entry.mjs';
@@ -62,7 +54,7 @@ export async function up(deps: Dependencies): Promise<number> {
       if (result.code !== 0) throw new StepFailed(name, `exit code ${result.code}`);
     };
 
-    for (const build of BUILDS) await step(`building ${build.name}`, 'pnpm', ['--filter', build.filter, 'build']);
+    await step('building the app', 'pnpm', BUILD_ARGS);
     const profile = deps.env[PROFILE_VARIABLE];
     const entry = join(deps.root, ENTRY_SCRIPT);
     await step('migrating the database', deps.nodePath, [entry, join(deps.root, 'services/api/dist/cli.js'), 'migrate'], migrationEnvironment({ ...withLimits, ...aiDecisionEnvironment(deps.env) }, database.migrationUrl, database.appRole, own.mappingPath, profile === '' ? undefined : profile));
