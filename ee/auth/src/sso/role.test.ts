@@ -49,6 +49,8 @@ describe('a claim that cannot be read', () => {
     ['nothing at all', { groups: null }],
     ['a list with a number in it', { groups: ['admins', 7] }],
     ['a list with a list in it', { groups: [['admins']] }],
+    ['a list with a name holding a NUL', { groups: ['admins', 'a\u0000b'] }],
+    ['a list with a name holding half a character', { groups: ['admins', '\ud800'] }],
     ['a list beside the name of an elsewhere-held list', { groups: ['admins'], _claim_names: { groups: 'src1' } }],
     ['only the name of an elsewhere-held list', { _claim_names: { groups: 'src1' } }],
     ['a list beside the mark of a cut list', { groups: ['admins'], hasgroups: true }],

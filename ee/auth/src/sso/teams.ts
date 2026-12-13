@@ -1,0 +1,23 @@
+import type pg from 'pg';
+
+/**
+ * Makes the person a member of a team for each of these groups, the team first where there is none.
+ * Teams are written in the order of their names, so that two sign-ins naming the same new groups cannot wait for each other in a ring.
+ * `now()` is when a transaction began, so a sign-in that began earlier and writes later keeps the later time.
+ */
+export async function syncTeams(client: Pick<pg.ClientBase, 'query'>, userId: string, groups: readonly string[], newId: () => string): Promise<void> {
+  const names = [...new Set(groups)].sort();
+  if (names.length === 0) return;
+  const teams = await client.query<{ id: string }>(
+    `INSERT INTO teams (id, origin, external_group_id, name, synced_at)
+     SELECT id, 'sso', name, name, now() FROM unnest($1::uuid[], $2::text[]) WITH ORDINALITY AS named (id, name, place) ORDER BY place
+     ON CONFLICT (external_group_id) DO UPDATE SET synced_at = GREATEST(teams.synced_at, EXCLUDED.synced_at)
+     RETURNING id`,
+    [names.map(newId), names],
+  );
+  await client.query(
+    `INSERT INTO team_members (team_id, user_id, synced_at) SELECT id, $2, now() FROM unnest($1::uuid[]) AS named (id)
+     ON CONFLICT (team_id, user_id) DO UPDATE SET synced_at = GREATEST(team_members.synced_at, EXCLUDED.synced_at)`,
+    [teams.rows.map((team) => team.id), userId],
+  );
+}

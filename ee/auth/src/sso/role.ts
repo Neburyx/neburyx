@@ -19,7 +19,8 @@ export type GroupsClaim =
 
 const UNREADABLE: GroupsClaim = { kind: 'unreadable' };
 
-const isGroupName = (value: unknown): value is string => typeof value === 'string' && value !== '' && [...value].length <= MAX_GROUP_NAME;
+// a name the database could not keep as it is, with a NUL or half a character, is not one
+const isGroupName = (value: unknown): value is string => typeof value === 'string' && value !== '' && [...value].length <= MAX_GROUP_NAME && !/[\u0000\p{Surrogate}]/u.test(value);
 
 /** Whether the token says the provider holds the list elsewhere or cut it for its length. */
 function leftOut(claims: IdTokenClaims, claim: string): boolean {

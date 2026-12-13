@@ -43,6 +43,7 @@ const ODD_CLAIMS = [
   person('empty.name', { groups: [TEST_GROUPS.administrator, ''] }),
   person('unmapped.groups', { groups: ['another-team'] }),
   person('other.case', { groups: [TEST_GROUPS.administrator.toUpperCase()] }),
+  person('near.names', { groups: ['Case Team', 'case team', 'case team ', ' case team'] }),
 ];
 const SIGN_IN_BUILD = { extensionLoader: { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => createIdentityExtension() } };
 
@@ -844,5 +845,98 @@ describe('a role that changes while sessions live', () => {
     await two.close();
     await one.close();
     await first.close();
+  });
+});
+
+const teams = (api: Running) => rows(api.database.ownerUrl, 'SELECT id, origin, external_group_id, name, synced_at, version FROM teams ORDER BY external_group_id');
+const members = (api: Running) => rows(api.database.ownerUrl, 'SELECT u.subject, t.external_group_id, m.synced_at FROM team_members m JOIN users u ON u.id = m.user_id JOIN teams t ON t.id = m.team_id ORDER BY 1, 2');
+
+describe('the teams a group makes', () => {
+  it('makes one team and one membership of the group a person is in', async () => {
+    const api = await running();
+
+    await signIn(api, 'vik.viewer');
+
+    expect(await teams(api)).toEqual([{ id: expect.any(String), origin: 'sso', external_group_id: TEST_GROUPS.viewer, name: TEST_GROUPS.viewer, synced_at: expect.any(Date), version: 1 }]);
+    expect(await members(api)).toEqual([{ subject: 'vik.viewer', external_group_id: TEST_GROUPS.viewer, synced_at: expect.any(Date) }]);
+    await api.close();
+  });
+
+  it('keeps the team and the membership at the next sign-in, and notes when they were last named', async () => {
+    const api = await running();
+    await signIn(api, 'vik.viewer');
+    await rows(api.database.ownerUrl, "UPDATE teams SET synced_at = now() - interval '1 day'");
+    await rows(api.database.ownerUrl, "UPDATE team_members SET synced_at = now() - interval '1 day'");
+    const [team] = await teams(api);
+    const [member] = await members(api);
+
+    await signIn(api, 'vik.viewer');
+
+    const [again, ...others] = await teams(api);
+    expect(others).toEqual([]);
+    expect(again).toMatchObject({ id: team?.['id'], version: 1 });
+    expect((again?.['synced_at'] as Date).getTime()).toBeGreaterThan((team?.['synced_at'] as Date).getTime());
+    const [same, ...more] = await members(api);
+    expect(more).toEqual([]);
+    expect((same?.['synced_at'] as Date).getTime()).toBeGreaterThan((member?.['synced_at'] as Date).getTime());
+    await api.close();
+  });
+
+  it('keeps names that differ in case or spaces as separate teams, each as the token holds it', async () => {
+    const api = await running();
+
+    await signIn(api, 'near.names');
+
+    const names = [' case team', 'Case Team', 'case team', 'case team '];
+    expect((await teams(api)).map((team) => [team['external_group_id'], team['name']]).sort()).toEqual(names.map((name) => [name, name]).sort());
+    expect((await members(api)).map((member) => member['external_group_id']).sort()).toEqual([...names].sort());
+    await api.close();
+  });
+
+  it('never moves the time a team was last named backwards', async () => {
+    const api = await running();
+    await signIn(api, 'vik.viewer');
+    await rows(api.database.ownerUrl, "UPDATE teams SET synced_at = now() + interval '1 day'");
+    await rows(api.database.ownerUrl, "UPDATE team_members SET synced_at = now() + interval '1 day'");
+    const before = [await teams(api), await members(api)];
+
+    const { answer } = await signIn(api, 'vik.viewer');
+
+    expect(answer.headers['location']).toBe('/');
+    expect([await teams(api), await members(api)]).toEqual(before);
+    await api.close();
+  });
+
+  it.each([
+    ['the session', 'sessions', ''],
+    ['the event of the sign-in', 'audit_events', "WHEN (NEW.action = 'auth.signin' AND NEW.result = 'success')"],
+  ])('leaves a repeat sign-in’s team, membership, person and sessions as they were when %s cannot be written', async (_, table, when) => {
+    const api = await running();
+    await signIn(api, 'vik.viewer');
+    await rows(api.database.ownerUrl, "UPDATE teams SET synced_at = now() - interval '1 day'");
+    await rows(api.database.ownerUrl, "UPDATE team_members SET synced_at = now() - interval '1 day'");
+    const stored = async () => [await teams(api), await members(api), await rows(api.database.ownerUrl, 'SELECT * FROM users ORDER BY id'), await rows(api.database.ownerUrl, 'SELECT * FROM sessions ORDER BY id')];
+    const before = await stored();
+    await breaks(api, table, when);
+
+    expectRefused((await signIn(api, 'vik.viewer')).answer);
+
+    expect(await stored()).toEqual(before);
+    await api.close();
+  });
+
+  it.each([
+    ['the team', 'teams', ''],
+    ['the membership', 'team_members', ''],
+    ['the session, after them', 'sessions', ''],
+    ['the event of the sign-in, after them', 'audit_events', "WHEN (NEW.action = 'auth.signin' AND NEW.result = 'success')"],
+  ])('leaves no team, membership, person or session when %s cannot be written', async (_, table, when) => {
+    const api = await running();
+    await breaks(api, table, when);
+
+    expectRefused((await signIn(api, 'vik.viewer')).answer);
+
+    expect([await teams(api), await members(api), await people(api), await sessions(api)]).toEqual([[], [], [], []]);
+    await api.close();
   });
 });

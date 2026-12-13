@@ -8,6 +8,7 @@ import { bindingCookie, bindingHashOf, newBindingValue, readBindingValue } from 
 import type { PendingSignIns } from './pending.js';
 import { personOf, writePerson, writeRole, type WrittenPerson } from './person.js';
 import { returnPathOf } from './return-path.js';
+import { syncTeams } from './teams.js';
 import { DEFAULT_GROUPS_CLAIM, groupsClaimOf, roleOf } from './role.js';
 import { providerFailureCodeOf, providerOutcomeOf, type OidcProvider } from './provider.js';
 
@@ -91,7 +92,7 @@ export function createSsoRoutes({ publicOrigin, provider, roles, groupsClaim = D
     },
   };
 
-  /** The person's row and role, the events and the session commit together or not at all. */
+  /** The person's row, role and teams, the events and the session commit together or not at all. */
   const signIn = async (claims: Parameters<typeof personOf>[0], traceId: string, claim: () => boolean): Promise<string | undefined> => {
     const person = personOf(claims);
     if (person === undefined) return undefined;
@@ -106,6 +107,7 @@ export function createSsoRoutes({ publicOrigin, provider, roles, groupsClaim = D
       async (client) => {
         written = await writePerson(client, newId(), person);
         if (written !== undefined && written.role !== role) await writeRole(client, written.id, role);
+        if (written !== undefined && read.kind === 'read') await syncTeams(client, written.id, read.groups, newId);
         return written?.id;
       },
       async (_client, transaction) => {
