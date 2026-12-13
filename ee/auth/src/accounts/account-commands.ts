@@ -1,34 +1,22 @@
 import { parseArgs } from 'node:util';
-import type { ExtensionCommandDeployment, ExtensionCommandIo } from '@neburyx/contracts';
+import type { ExtensionCommandDeployment } from '@neburyx/contracts';
 import { z } from 'zod';
-import { createAccountService, type AccountCandidate, type AccountOutcome, type AccountSelector, type AccountService, type SignInNames } from './account-service.js';
-import { openAccountPool } from './database.js';
-
-interface AccountCommandContext {
-  readonly env: Readonly<Record<string, string | undefined>>;
-  readonly io: ExtensionCommandIo;
-  readonly deployment: ExtensionCommandDeployment;
-}
-
-export interface AccountSubcommand {
-  readonly name: 'disable';
-  readonly usage: string;
-  readonly run: (args: readonly string[], context: AccountCommandContext) => Promise<number>;
-}
+import type { AdminSubcommand } from '../admin/command.js';
+import { openPool } from '../database.js';
+import { createAccountService, type AccountCandidate, type AccountOutcome, type AccountSelector, type AccountService } from './account-service.js';
+import { signInNameOf } from './sign-in-name.js';
 
 export type OpenAccountService = (deployment: ExtensionCommandDeployment) => { readonly service: AccountService; readonly close: () => Promise<void> };
 
-export function accountServiceOpener(names: SignInNames): OpenAccountService {
-  return (deployment) => {
-    const pool = openAccountPool(deployment.database);
-    return { service: createAccountService({ pool, audit: deployment.audit, newId: deployment.database.newId, names }), close: () => pool.end() };
-  };
-}
+const openAccountService: OpenAccountService = (deployment) => {
+  const pool = openPool(deployment.database);
+  return { service: createAccountService({ pool, audit: deployment.audit, newId: deployment.database.newId }), close: () => pool.end() };
+};
 
 const SELECTORS = '<sign-in name> | --id <account id> | --email <address>';
 
 const selectorSchema = z.discriminatedUnion('by', [
-  z.strictObject({ by: z.literal('name'), value: z.string().regex(/^[a-z0-9._@-]{3,64}$/i) }),
+  z.strictObject({ by: z.literal('name'), value: z.string().refine((name) => signInNameOf(name) !== undefined) }),
   z.strictObject({ by: z.literal('id'), value: z.guid() }),
   z.strictObject({ by: z.literal('email'), value: z.string().max(320).regex(/^[^\s@]+@[^\s@]+$/) }),
 ]);
@@ -55,24 +43,28 @@ function listed(candidates: readonly AccountCandidate[], lastChanged: boolean): 
   return candidates.map((candidate) => `  ${candidate.id}  ${printable(candidate.displayName)}${lastChanged && candidate.status === 'disabled' ? `  (Last changed ${candidate.lastChanged.toISOString()})` : ''}\n`).join('');
 }
 
-function refusalOf(outcome: Exclude<AccountOutcome, { kind: 'done' }>, verb: 'disable', selector: AccountSelector): string {
+function refusalOf(outcome: Exclude<AccountOutcome, { kind: 'done' }>, verb: 'disable' | 'enable', selector: AccountSelector): string {
   switch (outcome.kind) {
     case 'not-found':
       return 'no account matches\n';
     case 'unchanged':
-      return 'the account is already disabled\n';
+      return verb === 'disable' ? 'the account is already disabled\n' : 'the account is already active\n';
     case 'break-glass':
       return `the break-glass account cannot be ${verb}d here\n`;
     case 'seeded':
       return `the built-in local user cannot be ${verb}d\n`;
     case 'last-administrator':
       return 'this is the last active Administrator, so the account stays active\n';
+    case 'name-taken':
+      return 'another active account has this sign-in name, so the account stays disabled\n';
+    case 'name-invited':
+      return 'an open invite holds this sign-in name, so the account stays disabled\n';
     case 'ambiguous':
       return `several accounts match; name one with --id\n${listed(outcome.candidates, selector.by === 'name')}`;
   }
 }
 
-function accountSubcommand(verb: 'disable', open: OpenAccountService): AccountSubcommand {
+function accountSubcommand(verb: 'disable' | 'enable', open: OpenAccountService): AdminSubcommand {
   const usage = `${verb} ${SELECTORS}`;
   return {
     name: verb,
@@ -103,6 +95,6 @@ function accountSubcommand(verb: 'disable', open: OpenAccountService): AccountSu
   };
 }
 
-export function accountSubcommands(open: OpenAccountService): readonly AccountSubcommand[] {
-  return [accountSubcommand('disable', open)];
+export function accountSubcommands(open: OpenAccountService = openAccountService): readonly AdminSubcommand[] {
+  return [accountSubcommand('disable', open), accountSubcommand('enable', open)];
 }

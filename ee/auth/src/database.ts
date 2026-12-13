@@ -11,6 +11,8 @@ export function openPool(context: StoreContext, size: number = context.poolSize)
     query_timeout: context.queryTimeoutMs,
   });
   pool.on('error', context.onConnectionError);
+  // the pool stops listening to a client it hands out, and an error nobody hears ends the process
+  pool.on('connect', (client) => client.on('error', context.onConnectionError));
   return pool;
 }
 

@@ -12,8 +12,8 @@ const deploymentOf = (identityMode: IdentityMode): ExtensionCommandDeployment =>
   audit: { record: () => Promise.reject(new Error('a command test records nothing')) },
 });
 
-async function run(verb: 'disable', args: readonly string[], outcome: AccountOutcome = { kind: 'done', id: ID }, identityMode: IdentityMode = 'user_based') {
-  const service: AccountService = { disable: vi.fn().mockResolvedValue(outcome) };
+async function run(verb: 'disable' | 'enable', args: readonly string[], outcome: AccountOutcome = { kind: 'done', id: ID }, identityMode: IdentityMode = 'user_based') {
+  const service: AccountService = { disable: vi.fn().mockResolvedValue(outcome), enable: vi.fn().mockResolvedValue(outcome) };
   const close = vi.fn(() => Promise.resolve());
   const open = vi.fn<OpenAccountService>(() => ({ service, close }));
   let stdout = '';
@@ -24,7 +24,7 @@ async function run(verb: 'disable', args: readonly string[], outcome: AccountOut
   return { code, stdout, stderr, service, open, close };
 }
 
-describe.each(['disable'] as const)('neburyx admin %s', (verb) => {
+describe.each(['disable', 'enable'] as const)('neburyx admin %s', (verb) => {
   it.each([
     [['Sample.Person'], { by: 'name', value: 'Sample.Person' }],
     [['--id', ID], { by: 'id', value: ID }],
@@ -71,10 +71,12 @@ describe.each(['disable'] as const)('neburyx admin %s', (verb) => {
 
   it.each([
     [{ kind: 'not-found' }, 'no account matches\n'],
-    [{ kind: 'unchanged' }, 'the account is already disabled\n'],
+    [{ kind: 'unchanged' }, verb === 'disable' ? 'the account is already disabled\n' : 'the account is already active\n'],
     [{ kind: 'break-glass' }, `the break-glass account cannot be ${verb}d here\n`],
     [{ kind: 'seeded' }, `the built-in local user cannot be ${verb}d\n`],
     [{ kind: 'last-administrator' }, 'this is the last active Administrator, so the account stays active\n'],
+    [{ kind: 'name-taken' }, 'another active account has this sign-in name, so the account stays disabled\n'],
+    [{ kind: 'name-invited' }, 'an open invite holds this sign-in name, so the account stays disabled\n'],
   ] as const)('says why when the outcome is %o', async (outcome, sentence) => {
     const { code, stdout, stderr, close } = await run(verb, ['sample.person'], outcome);
 
@@ -101,7 +103,7 @@ describe('a selector that matches several accounts', () => {
   });
 
   it('adds when a disabled account last changed for a sign-in name', async () => {
-    const { stderr } = await run('disable', ['sample.person'], outcome);
+    const { stderr } = await run('enable', ['sample.person'], outcome);
 
     expect(stderr).toContain(`  ${ID}  First Sample\n`);
     expect(stderr).toContain('Sample  (Last changed 2026-01-02T03:04:05.000Z)\n');
@@ -111,7 +113,7 @@ describe('a selector that matches several accounts', () => {
 describe('a service that fails', () => {
   it('is closed and left for the command runner to report', async () => {
     const close = vi.fn(() => Promise.resolve());
-    const failing: AccountService = { disable: () => Promise.reject(new Error('broken')) };
+    const failing: AccountService = { disable: () => Promise.reject(new Error('broken')), enable: () => Promise.reject(new Error('broken')) };
     const [disable] = accountSubcommands(() => ({ service: failing, close }));
     const io = { stdout: { write: () => true }, stderr: { write: () => true } };
 

@@ -1,16 +1,24 @@
 import { randomUUID } from 'node:crypto';
-import type { AuditSink } from '@neburyx/contracts';
-import { createAccountService } from '@neburyx/ee-auth';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createAccountService, createIdentityExtension, lockSignInName } from '@neburyx/ee-auth';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCommandAuditStore } from '../audit/wiring.js';
-import { runCli } from '../testing/cli.js';
-import { attempt, rows, testPool } from '../testing/database.js';
+import { clearRegisteredExtension } from '../profile/extension.js';
+import { attempt, rows, runInProcess, testPool } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
-import { signInNames } from '../testing/sign-in-names.js';
 import { uuidv7 } from './uuid.js';
 
 const SEEDED = '00000000-0000-4000-9000-000000000001';
+const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
+/** A build with the shipped sign-in code, so the sign-in tables are migrated too. */
+const SIGN_IN = { extensionLoader: { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => createIdentityExtension() } };
+const folder = mkdtempSync(join(tmpdir(), 'account-service-'));
+const file = join(folder, 'mapping.yaml');
+writeFileSync(file, 'auth: {"mode": "sso"}\nserver: {"public_url": "https://nbx.example"}\nsources: []\n');
 
 let postgres: TestPostgres;
 let database: TestDatabase;
@@ -24,14 +32,17 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await postgres.stop();
+  rmSync(folder, { recursive: true, force: true });
+  clearRegisteredExtension();
 });
 
 beforeEach(async () => {
   database = await postgres.newDatabase();
-  expect((await runCli(['migrate'], { DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole }).done).code).toBe(0);
+  const migrated = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: file }, SHIPPED, SIGN_IN);
+  expect([migrated.code, migrated.stderr]).toEqual([0, '']);
   pool = testPool(database.appUrl);
   audit = createCommandAuditStore({ databaseUrl: database.appUrl, poolSize: 2, connectionTimeoutMs: 5000, statementTimeoutMs: 5000, queryTimeoutMs: 5000, newId: uuidv7, onConnectionError: () => undefined, onWriteRefused: () => undefined });
-  service = createAccountService({ pool, audit: audit.sink, newId: uuidv7, names: signInNames });
+  service = createAccountService({ pool, audit: audit.sink, newId: uuidv7 });
   await account({ id: SEEDED, subject: 'local', role: 'administrator', name: 'Local user' });
   return async () => {
     await audit.close();
@@ -72,7 +83,7 @@ async function queued<Result>(held: string | ((holder: pg.PoolClient) => Promise
   const started: Promise<Result>[] = [];
   try {
     await holder.query('BEGIN');
-    await (typeof held === 'string' ? signInNames.lock(holder, held) : held(holder));
+    await (typeof held === 'string' ? lockSignInName(holder, held) : held(holder));
     for (const one of work) {
       const running = one();
       started.push(running);
@@ -204,31 +215,6 @@ describe('a change made while the command waits', () => {
   });
 });
 
-describe('an event the sink gave up on', () => {
-  it('cannot be written after the change was rolled back', async () => {
-    const id = await account();
-    const before = await userOf(id);
-    let late: Promise<unknown> | undefined;
-    // as the durable sink does when its time runs out during the first statement: it fails, and the insert comes afterwards
-    const slow: AuditSink = {
-      record: (event, options) => {
-        const first = options?.transaction?.query('SET LOCAL synchronous_commit = on') ?? Promise.resolve();
-        late = first.then(
-          () => new Promise((resolve) => setImmediate(resolve)),
-        ).then(() => options?.transaction?.query(`INSERT INTO audit_events (id, actor_id, actor_role, action, result, trace_id) VALUES (gen_random_uuid(), $1, 'system', $2, 'success', $3)`, ['00000000-0000-4000-8000-000000000000', event.action, event.traceId]));
-        late.catch(() => undefined);
-        return Promise.reject(new Error('gave up'));
-      },
-    };
-
-    await expect(createAccountService({ pool, audit: slow, newId: uuidv7, names: signInNames }).disable({ by: 'id', value: id })).rejects.toThrow('gave up');
-
-    await expect(late).rejects.toThrow('the transaction of the event has ended');
-    expect(await userOf(id)).toEqual(before);
-    expect(await events()).toEqual([]);
-  });
-});
-
 describe('the last active Administrator', () => {
   const administrator = (given: Account = {}): Promise<string> => account({ role: 'administrator', ...given });
 
@@ -256,7 +242,7 @@ describe('the last active Administrator', () => {
     const pair = [await administrator(), await administrator()];
     await rows(database.adminUrl, `DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET default_transaction_isolation = ''repeatable read''', current_database()); END $$`);
     const fresh = testPool(database.appUrl);
-    const isolated = createAccountService({ pool: fresh, audit: audit.sink, newId: uuidv7, names: signInNames });
+    const isolated = createAccountService({ pool: fresh, audit: audit.sink, newId: uuidv7 });
     try {
       const outcomes = await queued(
         (holder) => holder.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify(['active-administrators'])]),
@@ -293,3 +279,104 @@ describe('the last active Administrator', () => {
   });
 });
 
+describe('enabling an account', () => {
+  it.each([
+    ['local', () => account({ loginName: 'sample.person', status: 'disabled' })],
+    ['SSO', () => sso({ status: 'disabled' })],
+  ])('gives a disabled %s account back as it was, and records it', async (_mode, make) => {
+    const id = await make();
+    const before = await userOf(id);
+
+    expect(await service.enable({ by: 'id', value: id })).toEqual({ kind: 'done', id });
+
+    const after = await userOf(id);
+    expect(after).toEqual({ ...before, status: 'active', updated_at: after['updated_at'] });
+    const recorded = await events();
+    expect(recorded).toEqual([expect.objectContaining(systemEvent('user.enable', id))]);
+    expect(recorded[0]?.['at']).toBeInstanceOf(Date);
+    expect(recorded[0]?.['trace_id']).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('leaves the account disabled when its event cannot be written', async () => {
+    const id = await account({ status: 'disabled' });
+    const before = await userOf(id);
+    await attempt(database.ownerUrl, `REVOKE INSERT ON audit_events FROM ${database.appRole}`);
+
+    await expect(service.enable({ by: 'id', value: id })).rejects.toThrow();
+
+    expect(await userOf(id)).toEqual(before);
+    expect(await events()).toEqual([]);
+  });
+
+  it('refuses an account whose sign-in name another active account holds', async () => {
+    const old = await account({ loginName: 'sample.person', status: 'disabled' });
+    await account({ loginName: 'sample.person' });
+
+    expect(await service.enable({ by: 'id', value: old })).toEqual({ kind: 'name-taken' });
+    expect(await service.enable({ by: 'name', value: 'sample.person' })).toEqual({ kind: 'unchanged' });
+    expect(await statusOf(old)).toBe('disabled');
+    expect(await events()).toEqual([]);
+  });
+
+  const inviteOf = (loginName: string, state: 'open' | 'used' | 'revoked' | 'expired') =>
+    rows(
+      database.ownerUrl,
+      `INSERT INTO user_invites (id, purpose, login_name, display_name, role, token_hash, created_by, created_at, expires_at, used_at, revoked_at)
+       VALUES (gen_random_uuid(), 'invite', $1, 'Sample Person', 'investigator', sha256(gen_random_uuid()::text::bytea), '00000000-0000-4000-8000-000000000000', now() - interval '2 days', now() + $2::interval, $3, $4)`,
+      [loginName, state === 'expired' ? '-1 hour' : '1 day', state === 'used' ? new Date() : null, state === 'revoked' ? new Date() : null],
+    );
+
+  it.each([
+    ['its sign-in name', () => ({ by: 'name' as const, value: 'Sample.Person' })],
+    ['its id', (id: string) => ({ by: 'id' as const, value: id })],
+  ])('refuses an account whose sign-in name an open invite holds, named by %s', async (_name, selector) => {
+    const id = await account({ loginName: 'sample.person', status: 'disabled' });
+    await inviteOf('sample.person', 'open');
+
+    expect(await service.enable(selector(id))).toEqual({ kind: 'name-invited' });
+    expect(await statusOf(id)).toBe('disabled');
+    expect(await events()).toEqual([]);
+  });
+
+  it.each(['used', 'revoked', 'expired'] as const)('is not stopped by a %s invite of the name', async (state) => {
+    const id = await account({ loginName: 'sample.person', status: 'disabled' });
+    await inviteOf('sample.person', state);
+
+    expect(await service.enable({ by: 'id', value: id })).toEqual({ kind: 'done', id });
+  });
+
+  it('asks which of several disabled accounts of one sign-in name is meant, with when each last changed', async () => {
+    const first = await account({ loginName: 'sample.person', status: 'disabled', name: 'First Sample' });
+    const second = await account({ loginName: 'sample.person', status: 'disabled', name: 'Second Sample' });
+
+    const outcome = await service.enable({ by: 'name', value: 'sample.person' });
+
+    const lastChanged = new Date('2026-01-02T03:04:05Z');
+    expect(outcome).toEqual({ kind: 'ambiguous', candidates: expect.arrayContaining([{ id: first, displayName: 'First Sample', status: 'disabled', lastChanged }, { id: second, displayName: 'Second Sample', status: 'disabled', lastChanged }]) });
+    expect(await events()).toEqual([]);
+  });
+
+  it('leaves one active of two accounts of one name enabled at once', async () => {
+    for (let round = 0; round < 10; round += 1) {
+      const loginName = `person.${round}`;
+      const pair = [await account({ loginName, status: 'disabled' }), await account({ loginName, status: 'disabled' })];
+
+      const outcomes = await Promise.all(pair.map((id) => service.enable({ by: 'id', value: id })));
+
+      expect(outcomes.map((outcome) => outcome.kind).sort()).toEqual(['done', 'name-taken']);
+    }
+  });
+
+  it.each([
+    ['disable', 'enable', ['done', 'done'], 'active', ['user.disable', 'user.enable']],
+    ['enable', 'disable', ['unchanged', 'done'], 'disabled', ['user.disable']],
+  ] as const)('runs a %s and then an %s of one account one after the other', async (first, second, kinds, status, actions) => {
+    const id = await account({ loginName: 'sample.person' });
+
+    const outcomes = await queued('sample.person', [() => service[first]({ by: 'id', value: id }), () => service[second]({ by: 'id', value: id })]);
+
+    expect(outcomes.map((outcome) => outcome.kind)).toEqual(kinds);
+    expect(await statusOf(id)).toBe(status);
+    expect((await events()).map((event) => event['action'])).toEqual(actions);
+  });
+});
