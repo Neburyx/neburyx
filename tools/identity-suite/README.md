@@ -69,6 +69,8 @@ The time the password step takes is not checked by a test; it is measured on the
 | Lockout and request limits, read through trusted proxies only | user-based | `services/api/src/identity/sign-in-throttling.integration.test.ts` | says it is busy once everybody together reaches the limit, and records none of it |
 | Lockout and request limits, read through trusted proxies only | user-based | `services/api/src/identity/sign-in-throttling.integration.test.ts` | holds a name and everybody to their limits also behind a trusted proxy |
 | Every identity screen is usable by keyboard at laptop size | user-based | `tools/ux/tests/identity-menu.spec.ts` | shows who is signed in, opens the menu above the block by keyboard and returns focus on Escape |
+| Every identity screen is usable by keyboard at laptop size | user-based | `tools/ux/tests/identity-sign-in.spec.ts` | signs in with the keyboard and opens the address that was asked for, keeping no secret |
+| Every identity screen is usable by keyboard at laptop size | user-based | `tools/ux/tests/identity-sign-in.spec.ts` | takes a pasted code, is walked with Tab, and shows nothing typed when the browser goes back to it |
 
 ## Run once per epic
 
@@ -97,8 +99,8 @@ Runs that need more than CI has. Each row names the run that was made: a date, t
 | Single sign-on checks issuer, audience, nonce, signature, state and lifetime | SSO | single sign-on |
 | A new installation signs in its first person | both | a test of a new installation up to the first sign-in of each mode |
 | Single sign-on works against an independent identity provider | SSO | the run against Keycloak |
-| Sign-in and sign-out work in a real browser against the real application | both | the sign-in pages, single sign-on and the run of the two paths |
-| Every identity screen is usable by keyboard at laptop size | both | the screens sign-in, code, accept invite, recovery, password change, session ended, no access, too many attempts and break-glass, and the menu with single sign-on, with their browser tests |
+| Sign-in and sign-out work in a real browser against the real application | both | single sign-on and the run of the two paths |
+| Every identity screen is usable by keyboard at laptop size | both | the screens accept invite, recovery, password change, session ended, no access, too many attempts and break-glass, and the menu with single sign-on, with their browser tests |
 | No password, code, token or cookie is in a row or a log line | SSO | single sign-on (client secret, state, nonce, verifier) |
 | An authenticator code is accepted once | user-based | recovery links |
 | An authenticator code is accepted once | user-based | password change |
