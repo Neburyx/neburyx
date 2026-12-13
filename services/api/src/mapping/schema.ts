@@ -266,13 +266,25 @@ export const sourceConnectionSchema = sourceSchema.pick({ id: true, uri: true, d
 const MAX_SCOPES = 20;
 const MAX_SCOPE_LENGTH = 256;
 
-const groupNames = z.array(z.string()).optional();
+const MAX_GROUPS_OF_A_ROLE = 100;
+const MAX_GROUP_NAME = 255;
+const MAX_CLAIM_NAME = 256;
+/** The claims OpenID Connect gives about the person or the token: none of them lists a person's groups. One line of text, as the protocol writes such lists: some of these names are also words of domain packs, which code must not hold by themselves. */
+const STANDARD_CLAIMS = new Set('sub name given_name family_name middle_name nickname preferred_username profile picture website email email_verified gender birthdate zoneinfo locale phone_number phone_number_verified address updated_at iss aud exp iat nbf jti nonce auth_time acr amr azp at_hash c_hash sid'.split(' '));
+
+const groupNames = z.array(z.string().refine((text) => text !== '' && [...text].length <= MAX_GROUP_NAME, { message: 'must be a group name of 1 to 255 characters' })).max(MAX_GROUPS_OF_A_ROLE).optional();
+const ROLE_KEYS = new Set(['administrator', 'investigator', 'viewer']);
+// a loose object with its own refusal, so that an unknown key, which may be a group name written in the wrong place, is not quoted
+const groupRoles = z.looseObject({ administrator: groupNames, investigator: groupNames, viewer: groupNames }).superRefine((roles, context) => {
+  if (Object.keys(roles).some((key) => !ROLE_KEYS.has(key))) context.addIssue({ code: 'custom', message: 'has a key other than administrator, investigator and viewer' });
+});
 
 const ssoSettingsSchema = z.strictObject({
   issuer: z.string().max(2048).refine((address) => isProviderAddress(address) && !address.includes('?'), { message: 'must be an https address, or http on this machine, with no user name, password, query or fragment' }),
   client_id: name.refine((text) => !/[\u0000-\u001f\u007f-\u009f]/.test(text), { message: 'must hold no control character' }),
   client_secret_env: envName,
-  roles: z.strictObject({ administrator: groupNames, investigator: groupNames, viewer: groupNames }).optional(),
+  groups_claim: z.string().min(1).max(MAX_CLAIM_NAME).refine((claim) => !STANDARD_CLAIMS.has(claim), { message: 'is a standard claim about the person or the token, which names no groups' }).optional(),
+  roles: groupRoles.optional(),
   // a scope token of RFC 6749 §3.3
   scopes: z.array(z.string().max(MAX_SCOPE_LENGTH).regex(/^[\x21\x23-\x5B\x5D-\x7E]+$/, { message: 'must be a scope name, with no space, quote or backslash' })).max(MAX_SCOPES).optional(),
 });

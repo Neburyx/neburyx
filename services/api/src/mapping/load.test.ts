@@ -311,6 +311,12 @@ describe('the auth section', () => {
 
   const provider = (issuer: string) => ({ mode: 'sso', sso: { ...SSO_PROVIDER, issuer } });
 
+  it('keeps the claim name and the roles as they are written, up to their bounds', () => {
+    const roles = { administrator: ['a'], investigator: Array.from({ length: 100 }, (_, index) => `group-${index}`), viewer: ['𝔤'.repeat(255), ' Spaced Name '] };
+
+    expect(parseMapping(withAuth({ mode: 'sso', sso: { ...SSO_PROVIDER, groups_claim: 'memberOf', roles } }), 'neburyx.yaml').auth).toMatchObject({ sso: { groupsClaim: 'memberOf', roles } });
+  });
+
   it('keeps the listed scopes as they are written', () => {
     const scopes = ['groups', 'urn:example:scope', 'openid'];
 
@@ -350,6 +356,15 @@ describe('the auth section', () => {
 
   it.each([
     ['sso with no provider', { mode: 'sso' }, 'auth.sso'],
+    ['an unknown role', { mode: 'sso', sso: { ...SSO_PROVIDER, roles: { 'marker-team': ['viewer'] } } }, 'auth.sso.roles'],
+    ['roles that are a list', { mode: 'sso', sso: { ...SSO_PROVIDER, roles: ['marker-team'] } }, 'auth.sso.roles'],
+    ['a role whose groups are one name', { mode: 'sso', sso: { ...SSO_PROVIDER, roles: { viewer: 'marker-team' } } }, 'auth.sso.roles.viewer'],
+    ['a group that is a number', { mode: 'sso', sso: { ...SSO_PROVIDER, roles: { viewer: [7] } } }, 'auth.sso.roles.viewer[0]'],
+    ['101 groups of one role', { mode: 'sso', sso: { ...SSO_PROVIDER, roles: { viewer: Array.from({ length: 101 }, (_, index) => `marker-team-${index}`) } } }, 'auth.sso.roles.viewer'],
+    ['a group name of 256 characters', { mode: 'sso', sso: { ...SSO_PROVIDER, roles: { viewer: ['marker-team'.padEnd(256, 'x')] } } }, 'auth.sso.roles.viewer[0]'],
+    ['an empty group name', { mode: 'sso', sso: { ...SSO_PROVIDER, roles: { investigator: [''] } } }, 'auth.sso.roles.investigator[0]'],
+    ['a standard claim for the groups', { mode: 'sso', sso: { ...SSO_PROVIDER, groups_claim: 'email' } }, 'auth.sso.groups_claim'],
+    ['an empty claim name', { mode: 'sso', sso: { ...SSO_PROVIDER, groups_claim: '' } }, 'auth.sso.groups_claim'],
     ['a scope with a space', { mode: 'sso', sso: { ...SSO_PROVIDER, scopes: ['groups offline_access'] } }, 'auth.sso.scopes[0]'],
     ['a scope with a quote', { mode: 'sso', sso: { ...SSO_PROVIDER, scopes: ['groups', '"x"'] } }, 'auth.sso.scopes[1]'],
     ['an empty scope', { mode: 'sso', sso: { ...SSO_PROVIDER, scopes: [''] } }, 'auth.sso.scopes[0]'],
@@ -364,7 +379,16 @@ describe('the auth section', () => {
     ['a provider with user_based', { mode: 'user_based', sso: SSO_PROVIDER }, 'auth.sso'],
     ['a provider with no mode', { sso: SSO_PROVIDER }, 'auth.sso'],
   ])('refuses %s, naming the key', (_what, auth, said) => {
-    expect(() => parseMapping(withAuth(auth), 'neburyx.yaml')).toThrow(said);
+    let message = '';
+    try {
+      parseMapping(withAuth(auth), 'neburyx.yaml');
+    } catch (error) {
+      if (!(error instanceof MappingError)) throw error;
+      message = error.message;
+    }
+    expect(message).toContain(said);
+    // a group name of the cases below, wherever it was written
+    expect(message).not.toContain('marker-team');
   });
 
   it.each([

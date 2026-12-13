@@ -8,7 +8,7 @@ import { bindingCookie, bindingHashOf, newBindingValue, readBindingValue } from 
 import type { PendingSignIns } from './pending.js';
 import { personOf, writePerson, writeRole, type WrittenPerson } from './person.js';
 import { returnPathOf } from './return-path.js';
-import { roleOf } from './role.js';
+import { DEFAULT_GROUPS_CLAIM, groupsClaimOf, roleOf } from './role.js';
 import { providerFailureCodeOf, providerOutcomeOf, type OidcProvider } from './provider.js';
 
 const SIGN_IN_ACTION = 'auth.signin';
@@ -32,6 +32,7 @@ export interface SsoRouteOptions {
   readonly publicOrigin: string;
   readonly provider: OidcProvider;
   readonly roles: SsoSettings['roles'];
+  readonly groupsClaim: SsoSettings['groupsClaim'];
   readonly pending: PendingSignIns;
   /** The limits on attempts, which at their defaults keep one client from taking every place a started sign-in may hold. */
   readonly throttle: SignInThrottle;
@@ -44,7 +45,7 @@ export interface SsoRouteOptions {
   readonly logger: () => ExtensionLogger | undefined;
 }
 
-export function createSsoRoutes({ publicOrigin, provider, roles, pending, throttle, sessions, newId, durableAudit, audit, logger }: SsoRouteOptions): readonly SignInRoute[] {
+export function createSsoRoutes({ publicOrigin, provider, roles, groupsClaim = DEFAULT_GROUPS_CLAIM, pending, throttle, sessions, newId, durableAudit, audit, logger }: SsoRouteOptions): readonly SignInRoute[] {
   const https = publicOrigin.startsWith('https:');
   const redirectUri = `${publicOrigin}${CALLBACK_PATH}`;
 
@@ -96,7 +97,10 @@ export function createSsoRoutes({ publicOrigin, provider, roles, pending, thrott
     if (person === undefined) return undefined;
     const writer = durableAudit();
     if (writer === undefined) throw new Error('there is no writer for the event of a sign-in');
-    const role = roleOf(claims, roles);
+    const read = groupsClaimOf(claims, groupsClaim);
+    // the claim's name and never anything it holds
+    if (read.kind === 'unreadable') logger()?.warn({ event: 'identity.groups_unreadable', claim: groupsClaim, traceId }, 'the groups claim of a sign-in could not be read');
+    const role = roleOf(read, roles);
     let written: WrittenPerson | undefined;
     return sessions.issueFor(
       async (client) => {

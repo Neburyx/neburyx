@@ -6,18 +6,38 @@ const ROLES = ['administrator', 'investigator', 'viewer'] as const;
 
 export type MappedRole = (typeof ROLES)[number] | null;
 
-const GROUPS_CLAIM = 'groups';
+export const DEFAULT_GROUPS_CLAIM = 'groups';
+const MAX_ENTRIES = 1000;
+const MAX_GROUP_NAME = 255;
 
-/** The person's groups, or undefined when the token carries no readable list of them or says it was cut. */
-function groupsOf(claims: IdTokenClaims): readonly string[] | undefined {
-  const value = claims[GROUPS_CLAIM];
-  const marker = claims['_claim_names'];
-  if (claims['hasgroups'] === true || (typeof marker === 'object' && marker !== null && Object.hasOwn(marker, GROUPS_CLAIM))) return undefined;
-  return Array.isArray(value) && value.every((name) => typeof name === 'string') ? value : undefined;
+export type GroupsClaim =
+  /** No such claim, and no sign that the provider left it out. */
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'read'; readonly groups: readonly string[] }
+  /** Not a list of names within the bounds, or left out or cut by the provider: nothing of it is used. */
+  | { readonly kind: 'unreadable' };
+
+const UNREADABLE: GroupsClaim = { kind: 'unreadable' };
+
+const isGroupName = (value: unknown): value is string => typeof value === 'string' && value !== '' && [...value].length <= MAX_GROUP_NAME;
+
+/** Whether the token says the provider holds the list elsewhere or cut it for its length. */
+function leftOut(claims: IdTokenClaims, claim: string): boolean {
+  const elsewhere = claims['_claim_names'];
+  return claims['hasgroups'] === true || (typeof elsewhere === 'object' && elsewhere !== null && Object.hasOwn(elsewhere, claim));
 }
 
-/** The highest role the person's groups map to, matched exactly; none is `null`. */
-export function roleOf(claims: IdTokenClaims, roles: SsoSettings['roles']): MappedRole {
-  const groups = new Set(groupsOf(claims));
+/** The person's groups as the validated ID token names them: the one reading of the claim. */
+export function groupsClaimOf(claims: IdTokenClaims, claim: string = DEFAULT_GROUPS_CLAIM): GroupsClaim {
+  if (leftOut(claims, claim)) return UNREADABLE;
+  if (!Object.hasOwn(claims, claim)) return { kind: 'absent' };
+  const value = claims[claim];
+  const names = typeof value === 'string' ? [value] : value;
+  return Array.isArray(names) && names.length <= MAX_ENTRIES && names.every(isGroupName) ? { kind: 'read', groups: names } : UNREADABLE;
+}
+
+/** The highest role the groups map to, matched exactly; none is `null`. */
+export function roleOf(read: GroupsClaim, roles: SsoSettings['roles']): MappedRole {
+  const groups = new Set(read.kind === 'read' ? read.groups : []);
   return ROLES.find((role) => roles?.[role]?.some((name) => groups.has(name))) ?? null;
 }

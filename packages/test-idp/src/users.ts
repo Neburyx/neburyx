@@ -3,6 +3,8 @@ export interface TestUser {
   readonly name: string;
   readonly email: string;
   readonly groups: readonly string[];
+  /** Claims beside, or in place of, those above, for a test that needs a token of an odd shape; `undefined` leaves a claim out. */
+  readonly claims?: Readonly<Record<string, unknown>>;
 }
 
 export const TEST_GROUPS = { administrator: 'neburyx-administrators', investigator: 'neburyx-investigators', viewer: 'neburyx-viewers' } as const;

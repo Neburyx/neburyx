@@ -141,6 +141,7 @@ The top-level `auth` block says how a person is identified. It is not the `auth`
 | `client_id` | yes | The client ID the provider gave this installation |
 | `client_secret_env` | yes | The name of the environment variable that holds the client secret. The secret itself never goes in this file |
 | `scopes` | no | A list of up to 20 further scopes to ask the provider for, such as one that releases groups. `openid profile email` are always asked for |
+| `groups_claim` | no | The claim of the ID token that lists a person's groups; `groups` when not given. A standard claim about the person or the token, such as `email` or `sub`, is not accepted |
 | `roles` | no | The provider's groups that give each role: the keys `administrator`, `investigator` and `viewer`, each a list of group names. See below |
 
 ```yaml
@@ -155,7 +156,9 @@ server:
 sources: []
 ```
 
-A person's role comes from the groups their provider puts in the ID token's `groups` claim, and from nowhere else; it is set again at every sign-in. A configured name matches a group exactly, letter case and spaces included. A person in groups of several roles gets the highest, administrator above investigator above viewer. A person in no configured group has no role: they can sign in and sign out, and nothing else. The provider must be set up to put the groups in the ID token, and may need a scope for it (`scopes`).
+A person's role comes from the groups their provider puts in the ID token's `groups` claim, or in the claim `groups_claim` names, and from nowhere else; it is set again at every sign-in. A configured name matches a group exactly, letter case and spaces included. A person in groups of several roles gets the highest, administrator above investigator above viewer. A person in no configured group has no role: they can sign in and sign out, and nothing else. The provider must be set up to put the groups in the ID token, and may need a scope for it (`scopes`).
+
+Each role takes up to 100 group names of 1 to 255 characters. The claim is read as a list of names, and one name as text counts as a list of one. It cannot be read when it is anything else, lists more than 1,000 entries, holds a name of more than 255 characters or an empty one, or the token says the provider left the list out or cut it (`_claim_names`, or `hasgroups`): the person then has no role, loses one they had, and a warning in the log names the claim and none of what it holds. A token with no such claim gives no role. The server starts with a warning when no group is mapped to any role.
 
 ```yaml
 auth:

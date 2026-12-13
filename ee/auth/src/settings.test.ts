@@ -16,7 +16,14 @@ describe('the sign-in settings', () => {
   });
 
   it('are accepted with the secret set, and nothing of it is answered', () => {
-    expect(configureSignIn({ OIDC_CLIENT_SECRET: 'synthetic-marker-secret' }, { mode: 'sso', sso })).toEqual({ ok: true });
+    expect(configureSignIn({ OIDC_CLIENT_SECRET: 'synthetic-marker-secret' }, { mode: 'sso', sso: { ...sso, roles: { viewer: ['viewers'] } } })).toEqual({ ok: true });
+  });
+
+  it.each([
+    ['no roles', {}],
+    ['roles with no group', { roles: { administrator: [], viewer: [] } }],
+  ])('warn, by a fixed message, of %s', (_what, more) => {
+    expect(configureSignIn({ OIDC_CLIENT_SECRET: 'synthetic-marker-secret' }, { mode: 'sso', sso: { ...sso, ...more } })).toEqual({ ok: true, warnings: [{ event: 'identity.no_group_mapped', message: 'auth.sso.roles maps no group to a role: a person who signs in can use nothing' }] });
   });
 
   it('need no secret for accounts kept in the application', () => {

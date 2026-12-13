@@ -157,6 +157,7 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
             publicOrigin: origin,
             provider: clientOfProvider,
             roles: signIn.sso.roles,
+            groupsClaim: signIn.sso.groupsClaim,
             pending: createPendingSignIns(),
             throttle,
             sessions: store,
@@ -170,7 +171,7 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
           }),
         );
       }
-      return { ok: true };
+      return provider;
     },
     principalResolver: () => createSessionResolver({ checks: { sessionToken: (cookie) => settled().checks.sessionToken(cookie) }, store }),
     requestGuard: (): RequestGuard => {

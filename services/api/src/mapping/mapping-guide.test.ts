@@ -91,6 +91,10 @@ describe('the identity provider in the guide', () => {
   it('names the address to register at the provider', () => {
     expect(guideText()).toContain('`<public URL>/v1/auth/oidc/callback`');
   });
+
+  it.each(['A configured name matches a group exactly, letter case and spaces included.', 'A person in groups of several roles gets the highest, administrator above investigator above viewer.', 'The provider must be set up to put the groups in the ID token'])('says: %s', (sentence) => {
+    expect(guideText()).toContain(sentence);
+  });
 });
 
 describe('the guide holds no query text', () => {

@@ -66,6 +66,6 @@ describe('the sign-in extension', () => {
 
   it('configures user-based sign-in with a key of 32 bytes, and single sign-on with none', async () => {
     expect((await configure(userBased, { AUTHENTICATOR_KEY: KEY })).outcome).toEqual({ ok: true });
-    expect((await configure({ publicOrigin: 'https://nbx.example', mode: 'sso' })).outcome).toEqual({ ok: true });
+    expect((await configure({ publicOrigin: 'https://nbx.example', mode: 'sso' })).outcome).toMatchObject({ ok: true });
   });
 });

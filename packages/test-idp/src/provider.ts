@@ -11,6 +11,8 @@ export interface TestIdpOptions {
   readonly port?: number;
   readonly redirectUris: readonly string[];
   readonly postLogoutRedirectUris?: readonly string[];
+  /** People beside the standard ones. */
+  readonly extraUsers?: readonly TestUser[];
 }
 
 export interface TestIdp {
@@ -44,12 +46,12 @@ async function formOf(request: IncomingMessage): Promise<URLSearchParams | undef
 
 const hasIdToken = (body: unknown): body is { id_token: string } => typeof body === 'object' && body !== null && 'id_token' in body && typeof body.id_token === 'string';
 
-function chosenIn(form: URLSearchParams): { readonly user: TestUser } | { readonly cancelled: true } | undefined {
+function chosenIn(form: URLSearchParams, users: readonly TestUser[]): { readonly user: TestUser } | { readonly cancelled: true } | undefined {
   const entries = [...form];
   const [name, value] = entries[0] ?? [];
   if (entries.length !== 1) return undefined;
   if (name === 'cancel' && value === 'yes') return { cancelled: true };
-  const user = name === 'user' ? TEST_USERS.find((candidate) => candidate.subject === value) : undefined;
+  const user = name === 'user' ? users.find((candidate) => candidate.subject === value) : undefined;
   return user === undefined ? undefined : { user };
 }
 
@@ -57,7 +59,12 @@ function html(response: ServerResponse, status: number, body: string): void {
   response.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(body);
 }
 
+const usersOf = (options: TestIdpOptions): readonly TestUser[] => [...TEST_USERS, ...(options.extraUsers ?? [])];
+
 function configurationFor(options: TestIdpOptions, key: JWK): Configuration {
+  const users = usersOf(options);
+  // only a claim the configuration names is given
+  const released = [...new Set(users.flatMap((user) => Object.keys(user.claims ?? {})))];
   if (options.redirectUris.length === 0) throw new Error('at least one redirect address is needed');
   for (const address of [...options.redirectUris, ...(options.postLogoutRedirectUris ?? [])]) {
     const protocol = URL.parse(address)?.protocol;
@@ -76,15 +83,15 @@ function configurationFor(options: TestIdpOptions, key: JWK): Configuration {
     ],
     jwks: { keys: [key] },
     cookies: { keys: [randomBytes(32).toString('hex')] },
-    claims: { openid: ['sub'], profile: ['name', 'groups'], email: ['email', 'email_verified'] },
+    claims: { openid: ['sub'], profile: ['name', 'groups', ...released], email: ['email', 'email_verified'] },
     // the product reads the person from the ID token, so their claims go into it
     conformIdTokenClaims: false,
     pkce: { required: () => true },
     ttl: { AccessToken: 600, AuthorizationCode: 60, Grant: 3600, IdToken: 600, Interaction: 600, Session: 3600 },
     findAccount: (_context, subject) => {
-      const user = TEST_USERS.find((candidate) => candidate.subject === subject);
+      const user = users.find((candidate) => candidate.subject === subject);
       if (user === undefined) return undefined;
-      return { accountId: subject, claims: () => ({ sub: subject, name: user.name, email: user.email, email_verified: true, groups: [...user.groups] }) };
+      return { accountId: subject, claims: () => ({ sub: subject, name: user.name, email: user.email, email_verified: true, groups: [...user.groups], ...user.claims }) };
     },
     loadExistingGrant: async (context) => {
       const { client, session } = context.oidc;
@@ -145,9 +152,9 @@ export async function startTestIdp(options: TestIdpOptions): Promise<TestIdp> {
   const interaction = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     if (request.method !== 'GET' && request.method !== 'POST') return html(response, 405, '<p>Not allowed.</p>');
     const details = await provider.interactionDetails(request, response);
-    if (request.method === 'GET') return html(response, 200, signInPage(`/interaction/${details.uid}`, TEST_USERS));
+    if (request.method === 'GET') return html(response, 200, signInPage(`/interaction/${details.uid}`, usersOf(options)));
     const form = await formOf(request);
-    const chosen = form && chosenIn(form);
+    const chosen = form && chosenIn(form, usersOf(options));
     if (chosen === undefined) return html(response, 400, '<p>That was not a choice from the list.</p>');
     const result = 'user' in chosen ? { login: { accountId: chosen.user.subject } } : { error: 'access_denied', error_description: 'the person cancelled' };
     await provider.interactionFinished(request, response, result, { mergeWithLastSubmission: false });
@@ -163,7 +170,7 @@ export async function startTestIdp(options: TestIdpOptions): Promise<TestIdp> {
     issuer,
     clientId: CLIENT_ID,
     clientSecret: CLIENT_SECRET,
-    users: TEST_USERS,
+    users: usersOf(options),
     failNext: (chosen) => {
       fault = chosen;
     },

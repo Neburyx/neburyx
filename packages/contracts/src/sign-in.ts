@@ -22,6 +22,8 @@ export interface SsoSettings {
   readonly clientSecretEnv: string;
   /** Asked for beside `openid profile email`, which are always asked. */
   readonly scopes?: readonly string[];
+  /** The claim of the ID token that names the person's groups; `groups` when not given. */
+  readonly groupsClaim?: string;
   /** The provider's groups that give each role. */
   readonly roles?: { readonly administrator?: readonly string[]; readonly investigator?: readonly string[]; readonly viewer?: readonly string[] };
 }

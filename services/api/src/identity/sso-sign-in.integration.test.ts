@@ -23,6 +23,24 @@ const ORIGIN = `http://${HOST}`;
 const CALLBACK = `${ORIGIN}/v1/auth/oidc/callback`;
 const PROXIED = 'https://nbx.example';
 const SECRET_ENV = { OIDC_CLIENT_SECRET: CLIENT_SECRET };
+const person = (subject: string, claims: Readonly<Record<string, unknown>>) => ({ subject, name: subject, email: `${subject}@example.test`, groups: [], claims });
+/** A person for each shape of claim the reading tells apart. */
+const ODD_CLAIMS = [
+  person('one.name', { groups: TEST_GROUPS.viewer }),
+  person('no.claim', { groups: undefined }),
+  person('other.claim', { groups: undefined, memberOf: [TEST_GROUPS.investigator] }),
+  person('email.holds', { groups: undefined, given_name: TEST_GROUPS.administrator }),
+  person('mixed.list', { groups: [TEST_GROUPS.administrator, 7] }),
+  person('an.object', { groups: { [TEST_GROUPS.administrator]: true } }),
+  person('cut.list', { groups: [TEST_GROUPS.administrator], hasgroups: true }),
+  // 1,001 entries that name 1,000 groups
+  person('too.many', { groups: [TEST_GROUPS.administrator, TEST_GROUPS.administrator, ...Array.from({ length: 999 }, (_, index) => `g${index}`)] }),
+  person('held.elsewhere', { groups: [TEST_GROUPS.administrator], _claim_names: { groups: 'source-1' } }),
+  person('long.name', { groups: [TEST_GROUPS.administrator, 'g'.repeat(256)] }),
+  person('empty.name', { groups: [TEST_GROUPS.administrator, ''] }),
+  person('unmapped.groups', { groups: ['another-team'] }),
+  person('other.case', { groups: [TEST_GROUPS.administrator.toUpperCase()] }),
+];
 const SIGN_IN_BUILD = { extensionLoader: { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => createIdentityExtension() } };
 
 const folder = mkdtempSync(join(tmpdir(), 'nbx-sso-'));
@@ -31,7 +49,7 @@ let idp: TestIdp;
 
 beforeAll(async () => {
   postgres = await startPostgres();
-  idp = await startTestIdp({ redirectUris: [CALLBACK, `${PROXIED}/v1/auth/oidc/callback`] });
+  idp = await startTestIdp({ redirectUris: [CALLBACK, `${PROXIED}/v1/auth/oidc/callback`], extraUsers: ODD_CLAIMS });
 });
 
 afterAll(async () => {
@@ -558,7 +576,8 @@ describe('a doubtful return from the provider', () => {
 
 describe('the role a group gives', () => {
   const roles = { administrator: [TEST_GROUPS.administrator], investigator: [TEST_GROUPS.investigator], viewer: [TEST_GROUPS.viewer] };
-  const mapped = () => running({ ...ssoOf(idp.issuer), sso: { ...ssoOf(idp.issuer).sso, roles } });
+  const mapped = (more: Readonly<Record<string, unknown>> = {}) => running({ ...ssoOf(idp.issuer), sso: { ...ssoOf(idp.issuer).sso, roles, ...more } });
+  const warnings = (api: Running, event: string) => api.logged().split('\n').filter((line) => line.includes(`"${event}"`)).map((line) => JSON.parse(line) as Record<string, unknown>);
   const changes = (api: Running) => rows(api.database.ownerUrl, `SELECT actor_id, actor_role, result, source_id, trace_id, detail FROM audit_events WHERE action = 'user.role.changed' ORDER BY id`);
   const idOf = async (api: Running, subject: string) => (await rows(api.database.ownerUrl, 'SELECT id FROM users WHERE subject = $1', [subject]))[0]?.['id'];
 
@@ -634,6 +653,89 @@ describe('the role a group gives', () => {
     expect((await people(api)).map((row) => row['role'])).toEqual([null]);
     expect(await changes(api)).toEqual([]);
     expect(await sessions(api)).toEqual([]);
+    await api.close();
+  });
+
+  it.each([
+    ['one.name', 'viewer'],
+    ['no.claim', null],
+    ['other.claim', null],
+    ['email.holds', null],
+    ['unmapped.groups', null],
+    ['other.case', null],
+  ])('is, for the claim of %s, %s, with nothing to warn of', async (subject, role) => {
+    const api = await mapped();
+
+    const { session } = await signIn(api, subject);
+
+    expect((await me(api, session)).json()).toMatchObject({ principal: { role }, sources: [] });
+    expect(warnings(api, 'identity.groups_unreadable')).toEqual([]);
+    await api.close();
+  });
+
+  it('is read from the configured claim', async () => {
+    const api = await mapped({ groups_claim: 'memberOf' });
+
+    expect((await me(api, (await signIn(api, 'other.claim')).session)).json()).toMatchObject({ principal: { role: 'investigator' } });
+    expect((await me(api, (await signIn(api, 'vik.viewer')).session)).json()).toMatchObject({ principal: { role: null } });
+    await api.close();
+  });
+
+  it.each(['mixed.list', 'an.object', 'cut.list', 'too.many', 'held.elsewhere', 'long.name', 'empty.name'])('is taken away when the claim of %s cannot be read, with one warning that holds none of it', async (subject) => {
+    const api = await mapped();
+    await signIn(api, subject);
+    await rows(api.database.ownerUrl, "UPDATE users SET role = 'administrator' WHERE subject = $1", [subject]);
+    const seen = warnings(api, 'identity.groups_unreadable').length;
+
+    const { answer, session } = await signIn(api, subject);
+
+    expect((await me(api, session)).json()).toMatchObject({ principal: { role: null } });
+    expect((await changes(api)).map((event) => event['detail'])).toEqual([{ roleChange: { from: 'administrator', to: null } }]);
+    const added = warnings(api, 'identity.groups_unreadable').slice(seen);
+    expect(added).toEqual([expect.objectContaining({ claim: 'groups', traceId: answer.headers['x-trace-id'] })]);
+    expect(JSON.stringify(added)).not.toContain('neburyx-');
+    await api.close();
+  });
+
+  it('is kept when the role lost to an unreadable claim cannot be recorded', async () => {
+    const api = await mapped();
+    await signIn(api, 'cut.list');
+    await rows(api.database.ownerUrl, "UPDATE users SET role = 'administrator' WHERE subject = 'cut.list'");
+    const stored = async () => [await people(api), await sessions(api), await changes(api)];
+    const before = await stored();
+    await breaks(api, 'audit_events', "WHEN (NEW.action = 'user.role.changed')");
+
+    expectRefused((await signIn(api, 'cut.list')).answer);
+
+    expect(await stored()).toEqual(before);
+    await api.close();
+  });
+
+  it('puts no group name in a log, an audit event or an answer', async () => {
+    const api = await mapped();
+    const answers = [await signIn(api, 'alex.admin'), await signIn(api, 'mixed.list'), await signIn(api, 'one.name')];
+    const seen = await Promise.all(answers.map(({ session }) => me(api, session)));
+
+    const said = JSON.stringify([answers.map(({ answer }) => [answer.headers, answer.body]), seen.map((answer) => answer.body), await rows(api.database.ownerUrl, 'SELECT * FROM audit_events')]) + api.logged();
+
+    for (const group of Object.values(TEST_GROUPS)) expect(said).not.toContain(group);
+    await api.close();
+  });
+
+  it.each<readonly [string, Readonly<Record<string, unknown>>, number]>([
+    ['no group mapped', { roles: {} }, 1],
+    ['a group mapped', {}, 0],
+  ])('is warned of at start with %s, and only then', async (_, more, count) => {
+    const api = await mapped(more);
+
+    expect(warnings(api, 'identity.no_group_mapped')).toHaveLength(count);
+    await api.close();
+  });
+
+  it('is not warned of at start without single sign-on', async () => {
+    const api = await running(USER_BASED, undefined, TOTP_ENVIRONMENT);
+
+    expect(warnings(api, 'identity.no_group_mapped')).toEqual([]);
     await api.close();
   });
 });
