@@ -35,7 +35,7 @@ The time the password step takes is not checked by a test; it is measured on the
 | Every route refuses a request with no session | both | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route that needs a person |
 | Every route refuses a request with no session | user-based | `services/api/src/identity/sessions.integration.test.ts` | answers 401 to an ended session that shows its proof |
 | Every route refuses a person with no role | both | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts |
-| One person reaches nothing of another’s private work | no mode | `services/api/src/identity/saved-work-isolation.integration.test.ts` | answers another person by ID exactly as an unknown ID does |
+| One person reaches nothing of another’s private work | no mode | `services/api/src/identity/saved-work-isolation.integration.test.ts` | answers either person for the other’s by ID exactly as an unknown ID does |
 | One person reaches nothing of another’s private work | no mode | `services/api/src/identity/saved-evidence-isolation.integration.test.ts` | and another person can do none of it, by ID or by list |
 | Passwords are stored as Argon2id hashes and authenticator secrets are encrypted | no mode | `ee/auth/src/password/password.test.ts` | carries its parameters and its own salt, and verifies that password alone |
 | Passwords are stored as Argon2id hashes and authenticator secrets are encrypted | no mode | `ee/auth/src/authenticator/authenticator.test.ts` | opens with its key and context, and holds no copy of the secret |

@@ -1210,3 +1210,38 @@ describe('the record of a change of memberships', () => {
     await api.close();
   });
 });
+
+describe('a membership and what a person may do', () => {
+  const ASKED = ['/v1/me', '/v1/me/preferences', '/v1/sources', '/v1/investigations', '/v1/views'];
+  /** Every answer to the session, without what differs between any two requests. */
+  const answers = async (api: Running, session: string) =>
+    Promise.all(
+      ASKED.map(async (url) => {
+        const response = await api.app.inject({ url, headers: { host: HOST, cookie: session } });
+        const body = response.json() as { error?: { traceId?: string } };
+        delete body.error?.traceId;
+        return [url, response.statusCode, body];
+      }),
+    );
+
+  it.each([
+    ['a role', { viewer: [TEST_GROUPS.viewer] }, [200, 200, 200, 200, 200]],
+    ['no role', {}, [200, 403, 403, 403, 403]],
+  ])('answers the same with memberships and without, for a person with %s', async (_, roles, statuses) => {
+    const api = await running({ ...ssoOf(idp.issuer), sso: { ...ssoOf(idp.issuer).sso, roles } });
+    const { session } = await signIn(api, 'vik.viewer');
+    expect(await members(api)).toHaveLength(1);
+    const within = await answers(api, session);
+
+    await rows(api.database.ownerUrl, 'DELETE FROM team_members');
+    const without = await answers(api, session);
+    await rows(api.database.ownerUrl, "INSERT INTO teams (id, origin, external_group_id, name) VALUES ('0192f000-0000-7000-8000-0000000000b7', 'local', NULL, 'administrator')");
+    await rows(api.database.ownerUrl, "INSERT INTO team_members (team_id, user_id) SELECT t.id, u.id FROM teams t CROSS JOIN users u");
+    const inMore = await answers(api, session);
+
+    expect(within.map(([, status]) => status)).toEqual(statuses);
+    expect(without).toEqual(within);
+    expect(inMore).toEqual(within);
+    await api.close();
+  });
+});
