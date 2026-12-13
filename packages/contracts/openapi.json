@@ -233,7 +233,7 @@
             }
           },
           "429": {
-            "description": "Too many passwords are being hashed; try again (RATE_LIMITED, reason busy, retryAfterMs and Retry-After)",
+            "description": "Refused by a limit on attempts, before the name is looked up: of this name or this address (RATE_LIMITED), or of everybody (reason busy); or too many passwords are being hashed (reason busy). retryAfterMs and Retry-After say how long to wait",
             "headers": {
               "Retry-After": {
                 "description": "Whole seconds to wait",

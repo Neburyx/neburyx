@@ -15,3 +15,4 @@ export { loadCommonPasswords } from '../password/common-passwords.js';
 export { openSecret } from '../authenticator/secret-box.js';
 export { createMemoryLoginChallenges } from '../local-sign-in/challenges.js';
 export { passwordStep, type LocalSignIn } from '../local-sign-in/sign-in.js';
+export { createMemorySignInThrottle, type MemorySignInThrottle } from '../sign-in-limits/throttle.js';

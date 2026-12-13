@@ -479,8 +479,8 @@ export interface ConfigureContext {
   readonly retention?: { readonly evidencePacksDays?: number };
   /** The types of each source with the description the mapping gives each, so that the extension can say at start-up which descriptions it will not use. */
   readonly typeDescriptions?: Readonly<Record<string, TypeDescriptions>>;
-  /** For the sign-in code: the mode, the origin browsers use, as `server.public_url` gave it, the `auth.session` block as written the name of the variable `auth.totp_key_env` gives and the organization's name. */
-  readonly signIn?: { readonly mode: IdentityMode; readonly publicOrigin: string; readonly organization?: string; readonly session?: unknown; readonly totpKeyEnv?: string };
+  /** For the sign-in code: the mode, the origin browsers use, as `server.public_url` gave it, the `auth.session`, `auth.lockout` and `auth.sign_in_limits` blocks as written, the name of the variable `auth.totp_key_env` gives and the organization's name. */
+  readonly signIn?: { readonly mode: IdentityMode; readonly publicOrigin: string; readonly organization?: string; readonly session?: unknown; readonly lockout?: unknown; readonly limits?: unknown; readonly totpKeyEnv?: string };
 }
 
 export interface ConfigureWarning {

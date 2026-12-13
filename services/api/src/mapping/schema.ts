@@ -262,8 +262,8 @@ const sourceSchema = z.strictObject({
 export const sourceConnectionSchema = sourceSchema.pick({ id: true, uri: true, database: true, auth: true });
 
 /** How a person is identified. With no `mode` there is no sign-in, and `organization` alone changes nothing. */
-// `server` and `auth.session` are read only where a mode is set, by the code that uses them, which names a bad key and never its value
-const authSettingsSchema = z.strictObject({ mode: z.enum(SIGN_IN_MODES).optional(), organization: description.optional(), session: z.unknown().optional(), totp_key_env: envName.optional() });
+// `server`, `auth.session`, `auth.lockout` and `auth.sign_in_limits` are read only where a mode is set, by the code that uses them, which names a bad key and never its value
+const authSettingsSchema = z.strictObject({ mode: z.enum(SIGN_IN_MODES).optional(), organization: description.optional(), session: z.unknown().optional(), lockout: z.unknown().optional(), sign_in_limits: z.unknown().optional(), totp_key_env: envName.optional() });
 
 export const mappingFileSchema = z.strictObject({ sources: z.array(sourceSchema), retention: retentionSchema.optional(), ai: aiSettingsSchema.optional(), auth: authSettingsSchema.optional(), server: z.unknown().optional() });
 

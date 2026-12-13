@@ -10,6 +10,7 @@ import { inviteSubcommand } from './invites/invite-command.js';
 import { redeemRoute } from './invites/redeem-route.js';
 import { createMemoryLoginChallenges } from './local-sign-in/challenges.js';
 import { localSignInRoutes } from './local-sign-in/routes.js';
+import { announceLockout, type LockoutSettings } from './lockout/lockout.js';
 import { loadCommonPasswords } from './password/common-passwords.js';
 import { createHashingQueue } from './password/hashing-queue.js';
 import { createRequestChecks, type RequestChecks } from './request-proof/check.js';
@@ -20,6 +21,8 @@ import { sessionCleanupTask } from './sessions/cleanup-task.js';
 import { createSessionResolver } from './sessions/resolver.js';
 import { parseSessionSettings, type SessionLimits } from './sessions/settings.js';
 import { createSessionStore, type SessionStore } from './sessions/store.js';
+import { parseThrottlingSettings } from './sign-in-limits/settings.js';
+import { createMemorySignInThrottle, type SignInThrottle } from './sign-in-limits/throttle.js';
 
 const MIGRATIONS_DIRECTORY = fileURLToPath(new URL('../../migrations', import.meta.url));
 const POOL_SIZE = 4;
@@ -33,10 +36,12 @@ interface Configured {
   readonly organization: string | undefined;
   /** What local accounts need; absent where they are not kept here. */
   readonly accounts: { readonly totpKey: Buffer; readonly common: ReadonlySet<string> } | undefined;
+  readonly lockout: LockoutSettings;
+  readonly throttle: SignInThrottle;
 }
 
-/** The code of sign-in, loaded wherever `auth.mode` is set. */
-export function createIdentityExtension(): ProfileExtension {
+/** The code of sign-in, loaded wherever `auth.mode` is set. A test gives the throttle it wants to look into. */
+export function createIdentityExtension({ createThrottle = createMemorySignInThrottle }: { readonly createThrottle?: typeof createMemorySignInThrottle } = {}): ProfileExtension {
   let configured: Configured | undefined;
   let opened: SessionStore | undefined;
   let audit: AuditSink | undefined;
@@ -94,10 +99,10 @@ export function createIdentityExtension(): ProfileExtension {
     record: (event) => (audit === undefined ? Promise.reject(new Error('no audit sink')) : audit.record(event)),
   };
   const localSignIn = localSignInRoutes(() => {
-    const { accounts, https } = settled();
+    const { accounts, https, lockout, throttle } = settled();
     if (accounts === undefined || database === undefined || writer === undefined) return undefined;
     const onUnrecorded = () => logger?.warn({ event: 'identity.audit_failed' }, 'a refused sign-in could not be recorded');
-    return { pool: database.pool, totpKey: accounts.totpKey, hashing, challenges, sessions: store, writer, refusalAudit: signInRefusalAudit, onUnrecorded, https };
+    return { pool: database.pool, totpKey: accounts.totpKey, hashing, challenges, sessions: store, writer, refusalAudit: signInRefusalAudit, onUnrecorded, https, lockout, throttle, onLocked: (account, traceId) => announceLockout(signInRefusalAudit, logger, account, traceId) };
   });
 
   return {
@@ -126,9 +131,12 @@ export function createIdentityExtension(): ProfileExtension {
         if (totpKey === undefined) return { ok: false, problems: ['the variable auth.totp_key_env names must hold 32 bytes in base64'] };
         accounts = { totpKey, common: loadCommonPasswords() };
       }
+      const throttling = parseThrottlingSettings(signIn.lockout, signIn.limits);
+      if (!throttling.ok) return { ok: false, problems: throttling.keys.map((key) => `${key} is not a value that is allowed`) };
+      const throttle = createThrottle(throttling.limits, (refused) => logger?.warn({ event: 'identity.sign_in_limited', refused }, 'sign-in attempts were refused by a limit'));
       const { origin, protocol } = new URL(signIn.publicOrigin);
       const preSession = createPreSessionValues();
-      configured = { https: protocol === 'https:', limits: session.limits, checks: createRequestChecks({ origin, preSession }), preSession, organization: signIn.organization, accounts };
+      configured = { https: protocol === 'https:', limits: session.limits, checks: createRequestChecks({ origin, preSession }), preSession, organization: signIn.organization, accounts, lockout: throttling.lockout, throttle };
       return { ok: true };
     },
     principalResolver: () => createSessionResolver({ checks: { sessionToken: (cookie) => settled().checks.sessionToken(cookie) }, store }),

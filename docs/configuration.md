@@ -19,6 +19,14 @@ With `auth.mode: user_based`, `auth.totp_key_env` names the environment variable
 
 Sign-ins in progress are held in the application's memory: run one API process where `auth.mode` is set, and expect a restart to end a sign-in that was half done.
 
+### Failed and repeated sign-ins
+
+An account is locked for 15 minutes after 10 failed attempts since its last sign-in or lock. A wrong password is a failure, and so is a wrong code after a right password. A locked account answers like any other wrong sign-in, so a locked person is told nothing; the lock is logged with the account's ID, recorded as `auth.lockout`, stays across a restart and ends by itself.
+
+Separately, password attempts are limited in any 60 seconds: 5 for one sign-in name, 5 from one client address and 300 altogether. An IPv6 client is counted by its /64 network. Behind a proxy, set `server.trusted_proxies`, or everyone is counted as the proxy's one address. Refused attempts write no audit event; the log says how many there were, at most once a minute. These counts are held in the application's memory and start again with it.
+
+The numbers are `auth.lockout` and `auth.sign_in_limits` in [the mapping guide](mapping-guide.md). A new installation needs no change.
+
 ### Invite a person
 
 In user-based mode the first accounts are made with invites, issued on the host by someone who can run commands there:

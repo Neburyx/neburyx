@@ -15,7 +15,7 @@ export function localSignInRoutes(installation: () => LocalSignInSetting | undef
     // the application has refused a request whose value is not proved or has lapsed; asking its age again could answer such a request another way
     const preSession = signIn === undefined ? undefined : readCookie(typeof cookie === 'string' ? cookie : undefined, cookieName('preSession', signIn.https), (text) => text !== '');
     if (signIn === undefined || preSession === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
-    const caller: SignInCaller = { preSession, traceId: request.traceId, ...(request.signal === undefined ? {} : { signal: request.signal }) };
+    const caller: SignInCaller = { preSession, clientAddress: request.clientAddress, traceId: request.traceId, ...(request.signal === undefined ? {} : { signal: request.signal }) };
     return { signIn, caller };
   };
   const shared = { method: 'POST', permission: 'public', bodyLimit: BODY_LIMIT } as const;

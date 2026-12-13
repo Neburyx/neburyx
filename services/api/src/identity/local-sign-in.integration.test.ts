@@ -1,69 +1,21 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { ANONYMOUS_ACTOR_ID, errorResponseSchema, localLoginResponseSchema, openedInviteSchema, type AuditSink } from '@neburyx/contracts';
-import { createIdentityExtension } from '@neburyx/ee-auth';
-import { acceptTotpStep, createHashingQueue, createMemoryLoginChallenges, passwordStep, totpCode, totpStepAt, type LocalSignIn } from '@neburyx/ee-auth/testing';
-import { pino } from 'pino';
-import { stringify } from 'yaml';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { runExtensionCommand } from '../profile/extension-command.js';
-import { clearRegisteredExtension } from '../profile/extension.js';
-import { rows, runInProcess, testPool } from '../testing/database.js';
-import { startPostgres } from '../testing/postgres.js';
-import { startApi, stopApi } from '../testing/start-api.js';
-import { TOTP_ENVIRONMENT, TOTP_KEY, USER_BASED } from '../testing/totp-key.js';
+import { ANONYMOUS_ACTOR_ID, errorResponseSchema, localLoginResponseSchema, type AuditSink } from '@neburyx/contracts';
+import { acceptTotpStep, createHashingQueue, createMemoryLoginChallenges, passwordStep, type LocalSignIn } from '@neburyx/ee-auth/testing';
+import { describe, expect, it, vi } from 'vitest';
+import { testPool } from '../testing/database.js';
+import { codeOf, HOST, LOGIN, MFA, ORIGIN, PASSWORD, SECURE_ORIGIN, useSignInRig, WRONG_PASSWORD, wrongCodeOf } from '../testing/sign-in-rig.js';
+import { TOTP_KEY, USER_BASED } from '../testing/totp-key.js';
 
-const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
-const ORIGIN = 'http://localhost:8080';
-const HOST = 'localhost:8080';
-const LOGIN = '/v1/auth/local/login';
-const MFA = '/v1/auth/local/mfa';
-const PASSWORD = 'a synthetic phrase of some length';
-const WRONG_PASSWORD = 'another synthetic phrase entirely';
-const BUILD = { extensionLoader: { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => createIdentityExtension() } };
-const folder = mkdtempSync(join(tmpdir(), 'sign-in-'));
+const rig = useSignInRig({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
+const { mappingFile, opened } = rig;
 
-let postgres: Awaited<ReturnType<typeof startPostgres>>;
-const opened: Array<() => unknown> = [];
-afterEach(async () => {
-  vi.useRealTimers();
-  // the last opened goes first, so a held lock or place is let go before what waits on it is closed
-  for (const close of opened.splice(0).reverse()) await close();
-});
-beforeAll(async () => {
-  postgres = await startPostgres();
-});
-
-afterAll(async () => {
-  await postgres.stop();
-  rmSync(folder, { recursive: true, force: true });
-  clearRegisteredExtension();
-});
-
-function mappingFile(name: string, settings: Record<string, unknown>): string {
-  const path = join(folder, `${name}.yaml`);
-  writeFileSync(path, stringify({ ...settings, sources: [] }));
-  return path;
-}
-
-const USERS = mappingFile('users', { auth: USER_BASED, server: { public_url: ORIGIN } });
+// these cases sign in far more often than a person does; the limits have their own file
+const USERS_AUTH = { ...USER_BASED, sign_in_limits: { per_name: 100, per_address: 1000 } };
+const USERS = mappingFile('users', { auth: USERS_AUTH, server: { public_url: ORIGIN } });
 const SSO = mappingFile('sso', { auth: { mode: 'sso' }, server: { public_url: ORIGIN } });
 const NONE = mappingFile('none', {});
 // requests of the tests come from 127.0.0.1, which stands for the proxy that ends TLS
-const SECURE = mappingFile('secure', { auth: USER_BASED, server: { public_url: 'https://nbx.example', trusted_proxies: ['127.0.0.1/32'] } });
-
-function fromBase32(text: string): Buffer {
-  const bits = [...text].map((letter) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(letter).toString(2).padStart(5, '0')).join('');
-  return Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => Number.parseInt(byte, 2)));
-}
-
-const codeOf = (key: string): string => totpCode(fromBase32(key), totpStepAt(new Date()));
-const wrongCodeOf = (key: string): string => {
-  const taken = new Set([-2, -1, 0, 1, 2].map((offset) => totpCode(fromBase32(key), totpStepAt(new Date()) + offset)));
-  return Array.from({ length: 10 }, (_, digit) => String(digit).repeat(6)).find((code) => !taken.has(code)) ?? '';
-};
+const SECURE = mappingFile('secure', { auth: USERS_AUTH, server: { public_url: SECURE_ORIGIN, trusted_proxies: ['127.0.0.1/32'] } });
+const running = (file = USERS) => rig.running(file);
 
 interface Answer {
   readonly statusCode: number;
@@ -78,70 +30,6 @@ function shapeOf({ statusCode, headers, json }: Answer): unknown {
 }
 
 const FAILED = { statusCode: 400, body: { error: { code: 'INVALID_REQUEST', message: 'Sign-in failed. Check your details and try again.', retryable: false, details: { reason: 'sign-in-failed' } } } };
-
-async function running(file = USERS) {
-  const database = await postgres.newDatabase();
-  const migrated = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: file }, SHIPPED, BUILD);
-  expect([migrated.code, migrated.stderr]).toEqual([0, '']);
-  let logged = '';
-  const logger = pino({ level: 'trace' }, { write: (line: string) => (logged += line) });
-  const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT };
-  const start = async () => {
-    const { result, stderr } = await startApi(env, undefined, { ...BUILD, logger });
-    if (result.exitCode !== 0) throw new Error(stderr);
-    return result;
-  };
-  let server = await start();
-  opened.push(() => stopApi(server));
-
-  const origin = file === SECURE ? 'https://nbx.example' : ORIGIN;
-  const from: Record<string, string> = file === SECURE ? { host: 'nbx.example', 'x-forwarded-proto': 'https' } : { host: HOST };
-
-  const browser = async () => {
-    const facts = await server.app.inject({ url: '/v1/auth/sign-in', headers: { ...from, 'x-neburyx-proof-request': '1' } });
-    const cookie = String(facts.headers['set-cookie']).split(';')[0] ?? '';
-    const headers = { ...from, origin, cookie, 'x-neburyx-proof': String(facts.headers['x-neburyx-proof']) };
-    const post = (url: string, payload: unknown, more: Record<string, string> = {}) => server.app.inject({ method: 'POST', url, headers: { ...headers, ...more }, payload: payload as object });
-    const login = async (name: string, password = PASSWORD): Promise<string> => {
-      const response = await post(LOGIN, { name, password });
-      expect(response.statusCode, response.body).toBe(200);
-      return localLoginResponseSchema.parse(response.json()).challenge;
-    };
-    return { headers, post, login, mfa: (challenge: string, code: string) => post(MFA, { challenge, code }) };
-  };
-
-  const sql = (text: string, values: readonly unknown[] = []) => rows(database.ownerUrl, text, values);
-
-  // made the way a person gets one: the command on the host, then the invite link
-  const account = async (name: string, role = 'investigator') => {
-    let out = '';
-    const io = { stdout: { write: (text: string) => (out += text) }, stderr: { write: (text: string) => (out += text) } };
-    const code = await runExtensionCommand(['admin', 'invite', '--role', role, name], env, io, BUILD.extensionLoader);
-    const token = /#t=([A-Za-z0-9_-]{43})$/m.exec(out)?.[1];
-    if (code !== 0 || token === undefined) throw new Error(out);
-    const person = await browser();
-    const redeem = '/v1/auth/local/links/redeem';
-    const opened = openedInviteSchema.parse((await person.post(redeem, { token })).json());
-    const { key } = opened.authenticator;
-    const finished = await person.post(redeem, { token, password: PASSWORD, code: codeOf(key), ticket: opened.ticket });
-    expect(finished.statusCode, finished.body).toBe(204);
-    const [user] = await sql("SELECT id FROM users WHERE login_name = $1 AND status = 'active'", [name.toLowerCase()]);
-    const id = String(user?.['id']);
-    // the code that finished the invite is used up; the tests sign in within the same half minute
-    const forgetCode = () => sql('UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1', [id]);
-    await forgetCode();
-    return { id, key, forgetCode };
-  };
-
-  const sessions = () => sql('SELECT user_id FROM sessions');
-  const events = () => sql(`SELECT actor_id, actor_role, action, result FROM audit_events WHERE action = 'auth.signin' ORDER BY result, actor_id`);
-  const restart = async () => {
-    await stopApi(server);
-    server = await start();
-  };
-
-  return { database, account, browser, sql, sessions, events, restart, logged: () => logged, app: () => server.app };
-}
 
 describe('a sign-in with a name, a password and a code', () => {
   it('goes from an invite to the person\'s own request, in any letter case of the name, and is recorded', async () => {
@@ -178,7 +66,7 @@ describe('a sign-in with a name, a password and a code', () => {
 });
 
 describe('a password step', () => {
-  it('answers every name alike and writes nothing', async () => {
+  it('answers every name alike, and counts only the wrong password of an account that can sign in', async () => {
     const api = await running();
     for (const name of ['right', 'gone', 'held', 'unenrolled']) await api.account(name);
     await api.sql(`UPDATE users SET status = 'disabled' WHERE login_name = 'gone'`);
@@ -198,7 +86,7 @@ describe('a password step', () => {
 
     expect(new Set(answers.map(({ challenge }) => challenge)).size).toBe(asked.length);
     expect(new Set(answers.map(({ challenge: _, ...rest }) => JSON.stringify(rest))).size).toBe(1);
-    expect(await written()).toEqual(before);
+    expect(await written()).toEqual([{ ...before[0], attempts: '1' }]);
   });
 
   it('refuses a request that does not fit, the same for a name that exists and one that does not', async () => {
@@ -260,9 +148,12 @@ describe('a password step', () => {
       writer: unused,
       refusalAudit: unused,
       onUnrecorded: () => undefined,
+      throttle: { admit: () => Promise.resolve({ admitted: true }) },
+      lockout: { attempts: 10, minutes: 15 },
+      onLocked: () => Promise.reject(new Error('no account is locked here')),
     };
 
-    const caller = { preSession: 'a pre-session value', traceId: 't' };
+    const caller = { preSession: 'a pre-session value', clientAddress: undefined, traceId: 't' };
     const asked = [['sam', PASSWORD], ['sam', WRONG_PASSWORD], ['nobody', PASSWORD], ['gone', PASSWORD], ['held', PASSWORD], ['unenrolled', PASSWORD], ['not a name!', PASSWORD]] as const;
     for (const [name, password] of asked) await passwordStep(signIn, { name, password }, caller);
     expect(verified).toBe(asked.length);
@@ -414,7 +305,9 @@ describe('a sign-in that fails', () => {
     const sam = await api.account('sam');
     const person = await api.browser();
     const [wrong, right] = [await person.login('sam', WRONG_PASSWORD), await person.login('sam')];
+    // the count of failures can still be written
     await api.sql(`REVOKE UPDATE ON local_credentials FROM "${api.database.appRole}"`);
+    await api.sql(`GRANT UPDATE (failed_attempts, locked_until) ON local_credentials TO "${api.database.appRole}"`);
 
     expect(shapeOf(await person.mfa(wrong, codeOf(sam.key)))).toMatchObject(FAILED);
     expect((await person.mfa(right, codeOf(sam.key))).statusCode).toBe(500);

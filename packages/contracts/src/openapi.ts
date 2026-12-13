@@ -215,7 +215,7 @@ export function buildOpenApiDocument(
             '403': { description: 'The connection may not carry a sign-in, or the request lacks the pre-session proof or origin (ACCESS_DENIED)', content: jsonBody('ErrorResponse') },
             '404': { description: 'Local accounts are not used to sign in here (NOT_FOUND)', content: jsonBody('ErrorResponse') },
             '415': { description: 'The media type of the body is not supported (UNSUPPORTED_MEDIA_TYPE)', content: jsonBody('ErrorResponse') },
-            '429': { description: 'Too many passwords are being hashed; try again (RATE_LIMITED, reason busy, retryAfterMs and Retry-After)', headers: RETRY_AFTER_HEADER, content: jsonBody('ErrorResponse') },
+            '429': { description: 'Refused by a limit on attempts, before the name is looked up: of this name or this address (RATE_LIMITED), or of everybody (reason busy); or too many passwords are being hashed (reason busy). retryAfterMs and Retry-After say how long to wait', headers: RETRY_AFTER_HEADER, content: jsonBody('ErrorResponse') },
             '500': { description: 'Nothing was written', content: jsonBody('ErrorResponse') },
           },
         },

@@ -1,0 +1,145 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { localLoginResponseSchema, openedInviteSchema } from '@neburyx/contracts';
+import { createIdentityExtension } from '@neburyx/ee-auth';
+import { createMemorySignInThrottle, totpCode, totpStepAt, type MemorySignInThrottle } from '@neburyx/ee-auth/testing';
+import { pino } from 'pino';
+import { stringify } from 'yaml';
+import { afterAll, afterEach, beforeAll, expect, vi } from 'vitest';
+import { runExtensionCommand } from '../profile/extension-command.js';
+import { clearRegisteredExtension } from '../profile/extension.js';
+import { rows, runInProcess } from './database.js';
+import { startPostgres } from './postgres.js';
+import { startApi, stopApi } from './start-api.js';
+import { TOTP_ENVIRONMENT } from './totp-key.js';
+
+const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
+export const ORIGIN = 'http://localhost:8080';
+export const HOST = 'localhost:8080';
+export const SECURE_ORIGIN = 'https://nbx.example';
+export const LOGIN = '/v1/auth/local/login';
+export const MFA = '/v1/auth/local/mfa';
+export const PASSWORD = 'a synthetic phrase of some length';
+export const WRONG_PASSWORD = 'another synthetic phrase entirely';
+
+function fromBase32(text: string): Buffer {
+  const bits = [...text].map((letter) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(letter).toString(2).padStart(5, '0')).join('');
+  return Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => Number.parseInt(byte, 2)));
+}
+
+export const codeOf = (key: string): string => totpCode(fromBase32(key), totpStepAt(new Date()));
+export const wrongCodeOf = (key: string): string => {
+  const taken = new Set([-2, -1, 0, 1, 2].map((offset) => totpCode(fromBase32(key), totpStepAt(new Date()) + offset)));
+  return Array.from({ length: 10 }, (_, digit) => String(digit).repeat(6)).find((code) => !taken.has(code)) ?? '';
+};
+
+/**
+ * A built application over a real Postgres for each case, and what a test does to it as a person or an operator would. Call it once at the top of a test file.
+ * `forgetCodeStatement` clears the used code of the account `$1`: a test file gives it, as only tests may name the table of credentials outside the identity package.
+ */
+export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeStatement: string }) {
+  const folder = mkdtempSync(join(tmpdir(), 'sign-in-'));
+  const behindProxy = new Set<string>();
+  const opened: Array<() => unknown> = [];
+  let postgres: Awaited<ReturnType<typeof startPostgres>>;
+
+  beforeAll(async () => {
+    postgres = await startPostgres();
+  });
+  afterEach(async () => {
+    vi.useRealTimers();
+    // the last opened goes first, so a held lock or place is let go before what waits on it is closed
+    for (const close of opened.splice(0).reverse()) await close();
+  });
+  afterAll(async () => {
+    await postgres.stop();
+    rmSync(folder, { recursive: true, force: true });
+    clearRegisteredExtension();
+  });
+
+  function mappingFile(name: string, settings: { readonly auth?: object; readonly server?: { readonly public_url: string; readonly trusted_proxies?: readonly string[] } }): string {
+    const path = join(folder, `${name}.yaml`);
+    writeFileSync(path, stringify({ ...settings, sources: [] }));
+    if (settings.server?.public_url === SECURE_ORIGIN) behindProxy.add(path);
+    return path;
+  }
+
+    async function running(file: string) {
+    // what the application counts attempts in, and how far the test has moved the clock of those counts
+    let throttle: MemorySignInThrottle | undefined;
+    let movedMs = 0;
+    const createThrottle: typeof createMemorySignInThrottle = (limits, report) => (throttle = createMemorySignInThrottle(limits, report, () => performance.now() + movedMs));
+    const BUILD = { extensionLoader: { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => createIdentityExtension({ createThrottle }) } };
+    const database = await postgres.newDatabase();
+    const migrated = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: file }, SHIPPED, BUILD);
+    expect([migrated.code, migrated.stderr]).toEqual([0, '']);
+    let logged = '';
+    const logger = pino({ level: 'trace' }, { write: (line: string) => (logged += line) });
+    const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT };
+    const start = async () => {
+      const { result, stderr } = await startApi(env, undefined, { ...BUILD, logger });
+      if (result.exitCode !== 0) throw new Error(stderr);
+      return result;
+    };
+    let server = await start();
+    opened.push(() => stopApi(server));
+
+    const secure = behindProxy.has(file);
+    const origin = secure ? SECURE_ORIGIN : ORIGIN;
+    const from: Record<string, string> = secure ? { host: 'nbx.example', 'x-forwarded-proto': 'https' } : { host: HOST };
+
+    // `hop` is what the machine at the other end of the connection adds: its own address, or the one a proxy reports
+    const browser = async (hop: { readonly remoteAddress?: string; readonly forwardedFor?: string } = {}) => {
+      const through = { ...from, ...(hop.forwardedFor === undefined ? {} : { 'x-forwarded-for': hop.forwardedFor }) };
+      const facts = await server.app.inject({ url: '/v1/auth/sign-in', headers: { ...through, 'x-neburyx-proof-request': '1' } });
+      const cookie = String(facts.headers['set-cookie']).split(';')[0] ?? '';
+      const headers = { ...through, origin, cookie, 'x-neburyx-proof': String(facts.headers['x-neburyx-proof']) };
+      const post = (url: string, payload: unknown, more: Record<string, string> = {}) => server.app.inject({ method: 'POST', url, headers: { ...headers, ...more }, payload: payload as object, ...(hop.remoteAddress === undefined ? {} : { remoteAddress: hop.remoteAddress }) });
+      const login = async (name: string, password = PASSWORD): Promise<string> => {
+        const response = await post(LOGIN, { name, password });
+        expect(response.statusCode, response.body).toBe(200);
+        return localLoginResponseSchema.parse(response.json()).challenge;
+      };
+      return { headers, post, login, mfa: (challenge: string, code: string) => post(MFA, { challenge, code }) };
+    };
+
+    const sql = (text: string, values: readonly unknown[] = []) => rows(database.ownerUrl, text, values);
+
+    // made the way a person gets one: the command on the host, then the invite link
+    const account = async (name: string, role = 'investigator') => {
+      let out = '';
+      const io = { stdout: { write: (text: string) => (out += text) }, stderr: { write: (text: string) => (out += text) } };
+      const code = await runExtensionCommand(['admin', 'invite', '--role', role, name], env, io, BUILD.extensionLoader);
+      const token = /#t=([A-Za-z0-9_-]{43})$/m.exec(out)?.[1];
+      if (code !== 0 || token === undefined) throw new Error(out);
+      const person = await browser();
+      const redeem = '/v1/auth/local/links/redeem';
+      const opened = openedInviteSchema.parse((await person.post(redeem, { token })).json());
+      const { key } = opened.authenticator;
+      const finished = await person.post(redeem, { token, password: PASSWORD, code: codeOf(key), ticket: opened.ticket });
+      expect(finished.statusCode, finished.body).toBe(204);
+      const [user] = await sql("SELECT id FROM users WHERE login_name = $1 AND status = 'active'", [name.toLowerCase()]);
+      const id = String(user?.['id']);
+      // the code that finished the invite is used up; the tests sign in within the same half minute
+      const forgetCode = () => sql(forgetCodeStatement, [id]);
+      await forgetCode();
+      return { id, key, forgetCode };
+    };
+
+    const sessions = () => sql('SELECT user_id FROM sessions');
+    const events = () => sql(`SELECT actor_id, actor_role, action, result FROM audit_events WHERE action = 'auth.signin' ORDER BY result, actor_id`);
+    const restart = async () => {
+      await stopApi(server);
+      server = await start();
+    };
+
+    const counted = () => (throttle?.contents() ?? []).map((store) => store.size);
+    const later = (ms: number) => void (movedMs += ms);
+
+    return { database, account, browser, sql, sessions, events, restart, counted, later, logged: () => logged, app: () => server.app };
+  }
+
+  return { mappingFile, running, opened };
+}
