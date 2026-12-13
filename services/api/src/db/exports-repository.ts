@@ -74,14 +74,14 @@ interface IdempotencyKeyCall {
 export interface ExportStore {
   /** Inserts a `pending` row whose expiry is the database's now plus the retention days. */
   insertExport(input: NewExport): Promise<ExportRow>;
-  /** Marks the export ready; `beforeCommit` runs inside the same transaction, so a throw leaves the export as it was. */
+  /** Marks a `pending` export ready, and rejects for a row that is gone or no longer `pending`; `beforeCommit` runs inside the same transaction, so a throw leaves the export as it was. */
   completeExport(id: string, ready: ReadyExport, beforeCommit?: (transaction: AuditTransaction) => Promise<void>): Promise<void>;
-  /** Sets the row `failed` and clears its storage key; `whileHeld` runs first with the row locked, and a row that is gone or no longer `pending` is left alone (answers `false`). */
-  failExport(id: string, errorCode: string, whileHeld?: () => Promise<void>): Promise<boolean>;
+  /** Sets a row in the `from` state `failed`, clears its storage key and records its file for cleanup, in one transaction; a row that is gone or in another state is left alone (answers `false`). The caller removes the file after. */
+  failExport(id: string, errorCode: string, from: 'pending' | 'ready'): Promise<boolean>;
   /** The requester's own export; another person's is `undefined`, as an unknown ID is. */
   readExport(id: string, requestedBy: string): Promise<ExportWithInvestigation | undefined>;
-  /** Sets the row `expired` and clears its storage key; `whileHeld` runs first with the row locked, so a purge that is deleting the row waits for it, and a row that is gone or no longer `ready` or `pending` is left alone (answers `false`). */
-  expireExport(id: string, whileHeld?: () => Promise<void>): Promise<boolean>;
+  /** Sets a `ready` or `pending` row `expired`, clears its storage key and records its file for cleanup, in one transaction; a row that is gone or in another state is left alone (answers `false`). The caller removes the file after. */
+  expireExport(id: string): Promise<boolean>;
   /** The `ready` exports whose expiry has passed by the database's clock. */
   listExpiredExports(): Promise<readonly ExpiredExport[]>;
   /** The `pending` rows older than `olderThanMs`. */
@@ -90,7 +90,9 @@ export interface ExportStore {
   listStorageKeys(): Promise<readonly string[]>;
   /** Records, through the transaction of a purge, the file key of each export of the investigation (the ID of each: a file can exist before its row names it), so the files are removed after the purge commits. */
   recordFileCleanup(investigationId: string, transaction: AuditTransaction): Promise<void>;
-  /** The next `limit` keys of files a purge left to remove, in key order, after the key given. */
+  /** Records one file to be removed, for a file whose row another path already took or deleted. */
+  queueFileCleanup(storageKey: string): Promise<void>;
+  /** The next `limit` keys of files left to remove, in key order, after the key given. */
   fileCleanupKeys(after: string | undefined, limit: number): Promise<readonly string[]>;
   /** Which of these file names wait for their cleanup. */
   fileCleanupAmong(keys: readonly string[]): Promise<readonly string[]>;
@@ -152,13 +154,13 @@ const IDEMPOTENCY_WINDOW = `interval '24 hours'`;
 /** A call that has not answered by now was killed with its process, so its key is free again. */
 const ABANDONED_CALL_MS = 15 * 60_000;
 
-/** Locks one export in a state the caller names, runs the work, and applies the change, in one transaction: a purge deleting the row waits, and a row another path already took is left alone. */
-async function changeHeldExport(pool: pg.Pool, id: string, states: readonly string[], change: string, parameters: readonly unknown[], whileHeld?: () => Promise<void>): Promise<boolean> {
+/** Takes one export that is in a state the caller names out of use and, in the same transaction, records its file for cleanup: the file is removed only once the change that dropped it has committed. It waits for whoever holds the row and then judges its state again, so a change that rolls back does not let this one be passed over. */
+async function releaseExport(pool: pg.Pool, id: string, states: readonly string[], change: string, parameters: readonly unknown[]): Promise<boolean> {
   return inTransaction(pool, async (client) => {
-    const held = await client.query(`SELECT 1 FROM exports WHERE id = $1 AND status = ANY($2::text[]) FOR UPDATE SKIP LOCKED`, [id, states]);
+    const held = await client.query(`SELECT 1 FROM exports WHERE id = $1 AND status = ANY($2::text[]) FOR UPDATE`, [id, states]);
     if ((held.rowCount ?? 0) === 0) return false;
-    await whileHeld?.();
     await client.query(change, [...parameters]);
+    await client.query(`INSERT INTO file_cleanup (storage_key) VALUES ($1) ON CONFLICT DO NOTHING`, [id]);
     return true;
   });
 }
@@ -179,22 +181,17 @@ export function createExportStore(pool: pg.Pool): ExportStore {
 
     async completeExport(id, ready, beforeCommit) {
       await inTransaction(pool, async (client) => {
-        await client.query(
-          `UPDATE exports SET status = 'ready', filename = $2, storage_key = $3, size_bytes = $4, sha256 = $5, masked = $6, masked_field_count = $7, error_code = NULL WHERE id = $1`,
+        const completed = await client.query(
+          `UPDATE exports SET status = 'ready', filename = $2, storage_key = $3, size_bytes = $4, sha256 = $5, masked = $6, masked_field_count = $7, error_code = NULL WHERE id = $1 AND status = 'pending'`,
           [id, ready.filename, ready.storageKey, ready.sizeBytes, ready.sha256, ready.masked, ready.maskedFieldCount],
         );
+        // the expiry job or a purge took the row while the file was written, and its file is theirs to remove
+        if (completed.rowCount !== 1) throw new Error('the export is no longer pending');
         await beforeCommit?.(client);
       });
     },
 
-    failExport: async (id, errorCode, whileHeld) => {
-      const change = `UPDATE exports SET status = 'failed', storage_key = NULL, error_code = $2 WHERE id = $1`;
-      if (whileHeld === undefined) {
-        await pool.query(change, [id, errorCode]);
-        return true;
-      }
-      return changeHeldExport(pool, id, ['pending'], change, [id, errorCode], whileHeld);
-    },
+    failExport: (id, errorCode, from) => releaseExport(pool, id, [from], `UPDATE exports SET status = 'failed', storage_key = NULL, error_code = $2 WHERE id = $1`, [id, errorCode]),
 
     async readExport(id, requestedBy) {
       const result = await pool.query<ExportRecord & { owner_id: string | null; source_id: string | null; deleted: boolean | null; expired_now: boolean }>(
@@ -212,7 +209,7 @@ export function createExportStore(pool: pg.Pool): ExportStore {
       };
     },
 
-    expireExport: (id, whileHeld) => changeHeldExport(pool, id, ['ready', 'pending'], `UPDATE exports SET status = 'expired', storage_key = NULL WHERE id = $1`, [id], whileHeld),
+    expireExport: (id) => releaseExport(pool, id, ['ready', 'pending'], `UPDATE exports SET status = 'expired', storage_key = NULL WHERE id = $1`, [id]),
 
     async listExpiredExports() {
       const result = await pool.query<{ id: string; storage_key: string | null }>(`SELECT id, storage_key FROM exports WHERE status = 'ready' AND expires_at <= now() ORDER BY expires_at, id`);
@@ -232,6 +229,10 @@ export function createExportStore(pool: pg.Pool): ExportStore {
     async recordFileCleanup(investigationId, transaction) {
       // every row, whatever its state: a removal that failed and was passed over leaves a file behind an expired or failed row, and removing a file that is gone is nothing. The lock makes a running expiry finish first.
       await transaction.query(`INSERT INTO file_cleanup (storage_key) SELECT held.id FROM (SELECT id::text AS id FROM exports WHERE investigation_id = $1 FOR UPDATE) AS held ON CONFLICT DO NOTHING`, [investigationId]);
+    },
+
+    async queueFileCleanup(storageKey) {
+      await pool.query(`INSERT INTO file_cleanup (storage_key) VALUES ($1) ON CONFLICT DO NOTHING`, [storageKey]);
     },
 
     async fileCleanupKeys(after, limit) {

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { type AuditTransaction, type CaseSummarizer, type ElementRef, type CreateExportResponse, type ExportFormat, type ExportRecord, type ExportRequest, type ExportSummary, type GraphEdge, type GraphNode, latestObservedOf, loadedNeighborCountsOf, tableEntityKey, type SourceProfile, type TableColumn, type TableExportRequest, type TableRowContext, type TableTab, type ViewExportRequest } from '@neburyx/contracts';
+import { type AuditTransaction, type CaseSummarizer, type ElementRef, type CreateExportResponse, type ExportFormat, type ExportRecord, type ExportRequest, type ExportSummary, type GraphEdge, type GraphNode, latestObservedOf, loadedNeighborCountsOf, tableEntityKey, TransactionNotCommittedError, type SourceProfile, type TableColumn, type TableExportRequest, type TableRowContext, type TableTab, type ViewExportRequest } from '@neburyx/contracts';
 import type { AppStore } from '../app-store.js';
 import type { ExportRow, ExportStore } from '../db/exports-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
@@ -16,6 +16,7 @@ import { entitiesCsvOf, relationshipsCsvOf, summaryCsvOf } from './csv.js';
 import { contentTypeOf, exportFilename, tableExportFilename } from './filename.js';
 import { exportHeaderOf } from './header.js';
 import { exportJsonOf } from './json-file.js';
+import { removeReleasedFile } from './released-file.js';
 import type { ExportFileStore } from './store.js';
 import type { ShownReader } from './shown-reader.js';
 import { checkEnds, checkSupporting, checkedTableColumns, edgesInRequestOrder, endsOfRead, entitiesTableFileOf, entityRefsOf, inRequestOrder, relationshipsTableFileOf, tableLineOf, touchesListed } from './table-file.js';
@@ -163,17 +164,25 @@ export function createExportService(deps: Deps): ExportService {
     }
   }
 
+  /** The row is committed as expired before its file goes; a removal that fails is left to the cleanup task, and the file of a row another path already took is left to that path. */
+  async function expire(id: string, storageKey: string): Promise<void> {
+    if (await deps.store.expireExport(id)) await removeReleasedFile(deps.files, deps.store, storageKey).catch(() => undefined);
+  }
+
   /** A refused download deletes the file, expires the export and is audited through the queue; the refusal stands whatever becomes of the event, since nothing is handed out either way. */
   async function refuseDownload(call: { readonly traceId: string; readonly principal: Principal }, row: ExportRow & { readonly storageKey: string; readonly format: 'json' | 'csv' }, sourceId: string, reason: 'access-changed' | 'export-source-changed'): Promise<never> {
-    await deps.files.remove(row.storageKey).catch(() => undefined);
-    await deps.store.expireExport(row.id);
+    await expire(row.id, row.storageKey);
     await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_DOWNLOAD_AUDIT_ACTION, result: 'refused', sourceId, traceId: call.traceId, detail: { export: { format: row.format, refusal: reason } } });
     throw new AppError('ACCESS_DENIED', { reason });
   }
 
+  /** Only for a row that never came to name its file, so the file goes even when the row cannot be marked. */
   async function discard(id: string, storageKey: string | null, errorCode: string): Promise<void> {
-    if (storageKey !== null) await deps.files.remove(storageKey).catch(() => undefined);
-    await deps.store.failExport(id, errorCode).catch(() => undefined);
+    await deps.store.failExport(id, errorCode, 'pending').catch(() => undefined);
+    if (storageKey === null) return;
+    // the expiry job or a purge may have cleared this row before the file was in place, so the file is queued in case its removal fails
+    await deps.store.queueFileCleanup(storageKey).catch(() => undefined);
+    await removeReleasedFile(deps.files, deps.store, storageKey).catch(() => undefined);
   }
 
   /** The summary section for the token of the request, from the export's own reading; every way it cannot be given is the one refusal, before any row or file exists. */
@@ -186,20 +195,24 @@ export function createExportService(deps: Deps): ExportService {
     return outcome;
   }
 
-  /** Stores a built file as an export: the row, the file and the audit event commit together, and anything that fails leaves no file and a `failed` row. */
+  /** Stores a built file as an export: the row and the audit event commit together after the file is written. A failure known not to have committed fails a row still `pending` and removes the file; one with an unknown outcome leaves both. */
   async function keep(call: CreateExportCall, source: { readonly sourceId: string; readonly sourceIdentityHash: string }, file: KeptFile): Promise<ExportRecord> {
     const id = randomUUID();
     const row = await deps.store.insertExport({ id, investigationId: call.investigationId, requestedBy: call.principal.id, policyVersion: deps.policyVersion(source.sourceId), sourceIdentityHash: source.sourceIdentityHash, kind: file.kind, format: file.format, retentionDays: retentionOf(deps.mapping).exportsDays });
     let storageKey: string | null = null;
+    let committing = false;
     try {
       if (call.signal?.aborted === true) throw new Error('cancelled');
       const written = await deps.files.write(id, file.bytes);
       storageKey = written.storageKey;
-      await deps.store.completeExport(id, { filename: file.filename, storageKey: written.storageKey, sizeBytes: written.sizeBytes, sha256: written.sha256, masked: file.masked, maskedFieldCount: file.maskedFields }, (transaction) =>
-        record({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, action: EXPORT_CREATE_AUDIT_ACTION, detail: file.detail }, transaction),
-      );
+      await deps.store.completeExport(id, { filename: file.filename, storageKey: written.storageKey, sizeBytes: written.sizeBytes, sha256: written.sha256, masked: file.masked, maskedFieldCount: file.maskedFields }, async (transaction) => {
+        await record({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, action: EXPORT_CREATE_AUDIT_ACTION, detail: file.detail }, transaction);
+        committing = true;
+      });
     } catch (error) {
-      await discard(id, storageKey, 'EXPORT_FAILED');
+      // once the COMMIT is sent, only an answer of ROLLBACK says nothing was stored; otherwise the row may be ready, so it and its file stay, and the expiry task clears a row that stayed pending
+      if (committing && !(error instanceof TransactionNotCommittedError && error.rolledBack)) deps.logger.warn({ event: 'export.commit_unknown' }, 'whether the export was stored is not known');
+      else await discard(id, storageKey, 'EXPORT_FAILED');
       if (error instanceof AppError) throw error;
       throw new AppError('EXPORT_FAILED');
     }
@@ -313,8 +326,7 @@ export function createExportService(deps: Deps): ExportService {
       const { row, investigation } = found;
       if (row.status !== 'ready' || row.storageKey === null || row.filename === null || (row.format !== 'json' && row.format !== 'csv')) throw new AppError('NOT_FOUND');
       if (found.expiredNow) {
-        await deps.files.remove(row.storageKey).catch(() => undefined);
-        await deps.store.expireExport(row.id);
+        await expire(row.id, row.storageKey);
         throw new AppError('NOT_FOUND');
       }
 
@@ -338,7 +350,7 @@ export function createExportService(deps: Deps): ExportService {
         throw new AppError('NOT_FOUND');
       }
       if (createHash('sha256').update(bytes).digest('hex') !== row.sha256) {
-        await discard(row.id, row.storageKey, 'EXPORT_FAILED');
+        if (await deps.store.failExport(row.id, 'EXPORT_FAILED', 'ready')) await removeReleasedFile(deps.files, deps.store, row.storageKey).catch(() => undefined);
         throw new AppError('INTERNAL_ERROR');
       }
       await record({ traceId: call.traceId, principal: call.principal, sourceId: investigation.sourceId, action: EXPORT_DOWNLOAD_AUDIT_ACTION, detail: { format: row.format } });

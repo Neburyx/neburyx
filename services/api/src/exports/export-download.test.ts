@@ -41,7 +41,7 @@ describe('GET /v1/exports/{id}', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual(record);
     expect(JSON.stringify(response.json())).not.toMatch(/storage|sha256/);
-    await rig.store.exports.failExport(record.id, 'EXPORT_FAILED');
+    rig.store.exports.rows[0] = { ...firstRow(rig), status: 'failed', errorCode: 'EXPORT_FAILED' };
     expect((await rig.get(record.id)).json()).toMatchObject({ status: 'failed' });
     await rig.stop();
   });
@@ -510,7 +510,7 @@ describe('the expiry job and the purge of the same export, in memory', () => {
     const { investigation } = await ready(rig);
     const [row] = rig.store.exports.rows;
     expect(await rig.files.list()).toHaveLength(1);
-    // the export service swallows a failed removal and then marks the row; the file is still there
+    // expired with its file still there, as after a removal that failed
     await rig.store.exports.expireExport(String(row?.id));
     expect(rig.store.exports.rows[0]?.status).toBe('expired');
     await purgeDeletedInvestigations(purgeOf(rig, investigation.id));

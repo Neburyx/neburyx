@@ -20,7 +20,7 @@ interface KeyEntry {
 export interface MemoryExports extends ExportStore {
   readonly rows: ExportRow[];
   readonly keys: KeyEntry[];
-  /** The file keys a purge left to remove. */
+  /** The file keys left to remove. */
   readonly cleanup: string[];
   /** The clock of the store, in milliseconds: it moves with the clock the store was given, and a test moves it further by setting it. */
   readonly clock: { now: number };
@@ -45,6 +45,13 @@ export function memoryExports(deps: { readonly investigations: readonly Investig
     const index = rows.findIndex((row) => row.id === id);
     const held = rows[index];
     if (held !== undefined) rows[index] = { ...held, ...change };
+  };
+  const release = (id: string, states: readonly ExportRow['status'][], change: Partial<ExportRow>): boolean => {
+    const held = rows.find((row) => row.id === id);
+    if (held === undefined || !states.includes(held.status)) return false;
+    replace(id, { ...change, storageKey: null });
+    if (!cleanup.includes(id)) cleanup.push(id);
+    return true;
   };
   const live = (entry: KeyEntry): boolean => clock.now - entry.createdAt < IDEMPOTENCY_MS;
   return {
@@ -76,17 +83,11 @@ export function memoryExports(deps: { readonly investigations: readonly Investig
       return Promise.resolve(row);
     },
     completeExport: async (id, ready, beforeCommit) => {
+      if (rows.find((row) => row.id === id)?.status !== 'pending') throw new Error('the export is no longer pending');
       await beforeCommit?.(MEMORY_TRANSACTION);
       replace(id, { status: 'ready', ...ready, errorCode: null });
     },
-    failExport: async (id, errorCode, whileHeld) => {
-      const held = rows.find((row) => row.id === id);
-      if (held === undefined) return false;
-      if (whileHeld !== undefined && held.status !== 'pending') return false;
-      await whileHeld?.();
-      replace(id, { status: 'failed', storageKey: null, errorCode });
-      return true;
-    },
+    failExport: (id, errorCode, from) => Promise.resolve(release(id, [from], { status: 'failed', errorCode })),
     readExport: (id, requestedBy) => {
       const row = rows.find((candidate) => candidate.id === id && candidate.requestedBy === requestedBy);
       if (row === undefined) return Promise.resolve(undefined);
@@ -98,18 +99,16 @@ export function memoryExports(deps: { readonly investigations: readonly Investig
       };
       return Promise.resolve(answer);
     },
-    expireExport: async (id, whileHeld) => {
-      const held = rows.find((row) => row.id === id);
-      if (held?.status !== 'ready' && held?.status !== 'pending') return false;
-      await whileHeld?.();
-      replace(id, { status: 'expired', storageKey: null });
-      return true;
-    },
+    expireExport: (id) => Promise.resolve(release(id, ['ready', 'pending'], { status: 'expired' })),
     listExpiredExports: () => Promise.resolve(rows.filter((row) => row.status === 'ready' && Date.parse(row.expiresAt) <= clock.now).map((row) => ({ id: row.id, storageKey: row.storageKey }))),
     listStalePendingExports: (olderThanMs) => Promise.resolve(rows.filter((row) => row.status === 'pending' && Date.parse(row.createdAt) <= clock.now - olderThanMs).map((row) => row.id)),
     listStorageKeys: () => Promise.resolve(rows.flatMap((row) => (row.storageKey === null ? [] : [row.storageKey]))),
     recordFileCleanup: (investigationId) => {
       for (const row of rows) if (row.investigationId === investigationId && !cleanup.includes(row.id)) cleanup.push(row.id);
+      return Promise.resolve();
+    },
+    queueFileCleanup: (storageKey) => {
+      if (!cleanup.includes(storageKey)) cleanup.push(storageKey);
       return Promise.resolve();
     },
     fileCleanupKeys: (after, limit) =>

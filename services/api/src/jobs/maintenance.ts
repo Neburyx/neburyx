@@ -4,6 +4,7 @@ import type { ExportStore } from '../db/exports-repository.js';
 import type { PurgedInvestigation } from '../db/investigations-repository.js';
 import type { PurgedPattern } from '../db/patterns-repository.js';
 import { STALE_EXPORT_MS } from '../exports/limits.js';
+import { removeReleasedFile } from '../exports/released-file.js';
 import type { ExportFileStore } from '../exports/store.js';
 import type { AuditSink } from '../seams/seams.js';
 import type { Task } from './tasks.js';
@@ -16,7 +17,7 @@ interface PurgeStore {
 
 export interface MaintenanceDeps {
   readonly store: PurgeStore;
-  readonly exports: Pick<ExportStore, 'recordFileCleanup' | 'fileCleanupKeys' | 'fileCleanupAmong' | 'forgetFileCleanup' | 'listExpiredExports' | 'listStalePendingExports' | 'listStorageKeys' | 'expireExport' | 'failExport' | 'deleteStaleIdempotent'>;
+  readonly exports: Pick<ExportStore, 'recordFileCleanup' | 'fileCleanupKeys' | 'fileCleanupAmong' | 'queueFileCleanup' | 'forgetFileCleanup' | 'listExpiredExports' | 'listStalePendingExports' | 'listStorageKeys' | 'expireExport' | 'failExport' | 'deleteStaleIdempotent'>;
   readonly files: ExportFileStore;
   readonly audit: AuditSink;
   readonly logger: FastifyBaseLogger;
@@ -28,7 +29,7 @@ const PURGE_SCHEDULE = '17 3 * * *';
 /** How many cleanup records one read takes; the backlog is worked through in batches of this size. */
 const CLEANUP_BATCH = 100;
 const CLEANUP_TASK = 'remove-purged-files';
-/** Every ten minutes, so files a crash between a purge's commit and the removal left behind go soon, not at the next purge. */
+/** Every ten minutes, so files left behind after the commit that dropped them (a crash, a failed removal) go soon. */
 const CLEANUP_SCHEDULE = '*/10 * * * *';
 const PATTERN_PURGE_TASK = 'purge-deleted-patterns';
 /** Every day at 03:29, between the other two so that no two of them compete. */
@@ -56,7 +57,7 @@ export async function purgeDeletedPatterns(deps: MaintenanceDeps): Promise<numbe
   return purged;
 }
 
-/** Removes the files a purge left to remove, each key only when its file is gone: a file already missing counts as gone, a second run changes nothing, and a file that cannot be removed keeps its key and fails the run so the runner tries again after the others are done. */
+/** Removes the files left to remove (of purged investigations and of expired or failed exports), each key only when its file is gone: a file already missing counts as gone, a second run changes nothing, and a file that cannot be removed keeps its key and fails the run so the runner tries again after the others are done. */
 export async function removePurgedFiles(deps: MaintenanceDeps): Promise<number> {
   let removed = 0;
   let failure: unknown;
@@ -65,8 +66,7 @@ export async function removePurgedFiles(deps: MaintenanceDeps): Promise<number> 
     const keys = await deps.exports.fileCleanupKeys(after, CLEANUP_BATCH);
     for (const key of keys) {
       try {
-        await deps.files.remove(key);
-        await deps.exports.forgetFileCleanup(key);
+        await removeReleasedFile(deps.files, deps.exports, key);
         removed += 1;
       } catch (error) {
         failure ??= error;
@@ -76,7 +76,7 @@ export async function removePurgedFiles(deps: MaintenanceDeps): Promise<number> 
     after = keys.at(-1);
     if (keys.length < CLEANUP_BATCH) break;
   }
-  deps.logger.info({ event: 'export.purged_files_removed', count: removed }, 'files of purged investigations removed');
+  deps.logger.info({ event: 'export.purged_files_removed', count: removed }, 'files waiting for cleanup removed');
   if (failure !== undefined) throw failure;
   return removed;
 }
@@ -89,21 +89,30 @@ export interface ExpiredExports {
   readonly idempotencyKeys: number;
 }
 
-/** Deletes the files of exports past their expiry and marks them expired, fails the rows of calls that never finished, removes leftover temporary files and old idempotency keys, and counts the files no row names (it leaves those alone). Safe to run twice. */
+/** Marks the exports past their expiry expired and fails the rows of calls that never finished, removing each one's file after that commits; removes leftover temporary files and old idempotency keys, and counts the files no row names (it leaves those alone). A file that cannot be removed waits for the cleanup task and fails the run. Safe to run twice. */
 export async function expireExports(deps: MaintenanceDeps): Promise<ExpiredExports> {
+  let failure: unknown;
+  const remove = async (key: string): Promise<void> => {
+    try {
+      await removeReleasedFile(deps.files, deps.exports, key);
+    } catch (error) {
+      failure ??= error;
+    }
+  };
   let expired = 0;
-  for (const { id, storageKey } of await deps.exports.listExpiredExports()) {
-    // the row is locked while its file goes, and a row a purge already took, or deleted since the list was read, is left to the purge's cleanup
-    const taken = await deps.exports.expireExport(id, async () => {
-      if (storageKey !== null) await deps.files.remove(storageKey);
-    });
-    if (taken) expired += 1;
+  for (const { id } of await deps.exports.listExpiredExports()) {
+    // a row a purge already took, or deleted since the list was read, is left to the purge's cleanup
+    if (!(await deps.exports.expireExport(id))) continue;
+    expired += 1;
+    await remove(id);
   }
   const stale = await deps.exports.listStalePendingExports(STALE_EXPORT_MS);
   let failed = 0;
   for (const id of stale) {
     // a call killed after its file was written leaves the file under the export's ID with the row still pending
-    if (await deps.exports.failExport(id, 'EXPORT_FAILED', () => deps.files.remove(id))) failed += 1;
+    if (!(await deps.exports.failExport(id, 'EXPORT_FAILED', 'pending'))) continue;
+    failed += 1;
+    await remove(id);
   }
   const temporaryFiles = await deps.files.sweepTemporary(STALE_EXPORT_MS);
   const named = new Set(await deps.exports.listStorageKeys());
@@ -113,6 +122,7 @@ export async function expireExports(deps: MaintenanceDeps): Promise<ExpiredExpor
   const idempotencyKeys = await deps.exports.deleteStaleIdempotent();
   const result = { expired, failed, temporaryFiles, unnamedFiles, idempotencyKeys };
   deps.logger.info({ event: 'export.expired', ...result }, 'expired exports removed');
+  if (failure !== undefined) throw failure;
   return result;
 }
 

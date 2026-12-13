@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { expireExports, purgeDeletedInvestigations, removePurgedFiles } from '../jobs/maintenance.js';
 import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
-import { rows } from '../testing/database.js';
+import { rows, testPool } from '../testing/database.js';
 import { rigStores, startRig } from '../testing/investigation-rig.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { startPostgres, type TestPostgres } from '../testing/postgres.js';
@@ -232,6 +232,108 @@ describe('the purge against Postgres', () => {
   });
 });
 
+const REFUSED_STATUS = {
+  ready: `CREATE CONSTRAINT TRIGGER refuse_commit AFTER UPDATE ON exports DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.status = 'ready') EXECUTE FUNCTION refuse_commit()`,
+  expired: `CREATE CONSTRAINT TRIGGER refuse_commit AFTER UPDATE ON exports DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.status = 'expired') EXECUTE FUNCTION refuse_commit()`,
+};
+
+/** Makes the database refuse the COMMIT of a change of an export to this status, so the change runs and is then not committed. */
+async function refuseCommit(ownerUrl: string, status: keyof typeof REFUSED_STATUS): Promise<void> {
+  await rows(ownerUrl, `CREATE FUNCTION refuse_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused at commit'; END $$`);
+  await rows(ownerUrl, REFUSED_STATUS[status]);
+}
+
+describe('a change of an export that Postgres does not commit', () => {
+  it('keeps the file of a completion whose COMMIT fails, and the expiry task removes it with the stale row', async () => {
+    const { rig, files, create, maintenance } = await running();
+    const opened = await rig.open();
+    await refuseCommit(rig.database.ownerUrl, 'ready');
+    expect((await create(opened.investigation.id)).json()).toMatchObject({ error: { code: 'EXPORT_FAILED' } });
+    expect((await rows(rig.database.ownerUrl, `SELECT status FROM exports`))).toEqual([{ status: 'pending' }]);
+    expect(await files.list()).toHaveLength(1);
+    await rows(rig.database.ownerUrl, `UPDATE exports SET created_at = now() - interval '1 hour'`);
+    expect((await expireExports(maintenance)).failed).toBe(1);
+    expect(await files.list()).toEqual([]);
+    expect(await rows(rig.database.ownerUrl, `SELECT storage_key FROM file_cleanup`)).toEqual([]);
+  });
+
+  it('keeps the file of an expiry whose COMMIT fails, with the row still ready and no cleanup record', async () => {
+    const { rig, files, create, maintenance } = await running();
+    const opened = await rig.open();
+    const record = exportSchema.parse((await create(opened.investigation.id)).json());
+    await rows(rig.database.ownerUrl, `UPDATE exports SET expires_at = now() - interval '1 hour' WHERE id = $1`, [record.id]);
+    await refuseCommit(rig.database.ownerUrl, 'expired');
+    await expect(expireExports(maintenance)).rejects.toThrow('refused at commit');
+    expect(await rows(rig.database.ownerUrl, `SELECT status FROM exports`)).toEqual([{ status: 'ready' }]);
+    expect(await files.list()).toHaveLength(1);
+    expect(await rows(rig.database.ownerUrl, `SELECT storage_key FROM file_cleanup`)).toEqual([]);
+  });
+
+  it('records the file of an expiry it commits, so a removal that fails is finished by the cleanup task', async () => {
+    const { rig, files, create, maintenance } = await running();
+    const opened = await rig.open();
+    const record = exportSchema.parse((await create(opened.investigation.id)).json());
+    await rows(rig.database.ownerUrl, `UPDATE exports SET expires_at = now() - interval '1 hour' WHERE id = $1`, [record.id]);
+    await expect(expireExports({ ...maintenance, files: { ...files, remove: () => Promise.reject(new Error('locked')) } })).rejects.toThrow('locked');
+    expect(await rows(rig.database.ownerUrl, `SELECT storage_key FROM file_cleanup`)).toEqual([{ storage_key: record.id }]);
+    expect(await removePurgedFiles(maintenance)).toBe(1);
+    expect(await files.list()).toEqual([]);
+  });
+});
+
+const completion = (id: string) => ({ filename: 'x.json', storageKey: id, sizeBytes: 1, sha256: 'a'.repeat(64), masked: false, maskedFieldCount: 0 });
+
+async function pendingExport(rig: Awaited<ReturnType<typeof startRig>>, investigationId: string, requestedBy: string): Promise<string> {
+  const id = randomUUID();
+  await rig.store.insertExport({ id, investigationId, requestedBy, policyVersion: 'none', sourceIdentityHash: 'x', kind: 'view', format: 'json', retentionDays: 7 });
+  return id;
+}
+
+describe('a completion that comes after its row was taken, against Postgres', () => {
+  it('is refused, with no event, after the expiry task failed the row and after a purge deleted it', async () => {
+    const { rig, principal, maintenance } = await running();
+    const opened = await rig.open();
+    const events: string[] = [];
+    const audit = async (): Promise<void> => void events.push('audit');
+    const failed = await pendingExport(rig, opened.investigation.id, principal);
+    await rows(rig.database.ownerUrl, `UPDATE exports SET created_at = now() - interval '1 hour'`);
+    expect((await expireExports(maintenance)).failed).toBe(1);
+    await expect(rig.store.completeExport(failed, completion(failed), audit)).rejects.toThrow('no longer pending');
+    expect(await rows(rig.database.ownerUrl, `SELECT status, storage_key FROM exports`)).toEqual([{ status: 'failed', storage_key: null }]);
+    const purged = await pendingExport(rig, opened.investigation.id, principal);
+    await rows(rig.database.ownerUrl, `DELETE FROM exports WHERE id = $1`, [purged]);
+    await expect(rig.store.completeExport(purged, completion(purged), audit)).rejects.toThrow('no longer pending');
+    expect(events).toEqual([]);
+  });
+});
+
+describe('a download that meets a row another transaction holds', () => {
+  it('waits, and expires the export when that transaction rolls back, so a refused export stays refused', async () => {
+    const { rig, files, create } = await running();
+    const opened = await rig.open();
+    const record = exportSchema.parse((await create(opened.investigation.id)).json());
+    await rows(rig.database.ownerUrl, `UPDATE exports SET policy_version = 'earlier' WHERE id = $1`, [record.id]);
+    const pool = testPool(rig.database.ownerUrl);
+    const holder = await pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT 1 FROM exports WHERE id = $1 FOR UPDATE', [record.id]);
+      const download = rig.app.inject({ method: 'GET', url: `/v1/exports/${record.id}/download` });
+      let answered = false;
+      void download.then(() => (answered = true));
+      await expect.poll(async () => (await rows(rig.database.ownerUrl, 'SELECT 1 FROM pg_locks WHERE NOT granted')).length, { timeout: 10_000 }).toBe(1);
+      expect(answered).toBe(false);
+      await holder.query('ROLLBACK');
+      expect((await download).statusCode).toBe(403);
+    } finally {
+      holder.release();
+      await pool.end();
+    }
+    expect(await rows(rig.database.ownerUrl, `SELECT status FROM exports`)).toEqual([{ status: 'expired' }]);
+    expect(await files.list()).toEqual([]);
+  });
+});
+
 const key = (index: number): string => `0192f000-0000-7000-8000-${String(index).padStart(12, '0')}`;
 
 describe('the expiry and the purge of the same export against Postgres', () => {
@@ -245,10 +347,7 @@ describe('the expiry and the purge of the same export against Postgres', () => {
     expect((await rig.removeInvestigation(opened.investigation.id, opened.investigation.version)).statusCode).toBe(200);
     await rows(rig.database.ownerUrl, `UPDATE investigations SET purge_after = now() - interval '1 second' WHERE id = $1`, [opened.investigation.id]);
     await purgeDeletedInvestigations(maintenance);
-    const removed: string[] = [];
-    const hook = async (): Promise<void> => void removed.push('expiry');
-    for (const { id } of stale) expect(await maintenance.exports.expireExport(id, hook)).toBe(false);
-    expect(removed).toEqual([]);
+    for (const { id } of stale) expect(await maintenance.exports.expireExport(id)).toBe(false);
     expect(await files.list()).toHaveLength(1);
     expect(await removePurgedFiles(maintenance)).toBe(1);
     expect(await files.list()).toEqual([]);
