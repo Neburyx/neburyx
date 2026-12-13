@@ -3,21 +3,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { IdentityMode } from '@neburyx/contracts';
-import { openedInviteSchema } from '@neburyx/contracts';
 import { createIdentityExtension, lockSignInName } from '@neburyx/ee-auth';
-import { totpCode, totpStepAt } from '@neburyx/ee-auth/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAppStore } from '../app-store.js';
 import { runExtensionCommand } from '../profile/extension-command.js';
 import { clearRegisteredExtension } from '../profile/extension.js';
 import { rows, runInProcess, testPool } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
+import { openInviteLink, PUBLIC_ORIGIN } from '../testing/sign-in-browser.js';
 import { startApi, stopApi } from '../testing/start-api.js';
 import { TOTP_ENVIRONMENT, USER_BASED } from '../testing/totp-key.js';
 
 const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
 const folder = mkdtempSync(join(tmpdir(), 'account-commands-'));
-const ORIGIN = 'http://localhost:8080';
 /** The build with the shipped sign-in code, whose commands and routes invite and accept. */
 const SIGN_IN = { extensionLoader: { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => createIdentityExtension() } };
 
@@ -54,7 +52,7 @@ async function startedAs(mode: IdentityMode): Promise<TestDatabase> {
 function mappingFile(mode: IdentityMode): string {
   const path = join(folder, `${mode}.yaml`);
   const auth = mode === 'user_based' ? { ...USER_BASED, organization: 'Example Organization' } : { mode };
-  writeFileSync(path, mode === 'none' ? 'sources: []\n' : `auth: ${JSON.stringify(auth)}\nserver: {"public_url": "${ORIGIN}"}\nsources: []\n`);
+  writeFileSync(path, mode === 'none' ? 'sources: []\n' : `auth: ${JSON.stringify(auth)}\nserver: {"public_url": "${PUBLIC_ORIGIN}"}\nsources: []\n`);
   return path;
 }
 
@@ -134,8 +132,8 @@ describe('the account commands that cannot run', () => {
       await held.query('BEGIN');
       await lockSignInName(held, 'sample.person');
       const running = neburyx(database, 'user_based', 'disable', 'sample.person');
-      await vi.waitFor(async () => expect(await rows(database.adminUrl, `SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`)).toHaveLength(1), { timeout: 10_000 });
-      await rows(database.adminUrl, `SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`);
+      await vi.waitFor(async () => expect(await rows(database.adminUrl, `SELECT l.pid FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE l.locktype = 'advisory' AND NOT l.granted AND a.datname = current_database()`)).toHaveLength(1), { timeout: 10_000 });
+      await rows(database.adminUrl, `SELECT pg_terminate_backend(l.pid) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE l.locktype = 'advisory' AND NOT l.granted AND a.datname = current_database()`);
 
       const { code, stdout, stderr } = await running;
 
@@ -167,17 +165,10 @@ async function inviting(given?: TestDatabase) {
     const code = await runExtensionCommand(['admin', 'invite', '--role', role, name], env, io, SIGN_IN.extensionLoader);
     return { code, out, token: /#t=([A-Za-z0-9_-]{43})$/m.exec(out)?.[1] ?? '' };
   };
-  /** Opens the link, and gives what finishes it, so that the finish can be sent while something else is under way. */
   const open = async (token: string) => {
-    const host = new URL(ORIGIN).host;
-    const facts = await result.app.inject({ url: '/v1/auth/sign-in', headers: { host, 'x-neburyx-proof-request': '1' } });
-    const headers = { host, origin: ORIGIN, cookie: String(facts.headers['set-cookie']).split(';')[0] ?? '', 'x-neburyx-proof': String(facts.headers['x-neburyx-proof']) };
-    const post = (payload: object) => result.app.inject({ method: 'POST', url: '/v1/auth/local/links/redeem', headers, payload });
-    const opened = openedInviteSchema.parse((await post({ token })).json());
-    const bits = [...opened.authenticator.key].map((letter) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(letter).toString(2).padStart(5, '0')).join('');
-    const secret = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => Number.parseInt(byte, 2)));
+    const link = await openInviteLink(result.app, token);
     return async () => {
-      const finished = await post({ token, password: 'a synthetic phrase of some length', code: totpCode(secret, totpStepAt(new Date())), ticket: opened.ticket });
+      const finished = await link.finish();
       return [finished.statusCode, finished.statusCode === 204 ? '' : (finished.json() as { error: { code: string } }).error.code] as const;
     };
   };
@@ -212,7 +203,7 @@ describe('an enable and an invite of one sign-in name', () => {
     const holder = testPool(api.database.adminUrl);
     const held = await holder.connect();
     const waiting = async (count: number) =>
-      vi.waitFor(async () => expect(await rows(api.database.adminUrl, `SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`)).toHaveLength(count), { timeout: 10_000 });
+      vi.waitFor(async () => expect(await rows(api.database.adminUrl, `SELECT l.pid FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE l.locktype = 'advisory' AND NOT l.granted AND a.datname = current_database()`)).toHaveLength(count), { timeout: 10_000 });
     try {
       const old = await account(api.database, 'sample.person');
       expect((await neburyx(api.database, 'user_based', 'disable', 'sample.person')).code).toBe(0);
@@ -244,7 +235,7 @@ async function inLine<First, Second>(database: TestDatabase, first: () => Promis
   const holder = testPool(database.adminUrl);
   const held = await holder.connect();
   const waiting = async (count: number) =>
-    vi.waitFor(async () => expect(await rows(database.adminUrl, `SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`)).toHaveLength(count), { timeout: 10_000 });
+    vi.waitFor(async () => expect(await rows(database.adminUrl, `SELECT l.pid FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE l.locktype = 'advisory' AND NOT l.granted AND a.datname = current_database()`)).toHaveLength(count), { timeout: 10_000 });
   try {
     await held.query('BEGIN');
     await lockSignInName(held, 'sample.person');
