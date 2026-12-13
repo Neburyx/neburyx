@@ -1,4 +1,4 @@
-import { SYSTEM_ACTOR_ID, auditDetailSchema, type AuditCounts, type AuditEvent, type AuditSink, type AuditSinkContext } from '@neburyx/contracts';
+import { SYSTEM_ACTOR_ID, auditDetailSchema, type AuditCounts, type AuditEvent, type AuditSink, type AuditSinkContext, type AuditTransaction } from '@neburyx/contracts';
 import pg from 'pg';
 import { idFieldsOf } from './queue.js';
 
@@ -280,6 +280,33 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
     return JSON.stringify(parsed.data);
   }
 
+  interface Sent {
+    readonly write: Promise<unknown>;
+    /** Resolves when the reader must stop waiting for a statement already sent. */
+    readonly fenced?: Promise<void>;
+    /** Stops a statement not yet sent from being sent. */
+    readonly giveUp?: () => void;
+  }
+
+  /**
+   * Writes the event through the caller's transaction, which commits with the setting the event needs, whatever the login's default says. Once the writer gives up, its caller queues a rollback on the same
+   * connection, so an INSERT not yet sent must never be: it would run after the rollback, on its own, and commit an event of a change that was not made.
+   */
+  function insertInside(transaction: AuditTransaction, values: readonly unknown[]): Sent {
+    let givenUp = false;
+    const write = (async () => {
+      // until the INSERT is sent nothing is stored, so a failure here is definite and settles a commit counted as unknown
+      try {
+        await transaction.query('SET LOCAL synchronous_commit = on');
+      } catch {
+        throw new StoreSinkError('AUDIT_WRITE_FAILED');
+      }
+      if (givenUp) throw new StoreSinkError('AUDIT_WRITE_FAILED');
+      return transaction.query(INSERT, values);
+    })();
+    return { write, giveUp: () => (givenUp = true) };
+  }
+
   const store: AuditStore = {
     sink: {
       async record(event, options) {
@@ -295,12 +322,8 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
         const values = valuesOf(event, context, detail);
         const transaction = options?.transaction;
         // the driver's error can hold the failing row, so only a fixed code leaves the sink
-        const held = transaction === undefined ? hold(values, options?.signal) : undefined;
-        // a caller's transaction commits with the setting the event needs, whatever the login's default says
-        const write = held?.write ?? (async () => {
-          await transaction?.query('SET LOCAL synchronous_commit = on');
-          return transaction?.query(INSERT, values);
-        })();
+        const sent: Sent = transaction === undefined ? hold(values, options?.signal) : insertInside(transaction, values);
+        const { write } = sent;
         void write.then(
           () => {
             if (!inTransaction) counted.outstanding -= 1;
@@ -310,8 +333,9 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
           },
         );
         try {
-          await waitFor(write, options?.signal, true, held?.fenced);
+          await waitFor(write, options?.signal, true, sent.fenced);
         } catch {
+          sent.giveUp?.();
           counted.refused += 1;
           throw new StoreSinkError('AUDIT_WRITE_FAILED');
         }
@@ -323,14 +347,12 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
         const detail = detailOf(event);
         if (!ordinaryAdmitting || options?.signal?.aborted === true) throw new StoreSinkError('AUDIT_WRITE_FAILED');
         const values = valuesOf(event, context, detail);
-        const write = (async () => {
-          if (options?.transaction === undefined) return pool.query(INSERT, values);
-          await options.transaction.query('SET LOCAL synchronous_commit = on');
-          return options.transaction.query(INSERT, values);
-        })();
+        const inside = options?.transaction === undefined ? undefined : insertInside(options.transaction, values);
+        const write = inside?.write ?? (async () => pool.query(INSERT, values))();
         try {
           await waitFor(write, options?.signal, false);
         } catch {
+          inside?.giveUp?.();
           throw new StoreSinkError('AUDIT_WRITE_FAILED');
         }
       },
