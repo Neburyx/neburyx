@@ -14,6 +14,8 @@ interface Deployment {
   down: boolean;
   /** The next step whose proof is refused, once. */
   lapsed: 'login' | 'mfa' | undefined;
+  /** The limit the next password step is refused by, once: one on the name or the address, or the one on everyone. */
+  limited: 'name' | 'everyone' | undefined;
   /** The paths under `/v1` that were asked for. */
   readonly asked: string[];
 }
@@ -25,7 +27,7 @@ const refusal = (code: string, message: string, more: object = {}) => JSON.strin
 
 /** Stands for a deployment where people sign in with a name, a password and a code, over the support server. */
 async function deployment(context: BrowserContext): Promise<Deployment> {
-  const state: Deployment = { signedIn: false, down: false, lapsed: undefined, asked: [] };
+  const state: Deployment = { signedIn: false, down: false, lapsed: undefined, limited: undefined, asked: [] };
   const lapsed = (route: Route) => {
     state.lapsed = undefined;
     return route.fulfill({ status: 403, contentType: 'application/json', body: refusal('ACCESS_DENIED', 'You do not have access to this.') });
@@ -50,6 +52,10 @@ async function deployment(context: BrowserContext): Promise<Deployment> {
   await context.route((url) => url.pathname === '/v1/auth/local/login', (route) => {
     if (state.down) return route.fulfill({ status: 502, body: '' });
     if (state.lapsed === 'login') return lapsed(route);
+    const { limited } = state;
+    state.limited = undefined;
+    if (limited === 'name') return route.fulfill({ status: 429, contentType: 'application/json', body: refusal('RATE_LIMITED', 'Too many requests. Try again shortly.', { retryable: true, details: { retryAfterMs: 30_000 } }) });
+    if (limited === 'everyone') return route.fulfill({ status: 429, contentType: 'application/json', body: refusal('RATE_LIMITED', 'The server is busy. Try again shortly.', { retryable: true, details: { reason: 'busy', retryAfterMs: 30_000 } }) });
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ challenge: CHALLENGE }) });
   });
   await context.route((url) => url.pathname === '/v1/auth/local/mfa', (route) => {
@@ -124,6 +130,32 @@ test('returns to the password step with one message after a wrong code, and says
   await passwordStep(page);
   await expect(page.getByRole('alert')).toHaveText(UNAVAILABLE);
   for (const secret of [PASSWORD, CHALLENGE, '000000']) expect(await seen()).not.toContain(secret);
+});
+
+test('says to wait after a limit on the name, that sign-in is unavailable after the limit on everyone, and neither for a wrong code', async ({ page, context }) => {
+  const state = await deployment(context);
+  await page.goto('/signin');
+  state.limited = 'name';
+  await passwordStep(page);
+  await expect(page.getByRole('alert')).toHaveText('Too many attempts. Try again in a minute.');
+  await expect(page.getByLabel('Sign-in name')).not.toHaveValue('');
+  await expect(page.getByLabel('Password')).toHaveValue('');
+  await expectInsideViewport(page, { panel: page.locator('.auth-panel') });
+  // the name stayed, so only the password is typed again
+  const again = async (): Promise<void> => {
+    const password = page.getByLabel('Password');
+    for (let step = 0; step < 10 && !(await password.evaluate((element) => element === document.activeElement)); step += 1) await page.keyboard.press('Tab');
+    await expect(password).toBeFocused();
+    await page.keyboard.type(PASSWORD);
+    await page.keyboard.press('Enter');
+  };
+  state.limited = 'everyone';
+  await again();
+  await expect(page.getByRole('alert')).toHaveText(UNAVAILABLE);
+  // a locked account answers like any wrong code
+  await again();
+  await typeCode(page, '000000');
+  await expect(page.getByRole('alert')).toHaveText(FAILED);
 });
 
 test('repeats the password step once after a lapsed proof, and returns from the code step when it lapses or the server is down', async ({ page, context }) => {

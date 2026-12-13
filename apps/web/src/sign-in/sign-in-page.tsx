@@ -7,8 +7,9 @@ import { AuthFailure, AuthField, AuthNotice, AuthPage } from './auth-page.js';
 import { CodeBoxes, NO_DIGITS } from './code-boxes.js';
 import { SIGN_IN_COPY } from './copy.js';
 
-/** What a failed step says. A line for too many attempts is its own case here when the server limits them. */
+/** What a failed step says. A limit on one name or address has no reason; the limit on everyone's attempts is `busy`, and is not the person's to wait out. */
 function messageOf(failure: ApiFailure): string {
+  if (failure.code === 'RATE_LIMITED' && !('details' in failure && failure.details !== undefined && 'reason' in failure.details)) return SIGN_IN_COPY.tooMany;
   const refusedSignIn = failure.code === 'INVALID_REQUEST' && 'details' in failure && failure.details?.reason === 'sign-in-failed';
   return refusedSignIn ? SIGN_IN_COPY.failed : SIGN_IN_COPY.unavailable;
 }

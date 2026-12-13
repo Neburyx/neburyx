@@ -131,6 +131,21 @@ describe('the sign-in pages', () => {
     expect(signInWithCode).toHaveBeenCalledOnce();
   });
 
+  it('says to wait after a limit on this name or address, keeps the name, and takes the next try', async () => {
+    const limited = { ok: false as const, failure: { code: 'RATE_LIMITED', message: ERROR_TABLE.RATE_LIMITED.message, retryable: true, traceId: 't', details: { retryAfterMs: 30_000 } } satisfies ApiFailure };
+    const signInWithPassword = vi.fn<ApiClient['signInWithPassword']>().mockResolvedValueOnce(limited).mockResolvedValue({ ok: true, value: { challenge: CHALLENGE } });
+    const { user } = show({ signInWithPassword });
+    await passwordStep(user);
+    await waitFor(() => expect(alert()).toBe('Too many attempts. Try again in a minute.'));
+    expect(name().value).not.toBe('');
+    expect(password().value).toBe('');
+
+    await user.type(password(), 'a synthetic passphrase{Enter}');
+    expect(await screen.findByLabelText('Digit 1 of 6')).toBeTruthy();
+    expect(alert()).toBe('');
+    expect(signInWithPassword).toHaveBeenCalledTimes(2);
+  });
+
   it('sends each step once, however often it is submitted, and offers no way back while the code is checked', async () => {
     const signInWithPassword = vi.fn(async () => ({ ok: true as const, value: { challenge: CHALLENGE } }));
     const signInWithCode = vi.fn(() => new Promise<never>(() => {}));

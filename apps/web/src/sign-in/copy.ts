@@ -28,6 +28,7 @@ export const SIGN_IN_COPY = {
   back: 'Back to the sign-in name and password',
   failed: 'Sign-in failed. Check your details and try again.',
   unavailable: 'Sign-in is unavailable right now. Try again shortly.',
+  tooMany: 'Too many attempts. Try again in a minute.',
   endedTitle: 'Your session ended.',
   ended: 'Sign in again to continue.',
 } as const;
