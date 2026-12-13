@@ -159,6 +159,7 @@ import { lookupDenyResponseSchema, lookupDestinationsResponseSchema, lookupPrepa
 import type { z } from 'zod';
 import { sourcesOfEdge } from '../state/keys.js';
 import { boundedRead } from './read-wait.js';
+import { sessionGuard, type Holder, type SessionLoss } from './session-guard.js';
 
 export interface FetchInit {
   readonly signal?: AbortSignal;
@@ -219,6 +220,8 @@ export interface ApiClient {
   openInvite(body: { readonly token: string }, signal?: AbortSignal): Promise<ApiResult<OpenedInvite>>;
   finishInvite(body: Extract<RedeemLinkRequest, { readonly password: string }>, signal?: AbortSignal): Promise<ApiResult<null>>;
   signOut(): Promise<SignOutAnswer>;
+  /** Hears that the session this client signed in with is gone or is another person's. */
+  sessionLost(listener: (loss: SessionLoss) => void): () => void;
   getPreferences(signal?: AbortSignal): Promise<ApiResult<PreferencesResponse>>;
   putPreferences(body: PreferencesWriteRequest, signal?: AbortSignal): Promise<ApiResult<PreferencesResponse>>;
   /** Which AI features can be used now; reads no source. */
@@ -497,18 +500,21 @@ const PROOF_HEADER = 'x-neburyx-proof';
 /** Every request of the client goes through here. The server asks for the proof on whatever changes something and on a few reads, so it is sent on all. */
 function proofKeeper(transport: Fetcher) {
   let proof: string | undefined;
+  let person: string | undefined;
   let asked = 0;
   let kept = 0;
   return {
     // a request with the proof is not followed elsewhere: the header would go with it
     send: ((input, init) => transport(input, proof === undefined ? init : { ...init, redirect: 'error', headers: { [PROOF_HEADER]: proof, ...init?.headers } })) satisfies Fetcher,
-    /** Call before asking /v1/me; what it returns keeps that answer's proof, unless a later ask was answered first. */
-    asking(): (given: string | null) => void {
+    holder: (): Holder => ({ person, proof }),
+    /** Call before asking /v1/me; what it returns keeps that answer's proof and person, unless a later ask was answered first. */
+    asking(): (given: string | null, me: MeResponse) => void {
       const turn = ++asked;
-      return (given) => {
+      return (given, me) => {
         if (turn < kept) return;
         kept = turn;
         proof = given ?? undefined;
+        person = me.identityMode === 'user_based' ? me.principal.id : undefined;
       };
     },
   };
@@ -598,19 +604,20 @@ function admission(send: Fetcher) {
 /** Where nobody signs in, or the page does not say that somebody does, every request goes out as it is made. */
 const openToAll = (send: Fetcher) => ({ fetcher: send, hear: <T,>(read: Promise<ApiResult<T>>): Promise<ApiResult<T>> => read });
 
-async function meRequest(fetcher: Fetcher, keep: (given: string | null) => void, signal: AbortSignal | undefined): Promise<ApiResult<MeResponse>> {
+async function meRequest(fetcher: Fetcher, keep: (given: string | null, me: MeResponse) => void, signal: AbortSignal | undefined): Promise<ApiResult<MeResponse>> {
   let given: string | null = null;
   const result = await request(fetcher, '/v1/me', meResponseSchema, signal, undefined, undefined, { onHeaders: (headers) => (given = headers.get(PROOF_HEADER)) });
   // an answer that was cancelled or could not be read says nothing about the session
-  if (result.ok) keep(given);
+  if (result.ok) keep(given, result.value);
   return result;
 }
 
 const SESSION_ENDED_STATUS = 401;
 
-async function signOutRequest(fetcher: Fetcher): Promise<SignOutAnswer> {
+/** `keepalive`: the page is being left as this is sent. */
+async function signOutRequest(fetcher: Fetcher, keepalive = false): Promise<SignOutAnswer> {
   try {
-    const response = await fetcher('/v1/auth/logout', { method: 'POST' });
+    const response = await fetcher('/v1/auth/logout', { method: 'POST', ...(keepalive ? { keepalive } : {}) });
     if (response.status === 204) return 'ended';
     const { failure } = refusalOf(response.status, await response.text());
     return failure.code === 'UNAUTHENTICATED' ? 'no-session' : failure.code === 'ACCESS_DENIED' ? 'refused' : 'failed';
@@ -680,7 +687,18 @@ export interface ApiClientOptions {
 
 export function createApiClient(transport: Fetcher = (input, init) => fetch(input, init), { signInRequired = false }: ApiClientOptions = {}): ApiClient {
   const proof = proofKeeper(transport);
-  const gate = signInRequired ? admission(proof.send) : openToAll(proof.send);
+  // the guard is inside the hold: who the person is, is read when a request is sent, not while it waits
+  const guard = sessionGuard({
+    send: proof.send,
+    holder: proof.holder,
+    readMe: async () => {
+      const keep = proof.asking();
+      const me = await boundedRead((own) => meRequest(proof.send, keep, own), undefined);
+      return me.ok ? 'ok' : me.failure.code === 'UNAUTHENTICATED' ? 'none' : 'unknown';
+    },
+    signOut: () => signOutRequest(proof.send, true),
+  });
+  const gate = signInRequired ? admission(guard.fetcher) : openToAll(guard.fetcher);
   const fetcher = gate.fetcher;
   const preSession = preSessionRequests(fetcher);
   return {
@@ -689,12 +707,13 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
       return gate.hear(boundedRead((own) => meRequest(fetcher, keep, own), signal));
     },
     getSignInFacts: (signal) => request(fetcher, '/v1/auth/sign-in', signInFactsSchema, signal),
-    signOut: () => signOutRequest(fetcher),
+    signOut: () => guard.signingOut(() => signOutRequest(fetcher), (answer) => answer === 'ended'),
     openSignIn: preSession.open,
     signInWithPassword: preSession.password,
     signInWithCode: preSession.code,
     openInvite: preSession.openInvite,
     finishInvite: preSession.finishInvite,
+    sessionLost: guard.lost,
     getPreferences: (signal) => request(fetcher, '/v1/me/preferences', preferencesResponseSchema, signal),
     putPreferences: (body, signal) => request(fetcher, '/v1/me/preferences', preferencesResponseSchema, signal, 'PUT', body),
     getAiStatus: (signal) => request(fetcher, '/v1/ai/status', aiStatusResponseSchema, signal),

@@ -39,6 +39,21 @@ describe('to sign-in and back', () => {
     expect(sessionEndedMark()).toBe(false);
   });
 
+  it('stays at sign-in, though the server still names a person, after the page gave the session up', async () => {
+    markSessionEnded(true);
+    const { router } = renderApp('/signin', fakeClient({ getMe: async () => ({ ok: true, value: person }), openSignIn: facts }));
+    expect(await screen.findByText('Your session ended.')).toBeTruthy();
+    expect(screen.getByLabelText('Password')).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/signin');
+  });
+
+  it('forwards a signed-in person from sign-in again once they have signed in after the page gave a session up', async () => {
+    markSessionEnded(true);
+    takeReturn();
+    const { router } = renderApp('/signin', fakeClient({ getMe: async () => ({ ok: true, value: person }) }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+  });
+
   it('says at sign-in that it is unavailable when who is there cannot be told', async () => {
     renderApp('/signin', fakeClient({ getMe: async () => ({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }) }));
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();

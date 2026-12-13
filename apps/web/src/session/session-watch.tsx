@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useApiClient } from '../api/client-context.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
+import { keepReturn, markSessionEnded } from '../sign-in/return-address.js';
 import { useClientState } from '../state/context.js';
 import { leavePage } from './leave-page.js';
 import { sessionChannel, type SessionChannel } from './session-channel.js';
@@ -31,8 +32,22 @@ export function SessionWatch({ channel = sessionChannel(), leave = leavePage }: 
       if (news.kind === 'signed-out') drop('/signin');
       else if (news.principalId !== principalId) drop('/');
     });
+    const unheard = client.sessionLost((loss) => {
+      if (loss === 'replaced') return drop('/');
+      // the page signs the session out itself, so the other tabs are told as of any sign-out
+      if (loss === 'abandoned') channel.tell({ kind: 'signed-out' });
+      // the address is kept and the notice marked for the page that comes next, so both are written as this one is emptied
+      const from = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      leave('/signin', draftSyncOf(state, client), undefined, () => {
+        keepReturn(from);
+        markSessionEnded(loss === 'abandoned');
+      });
+    });
     channel.tell({ kind: 'person', principalId });
-    return stop;
+    return () => {
+      stop();
+      unheard();
+    };
   }, [principalId, channel, leave, state, client]);
   return null;
 }

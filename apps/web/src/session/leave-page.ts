@@ -10,9 +10,10 @@ export interface LeavingPage {
 
 /**
  * Drops everything the person had here and loads the application afresh at `to`. The draft is stopped first, so nothing of it is written after this and the
- * browser asks nothing; a page the browser brings back as it was left is loaded again rather than shown.
+ * browser asks nothing; a page the browser brings back as it was left is loaded again rather than shown. `keep` writes what the next page is to find, after
+ * the storage has been emptied.
  */
-export function leavePage(to: string, draft: Pick<DraftSync, 'dispose'>, page: LeavingPage = window): void {
+export function leavePage(to: string, draft: Pick<DraftSync, 'dispose'>, page: LeavingPage = window, keep?: () => void): void {
   draft.dispose();
   for (const storage of ['sessionStorage', 'localStorage'] as const) {
     try {
@@ -21,6 +22,7 @@ export function leavePage(to: string, draft: Pick<DraftSync, 'dispose'>, page: L
       // a browser that refuses storage holds none
     }
   }
+  keep?.();
   page.addEventListener('pageshow', (event) => {
     if ('persisted' in event && event.persisted === true) page.location.reload();
   });

@@ -3,7 +3,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
 import { AuthFailure, AuthPage } from './auth-page.js';
 import { SIGN_IN_COPY } from './copy.js';
-import { forgetSessionEnded, keepReturn, sessionEndedMark, takeReturn } from './return-address.js';
+import { forgetSessionEnded, keepReturn, sessionEndedMark, staysSignedOut, takeReturn } from './return-address.js';
 import { SignInPage } from './sign-in-page.js';
 
 const SIGN_IN_PATH = '/signin';
@@ -51,7 +51,8 @@ export function SignInGate({ children, load = loadAfresh }: { readonly children:
   if (answered === undefined && failure === undefined) return onSignInPage ? null : children;
   const signedOut = answered === undefined && failure?.code === 'UNAUTHENTICATED';
   if (signedOut && !onSignInPage) return <ToSignIn from={`${location.pathname}${location.search}${location.hash}`} />;
-  if (onSignInPage && signedOut) return <SignInPage ended={sessionEndedMark()} onSignedIn={() => load(takeReturn())} />;
+  // a session the page gave up stays given up, though its sign-out may not have reached the server
+  if (onSignInPage && (signedOut || staysSignedOut())) return <SignInPage ended={sessionEndedMark()} onSignedIn={() => load(takeReturn())} />;
   if (onSignInPage && answered?.identityMode === 'user_based') return <ToStart />;
   // who is there could not be told: sign-in says so, rather than that the page does not exist
   if (onSignInPage && answered === undefined) return <SignInUnavailable onRetry={() => load(SIGN_IN_PATH)} />;

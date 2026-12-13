@@ -3,6 +3,7 @@ import { DEEP_LINK_ROUTE } from '../investigations/deep-link.js';
 
 const RETURN_KEY = 'neburyx-return';
 const ENDED_KEY = 'neburyx-session-ended';
+const STAYS = 'stays';
 
 /** The pages a person can be sent back to. An address of the server, or of a page that takes a one-time link, is not among them. */
 const PAGES = ['/', '/investigations', '/search', '/patterns', '/sources', `/${DEEP_LINK_ROUTE}`, '/assistant', '/assistant/:investigationId', '/explore', '/explore/:investigationId'];
@@ -38,13 +39,17 @@ export function keepReturn(address: string): void {
   });
 }
 
-/** Marks that the session of this tab ended, so that sign-in says so. */
-export function markSessionEnded(): void {
-  inTab((storage) => storage.setItem(ENDED_KEY, '1'));
+/** Marks that the session of this tab ended, so that sign-in says so. `stays`: sign-in shows even if the server still names a person. */
+export function markSessionEnded(stays = false): void {
+  inTab((storage) => storage.setItem(ENDED_KEY, stays ? STAYS : '1'));
 }
 
 export function sessionEndedMark(): boolean {
-  return inTab((storage) => storage.getItem(ENDED_KEY)) === '1';
+  return (inTab((storage) => storage.getItem(ENDED_KEY)) ?? null) !== null;
+}
+
+export function staysSignedOut(): boolean {
+  return inTab((storage) => storage.getItem(ENDED_KEY)) === STAYS;
 }
 
 export function forgetSessionEnded(): void {
