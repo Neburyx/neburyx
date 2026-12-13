@@ -17,7 +17,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "build:common-passwords": "node scripts/build-common-passwords.mjs"
   },
   "dependencies": {
     "@neburyx/contracts": "workspace:*",

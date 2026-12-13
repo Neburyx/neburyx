@@ -6,3 +6,5 @@ This product includes software developed by the Neburyx authors.
 This product includes the Neburyx Kit libraries, developed by the Neburyx Kit authors and vendored in vendor/neburyx-kit/.
 
 Third-party material bundled in the web app, and the libraries and packages the server carries, are listed in THIRD-PARTY-NOTICES.md.
+
+The list of common passwords in ee/auth/data/common-passwords.txt is derived from "100k-most-used-passwords-NCSC.txt", published by the UK National Cyber Security Centre (NCSC) from Pwned Passwords data (Have I Been Pwned), as distributed by SecLists (MIT, copyright 2018 Daniel Miessler). It contains public sector information licensed under the Open Government Licence v3.0: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/. Changes made: only entries of 12 or more characters are kept, in Unicode NFC and lower case, without repeats and without entries shaped like personal data (e-mail addresses, links and domain names, telephone numbers).
