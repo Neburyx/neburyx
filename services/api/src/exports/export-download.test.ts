@@ -406,7 +406,7 @@ describe('the expiry task', () => {
     await rig.stop();
   });
 
-  it('fails a pending row older than fifteen minutes, removes old temporary files and idempotency keys, and counts a file no row names without deleting it', async () => {
+  it('fails a pending row older than fifteen minutes, removes old temporary files and idempotency keys, and leaves a young file no row names', async () => {
     const rig = await startExportRig();
     const investigation = await rig.open();
     await rig.store.insertExport({ id: '11111111-1111-4111-8111-111111111111', investigationId: investigation.id, requestedBy: (await rig.store.localPrincipal()).id, policyVersion: 'none', sourceIdentityHash: 'x', kind: 'view', format: 'json', retentionDays: 7 });
@@ -414,7 +414,7 @@ describe('the expiry task', () => {
     const unnamed = await rig.files.write('22222222-2222-4222-8222-222222222222', Buffer.from('x'));
     rig.store.exports.clock.now += 16 * 60_000;
     const first = await expireExports(maintenance(rig));
-    expect(first).toMatchObject({ failed: 1, unnamedFiles: 1 });
+    expect(first).toMatchObject({ failed: 1, orphanedFiles: 0 });
     expect(rig.store.exports.rows.find((row) => row.id === '11111111-1111-4111-8111-111111111111')).toMatchObject({ status: 'failed', errorCode: 'EXPORT_FAILED' });
     expect(await rig.files.read(unnamed.storageKey)).toBeDefined();
     rig.store.exports.clock.now += DAY;
@@ -491,15 +491,15 @@ describe('the purge of an investigation', () => {
     await rig.stop();
   });
 
-  it('does not count a file that waits for its cleanup as a file no export names, so the expiry job and the cleanup task never act on one file', async () => {
+  it('does not remove a file that waits for its cleanup as a file no export keeps, so the expiry job and the cleanup task never act on one file', async () => {
     const rig = await startExportRig();
     const { investigation } = await ready(rig);
     await purgeDeletedInvestigations(purgeOf(rig, investigation.id));
     rig.store.exports.rows.splice(0, rig.store.exports.rows.length);
-    expect((await expireExports(maintenance(rig))).unnamedFiles).toBe(0);
+    expect((await expireExports(maintenance(rig))).orphanedFiles).toBe(0);
     expect(await rig.files.list()).toHaveLength(1);
     await removePurgedFiles(maintenance(rig));
-    expect((await expireExports(maintenance(rig))).unnamedFiles).toBe(0);
+    expect((await expireExports(maintenance(rig))).orphanedFiles).toBe(0);
     await rig.stop();
   });
 });

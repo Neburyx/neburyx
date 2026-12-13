@@ -284,7 +284,7 @@ describe('an export past its expiry', () => {
     suite.store.exports.clock.now += 31 * DAY_MS;
 
     // the task alone, before any download has met the expired export
-    expect(await expireExports(maintenance(suite))).toMatchObject({ expired: 2, unnamedFiles: 0 });
+    expect(await expireExports(maintenance(suite))).toMatchObject({ expired: 2, orphanedFiles: 0 });
     expect(files(suite)).toEqual([]);
     expect(exportRows(suite).map((row) => [row.status, row.storageKey])).toEqual([['expired', null], ['expired', null]]);
 

@@ -102,7 +102,7 @@ export function memoryExports(deps: { readonly investigations: readonly Investig
     expireExport: (id) => Promise.resolve(release(id, ['ready', 'pending'], { status: 'expired' })),
     listExpiredExports: () => Promise.resolve(rows.filter((row) => row.status === 'ready' && Date.parse(row.expiresAt) <= clock.now).map((row) => ({ id: row.id, storageKey: row.storageKey }))),
     listStalePendingExports: (olderThanMs) => Promise.resolve(rows.filter((row) => row.status === 'pending' && Date.parse(row.createdAt) <= clock.now - olderThanMs).map((row) => row.id)),
-    listStorageKeys: () => Promise.resolve(rows.flatMap((row) => (row.storageKey === null ? [] : [row.storageKey]))),
+    exportFilesKept: (names) => Promise.resolve(names.filter((name) => rows.some((row) => (row.status === 'ready' && row.storageKey === name) || (row.status === 'pending' && row.id === name)))),
     recordFileCleanup: (investigationId) => {
       for (const row of rows) if (row.investigationId === investigationId && !cleanup.includes(row.id)) cleanup.push(row.id);
       return Promise.resolve();

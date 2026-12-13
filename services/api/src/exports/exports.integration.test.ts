@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { exportFileSchema, exportSchema, type CaseSummarizer } from '@neburyx/contracts';
@@ -44,7 +45,7 @@ async function running(extra: Parameters<typeof startRig>[2] = {}) {
   const create = (id: string, key = `key-${randomUUID()}`, body: object = { kind: 'view', format: 'json', entities: [entity] }) =>
     rig.app.inject({ method: 'POST', url: `/v1/investigations/${id}/exports`, headers: { 'content-type': 'application/json', 'idempotency-key': key }, payload: body });
   const maintenance = { store: rig.store, exports: rig.store, files, audit: { record: () => Promise.resolve() }, logger: silent };
-  return { rig, files, principal, create, maintenance };
+  return { rig, directory, files, principal, create, maintenance };
 }
 
 describe('the exports table', () => {
@@ -331,6 +332,24 @@ describe('a download that meets a row another transaction holds', () => {
     }
     expect(await rows(rig.database.ownerUrl, `SELECT status FROM exports`)).toEqual([{ status: 'expired' }]);
     expect(await files.list()).toEqual([]);
+  });
+});
+
+describe('the old files no export keeps, against Postgres', () => {
+  it('go when their row is failed or gone, and stay while a pending or ready row has them', async () => {
+    const { rig, directory, files, create, principal, maintenance } = await running();
+    const opened = await rig.open();
+    const ready = exportSchema.parse((await create(opened.investigation.id)).json()).id;
+    const pending = await pendingExport(rig, opened.investigation.id, principal);
+    const failed = await pendingExport(rig, opened.investigation.id, principal);
+    await rig.store.failExport(failed, 'EXPORT_FAILED', 'pending');
+    await rows(rig.database.ownerUrl, `DELETE FROM file_cleanup`);
+    const gone = randomUUID();
+    for (const id of [pending, failed, gone]) await files.write(id, Buffer.from('x'));
+    const old = new Date(Date.now() - 25 * 60 * 60_000);
+    for (const id of await files.list()) await utimes(join(directory, id), old, old);
+    expect((await expireExports(maintenance)).orphanedFiles).toBe(2);
+    expect([...(await files.list())].sort()).toEqual([ready, pending].sort());
   });
 });
 

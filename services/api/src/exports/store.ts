@@ -24,6 +24,8 @@ export interface ExportFileStore {
   remove(storageKey: string): Promise<void>;
   /** The names of the finished files in the directory. */
   list(): Promise<readonly string[]>;
+  /** The finished files last written at least `olderThanMs` ago; a link or a folder with such a name is not one. */
+  listOlderThan(olderThanMs: number, now?: number): Promise<readonly string[]>;
   /** Deletes the temporary files older than `olderThanMs` and answers how many. */
   sweepTemporary(olderThanMs: number, now?: number): Promise<number>;
 }
@@ -89,6 +91,20 @@ export function createExportFileStore(directory: string): ExportFileStore {
 
     async list() {
       return (await readdir(directory)).filter((name) => isStorageKey(name));
+    },
+
+    async listOlderThan(olderThanMs, now = Date.now()) {
+      const old: string[] = [];
+      for (const name of await readdir(directory)) {
+        if (!isStorageKey(name)) continue;
+        try {
+          const stat = await lstat(pathOf(name));
+          if (stat.isFile() && now - stat.mtimeMs >= olderThanMs) old.push(name);
+        } catch (error) {
+          if (!isMissing(error)) throw error;
+        }
+      }
+      return old;
     },
 
     async sweepTemporary(olderThanMs, now = Date.now()) {

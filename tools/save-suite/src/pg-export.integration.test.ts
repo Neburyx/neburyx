@@ -53,7 +53,7 @@ describe('exports on real Postgres', () => {
     expect(files(suite)).toHaveLength(2);
 
     await suite.sql(`UPDATE exports SET expires_at = now() - interval '1 second'`);
-    expect(await expireExports(maintenance(suite))).toMatchObject({ expired: 2, unnamedFiles: 0 });
+    expect(await expireExports(maintenance(suite))).toMatchObject({ expired: 2, orphanedFiles: 0 });
     expect(files(suite)).toEqual([]);
     expect(await exportRows(suite)).toEqual([expect.objectContaining({ status: 'expired', storage_key: null }), expect.objectContaining({ status: 'expired', storage_key: null })]);
     const unknown = await tab.client.downloadExport('3b5a0f8e-1c2d-4e6f-8a9b-0c1d2e3f4a5b');

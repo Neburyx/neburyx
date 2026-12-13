@@ -17,3 +17,6 @@ export const MAX_EXPORT_AGGREGATES = 100;
 
 /** Pending rows and temporary files older than this are the leftovers of a call that never finished. */
 export const STALE_EXPORT_MS = 15 * 60_000;
+
+/** How old a file that no `pending` or `ready` row keeps must be before the expiry task removes it: a margin far past any write, and time to notice a folder or a database that is not the one it was. */
+export const ORPHAN_FILE_AGE_MS = 24 * 60 * 60_000;

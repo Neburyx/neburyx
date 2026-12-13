@@ -3,7 +3,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { ExportStore } from '../db/exports-repository.js';
 import type { PurgedInvestigation } from '../db/investigations-repository.js';
 import type { PurgedPattern } from '../db/patterns-repository.js';
-import { STALE_EXPORT_MS } from '../exports/limits.js';
+import { ORPHAN_FILE_AGE_MS, STALE_EXPORT_MS } from '../exports/limits.js';
 import { removeReleasedFile } from '../exports/released-file.js';
 import type { ExportFileStore } from '../exports/store.js';
 import type { AuditSink } from '../seams/seams.js';
@@ -17,7 +17,7 @@ interface PurgeStore {
 
 export interface MaintenanceDeps {
   readonly store: PurgeStore;
-  readonly exports: Pick<ExportStore, 'recordFileCleanup' | 'fileCleanupKeys' | 'fileCleanupAmong' | 'queueFileCleanup' | 'forgetFileCleanup' | 'listExpiredExports' | 'listStalePendingExports' | 'listStorageKeys' | 'expireExport' | 'failExport' | 'deleteStaleIdempotent'>;
+  readonly exports: Pick<ExportStore, 'recordFileCleanup' | 'fileCleanupKeys' | 'fileCleanupAmong' | 'queueFileCleanup' | 'forgetFileCleanup' | 'listExpiredExports' | 'listStalePendingExports' | 'exportFilesKept' | 'expireExport' | 'failExport' | 'deleteStaleIdempotent'>;
   readonly files: ExportFileStore;
   readonly audit: AuditSink;
   readonly logger: FastifyBaseLogger;
@@ -85,11 +85,11 @@ export interface ExpiredExports {
   readonly expired: number;
   readonly failed: number;
   readonly temporaryFiles: number;
-  readonly unnamedFiles: number;
+  readonly orphanedFiles: number;
   readonly idempotencyKeys: number;
 }
 
-/** Marks the exports past their expiry expired and fails the rows of calls that never finished, removing each one's file after that commits; removes leftover temporary files and old idempotency keys, and counts the files no row names (it leaves those alone). A file that cannot be removed waits for the cleanup task and fails the run. Safe to run twice. */
+/** Marks the exports past their expiry expired and fails the rows of calls that never finished, removing each one's file after that commits; removes leftover temporary files, old idempotency keys and the old files no export keeps. A file that cannot be removed fails the run, and the cleanup task or the next run tries it again. Safe to run twice. */
 export async function expireExports(deps: MaintenanceDeps): Promise<ExpiredExports> {
   let failure: unknown;
   const remove = async (key: string): Promise<void> => {
@@ -115,12 +115,20 @@ export async function expireExports(deps: MaintenanceDeps): Promise<ExpiredExpor
     await remove(id);
   }
   const temporaryFiles = await deps.files.sweepTemporary(STALE_EXPORT_MS);
-  const named = new Set(await deps.exports.listStorageKeys());
-  const unnamed = (await deps.files.list()).filter((name) => !named.has(name));
-  const waiting = new Set(await deps.exports.fileCleanupAmong(unnamed));
-  const unnamedFiles = unnamed.filter((name) => !waiting.has(name)).length;
+  // the files are listed before the database is asked, and a row is written before its file, so the row of every listed file is there to be seen
+  const old = await deps.files.listOlderThan(ORPHAN_FILE_AGE_MS);
+  const kept = new Set([...(await deps.exports.exportFilesKept(old)), ...(await deps.exports.fileCleanupAmong(old))]);
+  let orphanedFiles = 0;
+  for (const name of old.filter((candidate) => !kept.has(candidate))) {
+    try {
+      await deps.files.remove(name);
+      orphanedFiles += 1;
+    } catch (error) {
+      failure ??= error;
+    }
+  }
   const idempotencyKeys = await deps.exports.deleteStaleIdempotent();
-  const result = { expired, failed, temporaryFiles, unnamedFiles, idempotencyKeys };
+  const result = { expired, failed, temporaryFiles, orphanedFiles, idempotencyKeys };
   deps.logger.info({ event: 'export.expired', ...result }, 'expired exports removed');
   if (failure !== undefined) throw failure;
   return result;

@@ -86,8 +86,8 @@ export interface ExportStore {
   listExpiredExports(): Promise<readonly ExpiredExport[]>;
   /** The `pending` rows older than `olderThanMs`. */
   listStalePendingExports(olderThanMs: number): Promise<readonly string[]>;
-  /** Every storage key a row names, so a file no row names can be told. */
-  listStorageKeys(): Promise<readonly string[]>;
+  /** Which of these file names a row keeps: a `ready` row's storage key, or the ID of a `pending` row, whose file may not be named yet. Only a `pending` row can become `ready`, so no other file is ever named again. */
+  exportFilesKept(names: readonly string[]): Promise<readonly string[]>;
   /** Records, through the transaction of a purge, the file key of each export of the investigation (the ID of each: a file can exist before its row names it), so the files are removed after the purge commits. */
   recordFileCleanup(investigationId: string, transaction: AuditTransaction): Promise<void>;
   /** Records one file to be removed, for a file whose row another path already took or deleted. */
@@ -221,9 +221,14 @@ export function createExportStore(pool: pg.Pool): ExportStore {
       return result.rows.map((row) => row.id);
     },
 
-    async listStorageKeys() {
-      const result = await pool.query<{ storage_key: string }>(`SELECT storage_key FROM exports WHERE storage_key IS NOT NULL`);
-      return result.rows.map((row) => row.storage_key);
+    async exportFilesKept(names) {
+      if (names.length === 0) return [];
+      const result = await pool.query<{ name: string }>(
+        `SELECT storage_key AS name FROM exports WHERE status = 'ready' AND storage_key = ANY($1::text[])
+         UNION SELECT id::text FROM exports WHERE status = 'pending' AND id::text = ANY($1::text[])`,
+        [names],
+      );
+      return result.rows.map((row) => row.name);
     },
 
     async recordFileCleanup(investigationId, transaction) {
