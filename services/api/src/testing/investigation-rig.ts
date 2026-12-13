@@ -4,6 +4,7 @@ import { openInvestigationResponseSchema, saveViewResponseSchema } from '@nebury
 import { buildApp } from '../app.js';
 import { createAppStore, type AppStore } from '../app-store.js';
 import { createLogger } from '../logger.js';
+import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import type { MappingModel } from '../mapping/model.js';
 import { entityRows, plainNode } from './entity-fixtures.js';
 import { TestExecutor } from './gate.js';
@@ -20,7 +21,7 @@ const json = { 'content-type': 'application/json' };
 /** The stores a rig opened, for the file to close when it is done. */
 export const rigStores: AppStore[] = [];
 
-export async function startRig(postgres: TestPostgres, appMapping: MappingModel, extra: Partial<Parameters<typeof buildApp>[0]> = {}) {
+export async function startRig(postgres: TestPostgres, appMapping: MappingModel, extra: Partial<Parameters<typeof buildApp>[0]> = {}, answer?: (call: ExecuteCall) => ExecuteOutcome | undefined) {
   const database = await postgres.newDatabase();
   expect((await runCli(['migrate'], { DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole }).done).code).toBe(0);
   const opened = createAppStore(database.appUrl, () => undefined, { migrationsDirectory: SHIPPED });
@@ -37,7 +38,7 @@ export async function startRig(postgres: TestPostgres, appMapping: MappingModel,
       const refs = Array.isArray(call.parameters['refs']) ? call.parameters['refs'] : [];
       return Promise.resolve({ status: 'rows', rows: refs.map((_ref, i) => ({ i, dup: false, n: WIDGET })) });
     }
-    return Promise.resolve(entityRows(WIDGET));
+    return Promise.resolve(answer?.(call) ?? entityRows(WIDGET));
   }));
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping: appMapping, gate: testSourceGate(appMapping, { executor }).gate, ...extra });
   const get = (url: string) => app.inject({ method: 'GET', url });

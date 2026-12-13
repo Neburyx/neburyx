@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openInvestigationResponseSchema, type AuditCounts, type CaseSummarizer, type ProfileExtension } from '@neburyx/contracts';
+import { openInvestigationResponseSchema, type AuditCounts, type CaseSummarizer, type ProfileExtension, type PrincipalResolver } from '@neburyx/contracts';
 import { stringify } from 'yaml';
 import { buildApp } from '../app.js';
 import { createExportFileStore } from '../exports/store.js';
@@ -127,6 +127,8 @@ export interface ExportRigOptions {
   readonly extension?: ProfileExtension;
   readonly previewOn?: boolean;
   readonly caseSummarizer?: CaseSummarizer;
+  /** Who each request is made by, in place of the one local person. */
+  readonly principals?: PrincipalResolver;
   /** The person the application answers for; a role or an id other than the local one. */
   readonly principal?: () => { readonly role?: 'administrator' | 'investigator' | 'viewer'; readonly id?: string };
 }
@@ -214,7 +216,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
     store,
     mapping,
     gate: parts.gate,
-    seams: { ...defaults, ...seams, ...(options.caseSummarizer === undefined ? {} : { caseSummarizer: options.caseSummarizer }) },
+    seams: { ...defaults, ...seams, ...(options.caseSummarizer === undefined ? {} : { caseSummarizer: options.caseSummarizer }), ...(options.principals === undefined ? {} : { principals: options.principals }) },
     referenceKeys: TEST_REFERENCE_KEYS,
     exportFiles: files,
     ...(options.extension === undefined ? {} : { extension: options.extension, previewOn: options.previewOn ?? true }),

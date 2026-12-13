@@ -80,6 +80,29 @@ describe('AI notes read by a second person', () => {
   });
 });
 
+describe('two people on one application', () => {
+  it('copies for the author, and answers a second person holding the author\'s token on the author\'s investigation as it answers an unknown ID, with the notes as they were', async () => {
+    const second = { id: OTHER_PERSON, displayName: 'Second person', role: 'investigator' } as const;
+    const principals = { resolve: async ({ cookie }: { readonly cookie: string | undefined }) => (cookie === 'who=second' ? second : LOCAL_IDENTITY.principal) };
+    const rig = await startExportRig({ extension, previewOn: true, caseSummarizer: summarizer, widgets: ['W-1', 'W-2'], principals, name: (id) => `Widget ${id}` });
+    const investigationId = (await rig.open()).id;
+    const h = { rig, investigationId };
+    const token = tokenOf(investigationId, LOCAL_IDENTITY.principal.id);
+    expect((await copy(h, token)).statusCode).toBe(200);
+    const before = await textsOf(h);
+    const asSecond = async (id: string) => {
+      const response = await rig.app.inject({ method: 'POST', url: `/v1/investigations/${id}/draft/ai-notes`, headers: { cookie: 'who=second' }, payload: { summaryToken: token, version: 2 } });
+      const { error } = response.json() as { error: Record<string, unknown> };
+      return [response.statusCode, { ...error, traceId: undefined }];
+    };
+    const foreign = await asSecond(investigationId);
+    expect(foreign).toEqual(await asSecond('0192f000-0000-7000-8000-00000000ffff'));
+    expect(foreign[0]).toBe(403);
+    expect(await textsOf(h)).toEqual(before);
+    await rig.stop();
+  });
+});
+
 describe('copy to notes refuses what it must, through the real mount, and stores nothing', () => {
   it.each([
     ['an expired token', (h: Rig) => tokenOf(h.investigationId, LOCAL_IDENTITY.principal.id, { now: Date.now() - 31 * 60 * 1000 })],
