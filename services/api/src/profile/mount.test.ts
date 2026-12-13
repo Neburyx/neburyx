@@ -1,7 +1,10 @@
+import type { Principal } from '../seams/seams.js';
+import { loadProfileExtension } from './extension.js';
+import { resolvePrincipals } from '../identity/request-principal.js';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
-import { ACCESS_DENIED_ENTRIES, evidencePackFileSchema, ExtensionRefusal, assistantThreadClearRequestSchema, type AuditEvent, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
+import { ACCESS_DENIED_ENTRIES, evidencePackFileSchema, ExtensionRefusal, assistantThreadClearRequestSchema, SYSTEM_ACTOR_ID, type AuditEvent, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
 import Fastify from 'fastify';
 import { z } from 'zod';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -11,6 +14,10 @@ import { mountExtensionRoutes } from './mount.js';
 import { createLogger } from '../logger.js';
 import { communityAskClassifier, communityCaseSummarizer, communitySeams } from '../seams/community-seams.js';
 import type { Seams } from '../seams/seams.js';
+import { parseMapping } from '../mapping/load.js';
+import { baseSource, fileOf } from '../testing/mapping.js';
+import { TestExecutor } from '../testing/gate.js';
+import { testSourceGate } from '../testing/source-gate.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { makeWebRoot } from '../testing/web-root.js';
 
@@ -41,6 +48,88 @@ async function started(extension: ProfileExtension, options: { readonly previewO
 }
 
 const REFUSAL = { code: 'ACCESS_DENIED', reason: 'ai-off', audited: true } as const;
+
+describe('the person an extension route acts for', () => {
+  const mapping = parseMapping(fileOf(baseSource({ id: 'demo' })), 'neburyx.yaml');
+  const personOf = (suffix: string): Principal => ({ id: `0192f000-0000-7000-8000-0000000000${suffix}`, displayName: `Person ${suffix}`, role: 'investigator' });
+  const seen: string[] = [];
+  const principals = { resolve: async ({ cookie }: { readonly cookie: string | undefined }) => (seen.push(cookie ?? ''), personOf(cookie === 'who=second' ? 'b2' : 'a1')) };
+
+  it('is the one of the request, for the handler and for the work that outlives it, resolved once per request', async () => {
+    seen.length = 0;
+    const requests: ExtensionRequest[] = [];
+    const checked: string[] = [];
+    const { app } = await started(
+      extensionOf(async (request) => ((requests.push(request)), 'ok')),
+      { previewOn: true, app: { mapping, gate: testSourceGate(mapping).gate, seams: { ...communitySeams(), principals, policy: { authorizeSource: async ({ principal }) => (checked.push(principal.id), { allowed: true }) } } } },
+    );
+    await app.inject({ url: URL_OF_ROUTE, headers: { cookie: 'who=first' } });
+    await app.inject({ url: URL_OF_ROUTE, headers: { cookie: 'who=second' } });
+    const [first, second] = requests;
+    expect(first).toMatchObject({ principalId: personOf('a1').id, principalName: 'Person a1', principalRole: 'investigator' });
+    expect(second).toMatchObject({ principalId: personOf('b2').id });
+    await first?.gateFor?.({ traceId: 'tr-later', signal: new AbortController().signal }).askSourceReadable?.('demo');
+    expect(checked.at(-1)).toBe(personOf('a1').id);
+    expect(seen).toEqual(['who=first', 'who=second']);
+    await app.close();
+  });
+
+  it('stays the one of the accepted request for its later work, with the trace and signal that work is given, while another request is in flight', async () => {
+    seen.length = 0;
+    const events: AuditEvent[] = [];
+    const sink = { record: async (event: AuditEvent) => void events.push(event) };
+    const run = new AbortController();
+    const signals: boolean[] = [];
+    const executor = new TestExecutor(async (call) => {
+      run.abort();
+      signals.push(call.signal?.aborted === true);
+      return { status: 'rows', rows: [] };
+    });
+    const parts = testSourceGate(mapping, { executor, seams: { ...communitySeams(), audit: sink, readAudit: sink } });
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let entered = (): void => undefined;
+    const secondEntered = new Promise<void>((resolve) => (entered = resolve));
+    let gateFor: ExtensionRequest['gateFor'];
+    const handler = async (request: ExtensionRequest): Promise<string> => {
+      if (request.principalId === personOf('a1').id) gateFor = request.gateFor;
+      else {
+        entered();
+        await held;
+      }
+      return 'accepted';
+    };
+    const extension: ProfileExtension = { name: 'probe', routeGroups: [{ routes: [{ method: 'GET', url: URL_OF_ROUTE, permission: 'principal', successStatus: 202, responseSchema: z.unknown(), handler }] }] };
+    const { app } = await started(extension, { previewOn: true, app: { mapping, gate: parts.gate, seams: { ...communitySeams(), principals } } });
+    let second: Promise<unknown> | undefined;
+    try {
+      expect((await app.inject({ url: URL_OF_ROUTE, headers: { cookie: 'who=first' } })).statusCode).toBe(202);
+      second = app.inject({ url: URL_OF_ROUTE, headers: { cookie: 'who=second' } }).then((response) => response.statusCode);
+      await secondEntered;
+      const entityType = mapping.sources[0]?.entities[0]?.type ?? '';
+      const read = gateFor?.({ traceId: 'tr-run', signal: run.signal }).readSourceElements?.({ sourceId: 'demo', mask: false }, { entities: [{ sourceId: 'demo', entityType, stableId: 'a-1' }], edges: [], aggregates: [], derived: [] });
+      await expect(read).rejects.toThrow();
+      expect(executor.calls.length).toBeGreaterThan(0);
+      expect(signals[0]).toBe(true);
+      const ofAPerson = events.filter((event) => event.actorId !== SYSTEM_ACTOR_ID);
+      expect(ofAPerson.length).toBeGreaterThan(0);
+      for (const event of ofAPerson) expect(event).toMatchObject({ actorId: personOf('a1').id, traceId: 'tr-run' });
+      expect(seen).toEqual(['who=first', 'who=second']);
+    } finally {
+      release();
+      expect(await second).toBe(202);
+      await app.close();
+    }
+  });
+
+  it('cannot be nobody: a route declared public is refused', async () => {
+    const route = { method: 'GET', url: URL_OF_ROUTE, responseSchema: z.unknown(), handler: async () => 'ok' } as const;
+    // @ts-expect-error an extension route acts for a person; the start must refuse one that gets past the type
+    const extension: ProfileExtension = { name: 'probe', routeGroups: [{ routes: [{ ...route, permission: 'public' }] }] };
+    await expect(started(extension)).rejects.toThrow('must declare the principal permission');
+    expect(await loadProfileExtension({ load: async () => extension })).toEqual({ ok: false, message: `the enterprise route GET ${URL_OF_ROUTE} does not declare the principal permission` });
+  });
+});
 
 describe('what the mount gives an extension handler', () => {
   it('gives the five fields: the principal, its role, the switch, the trace ID and the application sink', async () => {
@@ -384,10 +473,11 @@ describe('the refusals of a read of the gate', () => {
 });
 
 describe('the check of the source that an extension is given', () => {
-  async function seenWith(askSourceReadableFor: Parameters<typeof mountExtensionRoutes>[3]['askSourceReadableFor']): Promise<ExtensionRequest | undefined> {
+  async function seenWith(askSourceReadableFor: Parameters<typeof mountExtensionRoutes>[2]['askSourceReadableFor']): Promise<ExtensionRequest | undefined> {
     const app = Fastify();
     let seen: ExtensionRequest | undefined;
-    mountExtensionRoutes(app, extensionOf(async (request) => ((seen = request), 'ok')), { localPrincipal: async () => ({ id: 'p-1', role: 'investigator' }) } as never, {
+    resolvePrincipals(app, { resolve: async () => ({ id: 'p-1', displayName: 'Synthetic Person', role: 'investigator' }) });
+    mountExtensionRoutes(app, extensionOf(async (request) => ((seen = request), 'ok')), {
       previewOn: true,
       audit: { record: async () => undefined },
       askClassifier: communityAskClassifier,

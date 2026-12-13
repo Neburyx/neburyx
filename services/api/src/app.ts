@@ -503,7 +503,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const investigationSources: { current?: NonNullable<ExtensionMount['investigationSourceFor']> } = {};
   const aiNotesCapabilities: { current?: NonNullable<ExtensionMount['aiNotesFor']> } = {};
   if (options.extension !== undefined) {
-    mountExtensionRoutes(app, options.extension, options.store, {
+    mountExtensionRoutes(app, options.extension, {
       previewOn: options.previewOn === true,
       audit: options.extensionAudit ?? (options.seams ?? communitySeams()).audit,
       askClassifier: (options.seams ?? communitySeams()).askClassifier ?? communityAskClassifier,

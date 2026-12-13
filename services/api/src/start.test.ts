@@ -321,10 +321,10 @@ describe('the enterprise extension at start', () => {
     expect(rig.errors.join('')).toBe(`${EXTENSION_LOAD_FAILED_MESSAGE}\n`);
   });
 
-  it.each([['a missing permission', undefined], ['an unknown permission', 'admin']])('exits 1 naming the route that has %s', async (_name, permission) => {
+  it.each([['a missing permission', undefined], ['an unknown permission', 'admin'], ['the public permission', 'public']])('exits 1 naming the route that has %s', async (_name, permission) => {
     const rig = run(async () => extensionWith(route({ permission: permission as never })));
     expect(await start(ON, rig.io)).toEqual({ exitCode: 1 });
-    expect(rig.errors.join('')).toBe('the enterprise route GET /v1/fake/status has no known permission\n');
+    expect(rig.errors.join('')).toBe('the enterprise route GET /v1/fake/status does not declare the principal permission\n');
   });
 
   it('exits 1 naming a route with a method other than GET or POST', async () => {

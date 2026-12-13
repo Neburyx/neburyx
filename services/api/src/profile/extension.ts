@@ -1,5 +1,4 @@
 import type { ProfileExtension } from '@neburyx/contracts';
-import { isRoutePermission } from '../permissions.js';
 
 export interface ExtensionLoader {
   readonly load: () => Promise<ProfileExtension>;
@@ -51,8 +50,8 @@ export async function loadProfileExtension(loader: ExtensionLoader | undefined):
       if ((route.method === 'POST') !== (route.requestSchema !== undefined)) {
         return { ok: false, message: `the enterprise route ${route.method} ${route.url} ${route.method === 'POST' ? 'has no request schema' : 'has a request schema but is not a POST'}` };
       }
-      if (!isRoutePermission(route.permission)) {
-        return { ok: false, message: `the enterprise route ${route.method} ${route.url} has no known permission` };
+      if (route.permission !== 'principal') {
+        return { ok: false, message: `the enterprise route ${route.method} ${route.url} does not declare the principal permission` };
       }
       if (!route.url.startsWith(API_URL_PREFIX)) {
         return { ok: false, message: `the enterprise route ${route.method} ${route.url} is outside ${API_URL_PREFIX}` };

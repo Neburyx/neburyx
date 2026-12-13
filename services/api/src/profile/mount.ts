@@ -5,6 +5,7 @@ import type { AppStore } from '../app-store.js';
 import { z } from 'zod';
 import { AppError, RequestCancelled, errorResponse, errorStatus } from '../errors.js';
 import { replayDelivery } from '../audit/delivery.js';
+import { principalOf } from '../identity/request-principal.js';
 import { IDEMPOTENT_REPLAY_HEADER, fingerprintOf, idempotencyKeyOf, runOnce } from '../exports/idempotency.js';
 import { communityAskClassifier, communityCaseSummarizer } from '../seams/community-seams.js';
 import type { PolicyProvider, Principal } from '../seams/seams.js';
@@ -94,7 +95,7 @@ export async function withExtensionAnswer(extension: ProfileExtension | undefine
   return has === undefined ? answer : { ...answer, savedCheckedList: has };
 }
 
-export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExtension, store: Pick<AppStore, 'localPrincipal'>, mount: ExtensionMount): void {
+export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExtension, mount: ExtensionMount): void {
   for (const group of extension.routeGroups) {
     for (const route of group.routes) {
       if (route.stream !== undefined) {
@@ -107,6 +108,8 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
         if (route.stream !== undefined || route.idempotent !== undefined || route.method !== 'GET') throw new Error(`the route ${route.method} ${route.url} declares a download with a stream, idempotency or a method other than GET`);
       }
       if (route.bodyLimit !== undefined && !(Number.isSafeInteger(route.bodyLimit) && route.bodyLimit > 0)) throw new Error(`the route ${route.method} ${route.url} declares a body limit that is not a positive whole number`);
+      // an extension loaded around the type check must not get a route that runs for nobody
+      if (route.permission !== 'principal') throw new Error(`the route ${route.method} ${route.url} must declare the principal permission`);
       app.route({
         method: route.method,
         url: route.url,
@@ -114,7 +117,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
         ...(route.bodyLimit === undefined ? {} : { bodyLimit: route.bodyLimit }),
         config: { permission: route.permission },
         handler: async (request, replyOut) => {
-          const principal = await store.localPrincipal();
+          const principal = principalOf(request);
           let body: unknown;
           const live = mount.previewOn && route.active?.() !== false;
           // with the switch off, or the feature of the route off, the route group refuses before it reads the body, so a refusal is audited whatever the body is

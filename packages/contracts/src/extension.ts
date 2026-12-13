@@ -42,7 +42,7 @@ export interface InvestigationLabel {
   readonly sourceId: string;
 }
 
-export type ExtensionRoutePermission = 'public' | 'principal';
+export type ExtensionRoutePermission = 'principal';
 
 export interface PrincipalRequest {
   readonly method: string;
@@ -51,7 +51,6 @@ export interface PrincipalRequest {
   readonly clientAddress: string;
 }
 
-/** Who a request is made by; undefined when it names nobody. */
 export interface PrincipalResolver {
   readonly resolve: (request: PrincipalRequest) => Promise<MeResponse['principal'] | undefined>;
 }

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 const SOURCE_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 /** The store's one way to a person: the Community default and the host commands may use it, a handler may not. */
-const ALLOWED = ['app-store.ts', 'identity/request-principal.ts', 'profile/mount.ts', 'source-test/command.ts'];
+const ALLOWED = ['app-store.ts', 'identity/request-principal.ts', 'source-test/command.ts'];
 
 describe('the local person of the store', () => {
   it('is taken only by the default resolver and the host commands, never by a handler', () => {
