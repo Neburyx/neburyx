@@ -44,6 +44,14 @@ const ODD_CLAIMS = [
   person('unmapped.groups', { groups: ['another-team'] }),
   person('other.case', { groups: [TEST_GROUPS.administrator.toUpperCase()] }),
   person('near.names', { groups: ['Case Team', 'case team', 'case team ', ' case team'] }),
+  // two claims, so that two servers on one database can read two different lists for one person
+  person('moves.teams', { groups: undefined, memberOf: ['team-a', 'team-b'], departments: ['team-b', 'team-c', 'team-c'] }),
+  person('solo.name', { groups: undefined, memberOf: 'team-solo' }),
+  person('first.new', { groups: ['new-team'] }),
+  person('second.new', { groups: ['new-team'] }),
+  person('many.groups', { groups: Array.from({ length: 1000 }, (_, index) => `many-${index}`) }),
+  person('name.255', { groups: ['n'.repeat(255)] }),
+  person('name.1', { groups: ['n'] }),
 ];
 const SIGN_IN_BUILD = { extensionLoader: { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => createIdentityExtension() } };
 
@@ -938,5 +946,161 @@ describe('the teams a group makes', () => {
 
     expect([await teams(api), await members(api), await people(api), await sessions(api)]).toEqual([[], [], [], []]);
     await api.close();
+  });
+});
+
+describe('memberships and the claim', () => {
+  const memberOf = async (api: Running, subject: string) => (await members(api)).filter((member) => member['subject'] === subject).map((member) => member['external_group_id']);
+  const reading = (claim: string, database?: TestDatabase) => running({ ...ssoOf(idp.issuer), sso: { ...ssoOf(idp.issuer).sso, groups_claim: claim } }, undefined, {}, database === undefined ? {} : { database });
+
+  /** A team made in the application and one of the provider, both holding the person. */
+  async function held(api: Running, subject: string): Promise<void> {
+    await rows(api.database.ownerUrl, "INSERT INTO teams (id, origin, external_group_id, name) VALUES ('0192f000-0000-7000-8000-0000000000b1', 'sso', 'kept-team', 'kept-team'), ('0192f000-0000-7000-8000-0000000000b2', 'local', NULL, 'made here')");
+    await rows(api.database.ownerUrl, 'DELETE FROM team_members WHERE user_id = (SELECT id FROM users WHERE subject = $1)', [subject]);
+    await rows(api.database.ownerUrl, "INSERT INTO team_members (team_id, user_id, synced_at) SELECT t.id, u.id, now() - interval '1 day' FROM teams t CROSS JOIN users u WHERE u.subject = $1 AND t.id::text LIKE $2", [subject, '0192f000-%-0000000000b_']);
+  }
+  const storedOf = (api: Running, subject: string) => rows(api.database.ownerUrl, 'SELECT m.team_id, m.synced_at FROM team_members m JOIN users u ON u.id = m.user_id WHERE u.subject = $1 ORDER BY m.team_id', [subject]);
+  const rowsOf = async (api: Running, subject: string) => (await storedOf(api, subject)).map((row) => row['team_id']);
+
+  it('are exactly the groups of the new claim, and other people’s and the teams stay', async () => {
+    const first = await reading('memberOf');
+    const then = await reading('departments', first.database);
+    const usual = await running(ssoOf(idp.issuer), undefined, {}, { database: first.database });
+    await signIn(first, 'moves.teams');
+    await signIn(usual, 'vik.viewer');
+    expect(await memberOf(first, 'moves.teams')).toEqual(['team-a', 'team-b']);
+    // another person in the team that is about to be left, and a team nobody else is in
+    await rows(first.database.ownerUrl, "INSERT INTO team_members (team_id, user_id) SELECT t.id, u.id FROM teams t CROSS JOIN users u WHERE t.external_group_id = 'team-a' AND u.subject = 'vik.viewer'");
+    await rows(first.database.ownerUrl, "INSERT INTO teams (id, origin, external_group_id, name) VALUES ('0192f000-0000-7000-8000-0000000000b4', 'sso', 'team-alone', 'team-alone')");
+    await rows(first.database.ownerUrl, "INSERT INTO team_members (team_id, user_id) SELECT '0192f000-0000-7000-8000-0000000000b4', id FROM users WHERE subject = 'moves.teams'");
+    const ids = async () => new Map((await teams(first)).map((team) => [team['external_group_id'], team['id']]));
+    const before = await ids();
+
+    await signIn(then, 'moves.teams');
+
+    expect(await memberOf(first, 'moves.teams')).toEqual(['team-b', 'team-c']);
+    expect(await memberOf(first, 'vik.viewer')).toEqual([TEST_GROUPS.viewer, 'team-a']);
+    const after = await ids();
+    expect([...after.keys()].sort()).toEqual([TEST_GROUPS.viewer, 'team-a', 'team-alone', 'team-b', 'team-c']);
+    for (const [group, id] of before) expect(after.get(group)).toBe(id);
+    await usual.close();
+    await then.close();
+    await first.close();
+  });
+
+  it('are as they were when a sign-in that would change them cannot be completed', async () => {
+    const first = await reading('memberOf');
+    const then = await reading('departments', first.database);
+    await signIn(first, 'moves.teams');
+    const stored = async () => [await teams(first), await members(first)];
+    const before = await stored();
+    await breaks(then, 'sessions', '');
+
+    expectRefused((await signIn(then, 'moves.teams')).answer);
+
+    expect(await stored()).toEqual(before);
+    await then.close();
+    await first.close();
+  });
+
+  it.each([
+    ['an empty list', 'nora.nogroup'],
+    ['no claim', 'no.claim'],
+  ])('of the provider’s teams end with %s, and those of a team made here stay', async (_, subject) => {
+    const api = await running();
+    await signIn(api, subject);
+    await held(api, subject);
+
+    await signIn(api, subject);
+
+    expect(await rowsOf(api, subject)).toEqual(['0192f000-0000-7000-8000-0000000000b2']);
+    await api.close();
+  });
+
+  it.each(['mixed.list', 'an.object', 'cut.list', 'held.elsewhere', 'too.many', 'long.name', 'empty.name'])('stay as they were when the claim of %s cannot be read, with one warning', async (subject) => {
+    const api = await running();
+    await signIn(api, subject);
+    await held(api, subject);
+    const before = await storedOf(api, subject);
+    const written = api.logged().length;
+
+    const { answer } = await signIn(api, subject);
+
+    expect(answer.headers['location']).toBe('/');
+    expect(await storedOf(api, subject)).toEqual(before);
+    // every warning of the sign-in, whatever it is called
+    const warnings = api.logged().slice(written).split('\n').filter((line) => line !== '').map((line) => JSON.parse(line) as { readonly level: number }).filter((line) => line.level >= 40);
+    expect(warnings).toEqual([expect.objectContaining({ event: 'identity.groups_unreadable', claim: 'groups' })]);
+    expect(JSON.stringify(warnings)).not.toMatch(/neburyx-|kept-team|made here|ggg|g999/);
+    await api.close();
+  });
+
+  it.each([
+    ['1,000 entries', 'many.groups', Array.from({ length: 1000 }, (_, index) => `many-${index}`)],
+    ['a name of 255 characters', 'name.255', ['n'.repeat(255)]],
+    ['a name of one character', 'name.1', ['n']],
+  ])('follow a claim with %s', async (_, subject, names) => {
+    const api = await running();
+
+    await signIn(api, subject);
+
+    expect((await memberOf(api, subject)).sort()).toEqual([...names].sort());
+    await api.close();
+  });
+
+  it('follow one name given as text in the configured claim', async () => {
+    const api = await reading('memberOf');
+
+    await signIn(api, 'solo.name');
+
+    expect(await memberOf(api, 'solo.name')).toEqual(['team-solo']);
+    await api.close();
+  });
+
+  /** Holds a lock until both callbacks wait, so that the two are under way together. */
+  async function together(database: TestDatabase, hold: string, end: 'COMMIT' | 'ROLLBACK', answering: () => Promise<readonly Awaited<ReturnType<typeof comeBack>>[]>): Promise<void> {
+    const owner = testPool(database.ownerUrl);
+    const holding = await owner.connect();
+    let both: ReturnType<typeof answering> | undefined;
+    try {
+      await holding.query('BEGIN');
+      await holding.query(hold);
+      both = answering();
+      await vi.waitFor(async () => expect((await owner.query('SELECT 1 FROM pg_locks WHERE NOT granted')).rowCount).toBe(2));
+    } finally {
+      await holding.query(end);
+      holding.release();
+      await owner.end();
+    }
+    expect((await both).map((answer) => answer.headers['location'])).toEqual(['/', '/']);
+  }
+
+  it('make one team of a group two people are first seen in at once', async () => {
+    const api = await running();
+    const returned = [await returnedFromProvider(api, 'first.new'), await returnedFromProvider(api, 'second.new')] as const;
+
+    // a team of that group not yet committed, which both wait behind and which then never was
+    await together(api.database, "INSERT INTO teams (id, origin, external_group_id, name) VALUES ('0192f000-0000-7000-8000-0000000000b3', 'sso', 'new-team', 'new-team')", 'ROLLBACK', () => Promise.all([comeBack(api, returned[0]), comeBack(api, returned[1])]));
+
+    expect((await teams(api)).map((team) => team['external_group_id'])).toEqual(['new-team']);
+    expect((await members(api)).map((member) => member['subject'])).toEqual(['first.new', 'second.new']);
+    await api.close();
+  });
+
+  it('are those of one of two sign-ins of a person made at once, whole', async () => {
+    const one = await reading('memberOf');
+    const two = await reading('departments', one.database);
+    await signIn(one, 'moves.teams');
+    // a start that is neither of the two results, so that a sign-in that changed nothing would show
+    await rows(one.database.ownerUrl, 'DELETE FROM team_members');
+    await rows(one.database.ownerUrl, "INSERT INTO teams (id, origin, external_group_id, name) VALUES ('0192f000-0000-7000-8000-0000000000b5', 'sso', 'team-before', 'team-before')");
+    await rows(one.database.ownerUrl, "INSERT INTO team_members (team_id, user_id) SELECT '0192f000-0000-7000-8000-0000000000b5', id FROM users WHERE subject = 'moves.teams'");
+    const returned = [await returnedFromProvider(one, 'moves.teams'), await returnedFromProvider(two, 'moves.teams')] as const;
+
+    await together(one.database, "SELECT 1 FROM users WHERE subject = 'moves.teams' FOR UPDATE", 'COMMIT', () => Promise.all([comeBack(one, returned[0]), comeBack(two, returned[1])]));
+
+    expect([['team-a', 'team-b'], ['team-b', 'team-c']]).toContainEqual(await memberOf(one, 'moves.teams'));
+    await two.close();
+    await one.close();
   });
 });

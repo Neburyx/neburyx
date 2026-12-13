@@ -107,7 +107,8 @@ export function createSsoRoutes({ publicOrigin, provider, roles, groupsClaim = D
       async (client) => {
         written = await writePerson(client, newId(), person);
         if (written !== undefined && written.role !== role) await writeRole(client, written.id, role);
-        if (written !== undefined && read.kind === 'read') await syncTeams(client, written.id, read.groups, newId);
+        // a list that could not be read changes no membership: removing every team for it would be wrong
+        if (written !== undefined && read.kind !== 'unreadable') await syncTeams(client, written.id, read.kind === 'read' ? read.groups : [], newId);
         return written?.id;
       },
       async (_client, transaction) => {
