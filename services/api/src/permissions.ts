@@ -13,6 +13,8 @@ declare module 'fastify' {
     readonly permission?: RoutePermission;
     /** A person with no role may call the route. */
     readonly withoutRole?: true;
+    /** A route of sign-in: no answer of it may be stored. */
+    readonly signIn?: true;
   }
 }
 

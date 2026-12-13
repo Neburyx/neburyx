@@ -83,6 +83,7 @@ import { createSigner, deriveSigningKey } from './ask/signing-key.js';
 import { COMMUNITY_POLICY_VERSION } from './investigations/draft.js';
 import type { CursorBinding } from './gate/cursor/codec.js';
 import { mountExtensionRoutes, withExtensionAnswer, type ExtensionMount } from './profile/mount.js';
+import { mountSignInRoutes } from './profile/sign-in-routes.js';
 import { privilegedAuditOf, readAuditOf, type AuditSink, type Seams } from './seams/seams.js';
 import { signInFactsOf } from './identity/mode.js';
 import type { RegisteredRoute } from './permissions.js';
@@ -362,6 +363,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.addHook('onRequest', async (request, reply) => {
     inFlight.set(request.raw.socket, [...(inFlight.get(request.raw.socket) ?? []), { request, reply }]);
     reply.header(TRACE_HEADER, request.id);
+    // set before the person is resolved, so a refusal says it too
+    if (request.routeOptions.config.signIn === true) reply.header('Cache-Control', 'no-store');
     reply.raw.once('close', () => {
       const aborted = !reply.raw.writableFinished;
       if (aborted) controllerOf(request).abort();
@@ -509,6 +512,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const investigationSources: { current?: NonNullable<ExtensionMount['investigationSourceFor']> } = {};
   const aiNotesCapabilities: { current?: NonNullable<ExtensionMount['aiNotesFor']> } = {};
   if (options.extension !== undefined) {
+    mountSignInRoutes(app, options.extension);
     mountExtensionRoutes(app, options.extension, {
       previewOn: options.previewOn === true,
       audit: options.extensionAudit ?? (options.seams ?? communitySeams()).audit,

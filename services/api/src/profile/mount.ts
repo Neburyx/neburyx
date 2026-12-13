@@ -216,7 +216,11 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               ...(cursors === undefined ? {} : { cursors }),
               ...(investigationLabels === undefined ? {} : { investigationLabels }),
               ...(aiNotes === undefined ? {} : { aiNotes }),
-              setResponseHeader: (name, value) => void replyOut.header(name, value),
+              setResponseHeader: (name, value) => {
+                // only a sign-in route sets a cookie or sends the client elsewhere
+                if (/^(set-cookie|location)$/i.test(name)) throw new Error('an extension route may not set this header');
+                void replyOut.header(name, value);
+              },
               ...(body === undefined ? {} : { body }),
               ...(params === undefined ? {} : { params }),
               ...(queryValues === undefined ? {} : { query: queryValues }),
@@ -333,7 +337,7 @@ function sourceReadableOf(idempotency: ExtensionIdempotency, principal: Principa
 }
 
 /** The details a refusal names: only the reason and the figures it holds, which `errorResponse` then cuts to what the error model allows for its code. */
-function detailsOfRefusal(refusal: ExtensionRefusalFields): Record<string, unknown> | undefined {
+export function detailsOfRefusal(refusal: ExtensionRefusalFields): Record<string, unknown> | undefined {
   const details: Record<string, unknown> = {};
   for (const key of ['reason', 'timeoutMs', 'retryAfterMs', 'maxPage', 'maxHops', 'pathResultsCap'] as const) if (key in refusal) details[key] = (refusal as Record<string, unknown>)[key];
   // a run's ID leaves only with the refusal of a second run of the same person, and that refusal always names it

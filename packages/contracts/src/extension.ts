@@ -56,6 +56,61 @@ export interface PrincipalResolver {
   readonly resolve: (request: PrincipalRequest) => Promise<MeResponse['principal'] | undefined>;
 }
 
+/** A sign-in route may be open to anyone: it is how a person gets to be known. */
+export type SignInRoutePermission = 'public' | 'principal';
+
+export interface SignInRequest {
+  readonly method: 'GET' | 'POST';
+  readonly headers: Readonly<Record<string, string | readonly string[] | undefined>>;
+  /** The query string and the body as the route's schemas read them; absent for a route that declares no schema for one. */
+  readonly query?: unknown;
+  readonly body?: unknown;
+  /** The address of the connection; no forwarding header is read. */
+  readonly clientAddress: string;
+  readonly traceId: string;
+  /** The person of the request, on a `principal` route only. */
+  readonly principal?: MeResponse['principal'];
+}
+
+export interface SignInCookie {
+  readonly name: string;
+  readonly value: string;
+  readonly path: string;
+  /** How long the cookie is kept, in seconds; absent, it lasts as long as the browser session, and 0 removes it. */
+  readonly maxAgeSeconds?: number;
+  readonly httpOnly: boolean;
+  readonly secure: boolean;
+  /** `none` is only accepted on a `secure` cookie. */
+  readonly sameSite: 'strict' | 'lax' | 'none';
+}
+
+/**
+ * What a sign-in handler answers. The application checks the whole of it before it sends any of it. A redirect is an `http` or `https` URL or a path of this origin, carries no body and has the status 302 or 303 (303 when none is given);
+ * any other answer has the status 200, 201, 202 or 204.
+ */
+export interface SignInAnswer {
+  readonly status?: number;
+  readonly body?: unknown;
+  readonly cookies?: readonly SignInCookie[];
+  readonly redirect?: string;
+}
+
+export interface SignInRoute {
+  readonly method: 'GET' | 'POST';
+  /** A fixed path under `/v1/auth/`. */
+  readonly url: string;
+  readonly permission: SignInRoutePermission;
+  /** A person with no role may call the route. */
+  readonly withoutRole?: true;
+  /** The schema of the query string; a repeated parameter arrives as an array. It is the route's to choose: one that accepts any parameters lets the handler answer a malformed link itself, as the return from an identity provider needs. */
+  readonly query?: ZodType;
+  /** Required for a `POST` route and refused on a `GET` route: the strict schema of the body. */
+  readonly requestSchema?: ZodType;
+  /** The strict schema of the body of an answer; a route that declares none answers with no body. */
+  readonly responseSchema?: ZodType;
+  readonly handler: (request: SignInRequest) => Promise<SignInAnswer>;
+}
+
 export interface ExtensionRequest {
   readonly principalId: string;
   readonly principalRole: Exclude<AuditEvent['actorRole'], 'system'>;
@@ -86,7 +141,7 @@ export interface ExtensionRequest {
   readonly signal: AbortSignal;
   /** Sends an event to the client of a streamed request: the name of one of the route's `stream.events` and its members, checked against that event's schema. Absent unless the route declares a stream and the client asked for one. Nothing sent here is logged. */
   readonly emit?: (name: string, members: unknown) => void;
-  /** Sets a header of the response, before the first byte of the answer or of a stream is sent; a header set after that is not sent. Absent where the route does not take part in a response (a test). */
+  /** Sets a header of the response, before the first byte of the answer or of a stream is sent; a header set after that is not sent, and `Set-Cookie` and `Location` are refused. Absent where the route does not take part in a response (a test). */
   readonly setResponseHeader?: (name: string, value: string) => void;
   /** Signs a text: 64 lowercase hex characters, with a key that stays in the application. Absent, a route that needs it refuses. */
   readonly signText?: (canonical: string) => string;
@@ -492,6 +547,8 @@ export interface ExtensionTaskContext {
 export interface ProfileExtension {
   readonly name: string;
   readonly routeGroups: readonly ExtensionRouteGroup[];
+  /** The routes of sign-in, which unlike other routes see the request's headers and may set cookies and redirect. Read once, when the application is built. */
+  readonly signInRoutes?: readonly SignInRoute[];
   /** Read once, after `configure` and `openStores`; undefined keeps the Community default, the one local person. */
   readonly principalResolver?: () => PrincipalResolver | undefined;
   /** The store of evidence packs, once the extension has opened it; absent before that and when the settings leave packs unavailable. A store given to the application through its seams wins over it, and the Community default is used when there is none. */

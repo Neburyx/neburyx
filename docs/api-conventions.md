@@ -388,6 +388,9 @@ app.get('/v1/me', { config: { permission: 'principal', withoutRole: true } }, ha
 ```
 
 - `public`: no sign-in is needed (the health probes and the sign-in facts, `GET /v1/auth/sign-in`). `principal`: a signed-in principal; in Community that is the local one.
+- An extension's route is `principal`. Only its sign-in routes (`/v1/auth/`) may be `public`; they alone see request headers,
+  set cookies and redirect, the application checks each whole answer before it sends any of it, and every answer of one
+  carries `Cache-Control: no-store`.
 - There is no default. A route with no declaration, or with another value, fails a unit test that reads every route the
   application registers (`services/api/src/permissions.test.ts`). The web build's files are public by construction and are
   not part of the check.

@@ -4,7 +4,7 @@ import type { AuditSink, ConfigureOutcome, ConfigureWarning, ExtensionCommand, E
 const SINGLE_VALUED = ['migrationsDirectory', 'askClassifier', 'caseSummarizer', 'askFolder', 'aiAvailability', 'hasSavedCheckedList', 'evidencePacks', 'principalResolver'] as const;
 
 /**
- * Makes one extension of several, for the one slot the application has. Every `attach` hook is called on each member; `configure` runs in order and gathers every problem and warning; `openStores` opens each member's stores and the result closes and stops them all; the route groups are read from each member when they are read, because a member fills them in after `configure` and `openStores`; each single-valued member comes from the one extension that defines it, and two that define the same one differently are refused.
+ * Makes one extension of several, for the one slot the application has. Every `attach` hook is called on each member; `configure` runs in order and gathers every problem and warning; `openStores` opens each member's stores and the result closes and stops them all; the route groups and sign-in routes are read from each member when they are read, because a member fills them in after `configure` and `openStores`; each single-valued member comes from the one extension that defines it, and two that define the same one differently are refused.
  */
 export function composeProfileExtensions(members: readonly ProfileExtension[]): ProfileExtension {
   const holders = new Map<string, ProfileExtension>();
@@ -41,6 +41,10 @@ export function composeProfileExtensions(members: readonly ProfileExtension[]): 
     name: members.map((member) => member.name).join('+'),
     get routeGroups() {
       return members.flatMap((member) => member.routeGroups);
+    },
+    // two members that declare the same route are refused when the application is built
+    get signInRoutes() {
+      return members.flatMap((member) => member.signInRoutes ?? []);
     },
     ...(commands.length === 0 ? {} : { commands }),
     ...(taskMakers.length === 0 ? {} : { maintenanceTasks: (context: ExtensionTaskContext) => taskMakers.flatMap((member) => member.maintenanceTasks?.(context) ?? []) }),
