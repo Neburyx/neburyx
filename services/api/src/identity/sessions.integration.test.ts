@@ -128,6 +128,21 @@ describe('the person of a request', () => {
   });
 });
 
+describe('making a session', () => {
+  it('gives no token when the commit answers that the transaction was rolled back', async () => {
+    const api = await running();
+    const pool: pg.Pool = testPool(api.database.appUrl);
+    const parsed = parseSessionSettings({});
+    if (!parsed.ok) throw new Error('the default limits are invalid');
+    // a statement that failed and was swallowed leaves the transaction aborted, and its COMMIT is answered ROLLBACK without an error
+    const issuing = createSessionStore({ pool, limits: parsed.limits }).issue(ALICE, async (client) => (await client.query('SELECT 1 FROM no_such_table').catch(() => undefined), true));
+    await expect(issuing).rejects.toThrow();
+    expect(await rows(api.database.ownerUrl, 'SELECT 1 FROM sessions')).toEqual([]);
+    await pool.end();
+    await api.close();
+  });
+});
+
 describe('the activity of a session', () => {
   it('moves only for an accepted request made by the application itself', async () => {
     const api = await running();

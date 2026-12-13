@@ -1,5 +1,6 @@
-import type { MeResponse } from '@neburyx/contracts';
+import type { AuditTransaction, MeResponse } from '@neburyx/contracts';
 import type pg from 'pg';
+import { inTransaction } from '../database.js';
 import type { SessionLimits } from './settings.js';
 import { hashSessionToken, isSessionToken, newSessionToken, type RandomSource } from './token.js';
 
@@ -15,8 +16,8 @@ export interface SessionStoreOptions {
   readonly random?: RandomSource;
 }
 
-/** The sign-in's own check and writes, run in the transaction that makes the session, after the person's row is locked. A `false` makes no session. */
-type IssueCheck = (client: pg.PoolClient) => Promise<boolean>;
+/** The sign-in's own check and writes, run in the transaction that makes the session, after the person's row is locked; `transaction` is what an audit event of them is recorded through. A `false` makes no session. */
+type IssueCheck = (client: pg.PoolClient, transaction: AuditTransaction) => Promise<boolean>;
 
 export interface SessionStore {
   /** A new token for an active person, given only after the transaction committed; undefined when there is no session. */
@@ -38,38 +39,20 @@ const LIVE = 's.revoked_at IS NULL AND s.expires_at > $2 AND s.idle_expires_at >
 /** Every path that changes who may hold a session takes this lock, so a session being made cannot slip past a revocation. */
 const LOCK_PERSON = 'SELECT status FROM users WHERE id = $1 FOR NO KEY UPDATE';
 
-async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClient) => Promise<T | undefined>): Promise<T | undefined> {
-  const client = await pool.connect();
-  let broken = false;
-  try {
-    await client.query('BEGIN');
-    const result = await work(client);
-    await client.query(result === undefined ? 'ROLLBACK' : 'COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => {
-      broken = true;
-    });
-    throw error;
-  } finally {
-    client.release(broken);
-  }
-}
-
 export function createSessionStore({ pool, limits, now = () => new Date(), random }: SessionStoreOptions): SessionStore {
   return {
     issue(userId, check) {
-      return inTransaction(pool, async (client) => {
+      return inTransaction(pool, async (client, transaction) => {
         const person = await client.query<{ status: string }>(LOCK_PERSON, [userId]);
         if (person.rows[0]?.status !== 'active') return undefined;
-        if (check !== undefined && !(await check(client))) return undefined;
+        if (check !== undefined && !(await check(client, transaction))) return undefined;
         const token = newSessionToken(random);
         const at = now();
         const expiresAt = new Date(at.getTime() + limits.absoluteMs);
         const idleExpiresAt = new Date(Math.min(at.getTime() + limits.idleMs, expiresAt.getTime()));
         await client.query('INSERT INTO sessions (id, user_id, created_at, last_seen_at, idle_expires_at, expires_at) VALUES ($1, $2, $3, $3, $4, $5)', [hashSessionToken(token), userId, at, idleExpiresAt, expiresAt]);
         return token;
-      });
+      }, (token) => token !== undefined);
     },
 
     async lookup(token) {
