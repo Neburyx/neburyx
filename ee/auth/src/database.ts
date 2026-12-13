@@ -24,7 +24,8 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
   const client = await pool.connect();
   let broken = false;
   try {
-    await client.query('BEGIN');
+    // what waits for a lock must then see what was committed while it waited, whatever the database's default is
+    await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
     const { transaction, committed } = auditTransaction((text, values) => client.query(text, values as unknown[] | undefined));
     const result = await work(client, transaction);
     if (!keep(result)) {

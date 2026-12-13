@@ -1,4 +1,4 @@
-import type { AuditSink, AuditTransaction } from '@neburyx/contracts';
+import { TransactionNotCommittedError, type AuditSink, type AuditTransaction } from '@neburyx/contracts';
 import type pg from 'pg';
 import { inTransaction } from '../database.js';
 import { revokeSessions } from '../sessions/store.js';
@@ -25,6 +25,8 @@ export type AccountOutcome =
   | { readonly kind: 'done'; readonly id: string; readonly inviteId?: string }
   /** No account was there to disable, and the open invite of the name was revoked. */
   | { readonly kind: 'invite-revoked'; readonly inviteId: string }
+  /** The COMMIT was sent and nothing said what became of it. */
+  | { readonly kind: 'unconfirmed' }
   | { readonly kind: 'not-found' | 'unchanged' | 'break-glass' | 'seeded' | 'last-administrator' | 'name-taken' | 'name-invited' }
   | { readonly kind: 'ambiguous'; readonly candidates: readonly AccountCandidate[] };
 
@@ -88,57 +90,69 @@ export function createAccountService({ pool, writer, newId }: AccountServiceDepe
     return { kind: 'ambiguous', candidates: found.map((row) => ({ id: row.id, displayName: row.display_name, status: row.status, lastChanged: row.updated_at })) };
   }
 
+  const record = async (transaction: AuditTransaction, what: { readonly action: string; readonly resourceType: 'user' | 'user_invite'; readonly resourceRef: string }) => {
+    await writer.record({ actorId: 'system', actorRole: 'system', result: 'success', traceId: newId(), ...what }, { transaction });
+  };
+  const inviteRevoked = (transaction: AuditTransaction, inviteId: string) => record(transaction, { action: 'user.invite.revoke', resourceType: 'user_invite', resourceRef: inviteId });
+
+  /** Only an answer of ROLLBACK says that a change whose COMMIT was sent was not made. */
   async function change(selector: AccountSelector, to: Target): Promise<AccountOutcome> {
-    const record = async (transaction: AuditTransaction, what: { readonly action: string; readonly resourceType: 'user' | 'user_invite'; readonly resourceRef: string }) => {
-      await writer.record({ actorId: 'system', actorRole: 'system', result: 'success', traceId: newId(), ...what }, { transaction });
-    };
-    const inviteRevoked = (transaction: AuditTransaction, inviteId: string) => record(transaction, { action: 'user.invite.revoke', resourceType: 'user_invite', resourceRef: inviteId });
-    return inTransaction<AccountOutcome>(pool, async (client, transaction) => {
-      // the guard counts after it has the lock, which needs each statement to see what was committed before it, whatever the database's default is
-      await client.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
-      // a name is locked before anything is read; an account named another way has its name read first, which never changes
-      const name = selector.by === 'name' ? selector.value : ((await matching(client, selector))[0]?.login_name ?? undefined);
-      if (name !== undefined) await lockSignInName(client, name);
-      await client.query(ADMINISTRATORS_LOCK, [ADMINISTRATORS_KEY]);
+    let committing = false;
+    try {
+      return await inTransaction<AccountOutcome>(pool, async (client, transaction) => {
+        const outcome = await changeWithin(client, transaction, selector, to);
+        committing = outcome.kind === 'done' || outcome.kind === 'invite-revoked';
+        return outcome;
+      });
+    } catch (error) {
+      if (committing && !(error instanceof TransactionNotCommittedError && error.rolledBack)) return { kind: 'unconfirmed' };
+      throw error;
+    }
+  }
 
-      let found = await matching(client, selector, true);
-      // a name no active account has may still be held by an invite, which disabling the name takes back
-      if (selector.by === 'name' && to === 'disabled' && !found.some((row) => row.status === 'active')) {
-        const inviteId = await revokeInvite(client, normalizeSignInName(selector.value));
-        if (inviteId !== undefined) {
-          await inviteRevoked(transaction, inviteId);
-          return { kind: 'invite-revoked', inviteId };
-        }
-      }
-      // several disabled accounts of one name are as disabled as one of them
-      if (selector.by === 'name' && to === 'disabled' && found.length > 0 && found.every((row) => row.status === 'disabled')) found = found.slice(0, 1);
-      const account = selectAccount(selector, found);
-      if ('kind' in account) return account;
-      if (account.break_glass) return { kind: 'break-glass' };
-      if (account.issuer === 'local' && account.subject === 'local') return { kind: 'seeded' };
-      if (account.status === to) return { kind: 'unchanged' };
-      if (to === 'disabled' && account.role === 'administrator' && (await client.query(OTHER_ADMINISTRATORS, [account.id])).rows.length === 0) return { kind: 'last-administrator' };
-      if (to === 'active' && account.issuer === 'local' && account.login_name !== null) {
-        const holder = await client.query(`SELECT 1 FROM users WHERE issuer = 'local' AND status = 'active' AND login_name = $1 AND id <> $2`, [account.login_name, account.id]);
-        if (holder.rows.length > 0) return { kind: 'name-taken' };
-        const invited = await client.query(`SELECT 1 FROM user_invites WHERE purpose = 'invite' AND login_name = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > clock_timestamp()`, [account.login_name]);
-        if (invited.rows.length > 0) return { kind: 'name-invited' };
-      }
+  async function changeWithin(client: pg.PoolClient, transaction: AuditTransaction, selector: AccountSelector, to: Target): Promise<AccountOutcome> {
+    // a name is locked before anything is read; an account named another way has its name read first, which never changes
+    const name = selector.by === 'name' ? selector.value : ((await matching(client, selector))[0]?.login_name ?? undefined);
+    if (name !== undefined) await lockSignInName(client, name);
+    await client.query(ADMINISTRATORS_LOCK, [ADMINISTRATORS_KEY]);
 
-      // the time of the update and not of the transaction's start, which may be long before the locks were had
-      const updated = await client.query('UPDATE users SET status = $2, updated_at = clock_timestamp() WHERE id = $1', [account.id, to]);
-      if (updated.rowCount !== 1) throw new Error('the account was not updated');
-      if (to === 'active') {
-        await record(transaction, { action: 'user.enable', resourceType: 'user', resourceRef: account.id });
-        return { kind: 'done', id: account.id };
+    let found = await matching(client, selector, true);
+    // a name no active account has may still be held by an invite, which disabling the name takes back
+    if (selector.by === 'name' && to === 'disabled' && !found.some((row) => row.status === 'active')) {
+      const inviteId = await revokeInvite(client, normalizeSignInName(selector.value));
+      if (inviteId !== undefined) {
+        await inviteRevoked(transaction, inviteId);
+        return { kind: 'invite-revoked', inviteId };
       }
-      await endAccess(client, account.id);
-      const inviteId = account.issuer === 'local' && account.login_name !== null ? await revokeInvite(client, account.login_name) : undefined;
-      await record(transaction, { action: 'user.disable', resourceType: 'user', resourceRef: account.id });
-      if (inviteId === undefined) return { kind: 'done', id: account.id };
-      await inviteRevoked(transaction, inviteId);
-      return { kind: 'done', id: account.id, inviteId };
-    });
+    }
+    // several disabled accounts of one name are as disabled as one of them
+    if (selector.by === 'name' && to === 'disabled' && found.length > 0 && found.every((row) => row.status === 'disabled')) found = found.slice(0, 1);
+    const account = selectAccount(selector, found);
+    if ('kind' in account) return account;
+    if (account.break_glass) return { kind: 'break-glass' };
+    if (account.issuer === 'local' && account.subject === 'local') return { kind: 'seeded' };
+    if (account.status === to) return { kind: 'unchanged' };
+    if (to === 'disabled' && account.role === 'administrator' && (await client.query(OTHER_ADMINISTRATORS, [account.id])).rows.length === 0) return { kind: 'last-administrator' };
+    if (to === 'active' && account.issuer === 'local' && account.login_name !== null) {
+      const holder = await client.query(`SELECT 1 FROM users WHERE issuer = 'local' AND status = 'active' AND login_name = $1 AND id <> $2`, [account.login_name, account.id]);
+      if (holder.rows.length > 0) return { kind: 'name-taken' };
+      const invited = await client.query(`SELECT 1 FROM user_invites WHERE purpose = 'invite' AND login_name = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > clock_timestamp()`, [account.login_name]);
+      if (invited.rows.length > 0) return { kind: 'name-invited' };
+    }
+
+    // the time of the update and not of the transaction's start, which may be long before the locks were had
+    const updated = await client.query('UPDATE users SET status = $2, updated_at = clock_timestamp() WHERE id = $1', [account.id, to]);
+    if (updated.rowCount !== 1) throw new Error('the account was not updated');
+    if (to === 'active') {
+      await record(transaction, { action: 'user.enable', resourceType: 'user', resourceRef: account.id });
+      return { kind: 'done', id: account.id };
+    }
+    await endAccess(client, account.id);
+    const inviteId = account.issuer === 'local' && account.login_name !== null ? await revokeInvite(client, account.login_name) : undefined;
+    await record(transaction, { action: 'user.disable', resourceType: 'user', resourceRef: account.id });
+    if (inviteId === undefined) return { kind: 'done', id: account.id };
+    await inviteRevoked(transaction, inviteId);
+    return { kind: 'done', id: account.id, inviteId };
   }
 
   return { disable: (selector) => change(selector, 'disabled'), enable: (selector) => change(selector, 'active') };

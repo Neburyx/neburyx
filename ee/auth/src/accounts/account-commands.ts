@@ -53,6 +53,8 @@ function refusalOf(outcome: Exclude<AccountOutcome, { kind: 'done' | 'invite-rev
       return `the break-glass account cannot be ${verb}d here\n`;
     case 'seeded':
       return `the built-in local user cannot be ${verb}d\n`;
+    case 'unconfirmed':
+      return 'the database did not confirm the change, so it may or may not have been made; run the command again to find out\n';
     case 'last-administrator':
       return 'this is the last active Administrator, so the account stays active\n';
     case 'name-taken':
@@ -86,8 +88,8 @@ function accountSubcommand(verb: 'disable' | 'enable', open: OpenAccountService)
           io.stderr.write(refusalOf(outcome, verb, selector));
           return 1;
         }
-        if (outcome.kind === 'done') io.stdout.write(`account ${outcome.id} is ${verb}d\n`);
-        if (outcome.inviteId !== undefined) io.stdout.write(`invite ${outcome.inviteId} is revoked\n`);
+        if (outcome.kind === 'invite-revoked') io.stdout.write(`invite ${outcome.inviteId} is revoked\n`);
+        else io.stdout.write(`account ${outcome.id} is ${verb}d${outcome.inviteId === undefined ? '' : ` and invite ${outcome.inviteId} is revoked`}\n`);
         return 0;
       } finally {
         await close();

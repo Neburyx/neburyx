@@ -154,8 +154,8 @@ describe('the account commands that cannot run', () => {
 const INVITED_REFUSAL = 'an open invite holds this sign-in name, so the account stays disabled\n';
 
 /** An installation the shipped sign-in code has migrated, which is what an invite needs. */
-async function inviting() {
-  const database = await postgres.newDatabase();
+async function inviting(given?: TestDatabase) {
+  const database = given ?? (await postgres.newDatabase());
   const file = mappingFile('user_based');
   await migrate(database, 'user_based');
   const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT };
@@ -167,7 +167,8 @@ async function inviting() {
     const code = await runExtensionCommand(['admin', 'invite', '--role', role, name], env, io, SIGN_IN.extensionLoader);
     return { code, out, token: /#t=([A-Za-z0-9_-]{43})$/m.exec(out)?.[1] ?? '' };
   };
-  const redeem = async (token: string) => {
+  /** Opens the link, and gives what finishes it, so that the finish can be sent while something else is under way. */
+  const open = async (token: string) => {
     const host = new URL(ORIGIN).host;
     const facts = await result.app.inject({ url: '/v1/auth/sign-in', headers: { host, 'x-neburyx-proof-request': '1' } });
     const headers = { host, origin: ORIGIN, cookie: String(facts.headers['set-cookie']).split(';')[0] ?? '', 'x-neburyx-proof': String(facts.headers['x-neburyx-proof']) };
@@ -175,10 +176,13 @@ async function inviting() {
     const opened = openedInviteSchema.parse((await post({ token })).json());
     const bits = [...opened.authenticator.key].map((letter) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(letter).toString(2).padStart(5, '0')).join('');
     const secret = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => Number.parseInt(byte, 2)));
-    const finished = await post({ token, password: 'a synthetic phrase of some length', code: totpCode(secret, totpStepAt(new Date())), ticket: opened.ticket });
-    expect([finished.statusCode, finished.body]).toEqual([204, '']);
+    return async () => {
+      const finished = await post({ token, password: 'a synthetic phrase of some length', code: totpCode(secret, totpStepAt(new Date())), ticket: opened.ticket });
+      return [finished.statusCode, finished.statusCode === 204 ? '' : (finished.json() as { error: { code: string } }).error.code] as const;
+    };
   };
-  return { database, invite, redeem, close: () => stopApi(result) };
+  const redeem = async (token: string) => expect(await (await open(token))()).toEqual([204, '']);
+  return { database, invite, open, redeem, close: () => stopApi(result) };
 }
 
 describe('an enable and an invite of one sign-in name', () => {
@@ -235,38 +239,124 @@ describe('an enable and an invite of one sign-in name', () => {
   });
 });
 
-describe('a disable and the acceptance of an invite of one name', () => {
-  it('leaves the link dead when the disable is first', async () => {
-    const api = await inviting();
+/** Holds the lock of the name while the calls line up on it in the order given, then lets them run. */
+async function inLine<First, Second>(database: TestDatabase, first: () => Promise<First>, second: () => Promise<Second>): Promise<readonly [First, Second]> {
+  const holder = testPool(database.adminUrl);
+  const held = await holder.connect();
+  const waiting = async (count: number) =>
+    vi.waitFor(async () => expect(await rows(database.adminUrl, `SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`)).toHaveLength(count), { timeout: 10_000 });
+  try {
+    await held.query('BEGIN');
+    await lockSignInName(held, 'sample.person');
+    const earlier = first();
+    await waiting(1);
+    const later = second();
+    await waiting(2);
+    await held.query('COMMIT');
+    return [await earlier, await later];
+  } finally {
+    held.release(true);
+    await holder.end();
+  }
+}
+
+describe('a disable and the acceptance of an invite of one name, both under way', () => {
+  // whatever the database's default, each must see what the one before it committed
+  const repeatableRead = (database: TestDatabase) =>
+    rows(database.adminUrl, `DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET default_transaction_isolation = ''repeatable read''', current_database()); END $$`);
+
+  it('leaves the link dead and makes no account when the disable is first', async () => {
+    const database = await postgres.newDatabase();
+    await repeatableRead(database);
+    const api = await inviting(database);
     try {
-      const invited = await api.invite('sample.person');
+      const finish = await api.open((await api.invite('sample.person')).token);
 
-      const run = await neburyx(api.database, 'user_based', 'disable', 'sample.person');
+      const [run, finished] = await inLine(api.database, () => neburyx(api.database, 'user_based', 'disable', 'sample.person'), finish);
 
-      expect(run.code).toBe(0);
       expect(run.stdout).toMatch(/^invite [0-9a-f-]{36} is revoked\n$/);
-      await expect(api.redeem(invited.token)).rejects.toThrow();
+      expect(finished).toEqual([404, 'NOT_FOUND']);
       expect(await rows(api.database.ownerUrl, `SELECT 1 FROM users WHERE login_name = 'sample.person'`)).toEqual([]);
+      expect(await rows(api.database.ownerUrl, 'SELECT 1 FROM local_credentials')).toEqual([]);
+      expect(await rows(api.database.ownerUrl, `SELECT 1 FROM audit_events WHERE action = 'user.invite.redeem'`)).toEqual([]);
     } finally {
       await api.close();
     }
   });
 
   it.each([
-    ['disabled', 'investigator', 0, 'disabled'],
-    ['refused as the only Administrator', 'administrator', 1, 'active'],
-  ])('acts on the account the acceptance made when that is first: it is %s', async (_name, role, code, status) => {
-    const api = await inviting();
+    ['disabled', 'investigator', { code: 0, stderr: '' }, 'disabled'],
+    ['refused as the only Administrator', 'administrator', { code: 1, stderr: 'this is the last active Administrator, so the account stays active\n' }, 'active'],
+  ])('acts on the account the acceptance made when that is first: it is %s', async (_name, role, answer, status) => {
+    const database = await postgres.newDatabase();
+    await repeatableRead(database);
+    const api = await inviting(database);
     try {
-      const invited = await api.invite('sample.person', role);
-      await api.redeem(invited.token);
+      const finish = await api.open((await api.invite('sample.person', role)).token);
 
-      expect((await neburyx(api.database, 'user_based', 'disable', 'sample.person')).code).toBe(code);
+      const [finished, run] = await inLine(api.database, finish, () => neburyx(api.database, 'user_based', 'disable', 'sample.person'));
 
+      expect(finished).toEqual([204, '']);
+      expect(run).toMatchObject(answer);
       expect(await rows(api.database.ownerUrl, `SELECT status FROM users WHERE login_name = 'sample.person'`)).toEqual([{ status }]);
       expect(await rows(api.database.ownerUrl, `SELECT 1 FROM audit_events WHERE action = 'user.invite.revoke'`)).toEqual([]);
     } finally {
       await api.close();
+    }
+  });
+});
+
+describe('a disable whose events cannot all be written', () => {
+  it.each([
+    ['the invite alone', false, 'user.invite.revoke'],
+    ['an account and its invite, refusing the event of the account', true, 'user.disable'],
+    ['an account and its invite, refusing the event of the invite', true, 'user.invite.revoke'],
+  ])('changes nothing of %s', async (_name, withAccount, refused) => {
+    const api = await inviting();
+    try {
+      expect((await api.invite('sample.person')).code).toBe(0);
+      // the account is put beside the open invite by hand: no command makes both
+      if (withAccount) await account(api.database, 'sample.person');
+      const state = async () => [await rows(api.database.ownerUrl, 'SELECT * FROM users ORDER BY id'), await rows(api.database.ownerUrl, 'SELECT * FROM user_invites'), await rows(api.database.ownerUrl, `SELECT * FROM audit_events WHERE action LIKE 'user.%' ORDER BY id`)];
+      const before = await state();
+      await rows(api.database.ownerUrl, `ALTER TABLE audit_events ADD CONSTRAINT refused_in_this_test CHECK (action <> '${refused}')`);
+
+      const { code, stdout } = await neburyx(api.database, 'user_based', 'disable', 'sample.person');
+
+      expect({ code, stdout }).toEqual({ code: 1, stdout: '' });
+      expect(await state()).toEqual(before);
+    } finally {
+      await api.close();
+    }
+  });
+});
+
+describe('an invite that can no longer be accepted', () => {
+  it.each([
+    ['revoked', 'revoked_at = now()'],
+    ['expired', `created_at = now() - interval '2 days', expires_at = now() - interval '1 day'`],
+  ])('does not stop an enable once %s', async (_name, change) => {
+    const api = await inviting();
+    try {
+      const id = await account(api.database, 'sample.person');
+      expect((await neburyx(api.database, 'user_based', 'disable', 'sample.person')).code).toBe(0);
+      expect((await api.invite('sample.person')).code).toBe(0);
+      await rows(api.database.ownerUrl, `UPDATE user_invites SET ${change}`);
+
+      expect((await neburyx(api.database, 'user_based', 'enable', 'sample.person')).code).toBe(0);
+      expect(await statusOf(api.database, id)).toBe('active');
+    } finally {
+      await api.close();
+    }
+  });
+});
+
+describe('the registered account commands', () => {
+  it.each(['user_based', 'sso'] as const)('print their usage and exit 2 for wrong arguments in mode %s', async (mode) => {
+    const database = await startedAs(mode);
+
+    for (const verb of ['disable', 'enable']) {
+      expect(await neburyx(database, mode, verb)).toEqual({ code: 2, stdout: '', stderr: `usage: neburyx admin ${verb} <sign-in name> | --id <account id> | --email <address>\n` });
     }
   });
 });

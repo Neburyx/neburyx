@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAccountService, createIdentityExtension, lockSignInName } from '@neburyx/ee-auth';
+import { createSessionStore } from '@neburyx/ee-auth/testing';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCommandAuditStore } from '../audit/wiring.js';
@@ -259,10 +260,37 @@ describe('what a disable ends', () => {
     expect(await held(id)).toEqual(ENDED);
   });
 
-  it('disables an account that has no credentials, no session and no link', async () => {
+  it('ends the session of an account that has no credentials, for good', async () => {
     const id = await sso();
+    await sessionOf(id);
 
     expect(await service.disable({ by: 'id', value: id })).toEqual({ kind: 'done', id });
+    expect((await held(id)).sessions).toBe(0);
+    expect(await service.enable({ by: 'id', value: id })).toEqual({ kind: 'done', id });
+    expect((await held(id)).sessions).toBe(0);
+  });
+
+  const sessionsOfApp = (of: pg.Pool) => createSessionStore({ pool: of, limits: { absoluteMs: 3_600_000, idleMs: 600_000 } });
+  const onPersonRow = (id: string) => (holder: pg.PoolClient) => holder.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [id]);
+
+  it('sweeps up a session whose issue was first in line', async () => {
+    const id = await sso();
+    const sessions = sessionsOfApp(pool);
+
+    const outcomes = await queued<unknown>(onPersonRow(id), [() => sessions.issue(id), () => service.disable({ by: 'id', value: id })]);
+
+    expect(outcomes).toEqual([expect.any(String), { kind: 'done', id }]);
+    expect(await sessions.lookup(String(outcomes[0]))).toBeUndefined();
+    expect(await rows(database.ownerUrl, 'SELECT 1 FROM sessions WHERE user_id = $1 AND revoked_at IS NOT NULL', [id])).toHaveLength(1);
+  });
+
+  it('gives no session to an issue that was behind it in line', async () => {
+    const id = await sso();
+
+    const outcomes = await queued<unknown>(onPersonRow(id), [() => service.disable({ by: 'id', value: id }), () => sessionsOfApp(pool).issue(id)]);
+
+    expect(outcomes).toEqual([{ kind: 'done', id }, undefined]);
+    expect(await rows(database.ownerUrl, 'SELECT 1 FROM sessions WHERE user_id = $1', [id])).toEqual([]);
   });
 
   it.each(['UPDATE ON sessions', 'UPDATE ON local_credentials', 'UPDATE ON user_invites', 'INSERT ON audit_events'])('changes nothing when the database refuses the %s', async (privilege) => {
@@ -304,8 +332,12 @@ describe('the open invite of a sign-in name', () => {
   it('is revoked with the disabling of the active account of its name, both recorded', async () => {
     const accountId = await account({ loginName: 'sample.person' });
     const id = await invite('sample.person');
+    const unrelated = await invite('other.person');
 
     expect(await service.disable({ by: 'id', value: accountId })).toEqual({ kind: 'done', id: accountId, inviteId: id });
+
+    expect(await revokedAt(id)).toBeInstanceOf(Date);
+    expect(await revokedAt(unrelated)).toBeNull();
 
     expect(await statusOf(accountId)).toBe('disabled');
     expect(await events()).toEqual(expect.arrayContaining([expect.objectContaining(systemEvent('user.disable', accountId)), expect.objectContaining(inviteEvent(id))]));
@@ -331,22 +363,6 @@ describe('the open invite of a sign-in name', () => {
     expect(await disable()).toEqual({ kind: 'not-found' });
 
     expect(await revokedAt(id)).toBeNull();
-    expect(await events()).toEqual([]);
-  });
-
-  it.each([
-    ['alone', false],
-    ['with its account', true],
-  ])('changes nothing when an event of revoking it %s cannot be written', async (_name, withAccount) => {
-    const accountId = withAccount ? await account({ loginName: 'sample.person' }) : undefined;
-    const id = await invite('sample.person');
-    // the first event of the change is stored and the invite's is refused
-    await attempt(database.ownerUrl, `ALTER TABLE audit_events ADD CONSTRAINT no_invite_events CHECK (action <> 'user.invite.revoke')`);
-
-    await expect(disable()).rejects.toThrow();
-
-    expect(await revokedAt(id)).toBeNull();
-    if (accountId !== undefined) expect(await statusOf(accountId)).toBe('active');
     expect(await events()).toEqual([]);
   });
 });

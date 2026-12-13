@@ -41,7 +41,7 @@ neburyx admin disable jordan.example
 neburyx admin enable jordan.example
 ```
 
-A local account is named by its sign-in name, any account by `--id <account id>`, and an SSO account by `--email <address>`; where several accounts match, the command lists their IDs and changes nothing. Disabling ends every session of the person and revokes their recovery links, and revokes an open invite of the sign-in name, even where no account was made yet. It keeps everything the person saved. Enabling gives back the same account, not the sessions or links. The last active Administrator and the break-glass account cannot be disabled. Both commands exit 0 when done, 1 when refused and 2 for wrong arguments.
+A local account is named by its sign-in name, any account by `--id <account id>`, and an SSO account by `--email <address>`. A sign-in name means the active account that has it where there is one. Where none has it, `disable` revokes the open invite of the name, if there is one. Where several accounts match otherwise, the command lists their IDs and changes nothing. Disabling ends every session of the person and revokes their recovery links, and revokes an open invite of the sign-in name, even where no account was made yet. It keeps everything the person saved. Enabling gives back the same account, not the sessions or links. The last active Administrator and the break-glass account cannot be disabled. Both commands exit 0 when done, 1 when refused and 2 for wrong arguments. If the database does not confirm the change, the command says so and exits 1; run it again to find out.
 
 ## Dev reload
 

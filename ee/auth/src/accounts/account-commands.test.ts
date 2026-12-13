@@ -87,7 +87,7 @@ describe.each(['disable', 'enable'] as const)('neburyx admin %s', (verb) => {
 
 describe('a disable that revokes an invite', () => {
   it.each([
-    [{ kind: 'done', id: ID, inviteId: 'invite-id' }, `account ${ID} is disabled\ninvite invite-id is revoked\n`],
+    [{ kind: 'done', id: ID, inviteId: 'invite-id' }, `account ${ID} is disabled and invite invite-id is revoked\n`],
     [{ kind: 'invite-revoked', inviteId: 'invite-id' }, 'invite invite-id is revoked\n'],
   ] as const)('says so and exits 0 when the outcome is %o', async (outcome, sentences) => {
     const { code, stdout, stderr } = await run('disable', ['sample.person'], outcome);
@@ -118,6 +118,14 @@ describe('a selector that matches several accounts', () => {
 
     expect(stderr).toContain(`  ${ID}  First Sample\n`);
     expect(stderr).toContain('Sample  (Last changed 2026-01-02T03:04:05.000Z)\n');
+  });
+});
+
+describe('a change the database did not confirm', () => {
+  it('exits 1 and says it may or may not have been made', async () => {
+    const { code, stdout, stderr } = await run('disable', ['sample.person'], { kind: 'unconfirmed' });
+
+    expect({ code, stdout, stderr }).toEqual({ code: 1, stdout: '', stderr: 'the database did not confirm the change, so it may or may not have been made; run the command again to find out\n' });
   });
 });
 
