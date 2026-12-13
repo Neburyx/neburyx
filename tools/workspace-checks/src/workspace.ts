@@ -66,6 +66,18 @@ export function eeDependencyViolations(pkg: PackageJson): readonly string[] {
   return RUNTIME_DEPENDENCY_FIELDS.flatMap((field) => Object.keys(pkg[field] ?? {}).filter((name) => EE_PACKAGE.test(name)).map((name) => `${field}: ${name}`));
 }
 
+/** Packages that exist for tests and development, which nothing may depend on at run time. */
+const DEVELOPMENT_ONLY = new Set(['@neburyx/test-idp']);
+
+export function developmentOnlyViolations(pkg: PackageJson): readonly string[] {
+  return RUNTIME_DEPENDENCY_FIELDS.flatMap((field) =>
+    Object.entries(pkg[field] ?? {})
+      // an alias names the package in the version: "workspace:<name>@*" or "npm:<name>@1"
+      .filter(([name, version]) => DEVELOPMENT_ONLY.has(name) || [...DEVELOPMENT_ONLY].some((only) => version.includes(`:${only}@`)))
+      .map(([name]) => `${field}: ${name}`),
+  );
+}
+
 export function rangeViolations(pkg: PackageJson): readonly string[] {
   return dependencyFields.flatMap((field) =>
     Object.entries(pkg[field] ?? {})

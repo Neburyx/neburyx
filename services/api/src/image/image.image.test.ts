@@ -133,6 +133,10 @@ describe('the image as built', () => {
     expect(leftovers).toEqual({ code: 0, stdout: '' });
   });
 
+  it('holds neither the test identity provider nor its library', async () => {
+    expect(await insideImage(`find /app \\( -name 'oidc-provider*' -o -name 'test-idp' \\)`)).toEqual({ code: 0, stdout: '' });
+  });
+
   it('is built in more than one stage, the first of them named builder', () => {
     const stages = readFileSync(dockerfile, 'utf8').split('\n').filter((line) => /^FROM\s/i.test(line));
     expect(stages.length).toBeGreaterThanOrEqual(2);

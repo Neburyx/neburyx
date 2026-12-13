@@ -20,6 +20,7 @@
       "ignoreBinaries": ["openssl"]
     },
     "packages/test-containers": {},
+    "packages/test-idp": {},
     "tools/cancellation-suite": {
       // Imported by the shared assistant helper and the Neo4j server helper of services/api that the suite compiles; the packages are declared so that the suite builds on its own in the image.
       "ignoreDependencies": ["@neburyx/ee-ask", "@neburyx/test-neo4j"]

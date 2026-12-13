@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   enforcesEngines,
+  developmentOnlyViolations,
   eeDependencyViolations,
   handKeptBuildFilters,
   unbuiltRunTargets,
@@ -60,6 +61,14 @@ describe('workspace layout', () => {
     expect(eeDependencyViolations({ name: 'x', [field]: { '@neburyx/ee-audit': 'workspace:*' } })).toEqual([`${field}: @neburyx/ee-audit`]);
     expect(eeDependencyViolations({ name: 'x', devDependencies: { '@neburyx/ee-ask': 'workspace:*' } })).toEqual([]);
     expect(eeDependencyViolations({ name: 'x', [field]: { '@neburyx/contracts': 'workspace:*' } })).toEqual([]);
+  });
+
+  it('has no package that depends on the test identity provider at run time', () => {
+    const named = { '@neburyx/test-idp': 'workspace:*' };
+    expect(developmentOnlyViolations({ name: 'a', dependencies: named })).toEqual(['dependencies: @neburyx/test-idp']);
+    expect(developmentOnlyViolations({ name: 'a', optionalDependencies: { idp: 'workspace:@neburyx/test-idp@*' } })).toEqual(['optionalDependencies: idp']);
+    expect(developmentOnlyViolations({ name: 'a', devDependencies: named })).toEqual([]);
+    expect([repoRoot, ...workspacePackageDirs()].flatMap((dir) => developmentOnlyViolations(readPackageJson(dir)))).toEqual([]);
   });
 
   it('refuses a Node outside the pinned range at install time', () => {

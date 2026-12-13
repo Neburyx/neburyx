@@ -17,6 +17,7 @@ safe on very high-degree nodes. The repo is **pre-release**: the build tooling, 
 | `services/api` | Backend API |
 | `packages/contracts` | API contract and generated client types |
 | `packages/test-containers` | How tests and tools start a container (retries the port-binding timeout) |
+| `packages/test-idp` | An OpenID Connect provider with synthetic people for tests and development, on the loopback address only; `pnpm dev:idp` runs it; no shipped package depends on it (see its README) |
 | `packages/test-neo4j` | How the Neo4j tests reach a Neo4j Enterprise server of their own: the connection, a database per test file, the sweep of leftovers (see its README) |
 | `domain-packs` | Ready-made mapping files, one directory per domain; YAML and Markdown only, no code, and the data files of an `ask/` folder (see its README) |
 | `deploy/docker` | Container image build (`Dockerfile`; see its README) |
@@ -91,6 +92,7 @@ Node 24 LTS (`.nvmrc`; with nvm, `nvm use`) and pnpm through Corepack, at the ve
 | Image tests (builds the image and runs it; needs Docker, takes minutes) | `pnpm test:image` |
 | Compose tests (bring the Community stack up and upgrade it, bring the demo stack up, and the operations suite in `services/api/src/compose/operations.compose.test.ts`: fresh install, rollback by one image tag and a change of a source's login; need Docker, take minutes; each file builds its own images unless `NEBURYX_TEST_IMAGE` and `NEBURYX_TEST_LOADER_IMAGE` name ones built already, as CI does; a file path after the command runs that file only) | `pnpm test:compose [file]` |
 | Run the app locally against your own Neo4j and Postgres, with the API and web app in watch mode (reads the settings file `~/.config/neburyx/dev.env`, or the one `NEBURYX_DEV_CONFIG` names; starts no container and never calls Docker; see `docs/run-locally.md`) | `pnpm dev` |
+| Run the test identity provider for trying single sign-on (prints its issuer, client and synthetic people; `--port`, and `--public-url` for another address of the app; see `packages/test-idp/README.md`) | `pnpm dev:idp` |
 | Run the demo (the product and two synthetic demo graphs; see `deploy/demo/README.md`) | `cd deploy/demo && cp .env.example .env`, fill it in, then `docker compose up --wait` |
 | Browser (UX) tests, after `pnpm build`, `pnpm --filter @neburyx/web build:ux` and `pnpm --filter @neburyx/renderer-spike build:node` (Chromium; `NEBURYX_UX_CHROME` may name an installed Chrome) | `pnpm test:ux` |
 | Driver timeout check (starts Neo4j containers; needs Docker, takes about ten minutes; not in CI) | `pnpm check:driver` |
