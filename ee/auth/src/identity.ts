@@ -1,7 +1,10 @@
 import { fileURLToPath } from 'node:url';
 import type { AuditSink, ExtensionLogger, ProfileExtension, RequestGuard, SignInRoute } from '@neburyx/contracts';
-import pg from 'pg';
 import { z } from 'zod';
+import { createAdminCommand } from './admin/command.js';
+import { readTotpKey } from './authenticator/totp-key.js';
+import { openPool } from './database.js';
+import { inviteSubcommand } from './invites/invite-command.js';
 import { createRequestChecks, type RequestChecks } from './request-proof/check.js';
 import { clearedCookie } from './request-proof/cookies.js';
 import { createRequestGuard } from './request-proof/guard.js';
@@ -71,6 +74,7 @@ export function createIdentityExtension(): ProfileExtension {
     name: 'identity',
     routeGroups: [],
     signInRoutes: [signOut],
+    commands: [createAdminCommand([inviteSubcommand])],
     migrationsDirectory: MIGRATIONS_DIRECTORY,
     attachLogger: (given) => {
       logger = given;
@@ -78,10 +82,14 @@ export function createIdentityExtension(): ProfileExtension {
     attachAudit: (sink) => {
       audit = sink;
     },
-    configure: async (_ai, _env, { signIn }) => {
+    configure: async (_ai, env, { signIn }) => {
       if (signIn === undefined) return { ok: false, problems: ['server.public_url is required where auth.mode is set'] };
       const session = parseSessionSettings(signIn.session);
       if (!session.ok) return { ok: false, problems: session.keys.map((key) => `${key} is not a value that is allowed`) };
+      if (signIn.mode === 'user_based') {
+        if (signIn.totpKeyEnv === undefined) return { ok: false, problems: ['auth.totp_key_env is required where auth.mode is user_based'] };
+        if (readTotpKey(signIn.totpKeyEnv, env) === undefined) return { ok: false, problems: ['the variable auth.totp_key_env names must hold 32 bytes in base64'] };
+      }
       const { origin, protocol } = new URL(signIn.publicOrigin);
       const preSession = createPreSessionValues();
       configured = { https: protocol === 'https:', limits: session.limits, checks: createRequestChecks({ origin, preSession }), preSession };
@@ -94,15 +102,7 @@ export function createIdentityExtension(): ProfileExtension {
     },
     maintenanceTasks: () => [sessionCleanupTask(store)],
     openStores: (context) => {
-      const pool = new pg.Pool({
-        connectionString: context.databaseUrl,
-        max: POOL_SIZE,
-        ...(context.connectionStream === undefined ? {} : { stream: context.connectionStream }),
-        connectionTimeoutMillis: context.connectionTimeoutMs,
-        statement_timeout: context.statementTimeoutMs,
-        query_timeout: context.queryTimeoutMs,
-      });
-      pool.on('error', context.onConnectionError);
+      const pool = openPool(context, POOL_SIZE);
       opened = createSessionStore({ pool, limits: settled().limits });
       let closing: Promise<void> | undefined;
       return { close: () => (closing ??= pool.end()) };

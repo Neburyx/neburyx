@@ -19,6 +19,7 @@ import { assembleGate } from './gate/assemble.js';
 import { DEFAULT_BUDGETS } from './gate/budgets.js';
 import { communitySeams } from './seams/community-seams.js';
 import { createNeo4jExecutor } from './sources/executor.js';
+import { TOTP_ENVIRONMENT, USER_BASED } from './testing/totp-key.js';
 import { fakeDrivers } from './testing/fake-source-driver.js';
 import { mappingOf, sourceWith } from './testing/gate-fixtures.js';
 import { LOCAL_PRINCIPAL, TestExecutor } from './testing/gate.js';
@@ -175,7 +176,7 @@ describe('a mode in a build with sign-in code', () => {
   afterAll(() => rmSync(folder, { recursive: true, force: true }));
   const fileWith = (mode: string | undefined): string => {
     const file = join(folder, `${mode ?? 'none'}.yaml`);
-    writeFileSync(file, stringify({ ...(mode === undefined ? {} : { auth: { mode }, server: { public_url: 'http://localhost:8080' } }), sources: [] }));
+    writeFileSync(file, stringify({ ...(mode === undefined ? {} : { auth: mode === 'user_based' ? USER_BASED : { mode }, server: { public_url: 'http://localhost:8080' } }), sources: [] }));
     return file;
   };
 
@@ -186,7 +187,7 @@ describe('a mode in a build with sign-in code', () => {
     const loader: ExtensionLoader = { load: async () => ((loads += 1), { name: 'fake', routeGroups: [] }), ...(loadIdentity === undefined ? {} : { loadIdentity: () => (steps.push('loaded'), loadIdentity()) }) };
     const openStore = vi.fn((...args: Parameters<typeof memoryAppStore>) => (steps.push('store'), memoryAppStore(...args)));
     const started = io({ portOverride: 0, extensionLoader: loader, openStore, logger: pino({ level: 'info' }, { write: (line: string) => void lines.push(line) }) });
-    return { ...started, lines, steps, openStore, loads: () => loads, env: { ...DATABASE_ENV, NEBURYX_CONFIG: fileWith(mode), ...env } };
+    return { ...started, lines, steps, openStore, loads: () => loads, env: { ...DATABASE_ENV, NEBURYX_CONFIG: fileWith(mode), ...TOTP_ENVIRONMENT, ...env } };
   }
 
   const identityWith = (more: Partial<ProfileExtension>): (() => Promise<ProfileExtension>) => async () => ({ ...createIdentityExtension(), ...more });

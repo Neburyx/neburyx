@@ -233,6 +233,8 @@ interface AuthSettings {
   readonly organization?: string;
   /** The `auth.session` block as written; read by the sign-in code. */
   readonly session?: unknown;
+  /** The environment variable that holds the key of the authenticator secrets. */
+  readonly totp_key_env?: string;
 }
 
 export interface MappingModel {

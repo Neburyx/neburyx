@@ -9,6 +9,7 @@ import { readStoredIdentityMode } from '../db/identity-repository.js';
 import { CONNECTION_TIMEOUT_MS, createPool } from '../db/pool.js';
 import { IdentityModeMismatchError } from '../identity/errors.js';
 import { identityModeOf, signInFactsOf } from '../identity/mode.js';
+import { parseServerSettings } from '../identity/server-settings.js';
 import { uuidv7 } from '../identity/uuid.js';
 import { MappingError } from '../mapping/diagnostics.js';
 import { loadMappingFile } from '../mapping/load.js';
@@ -71,8 +72,12 @@ export const openCommandDeployment: OpenCommandDeployment = async (env, loader, 
     auditWriteTimeoutMs,
     onWriteRefused: ignore,
   });
+  const server = parseServerSettings(mapping.server);
+  const publicOrigin = server.ok ? server.settings.publicAddress?.origin : undefined;
+  const totpKeyEnv = mapping.auth?.totp_key_env;
+  const signIn = { ...(publicOrigin === undefined ? {} : { publicOrigin }), ...(totpKeyEnv === undefined ? {} : { totpKeyEnv }) };
   return {
-    deployment: { identityMode: configured, organization: signInFactsOf(mapping).organization, database, audit: audit.sink, ...(terminal === undefined ? {} : { terminal }) },
+    deployment: { identityMode: configured, organization: signInFactsOf(mapping).organization, ...(configured === 'none' || Object.keys(signIn).length === 0 ? {} : { signIn }), database, audit: audit.sink, ...(terminal === undefined ? {} : { terminal }) },
     close: () => audit.close(),
   };
 };

@@ -366,7 +366,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     identity = loaded.extension;
     try {
       identity.attachLogger?.(io.logger);
-      const outcome = await identity.configure?.({}, env, { sourceIds: mapping.sources.map((source) => source.id), signIn: { publicOrigin: read.origin, ...(mapping.auth?.session === undefined ? {} : { session: mapping.auth.session }) } });
+      const outcome = await identity.configure?.({}, env, { sourceIds: mapping.sources.map((source) => source.id), signIn: { mode: identityMode, publicOrigin: read.origin, ...(mapping.auth?.session === undefined ? {} : { session: mapping.auth.session }), ...(mapping.auth?.totp_key_env === undefined ? {} : { totpKeyEnv: mapping.auth.totp_key_env }) } });
       if (outcome !== undefined && !outcome.ok) {
         for (const problem of outcome.problems) io.stderr.write(`invalid configuration: ${problem}\n`);
         return { exitCode: 1 };

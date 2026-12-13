@@ -475,8 +475,8 @@ export interface ConfigureContext {
   readonly retention?: { readonly evidencePacksDays?: number };
   /** The types of each source with the description the mapping gives each, so that the extension can say at start-up which descriptions it will not use. */
   readonly typeDescriptions?: Readonly<Record<string, TypeDescriptions>>;
-  /** For the sign-in code: the origin browsers use, as `server.public_url` gave it, and the `auth.session` block as written. */
-  readonly signIn?: { readonly publicOrigin: string; readonly session?: unknown };
+  /** For the sign-in code: the mode, the origin browsers use, as `server.public_url` gave it, the `auth.session` block as written and the name of the variable `auth.totp_key_env` gives. */
+  readonly signIn?: { readonly mode: IdentityMode; readonly publicOrigin: string; readonly session?: unknown; readonly totpKeyEnv?: string };
 }
 
 export interface ConfigureWarning {
@@ -547,6 +547,8 @@ export interface ExtensionCommandDeployment {
   /** The mode the database stores, which is the one the configuration names. */
   readonly identityMode: IdentityMode;
   readonly organization: string | null;
+  /** The settings of sign-in a command needs; absent where no mode is set, and each part absent when the configuration does not give it or it is not allowed. */
+  readonly signIn?: { readonly publicOrigin?: string; readonly totpKeyEnv?: string };
   readonly database: StoreContext;
   /** Resolves only once the row is committed; with `options.transaction` it is inserted through the command's transaction and commits or rolls back with it. */
   readonly audit: AuditSink;

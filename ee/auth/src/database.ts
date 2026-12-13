@@ -1,0 +1,41 @@
+import { auditTransaction, type AuditTransaction, type StoreContext } from '@neburyx/contracts';
+import pg from 'pg';
+
+export function openPool(context: StoreContext, size: number = context.poolSize): pg.Pool {
+  const pool = new pg.Pool({
+    connectionString: context.databaseUrl,
+    max: size,
+    ...(context.connectionStream === undefined ? {} : { stream: context.connectionStream }),
+    connectionTimeoutMillis: context.connectionTimeoutMs,
+    statement_timeout: context.statementTimeoutMs,
+    query_timeout: context.queryTimeoutMs,
+  });
+  pool.on('error', context.onConnectionError);
+  return pool;
+}
+
+/**
+ * Commits what `work` did, or rolls it back where it throws or `keep` wants none of the result. A COMMIT that answers anything else is a failure: an aborted transaction answers `ROLLBACK` without an
+ * error. What an audit event recorded through `transaction` leaves outside the database is sent only after the commit.
+ */
+export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClient, transaction: AuditTransaction) => Promise<T>, keep: (result: T) => boolean = () => true): Promise<T> {
+  const client = await pool.connect();
+  let broken = false;
+  try {
+    await client.query('BEGIN');
+    const { transaction, committed } = auditTransaction((text, values) => client.query(text, values as unknown[] | undefined));
+    const result = await work(client, transaction);
+    if (!keep(result)) {
+      await client.query('ROLLBACK');
+      return result;
+    }
+    const { command } = await client.query('COMMIT');
+    if (!committed(command)) throw new Error('the transaction did not commit');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => (broken = true));
+    throw error;
+  } finally {
+    client.release(broken);
+  }
+}

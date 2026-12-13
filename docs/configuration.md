@@ -15,6 +15,18 @@ Where `auth.mode` is set, `server.public_url` must be set too; the keys of `serv
 
 Give the public address a host name of its own: browsers do not separate cookies by port, so another service on the same name shares its trust. Loopback `http` assumes that every program on the machine is trusted.
 
+With `auth.mode: user_based`, `auth.totp_key_env` names the environment variable that holds the key of the authenticator secrets: 32 random bytes in base64, as `openssl rand -base64 32` prints. The application does not start without it. Keep it with your other secrets and keep a copy: with another key, no stored authenticator can be read.
+
+### Invite a person
+
+In user-based mode the first accounts are made with invites, issued on the host by someone who can run commands there:
+
+```bash
+neburyx admin invite --role administrator --name "Jordan Example" jordan.example
+```
+
+In a container, run `node entrypoint.mjs admin invite ...` in the `api` service. The command needs the settings the application starts with (`NEBURYX_CONFIG`, `DATABASE_URL` and the key variable), after the application has started once. It prints a link that works once, for 24 hours. Whoever holds the link can set up the account, so send it to the person on a channel you trust. The sign-in name is 3 to 64 of `a-z 0-9 . _ @ -`. No page accepts the link yet.
+
 ## Dev reload
 
 `NEBURYX_DEV=1` makes the API read the mapping file (`NEBURYX_CONFIG`) again when it is saved, so a change shows in the running app with no restart; unset (the default) reads the file once, at start. Any other value is refused when the API starts. It is for development: no shipped file sets it, and it is not for production. The mapping guide describes what a save does and what is refused.

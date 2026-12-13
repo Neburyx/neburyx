@@ -128,6 +128,7 @@ The top-level `auth` block says how a person is identified. It is not the `auth`
 |---|---|---|
 | `mode` | no | `user_based` for accounts kept in Neburyx, or `sso` for the organization's identity provider |
 | `organization` | no | The organization's name, 1 to 300 characters. It is shown to visitors who have not signed in, so do not put anything private in it |
+| `totp_key_env` | no | The name of the environment variable that holds the key of the authenticator secrets. `user_based` does not start without it; see [configuration](configuration.md#sign-in) |
 | `session` | no | How long a sign-in lasts: `idle_minutes` (5 to 720, 30 by default) and `absolute_hours` (up to 168, 12 by default, never shorter than the idle limit) |
 
 ```yaml

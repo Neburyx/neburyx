@@ -1,19 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { createIdentityExtension } from './index.js';
 
-const configure = async (signIn: { publicOrigin: string; session?: unknown } | undefined) => {
+const KEY = Buffer.alloc(32, 7).toString('base64');
+
+const configure = async (signIn: { publicOrigin: string; session?: unknown; mode?: 'sso' | 'user_based'; totpKeyEnv?: string } | undefined, env: Record<string, string> = {}) => {
   const extension = createIdentityExtension();
-  const outcome = await extension.configure?.({}, {}, { sourceIds: [], ...(signIn === undefined ? {} : { signIn }) });
+  const outcome = await extension.configure?.({}, env, { sourceIds: [], ...(signIn === undefined ? {} : { signIn: { mode: 'sso', ...signIn } }) });
   return { extension, outcome };
 };
 
 describe('the sign-in extension', () => {
-  it('adds no ordinary route and no AI or evidence member, and one sign-in route', () => {
+  it('adds no ordinary route and no AI or evidence member, one sign-in route and the admin command', () => {
     const extension = createIdentityExtension();
 
     expect(extension.routeGroups).toEqual([]);
     expect(extension.signInRoutes?.map((route) => [route.method, route.url, route.permission, route.withoutRole])).toEqual([['POST', '/v1/auth/logout', 'principal', true]]);
-    for (const member of ['askClassifier', 'caseSummarizer', 'evidencePacks', 'aiAvailability', 'commands'] as const) expect(extension[member]).toBeUndefined();
+    for (const member of ['askClassifier', 'caseSummarizer', 'evidencePacks', 'aiAvailability'] as const) expect(extension[member]).toBeUndefined();
+    expect(extension.commands?.map((command) => [command.name, command.needsDeployment])).toEqual([['admin', true]]);
   });
 
   it('names nobody for a request with no session cookie, so none is taken for the local person', async () => {
@@ -33,5 +36,24 @@ describe('the sign-in extension', () => {
     const { outcome } = await configure(signIn);
 
     expect(outcome).toEqual({ ok: false, problems: [expect.stringContaining(key)] });
+  });
+
+  const userBased = { publicOrigin: 'https://nbx.example', mode: 'user_based', totpKeyEnv: 'AUTHENTICATOR_KEY' } as const;
+
+  it.each([
+    ['no setting', { publicOrigin: 'https://nbx.example', mode: 'user_based' } as const, {}],
+    ['the variable unset', userBased, {}],
+    ['a key of 31 bytes', userBased, { AUTHENTICATOR_KEY: Buffer.alloc(31, 7).toString('base64') }],
+    ['a value that is not base64', userBased, { AUTHENTICATOR_KEY: 'a-secret-that-is-no-key' }],
+  ])('does not configure user-based sign-in with %s, and names the setting and no value', async (_, signIn, env) => {
+    const { outcome } = await configure(signIn, env);
+
+    expect(outcome).toEqual({ ok: false, problems: [expect.stringContaining('auth.totp_key_env')] });
+    for (const value of Object.values(env)) expect(JSON.stringify(outcome)).not.toContain(value);
+  });
+
+  it('configures user-based sign-in with a key of 32 bytes, and single sign-on with none', async () => {
+    expect((await configure(userBased, { AUTHENTICATOR_KEY: KEY })).outcome).toEqual({ ok: true });
+    expect((await configure({ publicOrigin: 'https://nbx.example', mode: 'sso' })).outcome).toEqual({ ok: true });
   });
 });

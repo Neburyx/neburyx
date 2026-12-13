@@ -17,6 +17,7 @@ import { clearRegisteredExtension } from '../profile/extension.js';
 import { rows, runInProcess, testPool } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { startApi, stopApi, webRoot } from '../testing/start-api.js';
+import { TOTP_ENVIRONMENT, USER_BASED } from '../testing/totp-key.js';
 
 const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
 const ALICE = '0192f000-0000-7000-8000-000000000001';
@@ -45,7 +46,7 @@ function mappingFile(name: string, content: Record<string, unknown>): string {
   return path;
 }
 
-const LOOPBACK = mappingFile('loopback', { auth: { mode: 'user_based' }, server: { public_url: ORIGIN } });
+const LOOPBACK = mappingFile('loopback', { auth: USER_BASED, server: { public_url: ORIGIN } });
 
 async function migrated(): Promise<TestDatabase> {
   const database = await postgres.newDatabase();
@@ -59,7 +60,7 @@ async function running(file = LOOPBACK, build: typeof SIGN_IN_BUILD = SIGN_IN_BU
   const database = await migrated();
   let logged = '';
   const logger = pino({ level: 'trace' }, { write: (line: string) => (logged += line) });
-  const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file }, undefined, { ...build, logger });
+  const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT }, undefined, { ...build, logger });
   if (result.exitCode !== 0) throw new Error(stderr);
   await rows(database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name, role) VALUES ('${ALICE}', 'local', 'alice', 'Alice', 'investigator'), ('${BEA}', 'local', 'bea', 'Bea', NULL)`);
   const parsed = parseSessionSettings({});
@@ -304,7 +305,7 @@ describe('a sign-in through a reverse proxy on a socket', () => {
   it('makes a session whose cookie the next requests carry, and reports the hop the proxy saw', async () => {
     let issue = async (_refuse: boolean): Promise<string | undefined> => undefined;
     const addresses: (string | undefined)[] = [];
-    const api = await running(mappingFile('socket-proxy', { auth: { mode: 'user_based' }, server: { public_url: 'https://nbx.example', trusted_proxies: ['127.0.0.1'] } }), buildThatSignsIn((refuse) => issue(refuse), addresses));
+    const api = await running(mappingFile('socket-proxy', { auth: USER_BASED, server: { public_url: 'https://nbx.example', trusted_proxies: ['127.0.0.1'] } }), buildThatSignsIn((refuse) => issue(refuse), addresses));
     const parsed = parseSessionSettings({});
     if (!parsed.ok) throw new Error('the default limits are invalid');
     const pool = testPool(api.database.appUrl);
@@ -349,7 +350,7 @@ describe('a sign-in through a reverse proxy on a socket', () => {
   });
 
   it('is refused through a proxy the settings do not name', async () => {
-    const api = await running(mappingFile('untrusted-proxy', { auth: { mode: 'user_based' }, server: { public_url: 'https://nbx.example' } }));
+    const api = await running(mappingFile('untrusted-proxy', { auth: USER_BASED, server: { public_url: 'https://nbx.example' } }));
     const proxy = await proxyTo((api.app.server.address() as AddressInfo).port, () => 'https', () => '203.0.113.4');
 
     const facts = await through(proxy.port, '/v1/auth/sign-in', { 'x-neburyx-proof-request': '1' });
