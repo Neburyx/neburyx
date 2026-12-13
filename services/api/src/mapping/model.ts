@@ -1,4 +1,4 @@
-import type { AiSettings, IdentityMode, FilterKind, IconKey, PatternDefinition, PiiClass, PresetTemplate, ScreeningRoles, StyleOperator, StyleTone, StyleValue } from '@neburyx/contracts';
+import type { AiSettings, IdentityMode, SsoSettings, FilterKind, IconKey, PatternDefinition, PiiClass, PresetTemplate, ScreeningRoles, StyleOperator, StyleTone, StyleValue } from '@neburyx/contracts';
 import { buildLinkAddress } from './link-address.js';
 
 /** The most properties a source may list under `search` in all its entity types: each is a branch of the one search read. */
@@ -237,6 +237,7 @@ interface AuthSettings {
   readonly totp_key_env?: string;
   readonly lockout?: unknown;
   readonly sign_in_limits?: unknown;
+  readonly sso?: SsoSettings;
 }
 
 export interface MappingModel {

@@ -3,6 +3,7 @@ import { acceptTotpStep, createHashingQueue, createMemoryLoginChallenges, passwo
 import { describe, expect, it, vi } from 'vitest';
 import { testPool } from '../testing/database.js';
 import { codeOf, HOST, LOGIN, MFA, ORIGIN, PASSWORD, SECURE_ORIGIN, useSignInRig, WRONG_PASSWORD, wrongCodeOf } from '../testing/sign-in-rig.js';
+import { authBlockOf } from '../testing/sign-in-mapping.js';
 import { TOTP_KEY, USER_BASED } from '../testing/totp-key.js';
 
 const rig = useSignInRig({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
@@ -11,7 +12,7 @@ const { mappingFile, opened } = rig;
 // these cases sign in far more often than a person does; the limits have their own file
 const USERS_AUTH = { ...USER_BASED, sign_in_limits: { per_name: 100, per_address: 1000 } };
 const USERS = mappingFile('users', { auth: USERS_AUTH, server: { public_url: ORIGIN } });
-const SSO = mappingFile('sso', { auth: { mode: 'sso' }, server: { public_url: ORIGIN } });
+const SSO = mappingFile('sso', { auth: authBlockOf('sso'), server: { public_url: ORIGIN } });
 const NONE = mappingFile('none', {});
 // requests of the tests come from 127.0.0.1, which stands for the proxy that ends TLS
 const SECURE = mappingFile('secure', { auth: USERS_AUTH, server: { public_url: SECURE_ORIGIN, trusted_proxies: ['127.0.0.1/32'] } });

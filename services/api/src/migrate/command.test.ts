@@ -2,8 +2,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProfileExtension } from '@neburyx/contracts';
+import { createIdentityExtension } from '@neburyx/ee-auth';
 import { stringify } from 'yaml';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { authBlockOf } from '../testing/sign-in-mapping.js';
 
 const applied = vi.hoisted(() => ({ calls: [] as { eeDirectory?: string }[] }));
 vi.mock('./run.js', () => ({ migrate: async (options: { eeDirectory?: string }) => (applied.calls.push({ ...(options.eeDirectory === undefined ? {} : { eeDirectory: options.eeDirectory }) }), { status: 'done', applied: [] }) }));
@@ -36,7 +38,7 @@ async function run(env: Record<string, string>) {
 describe('the migrate command and a mode this build cannot serve', () => {
   it.each(['sso', 'user_based'])('stops for %s as the start does, applying nothing', async (mode) => {
     const path = join(folder, `${mode}.yaml`);
-    writeFileSync(path, stringify({ auth: { mode }, sources: [] }));
+    writeFileSync(path, stringify({ auth: authBlockOf(mode), sources: [] }));
     const result = await run({ NEBURYX_CONFIG: path });
     expect([result.code, result.err]).toEqual([1, 'invalid configuration: auth.mode is set but this build has no sign-in code\n']);
     expect(applied.calls).toEqual([]);
@@ -48,7 +50,7 @@ describe('the migrate command with a sign-in mode', () => {
   const identity: ProfileExtension = { name: 'identity', routeGroups: [], migrationsDirectory: IDENTITY_FOLDER };
   const modeFile = (mode: string): string => {
     const path = join(folder, `migrate-${mode}.yaml`);
-    writeFileSync(path, stringify({ ...(mode === 'none' ? {} : { auth: { mode } }), sources: [] }));
+    writeFileSync(path, stringify({ ...(mode === 'none' ? {} : { auth: authBlockOf(mode) }), sources: [] }));
     return path;
   };
 
@@ -65,6 +67,14 @@ describe('the migrate command with a sign-in mode', () => {
     expect([result.code, result.features]).toEqual([0, 0]);
     expect(applied.calls).toEqual([{ eeDirectory: IDENTITY_FOLDER }]);
     expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('needs no client secret: the sign-in code is loaded and not configured', async () => {
+    const configure = vi.fn(createIdentityExtension().configure);
+    const result = await migrating('sso', async () => ({ ...createIdentityExtension(), configure, migrationsDirectory: IDENTITY_FOLDER }));
+    expect([result.code, result.err]).toEqual([0, '']);
+    expect(configure).not.toHaveBeenCalled();
+    expect(applied.calls).toEqual([{ eeDirectory: IDENTITY_FOLDER }]);
   });
 
   it('stops when the sign-in code cannot be loaded, applying nothing and printing nothing of the error', async () => {

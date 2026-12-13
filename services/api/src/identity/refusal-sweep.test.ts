@@ -77,7 +77,7 @@ async function aiApp(resolver: PrincipalResolver): Promise<Started> {
 
 /** An installation with a mode and the sign-in code mounted; who a request names is the test's to say (the code's own resolver names nobody, which its unit tests show). */
 function signInApp(mode: 'sso' | 'user_based', resolver: PrincipalResolver, audit: AuditSink, extension?: AppOptions['extension']): Promise<Started> {
-  return coreApp(resolver, audit, extension, { identity: createIdentityExtension(), mapping: { ...mapping, auth: { mode } } });
+  return coreApp(resolver, audit, extension, { identity: createIdentityExtension(), mapping: { ...mapping, auth: mode === 'sso' ? { mode, sso: { issuer: 'https://id.example.test', clientId: 'neburyx', clientSecretEnv: 'OIDC_CLIENT_SECRET' } } : { mode } } });
 }
 
 interface Answer {

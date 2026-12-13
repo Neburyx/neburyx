@@ -20,6 +20,7 @@ import { createPreSessionValues } from './request-proof/pre-session.js';
 import { sessionCleanupTask } from './sessions/cleanup-task.js';
 import { createSessionResolver } from './sessions/resolver.js';
 import { parseSessionSettings, type SessionLimits } from './sessions/settings.js';
+import { configureSignIn } from './settings.js';
 import { createSessionStore, type SessionStore } from './sessions/store.js';
 import { parseThrottlingSettings } from './sign-in-limits/settings.js';
 import { createMemorySignInThrottle, type SignInThrottle } from './sign-in-limits/throttle.js';
@@ -124,6 +125,8 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
       if (signIn === undefined) return { ok: false, problems: ['server.public_url is required where auth.mode is set'] };
       const session = parseSessionSettings(signIn.session);
       if (!session.ok) return { ok: false, problems: session.keys.map((key) => `${key} is not a value that is allowed`) };
+      const provider = configureSignIn(env, signIn);
+      if (!provider.ok) return provider;
       let accounts: Configured['accounts'];
       if (signIn.mode === 'user_based') {
         if (signIn.totpKeyEnv === undefined) return { ok: false, problems: ['auth.totp_key_env is required where auth.mode is user_based'] };

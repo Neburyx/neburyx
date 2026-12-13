@@ -1,5 +1,5 @@
 import { RESERVED_SOURCE_IDS } from './reserved-source-ids.js';
-import { addressableTextOfAtMost, aiSettingsSchema, BUILT_IN_DEFINITION_LIMITS, FILTER_KINDS, iconKeySchema, MAX_CASE_REF_LENGTH, MAX_PROPERTY_LABEL, MAX_PROPERTY_UNIT, MAX_STABLE_ID_LENGTH, MAX_STYLE_LABEL, PII_CLASSES, presetTemplateSchema, STYLE_OPERATORS, type PiiClass, SIGN_IN_MODES } from '@neburyx/contracts';
+import { addressableTextOfAtMost, aiSettingsSchema, BUILT_IN_DEFINITION_LIMITS, FILTER_KINDS, iconKeySchema, MAX_CASE_REF_LENGTH, MAX_PROPERTY_LABEL, MAX_PROPERTY_UNIT, MAX_STABLE_ID_LENGTH, MAX_STYLE_LABEL, PII_CLASSES, presetTemplateSchema, STYLE_OPERATORS, type PiiClass, SIGN_IN_MODES, isProviderAddress } from '@neburyx/contracts';
 import { z } from 'zod';
 import { isWellFormed } from '../reference/well-formed.js';
 import { budgetsSchema } from './budgets.js';
@@ -263,7 +263,16 @@ export const sourceConnectionSchema = sourceSchema.pick({ id: true, uri: true, d
 
 /** How a person is identified. With no `mode` there is no sign-in, and `organization` alone changes nothing. */
 // `server`, `auth.session`, `auth.lockout` and `auth.sign_in_limits` are read only where a mode is set, by the code that uses them, which names a bad key and never its value
-const authSettingsSchema = z.strictObject({ mode: z.enum(SIGN_IN_MODES).optional(), organization: description.optional(), session: z.unknown().optional(), lockout: z.unknown().optional(), sign_in_limits: z.unknown().optional(), totp_key_env: envName.optional() });
+const ssoSettingsSchema = z.strictObject({
+  issuer: z.string().max(2048).refine((address) => isProviderAddress(address) && !address.includes('?'), { message: 'must be an https address, or http on this machine, with no user name, password, query or fragment' }),
+  client_id: name.refine((text) => !/[\u0000-\u001f\u007f-\u009f]/.test(text), { message: 'must hold no control character' }),
+  client_secret_env: envName,
+});
+
+const authSettingsSchema = z.strictObject({ mode: z.enum(SIGN_IN_MODES).optional(), organization: description.optional(), session: z.unknown().optional(), lockout: z.unknown().optional(), sign_in_limits: z.unknown().optional(), totp_key_env: envName.optional(), sso: ssoSettingsSchema.optional() }).superRefine((auth, context) => {
+  if (auth.mode === 'sso' && auth.sso === undefined) context.addIssue({ code: 'custom', path: ['sso'], message: 'is required when mode is sso' });
+  if (auth.mode !== 'sso' && auth.sso !== undefined) context.addIssue({ code: 'custom', path: ['sso'], message: 'is allowed only when mode is sso' });
+});
 
 export const mappingFileSchema = z.strictObject({ sources: z.array(sourceSchema), retention: retentionSchema.optional(), ai: aiSettingsSchema.optional(), auth: authSettingsSchema.optional(), server: z.unknown().optional() });
 

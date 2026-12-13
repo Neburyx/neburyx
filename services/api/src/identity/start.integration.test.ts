@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { createAppStore } from '../app-store.js';
 import { runCli } from '../testing/cli.js';
 import { rows } from '../testing/database.js';
+import { authBlockOf, SSO_SECRET_ENV } from '../testing/sign-in-mapping.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { startApi, stopApi, webRoot } from '../testing/start-api.js';
 import { TOTP_ENVIRONMENT, USER_BASED } from '../testing/totp-key.js';
@@ -110,7 +111,7 @@ const modeFolder = mkdtempSync(join(tmpdir(), 'nbx-mode-'));
 afterAll(() => rmSync(modeFolder, { recursive: true, force: true }));
 function modeFile(mode: IdentityMode): string {
   const path = join(modeFolder, `${mode}.yaml`);
-  writeFileSync(path, stringify({ auth: mode === 'user_based' ? USER_BASED : { mode }, server: { public_url: 'http://localhost:8080' }, sources: [] }));
+  writeFileSync(path, stringify({ auth: mode === 'user_based' ? USER_BASED : authBlockOf(mode), server: { public_url: 'http://localhost:8080' }, sources: [] }));
   return path;
 }
 const SIGN_IN_BUILD = { extensionLoader: { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => createIdentityExtension() } };
@@ -168,7 +169,7 @@ describe('the identity mode of a database', () => {
   it('lets only the server whose mode is stored listen when two start at once on an empty database', async () => {
     const database = await migrated();
     const modes = ['sso', 'user_based'] as const;
-    const started = await Promise.all(modes.map((mode) => startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: modeFile(mode), ...TOTP_ENVIRONMENT }, undefined, SIGN_IN_BUILD)));
+    const started = await Promise.all(modes.map((mode) => startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: modeFile(mode), ...TOTP_ENVIRONMENT, ...SSO_SECRET_ENV }, undefined, SIGN_IN_BUILD)));
     const [{ identity_mode: stored }] = z.tuple([z.object({ identity_mode: z.enum(modes) })]).parse(await rows(database.ownerUrl, 'SELECT identity_mode FROM deployment'));
     for (const [index, mode] of modes.entries()) {
       const { result, stderr } = started[index] ?? { result: { exitCode: 1 } as const, stderr: '' };

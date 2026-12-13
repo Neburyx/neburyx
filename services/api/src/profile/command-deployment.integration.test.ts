@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAppStore } from '../app-store.js';
 import { runMigrateCommand } from '../migrate/command.js';
 import { runCli } from '../testing/cli.js';
+import { authBlockOf } from '../testing/sign-in-mapping.js';
 import { rows } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { runExtensionCommand } from './extension-command.js';
@@ -28,7 +29,7 @@ afterAll(async () => {
 
 function mappingFile(mode: IdentityMode): string {
   const path = join(folder, `${mode}.yaml`);
-  writeFileSync(path, mode === 'none' ? 'sources: []\n' : `auth: {"mode": "${mode}", "organization": "Example Organization"}\nsources: []\n`);
+  writeFileSync(path, mode === 'none' ? 'sources: []\n' : `auth: ${JSON.stringify(authBlockOf(mode, { organization: 'Example Organization' }))}\nsources: []\n`);
   return path;
 }
 

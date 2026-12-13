@@ -16,6 +16,7 @@ import { registeredRoutesOf } from '../app.js';
 import { clearRegisteredExtension } from '../profile/extension.js';
 import { rows, runInProcess, testPool } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
+import { authBlockOf, SSO_SECRET_ENV } from '../testing/sign-in-mapping.js';
 import { startApi, stopApi, webRoot } from '../testing/start-api.js';
 import { TOTP_ENVIRONMENT, USER_BASED } from '../testing/totp-key.js';
 
@@ -60,7 +61,7 @@ async function running(file = LOOPBACK, build: typeof SIGN_IN_BUILD = SIGN_IN_BU
   const database = await migrated();
   let logged = '';
   const logger = pino({ level: 'trace' }, { write: (line: string) => (logged += line) });
-  const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT }, undefined, { ...build, logger });
+  const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT, ...SSO_SECRET_ENV }, undefined, { ...build, logger });
   if (result.exitCode !== 0) throw new Error(stderr);
   await rows(database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name, role) VALUES ('${ALICE}', 'local', 'alice', 'Alice', 'investigator'), ('${BEA}', 'local', 'bea', 'Bea', NULL)`);
   const parsed = parseSessionSettings({});
@@ -250,7 +251,7 @@ describe('signing out', () => {
 
 describe('behind a proxy that ends TLS', () => {
   it('gives the proofs before a session and takes the session cookie of https', async () => {
-    const api = await running(mappingFile('proxy', { auth: { mode: 'sso' }, server: { public_url: 'https://nbx.example', trusted_proxies: ['127.0.0.1'] } }));
+    const api = await running(mappingFile('proxy', { auth: authBlockOf('sso'), server: { public_url: 'https://nbx.example', trusted_proxies: ['127.0.0.1'] } }));
     const forwarded = { host: 'nbx.example', 'x-forwarded-proto': 'https' };
 
     const facts = await api.app.inject({ url: '/v1/auth/sign-in', headers: { ...forwarded, 'x-neburyx-proof-request': '1' } });
@@ -404,13 +405,13 @@ describe('the start', () => {
   });
 
   it.each([
-    ['no public URL', { auth: { mode: 'sso' } }, {}, 'server.public_url'],
-    ['an idle limit that is not a number', { auth: { mode: 'sso', session: { idle_minutes: 'long' } }, server: { public_url: ORIGIN } }, {}, 'auth.session.idle_minutes'],
-    ['a cleartext listener open to other machines', { auth: { mode: 'sso' }, server: { public_url: ORIGIN } }, { NEBURYX_HOST: '0.0.0.0' }, 'loopback'],
+    ['no public URL', { auth: authBlockOf('sso') }, {}, 'server.public_url'],
+    ['an idle limit that is not a number', { auth: authBlockOf('sso', { session: { idle_minutes: 'long' } }), server: { public_url: ORIGIN } }, {}, 'auth.session.idle_minutes'],
+    ['a cleartext listener open to other machines', { auth: authBlockOf('sso'), server: { public_url: ORIGIN } }, { NEBURYX_HOST: '0.0.0.0' }, 'loopback'],
   ])('stops with %s, naming it', async (name, content, env, named) => {
     const database = await migrated();
 
-    const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: mappingFile(name.replaceAll(' ', '-'), content), ...env }, undefined, SIGN_IN_BUILD);
+    const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, ...SSO_SECRET_ENV, NEBURYX_CONFIG: mappingFile(name.replaceAll(' ', '-'), content), ...env }, undefined, SIGN_IN_BUILD);
 
     expect(result.exitCode).toBe(1);
     expect(stderr).toContain(named);

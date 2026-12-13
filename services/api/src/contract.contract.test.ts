@@ -29,7 +29,7 @@ async function productionApp(): ReturnType<typeof buildApp> {
   const executor = new TestExecutor(() => Promise.resolve(entityRows(plainNode(['NodeA'], { id: 'A-1' }))));
   // the sign-in code with no server settings: its routes are mounted and no request is checked
   const identity = createIdentityExtension();
-  await identity.configure?.({}, {}, { sourceIds: [], signIn: { mode: 'sso', publicOrigin: 'http://localhost:8080' } });
+  await identity.configure?.({}, { OIDC_CLIENT_SECRET: 'synthetic-client-secret' }, { sourceIds: [], signIn: { mode: 'sso', sso: { issuer: 'https://id.example.test', clientId: 'neburyx', clientSecretEnv: 'OIDC_CLIENT_SECRET' }, publicOrigin: 'http://localhost:8080' } });
   return buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, sourceTester: fakeSourceTester(mapping).tester, gate: testSourceGate(mapping, { executor }).gate, identity });
 }
 

@@ -15,6 +15,7 @@ import { getUnderHost } from '../testing/under-host.js';
 import { docker, dockerOk, dockerStream } from './docker.js';
 import { directKitDependencies, expectedKitPackages, inventoryProblems, WALK_INSTALLED } from './kit-inventory.js';
 import { configurationFilesIn, containsText, extractLayers } from './scan.js';
+import { authBlockOf, SSO_SECRET_ENV } from '../testing/sign-in-mapping.js';
 
 const repository = fileURLToPath(new URL('../../../../', import.meta.url));
 const dockerfile = join(repository, 'deploy/docker/Dockerfile');
@@ -271,8 +272,8 @@ describe('the enterprise code in the one image', () => {
     const folder = mkdtempSync(join(tmpdir(), 'image-mode-'));
     scratch.push(folder);
     const file = join(folder, 'neburyx.yaml');
-    writeFileSync(file, stringify({ auth: { mode: 'sso', organization: 'Example Organization' }, server: { public_url: 'http://localhost:8080' }, sources: [] }));
-    const extra = [...withMapping(file, undefined), '-e', 'NEBURYX_AGENT_ENABLED=off'];
+    writeFileSync(file, stringify({ auth: authBlockOf('sso', { organization: 'Example Organization' }), server: { public_url: 'http://localhost:8080' }, sources: [] }));
+    const extra = [...withMapping(file, undefined), '-e', 'NEBURYX_AGENT_ENABLED=off', '-e', `OIDC_CLIENT_SECRET=${SSO_SECRET_ENV.OIDC_CLIENT_SECRET}`];
     const database = await postgres.newDatabase();
     await postgresReachableFromContainer();
     const migrated = await migrateWith(database, extra);

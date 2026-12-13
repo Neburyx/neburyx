@@ -11,6 +11,7 @@ import { communitySeams } from '../seams/community-seams.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { baseSource } from '../testing/mapping.js';
 import { makeWebRoot } from '../testing/web-root.js';
+import { authBlockOf } from '../testing/sign-in-mapping.js';
 
 const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
@@ -34,7 +35,7 @@ describe('GET /v1/auth/sign-in', () => {
   it.each([
     ['no auth block', undefined, { identityMode: 'none', organization: null, syntheticData: false }],
     ['a name with no mode', { organization: 'Example Organization' }, { identityMode: 'none', organization: null, syntheticData: false }],
-    ['sso with a name', { mode: 'sso', organization: 'Example Organization' }, { identityMode: 'sso', organization: 'Example Organization', syntheticData: false }],
+    ['sso with a name', authBlockOf('sso', { organization: 'Example Organization' }), { identityMode: 'sso', organization: 'Example Organization', syntheticData: false }],
     ['user_based without a name', { mode: 'user_based' }, { identityMode: 'user_based', organization: null, syntheticData: false }],
   ])('answers %s with exactly the facts, from the mapping alone', async (_what, auth, facts) => {
     const mapping = parseMapping(`${auth === undefined ? '' : `auth: ${JSON.stringify(auth)}\n`}sources: []\n`, 'neburyx.yaml');
@@ -75,7 +76,7 @@ describe('the synthetic-data fact', () => {
 describe('a server with a sign-in mode', () => {
   const person = { id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One' };
   const appIn = async (identityMode: 'sso' | 'user_based', resolve: PrincipalResolver['resolve']) =>
-    buildApp({ webRoot, logger: pino({ level: 'silent' }), store: { ...memoryAppStore(), deployment: async () => ({ edition: 'community', identityMode }) }, mapping: parseMapping(`auth: {"mode": "${identityMode}"}\nsources: []\n`, 'neburyx.yaml'), seams: { ...communitySeams(), principals: { resolve } } });
+    buildApp({ webRoot, logger: pino({ level: 'silent' }), store: { ...memoryAppStore(), deployment: async () => ({ edition: 'community', identityMode }) }, mapping: parseMapping(`auth: ${JSON.stringify(authBlockOf(identityMode))}\nsources: []\n`, 'neburyx.yaml'), seams: { ...communitySeams(), principals: { resolve } } });
 
   it.each([
     ['sso', 'investigator'],

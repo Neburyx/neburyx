@@ -11,6 +11,7 @@ import { runExtensionCommand } from '../profile/extension-command.js';
 import { clearRegisteredExtension } from '../profile/extension.js';
 import { rows, runInProcess } from '../testing/database.js';
 import { startPostgres, type TestDatabase } from '../testing/postgres.js';
+import { authBlockOf, SSO_SECRET_ENV } from '../testing/sign-in-mapping.js';
 import { startApi, stopApi } from '../testing/start-api.js';
 import { TOTP_ENVIRONMENT, TOTP_KEY, TOTP_KEY_ENV, USER_BASED } from '../testing/totp-key.js';
 
@@ -37,7 +38,7 @@ function mappingFile(name: string, content: Record<string, unknown>): string {
 }
 
 const USERS = mappingFile('users', { auth: USER_BASED, server: { public_url: PUBLIC_URL } });
-const SSO = mappingFile('sso', { auth: { mode: 'sso' }, server: { public_url: PUBLIC_URL } });
+const SSO = mappingFile('sso', { auth: authBlockOf('sso'), server: { public_url: PUBLIC_URL } });
 const NO_MODE = mappingFile('no-mode', { server: { public_url: PUBLIC_URL } });
 const NO_ADDRESS = mappingFile('no-address', { auth: USER_BASED });
 const NO_KEY_SETTING = mappingFile('no-key-setting', { auth: { mode: 'user_based' }, server: { public_url: PUBLIC_URL } });
@@ -47,7 +48,7 @@ async function installation(file = USERS): Promise<TestDatabase> {
   const database = await postgres.newDatabase();
   const migrated = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: file }, SHIPPED, BUILD);
   expect([migrated.code, migrated.stderr]).toEqual([0, '']);
-  const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT }, undefined, BUILD);
+  const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT, ...SSO_SECRET_ENV }, undefined, BUILD);
   if (result.exitCode !== 0) throw new Error(stderr);
   await stopApi(result);
   return database;
@@ -57,7 +58,7 @@ async function admin(database: TestDatabase, args: readonly string[], more: { re
   let stdout = '';
   let stderr = '';
   const io = { stdout: { write: (text: string) => (stdout += text) }, stderr: { write: (text: string) => (stderr += text) } };
-  const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: more.file ?? USERS, ...(more.env ?? TOTP_ENVIRONMENT) };
+  const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: more.file ?? USERS, ...SSO_SECRET_ENV, ...(more.env ?? TOTP_ENVIRONMENT) };
   const code = await runExtensionCommand(['admin', ...args], env, io, BUILD.extensionLoader);
   return { code, stdout, stderr };
 }

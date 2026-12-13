@@ -10,7 +10,7 @@ import type { CaseSummarizer, SummaryReading } from './summary.js';
 import type { ASK_TEMPLATE_IDS, PACK_PATTERN_TEMPLATE_ID, SAVED_PATTERN_TEMPLATE_ID, AskPatternListing, AskPatternOffer, AskClassifier, AskNarrowedSearchInput, AskNarrowedSearchResult, AskSearchableType, AskResumeInput, AskResumeResult, AskRunResult } from './ask.js';
 import { errorDetailsSchema, EVIDENCE_UNAVAILABLE_REASONS, RATE_LIMITED_REASONS, SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
 import type { AuditEvent, AuditSink } from './audit.js';
-import type { IdentityMode } from './sign-in.js';
+import type { IdentityMode, SignInSettings } from './sign-in.js';
 import type { EvidencePackStore } from './evidence-store.js';
 import type { CapturedView } from './evidence-capture.js';
 import type { PresetTemplate } from './mapping.js';
@@ -479,8 +479,11 @@ export interface ConfigureContext {
   readonly retention?: { readonly evidencePacksDays?: number };
   /** The types of each source with the description the mapping gives each, so that the extension can say at start-up which descriptions it will not use. */
   readonly typeDescriptions?: Readonly<Record<string, TypeDescriptions>>;
-  /** For the sign-in code: the mode, the origin browsers use, as `server.public_url` gave it, the `auth.session`, `auth.lockout` and `auth.sign_in_limits` blocks as written, the name of the variable `auth.totp_key_env` gives and the organization's name. */
-  readonly signIn?: { readonly mode: IdentityMode; readonly publicOrigin: string; readonly organization?: string; readonly session?: unknown; readonly lockout?: unknown; readonly limits?: unknown; readonly totpKeyEnv?: string };
+  /**
+   * Given to the sign-in code alone: the mode and provider the mapping names, the origin browsers use, as `server.public_url` gave it, the organization's name,
+   * the `auth.session`, `auth.lockout` and `auth.sign_in_limits` blocks as written and the name of the variable `auth.totp_key_env` gives.
+   */
+  readonly signIn?: SignInSettings & { readonly publicOrigin: string; readonly organization?: string; readonly session?: unknown; readonly lockout?: unknown; readonly limits?: unknown; readonly totpKeyEnv?: string };
 }
 
 export interface ConfigureWarning {

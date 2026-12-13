@@ -13,6 +13,7 @@ import { clearRegisteredExtension } from '../profile/extension.js';
 import { rows, runInProcess } from './database.js';
 import { startPostgres } from './postgres.js';
 import { startApi, stopApi } from './start-api.js';
+import { SSO_SECRET_ENV } from './sign-in-mapping.js';
 import { TOTP_ENVIRONMENT } from './totp-key.js';
 
 const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
@@ -77,7 +78,7 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
     expect([migrated.code, migrated.stderr]).toEqual([0, '']);
     let logged = '';
     const logger = pino({ level: 'trace' }, { write: (line: string) => (logged += line) });
-    const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT };
+    const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT, ...SSO_SECRET_ENV };
     const start = async () => {
       const { result, stderr } = await startApi(env, undefined, { ...BUILD, logger });
       if (result.exitCode !== 0) throw new Error(stderr);

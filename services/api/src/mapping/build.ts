@@ -511,10 +511,14 @@ function buildSource(raw: RawSource, index: number, report: Report): SourceModel
   return { ...withDefinitions, configHash: hashSource(withDefinitions), ...(builtIn.length === 0 || model.presets.length === 0 ? {} : { patternOrder }) };
 }
 
+function authOf({ sso, ...auth }: NonNullable<RawMappingFile['auth']>): NonNullable<MappingModel['auth']> {
+  return { ...auth, ...(sso === undefined ? {} : { sso: { issuer: sso.issuer, clientId: sso.client_id, clientSecretEnv: sso.client_secret_env } }) };
+}
+
 export function buildMapping(raw: RawMappingFile): { readonly model: MappingModel } | { readonly issues: readonly BuildIssue[] } {
   const issues: BuildIssue[] = [];
   const report: Report = (segments, reason) => issues.push({ segments, reason });
   reportDuplicates(raw.sources, (source) => [source.id], (i) => ['sources', i, 'id'], 'source', report);
   const sources = raw.sources.map((source, index) => buildSource(source, index, report));
-  return issues.length > 0 ? { issues } : { model: { sources, retention: resolveRetention(raw.retention), ...(raw.ai === undefined ? {} : { ai: raw.ai }), ...(raw.auth === undefined ? {} : { auth: raw.auth }), ...(raw.server === undefined ? {} : { server: raw.server }) } };
+  return issues.length > 0 ? { issues } : { model: { sources, retention: resolveRetention(raw.retention), ...(raw.ai === undefined ? {} : { ai: raw.ai }), ...(raw.auth === undefined ? {} : { auth: authOf(raw.auth) }), ...(raw.server === undefined ? {} : { server: raw.server }) } };
 }

@@ -12,6 +12,7 @@ import { runExtensionCommand } from '../profile/extension-command.js';
 import { clearRegisteredExtension } from '../profile/extension.js';
 import { rows, runInProcess, testPool } from '../testing/database.js';
 import { startPostgres, type TestDatabase } from '../testing/postgres.js';
+import { authBlockOf, SSO_SECRET_ENV } from '../testing/sign-in-mapping.js';
 import { startApi, stopApi } from '../testing/start-api.js';
 import { TOTP_ENVIRONMENT, TOTP_KEY, USER_BASED } from '../testing/totp-key.js';
 
@@ -41,7 +42,7 @@ function mappingFile(name: string, auth: Record<string, unknown>): string {
 }
 
 const USERS = mappingFile('users', { ...USER_BASED, organization: 'Example & Co' });
-const SSO = mappingFile('sso', { mode: 'sso' });
+const SSO = mappingFile('sso', authBlockOf('sso'));
 
 async function running(file = USERS) {
   const database = await postgres.newDatabase();
@@ -49,7 +50,7 @@ async function running(file = USERS) {
   expect([migrated.code, migrated.stderr]).toEqual([0, '']);
   let logged = '';
   const logger = pino({ level: 'trace' }, { write: (line: string) => (logged += line) });
-  const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT };
+  const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT, ...SSO_SECRET_ENV };
   const { result, stderr } = await startApi(env, undefined, { ...BUILD, logger });
   if (result.exitCode !== 0) throw new Error(stderr);
   const { app } = result;

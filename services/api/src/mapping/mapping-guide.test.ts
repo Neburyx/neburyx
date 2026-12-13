@@ -43,6 +43,7 @@ const TABLES: readonly (readonly [string, z.ZodType])[] = [
   ['retention', child(mappingFileSchema, 'retention')],
   ['ai', child(mappingFileSchema, 'ai')],
   ['sign-in', child(mappingFileSchema, 'auth')],
+  ['sso', child(child(mappingFileSchema, 'auth'), 'sso')],
   ['source', SOURCE],
   ['auth', child(SOURCE, 'auth')],
   ['vocabulary', child(SOURCE, 'vocabulary')],
@@ -83,6 +84,12 @@ describe('the examples in the guide', () => {
     expect(message).not.toBe('');
     const quoted = guideBlocks().find((candidate) => candidate.marker === 'message: anchor');
     expect(quoted?.text.trim()).toBe(message);
+  });
+});
+
+describe('the identity provider in the guide', () => {
+  it('names the address to register at the provider', () => {
+    expect(guideText()).toContain('`<public URL>/v1/auth/oidc/callback`');
   });
 });
 

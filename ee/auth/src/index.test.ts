@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { createIdentityExtension } from './index.js';
+import { NO_CLIENT_SECRET_PROBLEM } from './settings.js';
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
+const SSO = { issuer: 'https://id.example.test', clientId: 'neburyx', clientSecretEnv: 'OIDC_CLIENT_SECRET' };
+const SECRET = { OIDC_CLIENT_SECRET: 'synthetic-client-secret' };
 
-const configure = async (signIn: { publicOrigin: string; session?: unknown; mode?: 'sso' | 'user_based'; totpKeyEnv?: string } | undefined, env: Record<string, string> = {}) => {
+const configure = async (given: { publicOrigin: string; session?: unknown; mode?: 'sso' | 'user_based'; totpKeyEnv?: string } | undefined, env: Record<string, string> = {}) => {
   const extension = createIdentityExtension();
-  const outcome = await extension.configure?.({}, env, { sourceIds: [], ...(signIn === undefined ? {} : { signIn: { mode: 'sso', ...signIn } }) });
+  const signIn = given === undefined ? undefined : given.mode === 'user_based' ? { ...given, mode: 'user_based' as const } : { ...given, mode: 'sso' as const, sso: SSO };
+  const outcome = await extension.configure?.({}, { ...SECRET, ...env }, { sourceIds: [], ...(signIn === undefined ? {} : { signIn }) });
   return { extension, outcome };
 };
 
@@ -23,6 +27,14 @@ describe('the sign-in extension', () => {
     const { extension } = await configure({ publicOrigin: 'https://nbx.example' });
 
     await expect(extension.principalResolver?.()?.resolve({ method: 'GET', cookie: 'sid=a', origin: undefined, clientAddress: '127.0.0.1' })).resolves.toBeUndefined();
+  });
+
+  it('does not configure with the sso mode and its secret unset', async () => {
+    const sso = { issuer: 'https://id.example.test', clientId: 'neburyx', clientSecretEnv: 'OIDC_CLIENT_SECRET' };
+
+    const outcome = await createIdentityExtension().configure?.({}, {}, { sourceIds: [], signIn: { mode: 'sso', sso, publicOrigin: 'https://nbx.example' } });
+
+    expect(outcome).toEqual({ ok: false, problems: [NO_CLIENT_SECRET_PROBLEM] });
   });
 
   it('has a daily task that removes dead sessions', () => {

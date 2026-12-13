@@ -1,6 +1,7 @@
 import type { AuditEvent, AuditSinkContext } from '@neburyx/contracts';
 import { createIdentityExtension } from '@neburyx/ee-auth';
 import { createEvidenceExtension } from '@neburyx/ee-evidence';
+import { authBlockOf, SSO_PROVIDER, SSO_SECRET_ENV } from './testing/sign-in-mapping.js';
 import { composeProfileExtensions } from './profile/compose.js';
 import { defaultCatalog } from './gate/default-catalog.js';
 import { seamsOf } from './app.js';
@@ -159,7 +160,7 @@ describe('a mode in a build that has no sign-in code', () => {
 
   it.each(['sso', 'user_based'])('stops the start for %s before a store is opened, so no mode is written', async (mode) => {
     const file = join(folder, `${mode}.yaml`);
-    writeFileSync(file, stringify({ auth: { mode }, sources: [] }));
+    writeFileSync(file, stringify({ auth: authBlockOf(mode), sources: [] }));
     const openStore = vi.fn(memoryAppStore);
     const run = io({ portOverride: 0, openStore });
     const result = await start({ ...DATABASE_ENV, NEBURYX_CONFIG: file }, run.io);
@@ -176,7 +177,7 @@ describe('a mode in a build with sign-in code', () => {
   afterAll(() => rmSync(folder, { recursive: true, force: true }));
   const fileWith = (mode: string | undefined): string => {
     const file = join(folder, `${mode ?? 'none'}.yaml`);
-    writeFileSync(file, stringify({ ...(mode === undefined ? {} : { auth: mode === 'user_based' ? USER_BASED : { mode }, server: { public_url: 'http://localhost:8080' } }), sources: [] }));
+    writeFileSync(file, stringify({ ...(mode === undefined ? {} : { auth: mode === 'user_based' ? USER_BASED : authBlockOf(mode), server: { public_url: 'http://localhost:8080' } }), sources: [] }));
     return file;
   };
 
@@ -187,7 +188,7 @@ describe('a mode in a build with sign-in code', () => {
     const loader: ExtensionLoader = { load: async () => ((loads += 1), { name: 'fake', routeGroups: [] }), ...(loadIdentity === undefined ? {} : { loadIdentity: () => (steps.push('loaded'), loadIdentity()) }) };
     const openStore = vi.fn((...args: Parameters<typeof memoryAppStore>) => (steps.push('store'), memoryAppStore(...args)));
     const started = io({ portOverride: 0, extensionLoader: loader, openStore, logger: pino({ level: 'info' }, { write: (line: string) => void lines.push(line) }) });
-    return { ...started, lines, steps, openStore, loads: () => loads, env: { ...DATABASE_ENV, NEBURYX_CONFIG: fileWith(mode), ...TOTP_ENVIRONMENT, ...env } };
+    return { ...started, lines, steps, openStore, loads: () => loads, env: { ...DATABASE_ENV, NEBURYX_CONFIG: fileWith(mode), ...TOTP_ENVIRONMENT, ...SSO_SECRET_ENV, ...env } };
   }
 
   const identityWith = (more: Partial<ProfileExtension>): (() => Promise<ProfileExtension>) => async () => ({ ...createIdentityExtension(), ...more });
@@ -241,6 +242,31 @@ describe('a mode in a build with sign-in code', () => {
     const result = await start(started.env, started.io);
     if (result.exitCode !== 0) throw new Error(started.errors.join(''));
     expect(started.lines.join('')).toContain('identity.synthetic_warning');
+    await result.app.close();
+  });
+
+  it.each([['unset', undefined], ['empty', '']])('stops the start in sso with the secret %s, writing nothing and listening nowhere', async (_what, secretValue) => {
+    const started = run('sso', async () => createIdentityExtension());
+    expect(await start({ ...started.env, OIDC_CLIENT_SECRET: secretValue }, started.io)).toEqual({ exitCode: 1 });
+    expect(started.errors.join('')).toBe('invalid configuration: auth.sso.client_secret_env names an environment variable that is unset or empty\n');
+    expect(started.openStore).not.toHaveBeenCalled();
+  });
+
+  it('stops the start for a provider address that is refused, before a store is opened, and does not repeat it', async () => {
+    const started = run('sso', async () => createIdentityExtension());
+    writeFileSync(started.env.NEBURYX_CONFIG, stringify({ auth: { mode: 'sso', sso: { ...SSO_PROVIDER, issuer: 'http://marker.example.test' } }, sources: [] }));
+    expect(await start(started.env, started.io)).toEqual({ exitCode: 1 });
+    expect(started.errors.join('')).toContain('auth.sso.issuer');
+    expect(started.errors.join('')).not.toContain('marker.example.test');
+    expect(started.openStore).not.toHaveBeenCalled();
+  });
+
+  it('starts in sso with a provider that is not there, and says the secret nowhere', async () => {
+    const started = run('sso', async () => createIdentityExtension(), { OIDC_CLIENT_SECRET: 'synthetic-marker-secret' });
+    const result = await start(started.env, started.io);
+    if (result.exitCode !== 0) throw new Error(started.errors.join(''));
+    const answer = await result.app.inject({ url: '/v1/auth/sign-in' });
+    expect([answer.body, started.errors.join(''), started.lines.join('')].join('')).not.toContain('synthetic-marker-secret');
     await result.app.close();
   });
 

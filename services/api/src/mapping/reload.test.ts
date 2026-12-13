@@ -6,6 +6,7 @@ import { stringify } from 'yaml';
 import { baseSource, fileOf, type Json } from '../testing/mapping.js';
 import { parseMapping } from './load.js';
 import { reloadStep } from './reload.js';
+import { authBlockOf, SSO_PROVIDER } from '../testing/sign-in-mapping.js';
 
 const folder = mkdtempSync(join(tmpdir(), 'reload-'));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -70,10 +71,11 @@ describe('the reload step', () => {
   });
 
   it.each([
-    ['a mode added', undefined, { mode: 'sso' }],
-    ['a mode removed', { mode: 'sso' }, undefined],
-    ['a mode changed', { mode: 'sso' }, { mode: 'user_based' }],
-    ['the organization alone changed', { mode: 'sso', organization: 'A' }, { mode: 'sso', organization: 'B' }],
+    ['a mode added', undefined, authBlockOf('sso')],
+    ['a mode removed', authBlockOf('sso'), undefined],
+    ['a mode changed', authBlockOf('sso'), { mode: 'user_based' }],
+    ['the organization alone changed', authBlockOf('sso', { organization: 'A' }), authBlockOf('sso', { organization: 'B' })],
+    ['the provider changed', authBlockOf('sso'), { ...authBlockOf('sso'), sso: { ...SSO_PROVIDER, client_id: 'another' } }],
   ])('refuses %s with the restart message', (_what, before, after) => {
     const text = (auth: unknown) => stringify({ ...(auth === undefined ? {} : { auth }), sources: [baseSource()] });
     const step = reloadStep({ path: fileWith(text(after)), held: parseMapping(text(before), 'held.yaml'), extensionLoaded: false });

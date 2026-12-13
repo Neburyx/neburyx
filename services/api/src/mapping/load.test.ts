@@ -7,6 +7,7 @@ import { baseSource, expectRefused, fileOf, firstSource, issuesOf, load, REFUSED
 import { MappingError } from './diagnostics.js';
 import { loadMappingFile, MAX_MAPPING_BYTES, parseMapping } from './load.js';
 import { nodeProblems } from './subset.js';
+import { SSO_PROVIDER } from '../testing/sign-in-mapping.js';
 
 const folder = mkdtempSync(join(tmpdir(), 'mapping-'));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -303,14 +304,60 @@ describe('the auth section', () => {
     ['an empty block', {}],
     ['a name with no mode', { organization: 'Example Organization' }],
     ['user_based', { mode: 'user_based' }],
-    ['sso with a name of 300 characters', { mode: 'sso', organization: 'x'.repeat(300) }],
+    ['user_based with a name of 300 characters', { mode: 'user_based', organization: 'x'.repeat(300) }],
   ])('accepts %s', (_what, auth) => {
     expect(parseMapping(auth === undefined ? 'sources: []\n' : withAuth(auth), 'neburyx.yaml').auth).toEqual(auth);
   });
 
+  const provider = (issuer: string) => ({ mode: 'sso', sso: { ...SSO_PROVIDER, issuer } });
+
+  it.each(['https://id.example.test/tenant/v2.0', 'http://localhost:9400', 'http://127.0.0.1:9400', 'http://[::1]:9400'])('accepts sso with the issuer %s', (issuer) => {
+    expect(parseMapping(withAuth(provider(issuer)), 'neburyx.yaml').auth).toEqual({ mode: 'sso', sso: { issuer, clientId: SSO_PROVIDER.client_id, clientSecretEnv: SSO_PROVIDER.client_secret_env } });
+  });
+
+  it('keeps a long client ID exactly as written', () => {
+    const clientId = `${'x'.repeat(1_000)} %&`;
+    expect(parseMapping(withAuth({ mode: 'sso', sso: { ...SSO_PROVIDER, client_id: clientId } }), 'neburyx.yaml').auth).toMatchObject({ sso: { clientId } });
+  });
+
+  it.each([
+    ['http on another host', 'http://id.example.test'],
+    ['a host that only starts like this machine', 'http://127.0.0.1.example.test'],
+    ['another scheme', 'ftp://id.example.test'],
+    ['a user', 'https://marker-user@id.example.test'],
+    ['a password', 'https://:marker-password@id.example.test'],
+    ['a query', 'https://id.example.test/?marker=1'],
+    ['an empty query', 'https://id.example.test/?'],
+    ['a fragment', 'https://id.example.test/#marker'],
+    ['no address at all', 'marker words'],
+  ])('refuses an issuer with %s, naming the key and not the value', (_what, issuer) => {
+    let said = '';
+    try {
+      parseMapping(withAuth(provider(issuer)), 'neburyx.yaml');
+    } catch (error) {
+      if (!(error instanceof MappingError)) throw error;
+      said = error.message;
+    }
+    expect(said).toContain('auth.sso.issuer');
+    expect(said).not.toContain(issuer);
+  });
+
+  it.each([
+    ['sso with no provider', { mode: 'sso' }, 'auth.sso'],
+    ['a provider with no issuer', { mode: 'sso', sso: { ...SSO_PROVIDER, issuer: undefined } }, 'auth.sso.issuer'],
+    ['a provider with no client', { mode: 'sso', sso: { ...SSO_PROVIDER, client_id: undefined } }, 'auth.sso.client_id'],
+    ['a provider with no secret variable', { mode: 'sso', sso: { ...SSO_PROVIDER, client_secret_env: undefined } }, 'auth.sso.client_secret_env'],
+    ['a secret written where a variable is named', { mode: 'sso', sso: { ...SSO_PROVIDER, client_secret_env: 'not a name!' } }, 'auth.sso.client_secret_env'],
+    ['a provider with another key', { mode: 'sso', sso: { ...SSO_PROVIDER, client_secret: 'x' } }, 'auth.sso.client_secret'],
+    ['a provider with user_based', { mode: 'user_based', sso: SSO_PROVIDER }, 'auth.sso'],
+    ['a provider with no mode', { sso: SSO_PROVIDER }, 'auth.sso'],
+  ])('refuses %s, naming the key', (_what, auth, said) => {
+    expect(() => parseMapping(withAuth(auth), 'neburyx.yaml')).toThrow(said);
+  });
+
   it.each([
     ['another mode', { mode: 'none' }, 'auth.mode'],
-    ['another key', { mode: 'sso', provider: 'x' }, 'auth.provider'],
+    ['another key', { mode: 'user_based', provider: 'x' }, 'auth.provider'],
     ['an empty name', { organization: '' }, 'auth.organization'],
     ['a name of 301 characters', { organization: 'x'.repeat(301) }, 'auth.organization'],
     ['a name with a line break', { organization: 'a\nb' }, 'auth.organization'],

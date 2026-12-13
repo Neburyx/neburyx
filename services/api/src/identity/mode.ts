@@ -1,4 +1,4 @@
-import type { IdentityMode, SignInFacts } from '@neburyx/contracts';
+import type { IdentityMode, SignInFacts, SignInSettings } from '@neburyx/contracts';
 import type { MappingModel } from '../mapping/model.js';
 
 export const SIGN_IN_NOT_IN_BUILD_MESSAGE = 'invalid configuration: auth.mode is set but this build has no sign-in code';
@@ -12,4 +12,12 @@ export function signInFactsOf(mapping: MappingModel): SignInFacts {
   const mode = identityModeOf(mapping);
   const synthetic = mapping.sources.length > 0 && mapping.sources.every((source) => source.synthetic);
   return { identityMode: mode, organization: mode === 'none' ? null : (mapping.auth?.organization ?? null), syntheticData: mode !== 'none' && synthetic };
+}
+
+/** What the sign-in code is configured with; absent with no mode. */
+export function signInSettingsOf(mapping: MappingModel): SignInSettings | undefined {
+  const { mode, sso } = mapping.auth ?? {};
+  if (mode !== 'sso') return mode === undefined ? undefined : { mode };
+  if (sso === undefined) throw new Error('the sso mode has no provider');
+  return { mode, sso };
 }

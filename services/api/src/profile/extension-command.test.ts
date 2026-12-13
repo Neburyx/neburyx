@@ -10,6 +10,7 @@ import { openCommandDeployment, type OpenCommandDeployment } from './command-dep
 import { CommandPromptClosedError } from './command-terminal.js';
 import { EXTENSION_COMMAND_NAME_TAKEN_MESSAGE, runExtensionCommand } from './extension-command.js';
 import { EXTENSION_LOAD_FAILED_MESSAGE, IDENTITY_LOAD_FAILED_MESSAGE, loadProfileExtension } from './extension.js';
+import { authBlockOf } from '../testing/sign-in-mapping.js';
 
 const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
@@ -156,7 +157,7 @@ describe('a command that declares it needs the installation', () => {
     ['the database cannot be reached', { DATABASE_URL: UNREACHABLE, NEBURYX_CONFIG: 'valid' }, 'the database could not be reached'],
     ['the build has no sign-in code for the mode', { DATABASE_URL: UNREACHABLE, NEBURYX_CONFIG: 'sso' }, 'invalid configuration: auth.mode is set but this build has no sign-in code'],
   ])('does not run when %s, and says so in one sentence with no address or password', async (_what, env: Record<string, string>, sentence) => {
-    const files: Record<string, string> = { invalid: mappingFile('invalid.yaml', 'sources: 3\n'), valid: mappingFile('valid.yaml', 'sources: []\n'), sso: mappingFile('sso.yaml', 'auth: {"mode": "sso"}\nsources: []\n') };
+    const files: Record<string, string> = { invalid: mappingFile('invalid.yaml', 'sources: 3\n'), valid: mappingFile('valid.yaml', 'sources: []\n'), sso: mappingFile('sso.yaml', `auth: ${JSON.stringify(authBlockOf('sso'))}\nsources: []\n`) };
     const run = vi.fn<ExtensionCommand['run']>();
     const { io, out, err } = streams();
     const named = env['NEBURYX_CONFIG'] === undefined ? env : { ...env, NEBURYX_CONFIG: files[env['NEBURYX_CONFIG']] };
