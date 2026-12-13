@@ -73,7 +73,7 @@ describe('buildOpenApiDocument', () => {
     expect(text).toContain('This AI feature is not available in this release yet: it is switched off, or no AI provider is configured.');
     const status = JSON.stringify(document.paths['/v1/ai/status']);
     expect(status).toContain('"200"');
-    expect(status).not.toContain('"403"');
+    expect(status).not.toContain('ai-off');
     expect(status).not.toContain('"404"');
   });
 
@@ -209,6 +209,13 @@ describe('buildOpenApiDocument', () => {
     });
   });
 
+  it('declares the refusal of a person with no role on every operation that needs one', () => {
+    const paths = buildOpenApiDocument().paths as Record<string, Record<string, { responses: Record<string, { description?: string }> }>>;
+    for (const [path, methods] of Object.entries(paths)) {
+      for (const [method, operation] of Object.entries(methods)) expect(/no role \(ACCESS_DENIED\)/.test(operation.responses['403']?.description ?? ''), `${method} ${path}`).toBe(!['/healthz', '/readyz', '/v1/me'].includes(path));
+    }
+  });
+
   it('declares the refusal of a request that names nobody on every operation but the probes', () => {
     const paths = buildOpenApiDocument().paths as Record<string, Record<string, { responses: Record<string, unknown> }>>;
     for (const [path, methods] of Object.entries(paths)) {
@@ -216,11 +223,11 @@ describe('buildOpenApiDocument', () => {
     }
   });
 
-  it('describes the list of investigations with its query, its answers and no 403', () => {
+  it('describes the list of investigations with its query, its answers and no 403 of its own', () => {
     const document = buildOpenApiDocument();
     const { get: list } = z.object({ get: z.object({ parameters: z.array(z.object({ name: z.string(), schema: z.record(z.string(), z.unknown()) })), responses: z.record(z.string(), z.unknown()) }) }).parse(document.paths['/v1/investigations']);
     expect(list.parameters.map((parameter) => parameter.name)).toEqual(['limit', 'cursor', 'status', 'deleted', 'source', 'q', 'sort']);
-    expect(Object.keys(list.responses)).toEqual(['200', '400', '401', '409', '422', '500']);
+    expect(Object.keys(list.responses)).toEqual(['200', '400', '401', '403', '409', '422', '500']);
     const { minimum, maximum } = z.object({ minimum: z.number(), maximum: z.number() }).parse(list.parameters[0]?.schema);
     expect([minimum, maximum], 'the documented bounds are the ones the service enforces').toEqual([1, MAX_INVESTIGATION_LIST_LIMIT]);
     expect(MAX_INVESTIGATION_LIST_LIMIT).toBe(100);

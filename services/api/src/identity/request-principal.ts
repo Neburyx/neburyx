@@ -33,6 +33,10 @@ export function resolvePrincipals(app: FastifyInstance, resolver: PrincipalResol
       await refused(request, ANONYMOUS_ACTOR_ID);
       throw new AppError('UNAUTHENTICATED');
     }
+    if (principal.role === null && request.routeOptions.config.withoutRole !== true) {
+      await refused(request, principal.id);
+      throw new AppError('ACCESS_DENIED');
+    }
     resolved.set(request, principal);
   });
 }

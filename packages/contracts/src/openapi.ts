@@ -99,15 +99,23 @@ const jsonBody = (name: string): Record<string, unknown> => ({
 });
 
 const PUBLIC_PATHS: ReadonlySet<string> = new Set(['/healthz', '/readyz']);
+const ROLELESS_PATHS: ReadonlySet<string> = new Set(['/v1/me']);
+const NO_ROLE_DENIAL = 'The person has no role (ACCESS_DENIED)';
 
 /** What every operation of a `principal` route can answer before its own handler runs. */
 function withRefusals(paths: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
   const operationSchema = z.looseObject({ responses: z.record(z.string(), z.unknown()) });
-  const refused = (operation: unknown): unknown => {
-    const { responses, ...rest } = operationSchema.parse(operation);
-    return { ...rest, responses: { ...responses, '401': { description: 'The request names nobody (UNAUTHENTICATED)', content: jsonBody('ErrorResponse') } } };
+  const withoutRole = (denial: unknown): unknown => {
+    if (denial === undefined) return { description: NO_ROLE_DENIAL, content: jsonBody('ErrorResponse') };
+    const { description, ...rest } = z.looseObject({ description: z.string() }).parse(denial);
+    return { ...rest, description: `${description}; or ${NO_ROLE_DENIAL.charAt(0).toLowerCase()}${NO_ROLE_DENIAL.slice(1)}` };
   };
-  return Object.fromEntries(Object.entries(paths).map(([path, methods]) => [path, PUBLIC_PATHS.has(path) ? methods : Object.fromEntries(Object.entries(z.record(z.string(), z.unknown()).parse(methods)).map(([method, operation]) => [method, refused(operation)]))]));
+  const refused = (path: string, operation: unknown): unknown => {
+    const { responses, ...rest } = operationSchema.parse(operation);
+    const nobody = { description: 'The request names nobody (UNAUTHENTICATED)', content: jsonBody('ErrorResponse') };
+    return { ...rest, responses: { ...responses, '401': nobody, ...(ROLELESS_PATHS.has(path) ? {} : { '403': withoutRole(responses['403']) }) } };
+  };
+  return Object.fromEntries(Object.entries(paths).map(([path, methods]) => [path, PUBLIC_PATHS.has(path) ? methods : Object.fromEntries(Object.entries(z.record(z.string(), z.unknown()).parse(methods)).map(([method, operation]) => [method, refused(path, operation)]))]));
 }
 
 export function buildOpenApiDocument(
