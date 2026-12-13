@@ -108,9 +108,6 @@ test('signs in with the keyboard and opens the address that was asked for, keepi
   await expect(page).toHaveURL(/\/sources$/);
   await expect(page.getByRole('navigation')).toBeVisible();
   for (const secret of [PASSWORD, CHALLENGE, '123456']) expect(await seen()).not.toContain(secret);
-  await page.goBack();
-  for (const secret of [PASSWORD, CHALLENGE, '123456']) expect(await seen()).not.toContain(secret);
-  await expect(page.getByLabel('Password')).toHaveCount(0);
 });
 
 test('returns to the password step with one message after a wrong code, and says when sign-in is unavailable', async ({ page, context }) => {

@@ -151,6 +151,7 @@
   height: var(--auth-input-height);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--auth-radius);
+  font-family: var(--font-family);
   font-size: var(--auth-text-size);
 }
 
@@ -209,6 +210,11 @@
   font: inherit;
   font-size: var(--font-size-small);
   cursor: pointer;
+}
+
+/* the failure's words are the interface's, not the monospace of an alert */
+.auth-live {
+  font-family: var(--font-family);
 }
 
 .auth-failure {
