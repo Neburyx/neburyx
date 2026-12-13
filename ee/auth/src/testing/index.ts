@@ -7,3 +7,4 @@ export { createRequestGuard } from '../request-proof/guard.js';
 export { createPreSessionValues } from '../request-proof/pre-session.js';
 export { setCookie } from '../request-proof/cookies.js';
 export { proofOf } from '../request-proof/proof.js';
+export { acceptTotpStep } from '../authenticator/used-step.js';
