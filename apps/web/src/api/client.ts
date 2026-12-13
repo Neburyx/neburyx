@@ -28,8 +28,10 @@ import {
   investigationResponseSchema,
   aiStatusResponseSchema,
   meResponseSchema,
+  localLoginResponseSchema,
+  ERROR_TABLE,
   signInFactsSchema,
-  type SignInFacts,
+  type LocalLoginRequest, type LocalLoginResponse, type LocalMfaRequest, type SignInFacts,
   preferencesResponseSchema,
   type PreferencesResponse,
   type PreferencesWriteRequest,
@@ -153,6 +155,7 @@ import { agentPlanResponseSchema, agentRunCancelResponseSchema, agentRunStartRes
 import { lookupDenyResponseSchema, lookupDestinationsResponseSchema, lookupPrepareResponseSchema, lookupSendResponseSchema, type LookupDenyResponse, type LookupDestinationsResponse, type LookupPrepareRequest, type LookupPrepareResponse, type LookupSendResponse } from '@neburyx/contracts';
 import type { z } from 'zod';
 import { sourcesOfEdge } from '../state/keys.js';
+import { boundedRead } from './read-wait.js';
 
 export interface FetchInit {
   readonly signal?: AbortSignal;
@@ -205,6 +208,10 @@ export type SignOutAnswer = 'ended' | 'no-session' | 'refused' | 'failed';
 export interface ApiClient {
   getMe(signal?: AbortSignal): Promise<ApiResult<MeResponse>>;
   getSignInFacts(signal?: AbortSignal): Promise<ApiResult<SignInFacts>>;
+  /** The sign-in facts as the sign-in page asks for them: the answer also gives the proof that the two steps below carry. */
+  openSignIn(signal?: AbortSignal): Promise<ApiResult<SignInFacts>>;
+  signInWithPassword(body: LocalLoginRequest, signal?: AbortSignal): Promise<ApiResult<LocalLoginResponse>>;
+  signInWithCode(body: LocalMfaRequest, signal?: AbortSignal): Promise<ApiResult<null>>;
   signOut(): Promise<SignOutAnswer>;
   getPreferences(signal?: AbortSignal): Promise<ApiResult<PreferencesResponse>>;
   putPreferences(body: PreferencesWriteRequest, signal?: AbortSignal): Promise<ApiResult<PreferencesResponse>>;
@@ -443,7 +450,7 @@ async function request<T>(fetcher: Fetcher, path: string, schema: z.ZodType<T>, 
   let text: string;
   let response: Response;
   try {
-    response = await fetcher(path, signal === undefined && method === undefined && extras.noStore !== true ? undefined : { ...(signal === undefined ? {} : { signal }), ...(extras.noStore === true ? { cache: 'no-store' as const } : {}), ...(method === undefined ? {} : { method }), ...(extras.keepalive === true ? { keepalive: true } : {}), ...(body === undefined ? (extras.headers === undefined ? {} : { headers: extras.headers }) : { headers: { 'content-type': 'application/json', ...extras.headers }, body: JSON.stringify(body) }) });
+    response = await fetcher(path, signal === undefined && method === undefined && extras.noStore !== true && extras.headers === undefined ? undefined : { ...(signal === undefined ? {} : { signal }), ...(extras.noStore === true ? { cache: 'no-store' as const } : {}), ...(method === undefined ? {} : { method }), ...(extras.keepalive === true ? { keepalive: true } : {}), ...(body === undefined ? (extras.headers === undefined ? {} : { headers: extras.headers }) : { headers: { 'content-type': 'application/json', ...extras.headers }, body: JSON.stringify(body) }) });
     if (response.ok) extras.onHeaders?.(response.headers);
     else extras.onErrorHeaders?.(response.headers);
     if (extras.readStream !== undefined && response.ok && (response.headers.get('content-type') ?? '').toLowerCase().startsWith('application/x-ndjson')) return (await extras.readStream(response)) as ApiResult<T>;
@@ -488,7 +495,7 @@ function proofKeeper(transport: Fetcher) {
   let kept = 0;
   return {
     // a request with the proof is not followed elsewhere: the header would go with it
-    send: ((input, init) => transport(input, proof === undefined ? init : { ...init, redirect: 'error', headers: { ...init?.headers, [PROOF_HEADER]: proof } })) satisfies Fetcher,
+    send: ((input, init) => transport(input, proof === undefined ? init : { ...init, redirect: 'error', headers: { [PROOF_HEADER]: proof, ...init?.headers } })) satisfies Fetcher,
     /** Call before asking /v1/me; what it returns keeps that answer's proof, unless a later ask was answered first. */
     asking(): (given: string | null) => void {
       const turn = ++asked;
@@ -497,6 +504,76 @@ function proofKeeper(transport: Fetcher) {
         kept = turn;
         proof = given ?? undefined;
       };
+    },
+  };
+}
+
+/** The routes that answer before anyone is known. */
+const ASKED_BY_ANYONE = /^\/v1\/(me$|auth\/)/;
+
+/** Settles when `first` does, or as the caller's own abort, so a request that is stopped while it waits never goes out. */
+function waitedFor(first: Promise<void>, signal: AbortSignal | null | undefined): Promise<void> {
+  if (signal === null || signal === undefined) return first;
+  return new Promise((resolve, reject) => {
+    const stopped = (): void => reject(new DOMException('the request was stopped', 'AbortError'));
+    if (signal.aborted) return stopped();
+    signal.addEventListener('abort', stopped, { once: true });
+    void first.then(() => {
+      signal.removeEventListener('abort', stopped);
+      resolve();
+    });
+  });
+}
+
+/**
+ * Until the first answer of `/v1/me`, and where that says nobody is signed in, nothing else is sent: a signed-out browser asks for no saved work and no
+ * data. A request that is kept back is answered as the server would answer it. A refusal of the read, as of a connection the server does not accept, keeps the rest back too;
+ * a read that fails for another reason, or takes too long, keeps nothing back. Once a person has been found, nothing is kept back again: what ends a session is the server's to say.
+ */
+function admission(send: Fetcher) {
+  let first: Promise<void> | undefined;
+  let release: () => void = () => {};
+  let decided = false;
+  /** Why nothing is sent: what the server answered the first read of `/v1/me` with. */
+  let refusal: 'UNAUTHENTICATED' | 'ACCESS_DENIED' | undefined;
+  let someone = false;
+  let asked = 0;
+  let kept = 0;
+  const refused = (code: 'UNAUTHENTICATED' | 'ACCESS_DENIED'): Response => {
+    const { status, message, retryable } = ERROR_TABLE[code];
+    return new Response(JSON.stringify({ error: { code, message, retryable, traceId: 'not-sent' } }), { status });
+  };
+  const open = (): void => {
+    decided = true;
+    first = undefined;
+    release();
+  };
+  const fetcher: Fetcher = async (path, init) => {
+    if (ASKED_BY_ANYONE.test(path)) return send(path, init);
+    if (first !== undefined) await waitedFor(first, init?.signal);
+    return refusal === undefined ? send(path, init) : refused(refusal);
+  };
+  return {
+    fetcher,
+    /** Takes note of a read of `/v1/me`; an answer to an older read than one already heard says nothing. */
+    hear<T>(read: Promise<ApiResult<T>>): Promise<ApiResult<T>> {
+      const turn = ++asked;
+      if (!decided && first === undefined) first = new Promise((resolve) => (release = resolve));
+      void read.then((result) => {
+        // a stopped read says nothing; it keeps the rest back only while a newer one is on its way
+        if (!result.ok && result.failure.code === 'ABORTED') {
+          if (turn === asked) open();
+          return;
+        }
+        if (turn < kept) return;
+        kept = turn;
+        if (result.ok) {
+          someone = true;
+          refusal = undefined;
+        } else if (!someone && (result.failure.code === 'UNAUTHENTICATED' || result.failure.code === 'ACCESS_DENIED')) refusal = result.failure.code;
+        open();
+      }, open);
+      return read;
     },
   };
 }
@@ -522,6 +599,41 @@ async function signOutRequest(fetcher: Fetcher): Promise<SignOutAnswer> {
   }
 }
 
+/**
+ * The requests made before there is a session: the facts give the proof of the browser's pre-session cookie, which both steps send back. None of them is
+ * followed elsewhere, since the two steps carry what a person typed, and none waits without end.
+ */
+function preSessionRequests(send: Fetcher) {
+  const fetcher: Fetcher = (path, init) => send(path, { ...init, redirect: 'error' });
+  let proof: string | undefined;
+  let asked = 0;
+  let kept = 0;
+  const proved = (): RequestExtras => ({ headers: proof === undefined ? {} : { [PROOF_HEADER]: proof } });
+  return {
+    open: async (signal: AbortSignal | undefined): Promise<ApiResult<SignInFacts>> => {
+      const turn = ++asked;
+      let given: string | null = null;
+      const result = await boundedRead((own) => request(fetcher, '/v1/auth/sign-in', signInFactsSchema, own, undefined, undefined, { headers: { 'x-neburyx-proof-request': '1' }, onHeaders: (headers) => (given = headers.get(PROOF_HEADER)) }), signal);
+      if (result.ok && turn > kept) {
+        kept = turn;
+        proof = given ?? undefined;
+      }
+      // without the proof neither step could be answered, so nothing typed is sent
+      return result.ok && result.value.identityMode === 'user_based' && given === null ? failed('UNEXPECTED_FAILURE') : result;
+    },
+    password: (body: LocalLoginRequest, signal: AbortSignal | undefined): Promise<ApiResult<LocalLoginResponse>> => boundedRead((own) => request(fetcher, '/v1/auth/local/login', localLoginResponseSchema, own, 'POST', body, proved()), signal),
+    code: (body: LocalMfaRequest, signal: AbortSignal | undefined): Promise<ApiResult<null>> =>
+      boundedRead(async (own) => {
+        try {
+          const response = await fetcher('/v1/auth/local/mfa', { method: 'POST', headers: { 'content-type': 'application/json', ...proved().headers }, body: JSON.stringify(body), signal: own });
+          return response.status === 204 ? { ok: true, value: null } : refusalOf(response.status, await response.text());
+        } catch {
+          return failed(wasAborted(own) ? 'ABORTED' : 'NETWORK_UNAVAILABLE');
+        }
+      }, signal),
+  };
+}
+
 const agentRunsPath = (investigationId: string): string => `/v1/agent/investigations/${encodeURIComponent(investigationId)}/runs`;
 
 /** Runs one call of the agent's routes and tells a 401 apart, which the shared reading of a refusal does not. */
@@ -537,11 +649,19 @@ async function agentCall<T>(fetcher: Fetcher, call: (tracked: Fetcher) => Promis
 
 export function createApiClient(transport: Fetcher = (input, init) => fetch(input, init)): ApiClient {
   const proof = proofKeeper(transport);
-  const fetcher = proof.send;
+  const gate = admission(proof.send);
+  const fetcher = gate.fetcher;
+  const preSession = preSessionRequests(fetcher);
   return {
-    getMe: (signal) => meRequest(fetcher, proof.asking(), signal),
+    getMe: (signal) => {
+      const keep = proof.asking();
+      return gate.hear(boundedRead((own) => meRequest(fetcher, keep, own), signal));
+    },
     getSignInFacts: (signal) => request(fetcher, '/v1/auth/sign-in', signInFactsSchema, signal),
     signOut: () => signOutRequest(fetcher),
+    openSignIn: preSession.open,
+    signInWithPassword: preSession.password,
+    signInWithCode: preSession.code,
     getPreferences: (signal) => request(fetcher, '/v1/me/preferences', preferencesResponseSchema, signal),
     putPreferences: (body, signal) => request(fetcher, '/v1/me/preferences', preferencesResponseSchema, signal, 'PUT', body),
     getAiStatus: (signal) => request(fetcher, '/v1/ai/status', aiStatusResponseSchema, signal),

@@ -1,0 +1,32 @@
+export const AUTH_COPY = {
+  product: 'Neburyx',
+  headline: 'Investigate connected data with confidence',
+  summary: 'A precise workspace for exploring connections, preserving context and reviewing evidence.',
+  readOnly: 'Read-only by design. Your source graph stays unchanged.',
+  organization: 'Organization',
+} as const;
+
+export const SIGN_IN_COPY = {
+  title: 'Sign in',
+  passwordStep: 'Step 1 of 2. Enter your sign-in name and password. You will be asked for a one-time code next.',
+  name: 'Sign-in name',
+  namePlaceholder: 'e.g. maya.chen',
+  password: 'Password',
+  passwordPlaceholder: '••••••••••••',
+  continue: 'Continue',
+  managed: 'Authentication is managed by your organization. Activity is recorded in the audit log.',
+  codeTitle: 'Enter your code',
+  codeStep: 'Step 2 of 2. Open your authenticator app and type the 6-digit code.',
+  retry: 'Try again',
+  missingName: 'Enter your sign-in name.',
+  missingPassword: 'Enter your password.',
+  missingCode: 'Enter all six digits.',
+  codeLabel: 'One-time code',
+  digit: (position: number) => `Digit ${position} of 6`,
+  signIn: 'Sign in',
+  back: 'Back to the sign-in name and password',
+  failed: 'Sign-in failed. Check your details and try again.',
+  unavailable: 'Sign-in is unavailable right now. Try again shortly.',
+  endedTitle: 'Your session ended.',
+  ended: 'Sign in again to continue.',
+} as const;

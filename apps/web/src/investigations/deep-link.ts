@@ -12,6 +12,9 @@ export type ReadLink = { readonly ok: true; readonly link: DeepLink } | { readon
 const DEEP_LINK_ENTITY_SEGMENT = 'entity';
 const CASE_REF_PARAMETER = 'caseRef';
 
+/** The route of a deep link, under the start page. */
+export const DEEP_LINK_ROUTE = ':sourceId/entity/:entityType/:stableId';
+
 export const SOURCE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const PATH = /^\/([^/?#]+)\/entity\/([^/?#]+)\/([^/?#]+)(?:\?([^#]*))?$/;

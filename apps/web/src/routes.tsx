@@ -1,3 +1,4 @@
+import { DEEP_LINK_ROUTE } from './investigations/deep-link.js';
 import { shownTitleOf } from './cut/cut-label.js';
 import { purgeOnMaskChange } from './api/purge-on-mask-change.js';
 import { Link, Outlet, type RouteObject } from 'react-router';
@@ -8,6 +9,7 @@ import { PageHeading } from './shell/page-heading.js';
 import { ASSISTANT_PATH, EXPLORE_PATH } from './shell/navigation.js';
 import { PageShell } from './shell/page-shell.js';
 import { SessionWatch } from './session/session-watch.js';
+import { SignInGate } from './sign-in/sign-in-gate.js';
 import { SearchPage } from './search/search-page.js';
 import { ApiClientProvider } from './api/client-context.js';
 import { createWorkspacePresence, WorkspacePresenceProvider } from './workspace/workspace-presence.js';
@@ -144,14 +146,16 @@ export function appRoutes(client: ApiClient, state: ClientState, banner?: Banner
                 <PathsProvider environment={{ ...(report === undefined ? {} : { report }), ...(tracker === undefined ? {} : { tracker }) }}>
                 <TestRunsProvider runs={testRuns}>
                   <ExcerptsProvider excerpts={excerpts}>
-                    <SearchShortcut />
-                    <ShortcutSheet />
-                    <TourHost />
-                    <LeaveGuard />
-                    <SessionWatch />
-                    <RecentProvider recent={recent}>
-                      <Outlet />
-                    </RecentProvider>
+                    <SignInGate>
+                      <SearchShortcut />
+                      <ShortcutSheet />
+                      <TourHost />
+                      <LeaveGuard />
+                      <SessionWatch />
+                      <RecentProvider recent={recent}>
+                        <Outlet />
+                      </RecentProvider>
+                    </SignInGate>
                   </ExcerptsProvider>
                 </TestRunsProvider>
                 </PathsProvider>
@@ -176,7 +180,7 @@ export function appRoutes(client: ApiClient, state: ClientState, banner?: Banner
             { path: 'patterns', element: <LibraryPage /> },
             { path: 'sources', element: <SourcesPage /> },
             ...developmentRoutes(client),
-            { path: ':sourceId/entity/:entityType/:stableId', element: <DeepLinkPage client={client} /> },
+            { path: DEEP_LINK_ROUTE, element: <DeepLinkPage client={client} /> },
             { path: '*', element: <NotFound /> },
           ],
         },

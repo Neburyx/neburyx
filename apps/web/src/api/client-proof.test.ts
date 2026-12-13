@@ -61,7 +61,8 @@ describe('the proof of a session', () => {
     await client.getSources();
     await client.copyPattern('p');
 
-    expect(sent.map((request) => request.init)).toEqual([undefined, undefined, { method: 'POST' }]);
+    // the read of /v1/me carries the signal of its own wait
+    expect(sent.map((request) => request.init)).toEqual([{ signal: expect.any(AbortSignal) }, undefined, { method: 'POST' }]);
   });
 
   it('follows the latest answer of /v1/me, and a failed one does not take it away', async () => {
@@ -104,7 +105,8 @@ describe('the proof of a session', () => {
     const silent: string[] = [];
 
     for (const [name, call] of Object.entries(client)) {
-      if (name === 'getMe') continue;
+      // the requests made before there is a session carry the pre-session proof, not the session's
+      if (name === 'getMe' || name === 'openSignIn' || name === 'signInWithPassword' || name === 'signInWithCode') continue;
       const before = sent.length;
       // the calls take ids, bodies and keys; one stand-in for each is enough to make them send
       const stand = { sourceId: 's', entityType: 't', stableId: 'i', type: 't', ref: 'r', edgeRef: 'r', refs: [], kind: 'stored', id: 'i' };

@@ -610,4 +610,33 @@
   --lead-bar-short: 140px;
   --lead-prop-label: 104px;
   --lead-pop-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+  --color-auth-line: #c8cbd1;
+  --color-auth-summary: #475467;
+  --color-auth-placeholder: #9ea6b2;
+  --auth-pad: 72px;
+  --auth-pad-bottom: 56px;
+  --auth-statement-gap: 36px;
+  --auth-brand-gap: 10px;
+  --auth-brand-size: 20px;
+  --auth-brand-panel-size: 25px;
+  --auth-symbol-size: 24px;
+  --auth-symbol-panel-size: 26px;
+  --auth-headline-size: 40px;
+  --auth-summary-size: 14px;
+  --auth-organization-size: 18px;
+  --auth-title-size: 20px;
+  --auth-text-size: 13px;
+  --auth-panel-width: 400px;
+  --auth-panel-gap: 18px;
+  --auth-input-height: 40px;
+  --auth-box-height: 44px;
+  --auth-button-height: 42px;
+  --auth-radius: 8px;
+  --auth-page-height: 100vh;
+}
+
+@media (width < 1440px) {
+  :root {
+    --auth-pad: 56px;
+  }
 }
