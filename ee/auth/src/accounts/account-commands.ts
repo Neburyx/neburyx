@@ -1,0 +1,106 @@
+import { parseArgs } from 'node:util';
+import type { ExtensionCommandDeployment, ExtensionCommandIo } from '@neburyx/contracts';
+import { z } from 'zod';
+import { createAccountService, type AccountCandidate, type AccountOutcome, type AccountSelector, type AccountService, type SignInNames } from './account-service.js';
+import { openAccountPool } from './database.js';
+
+interface AccountCommandContext {
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly io: ExtensionCommandIo;
+  readonly deployment: ExtensionCommandDeployment;
+}
+
+export interface AccountSubcommand {
+  readonly name: 'disable';
+  readonly usage: string;
+  readonly run: (args: readonly string[], context: AccountCommandContext) => Promise<number>;
+}
+
+export type OpenAccountService = (deployment: ExtensionCommandDeployment) => { readonly service: AccountService; readonly close: () => Promise<void> };
+
+export function accountServiceOpener(names: SignInNames): OpenAccountService {
+  return (deployment) => {
+    const pool = openAccountPool(deployment.database);
+    return { service: createAccountService({ pool, audit: deployment.audit, newId: deployment.database.newId, names }), close: () => pool.end() };
+  };
+}
+
+const SELECTORS = '<sign-in name> | --id <account id> | --email <address>';
+
+const selectorSchema = z.discriminatedUnion('by', [
+  z.strictObject({ by: z.literal('name'), value: z.string().regex(/^[a-z0-9._@-]{3,64}$/i) }),
+  z.strictObject({ by: z.literal('id'), value: z.guid() }),
+  z.strictObject({ by: z.literal('email'), value: z.string().max(320).regex(/^[^\s@]+@[^\s@]+$/) }),
+]);
+
+function selectorOf(args: readonly string[]): AccountSelector | undefined {
+  let parsed;
+  try {
+    parsed = parseArgs({ args: [...args], options: { id: { type: 'string', multiple: true }, email: { type: 'string', multiple: true } }, allowPositionals: true, strict: true });
+  } catch {
+    return undefined;
+  }
+  const selectors: AccountSelector[] = [
+    ...parsed.positionals.map((value) => ({ by: 'name' as const, value })),
+    ...(parsed.values.id ?? []).map((value) => ({ by: 'id' as const, value })),
+    ...(parsed.values.email ?? []).map((value) => ({ by: 'email' as const, value })),
+  ];
+  return selectors.length === 1 ? selectorSchema.safeParse(selectors[0]).data : undefined;
+}
+
+// a display name comes from an identity provider, so it must not move the cursor or recolour the operator's terminal
+const printable = (text: string): string => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ');
+
+function listed(candidates: readonly AccountCandidate[], lastChanged: boolean): string {
+  return candidates.map((candidate) => `  ${candidate.id}  ${printable(candidate.displayName)}${lastChanged && candidate.status === 'disabled' ? `  (Last changed ${candidate.lastChanged.toISOString()})` : ''}\n`).join('');
+}
+
+function refusalOf(outcome: Exclude<AccountOutcome, { kind: 'done' }>, verb: 'disable', selector: AccountSelector): string {
+  switch (outcome.kind) {
+    case 'not-found':
+      return 'no account matches\n';
+    case 'unchanged':
+      return 'the account is already disabled\n';
+    case 'break-glass':
+      return `the break-glass account cannot be ${verb}d here\n`;
+    case 'seeded':
+      return `the built-in local user cannot be ${verb}d\n`;
+    case 'ambiguous':
+      return `several accounts match; name one with --id\n${listed(outcome.candidates, selector.by === 'name')}`;
+  }
+}
+
+function accountSubcommand(verb: 'disable', open: OpenAccountService): AccountSubcommand {
+  const usage = `${verb} ${SELECTORS}`;
+  return {
+    name: verb,
+    usage,
+    run: async (args, { io, deployment }) => {
+      const selector = selectorOf(args);
+      if (selector === undefined) {
+        io.stderr.write(`usage: neburyx admin ${usage}\n`);
+        return 2;
+      }
+      if (deployment.identityMode === 'none') {
+        io.stderr.write('accounts need auth.mode to be set in the mapping file\n');
+        return 1;
+      }
+      const { service, close } = open(deployment);
+      try {
+        const outcome = await service[verb](selector);
+        if (outcome.kind !== 'done') {
+          io.stderr.write(refusalOf(outcome, verb, selector));
+          return 1;
+        }
+        io.stdout.write(`account ${outcome.id} is ${verb}d\n`);
+        return 0;
+      } finally {
+        await close();
+      }
+    },
+  };
+}
+
+export function accountSubcommands(open: OpenAccountService): readonly AccountSubcommand[] {
+  return [accountSubcommand('disable', open)];
+}
