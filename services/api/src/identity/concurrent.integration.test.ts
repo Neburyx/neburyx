@@ -1,10 +1,14 @@
 import { rmSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createAppStore } from '../app-store.js';
 import { runCli } from '../testing/cli.js';
 import { rows } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { startApi, stopApi, webRoot } from '../testing/start-api.js';
+
+const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
 
 let postgres: TestPostgres;
 
@@ -111,5 +115,21 @@ describe('two API copies that start at the same moment', () => {
     await Promise.all(copies.map((copy) => stopApi(copy.result)));
     expect(await rows(database.ownerUrl, 'SELECT count(*)::int AS n FROM deployment')).toEqual([{ n: 1 }]);
     expect(await rows(database.ownerUrl, 'SELECT count(*)::int AS n FROM users')).toEqual([{ n: 1 }]);
+  });
+});
+
+describe('two first starts with different identity modes', () => {
+  it('leave one deployment row: one succeeds, and the other is refused and writes nothing', async () => {
+    const database = await migrated();
+    const stores = [0, 1].map(() => createAppStore(database.appUrl, () => undefined, { migrationsDirectory: SHIPPED }));
+    try {
+      const outcomes = await Promise.allSettled([stores[0]?.initialize('sso'), stores[1]?.initialize('user_based')]);
+      expect(outcomes.map((outcome) => outcome.status).sort()).toEqual(['fulfilled', 'rejected']);
+      const winner = outcomes[0]?.status === 'fulfilled' ? 'sso' : 'user_based';
+      expect(await rows(database.ownerUrl, 'SELECT identity_mode FROM deployment')).toEqual([{ identity_mode: winner }]);
+      expect(await rows(database.ownerUrl, 'SELECT count(*)::int AS n FROM users')).toEqual([{ n: 1 }]);
+    } finally {
+      await Promise.all(stores.map((store) => store.close()));
+    }
   });
 });

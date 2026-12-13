@@ -16,7 +16,7 @@ import { ConfigError, parseConfig } from './config.js';
 import { deriveSigningKey } from './ask/signing-key.js';
 import { createCursorCodec } from './gate/cursor/codec.js';
 import { isInContainer, warnIfExposed } from './exposure.js';
-import { IdentityStartError } from './identity/errors.js';
+import { IdentityModeMismatchError, IdentityStartError } from './identity/errors.js';
 import { identityModeOf, SIGN_IN_NOT_IN_BUILD_MESSAGE } from './identity/mode.js';
 import { MappingError } from './mapping/diagnostics.js';
 import { loadMappingFile } from './mapping/load.js';
@@ -562,7 +562,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     }
     return { exitCode: 0, app, closeAdmission: () => auditStore?.closeAdmission() };
   } catch (error) {
-    io.stderr.write(`${error instanceof IdentityStartError || error instanceof SourceGateError || error instanceof StartupStop ? error.message : describeStartFailure(error)}\n`);
+    io.stderr.write(`${error instanceof IdentityStartError || error instanceof IdentityModeMismatchError || error instanceof SourceGateError || error instanceof StartupStop ? error.message : describeStartFailure(error)}\n`);
     if (app) await app.close();
     else {
       await jobs?.stop();

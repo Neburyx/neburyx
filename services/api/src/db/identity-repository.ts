@@ -1,5 +1,6 @@
 import type { IdentityMode } from '@neburyx/contracts';
 import type pg from 'pg';
+import { IdentityModeMismatchError } from '../identity/errors.js';
 import type { Identity } from '../identity/identity.js';
 import { uuidv7 } from '../identity/uuid.js';
 
@@ -29,6 +30,7 @@ export async function readIdentity(db: pg.Pool | pg.PoolClient): Promise<Identit
   };
 }
 
+/** Writes the first rows if no one has, and refuses a database that holds another mode than the one asked for. The row of the winner of two first starts is the one both compare with. */
 export async function seedFirstStart(pool: pg.Pool, identityMode: IdentityMode = 'none'): Promise<void> {
   const client = await pool.connect();
   try {
@@ -39,7 +41,8 @@ export async function seedFirstStart(pool: pg.Pool, identityMode: IdentityMode =
        ON CONFLICT (issuer, subject) DO NOTHING`,
       [uuidv7(), LOCAL, LOCAL_DISPLAY_NAME],
     );
-    await readIdentity(client);
+    const stored = await readIdentity(client);
+    if (stored.identityMode !== identityMode) throw new IdentityModeMismatchError(stored.identityMode, identityMode);
     await client.query('COMMIT');
   } catch (error) {
     // A failed rollback must not hide the error that caused it; the connection is released either way.

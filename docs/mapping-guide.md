@@ -134,6 +134,8 @@ auth:
 sources: []
 ```
 
+The mode is fixed at the first start of the server: it is stored in the application database, and a server whose mapping names another mode does not start. To turn sign-in on, use a fresh application database. Do not remove the `auth` block and run a release that predates this check, which would not compare the mode. A change to the block applies after a restart.
+
 ### A source
 
 <!-- keys: source -->

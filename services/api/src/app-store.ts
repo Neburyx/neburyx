@@ -23,7 +23,7 @@ import type { Deployment } from './identity/identity.js';
 import type { Principal } from './seams/seams.js';
 
 export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore, ExportStore, PatternStore, PreferenceStore, LookupApprovalStore {
-  /** Writes the first rows with this identity mode. */
+  /** Writes the first rows with this identity mode, and refuses a database that stores another one. */
   initialize(identityMode?: IdentityMode): Promise<void>;
   deployment(): Promise<Deployment>;
   /** The one person of the Community default; read once, as nothing changes it while the process runs. */

@@ -97,6 +97,9 @@ async function initialize(database: TestDatabase, mode: IdentityMode): Promise<v
   }
 }
 
+const mismatch = (stored: IdentityMode, configured: IdentityMode): string =>
+  `this database was set up with identity mode ${stored} and the configuration names ${configured}; the mode is fixed at the first start`;
+
 describe('the identity mode of a database', () => {
   it('has no deployment row after migrate alone', async () => {
     const database = await migrated();
@@ -110,6 +113,29 @@ describe('the identity mode of a database', () => {
     expect(first.deployment[0]).toMatchObject({ identity_mode: mode });
     await initialize(database, mode);
     expect(await stored(database)).toEqual(first);
+  });
+
+  it.each([
+    ['sso', 'user_based'],
+    ['user_based', 'sso'],
+    ['none', 'sso'],
+    ['sso', 'none'],
+    ['user_based', 'none'],
+    ['none', 'user_based'],
+  ] as const)('stored as %s, refuses %s with both named and changes no record', async (first, other) => {
+    const database = await migrated();
+    await initialize(database, first);
+    const before = JSON.stringify(await stored(database));
+    await expect(initialize(database, other)).rejects.toThrow(mismatch(first, other));
+    expect(JSON.stringify(await stored(database))).toBe(before);
+  });
+
+  it('refused at the start of the server, prints that one message and no address or password', async () => {
+    const database = await migrated();
+    await initialize(database, 'sso');
+    const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl });
+    expect(result.exitCode).toBe(1);
+    expect(stderr).toBe(`${mismatch('sso', 'none')}\n`);
   });
 
   it('keeps the saved work of a database an earlier release set up, started with no mode', async () => {
