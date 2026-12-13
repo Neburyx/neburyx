@@ -30,6 +30,7 @@ export const WIDTH_DEPENDENT: readonly string[] = [
   'help-menu.spec.ts',
   'home-controls.spec.ts',
   'hung-reads.spec.ts',
+  'identity-menu.spec.ts',
   'inspector.spec.ts',
   'layouts.spec.ts',
   'page-shell.spec.ts',

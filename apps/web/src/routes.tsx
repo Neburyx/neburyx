@@ -7,6 +7,7 @@ import { createProfileStore } from './canvas/profile-store.js';
 import { PageHeading } from './shell/page-heading.js';
 import { ASSISTANT_PATH, EXPLORE_PATH } from './shell/navigation.js';
 import { PageShell } from './shell/page-shell.js';
+import { SessionWatch } from './session/session-watch.js';
 import { SearchPage } from './search/search-page.js';
 import { ApiClientProvider } from './api/client-context.js';
 import { createWorkspacePresence, WorkspacePresenceProvider } from './workspace/workspace-presence.js';
@@ -147,6 +148,7 @@ export function appRoutes(client: ApiClient, state: ClientState, banner?: Banner
                     <ShortcutSheet />
                     <TourHost />
                     <LeaveGuard />
+                    <SessionWatch />
                     <RecentProvider recent={recent}>
                       <Outlet />
                     </RecentProvider>

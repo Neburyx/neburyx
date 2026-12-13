@@ -28,6 +28,8 @@ import {
   investigationResponseSchema,
   aiStatusResponseSchema,
   meResponseSchema,
+  signInFactsSchema,
+  type SignInFacts,
   preferencesResponseSchema,
   type PreferencesResponse,
   type PreferencesWriteRequest,
@@ -197,8 +199,13 @@ export interface InvestigationPageQuery {
   readonly limit?: number;
 }
 
+/** What became of a sign-out: `no-session` and `refused` are the server's answers for a session that is gone and for a proof that is not this session's. */
+export type SignOutAnswer = 'ended' | 'no-session' | 'refused' | 'failed';
+
 export interface ApiClient {
   getMe(signal?: AbortSignal): Promise<ApiResult<MeResponse>>;
+  getSignInFacts(signal?: AbortSignal): Promise<ApiResult<SignInFacts>>;
+  signOut(): Promise<SignOutAnswer>;
   getPreferences(signal?: AbortSignal): Promise<ApiResult<PreferencesResponse>>;
   putPreferences(body: PreferencesWriteRequest, signal?: AbortSignal): Promise<ApiResult<PreferencesResponse>>;
   /** Which AI features can be used now; reads no source. */
@@ -504,6 +511,17 @@ async function meRequest(fetcher: Fetcher, keep: (given: string | null) => void,
 
 const SESSION_ENDED_STATUS = 401;
 
+async function signOutRequest(fetcher: Fetcher): Promise<SignOutAnswer> {
+  try {
+    const response = await fetcher('/v1/auth/logout', { method: 'POST' });
+    if (response.status === 204) return 'ended';
+    const { failure } = refusalOf(response.status, await response.text());
+    return failure.code === 'UNAUTHENTICATED' ? 'no-session' : failure.code === 'ACCESS_DENIED' ? 'refused' : 'failed';
+  } catch {
+    return 'failed';
+  }
+}
+
 const agentRunsPath = (investigationId: string): string => `/v1/agent/investigations/${encodeURIComponent(investigationId)}/runs`;
 
 /** Runs one call of the agent's routes and tells a 401 apart, which the shared reading of a refusal does not. */
@@ -522,6 +540,8 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
   const fetcher = proof.send;
   return {
     getMe: (signal) => meRequest(fetcher, proof.asking(), signal),
+    getSignInFacts: (signal) => request(fetcher, '/v1/auth/sign-in', signInFactsSchema, signal),
+    signOut: () => signOutRequest(fetcher),
     getPreferences: (signal) => request(fetcher, '/v1/me/preferences', preferencesResponseSchema, signal),
     putPreferences: (body, signal) => request(fetcher, '/v1/me/preferences', preferencesResponseSchema, signal, 'PUT', body),
     getAiStatus: (signal) => request(fetcher, '/v1/ai/status', aiStatusResponseSchema, signal),

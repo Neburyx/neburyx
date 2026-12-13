@@ -24,6 +24,8 @@ function recording(client: ApiClient) {
     evidencePackSummary: (id, signal) => client.evidencePackSummary(id, signal),
     downloadEvidencePack: (id, signal) => client.downloadEvidencePack(id, signal),
     getMe: (signal) => (calls.push('getMe'), client.getMe(signal)),
+    getSignInFacts: (signal) => client.getSignInFacts(signal),
+    signOut: () => client.signOut(),
     getPreferences: (signal) => client.getPreferences(signal),
     putPreferences: (body, signal) => client.putPreferences(body, signal),
     getAiStatus: (signal) => (calls.push('getAiStatus'), client.getAiStatus(signal)),

@@ -1,0 +1,54 @@
+.identity-button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.identity-name {
+  font-weight: var(--font-weight-semibold);
+}
+
+.identity-menu {
+  position: fixed;
+  z-index: var(--layer-menu);
+  width: var(--menu-width-identity);
+}
+
+.identity-menu-failure {
+  margin: 0;
+  padding: var(--space-6) var(--space-12) var(--space-6) var(--space-8);
+  color: var(--color-danger);
+  font-family: var(--font-family);
+  font-size: var(--font-size-small);
+}
+
+.identity-menu [role='menu'] {
+  display: flex;
+  flex-direction: column;
+}
+
+.rail-initials {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--rail-initials-size);
+  height: var(--rail-initials-size);
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--color-accent-surface);
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}

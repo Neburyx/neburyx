@@ -79,6 +79,7 @@ import './styles/first-run.css';
 import './styles/home.css';
 import './styles/lifecycle.css';
 import './styles/help.css';
+import './styles/identity.css';
 import './styles/exports.css';
 import './styles/lookup.css';
 import './styles/groups.css';

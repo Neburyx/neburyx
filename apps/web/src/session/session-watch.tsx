@@ -1,0 +1,38 @@
+import { useEffect, useRef } from 'react';
+import { useApiClient } from '../api/client-context.js';
+import { draftSyncOf } from '../draft/draft-sync.js';
+import { answeredData, useShellData } from '../shell/shell-data.js';
+import { useClientState } from '../state/context.js';
+import { leavePage } from './leave-page.js';
+import { sessionChannel, type SessionChannel } from './session-channel.js';
+
+export interface SessionWatchProps {
+  readonly channel?: SessionChannel;
+  readonly leave?: typeof leavePage;
+}
+
+/** Where people sign in: a tab whose person signed out or changed in another tab, or under it, drops its work and loads afresh. */
+export function SessionWatch({ channel = sessionChannel(), leave = leavePage }: SessionWatchProps) {
+  const { me } = useShellData();
+  const answered = answeredData(me);
+  const principalId = answered?.identityMode === 'user_based' ? answered.principal.id : undefined;
+  const state = useClientState();
+  const client = useApiClient();
+  const shown = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (principalId === undefined) return undefined;
+    const drop = (to: string): void => leave(to, draftSyncOf(state, client));
+    if (shown.current !== undefined && shown.current !== principalId) {
+      drop('/');
+      return undefined;
+    }
+    shown.current = principalId;
+    const stop = channel.hear((news) => {
+      if (news.kind === 'signed-out') drop('/signin');
+      else if (news.principalId !== principalId) drop('/');
+    });
+    channel.tell({ kind: 'person', principalId });
+    return stop;
+  }, [principalId, channel, leave, state, client]);
+  return null;
+}

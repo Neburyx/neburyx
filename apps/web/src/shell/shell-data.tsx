@@ -13,6 +13,8 @@ export interface ShellData {
   readonly reload: () => void;
   readonly reloadSources: () => void;
   readonly reloadMe: () => void;
+  /** The organization's name, read once where people sign in; none is set, or the read failed, is `undefined`. */
+  readonly organization?: string | undefined;
 }
 
 /** Reads the principal and the configured sources once, when it is created, outside React; every part of the shell reads these answers. */
@@ -25,9 +27,19 @@ export function createShellData(client: ApiClient): ReadableStore<ShellData> {
     aiStatus.reload();
     sources.reload();
   };
-  const combine = (): ShellData => ({ me: me.getState(), aiStatus: aiStatus.getState(), sources: sources.getState(), reload, reloadSources: sources.reload, reloadMe: me.reload });
+  let organization: string | undefined;
+  let organizationAsked = false;
+  const combine = (): ShellData => ({ me: me.getState(), aiStatus: aiStatus.getState(), sources: sources.getState(), organization, reload, reloadSources: sources.reload, reloadMe: me.reload });
   const store = createStore(combine());
-  me.subscribe(() => store.setState(combine()));
+  me.subscribe(() => {
+    store.setState(combine());
+    if (organizationAsked || answeredData(me.getState())?.identityMode !== 'user_based') return;
+    organizationAsked = true;
+    void client.getSignInFacts().then((facts) => {
+      organization = facts.ok ? (facts.value.organization ?? undefined) : undefined;
+      store.setState(combine());
+    });
+  });
   aiStatus.subscribe(() => store.setState(combine()));
   sources.subscribe(() => store.setState(combine()));
   return store;

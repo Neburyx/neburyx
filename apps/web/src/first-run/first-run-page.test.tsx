@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import type { SourceSummary } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { INVESTIGATION_A, INVESTIGATION_B, investigationOf, knowing, nodeOf, openedOf } from '../investigations/test-data.js';
+import type { ApiClient } from '../api/client.js';
 import { HELP_LINKS } from '../help/links.js';
 import { renderApp, source } from '../test-utils.js';
 
@@ -12,12 +13,13 @@ afterAll(() => configure({ reactStrictMode: false }));
 const PRESET = { entityType: 'kind-a', stableId: 'A-1', caseRef: 'CASE-1' } as const;
 const demo = (id: string, overrides: Partial<SourceSummary> = {}): SourceSummary => source(id, { synthetic: true, demoCase: PRESET, ...overrides });
 
-function show(sources: readonly SourceSummary[]) {
+function show(sources: readonly SourceSummary[], overrides: Partial<ApiClient> = {}) {
   const calls = { open: 0, list: 0, sources: 0 };
   const parts = knowing([], {
     getSources: async () => (calls.sources++, { ok: true, value: { items: [...sources], nextCursor: null } }),
     listInvestigations: async () => (calls.list++, { ok: true, value: { retention: { deletedInvestigationsDays: 30 }, items: [], nextCursor: null, matching: { value: 0, quality: 'exact', scope: 'investigations-matching' }, counts: { investigations: { value: 0, quality: 'exact', scope: 'investigations' }, sources: { value: 0, quality: 'exact', scope: 'investigation-sources' }, savedViews: { count: { value: 0, quality: 'exact', scope: 'named-views' }, lastEditedAt: null } } } }),
     openInvestigation: async () => (calls.open++, { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }),
+    ...overrides,
   });
   const view = renderApp('/', parts.client);
   return { view, calls };
@@ -27,6 +29,14 @@ const emptyState = () => screen.findByRole('region', { name: 'No investigations 
 const header = () => within(document.querySelector<HTMLElement>('.page-heading') ?? document.body);
 
 describe('the First run page with one demo source', () => {
+  it('does not say there is no sign-in where people sign in', async () => {
+    const me = vi.fn(async () => ({ ok: true as const, value: { principal: { id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', displayName: 'Avery Quinn', role: 'administrator' as const }, edition: 'enterprise' as const, identityMode: 'user_based' as const, sources: [] } }));
+    show([demo('source-a')], { getMe: me });
+    await emptyState();
+    await screen.findAllByText('Avery Quinn');
+    expect(header().queryByText('No sign-in')).toBeNull();
+  });
+
   it('has the heading, the subtitle, the tag, the sentence and the primary and secondary buttons of its empty state', async () => {
     show([demo('source-a')]);
     const region = await emptyState();
