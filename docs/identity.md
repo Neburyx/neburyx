@@ -225,8 +225,8 @@ A link that nobody uses stops working after 24 hours, and until then the sign-in
 
 `disable` acts on whatever holds the name **now**: the active account with it, or else the open invite. That may not be what your link made, for example where someone has since invited the name again or let an older account back in. The answer says what was stopped, and it can be put right: a revoked invite is replaced by inviting again, and a disabled account is let back in by its ID, though its sign-ins do not come back.
 
-- `invite … is revoked`: the invite that was still open for the name is revoked, so its link no longer works. Invite again.
-- `account … is disabled`: the account that holds the name now is disabled. If the account is the right person's (ask them whether they joined), [let them back in](#disable-or-let-a-person-back-in) with `enable --id` and the ID the answer shows; otherwise invite again.
+- `invite … is revoked`: the invite that was still open for the name is revoked, so its link no longer works. Before you invite again, confirm with whoever issued it who it was for and with which role.
+- `account … is disabled`: the account that holds the name now is disabled. Before you [let anyone back in](#disable-or-let-a-person-back-in), confirm that the person controls this very account, not only that they once joined: `enable --id`, with the ID the answer shows, brings back the password and authenticator already on it. A newer invite or another active account with the name blocks this, even by ID. Otherwise leave it disabled and invite again.
 - A refusal because it is the last active Administrator: the account stays active. [Invite a replacement](#change-a-role-or-replace-a-lost-password-or-authenticator) under another name, and until you have disabled this account let only people you trust reach the application.
 
 ## Join and sign in
