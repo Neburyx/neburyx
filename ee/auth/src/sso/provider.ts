@@ -34,6 +34,8 @@ export interface OidcProvider {
   authorizationUrl(start: AuthorizationStart): Promise<string>;
   /** Exchanges the code the callback brought and gives the claims of the ID token. */
   redeem(callback: CodeReturn): Promise<IdTokenClaims>;
+  /** The address that ends the session at the provider and comes back; undefined where it offers none that may be used. */
+  endSessionUrl(end: { readonly postLogoutRedirectUri: string }): Promise<string | undefined>;
 }
 
 const MAX_CAUSES = 5;
@@ -144,6 +146,13 @@ export function createOidcProvider({ settings, clientSecret, fetch }: { readonly
       // the library judges `exp` and `nbf` with the tolerance, and not a token issued in the future
       if (claims === undefined || claims.iat > Date.now() / 1000 + CLOCK_TOLERANCE_SECONDS) throw Object.assign(new Error('the ID token is not one of now'), { code: 'OIDC_TOKEN_REFUSED' });
       return claims;
+    },
+
+    async endSessionUrl({ postLogoutRedirectUri }) {
+      const configuration = await configured();
+      const endpoint = configuration.serverMetadata().end_session_endpoint;
+      if (endpoint === undefined || !isProviderAddress(endpoint)) return undefined;
+      return client.buildEndSessionUrl(configuration, { post_logout_redirect_uri: postLogoutRedirectUri }).href;
     },
   };
 }

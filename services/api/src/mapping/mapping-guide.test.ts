@@ -90,6 +90,7 @@ describe('the examples in the guide', () => {
 describe('the identity provider in the guide', () => {
   it('names the address to register at the provider', () => {
     expect(guideText()).toContain('`<public URL>/v1/auth/oidc/callback`');
+    expect(guideText()).toContain('`<public URL>/signin` as the sign-out return address');
   });
 
   it.each(['A configured name matches a group exactly, letter case and spaces included.', 'A person in groups of several roles gets the highest, administrator above investigator above viewer.', 'The provider must be set up to put the groups in the ID token'])('says: %s', (sentence) => {

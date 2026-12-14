@@ -1,10 +1,11 @@
 import type { MeResponse } from '@neburyx/contracts';
+import { peopleSignIn } from '../session/identity-mode.js';
 
 export const ROLE_NAMES: Readonly<Record<NonNullable<MeResponse['principal']['role']>, string>> = { administrator: 'Administrator', investigator: 'Investigator', viewer: 'Viewer' };
 
 /** The person to show by name: only where people sign in. */
 export function signedInPerson(me: MeResponse | undefined): MeResponse['principal'] | undefined {
-  return me?.identityMode === 'user_based' ? me.principal : undefined;
+  return peopleSignIn(me?.identityMode) ? me?.principal : undefined;
 }
 
 /** The first letters of the first and the last word of a name. */

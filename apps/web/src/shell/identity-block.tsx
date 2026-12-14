@@ -18,7 +18,7 @@ export function IdentityBlock() {
       ) : person === undefined ? (
         <p>Local workspace</p>
       ) : (
-        <IdentityMenu principalId={person.id} localAccount={person.localAccount === true} side="above" className="identity-button">
+        <IdentityMenu principalId={person.id} atProvider={answered.identityMode === 'sso'} localAccount={person.localAccount === true} side="above" className="identity-button">
           <span className="identity-name">{person.displayName}</span>
           {person.role === null ? null : <span>{ROLE_NAMES[person.role]}</span>}
           {organization === undefined ? null : <span>{organization}</span>}

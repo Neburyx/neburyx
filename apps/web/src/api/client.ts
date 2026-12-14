@@ -161,6 +161,7 @@ import type { z } from 'zod';
 import { sourcesOfEdge } from '../state/keys.js';
 import { boundedRead } from './read-wait.js';
 import { PASSWORD_PATH, sessionGuard, type Holder, type SessionLoss } from './session-guard.js';
+import { peopleSignIn } from '../session/identity-mode.js';
 
 export interface FetchInit {
   readonly signal?: AbortSignal;
@@ -517,7 +518,7 @@ function proofKeeper(transport: Fetcher) {
         if (turn < kept) return;
         kept = turn;
         proof = given ?? undefined;
-        person = me.identityMode === 'user_based' ? me.principal.id : undefined;
+        person = peopleSignIn(me.identityMode) ? me.principal.id : undefined;
       };
     },
   };
@@ -673,7 +674,7 @@ function preSessionRequests(send: Fetcher) {
         proof = given ?? undefined;
       }
       // without the proof neither step could be answered, so nothing typed is sent
-      return result.ok && result.value.identityMode === 'user_based' && given === null ? failed('UNEXPECTED_FAILURE') : result;
+      return result.ok && peopleSignIn(result.value.identityMode) && given === null ? failed('UNEXPECTED_FAILURE') : result;
     },
     password: (body: LocalLoginRequest, signal: AbortSignal | undefined): Promise<ApiResult<LocalLoginResponse>> => boundedRead((own) => request(fetcher, '/v1/auth/local/login', localLoginResponseSchema, own, 'POST', body, proved()), signal),
     code: (body: LocalMfaRequest, signal: AbortSignal | undefined): Promise<ApiResult<null>> => done('/v1/auth/local/mfa', body, signal),

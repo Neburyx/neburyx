@@ -78,10 +78,10 @@ function draftOf(outcomes: readonly ('held' | 'failed' | 'conflict' | 'none')[],
   return { draft, hold, release, written };
 }
 
-function attempt(draft: DraftSync, api = server(['ended'])) {
+function attempt(draft: DraftSync, api = server(['ended']), atProvider = false) {
   const leave = vi.fn();
   const tell = vi.fn();
-  return { api, leave, tell, result: signOutHere({ client: api, draft, principalId: PERSON, channel: { tell }, leave }) };
+  return { api, leave, tell, result: signOutHere({ client: api, draft, principalId: PERSON, atProvider, channel: { tell }, leave }) };
 }
 
 describe('signing out here', () => {
@@ -96,6 +96,16 @@ describe('signing out here', () => {
     expect(order).toEqual(['draft', 'logout']);
     expect(tell).toHaveBeenCalledWith({ kind: 'signed-out' });
     expect(leave).toHaveBeenCalledWith('/signin');
+  });
+
+  it.each([
+    ['ended', SAME, '/v1/auth/oidc/logout'],
+    ['refused', OTHER, '/'],
+  ] as const)('goes on to the identity provider only when its own session is what ended (%s)', async (answer, who, to) => {
+    const { draft } = draftOf(['none']);
+    const { leave, result } = attempt(draft, server([answer], who), true);
+    expect(await result).toBe('left');
+    expect(leave).toHaveBeenCalledWith(to);
   });
 
   it.each(['failed', 'conflict'] as const)('stays where the draft answers %s, and drops the changes when asked again', async (outcome) => {

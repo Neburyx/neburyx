@@ -4,6 +4,7 @@ import { draftSyncOf } from '../draft/draft-sync.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
 import { keepReturn, markSessionEnded } from '../sign-in/return-address.js';
 import { useClientState } from '../state/context.js';
+import { peopleSignIn } from './identity-mode.js';
 import { leavePage } from './leave-page.js';
 import { sessionChannel, type SessionChannel } from './session-channel.js';
 
@@ -16,7 +17,7 @@ export interface SessionWatchProps {
 export function SessionWatch({ channel = sessionChannel(), leave = leavePage }: SessionWatchProps) {
   const { me } = useShellData();
   const answered = answeredData(me);
-  const principalId = answered?.identityMode === 'user_based' ? answered.principal.id : undefined;
+  const principalId = answered !== undefined && peopleSignIn(answered.identityMode) ? answered.principal.id : undefined;
   const state = useClientState();
   const client = useApiClient();
   const shown = useRef<string | undefined>(undefined);

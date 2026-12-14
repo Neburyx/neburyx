@@ -173,3 +173,22 @@ describe('how the client secret is sent', () => {
     expect(new URLSearchParams(sent[0]?.body).has('client_secret')).toBe(way === 'post');
   });
 });
+
+describe('the address a sign-out at the provider goes to', () => {
+  const back = { postLogoutRedirectUri: 'https://nbx.example/signin' };
+
+  it('names this client and the return address, and no token', async () => {
+    const address = new URL((await discovering({ end_session_endpoint: `${ISSUER}/end` }).endSessionUrl(back)) ?? '');
+
+    expect(`${address.origin}${address.pathname}`).toBe(`${ISSUER}/end`);
+    expect(Object.fromEntries(address.searchParams)).toEqual({ client_id: 'neburyx', post_logout_redirect_uri: back.postLogoutRedirectUri });
+  });
+
+  it.each([
+    ['none', {}],
+    ['one over cleartext', { end_session_endpoint: 'http://id.example.test/end' }],
+    ['one with a user name', { end_session_endpoint: 'https://who@id.example.test/end' }],
+  ])('is none where the provider names %s', async (_, more) => {
+    await expect(discovering(more).endSessionUrl(back)).resolves.toBeUndefined();
+  });
+});

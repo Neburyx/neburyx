@@ -182,6 +182,8 @@ sources: []
 
 At the provider, register `<public URL>/v1/auth/oidc/callback` as the redirect address, where `<public URL>` is the origin of `server.public_url`, the address people open the installation at: the scheme, the host name in small letters, and the port only where it is not the default, with no `/` after it. The server does not start when the variable is unset or empty. It does not call the provider at start, so a provider that is down does not stop it.
 
+Also register `<public URL>/signin` as the sign-out return address (the post-logout redirect address). Signing out ends the session here first and then sends the browser to the provider's end-session address, which returns to that page. No ID token is sent, so a provider may ask the person to confirm. Where the provider names no such address, or cannot be asked, the browser goes to the sign-in page and the person stays signed in at the provider.
+
 ```yaml
 auth:
   organization: Example Organization

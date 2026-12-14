@@ -101,7 +101,7 @@ const jsonBody = (name: string): Record<string, unknown> => ({
   'application/json': { schema: { $ref: `#/components/schemas/${name}` } },
 });
 
-const PUBLIC_PATHS: ReadonlySet<string> = new Set(['/healthz', '/readyz', '/v1/auth/sign-in', '/v1/auth/oidc/login', '/v1/auth/oidc/callback', '/v1/auth/local/links/redeem', '/v1/auth/local/login', '/v1/auth/local/mfa']);
+const PUBLIC_PATHS: ReadonlySet<string> = new Set(['/healthz', '/readyz', '/v1/auth/sign-in', '/v1/auth/oidc/login', '/v1/auth/oidc/callback', '/v1/auth/oidc/logout', '/v1/auth/local/links/redeem', '/v1/auth/local/login', '/v1/auth/local/mfa']);
 const ROLELESS_PATHS: ReadonlySet<string> = new Set(['/v1/me', '/v1/auth/logout']);
 const NO_ROLE_DENIAL = 'The person has no role (ACCESS_DENIED)';
 const PROOF_DENIAL = 'With a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)';
@@ -227,6 +227,17 @@ export function buildOpenApiDocument(
           parameters: ['state', 'code', 'iss', 'session_state', 'error'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'string' } })),
           responses: {
             '303': { description: 'Signed in, or not signed in; the Location header says which', headers: { Location: { description: 'The page of the app, or the sign-in page with the outcome and the trace ID', schema: { type: 'string' } } } },
+            '403': { description: 'The connection may not carry a sign-in (ACCESS_DENIED)', content: jsonBody('ErrorResponse') },
+          },
+        },
+      },
+      '/v1/auth/oidc/logout': {
+        get: {
+          operationId: 'signOutAtProvider',
+          summary: 'Go on to sign out at the identity provider',
+          description: 'Public. Registered only in the sso mode. The application goes here after its own sign-out, which gave the browser a value good once and for one minute. With that value the browser is sent to the provider to end its session there, and comes back to the sign-in page. Without it, with a used or old one, from another site, or where the provider offers no such address or cannot be asked, it is sent to the sign-in page.',
+          responses: {
+            '303': { description: 'The Location header says where', headers: { Location: { description: 'The sign-out address of the provider, or the sign-in page', schema: { type: 'string' } } } },
             '403': { description: 'The connection may not carry a sign-in (ACCESS_DENIED)', content: jsonBody('ErrorResponse') },
           },
         },

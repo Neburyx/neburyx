@@ -20,15 +20,15 @@ interface Sessions {
 const refusal = (code: string, message: string) => JSON.stringify({ error: { code, message, retryable: false, traceId: 'ux' } });
 
 /** Stands for a deployment where people sign in: who is signed in, the organization and the sign-out, over the support server. */
-async function signedIn(context: BrowserContext): Promise<Sessions> {
+async function signedIn(context: BrowserContext, identityMode: 'user_based' | 'sso' = 'user_based'): Promise<Sessions> {
   const sessions: Sessions = { person: PERSON, proof: 'proof-1', signOuts: [], failing: false };
   await context.route((url) => url.pathname === '/v1/me', async (route) => {
     if (sessions.person === undefined) return route.fulfill({ status: 401, contentType: 'application/json', body: refusal('UNAUTHENTICATED', 'Sign in to continue.') });
     const response = await route.fetch();
     const body = (await response.json()) as { sources: unknown };
-    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': sessions.proof }, body: JSON.stringify({ ...body, principal: sessions.person, edition: 'enterprise', identityMode: 'user_based' }) });
+    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': sessions.proof }, body: JSON.stringify({ ...body, principal: sessions.person, edition: 'enterprise', identityMode }) });
   });
-  await context.route((url) => url.pathname === '/v1/auth/sign-in', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ identityMode: 'user_based', organization: 'Example Bank (synthetic)', syntheticData: true }) }));
+  await context.route((url) => url.pathname === '/v1/auth/sign-in', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ identityMode, organization: 'Example Bank (synthetic)', syntheticData: true }) }));
   await context.route((url) => url.pathname === '/v1/auth/logout', (route) => {
     const proof = route.request().headers()['x-neburyx-proof'];
     sessions.signOuts.push(proof);
@@ -267,5 +267,30 @@ test('shows a second person only their own name', async ({ page, context }) => {
   sessions.person = OTHER;
   await page.goto('/');
   await expect(page.getByRole('region', { name: 'Identity' }).getByRole('button', { name: /Taylor Reed/ })).toBeVisible();
+  await expect(page.getByText('Avery Quinn')).toHaveCount(0);
+});
+
+test('with single sign-on, ends the session first, goes on to the provider and leaves no work for Back to bring', async ({ page, context }) => {
+  const sessions = await signedIn(context, 'sso');
+  const visited: (string | undefined)[] = [];
+  // stands for the route that goes on to the provider
+  await context.route((url) => url.pathname === '/v1/auth/oidc/logout', (route) => {
+    visited.push(sessions.person?.id);
+    return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Provider</title><h1>Signed out at the provider</h1>' });
+  });
+  await page.goto('/investigations');
+  await openWithDraft(page, IDS, (index) => ({ x: index * 100, y: index * 50 }));
+  await page.reload();
+  await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', String(IDS.length));
+  await page.getByRole('button', { name: 'Avery Quinn' }).click();
+  await expect(page.getByRole('menuitem')).toHaveCount(1);
+  await signOut(page).click();
+
+  await expect(page).toHaveURL(/\/v1\/auth\/oidc\/logout$/);
+  expect(visited).toEqual([undefined]);
+  expect(sessions.signOuts).toEqual(['proof-1']);
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(canvasOf(page)).toHaveCount(0);
   await expect(page.getByText('Avery Quinn')).toHaveCount(0);
 });

@@ -20,10 +20,16 @@ export async function endSession(client: Pick<ApiClient, 'signOut' | 'getMe'>, p
 /** `unsaved`: changes could not be written, so nothing was ended; `failed`: the session lives. */
 export type SignOutResult = 'left' | 'unsaved' | 'failed';
 
+const SIGN_IN_PAGE = '/signin';
+/** A route of the server that goes on to the identity provider and comes back to sign-in. */
+const PROVIDER_SIGN_OUT = '/v1/auth/oidc/logout';
+
 export interface SignOutDeps {
   readonly client: Pick<ApiClient, 'signOut' | 'getMe'>;
   readonly draft: DraftSync;
   readonly principalId: string;
+  /** The person signed in at an identity provider, whose session ends after ours. */
+  readonly atProvider: boolean;
   readonly channel: Pick<SessionChannel, 'tell'>;
   readonly leave: (to: string) => void;
 }
@@ -42,7 +48,7 @@ function remember(draft: DraftSync): void {
   });
 }
 
-export async function signOutHere({ client, draft, principalId, channel, leave }: SignOutDeps): Promise<SignOutResult> {
+export async function signOutHere({ client, draft, principalId, atProvider, channel, leave }: SignOutDeps): Promise<SignOutResult> {
   const discard = told.has(draft);
   const held = await draft.hold({ discardPending: discard });
   const release = (): void => {
@@ -60,6 +66,6 @@ export async function signOutHere({ client, draft, principalId, channel, leave }
     return 'failed';
   }
   if (outcome === 'out') channel.tell({ kind: 'signed-out' });
-  leave(outcome === 'out' ? '/signin' : '/');
+  leave(outcome === 'out' ? (atProvider ? PROVIDER_SIGN_OUT : SIGN_IN_PAGE) : '/');
   return 'left';
 }

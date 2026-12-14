@@ -1,6 +1,7 @@
 import { createContext, useContext, type ReactNode, useEffect } from 'react';
 import type { AiStatusResponse, MeResponse, SourcesResponse } from '@neburyx/contracts';
 import type { ApiClient } from '../api/client.js';
+import { peopleSignIn } from '../session/identity-mode.js';
 import { boundedRead } from '../api/read-wait.js';
 import { createRequestStore } from '../api/request-store.js';
 import type { RequestState } from '../api/use-request.js';
@@ -58,7 +59,7 @@ export function createShellData(client: ApiClient, { whenProvided = false }: { r
         if (retainedFailure(sources.getState()) !== undefined) sources.reload();
       }
     }
-    if (organizationAsked || answeredData(me.getState())?.identityMode !== 'user_based') return;
+    if (organizationAsked || !peopleSignIn(answeredData(me.getState())?.identityMode)) return;
     organizationAsked = true;
     void client.getSignInFacts().then((facts) => {
       organization = facts.ok ? (facts.value.organization ?? undefined) : undefined;

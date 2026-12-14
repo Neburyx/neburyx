@@ -26,6 +26,7 @@ import { configureSignIn } from './settings.js';
 import { createPendingSignIns } from './sso/pending.js';
 import { createOidcProvider } from './sso/provider.js';
 import { createSsoRoutes } from './sso/routes.js';
+import { createSignOutPasses, type SignOutPasses } from './sso/sign-out.js';
 import { createSessionStore, type SessionStore } from './sessions/store.js';
 import { parseThrottlingSettings } from './sign-in-limits/settings.js';
 import { createMemorySignInThrottle, type SignInThrottle } from './sign-in-limits/throttle.js';
@@ -54,6 +55,8 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
   let logger: ExtensionLogger | undefined;
   let writer: AuditSink | undefined;
   let database: { readonly pool: pg.Pool; readonly newId: () => string } | undefined;
+  /** Set in the sso mode alone. */
+  let signOutPasses: SignOutPasses | undefined;
   const challenges = createMemoryLoginChallenges();
 
   const settled = (): Configured => {
@@ -89,12 +92,14 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
       const cookie = request.headers['cookie'];
       const token = checks.sessionToken(typeof cookie === 'string' ? cookie : undefined);
       // of two sign-outs at once, the one that ended the session records it
-      if (token !== undefined && (await store.revoke(token)) && request.principal !== undefined) {
+      const ended = token !== undefined && (await store.revoke(token));
+      if (ended && request.principal !== undefined) {
         const lost = () => logger?.warn({ event: 'identity.audit_failed' }, 'a sign-out could not be recorded');
         if (audit === undefined) lost();
         else await audit.record({ actorId: request.principal.id, actorRole: request.principal.role, action: SIGN_OUT_ACTION, result: 'success', traceId: request.traceId }).catch(lost);
       }
-      return { cookies: [clearedCookie('session', https), clearedCookie('preSession', https)] };
+      const cleared = [clearedCookie('session', https), clearedCookie('preSession', https)];
+      return { cookies: ended && signOutPasses !== undefined ? [...cleared, signOutPasses.issue()] : cleared };
     },
   };
 
@@ -159,7 +164,8 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
       const preSession = createPreSessionValues();
       configured = { https: protocol === 'https:', limits: session.limits, checks: createRequestChecks({ origin, preSession }), preSession, organization: signIn.organization, accounts, lockout: throttling.lockout, throttle };
       signInRoutes.length = keptRoutes.length;
-      if (signIn.mode === 'sso') {
+      signOutPasses = signIn.mode === 'sso' ? createSignOutPasses({ https: protocol === 'https:' }) : undefined;
+      if (signIn.mode === 'sso' && signOutPasses !== undefined) {
         const clientOfProvider = createOidcProvider({ settings: signIn.sso, clientSecret: env[signIn.sso.clientSecretEnv] ?? '' });
         signInRoutes.push(
           ...createSsoRoutes({
@@ -168,6 +174,7 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
             roles: signIn.sso.roles,
             groupsClaim: signIn.sso.groupsClaim,
             pending: createPendingSignIns(),
+            signOutPasses,
             throttle,
             sessions: store,
             newId: () => {

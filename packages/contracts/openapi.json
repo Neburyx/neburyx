@@ -316,6 +316,36 @@
         }
       }
     },
+    "/v1/auth/oidc/logout": {
+      "get": {
+        "operationId": "signOutAtProvider",
+        "summary": "Go on to sign out at the identity provider",
+        "description": "Public. Registered only in the sso mode. The application goes here after its own sign-out, which gave the browser a value good once and for one minute. With that value the browser is sent to the provider to end its session there, and comes back to the sign-in page. Without it, with a used or old one, from another site, or where the provider offers no such address or cannot be asked, it is sent to the sign-in page.",
+        "responses": {
+          "303": {
+            "description": "The Location header says where",
+            "headers": {
+              "Location": {
+                "description": "The sign-out address of the provider, or the sign-in page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The connection may not carry a sign-in (ACCESS_DENIED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/local/login": {
       "post": {
         "operationId": "signInWithPassword",

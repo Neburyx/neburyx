@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
+import { peopleSignIn } from '../session/identity-mode.js';
 import { AuthFailure, AuthPage } from './auth-page.js';
 import { SIGN_IN_COPY } from './copy.js';
 import { forgetSessionEnded, keepReturn, sessionEndedMark, staysSignedOut, takeReturn } from './return-address.js';
@@ -53,7 +54,7 @@ export function SignInGate({ children, load = loadAfresh }: { readonly children:
   if (signedOut && !onSignInPage) return <ToSignIn from={`${location.pathname}${location.search}${location.hash}`} />;
   // a session the page gave up stays given up, though its sign-out may not have reached the server
   if (onSignInPage && (signedOut || staysSignedOut())) return <SignInPage ended={sessionEndedMark()} onSignedIn={() => load(takeReturn())} />;
-  if (onSignInPage && answered?.identityMode === 'user_based') return <ToStart />;
+  if (onSignInPage && peopleSignIn(answered?.identityMode)) return <ToStart />;
   // who is there could not be told: sign-in says so, rather than that the page does not exist
   if (onSignInPage && answered === undefined) return <SignInUnavailable onRetry={() => load(SIGN_IN_PATH)} />;
   return children;

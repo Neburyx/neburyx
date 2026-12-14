@@ -7,6 +7,7 @@ import type { SignInThrottle } from '../sign-in-limits/throttle.js';
 import { bindingCookie, bindingHashOf, newBindingValue, readBindingValue } from './cookie.js';
 import { recordMemberships } from './membership-record.js';
 import type { PendingSignIns } from './pending.js';
+import { clearedSignOutCookie, readSignOutValue, type SignOutPasses } from './sign-out.js';
 import { personOf, writePerson, writeRole, type WrittenPerson } from './person.js';
 import { returnPathOf } from './return-path.js';
 import { syncTeams, type MembershipChange } from './teams.js';
@@ -17,6 +18,7 @@ const SIGN_IN_ACTION = 'auth.signin';
 const ROLE_CHANGE_ACTION = 'user.role.changed';
 const CALLBACK_PATH = '/v1/auth/oidc/callback';
 const SIGN_IN_PAGE = '/signin';
+const PROVIDER_SIGN_OUT_PATH = '/v1/auth/oidc/logout';
 
 const UNREADABLE_GROUPS = {
   'left-out': 'the identity provider left the groups out of the ID token, so the sign-in gives no role',
@@ -41,6 +43,8 @@ export interface SsoRouteOptions {
   readonly roles: SsoSettings['roles'];
   readonly groupsClaim: SsoSettings['groupsClaim'];
   readonly pending: PendingSignIns;
+  /** What a sign-out here gives the browser, so that it may be sent on to the provider. */
+  readonly signOutPasses: SignOutPasses;
   /** The limits on attempts, which at their defaults keep one client from taking every place a started sign-in may hold. */
   readonly throttle: SignInThrottle;
   readonly sessions: Pick<SessionStore, 'issueFor'>;
@@ -52,7 +56,7 @@ export interface SsoRouteOptions {
   readonly logger: () => ExtensionLogger | undefined;
 }
 
-export function createSsoRoutes({ publicOrigin, provider, roles, groupsClaim = DEFAULT_GROUPS_CLAIM, pending, throttle, sessions, newId, durableAudit, audit, logger }: SsoRouteOptions): readonly SignInRoute[] {
+export function createSsoRoutes({ publicOrigin, provider, roles, groupsClaim = DEFAULT_GROUPS_CLAIM, pending, signOutPasses, throttle, sessions, newId, durableAudit, audit, logger }: SsoRouteOptions): readonly SignInRoute[] {
   const https = publicOrigin.startsWith('https:');
   const redirectUri = `${publicOrigin}${CALLBACK_PATH}`;
 
@@ -175,5 +179,26 @@ export function createSsoRoutes({ publicOrigin, provider, roles, groupsClaim = D
     },
   };
 
-  return [login, callback];
+  const providerSignOut: SignInRoute = {
+    method: 'GET',
+    url: PROVIDER_SIGN_OUT_PATH,
+    permission: 'public',
+    handler: async ({ headers, traceId }) => {
+      const value = readSignOutValue(headerOf(headers), https);
+      const site = headers['sec-fetch-site'];
+      // another site's navigation spends nothing
+      if (value === undefined || (site !== undefined && site !== 'same-origin')) return { redirect: SIGN_IN_PAGE };
+      const cookies = [clearedSignOutCookie(https)];
+      if (!signOutPasses.take(value)) return { redirect: SIGN_IN_PAGE, cookies };
+      try {
+        const address = await provider.endSessionUrl({ postLogoutRedirectUri: `${publicOrigin}${SIGN_IN_PAGE}` });
+        return { redirect: address ?? SIGN_IN_PAGE, cookies };
+      } catch (error) {
+        logger()?.warn({ event: 'identity.provider_failed', outcome: providerOutcomeOf(error), code: providerFailureCodeOf(error), traceId }, 'the identity provider could not be reached to sign out there');
+        return { redirect: SIGN_IN_PAGE, cookies };
+      }
+    },
+  };
+
+  return [login, callback, providerSignOut];
 }

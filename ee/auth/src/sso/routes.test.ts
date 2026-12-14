@@ -4,11 +4,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { createPendingSignIns, type PendingSignIns } from './pending.js';
 import { createOidcProvider, type OidcProvider } from './provider.js';
 import { createSsoRoutes } from './routes.js';
+import { createSignOutPasses, readSignOutValue, type SignOutPasses } from './sign-out.js';
 import type { SessionStore } from '../sessions/store.js';
 import { createMemorySignInThrottle, type SignInThrottle } from '../sign-in-limits/throttle.js';
 
 const TRACE = 'trace-1';
-const noRedemption = { redeem: async () => Promise.reject(new Error('no callback in these cases')) };
+const noRedemption = { redeem: async () => Promise.reject(new Error('no callback in these cases')), endSessionUrl: async () => undefined };
 
 const unlimited: SignInThrottle = { admit: async () => ({ admitted: true }) };
 const limited = (perAddress: number, total: number) => createMemorySignInThrottle({ perName: 1, perAddress, total }, () => undefined);
@@ -30,6 +31,7 @@ function routes({ provider, limit, origin = 'https://nbx.example', throttle = un
   };
   const [login, callback] = createSsoRoutes({
     publicOrigin: origin,
+    signOutPasses: createSignOutPasses({ https: origin.startsWith('https:') }),
     roles: undefined,
     groupsClaim: undefined,
     provider: provider ?? {
@@ -199,6 +201,7 @@ describe('a callback that holds no live sign-in', () => {
   function watched() {
     const redeemed: unknown[] = [];
     const provider: OidcProvider = {
+      endSessionUrl: async () => undefined,
       authorizationUrl: async ({ state }) => `https://id.example.test/auth?state=${state}`,
       redeem: async (given) => {
         redeemed.push(given);
@@ -250,6 +253,7 @@ describe('a second start while the first return is being answered', () => {
       if (waiting === 1) await paused.open;
     };
     const provider: OidcProvider = {
+      endSessionUrl: async () => undefined,
       authorizationUrl: async ({ state }) => `https://id.example.test/auth?state=${state}`,
       redeem: async () => {
         if (moment === 'the code is being exchanged') await pause();
@@ -294,6 +298,7 @@ describe('a second start while the first return is being answered', () => {
       return 'synthetic-session';
     };
     const provider: OidcProvider = {
+      endSessionUrl: async () => undefined,
       authorizationUrl: async ({ state }) => `https://id.example.test/auth?state=${state}`,
       redeem: async () => ({ iss: 'https://id.example.test', sub: 'person-1', aud: 'neburyx', iat: 0, exp: 0 }),
     };
@@ -338,6 +343,7 @@ describe('a second start while the first return is being answered', () => {
     const redeemed: string[] = [];
     const { start, comeBack } = routes({
       provider: {
+        endSessionUrl: async () => undefined,
         authorizationUrl: async ({ state }) => `https://id.example.test/auth?state=${state}`,
         redeem: async ({ state }) => {
           redeemed.push(state);
@@ -359,6 +365,7 @@ describe('a second start while the first return is being answered', () => {
 
   it('has no answer that touches a binding cookie, so answers arriving out of order undo nothing', async () => {
     const provider: OidcProvider = {
+      endSessionUrl: async () => undefined,
       authorizationUrl: async ({ state }) => `https://id.example.test/auth?state=${state}`,
       redeem: async () => ({ iss: 'https://id.example.test', sub: 'person-1', aud: 'neburyx', iat: 0, exp: 0 }),
     };
@@ -378,6 +385,7 @@ describe('a second start while the first return is being answered', () => {
     let redemptions = 0;
     const { start, comeBack } = routes({
       provider: {
+        endSessionUrl: async () => undefined,
         authorizationUrl: async ({ state }) => `https://id.example.test/auth?state=${state}`,
         redeem: async () => {
           redemptions += 1;
@@ -406,6 +414,7 @@ describe('a second start while the first return is being answered', () => {
 describe('a subject that cannot be stored as it is', () => {
   it('is refused with no row asked for and no session', async () => {
     const provider: OidcProvider = {
+      endSessionUrl: async () => undefined,
       authorizationUrl: async ({ state }) => `https://id.example.test/auth?state=${state}`,
       redeem: async () => ({ iss: 'https://id.example.test', sub: 'person-\ud800', aud: 'neburyx', iat: 0, exp: 0 }),
     };
@@ -417,5 +426,82 @@ describe('a subject that cannot be stored as it is', () => {
 
     expect(answer.redirect).toBe(`/signin?outcome=failed&traceId=${TRACE}`);
     expect(sessionsAsked()).toBe(0);
+  });
+});
+
+describe('going on to sign out at the provider', () => {
+  const END = 'https://id.example.test/end';
+  const signOutRoute = (endSessionUrl: OidcProvider['endSessionUrl'], passes: SignOutPasses = createSignOutPasses({ https: true })) => {
+    const logged: unknown[] = [];
+    const [, , route] = createSsoRoutes({
+      publicOrigin: 'https://nbx.example',
+      signOutPasses: passes,
+      roles: undefined,
+      groupsClaim: undefined,
+      provider: { ...noRedemption, authorizationUrl: async () => Promise.reject(new Error('no start in these cases')), endSessionUrl },
+      pending: createPendingSignIns(),
+      throttle: unlimited,
+      sessions: { issueFor: async () => undefined },
+      newId: () => '0192f000-0000-7000-8000-000000000009',
+      durableAudit: () => undefined,
+      audit: () => undefined,
+      logger: () => ({ warn: (fields, message) => logged.push([fields, message]) }),
+    });
+    if (route === undefined) throw new Error('no sign-out route');
+    const go = (cookie?: string, site?: string): Promise<SignInAnswer> =>
+      route.handler({ method: 'GET', headers: { ...(cookie === undefined ? {} : { cookie }), ...(site === undefined ? {} : { 'sec-fetch-site': site }) }, traceId: TRACE, clientAddress: '192.0.2.1' });
+    return { go, passes, logged };
+  };
+  const held = (passes: SignOutPasses): string => {
+    const { name, value } = passes.issue();
+    return `${name}=${value}`;
+  };
+  const cleared = [{ name: '__Host-nbx_oidc_out', value: '', path: '/', httpOnly: true, secure: true, sameSite: 'strict', maxAgeSeconds: 0 }];
+
+  it('sends the browser that has just signed out to the provider, to come back to the sign-in page', async () => {
+    const asked: string[] = [];
+    const { go, passes } = signOutRoute(async ({ postLogoutRedirectUri }) => {
+      asked.push(postLogoutRedirectUri);
+      return END;
+    });
+
+    expect(await go(held(passes), 'same-origin')).toEqual({ redirect: END, cookies: cleared });
+    expect(asked).toEqual(['https://nbx.example/signin']);
+  });
+
+  it('asks nothing of the provider without a value, with a used one or with a made-up one', async () => {
+    let calls = 0;
+    const { go, passes } = signOutRoute(async () => {
+      calls += 1;
+      return END;
+    });
+    const value = held(passes);
+    await go(value);
+
+    expect(await go()).toEqual({ redirect: '/signin' });
+    expect(await go(value)).toEqual({ redirect: '/signin', cookies: cleared });
+    expect(await go(`__Host-nbx_oidc_out=${'a'.repeat(43)}`)).toEqual({ redirect: '/signin', cookies: cleared });
+    expect(calls).toBe(1);
+  });
+
+  it.each(['cross-site', 'same-site'])('leaves the value good and goes to the sign-in page on a %s navigation', async (site) => {
+    const { go, passes } = signOutRoute(async () => END);
+    const value = held(passes);
+
+    expect(await go(value, site)).toEqual({ redirect: '/signin' });
+    expect(await go(value, 'same-origin')).toMatchObject({ redirect: END });
+  });
+
+  it('goes to the sign-in page where the provider offers no such address', async () => {
+    const { go, passes } = signOutRoute(async () => undefined);
+
+    expect(await go(held(passes))).toEqual({ redirect: '/signin', cookies: cleared });
+  });
+
+  it('goes to the sign-in page, and says so in the log, where the provider cannot be asked', async () => {
+    const { go, passes, logged } = signOutRoute(async () => Promise.reject(Object.assign(new Error('no answer'), { name: 'TimeoutError' })));
+
+    expect(await go(held(passes))).toEqual({ redirect: '/signin', cookies: cleared });
+    expect(logged).toEqual([[{ event: 'identity.provider_failed', outcome: 'timeout', code: 'UNKNOWN', traceId: TRACE }, 'the identity provider could not be reached to sign out there']]);
   });
 });

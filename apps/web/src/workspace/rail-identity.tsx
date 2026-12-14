@@ -58,6 +58,7 @@ export function RailIdentity() {
     <IdentityMenu
       principalId={person.id}
       localAccount={person.localAccount === true}
+      atProvider={answered.identityMode === 'sso'}
       side="beside"
       className="rail-initials"
       label={person.displayName}

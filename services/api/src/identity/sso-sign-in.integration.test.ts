@@ -61,7 +61,7 @@ let idp: TestIdp;
 
 beforeAll(async () => {
   postgres = await startPostgres();
-  idp = await startTestIdp({ redirectUris: [CALLBACK, `${PROXIED}/v1/auth/oidc/callback`], extraUsers: ODD_CLAIMS });
+  idp = await startTestIdp({ redirectUris: [CALLBACK, `${PROXIED}/v1/auth/oidc/callback`], postLogoutRedirectUris: [`${ORIGIN}/signin`], extraUsers: ODD_CLAIMS });
 });
 
 afterAll(async () => {
@@ -1250,6 +1250,61 @@ describe('a membership and what a person may do', () => {
     expect(within.map(([, status]) => status)).toEqual(statuses);
     expect(without).toEqual(within);
     expect(inMore).toEqual(within);
+    await api.close();
+  });
+});
+
+describe('signing out at the provider', () => {
+  const PATH = '/v1/auth/oidc/logout';
+  const go = (api: Running, cookie: string, site = 'same-origin') => api.app.inject({ url: PATH, headers: { host: HOST, cookie, 'sec-fetch-site': site } });
+  const signOut = async (api: Running, session: string) => {
+    const seen = await me(api, session);
+    return api.app.inject({ method: 'POST', url: '/v1/auth/logout', headers: { host: HOST, origin: ORIGIN, cookie: session, 'x-neburyx-proof': String(seen.headers['x-neburyx-proof']) } });
+  };
+
+  it('ends the session here first, then sends the browser to the provider, which ends its own and sends it to the sign-in page', async () => {
+    const api = await running();
+    const browser = testBrowser(idp.issuer);
+    const headers = await before(api.app);
+    const started = await login(api.app, headers);
+    const address = new URL(await browser.signIn(started.json<{ authorizationUrl: string }>().authorizationUrl, 'vik.viewer'));
+    const answer = await comeBack(api, { path: `${address.pathname}${address.search}`, binding: pairOf(cookiesOf(started.headers['set-cookie']), 'nbx_oidc') });
+    const session = pairOf(cookiesOf(answer.headers['set-cookie']), 'nbx_session');
+
+    const out = await signOut(api, session);
+
+    expect(out.statusCode).toBe(204);
+    expect((await me(api, session)).statusCode).toBe(401);
+    const value = pairOf(cookiesOf(out.headers['set-cookie']), 'nbx_oidc_out');
+    expect(out.headers['set-cookie']).toContainEqual(expect.stringMatching(/^nbx_oidc_out=[A-Za-z0-9_-]{43}; Path=\/; Max-Age=60; HttpOnly; SameSite=Strict$/));
+
+    const away = await go(api, value);
+
+    expect(away.statusCode).toBe(303);
+    expect(away.headers['set-cookie']).toEqual([expect.stringMatching(/^nbx_oidc_out=; Path=\/; Max-Age=0; HttpOnly; SameSite=Strict$/)]);
+    const atProvider = new URL(String(away.headers['location']));
+    expect(atProvider.origin).toBe(idp.issuer);
+    expect(Object.fromEntries(atProvider.searchParams)).toEqual({ client_id: CLIENT_ID, post_logout_redirect_uri: `${ORIGIN}/signin` });
+    expect(await browser.signOut(atProvider.href)).toBe(`${ORIGIN}/signin`);
+    expect((await go(api, value)).headers['location']).toBe('/signin');
+    await api.close();
+  });
+
+  it('sends nobody to the provider without a value of this sign-out or from another site', async () => {
+    const api = await running();
+    const { session } = await signIn(api, 'vik.viewer');
+    const value = pairOf(cookiesOf((await signOut(api, session)).headers['set-cookie']), 'nbx_oidc_out');
+
+    const answers = [await go(api, ''), await go(api, `nbx_oidc_out=${'a'.repeat(43)}`), await go(api, value, 'cross-site')];
+
+    expect(answers.map((answer) => [answer.statusCode, answer.headers['location']])).toEqual(answers.map(() => [303, '/signin']));
+    await api.close();
+  });
+
+  it('is unknown with accounts kept in the application', async () => {
+    const api = await running(USER_BASED, undefined, TOTP_ENVIRONMENT);
+
+    expect((await go(api, '')).statusCode).toBe(404);
     await api.close();
   });
 });

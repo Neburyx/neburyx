@@ -381,4 +381,6 @@ There are two known limits. Both happen only when one browser starts a sign-in t
 - Coming back from the provider can say that the sign-in failed. No new sign-in is made; trying again works.
 - An answer of the earlier attempt that is held back until after the later one has finished leaves the browser signed in as the earlier attempt's account.
 
-So complete one attempt at a time, and check which account you choose at the provider. Signing out of Neburyx does not sign a person out of the provider.
+So complete one attempt at a time, and check which account you choose at the provider.
+
+Signing out of Neburyx also sends the browser to the provider to sign out there, where the provider offers that. Register the origin of `server.public_url` followed by `/signin` as the sign-out return address.
