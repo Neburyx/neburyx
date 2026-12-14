@@ -61,6 +61,12 @@ describe('the sign-in guide', () => {
     expect(fencedBlocks().map((block) => block.name ?? `unmarked at line ${block.line}`).sort()).toEqual([...IDENTITY_BLOCKS].sort());
   });
 
+  it('gives the provider the redirect address the server listens on', () => {
+    const path = /const CALLBACK_PATH = '([^']+)';/.exec(read('ee/auth/src/sso/routes.ts'))?.[1];
+    expect(path).toBeDefined();
+    expect(identityGuide.lines.join('\n')).toContain(`\`<public URL>${path}\``);
+  });
+
   it('shows only YAML that loads', () => {
     for (const block of fencedBlocks().filter((found) => found.info === 'yaml')) expect(() => parse(block.text) as unknown, `line ${block.line}`).not.toThrow();
   });

@@ -1,6 +1,6 @@
 # Set up sign-in
 
-By default Neburyx has no sign-in: everyone who reaches it acts as one local user. This guide turns on **user-based sign-in** on a fresh Community install: Neburyx keeps the accounts itself, and each person signs in with a password and a code from an authenticator app. Single sign-on (`auth.mode: sso`) is not covered here and cannot sign anyone in yet.
+By default Neburyx has no sign-in: everyone who reaches it acts as one local user. This guide turns on **user-based sign-in** on a fresh Community install: Neburyx keeps the accounts itself, and each person signs in with a password and a code from an authenticator app. [Single sign-on](#single-sign-on) (`auth.mode: sso`) is not ready to use yet.
 
 Sign-in needs a release that includes it. Until one does, build the image from this repository, as [install.md](install.md#what-you-need) describes.
 
@@ -289,3 +289,16 @@ There is no command that changes a role, and none yet that resets a password or 
 This makes a new account. What the person saved stays with the old, disabled account, and the new one does not see it.
 
 If the person is the only active Administrator, the first step is refused. Invite a replacement Administrator under another sign-in name, have that person join **and sign in**, and then disable the old account.
+
+## Single sign-on
+
+**Not ready to use.** The server can complete a sign-in at an OpenID Connect provider, but the sign-in page does not offer it (it says sign-in is unavailable), and a person who signs in is given no role, so they can use nothing. Do not turn it on for people yet. What follows is for preparing the provider.
+
+At the provider, register a client with a client secret, for the authorization code flow with PKCE. Its redirect address is `<public URL>/v1/auth/oidc/callback`, where `<public URL>` is `server.public_url`.
+
+In the mapping, `auth.sso` names the provider's issuer address, the client ID and the variable that holds the client secret; [the mapping guide](mapping-guide.md#the-auth-section) lists the keys. Put the secret in `source.env` under that variable's name, never in `neburyx.yaml`. The server does not start when the variable is unset or empty. It does not call the provider at start. Write the issuer exactly as the provider names itself. The provider's addresses are `https` (`http` only on this machine), and both the server and the browsers must reach them. Sign-in needs a fresh application database and one of the two [arrangements](#choose-how-people-reach-it) above, as user-based sign-in does.
+
+There are two known limits. Both happen only when one browser starts a sign-in twice and the server's answers reach it out of order, and neither reaches another person's account:
+
+- Coming back from the provider can say that the sign-in failed. Nothing is signed in; trying again works.
+- An answer of the earlier attempt that is held back until after the later one has finished leaves the browser signed in as the earlier attempt's account. Signing out and in again corrects it.
