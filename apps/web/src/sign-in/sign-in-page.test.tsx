@@ -54,7 +54,7 @@ describe('the sign-in pages', () => {
     show();
     expect(await screen.findByText('Example Bank (synthetic)')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeTruthy();
-    expect(document.activeElement).toBe(name());
+    await waitFor(() => expect(document.activeElement).toBe(name()));
     expect(alert()).toBe('');
   });
 
