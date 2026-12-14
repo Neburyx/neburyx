@@ -59,6 +59,9 @@ describe('buildOpenApiDocument', () => {
     const errors = JSON.stringify(document.components.schemas.ErrorResponse);
     expect(errors).toContain('"const":"password-not-correct"');
     expect(errors).toContain('"enum":["busy","locked"]},"retryAfterMs"');
+    const me = (document.components.schemas as Record<string, unknown>)['MeResponse'] as { readonly properties: { readonly principal: { readonly properties: Record<string, unknown>; readonly required: string[] } } };
+    expect(me.properties.principal.properties['localAccount']).toEqual({ type: 'boolean', const: true });
+    expect(me.properties.principal.required).not.toContain('localAccount');
   });
 
   it('lists the reasons of CONFLICT with their detail keys in the error response', () => {

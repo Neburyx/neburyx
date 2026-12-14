@@ -17,6 +17,8 @@ export const meResponseSchema = z.strictObject({
     id: z.string().regex(UUID_PATTERN),
     displayName: z.string().min(1),
     role: roleSchema.nullable(),
+    /** Present where the person signs in with a password of this installation, so has one to change. */
+    localAccount: z.literal(true).optional(),
   }),
   edition: editionSchema,
   identityMode: identityModeSchema,

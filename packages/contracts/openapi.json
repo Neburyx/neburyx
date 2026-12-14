@@ -41606,6 +41606,10 @@
                     "type": "null"
                   }
                 ]
+              },
+              "localAccount": {
+                "type": "boolean",
+                "const": true
               }
             },
             "required": [

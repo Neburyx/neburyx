@@ -767,3 +767,28 @@ describe('a password change that is refused', () => {
     expect(refusalOf(await changing)).toEqual([401, 'UNAUTHENTICATED', undefined, undefined]);
   });
 });
+
+describe('who has a password', () => {
+  it('is said of a local account, and not where there is no sign-in', async () => {
+    const api = await rig.running(USERS);
+    const { here } = await person(api);
+    expect(meResponseSchema.parse((await here.me()).json()).principal.localAccount).toBe(true);
+
+    const plain = await rig.running(NONE);
+    const me = await plain.app().inject({ url: '/v1/me', headers: { host: HOST } });
+    expect(Object.keys(meResponseSchema.parse(me.json()).principal).sort()).toEqual(['displayName', 'id', 'role']);
+  });
+
+  it('is said of the break-glass account in SSO mode, and of nobody the provider signs in', async () => {
+    const api = await rig.running(SSO);
+    const { here } = await providerPerson(api);
+    expect(Object.keys(meResponseSchema.parse((await here.me()).json()).principal).sort()).toEqual(['displayName', 'id', 'role']);
+
+    const id = '0197a000-0000-7000-8000-000000000002';
+    await api.sql("INSERT INTO users (id, issuer, subject, display_name, role, login_name, break_glass) VALUES ($1, 'local', 'break-glass', 'Kit', 'administrator', 'kit', true)", [id]);
+    // only that there are credentials is read here, so these open nothing
+    await api.sql("INSERT INTO local_credentials (user_id, password_hash, totp_secret, password_changed_at) VALUES ($1, 'no-hash', '\\x00', now())", [id]);
+    const kit = await sessionOf(api, id);
+    expect(meResponseSchema.parse((await kit.me()).json()).principal.localAccount).toBe(true);
+  });
+});
