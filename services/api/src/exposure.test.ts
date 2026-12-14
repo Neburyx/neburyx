@@ -1,11 +1,12 @@
+import type { IdentityMode } from '@neburyx/contracts';
 import pino from 'pino';
 import { describe, expect, it } from 'vitest';
 import { isInContainer, isLoopbackHost, warnIfExposed } from './exposure.js';
 
-function warnings(host: string, inContainer: boolean): readonly Record<string, unknown>[] {
+function warnings(host: string, inContainer: boolean, mode: IdentityMode = 'none'): readonly Record<string, unknown>[] {
   const lines: string[] = [];
   const logger = pino({ level: 'info' }, { write: (chunk: string) => lines.push(chunk) });
-  warnIfExposed(logger, host, inContainer);
+  warnIfExposed(logger, host, inContainer, mode);
   return lines.map((line) => JSON.parse(line));
 }
 
@@ -14,6 +15,17 @@ describe('warnIfExposed', () => {
     const lines = warnings(host, false);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ level: 40, event: 'server.exposed', host });
+  });
+
+  it('says without sign-in that anyone who reaches the host can use the app', () => {
+    expect(warnings('0.0.0.0', false, 'none')[0]?.['msg']).toMatch(/anyone who can reach this host can use the app, because no sign-in is set/);
+  });
+
+  it.each(['user_based', 'sso'] as const)('says with auth.mode %s what still applies: cleartext on this port, and TLS in front', (mode) => {
+    const message = String(warnings('0.0.0.0', false, mode)[0]?.['msg']);
+    expect(message).toMatch(/crosses the network unencrypted\. Put TLS in front of it with a reverse proxy listed in server\.trusted_proxies/);
+    expect(message).not.toMatch(/no sign-in|anyone who can reach this host can use the app/);
+    expect(message.includes('password')).toBe(mode === 'user_based');
   });
 
   it.each(['127.0.0.1', '127.0.0.5', '::1', 'localhost'])('stays silent for %s outside a container', (host) => {

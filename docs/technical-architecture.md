@@ -44,7 +44,7 @@ tagged **[W2]** (the second wave) or **[Later]**.
 | ADR-12 | **Valkey in the Enterprise profile, for coordination only** (2026-10-30). It holds concurrency leases, rate-limit counters, circuit-breaker state, login challenges and sign-in throttles, all with expiries. It **never holds customer data**, query results or PII, and nothing in it needs a backup. Community keeps the same state in process memory. The result cache stays per process in both editions (§3). | Several API copies must share per-user and per-source read limits (§14). Holding a Postgres connection for up to 10 s per Neo4j read does not scale to hundreds of reads in flight. Valkey is the BSD-licensed Linux Foundation fork of Redis, offered as a managed service by AWS and Google Cloud; elsewhere the customer runs it with a replica and failover |
 | ADR-13 | **Single-tenant**: one organization per deployment (2026-10-30). No `tenant_id`. Covers self-hosted deployments now and a dedicated instance run on a customer's behalf later. A multi-tenant SaaS is not built. | Regulated buyers keep the product next to their Neo4j; no tenancy isolation to build or test |
 | ADR-14 | **Domain-neutral engine, configured in three layers** (2026-10-30). *Product* (code): screens, tools, count rules, masking, errors, the gate. *Source* (YAML, per source): types, display, key properties, presets, vocabulary, style rules (§5). *User* (UI): columns, density, layout, saved views. No entity, relationship or property name appears in code. Domain content ships as **domain packs** (§5.1). The mapping is not editable in the UI (validate-only editor Later). | Security-relevant config (pii, search, derived edges) stays under the customer's change control in git. A minimal mapping works with defaults; `neburyx init` drafts one. Domain-specific screens would be customer-specific code |
-| ADR-15 | **Two Enterprise identity modes** (2026-10-30): SSO (roles and teams from identity-provider groups) or user-based (local accounts with Argon2id passwords and mandatory TOTP, roles and teams managed in the console). One mode per deployment; an SSO deployment keeps one audited break-glass local Administrator (§10). | Some customers have no SSO for this tool; a single mode per deployment avoids reconciling two sources of roles and teams |
+| ADR-15 | **Two identity modes** (2026-10-30): SSO (roles and teams from identity-provider groups) or user-based (local accounts with Argon2id passwords and mandatory TOTP, roles and teams managed in the console). One mode per deployment; an SSO deployment keeps one audited break-glass local Administrator (§10). | Some customers have no SSO for this tool; a single mode per deployment avoids reconciling two sources of roles and teams |
 
 ## 2. Deployment
 
@@ -61,8 +61,8 @@ tagged **[W2]** (the second wave) or **[Later]**.
 
 | Profile | Run it | State | Auth |
 |---|---|---|---|
-| **Community** | `docker compose up` with the published compose file: the Neburyx image + a Postgres container, `neburyx.yaml` mounted | Postgres (container volume) + local files | None. The compose file publishes only on `127.0.0.1`, and Postgres is not published at all. The app can't see Docker's port mapping, so the README carries the warning; the app warns only when run outside a container with a non-loopback bind. |
-| **Enterprise** | Same image, `NEBURYX_PROFILE=enterprise`; container platform or Helm chart (Later); several `api` copies behind the customer's load balancer, plus `worker` copies | The customer's managed PostgreSQL + Valkey + object store + secrets manager | SSO (OIDC; SAML through the customer's gateway) or user-based local accounts with mandatory TOTP; break-glass admin in SSO mode (ADR-15) |
+| **Community** | `docker compose up` with the published compose file: the Neburyx image + a Postgres container, `neburyx.yaml` mounted | Postgres (container volume) + local files | None unless `auth.mode` is set in `neburyx.yaml` (ADR-15): then user-based local accounts with password and TOTP, or SSO **[Later]**. The compose file publishes only on `127.0.0.1`, and Postgres is not published at all. The app can't see Docker's port mapping, so the README carries the warning; the app warns only when run outside a container with a non-loopback bind. |
+| **Enterprise** | Same image, `NEBURYX_PROFILE=enterprise`; container platform or Helm chart (Later); several `api` copies behind the customer's load balancer, plus `worker` copies | The customer's managed PostgreSQL + Valkey + object store + secrets manager | The same identity modes as Community (ADR-15) |
 | **Demo** | `docker compose up` in `deploy/demo/`: two Neo4j Community containers (one per domain pack, because Neo4j Community has one standard database per instance) + loader + Postgres + Neburyx | Synthetic graph, one domain pack per source (§5.1) | None |
 
 Only the Neburyx image is ours. Postgres, Valkey and the object store are standard infrastructure the
@@ -157,7 +157,7 @@ This section is the summary.
 
 | Group | Tables | Ed. |
 |---|---|---|
-| Identity and access | `deployment` (one row: edition and the identity mode fixed at first start), `users` (Community seeds one `local` row), `user_preferences` · `sessions`, `source_grants`, `teams`, `team_members`, `local_credentials`, `user_invites` (user-based mode and break-glass), `sign_in_commits` | C · E |
+| Identity and access | `deployment` (one row: edition and the identity mode fixed at first start), `users` (Community seeds one `local` row), `user_preferences` · `sessions`, `source_grants`, `teams`, `team_members`, `local_credentials`, `user_invites` (user-based mode and break-glass), `sign_in_commits` | C |
 | Sources | `sources` (seeded from the YAML; secrets by reference only), `source_checks` (one row per `test-source`, replaces `source_capabilities`) · `source_limits` (versioned rows, so the change history is kept) | C · E |
 | Work product | `investigations` (bound to one source; `open`, `closed`, `archived`; soft delete), `saved_views` (one autosaved `draft` per user plus `named` snapshots, per investigation), `exports`, `file_cleanup` (the keys of export files a purge left to remove, until the files are gone) · `investigation_shares` | C · E |
 | Patterns | `saved_patterns` [W2] · `pattern_shares` [Later] | C · E |
@@ -1038,7 +1038,7 @@ SHA256SUMS.sig           # detached signature over SHA256SUMS (Enterprise signin
 
 ## 12. API
 
-Every request is authenticated (E), bound to a source scope, validated against a schema, and returns
+Every request is authenticated, bound to a source scope, validated against a schema, and returns
 normalized errors. The OpenAPI document is generated from the code and published as
 `packages/contracts/openapi.json`.
 
@@ -1077,13 +1077,13 @@ normalized errors. The OpenAPI document is generated from the code and published
 | `GET /v1/admin/audit` · `POST /v1/admin/audit/exports` | Audit search, bounded · audit CSV export (event metadata only; itself audited) | E |
 | `GET/PUT /v1/admin/policies/limits` | Source limits per source: current values, product ceilings and version history (versioned rows in `source_limits`, audited) | E |
 | `GET /v1/admin/overview` | Health summary, source states, recent denials | E |
-| `GET /v1/admin/users` · `PUT /v1/admin/users/{id}/grants` | Users with their role (from groups in SSO mode, set in the console in user-based mode); replace the user's grant set `{grants[]{sourceId, viewSensitive}, expectedVersion}` | E |
-| `POST /v1/admin/users/{id}/disable` · `…/enable` | Disable (revokes all sessions) or re-enable a user **[Later]** | E |
-| `POST /v1/admin/users/{id}/transfer-investigations` | Move a disabled user's investigations to another user, for example the new account of someone who lost both factors (audited) **[Later]** | E |
+| `GET /v1/admin/users` · `PUT /v1/admin/users/{id}/grants` | Users with their role (from groups in SSO mode, set in the console in user-based mode); replace the user's grant set `{grants[]{sourceId, viewSensitive}, expectedVersion}` | C |
+| `POST /v1/admin/users/{id}/disable` · `…/enable` | Disable (revokes all sessions) or re-enable a user **[Later]** | C |
+| `POST /v1/admin/users/{id}/transfer-investigations` | Move a disabled user's investigations to another user, for example the new account of someone who lost both factors (audited) **[Later]** | C |
 | `GET /v1/auth/sign-in` · `POST /v1/auth/local/login` · `POST …/mfa` · `POST …/links/redeem` · `POST /v1/auth/logout` | How people sign in (public, no names); sign-in with a password, then a TOTP code; redeem an invite link; sign out. The token of a link travels in the URL fragment and the request body, never in a URL the server sees. `GET /v1/auth/sign-in` is there in every mode, the others only where `auth.mode` is set, and sign-in and invite links work only in `user_based` | C |
-| `POST /v1/auth/oidc/login` · `GET …/callback` | SSO sign-in **[Later]** | E |
-| `POST …/links/redeem` (reset links) · `POST /v1/me/password` | Redeem a password-reset (needs a TOTP code) or TOTP-reset (needs the password) link; change your own password with the current password and a TOTP code; break-glass sign-in **[Later]** | E |
-| `POST /v1/admin/users` · `PUT …/{id}/role` · `POST …/{id}/reset-password` · `POST …/{id}/reset-mfa` · `GET/POST/PUT/DELETE /v1/admin/teams` | User-based mode only: invite users, set roles, issue password-reset or TOTP-reset links (audited), manage teams **[Later]** | E |
+| `POST /v1/auth/oidc/login` · `GET …/callback` | SSO sign-in **[Later]** | C |
+| `POST …/links/redeem` (reset links) · `POST /v1/me/password` | Redeem a password-reset (needs a TOTP code) or TOTP-reset (needs the password) link; change your own password with the current password and a TOTP code; break-glass sign-in **[Later]** | C |
+| `POST /v1/admin/users` · `PUT …/{id}/role` · `POST …/{id}/reset-password` · `POST …/{id}/reset-mfa` · `GET/POST/PUT/DELETE /v1/admin/teams` | User-based mode only: invite users, set roles, issue password-reset or TOTP-reset links (audited), manage teams **[Later]** | C |
 | `GET /v1/admin/sources` | Data-store state, last test, limits. No secrets | E |
 | `GET /v1/admin/settings` · `PUT /v1/admin/settings/{key}` | Feature switches and retention (versioned) | E |
 | `GET/POST /v1/patterns` · `PUT/DELETE …/{id}` · `POST …/{id}/copy` | Saved patterns: the list holds a person's own and the shared patterns of others on the source, each with its availability against the current mapping; only the creator changes, shares, unshares or deletes (`ACCESS_DENIED` for a shared pattern of another person); a copy is a private pattern of the caller; sharing with a person or a team **[Later]** | C / E |
@@ -1221,8 +1221,9 @@ An endpoint not in the table has no version until one is added, and then follows
 - At run time every `principal` route names its person before anything is read: with a sign-in mode, a request that names
   nobody answers `UNAUTHENTICATED`, and a person with no role `ACCESS_DENIED` (except `/v1/me` and sign-out). Some actions are
   already refused to a Viewer (exporting a table, evidence packs, the assistant and the case summary), and no role limits
-  which data a person can read. Enterprise adds roles and capabilities as further values when its policy exists (the open
-  questions are: who may Ask, run `test-source`, duplicate, delete, share or run a pattern).
+  which data a person can read. Further roles and
+  capabilities are planned as further values once there is a policy for them (the open questions are: who may Ask, run
+  `test-source`, duplicate, delete, share or run a pattern).
 
 ## 13. Jobs, progress and cancellation
 
@@ -1232,7 +1233,7 @@ client can abort a request. The previous graph is always kept. The job table and
 
 **Runner.** graphile-worker on Postgres (ADR-01, ADR-04): it claims work with `SKIP LOCKED` and
 runs cron-style maintenance tasks from v0.1 (purge deleted investigations, expire exports; `source_checks`
-is pruned inline when a check is stored, in the same transaction, so it never holds more than 50 rows per source); Enterprise adds session cleanup, keeping audit partitions 3 months ahead and
+is pruned inline when a check is stored, in the same transaction, so it never holds more than 50 rows per source); a sign-in mode adds the cleanup of dead sessions; Enterprise adds keeping audit partitions 3 months ahead and
 dropping expired ones, and sealing audit windows. It runs inside the API process in Community and in `worker` copies in
 Enterprise. The `jobs` table holds the user-visible state below; graphile-worker's own tables hold
 only queue mechanics. Progress reaches the SSE stream through Postgres `LISTEN/NOTIFY` (payload: the job
@@ -1420,7 +1421,7 @@ is configured as its own source. Together they produce:
 | `test-source` mutates the customer graph | Privilege inspection only; the write probe is opt-in, test environments only, and always rolled back (§5) |
 | Credential leak | Secrets by reference only; masked in the UI, logs and diagnostics |
 | Source-record links: URL injection, open redirect, IDs leaking to third parties | `https` only, host fixed in the template, the only placeholder is the stable ID or an evidence property (never `pii`, except the stable ID of a keyed type with the explicit `link_carries_value` opt-in, built only for an unmasked request), percent-encoded; served through the audited `/v1/source-links/{ref}` redirect with `noopener noreferrer`; validated by `test-source` and mapping tests |
-| Password guessing in user-based mode (E) | Argon2id hashes; mandatory TOTP; both factors checked together so the password step reveals nothing; lockout after repeated failures; rate limits on sign-in; recovery links need the other factor. The break-glass account is throttled per client address, taken only through trusted proxies (never locked), alerts on repeated failures, can be limited to an address allowlist, and every sign-in is audited. The password step takes the same time and answers the same way whether or not the user exists |
+| Password guessing in user-based mode | Argon2id hashes; mandatory TOTP; both factors checked together so the password step reveals nothing; lockout after repeated failures; rate limits on sign-in; recovery links need the other factor. The break-glass account is throttled per client address, taken only through trusted proxies (never locked), alerts on repeated failures, can be limited to an address allowlist, and every sign-in is audited. The password step takes the same time and answers the same way whether or not the user exists |
 | Compromised worker | Narrow identity; restricted egress; same gate as the API |
 
 ## 17. Testing and acceptance checks
@@ -1440,7 +1441,7 @@ is configured as its own source. Together they produce:
 | Evidence (E) | `verify-pack`; partial capture; unavailable evidence; tamper detection |
 | Audit (E) | `verify-audit` detects an altered, deleted or inserted event and a broken seal chain; late insert into a sealed window fails closed; app role cannot update, delete or truncate |
 | Authorization (E) | Cross-source deep link, hidden labels, derived-link leakage, facet-count leakage, stale permissions on reopen, viewer export denial, share filtering leaves no trace, oversight opens audited |
-| Identity (E) | SSO group-to-role mapping; local sign-in needs password and TOTP; TOTP replay refused; lockout counts TOTP failures; invite and reset links single-use and expiring; break-glass is the only local login in SSO mode, never locked, audited; disabling a user revokes sessions |
+| Identity | SSO group-to-role mapping; local sign-in needs password and TOTP; TOTP replay refused; lockout counts TOTP failures; invite and reset links single-use and expiring; break-glass is the only local login in SSO mode, never locked, audited; disabling a user revokes sessions |
 | Operations | Fresh install, N-1 upgrade, rollback, restart mid-job, source credential rotation |
 | UX | Laptop viewport, keyboard paths, table-graph sync |
 

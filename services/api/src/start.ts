@@ -517,7 +517,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       () => io.logger.warn({ event: 'database.connection_error' }, 'database connection error'),
       { connectionTimeoutMs: config.connectTimeoutMs, addresses },
     );
-    warnIfExposed(io.logger, config.host, isInContainer(env, io.fileExists ?? existsSync));
+    warnIfExposed(io.logger, config.host, isInContainer(env, io.fileExists ?? existsSync), identityMode);
     app = await buildApp({
       webRoot: config.webRoot,
       logger: io.logger,

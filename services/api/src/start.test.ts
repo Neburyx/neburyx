@@ -225,6 +225,17 @@ describe('a mode in a build with sign-in code', () => {
     await result.app.close();
   });
 
+  it('says of an exposed port what the mode in force leaves open', async () => {
+    const file = join(folder, 'exposed.yaml');
+    writeFileSync(file, stringify({ auth: USER_BASED, server: { public_url: 'https://neburyx.example.test' }, sources: [] }));
+    const started = run('user_based', identityWith({}), { NEBURYX_CONFIG: file, NEBURYX_HOST: '0.0.0.0' });
+    const result = await start(started.env, { ...started.io, fileExists: () => false });
+    if (result.exitCode !== 0) throw new Error(started.errors.join(''));
+    const warned = started.lines.map((line) => logLineSchema.parse(JSON.parse(line))).filter((line) => line.event === 'server.exposed');
+    expect(warned.map((line) => line.msg)).toEqual([expect.stringContaining('a password included, crosses the network unencrypted')]);
+    await result.app.close();
+  });
+
   it('writes each warning of the sign-in code to the log, and starts', async () => {
     const started = run('sso', identityWith({ configure: async () => ({ ok: true, warnings: [{ event: 'identity.synthetic_warning', message: 'a synthetic warning' }] }), requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }) }));
     const result = await start(started.env, started.io);

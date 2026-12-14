@@ -1,4 +1,5 @@
 import { isIPv4, isIPv6 } from 'node:net';
+import type { IdentityMode } from '@neburyx/contracts';
 import type { FastifyBaseLogger } from 'fastify';
 
 const LOOPBACK_IPV4 = /^127\./;
@@ -22,10 +23,16 @@ export function isInContainer(
   return env['NEBURYX_CONTAINER'] === 'true' || fileExists(CONTAINER_FILE);
 }
 
-export function warnIfExposed(logger: FastifyBaseLogger, host: string, inContainer: boolean): void {
+const TLS_IN_FRONT = 'Put TLS in front of it with a reverse proxy listed in server.trusted_proxies, and keep this port from everyone else';
+
+/** A start with a sign-in mode gets here only with an https public address, and the app itself serves no TLS. */
+const EXPOSED: Readonly<Record<IdentityMode, string>> = {
+  none: 'anyone who can reach this host can use the app, because no sign-in is set (auth.mode)',
+  user_based: `this port speaks plain HTTP, so anything sent to it directly, a password included, crosses the network unencrypted. ${TLS_IN_FRONT}`,
+  sso: `this port speaks plain HTTP, so anything sent to it directly crosses the network unencrypted. ${TLS_IN_FRONT}`,
+};
+
+export function warnIfExposed(logger: FastifyBaseLogger, host: string, inContainer: boolean, identityMode: IdentityMode): void {
   if (inContainer || isLoopbackHost(host)) return;
-  logger.warn(
-    { event: 'server.exposed', host },
-    'Listening on a non-loopback address outside a container: anyone who can reach this host can use the app, which has no sign-in',
-  );
+  logger.warn({ event: 'server.exposed', host }, `Listening on a non-loopback address outside a container: ${EXPOSED[identityMode]}`);
 }
