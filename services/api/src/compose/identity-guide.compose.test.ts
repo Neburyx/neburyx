@@ -213,7 +213,11 @@ async function joinAndSignIn(send: Send, origin: URL, link: string, person = JOR
   expect(joined.status, joined.body).toBeLessThan(300);
   expect((await post('/v1/auth/local/links/redeem', { token })).status, 'the link works once').toBe(404);
 
-  const second = await signIn(send, origin, person, () => totpCode(fromBase32(authenticator.key), step + 1));
+  let used = step + 1;
+  const second = await signIn(send, origin, person, () => {
+    used = Math.max(totpStepAt(new Date()), step + 1);
+    return totpCode(fromBase32(authenticator.key), used);
+  });
   expect(second.status, second.body).toBe(204);
   expectCookie(before, https ? '__Host-nbx_pre' : 'nbx_pre', https);
   expectCookie(second, https ? '__Host-nbx_session' : 'nbx_session', https);
@@ -223,7 +227,7 @@ async function joinAndSignIn(send: Send, origin: URL, link: string, person = JOR
   expect(me.status, me.body).toBe(200);
   expect(meResponseSchema.parse(JSON.parse(me.body))).toMatchObject({ identityMode: 'user_based', principal: { role: invitedAs, displayName: person.displayName } });
   expect((await send('/v1/me')).status, 'a request with no session').toBe(401);
-  return { id: meResponseSchema.parse(JSON.parse(me.body)).principal.id, key: authenticator.key, step: step + 1, session };
+  return { id: meResponseSchema.parse(JSON.parse(me.body)).principal.id, key: authenticator.key, step: used, session };
 }
 
 /** What a browser needs of a cookie, which the requests of this file would not: it reaches the application through the proxy with these attributes. */

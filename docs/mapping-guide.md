@@ -154,7 +154,7 @@ server:
 sources: []
 ```
 
-At the provider, register `<public URL>/v1/auth/oidc/callback` as the redirect address, where `<public URL>` is `server.public_url`, the address people open the installation at. The server does not start when the variable is unset or empty. It does not call the provider at start, so a provider that is down does not stop it.
+At the provider, register as the redirect address the origin of `server.public_url`, the address people open the installation at, followed by `/v1/auth/oidc/callback`: the port is written only where it is not the default, and the path follows with one `/`. The server does not start when the variable is unset or empty. It does not call the provider at start, so a provider that is down does not stop it.
 
 ```yaml
 auth:

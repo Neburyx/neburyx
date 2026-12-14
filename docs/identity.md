@@ -223,8 +223,8 @@ It prints a link to `public_url` that works **once, for 24 hours, for whoever ho
 
 If the link is lost, the sign-in name stays taken until the invite expires. To stop an invite that may have been seen, or one that is lost and whose name you need now, [disable](#disable-or-let-a-person-back-in) the sign-in name, and read the answer:
 
-- `invite … is revoked`: nobody had used the link. Invite again.
-- `account … is disabled`: the link had been used, and the account it made is now disabled. If the right person had used it, [let them back in](#disable-or-let-a-person-back-in); otherwise invite again.
+- `invite … is revoked`: the invite that was still open for the name is revoked, so its link no longer works. Invite again.
+- `account … is disabled`: the account that holds the name now is disabled. If the link had been used, that is the account it made, unless the name has been given to someone else since. If the account is the right person's (ask them whether they joined), [let them back in](#disable-or-let-a-person-back-in) with `enable --id` and the ID the answer shows; otherwise invite again.
 - A refusal because it is the last active Administrator: the account stays active. [Invite a replacement](#change-a-role-or-replace-a-lost-password-or-authenticator) under another name, and until you have disabled this account let only people you trust reach the application.
 
 ## Join and sign in
@@ -284,7 +284,7 @@ It ends every sign-in of theirs and revokes an open invite of the name. What the
 docker compose run --rm --no-deps api admin enable jordan.example
 ```
 
-They get the same account back, with its password and authenticator, and sign in again; an account that is locked stays locked until the lock ends. Enabling is refused while a newer account or an open invite holds the sign-in name. The last active Administrator cannot be disabled. [Disable and enable an account](configuration.md#disable-and-enable-an-account) lists how an account is named and what the two commands refuse.
+They get the same account back, with its password and authenticator, and sign in again; an account that is locked stays locked until the lock ends. Enabling is refused while another active account or an open invite holds the sign-in name. Once a name has been used again, `enable` with the name means the account that holds it now: name an older one with `--id <account id>`, the ID that `disable` printed. The last active Administrator cannot be disabled. [Disable and enable an account](configuration.md#disable-and-enable-an-account) lists how an account is named and what the two commands refuse.
 
 ### Change a role, or replace a lost password or authenticator
 
@@ -302,9 +302,9 @@ If the person is the only active Administrator, the first step is refused. Invit
 
 **Not ready to use.** The server can complete a sign-in at an OpenID Connect provider, but the sign-in page cannot start one (it says sign-in is unavailable), and a person who signs in is given no role, so they can do nothing that needs one. Do not turn it on for people. What follows is for preparing the provider, on a separate test installation with a fresh application database. The mapping blocks above are for user-based sign-in: take from them only the `server` lines of your [arrangement](#choose-how-people-reach-it).
 
-At the provider, register a client for the authorization code flow with PKCE (`S256`), with a client secret that the provider accepts as `client_secret_basic` or `client_secret_post`. The redirect address is the origin of `server.public_url` followed by `/v1/auth/oidc/callback`: the scheme, the host name in small letters, and the port only where it is not the default, as in `https://neburyx.example.test/v1/auth/oidc/callback`. The provider returns to it with a `GET`, the result in the query.
+At the provider, register a client for the authorization code flow with PKCE (`S256`), with a client secret. Neburyx sends the secret as `client_secret_basic` when the provider lists that method or lists none, and as `client_secret_post` when that is the only one of the two it lists. The redirect address is the origin of `server.public_url` followed by `/v1/auth/oidc/callback`: the scheme, the host name in small letters, and the port only where it is not the default, as in `https://neburyx.example.test/v1/auth/oidc/callback`. The provider returns to it with a `GET`, the result in the query.
 
-In the mapping, `auth.sso` names the provider's issuer address, the client ID and the variable that holds the client secret; [the mapping guide](mapping-guide.md#the-auth-section) lists the keys. Put the secret in `source.env` under that variable's name, never in `neburyx.yaml`. The server does not start when the variable is unset or empty. It does not call the provider at start. Write the issuer exactly as the provider names itself. Both the server and the browsers must reach the provider. Its addresses are `https`; `http` is accepted for a `localhost` address only, and under Compose the server looks such an address up inside its own container, not on your machine.
+In the mapping, `auth.sso` names the provider's issuer address, the client ID and the variable that holds the client secret; [the mapping guide](mapping-guide.md#the-auth-section) lists the keys. Put the secret in `source.env` under that variable's name, never in `neburyx.yaml`. The server does not start when the variable is unset or empty. It does not call the provider at start. Write the issuer exactly as the provider names itself. Both the server and the browsers must reach the provider. Its addresses are `https`; `http` is accepted for a loopback address only (`localhost`, `127.0.0.1` or `[::1]`), and under Compose the server looks such an address up inside its own container, not on your machine.
 
 There are two known limits. Both happen only when one browser starts a sign-in twice and the server's answers reach it out of order, and neither reaches another person's account:
 
