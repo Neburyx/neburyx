@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createPendingSignIns, type PendingSignIns } from './pending.js';
 
-const signIn = { bindingHash: 'h', nonce: 'n', verifier: 'v', returnPath: '/' };
+const signIn = { bindingHash: 'h', browserHash: 'browser', nonce: 'n', verifier: 'v', returnPath: '/' };
 
-const filled = async (pending: PendingSignIns, count: number): Promise<boolean[]> => Promise.all(Array.from({ length: count }, (_, index) => pending.add(`state-${index}`, signIn)));
+const filled = async (pending: PendingSignIns, count: number): Promise<boolean[]> => Promise.all(Array.from({ length: count }, (_, index) => pending.add(`state-${index}`, { ...signIn, browserHash: `browser-${index}` })));
 
 describe('the started sign-ins', () => {
   it('holds 1,000 and no more, however many start at once', async () => {
@@ -21,11 +21,11 @@ describe('the started sign-ins', () => {
     await filled(pending, 2);
 
     at = 10 * 60_000 - 1;
-    expect(await pending.add('late', signIn)).toBe(false);
+    expect(await pending.add('late', { ...signIn, browserHash: 'late' })).toBe(false);
 
     at = 10 * 60_000;
     expect(await pending.isFull()).toBe(false);
-    expect(await pending.add('late', signIn)).toBe(true);
+    expect(await pending.add('late', { ...signIn, browserHash: 'late' })).toBe(true);
   });
 
   it('gives a sign-in once, to the browser that started it alone', async () => {
@@ -40,11 +40,11 @@ describe('the started sign-ins', () => {
   it('completes those it holds while full, and takes another once one is used', async () => {
     const pending = createPendingSignIns({ limit: 2 });
     await filled(pending, 2);
-    expect(await pending.add('refused', signIn)).toBe(false);
+    expect(await pending.add('refused', { ...signIn, browserHash: 'refused' })).toBe(false);
 
-    expect(await pending.take('state-0', 'h')).toMatchObject(signIn);
-    expect(await pending.add('next', signIn)).toBe(true);
-    expect(await pending.take('state-1', 'h')).toMatchObject(signIn);
+    expect(await pending.take('state-0', 'h')).toMatchObject({ verifier: 'v' });
+    expect(await pending.add('next', { ...signIn, browserHash: 'next' })).toBe(true);
+    expect(await pending.take('state-1', 'h')).toMatchObject({ verifier: 'v' });
   });
 
   it('knows nothing of one after ten minutes', async () => {
@@ -65,10 +65,10 @@ describe('the sign-ins of one browser', () => {
   it('drops the one still to come back when the browser starts again, and no other browser’s', async () => {
     const pending = createPendingSignIns({ limit: 2 });
     await pending.add('first', signIn);
-    await pending.add('other', { ...signIn, bindingHash: 'another' });
+    await pending.add('other', { ...signIn, bindingHash: 'another', browserHash: 'another' });
 
     // full, and the start takes the place of the one it replaces
-    expect(await pending.add('second', later, 'h')).toBe(true);
+    expect(await pending.add('second', later)).toBe(true);
 
     expect(await pending.take('first', 'h')).toBeUndefined();
     expect(await pending.take('other', 'another')).toBeDefined();
@@ -80,10 +80,23 @@ describe('the sign-ins of one browser', () => {
     await pending.add('first', signIn);
     const first = await pending.take('first', 'h');
 
-    expect(await settledNow(pending.add('second', later, 'h'))).toBe(true);
+    expect(await settledNow(pending.add('second', later))).toBe(true);
 
     expect(first?.claim()).toBe(false);
-    expect(first?.settle()).toEqual({ lost: true, replaced: true });
+    expect(first?.settle()).toBe(true);
+  });
+
+  it('lets no claim in between finding none and replacing', async () => {
+    const pending = createPendingSignIns();
+    await pending.add('first', signIn);
+    const first = await pending.take('first', 'h');
+
+    const second = pending.add('second', later);
+    // in the same turn as the start, before anything it awaits
+    const claimed = first?.claim();
+
+    expect(claimed).toBe(false);
+    expect(await second).toBe(true);
   });
 
   it('waits for one that has claimed its commit, which keeps its result', async () => {
@@ -92,9 +105,9 @@ describe('the sign-ins of one browser', () => {
     const first = await pending.take('first', 'h');
     expect(first?.claim()).toBe(true);
 
-    const second = pending.add('second', later, 'h');
+    const second = pending.add('second', later);
     expect(await settledNow(second)).toBe('waiting');
-    expect(first?.settle()).toEqual({ lost: false, replaced: true });
+    expect(first?.settle()).toBe(false);
 
     expect(await second).toBe(true);
   });
@@ -105,10 +118,10 @@ describe('the sign-ins of one browser', () => {
     const first = await pending.take('first', 'h');
     first?.claim();
 
-    expect(await pending.add('second', later, 'h')).toBe(false);
+    expect(await pending.add('second', later)).toBe(false);
 
     expect(await pending.take('second', 'later')).toBeUndefined();
-    expect(await settledNow(pending.add('third', later, 'h'))).toBe(true);
-    expect(first?.settle()).toEqual({ lost: true, replaced: true });
+    expect(await settledNow(pending.add('third', later))).toBe(true);
+    expect(first?.settle()).toBe(true);
   });
 });

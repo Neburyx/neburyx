@@ -20,8 +20,5 @@ export const bindingHashOf = (value: string): string => createHash('sha256').upd
 
 export const bindingCookie = (value: string, https: boolean): SignInCookie => cookie(value, MAX_AGE_SECONDS, https);
 
-/** The same attributes as when it was set, so that the browser drops it. */
-export const clearedBindingCookie = (https: boolean): SignInCookie => cookie('', 0, https);
-
 /** The value of the one binding cookie of this form; undefined when there is none or more than one. */
 export const readBindingValue = (header: string | undefined, https: boolean): string | undefined => readCookie(header, nameOf(https), (value) => VALUE.test(value));

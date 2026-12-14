@@ -66,7 +66,10 @@ function routes({ provider, limit, origin = 'https://nbx.example', throttle = un
     logger: () => ({ warn: (fields, message) => logged.push([fields, message]) }),
   });
   if (login === undefined || callback === undefined) throw new Error('no sign-in routes');
-  const start = (clientAddress = '192.0.2.1', cookie?: string): Promise<SignInAnswer> => login.handler({ method: 'POST', headers: cookie === undefined ? {} : { cookie: `__Host-nbx_oidc=${cookie}` }, traceId: TRACE, body: {}, clientAddress });
+  /** Each start is of a browser of its own unless it is told which one. */
+  let browsers = 0;
+  const start = (clientAddress = '192.0.2.1', browser = `browser-${(browsers += 1)}`): Promise<SignInAnswer> =>
+    login.handler({ method: 'POST', headers: { cookie: `${origin.startsWith('https:') ? '__Host-' : ''}nbx_pre=${browser}` }, traceId: TRACE, body: {}, clientAddress });
   const comeBack = (state: string, cookie: string) => callback.handler({ method: 'GET', headers: { cookie: `__Host-nbx_oidc=${cookie}` }, traceId: TRACE, query: { state, code: 'synthetic-code' } });
   return { start, comeBack, events, asked, kept, logged, sessionsAsked: () => sessionsAsked };
 }
@@ -227,6 +230,7 @@ describe('a callback that holds no live sign-in', () => {
 });
 
 describe('a second start while the first return is being answered', () => {
+  const ONE_BROWSER = 'one-browser';
   const stateOf = (answer: SignInAnswer) => new URL((answer.body as { authorizationUrl: string }).authorizationUrl).searchParams.get('state') ?? '';
   const valueOf = (answer: SignInAnswer) => answer.cookies?.[0]?.value ?? '';
   const gate = () => {
@@ -261,17 +265,17 @@ describe('a second start while the first return is being answered', () => {
         return token;
       },
     });
-    const first = await start();
+    const first = await start('192.0.2.1', ONE_BROWSER);
 
     const answering = comeBack(stateOf(first), valueOf(first));
     await vi.waitFor(() => expect(waiting).toBe(1));
-    await start('192.0.2.1', valueOf(first));
+    await start('192.0.2.1', ONE_BROWSER);
     paused.release();
     const answer = await answering;
 
     expect(token).toBeUndefined();
     expect(answer.redirect).toBe(`/signin?outcome=failed&traceId=${TRACE}`);
-    expect(answer.cookies).toEqual([]);
+    expect(answer.cookies).toBeUndefined();
     expect(events.at(-1)).toEqual(failure);
   });
 
@@ -294,15 +298,15 @@ describe('a second start while the first return is being answered', () => {
     return { issueFor, provider, release: commit.release, claimed: () => claimed };
   }
 
-  it('lets the first complete when the second starts during its commit: the second waits, and the first drops no cookie', async () => {
+  it('lets the first complete when the second starts during its commit: the second waits, and the first’s answer touches no binding cookie', async () => {
     const { issueFor, provider, release, claimed } = committing();
     const { start, comeBack } = routes({ provider, issueFor });
-    const first = await start();
+    const first = await start('192.0.2.1', ONE_BROWSER);
     const answering = comeBack(stateOf(first), valueOf(first));
     await vi.waitFor(() => expect(claimed()).toBe(true));
     let started = false;
 
-    const second = start('192.0.2.1', valueOf(first)).then((answer) => {
+    const second = start('192.0.2.1', ONE_BROWSER).then((answer) => {
       started = true;
       return answer;
     });
@@ -317,15 +321,15 @@ describe('a second start while the first return is being answered', () => {
   it('answers busy when the first commit does not end in time, and gives the first no cookie', async () => {
     const { issueFor, provider, release, claimed } = committing();
     const { start, comeBack } = routes({ provider, issueFor, pending: createPendingSignIns({ commitWaitMs: 10 }) });
-    const first = await start();
+    const first = await start('192.0.2.1', ONE_BROWSER);
     const answering = comeBack(stateOf(first), valueOf(first));
     await vi.waitFor(() => expect(claimed()).toBe(true));
 
-    const second = await start('192.0.2.1', valueOf(first));
+    const second = await start('192.0.2.1', ONE_BROWSER);
     release();
 
     expect(second).toEqual({ body: { outcome: 'busy', traceId: TRACE } });
-    expect(await answering).toEqual({ redirect: `/signin?outcome=failed&traceId=${TRACE}`, cookies: [] });
+    expect(await answering).toEqual({ redirect: `/signin?outcome=failed&traceId=${TRACE}` });
   });
 
   it('refuses the first callback when it is served after the second start, and drops no cookie', async () => {
@@ -339,42 +343,61 @@ describe('a second start while the first return is being answered', () => {
         },
       },
     });
-    const first = await start();
-    const second = await start('192.0.2.1', valueOf(first));
+    const first = await start('192.0.2.1', ONE_BROWSER);
+    const second = await start('192.0.2.1', ONE_BROWSER);
 
     // the request left the browser before the second cookie arrived, so it still holds the first
     const late = await comeBack(stateOf(first), valueOf(first));
 
-    expect(late).toEqual({ redirect: `/signin?outcome=failed&traceId=${TRACE}`, cookies: [] });
+    expect(late).toEqual({ redirect: `/signin?outcome=failed&traceId=${TRACE}` });
     expect(redeemed).toEqual([]);
     await comeBack(stateOf(second), valueOf(second));
     expect(redeemed).toEqual([stateOf(second)]);
   });
 
-  it('drops no cookie when the second starts while the first refusal is being recorded, and the second can be used', async () => {
-    const recording = gate();
-    let recorded = 0;
+  it('has no answer that touches a binding cookie, so answers arriving out of order undo nothing', async () => {
+    const provider: OidcProvider = {
+      authorizationUrl: async ({ state }) => `https://id.example.test/auth?state=${state}`,
+      redeem: async () => ({ iss: 'https://id.example.test', sub: 'person-1', aud: 'neburyx', iat: 0, exp: 0 }),
+    };
+    const { start, comeBack } = routes({ provider, issueFor: async () => 'synthetic-session' });
+    const first = await start('192.0.2.1', ONE_BROWSER);
+    const succeeded = await comeBack(stateOf(first), valueOf(first));
+    const refused = await comeBack(stateOf(first), valueOf(first));
+    const second = await start('192.0.2.1', ONE_BROWSER);
+
+    // either earlier answer may reach the browser after the second start's: neither names the cookie that start set
+    for (const answer of [succeeded, refused]) expect((answer.cookies ?? []).map((cookie) => cookie.name)).not.toContain(second.cookies?.[0]?.name);
+    expect((await comeBack(stateOf(second), valueOf(second))).redirect).toBe('/');
+  });
+
+  it('links two starts made before the browser held any binding cookie: the first, already coming back, loses to the second', async () => {
+    const redeeming = gate();
+    let redemptions = 0;
     const { start, comeBack } = routes({
       provider: {
         authorizationUrl: async ({ state }) => `https://id.example.test/auth?state=${state}`,
         redeem: async () => {
-          throw new Error('synthetic refusal');
+          redemptions += 1;
+          await redeeming.open;
+          return { iss: 'https://id.example.test', sub: 'person-1', aud: 'neburyx', iat: 0, exp: 0 };
         },
       },
-      record: async () => {
-        recorded += 1;
-        if (recorded === 1) await recording.open;
+      issueFor: async (write, check) => {
+        const client = { query: async () => ({ rows: [{ id: '0192f000-0000-7000-8000-000000000009', role: null }] }) };
+        await write(client as never);
+        return (await check?.(client as never, {} as never)) ? 'synthetic-session' : undefined;
       },
     });
-    const first = await start();
+    const [first, second] = await Promise.all([start('192.0.2.1', ONE_BROWSER), start('192.0.2.1', ONE_BROWSER)]);
+    const answers = [comeBack(stateOf(first), valueOf(first)), comeBack(stateOf(second), valueOf(second))];
+    redeeming.release();
 
-    const answering = comeBack(stateOf(first), valueOf(first));
-    await vi.waitFor(() => expect(recorded).toBe(1));
-    const second = await start('192.0.2.1', valueOf(first));
-    recording.release();
+    const results = (await Promise.all(answers)).map((answer) => answer.redirect);
 
-    expect((await answering).cookies).toEqual([]);
-    expect((await comeBack(stateOf(second), valueOf(second))).cookies).toEqual([expect.objectContaining({ name: '__Host-nbx_oidc', maxAgeSeconds: 0 })]);
+    // the one kept is the one added last; the other never reaches the provider or ends without a session
+    expect(results.filter((redirect) => redirect === '/')).toHaveLength(1);
+    expect(redemptions).toBeGreaterThanOrEqual(1);
   });
 });
 

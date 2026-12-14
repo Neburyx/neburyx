@@ -1,10 +1,10 @@
 import { ANONYMOUS_ACTOR_ID, ExtensionRefusal, ssoLoginRequestSchema, ssoLoginResponseSchema, type AuditSink, type ExtensionLogger, type SignInRoute, type SsoLoginResponse } from '@neburyx/contracts';
 import { randomNonce, randomPKCECodeVerifier, randomState } from 'openid-client';
 import { z } from 'zod';
-import { setCookie } from '../request-proof/cookies.js';
+import { cookieName, readCookie, setCookie } from '../request-proof/cookies.js';
 import type { SessionStore } from '../sessions/store.js';
 import type { SignInThrottle } from '../sign-in-limits/throttle.js';
-import { bindingCookie, bindingHashOf, clearedBindingCookie, newBindingValue, readBindingValue } from './cookie.js';
+import { bindingCookie, bindingHashOf, newBindingValue, readBindingValue } from './cookie.js';
 import type { PendingSignIns } from './pending.js';
 import { personOf, writePerson, type WrittenPerson } from './person.js';
 import { returnPathOf } from './return-path.js';
@@ -13,6 +13,8 @@ import { providerFailureCodeOf, providerOutcomeOf, type OidcProvider } from './p
 const SIGN_IN_ACTION = 'auth.signin';
 const CALLBACK_PATH = '/v1/auth/oidc/callback';
 const SIGN_IN_PAGE = '/signin';
+
+const headerOf = (headers: Parameters<SignInRoute['handler']>[0]['headers']): string | undefined => (typeof headers['cookie'] === 'string' ? headers['cookie'] : undefined);
 
 /** Any parameters, repeated ones included: a bad callback ends at the sign-in page and not as an error answer. */
 const callbackQuerySchema = z.looseObject({});
@@ -50,11 +52,6 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
     else await sink.record({ actorId: ANONYMOUS_ACTOR_ID, actorRole: null, action: SIGN_IN_ACTION, result: 'failed', traceId }).catch(lost);
   };
 
-  const bindingOf = (headers: Parameters<SignInRoute['handler']>[0]['headers']): string | undefined => {
-    const cookie = headers['cookie'];
-    return readBindingValue(typeof cookie === 'string' ? cookie : undefined, https);
-  };
-
   const login: SignInRoute = {
     method: 'POST',
     url: '/v1/auth/oidc/login',
@@ -62,6 +59,9 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
     requestSchema: ssoLoginRequestSchema,
     responseSchema: ssoLoginResponseSchema,
     handler: async ({ headers, body, clientAddress, traceId }) => {
+      // the application has refused a request whose value is not proved: it is what tells that two starts are of one browser
+      const browser = readCookie(headerOf(headers), cookieName('preSession', https), (text) => text !== '');
+      if (browser === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       const admission = await throttle.admit({ clientAddress });
       if (!admission.admitted) {
         // the limit on everybody is the server being busy, not this person asking too often
@@ -81,9 +81,8 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
         await recordFailure(traceId);
         return answer({ outcome, traceId });
       }
-      const earlier = bindingOf(headers);
       // the browser's earlier sign-ins give way to this one, so that who is chosen last is who is signed in
-      if (!(await pending.add(state, { bindingHash: bindingHashOf(binding), nonce, verifier, returnPath }, earlier === undefined ? undefined : bindingHashOf(earlier)))) return busy;
+      if (!(await pending.add(state, { bindingHash: bindingHashOf(binding), browserHash: bindingHashOf(browser), nonce, verifier, returnPath }))) return busy;
       return { ...answer({ outcome: 'redirect', authorizationUrl }), cookies: [bindingCookie(binding, https)] };
     },
   };
@@ -112,16 +111,15 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
     permission: 'public',
     query: callbackQuerySchema,
     handler: async ({ headers, query, traceId }) => {
-      const binding = bindingOf(headers);
+      // the binding cookie is left to expire: its state is used once, and dropping it could drop the cookie of a later start
+      const binding = readBindingValue(headerOf(headers), https);
       const { state } = callbackQuerySchema.parse(query);
       const held = binding === undefined || typeof state !== 'string' ? undefined : await pending.take(state, bindingHashOf(binding));
-      // only the callback that used a sign-in up drops the cookie, and not once this browser has started another: both have one name
-      const cleared = (end = held?.settle()) => (end === undefined || end.replaced ? [] : [clearedBindingCookie(https)]);
       const refused = async (stage: 'state' | 'response' | 'provider' | 'person' | 'store', error?: unknown) => {
         const outcome = stage === 'provider' ? providerOutcomeOf(error) : 'failed';
         logger()?.warn({ event: 'identity.sign_in_failed', stage, outcome, traceId, ...(error === undefined ? {} : { code: providerFailureCodeOf(error) }) }, 'a sign-in did not complete');
         await recordFailure(traceId);
-        return { redirect: `${SIGN_IN_PAGE}?${new URLSearchParams({ outcome, traceId }).toString()}`, cookies: cleared() };
+        return { redirect: `${SIGN_IN_PAGE}?${new URLSearchParams({ outcome, traceId }).toString()}` };
       };
 
       if (held === undefined || typeof state !== 'string') return refused('state');
@@ -141,10 +139,9 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
           return await refused('store', error);
         }
         if (token === undefined) return await refused('person');
-        const end = held.settle();
         // a later start stopped waiting for this commit: the session is given to nobody
-        if (end.lost) return await refused('person');
-        return { redirect: held.returnPath, cookies: [setCookie('session', token, https), ...cleared(end)] };
+        if (held.settle()) return await refused('person');
+        return { redirect: held.returnPath, cookies: [setCookie('session', token, https)] };
       } finally {
         held.settle();
       }

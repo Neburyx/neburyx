@@ -178,10 +178,11 @@ const pairOf = (lines: readonly string[], name: string): string => lines.find((l
 
 /** Starts a sign-in, chooses the person at the provider and gives what the provider sends the browser back with. */
 async function returnedFromProvider(api: Running, subject: string | null, returnPath?: string) {
-  const started = await login(api.app, await before(api.app), returnPath === undefined ? {} : { returnPath });
+  const headers = await before(api.app);
+  const started = await login(api.app, headers, returnPath === undefined ? {} : { returnPath });
   const binding = pairOf(cookiesOf(started.headers['set-cookie']), 'nbx_oidc');
   const address = new URL(await testBrowser(idp.issuer).signIn(started.json<{ authorizationUrl: string }>().authorizationUrl, subject));
-  return { path: `${address.pathname}${address.search}`, code: address.searchParams.get('code') ?? '', binding };
+  return { path: `${address.pathname}${address.search}`, code: address.searchParams.get('code') ?? '', binding, headers };
 }
 
 /** The callback as a browser makes it: from another site, with no `Strict` cookie and no `Origin`. */
@@ -197,7 +198,7 @@ const people = (api: Running) => rows(api.database.ownerUrl, 'SELECT issuer, sub
 const sessions = (api: Running) => rows(api.database.ownerUrl, 'SELECT id, user_id FROM sessions');
 const me = (api: Running, session: string) => api.app.inject({ url: '/v1/me', headers: { host: HOST, cookie: session } });
 
-/** A redirect to the sign-in page with the outcome and the reference of this request, no session cookie and the binding cookie dropped. */
+/** A redirect to the sign-in page with the outcome and the reference of this request, and no session cookie. */
 function expectRefused(answer: Awaited<ReturnType<typeof comeBack>>, outcome = 'failed') {
   expect([answer.statusCode, answer.headers['location']]).toEqual([303, `/signin?outcome=${outcome}&traceId=${String(answer.headers['x-trace-id'])}`]);
   expect([answer.headers['cache-control'], answer.headers['referrer-policy']]).toEqual(['no-store', 'no-referrer']);
@@ -251,7 +252,7 @@ describe('coming back from the provider', () => {
     const { answer, returned, session } = await signIn(api, 'vik.viewer');
 
     expect([answer.statusCode, answer.headers['location']]).toEqual([303, '/']);
-    expect(cookiesOf(answer.headers['set-cookie'])).toEqual([expect.stringMatching(/^nbx_session=[^;]+; Path=\/; HttpOnly; SameSite=Strict$/), 'nbx_oidc=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax']);
+    expect(cookiesOf(answer.headers['set-cookie'])).toEqual([expect.stringMatching(/^nbx_session=[^;]+; Path=\/; HttpOnly; SameSite=Strict$/)]);
     expect([answer.headers['cache-control'], answer.headers['referrer-policy']]).toEqual(['no-store', 'no-referrer']);
     expect(await people(api)).toEqual([{ issuer: idp.issuer, subject: 'vik.viewer', display_name: 'Vik Viewer', email: 'vik.viewer@example.test', role: null, status: 'active' }]);
     const seen = await me(api, session);
@@ -498,7 +499,9 @@ describe('a doubtful return from the provider', () => {
 
   it('fails the first of two sign-ins of one browser when it comes late, and completes the second', async () => {
     const first = await fresh();
-    const second = await fresh();
+    const started = await login(api.app, first.headers);
+    const address = new URL(await testBrowser(idp.issuer).signIn(started.json<{ authorizationUrl: string }>().authorizationUrl, 'vik.viewer'));
+    const second = { ...first, path: `${address.pathname}${address.search}`, code: address.searchParams.get('code') ?? '', binding: pairOf(cookiesOf(started.headers['set-cookie']), 'nbx_oidc') };
 
     const late = await refusedOnce({ ...first, binding: second.binding });
 
@@ -508,8 +511,7 @@ describe('a doubtful return from the provider', () => {
 
   it('signs in the person chosen at the second start of a browser, and not the one its delayed first return brings', async () => {
     const first = await returnedFromProvider(api, 'vik.viewer');
-    const headers = await before(api.app);
-    const started = await login(api.app, { ...headers, cookie: `${headers.cookie}; ${first.binding}` });
+    const started = await login(api.app, first.headers);
     const binding = pairOf(cookiesOf(started.headers['set-cookie']), 'nbx_oidc');
     const address = new URL(await testBrowser(idp.issuer).signIn(started.json<{ authorizationUrl: string }>().authorizationUrl, 'alex.admin'));
 
