@@ -52,3 +52,63 @@
   font-weight: var(--font-weight-semibold);
   cursor: pointer;
 }
+
+.rail-initials[aria-expanded='true'] {
+  border: var(--rail-initials-open-ring) solid var(--color-accent);
+  border-radius: var(--radius-flyout);
+  background: var(--color-rail-initials-open-surface);
+  color: var(--color-rail-initials-open-text);
+}
+
+/* the rail shows only initials, so its menu says who is signed in, over a rule across the whole panel */
+.menu-panel.identity-menu-beside {
+  width: var(--menu-width-rail-identity);
+  max-height: calc(var(--full-height) - 2 * var(--space-16));
+  padding: var(--space-6) 0;
+  border-color: var(--color-border);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-rail-identity);
+}
+
+.identity-menu-person {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-14) var(--space-10);
+  border-bottom: var(--border-width) solid var(--color-workspace-border);
+  overflow-wrap: anywhere;
+  /* in a short window the person scrolls, and Sign out stays in reach */
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.identity-menu-person p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-pill);
+}
+
+.identity-menu-person .identity-name {
+  color: var(--color-text);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-workspace);
+}
+
+.identity-menu-beside .identity-menu-failure {
+  padding: var(--space-6) var(--space-14) var(--space-8);
+  color: var(--color-danger-action);
+  line-height: var(--line-height-pill);
+}
+
+.identity-menu-beside .identity-menu-failure span {
+  display: block;
+}
+
+.identity-menu-beside .menu-row {
+  height: var(--menu-row-height-rail-identity);
+  flex-shrink: 0;
+  padding: 0 var(--space-14);
+  border-radius: 0;
+  color: var(--color-text);
+}

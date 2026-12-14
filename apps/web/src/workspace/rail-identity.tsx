@@ -4,7 +4,7 @@ import { FailureBox } from '../failure-box.js';
 import { RETRY_NAMES } from '../failure-copy.js';
 import { failureText } from '../failure-notice.js';
 import { IdentityMenu } from '../shell/identity-menu.js';
-import { initialsOf, signedInPerson } from '../shell/person.js';
+import { initialsOf, ROLE_NAMES, signedInPerson } from '../shell/person.js';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
 
 /** The rail has no room for a sentence: a button opens the failed read of the account beside it. */
@@ -47,7 +47,7 @@ function RailFailure({ failure, retry }: { readonly failure: ApiFailure; readonl
 }
 
 export function RailIdentity() {
-  const { me, reloadMe } = useShellData();
+  const { me, organization, reloadMe } = useShellData();
   const failure = retainedFailure(me);
   if (failure !== undefined) return <RailFailure failure={failure} retry={reloadMe} />;
   const answered = answeredData(me);
@@ -55,7 +55,19 @@ export function RailIdentity() {
   const person = signedInPerson(answered);
   if (person === undefined) return <p className="rail-caption">Local workspace</p>;
   return (
-    <IdentityMenu principalId={person.id} side="beside" className="rail-initials" label={person.displayName}>
+    <IdentityMenu
+      principalId={person.id}
+      side="beside"
+      className="rail-initials"
+      label={person.displayName}
+      heading={
+        <>
+          <p className="identity-name">{person.displayName}</p>
+          {person.role === null ? null : <p>{ROLE_NAMES[person.role]}</p>}
+          {organization === undefined ? null : <p>{organization}</p>}
+        </>
+      }
+    >
       <span aria-hidden="true">{initialsOf(person.displayName)}</span>
     </IdentityMenu>
   );

@@ -61,6 +61,11 @@ test('shows who is signed in, opens the menu above the block by keyboard and ret
   expect(menuBox.x).toBe(blockBox.x + 8);
   expect(Math.round(blockBox.y - (menuBox.y + menuBox.height))).toBe(8);
   await expectInsideViewport(page, { menu });
+  // one item: the arrows go round to it
+  for (const key of ['ArrowDown', 'ArrowUp']) {
+    await page.keyboard.press(key);
+    await expect(signOut(page)).toBeFocused();
+  }
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await expect(block(page)).toBeFocused();
@@ -74,8 +79,59 @@ test('shows the initials on the workspace rail, whose menu stands beside it insi
   await expect(initials).toHaveText('AQ');
   await initials.click();
   await expect(signOut(page)).toBeFocused();
-  await expectInsideViewport(page, { menu: page.locator('.identity-menu') });
-  expect((await boxOf(page.locator('.identity-menu'))).x).toBeGreaterThanOrEqual((await boxOf(initials)).x + (await boxOf(initials)).width);
+  const menu = page.locator('.identity-menu');
+  // the organization is its own read: measured only when the menu is whole
+  await expect(menu).toContainText('Avery Quinn');
+  await expect(menu).toContainText('Administrator');
+  await expect(menu).toContainText('Example Bank (synthetic)');
+  await expectInsideViewport(page, { menu });
+  const viewport = page.viewportSize();
+  const box = await boxOf(menu);
+  expect({ x: box.x, width: box.width, height: box.height, fromBottom: (viewport?.height ?? 0) - box.y - box.height }).toEqual({ x: 64, width: 232, height: 120, fromBottom: 16 });
+  await expect(signOut(page)).toHaveCSS('color', 'rgb(37, 41, 50)');
+  // a press on the name takes the focus off the item; Escape below must still close the menu
+  await menu.getByText('Avery Quinn').click();
+  await expect(initials).toHaveCSS('border-top-width', '2px');
+  await expect(initials).toHaveCSS('border-top-left-radius', '10px');
+  await page.keyboard.press('Escape');
+  await expect(initials).toBeFocused();
+  await expect(initials).toHaveCSS('border-top-width', '0px');
+});
+
+test('keeps the rail menu inside the window where a sign-out did not work', async ({ page, context }) => {
+  const sessions = await signedIn(context);
+  sessions.failing = true;
+  await openWithDraft(page, IDS, (index) => ({ x: index * 100, y: index * 50 }));
+  await page.reload();
+  await page.getByRole('button', { name: 'Avery Quinn' }).click();
+  await signOut(page).click();
+  await expect(page.getByRole('alert').filter({ hasText: FAILED })).toBeVisible();
+  const menu = page.locator('.identity-menu');
+  await expect(menu).toContainText('Example Bank (synthetic)');
+  await expectInsideViewport(page, { menu });
+  expect((await boxOf(menu)).height).toBe(166);
+});
+
+test('keeps Sign out inside a short window where the organization name is long', async ({ page, context }) => {
+  await signedIn(context);
+  await context.route((url) => url.pathname === '/v1/auth/sign-in', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ identityMode: 'user_based', organization: 'Example '.repeat(37).trim(), syntheticData: true }) }));
+  await openWithDraft(page, IDS, (index) => ({ x: index * 100, y: index * 50 }));
+  await page.reload();
+  await page.setViewportSize({ width: page.viewportSize()?.width ?? 1280, height: 240 });
+  await page.getByRole('button', { name: 'Avery Quinn' }).click();
+  const menu = page.locator('.identity-menu');
+  await expect(menu).toContainText('Example Example');
+  await expectInsideViewport(page, { menu });
+  await expect(signOut(page)).toBeInViewport();
+  const details = menu.locator('.identity-menu-person');
+  expect(await details.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+  await page.keyboard.press('ArrowDown');
+  await expect(signOut(page)).toBeFocused();
+  expect(await details.evaluate((node) => node.scrollTop)).toBe(0);
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => details.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press('PageUp');
+  await expect.poll(() => details.evaluate((node) => node.scrollTop)).toBe(0);
 });
 
 test('says that a sign-out did not work and keeps the person signed in', async ({ page, context }) => {

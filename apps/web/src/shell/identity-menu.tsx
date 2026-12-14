@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useApiClient } from '../api/client-context.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
 import { leavePage } from '../session/leave-page.js';
@@ -8,8 +8,23 @@ import { useClientState } from '../state/context.js';
 
 const MENU_LABEL = 'Identity menu';
 const SIGN_OUT = 'Sign out';
-const SIGN_OUT_FAILED = 'Sign out did not work. Try again.';
+const SIGN_OUT_FAILED = ['Sign out did not work.', 'Try again.'] as const;
 const GAP = 8;
+/** How far Page Up and Page Down scroll the person's details, where a short window hides some: two lines. */
+const PAGE = 32;
+
+/** The right edge of the rail that holds the button, so the menu stands clear of the rail and not only of the button. */
+function railEdge(button: HTMLButtonElement | null, rect: DOMRect): number {
+  return button?.closest('.rail')?.getBoundingClientRect().right ?? rect.right;
+}
+
+/** Focuses the next or previous item, round the ends; from outside the items, the first or the last. */
+function moveBy(panel: HTMLDivElement | null, step: 1 | -1): void {
+  const items = [...(panel?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+  const at = items.findIndex((item) => item === document.activeElement);
+  const from = at === -1 && step === -1 ? 0 : at;
+  items[(from + step + items.length) % items.length]?.focus();
+}
 
 /** `above` the block of the sidebar, or `beside` the initials of the navigation rail. */
 type MenuSide = 'above' | 'beside';
@@ -20,10 +35,12 @@ export interface IdentityMenuProps {
   readonly className: string;
   /** The button's name where its content is no name, as initials are. */
   readonly label?: string;
+  /** Says who is signed in at the top of the menu, where the button does not. */
+  readonly heading?: ReactNode;
   readonly children: ReactNode;
 }
 
-export function IdentityMenu({ principalId, side, className, label, children }: IdentityMenuProps) {
+export function IdentityMenu({ principalId, side, className, label, heading, children }: IdentityMenuProps) {
   const client = useApiClient();
   const state = useClientState();
   const [place, setPlace] = useState<{ readonly left: number; readonly bottom: number } | undefined>();
@@ -33,7 +50,9 @@ export function IdentityMenu({ principalId, side, className, label, children }: 
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const item = useRef<HTMLButtonElement>(null);
+  const person = useRef<HTMLDivElement>(null);
   const menuId = useId();
+  const headingId = useId();
   const open = place !== undefined;
 
   const close = (): void => {
@@ -43,33 +62,48 @@ export function IdentityMenu({ principalId, side, className, label, children }: 
   const toggle = (): void => {
     const rect = button.current?.getBoundingClientRect();
     if (open || rect === undefined) return close();
-    setPlace(side === 'above' ? { left: rect.left + GAP, bottom: window.innerHeight - rect.top + GAP } : { left: rect.right + GAP, bottom: window.innerHeight - rect.bottom });
+    setPlace(side === 'above' ? { left: rect.left + GAP, bottom: window.innerHeight - rect.top + GAP } : { left: railEdge(button.current, rect) + GAP, bottom: window.innerHeight - rect.bottom });
   };
 
   useEffect(() => {
     if (!open) return undefined;
     item.current?.focus();
-    const onPointerDown = (event: PointerEvent): void => {
+    // a press or the focus anywhere else puts the menu away, and leaves the focus where it went
+    const dismiss = (event: Event): void => {
       if (event.target instanceof Node && (panel.current?.contains(event.target) === true || button.current?.contains(event.target) === true)) return;
       close();
     };
-    document.addEventListener('pointerdown', onPointerDown);
+    // on the document: a press on the panel's text takes the focus off the item, and the keys must still be heard
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        moveBy(panel.current, event.key === 'ArrowDown' ? 1 : -1);
+        return;
+      }
+      if (person.current !== null && (event.key === 'PageUp' || event.key === 'PageDown')) {
+        event.preventDefault();
+        person.current.scrollTop += event.key === 'PageDown' ? PAGE : -PAGE;
+        return;
+      }
+      if (event.key !== 'Escape' && event.key !== 'Tab') return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      close();
+      button.current?.focus();
+    };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    document.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('resize', close);
     return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+      document.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('resize', close);
     };
   }, [open]);
-
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.key !== 'Escape' && event.key !== 'Tab') return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-    }
-    close();
-    button.current?.focus();
-  };
 
   const signOut = async (): Promise<void> => {
     if (sending.current) return;
@@ -95,14 +129,19 @@ export function IdentityMenu({ principalId, side, className, label, children }: 
         {children}
       </button>
       {open ? (
-        <div ref={panel} className="menu-panel identity-menu" onKeyDown={onKeyDown} style={{ left: place.left, bottom: place.bottom }}>
+        <div ref={panel} className={`menu-panel identity-menu identity-menu-${side}`} style={{ left: place.left, bottom: place.bottom }}>
+          {heading === undefined ? null : (
+            <div ref={person} id={headingId} className="identity-menu-person">
+              {heading}
+            </div>
+          )}
           {failed ? (
             <p role="alert" className="identity-menu-failure">
-              {SIGN_OUT_FAILED}
+              <span>{SIGN_OUT_FAILED[0]}</span> <span>{SIGN_OUT_FAILED[1]}</span>
             </p>
           ) : null}
           <div id={menuId} role="menu" aria-label={MENU_LABEL}>
-            <button ref={item} type="button" role="menuitem" className="menu-row" aria-disabled={busy || undefined} onClick={() => void signOut()}>
+            <button ref={item} type="button" role="menuitem" className="menu-row" aria-disabled={busy || undefined} aria-describedby={heading === undefined ? undefined : headingId} onClick={() => void signOut()}>
               <span className="menu-label">{SIGN_OUT}</span>
             </button>
           </div>

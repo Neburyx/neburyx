@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { ApiClient, SignOutAnswer } from '../api/client.js';
@@ -69,9 +69,69 @@ describe('the identity menu', () => {
     renderApp('/', client({ signOut }));
     await user.click(await trigger());
     await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
-    expect((await screen.findByText('Sign out did not work. Try again.')).getAttribute('role')).toBe('alert');
+    await waitFor(() => expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toContain('Sign out did not work. Try again.'));
     await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     await waitFor(() => expect(signOut).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('the identity menu of the workspace rail', () => {
+  const initials = () => screen.findByRole('button', { name: 'Avery Quinn' });
+  const heading = () => document.getElementById(screen.getByRole('menuitem').getAttribute('aria-describedby') ?? '');
+
+  it('says who is signed in above Sign out, and describes Sign out with it', async () => {
+    const user = userEvent.setup();
+    renderApp('/explore', client());
+    await user.click(await initials());
+    await waitFor(() => expect([...(heading()?.children ?? [])].map((line) => line.textContent)).toEqual(['Avery Quinn', 'Investigator', 'Example Bank (synthetic)']));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Sign out']);
+  });
+
+  it('leaves out a role and an organization there are none of', async () => {
+    const user = userEvent.setup();
+    renderApp('/explore', client({ getSignInFacts: async () => ({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }) }, null));
+    await user.click(await initials());
+    expect([...(heading()?.children ?? [])].map((line) => line.textContent)).toEqual(['Avery Quinn']);
+  });
+
+  it('still closes on Escape after the name is pressed, which takes the focus off Sign out', async () => {
+    const user = userEvent.setup();
+    renderApp('/explore', client());
+    await user.click(await initials());
+    await user.click(screen.getByText('Avery Quinn', { selector: '.identity-name' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(await initials());
+  });
+
+  it('closes when another control takes the focus, and takes no key from it', async () => {
+    const user = userEvent.setup();
+    renderApp('/explore', client());
+    await user.click(await initials());
+    const other = screen.getAllByRole('button').find((button) => button.closest('.identity-menu') === null && button !== document.querySelector('.rail-initials'));
+    act(() => other?.focus());
+    expect(screen.queryByRole('menu')).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(other);
+  });
+
+  it.each(['{ArrowDown}', '{ArrowUp}'])('takes the focus back to the item with %s, and round again where it is the only one', async (key) => {
+    const user = userEvent.setup();
+    renderApp('/explore', client());
+    await user.click(await initials());
+    await user.click(screen.getByText('Avery Quinn', { selector: '.identity-name' }));
+    await user.keyboard(key);
+    expect(document.activeElement).toBe(screen.getByRole('menuitem'));
+    await user.keyboard(key);
+    expect(document.activeElement).toBe(screen.getByRole('menuitem'));
+  });
+
+  it('keeps the sidebar menu to Sign out, the block beneath it saying who', async () => {
+    const user = userEvent.setup();
+    renderApp('/', client());
+    await user.click(await trigger());
+    expect(screen.getByRole('menuitem').getAttribute('aria-describedby')).toBeNull();
+    expect(screen.getAllByText('Avery Quinn')).toHaveLength(1);
   });
 });
 
