@@ -16,7 +16,7 @@ import { parseMapping } from './load.js';
 
 const read = (path: string): string => readFileSync(join(REPOSITORY_ROOT, path), 'utf8');
 
-const mappingOf = (name: 'mapping-loopback' | 'mapping-tls') => parseMapping(`sources: []\n${identityBlock(name)}\n`, 'identity.md');
+const mappingOf = (name: 'mapping-loopback' | 'mapping-tls' | 'mapping-sso') => parseMapping(`sources: []\n${identityBlock(name)}\n`, 'identity.md');
 
 const composeOverride = z
   .object({
@@ -79,6 +79,22 @@ describe('the sign-in guide', () => {
     }
   });
 
+  it('shows single sign-on settings that load, map a group to every role and are accepted at a start', () => {
+    const mapping = mappingOf('mapping-sso');
+    expect(mapping.auth).toMatchObject({ mode: 'sso', sso: { roles: { administrator: expect.any(Array) as unknown, investigator: expect.any(Array) as unknown, viewer: expect.any(Array) as unknown } } });
+    expect(identityServerOf(mapping.server, { host: '0.0.0.0', inContainer: true }).ok).toBe(true);
+  });
+
+  it('names the groups claim and the log events as the server has them', () => {
+    const claim = /DEFAULT_GROUPS_CLAIM = '([^']+)';/.exec(read('ee/auth/src/sso/role.ts'))?.[1];
+    expect(identityGuide.text).toContain(`in the claim \`${claim}\``);
+    const sources = `${read('ee/auth/src/sso/routes.ts')}${read('ee/auth/src/sso/role.ts')}${read('ee/auth/src/settings.ts')}`;
+    for (const name of ['identity.groups_unreadable', 'identity.no_group_mapped', 'left-out', 'invalid']) {
+      expect(identityGuide.text).toContain(`\`${name}\``);
+      expect(sources).toContain(`'${name}'`);
+    }
+  });
+
   it('states the defaults of the sign-in settings, with their units, and links the ranges', () => {
     expect(settingRows()).toEqual(declaredDefaults());
     expect(identityGuide.links().map((link) => link.target)).toContain('mapping-guide.md#the-auth-section');
@@ -115,7 +131,7 @@ describe('the sign-in guide', () => {
   });
 
   it('names only variables that the compose files or its own blocks hold', () => {
-    const held = [read('deploy/compose/compose.yaml'), identityBlock('compose-tls'), identityBlock('mapping-loopback')].join('\n');
+    const held = [read('deploy/compose/compose.yaml'), identityBlock('compose-tls'), identityBlock('mapping-loopback'), identityBlock('mapping-sso')].join('\n');
     const names = new Set([...identityGuide.text.matchAll(/\bNEBURYX_[A-Z0-9_]+\b/g)].map((match) => match[0]));
     expect(names.size).toBeGreaterThan(0);
     for (const name of names) expect(held, name).toContain(name);

@@ -324,11 +324,49 @@ If the person is the only active Administrator, the first step is refused. Invit
 
 ## Single sign-on
 
-**Not ready to use.** The server can complete a sign-in at an OpenID Connect provider and give the person a role from the provider's groups, but the sign-in page cannot start one (it says sign-in is unavailable). Do not turn it on for people. What follows is for preparing the provider, on a separate test installation with a fresh application database. The mapping blocks above are for user-based sign-in: take from them only the `server` lines of your [arrangement](#choose-how-people-reach-it).
+**Not ready to use.** The server can complete a sign-in at an OpenID Connect provider and give the person a role from the provider's groups, but the sign-in page cannot start one (it says sign-in is unavailable). Do not turn it on for people. What follows is for preparing the provider, on a separate test installation with a fresh application database.
+
+### Register at the provider
 
 At the provider, register a client for the authorization code flow with PKCE (`S256`), with a client secret. Neburyx sends the secret as `client_secret_basic` when the provider's metadata lists that method or omits `token_endpoint_auth_methods_supported`, and as `client_secret_post` when that is the only one of the two it lists; a list with neither is refused. The redirect address is the origin of `server.public_url` followed by `/v1/auth/oidc/callback`: the scheme, the host name in small letters, and the port only where it is not the default, as in `https://neburyx.example.test/v1/auth/oidc/callback`. The provider returns to it with a `GET`, the result in the query.
 
-In the mapping, `auth.sso` names the provider's issuer address, the client ID and the variable that holds the client secret; [the mapping guide](mapping-guide.md#the-auth-section) lists the keys, among them `roles`, the provider groups that give each role. A person in none of them is given no role and can do nothing that needs one. Put the secret in `source.env` under that variable's name, never in `neburyx.yaml`. The server does not start when the variable is unset or empty. It does not call the provider at start. Write the issuer exactly as the provider names itself. Both the server and the browsers must reach the provider. Its addresses are `https`; `http` is accepted for a loopback address only, such as `localhost`, `127.0.0.1` or `[::1]`, and under Compose the server looks such an address up inside its own container, not on your machine.
+The provider must also put each person's groups in the ID token, as a list in the claim `groups`, or in the claim that `auth.sso.groups_claim` names. Groups are read from nowhere else. Some providers release them only for a further scope, which `auth.sso.scopes` asks for.
+
+### Add the settings
+
+Add these blocks to `config/neburyx.yaml`, at the top level, beside `sources`, in place of the user-based blocks above. Use your provider's issuer address and client ID and your own group names. The `server` lines are those of [TLS at a reverse proxy](#tls-at-a-reverse-proxy); for loopback, take the `server` lines of that block.
+
+<!-- identity:mapping-sso -->
+```yaml
+auth:
+  mode: sso
+  sso:
+    issuer: "https://id.example.com"
+    client_id: neburyx
+    client_secret_env: NEBURYX_OIDC_CLIENT_SECRET
+    roles:
+      administrator: [neburyx-administrators]
+      investigator: [neburyx-investigators]
+      viewer: [neburyx-viewers]
+server:
+  public_url: "https://neburyx.example.test"
+  trusted_proxies: ["172.31.250.10/32"]
+```
+
+[The mapping guide](mapping-guide.md#the-auth-section) lists every key and its limits. Put the secret in `source.env` under that variable's name, never in `neburyx.yaml`. The server does not start when the variable is unset or empty. It does not call the provider at start. Write the issuer exactly as the provider names itself. Both the server and the browsers must reach the provider. Its addresses are `https`; `http` is accepted for a loopback address only, such as `localhost`, `127.0.0.1` or `[::1]`, and under Compose the server looks such an address up inside its own container, not on your machine.
+
+### Roles and teams
+
+Nobody is invited: a person's account is made when they first sign in, and the provider's groups decide what they may do.
+
+- A role is given by the groups that `roles` lists. A name matches a group exactly, letter case and spaces included. A person in groups of several roles gets the highest: Administrator, then Investigator, then Viewer.
+- A person in none of the listed groups can sign in and sign out, and nothing else. The server starts with a warning (`identity.no_group_mapped`) when no group is listed for any role.
+- A change of groups at the provider takes effect when the person next signs in, in any browser, and then applies to their other sign-ins too. Until then a sign-in already made keeps its role until it ends, at the latest after `auth.session.absolute_hours`. To shut someone out at once, [disable](configuration.md#disable-and-enable-an-account) their account, naming it with `--email <address>`.
+- Each group the token names also makes a team, whether or not it gives a role, and a person leaves the teams of groups it no longer names. A team gives no access.
+
+**If the provider cuts a long list of groups** out of the token, and says so (`hasgroups` or `_claim_names`), the person gets no role and loses one they had. The log has the warning `identity.groups_unreadable` with the cause `left-out`; set the provider to send fewer groups, such as only those the application uses. The same warning with the cause `invalid` means that the claim is not a list of names within [the limits](mapping-guide.md#the-auth-section). In both cases the person's teams stay as they were.
+
+### Known limits
 
 There are two known limits. Both happen only when one browser starts a sign-in twice and the server's answers reach it out of order, and neither reaches another person's account:
 
