@@ -26,6 +26,7 @@ The time the password step takes is not checked by a test; it is measured on the
 | A local sign-in needs a password and an authenticator code | user-based | `services/api/src/identity/local-sign-in.integration.test.ts` | goes from an invite to the person |
 | A local sign-in needs a password and an authenticator code | user-based | `services/api/src/identity/local-sign-in.integration.test.ts` | is answered the same whatever was wrong |
 | An authenticator code is accepted once | user-based | `services/api/src/identity/local-sign-in.integration.test.ts` | takes one code once, even from two requests at the same moment |
+| An authenticator code is accepted once | user-based | `services/api/src/identity/password-change.integration.test.ts` | names a wrong current password or code and counts it, using no code |
 | An invite link works once and expires | user-based | `services/api/src/identity/redeem.integration.test.ts` | then makes one account, once, with no session |
 | An invite link works once and expires | user-based | `services/api/src/identity/redeem.integration.test.ts` | makes one account of two calls at once |
 | An invite link works once and expires | user-based | `services/api/src/identity/redeem.integration.test.ts` | gives the name a new invite and the old link nothing |
@@ -45,6 +46,7 @@ The time the password step takes is not checked by a test; it is measured on the
 | The password step answers the same whoever is named | user-based | `services/api/src/identity/local-sign-in.integration.test.ts` | verifies one password whoever is named |
 | A change of credentials ends a sign-in in progress | user-based | `services/api/src/identity/local-sign-in.integration.test.ts` | spends no code of credentials that changed since the password step |
 | A change of credentials ends a sign-in in progress | user-based | `services/api/src/identity/account-refusal.integration.test.ts` | stays refused for a password step taken before a disable and an enable |
+| A change of credentials ends a sign-in in progress | user-based | `services/api/src/identity/password-change.integration.test.ts` | signs in with the new password alone, and ends a sign-in begun before |
 | The session token is only in the cookie, stored hashed and revocable, and every change needs its proof | user-based | `services/api/src/identity/local-sign-in.integration.test.ts` | goes from an invite to the person |
 | The session token is only in the cookie, stored hashed and revocable, and every change needs its proof | user-based | `services/api/src/identity/local-sign-in.integration.test.ts` | is no password, code, challenge or session token in any row or log line |
 | The session token is only in the cookie, stored hashed and revocable, and every change needs its proof | user-based | `services/api/src/identity/sessions.integration.test.ts` | ends that session alone, clears both cookies and records it once |
@@ -60,6 +62,7 @@ The time the password step takes is not checked by a test; it is measured on the
 | With no identity mode the application behaves as without sign-in | no mode | `services/api/src/identity/sessions.integration.test.ts` | with no mode mounts no sign-out, adds no header and no task |
 | An installation without sign-in keeps its work through an upgrade | no mode | `services/api/src/identity/start.integration.test.ts` | keeps the saved work of a database an earlier release set up, started with no mode |
 | Failed authenticator codes count toward a lockout | user-based | `services/api/src/identity/sign-in-throttling.integration.test.ts` | by wrong passwords and wrong codes together, once, and says so to no one |
+| Failed authenticator codes count toward a lockout | user-based | `services/api/src/identity/password-change.integration.test.ts` | locks the account at the failure that is one too many, wrong passwords and codes together, and then checks nothing |
 | A restart clears request counts and keeps a lockout | user-based | `services/api/src/identity/sign-in-throttling.integration.test.ts` | starts again after a restart, which also ends a sign-in in progress |
 | A restart clears request counts and keeps a lockout | user-based | `services/api/src/identity/sign-in-throttling.integration.test.ts` | by wrong passwords and wrong codes together, once, and says so to no one |
 | Lockout and request limits, read through trusted proxies only | user-based | `services/api/src/identity/sign-in-throttling.integration.test.ts` | by wrong passwords and wrong codes together, once, and says so to no one |
@@ -106,7 +109,6 @@ Runs that need more than CI has. Each row names the run that was made: a date, t
 | Every route refuses a disabled person and a person with no role, signed in for real | both | a sweep of the routes with sessions from a real sign-in of each mode |
 | One person reaches nothing of another’s private work | both | a run with sessions from a real sign-in of each mode, and teams with single sign-on |
 | No secret of any flow is in a log, an audit event or a table | both | one run through every flow |
-| A change of credentials ends a sign-in in progress | user-based | password change |
 | Lockout and request limits, read through trusted proxies only | SSO | the break-glass account |
 | The break-glass account is throttled, limited to allowed addresses and alerts | SSO | the break-glass account |
 | Single sign-on checks issuer, audience, nonce, signature, state and lifetime | SSO | single sign-on |
@@ -115,9 +117,7 @@ Runs that need more than CI has. Each row names the run that was made: a date, t
 | Sign-in and sign-out work in a real browser against the real application | both | single sign-on and the run of the two paths |
 | Every identity screen is usable by keyboard at laptop size | both | the screens recovery, password change, session ended, no access and break-glass, and the menu with single sign-on, with their browser tests |
 | No password, code, token or cookie is in a row or a log line | SSO | single sign-on (client secret, state, nonce, verifier) |
-| An authenticator code is accepted once | user-based | password change |
 | A change of credentials ends a sign-in in progress | SSO | the replacement of the break-glass account |
 | A link token travels in the fragment and no page sends a referrer | user-based | the recovery pages |
 | The session token is only in the cookie, stored hashed and revocable, and every change needs its proof | SSO | single sign-on |
 | Passwords are stored as Argon2id hashes and authenticator secrets are encrypted | SSO | the break-glass account |
-| Failed authenticator codes count toward a lockout | user-based | password change |

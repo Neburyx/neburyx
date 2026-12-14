@@ -23,3 +23,12 @@ export type LocalLoginResponse = z.infer<typeof localLoginResponseSchema>;
 export const localMfaRequestSchema = z.strictObject({ challenge: challengeSchema, code: z.string().max(32) });
 
 export type LocalMfaRequest = z.infer<typeof localMfaRequestSchema>;
+
+/** `POST /v1/me/password`. The current password and the code are refused by shape when they cannot be either; the new password is judged by the password rule, which names what is wrong. */
+export const changePasswordRequestSchema = z.strictObject({
+  currentPassword: z.string().min(1).refine((password) => codePoints(password.normalize('NFC')) <= PASSWORD_MAX_CODE_POINTS),
+  code: z.string().regex(/^\d{6}$/),
+  newPassword: z.string(),
+});
+
+export type ChangePasswordRequest = z.infer<typeof changePasswordRequestSchema>;

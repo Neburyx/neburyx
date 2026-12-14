@@ -18,7 +18,7 @@ describe('the sign-in extension', () => {
     const extension = createIdentityExtension();
 
     expect(extension.routeGroups).toEqual([]);
-    expect(extension.signInRoutes?.map((route) => [route.method, route.url, route.permission, route.withoutRole])).toEqual([['POST', '/v1/auth/logout', 'principal', true], ['POST', '/v1/auth/local/links/redeem', 'public', undefined], ['POST', '/v1/auth/local/login', 'public', undefined], ['POST', '/v1/auth/local/mfa', 'public', undefined]]);
+    expect(extension.signInRoutes?.map((route) => [route.method, route.url, route.permission, route.withoutRole])).toEqual([['POST', '/v1/auth/logout', 'principal', true], ['POST', '/v1/auth/local/links/redeem', 'public', undefined], ['POST', '/v1/auth/local/login', 'public', undefined], ['POST', '/v1/auth/local/mfa', 'public', undefined], ['POST', '/v1/me/password', 'principal', undefined]]);
     for (const member of ['askClassifier', 'caseSummarizer', 'evidencePacks', 'aiAvailability'] as const) expect(extension[member]).toBeUndefined();
     expect(extension.commands?.map((command) => [command.name, command.needsDeployment])).toEqual([['admin', true]]);
   });

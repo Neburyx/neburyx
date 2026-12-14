@@ -16,8 +16,8 @@ export interface SessionStoreOptions {
   readonly random?: RandomSource;
 }
 
-/** The sign-in's own check and writes, run in the transaction that makes the session, after the person's row is locked and the session is written; `transaction` is what an audit event of them is recorded through. A `false` makes no session. */
-type IssueCheck = (client: pg.PoolClient, transaction: AuditTransaction) => Promise<boolean>;
+/** The sign-in's own check and writes, run in the transaction that makes the session, after the person's row is locked and the session is written; `transaction` is what an audit event of them is recorded through, and `token` is the new session's. A `false` makes no session. */
+type IssueCheck = (client: pg.PoolClient, transaction: AuditTransaction, token: string) => Promise<boolean>;
 
 /** Writes the person in that same transaction, before their row is locked, and gives their id; undefined makes no session and keeps nothing written. */
 type PersonWrite = (client: pg.PoolClient) => Promise<string | undefined>;
@@ -27,6 +27,8 @@ export interface SessionStore {
   issue(userId: string, check?: IssueCheck): Promise<string | undefined>;
   /** As `issue`, for a person the sign-in creates or refreshes. */
   issueFor(person: PersonWrite, check?: IssueCheck): Promise<string | undefined>;
+  /** Brings a session made in the caller's transaction to an end no later than `at`, as for one that replaces another; false where that moment has passed. */
+  endBy(client: pg.PoolClient, token: string, at: Date): Promise<boolean>;
   /** The person of a live session; writes nothing. */
   lookup(token: string): Promise<SessionPerson | undefined>;
   /** Records the activity of a live session and of its person, each at most once a minute, and moves the idle deadline, never past the absolute one. */
@@ -35,6 +37,10 @@ export interface SessionStore {
   revoke(token: string): Promise<boolean>;
   /** Ends every session of a person inside the caller's transaction, but the one to keep. */
   revokeAll(client: pg.PoolClient, userId: string, options?: { readonly keep?: string }): Promise<void>;
+  /** When a session ends whatever is done with it; undefined when it is not live. Its row is held until the caller's transaction ends, so nothing ends the session in between. */
+  expiryOf(client: pg.PoolClient, token: string): Promise<Date | undefined>;
+  /** Where the local account of a live session stands, read in one statement and holding nothing; undefined when the session or the account is over. */
+  standingOf(token: string): Promise<{ readonly credentialVersion: number; readonly lockedForMs: number } | undefined>;
   /** Deletes the sessions that are revoked or past a limit, and says how many. */
   deleteDead(): Promise<number>;
 }
@@ -64,13 +70,18 @@ export function createSessionStore({ pool, limits, now = () => new Date(), rando
       const idleExpiresAt = new Date(Math.min(at.getTime() + limits.idleMs, expiresAt.getTime()));
       await client.query('INSERT INTO sessions (id, user_id, created_at, last_seen_at, idle_expires_at, expires_at) VALUES ($1, $2, $3, $3, $4, $5)', [hashSessionToken(token), userId, at, idleExpiresAt, expiresAt]);
       // after the session, so that an event the check writes is the last write before the commit: a `false` undoes all of it
-      if (check !== undefined && !(await check(client, transaction))) return undefined;
+      if (check !== undefined && !(await check(client, transaction, token))) return undefined;
       return token;
     }, (token) => token !== undefined);
 
   return {
     issueFor,
     issue: (userId, check) => issueFor(async () => userId, check),
+
+    async endBy(client, token, at) {
+      const result = await client.query('UPDATE sessions SET expires_at = LEAST(expires_at, $2::timestamptz), idle_expires_at = LEAST(idle_expires_at, $2::timestamptz) WHERE id = $1 AND $2::timestamptz > $3::timestamptz', [hashSessionToken(token), at, now()]);
+      return result.rowCount === 1;
+    },
 
     async lookup(token) {
       if (!isSessionToken(token)) return undefined;
@@ -107,8 +118,34 @@ export function createSessionStore({ pool, limits, now = () => new Date(), rando
 
     revokeAll: (client, userId, options = {}) => revokeSessions(client, userId, now(), options.keep),
 
+    async expiryOf(client, token) {
+      if (!isSessionToken(token)) return undefined;
+      const id = hashSessionToken(token);
+      await client.query('SELECT 1 FROM sessions WHERE id = $1 FOR NO KEY UPDATE', [id]);
+      // the clock is read once the row is held: the wait for it may have crossed a limit
+      const found = await client.query<{ expires_at: Date }>(`SELECT s.expires_at FROM sessions s WHERE s.id = $1 AND ${LIVE}`, [id, now()]);
+      return found.rows[0]?.expires_at;
+    },
+
+    async standingOf(token) {
+      if (!isSessionToken(token)) return undefined;
+      const found = await pool.query<{ credential_version: number; locked_for_ms: number }>(
+        `SELECT c.credential_version, COALESCE(GREATEST(ceil(extract(epoch FROM c.locked_until - clock_timestamp()) * 1000), 0), 0)::int AS locked_for_ms
+         FROM sessions s JOIN users u ON u.id = s.user_id JOIN local_credentials c ON c.user_id = u.id
+         WHERE s.id = $1 AND ${LIVE} AND u.status = 'active' AND u.issuer = 'local'`,
+        [hashSessionToken(token), now()],
+      );
+      const row = found.rows[0];
+      return row === undefined ? undefined : { credentialVersion: row.credential_version, lockedForMs: row.locked_for_ms };
+    },
+
     async deleteDead() {
-      const result = await pool.query('DELETE FROM sessions WHERE revoked_at IS NOT NULL OR expires_at <= $1 OR idle_expires_at <= $1', [now()]);
+      // a row another transaction holds waits for the next run: waiting for it here could close a circle of waits
+      const result = await pool.query(
+        `WITH dead AS (SELECT id FROM sessions WHERE revoked_at IS NOT NULL OR expires_at <= $1 OR idle_expires_at <= $1 FOR UPDATE SKIP LOCKED)
+         DELETE FROM sessions s USING dead WHERE s.id = dead.id`,
+        [now()],
+      );
       return result.rowCount ?? 0;
     },
   };

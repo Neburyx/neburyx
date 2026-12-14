@@ -118,8 +118,8 @@ const variants: readonly (readonly [string, (resolver: PrincipalResolver, audit:
   ['with no extension', (resolver, audit) => coreApp(resolver, audit), []],
   ['with the evidence extension', (resolver, audit) => coreApp(resolver, audit, createEvidenceExtension()), ['GET /v1/investigations/:id/evidence-packs']],
   ['with the AI extension', (resolver) => aiApp(resolver), ['POST /v1/ask', 'POST /v1/assistant/turns', 'GET /v1/agent/plan']],
-  ['in sso with the sign-in code', (resolver, audit) => signInApp('sso', resolver, audit), ['POST /v1/assistant/turns']],
-  ['in user_based with the sign-in code and evidence', (resolver, audit) => signInApp('user_based', resolver, audit, createEvidenceExtension()), ['GET /v1/investigations/:id/evidence-packs']],
+  ['in sso with the sign-in code', (resolver, audit) => signInApp('sso', resolver, audit), ['POST /v1/assistant/turns', 'POST /v1/me/password']],
+  ['in user_based with the sign-in code and evidence', (resolver, audit) => signInApp('user_based', resolver, audit, createEvidenceExtension()), ['GET /v1/investigations/:id/evidence-packs', 'POST /v1/me/password']],
 ];
 
 /** The committed contract must say of each route what the running application does. */
@@ -161,8 +161,8 @@ describe('a request that names nobody', () => {
     const declared = declaredRefusals();
     const started = await aiApp(nobody().resolver);
     const registered = registeredRoutesOf(started.app).filter((route) => route.method !== 'HEAD');
-    // the sign-in routes are registered only with the sign-in code, which this application does not load
-    expect(registered.map((route) => `${route.method} ${route.url}`).sort()).toEqual([...declared.keys()].filter((label) => !/^[A-Z]+ \/v1\/auth\/(?!sign-in$)/.test(label)).sort());
+    // the sign-in routes, the password change among them, are registered only with the sign-in code, which this application does not load
+    expect(registered.map((route) => `${route.method} ${route.url}`).sort()).toEqual([...declared.keys()].filter((label) => !/^[A-Z]+ \/v1\/auth\/(?!sign-in$)/.test(label) && label !== 'POST /v1/me/password').sort());
     for (const route of registered) {
       const label = `${route.method} ${route.url}`;
       expect(declared.get(label), label).toEqual(route.permission !== 'principal' ? [] : route.url === '/v1/me' ? ['nobody'] : ['nobody', 'no role']);

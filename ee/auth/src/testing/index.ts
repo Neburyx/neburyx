@@ -17,3 +17,6 @@ export { openSecret } from '../authenticator/secret-box.js';
 export { createMemoryLoginChallenges } from '../local-sign-in/challenges.js';
 export { passwordStep, type LocalSignIn } from '../local-sign-in/sign-in.js';
 export { createMemorySignInThrottle, type MemorySignInThrottle } from '../sign-in-limits/throttle.js';
+export { accountOfId } from '../local-sign-in/accounts.js';
+export { changePassword, type ChangeCaller, type PasswordChange } from '../password-change/change.js';
+export type { HashingQueue } from '../password/hashing-queue.js';

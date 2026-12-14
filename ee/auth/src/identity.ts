@@ -11,8 +11,9 @@ import { redeemRoute } from './invites/redeem-route.js';
 import { createMemoryLoginChallenges } from './local-sign-in/challenges.js';
 import { localSignInRoutes } from './local-sign-in/routes.js';
 import { announceLockout, type LockedAccount, type LockoutSettings } from './lockout/lockout.js';
+import { passwordChangeRoute } from './password-change/route.js';
 import { loadCommonPasswords } from './password/common-passwords.js';
-import { createHashingQueue } from './password/hashing-queue.js';
+import { createHashingQueue, type HashingQueue } from './password/hashing-queue.js';
 import { createRequestChecks, type RequestChecks } from './request-proof/check.js';
 import { clearedCookie } from './request-proof/cookies.js';
 import { createRequestGuard } from './request-proof/guard.js';
@@ -45,15 +46,14 @@ interface Configured {
   readonly throttle: SignInThrottle;
 }
 
-/** The code of sign-in, loaded wherever `auth.mode` is set. A test gives the throttle it wants to look into. */
-export function createIdentityExtension({ createThrottle = createMemorySignInThrottle }: { readonly createThrottle?: typeof createMemorySignInThrottle } = {}): ProfileExtension {
+/** The code of sign-in, loaded wherever `auth.mode` is set. A test gives the throttle it wants to look into, or the queue it wants to fill. */
+export function createIdentityExtension({ createThrottle = createMemorySignInThrottle, hashing = createHashingQueue() }: { readonly createThrottle?: typeof createMemorySignInThrottle; readonly hashing?: HashingQueue } = {}): ProfileExtension {
   let configured: Configured | undefined;
   let opened: SessionStore | undefined;
   let audit: AuditSink | undefined;
   let logger: ExtensionLogger | undefined;
   let writer: AuditSink | undefined;
   let database: { readonly pool: pg.Pool; readonly newId: () => string } | undefined;
-  const hashing = createHashingQueue();
   const challenges = createMemoryLoginChallenges();
 
   const settled = (): Configured => {
@@ -68,10 +68,13 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
   const store: SessionStore = {
     issue: (userId, check) => openedStore().issue(userId, check),
     issueFor: (person, check) => openedStore().issueFor(person, check),
+    endBy: (client, token, at) => openedStore().endBy(client, token, at),
     lookup: (token) => openedStore().lookup(token),
     renew: (token) => openedStore().renew(token),
     revoke: (token) => openedStore().revoke(token),
     revokeAll: (client, userId, options) => openedStore().revokeAll(client, userId, options),
+    expiryOf: (client, token) => openedStore().expiryOf(client, token),
+    standingOf: (token) => openedStore().standingOf(token),
     deleteDead: () => openedStore().deleteDead(),
   };
 
@@ -111,7 +114,13 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
     return { pool: database.pool, totpKey: accounts.totpKey, hashing, challenges, sessions: store, writer, refusalAudit: signInRefusalAudit, onUnrecorded, https, lockout, throttle, onLocked };
   });
 
-  const keptRoutes = [signOut, redeem, ...localSignIn];
+  const passwordChange = passwordChangeRoute(() => {
+    const { accounts, https, lockout, checks } = settled();
+    const onUnrecorded = () => logger?.warn({ event: 'identity.audit_failed' }, 'a refused password change could not be recorded');
+    const local = accounts === undefined || database === undefined || writer === undefined ? undefined : { pool: database.pool, ...accounts, hashing, sessions: store, writer, lockout, onLocked };
+    return { local, https, sessionToken: checks.sessionToken, personOf: store.lookup, audit: signInRefusalAudit, onUnrecorded };
+  });
+  const keptRoutes = [signOut, redeem, ...localSignIn, passwordChange];
   // the application reads the routes when it is built, after `configure` has added those of the mode
   const signInRoutes: SignInRoute[] = [...keptRoutes];
 

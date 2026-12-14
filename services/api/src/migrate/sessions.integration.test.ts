@@ -405,24 +405,20 @@ describe('deleting dead sessions', () => {
     await expect(sessions()).resolves.toHaveLength(1);
   });
 
-  it('keeps a session that is renewed while it runs', async () => {
+  it('leaves a row another transaction holds, without waiting, and takes the others', async () => {
     const store = storeWith();
+    await issued(store);
     await issued(store);
     later(30 * MINUTE);
     const renewing = await pool.connect();
     await renewing.query('BEGIN');
-    await renewing.query('UPDATE sessions SET idle_expires_at = $1', [new Date(clock.getTime() + 30 * MINUTE)]);
+    await renewing.query('UPDATE sessions SET idle_expires_at = $1 WHERE id = (SELECT id FROM sessions ORDER BY id LIMIT 1)', [new Date(clock.getTime() + 30 * MINUTE)]);
 
-    const deleting = store.deleteDead();
-    for (let attempt = 0; attempt < 200; attempt += 1) {
-      const [row] = await rows(database.adminUrl, `SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock'`);
-      if (Number(row?.['n']) > 0) break;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
+    await expect(store.deleteDead()).resolves.toBe(1);
     await renewing.query('COMMIT');
     renewing.release();
 
-    await expect(deleting).resolves.toBe(0);
+    await expect(store.deleteDead()).resolves.toBe(0);
     await expect(sessions()).resolves.toHaveLength(1);
   });
 });

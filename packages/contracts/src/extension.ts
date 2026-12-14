@@ -128,7 +128,7 @@ export interface SignInAnswer {
 
 export interface SignInRoute {
   readonly method: 'GET' | 'POST';
-  /** A fixed path under `/v1/auth/`. */
+  /** A fixed path under `/v1/auth/`, or `/v1/me/password` for a `POST` by a person with a session. */
   readonly url: string;
   readonly permission: SignInRoutePermission;
   /** A person with no role may call the route. */
@@ -648,6 +648,8 @@ const invalidRequestRefusalSchema = z.object({ name: named, code: z.literal('INV
 /** A pack that its reader may no longer have: the person's own access changed, or the source is no longer the one the pack was made from. The cause stays in the refusal's audit event, never in the answer. */
 const packAccessRefusalSchema = z.object({ name: named, code: z.literal('ACCESS_DENIED'), reason: z.enum(['pack-access-changed', 'pack-source-changed']), audited: none });
 const accessDeniedRefusalSchema = z.object({ name: named, code: z.literal('ACCESS_DENIED'), reason: none, audited: none });
+/** The caller's session ended while the call was at work: what the application itself answers a request with no session. */
+const unauthenticatedRefusalSchema = z.object({ name: named, code: z.literal('UNAUTHENTICATED'), reason: none, audited: none });
 const sourceMismatchRefusalSchema = z.object({ name: named, code: z.literal('SOURCE_MISMATCH'), reason: none });
 /** A waiting step of a run that cannot be described or decided now; the same refusal whatever the cause. */
 const continuationUnavailableRefusalSchema = z.object({ name: named, code: z.literal('CONTINUATION_UNAVAILABLE'), reason: none });
@@ -678,6 +680,7 @@ const refusalSchemas = [
   queryTimeoutRefusalSchema,
   auditUnavailableRefusalSchema,
   accessDeniedRefusalSchema,
+  unauthenticatedRefusalSchema,
   packAccessRefusalSchema,
   sourceMismatchRefusalSchema,
   continuationUnavailableRefusalSchema,

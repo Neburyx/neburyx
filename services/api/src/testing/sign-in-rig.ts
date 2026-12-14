@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localLoginResponseSchema, openedInviteSchema } from '@neburyx/contracts';
 import { createIdentityExtension } from '@neburyx/ee-auth';
-import { createMemorySignInThrottle, totpCode, totpStepAt, type MemorySignInThrottle } from '@neburyx/ee-auth/testing';
+import { createMemorySignInThrottle, totpCode, totpStepAt, type HashingQueue, type MemorySignInThrottle } from '@neburyx/ee-auth/testing';
 import { pino } from 'pino';
 import { stringify } from 'yaml';
 import { afterAll, afterEach, beforeAll, expect, vi } from 'vitest';
@@ -68,12 +68,12 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
     return path;
   }
 
-    async function running(file: string) {
+    async function running(file: string, { hashing }: { readonly hashing?: HashingQueue } = {}) {
     // what the application counts attempts in, and how far the test has moved the clock of those counts
     let throttle: MemorySignInThrottle | undefined;
     let movedMs = 0;
     const createThrottle: typeof createMemorySignInThrottle = (limits, report) => (throttle = createMemorySignInThrottle(limits, report, () => performance.now() + movedMs));
-    const BUILD = { extensionLoader: { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => createIdentityExtension({ createThrottle }) } };
+    const BUILD = { extensionLoader: { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => createIdentityExtension({ createThrottle, ...(hashing === undefined ? {} : { hashing }) }) } };
     const database = await postgres.newDatabase();
     const migrated = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: file }, SHIPPED, BUILD);
     expect([migrated.code, migrated.stderr]).toEqual([0, '']);

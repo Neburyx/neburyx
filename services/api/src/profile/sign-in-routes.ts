@@ -8,6 +8,8 @@ import { detailsOfRefusal } from './mount.js';
 
 /** Fixed segments only: a parameter or a wildcard would take paths the application or another route owns. */
 const SIGN_IN_PATH = /^\/v1\/auth(\/[a-z0-9][a-z0-9-]*)+$/;
+/** The one call of the sign-in code outside that prefix: a person changes their own password, so it needs their session and answers with a cookie. */
+const isPasswordChange = ({ method, url, permission }: SignInRoute): boolean => url === '/v1/me/password' && method === 'POST' && permission === 'principal';
 
 const MAX_COOKIE_VALUE = 4096;
 const MAX_COOKIE_AGE_SECONDS = 400 * 24 * 60 * 60;
@@ -121,7 +123,7 @@ export function mountSignInRoutes(app: FastifyInstance, extension: ProfileExtens
   for (const route of extension.signInRoutes ?? []) {
     const named = `the sign-in route ${String(route.method)} ${String(route.url)}`;
     if (route.method !== 'GET' && route.method !== 'POST') throw new Error(`${named} has a method other than GET or POST`);
-    if (!SIGN_IN_PATH.test(route.url)) throw new Error(`${named} is not a fixed path under /v1/auth/`);
+    if (!SIGN_IN_PATH.test(route.url) && !isPasswordChange(route)) throw new Error(`${named} is not a fixed path under /v1/auth/`);
     if (!isRoutePermission(route.permission)) throw new Error(`${named} declares no known permission`);
     if ((route.method === 'POST') !== (route.requestSchema !== undefined)) throw new Error(`${named} ${route.method === 'POST' ? 'has no request schema' : 'has a request schema but is not a POST'}`);
     if (route.bodyLimit !== undefined && !(Number.isSafeInteger(route.bodyLimit) && route.bodyLimit > 0)) throw new Error(`${named} declares a body limit that is not a positive whole number`);

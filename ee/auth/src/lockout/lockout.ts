@@ -12,11 +12,13 @@ export interface LockedAccount {
   readonly role: MeResponse['principal']['role'];
 }
 
-const COUNT = `UPDATE local_credentials SET
-  failed_attempts = CASE WHEN failed_attempts + 1 >= $2 THEN 0 ELSE failed_attempts + 1 END,
-  locked_until = CASE WHEN failed_attempts + 1 >= $2 THEN clock_timestamp() + make_interval(mins => $3) ELSE locked_until END
-  WHERE user_id = $1 AND (locked_until IS NULL OR locked_until <= clock_timestamp())
-  RETURNING failed_attempts = 0 AS locked`;
+// the break-glass account is throttled and never locked: its failures are only counted
+const COUNT = `UPDATE local_credentials c SET
+  failed_attempts = CASE WHEN c.failed_attempts + 1 >= $2 AND NOT u.break_glass THEN 0 ELSE c.failed_attempts + 1 END,
+  locked_until = CASE WHEN c.failed_attempts + 1 >= $2 AND NOT u.break_glass THEN clock_timestamp() + make_interval(mins => $3) ELSE c.locked_until END
+  FROM users u
+  WHERE u.id = c.user_id AND c.user_id = $1 AND (c.locked_until IS NULL OR c.locked_until <= clock_timestamp())
+  RETURNING c.failed_attempts = 0 AS locked`;
 // a write that happens whether or not an account was counted, so the time of an answer does not say which
 const WRITE_ALWAYS = `INSERT INTO sign_in_commits AS held (only_row) VALUES (true)
   ON CONFLICT (only_row) DO UPDATE SET written = held.written + 1`;

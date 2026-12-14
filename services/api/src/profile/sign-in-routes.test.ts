@@ -112,6 +112,9 @@ describe('a sign-in route that is declared wrongly', () => {
     ['a parameter', { ...get, url: '/v1/auth/:x' }, /not a fixed path/],
     ['a wildcard', { ...get, url: '/v1/auth/*' }, /not a fixed path/],
     ['a path that climbs out', { ...get, url: '/v1/auth/../me' }, /not a fixed path/],
+    ['the password change for anyone', { ...PUBLIC_POST, url: '/v1/me/password' }, /not a fixed path/],
+    ['the password change by GET', { ...get, url: '/v1/me/password', permission: 'principal' }, /not a fixed path/],
+    ['another path under the person', { ...PUBLIC_POST, permission: 'principal', url: '/v1/me/password/reset' }, /not a fixed path/],
     ['a POST with no request schema', postWithoutSchema, /no request schema/],
     ['a GET with a request schema', { ...get, requestSchema: z.strictObject({}) }, /not a POST/],
     ['a body limit that is no positive whole number', { ...get, bodyLimit: 0 }, /body limit/],
@@ -127,6 +130,10 @@ describe('a sign-in route that is declared wrongly', () => {
     ['another extension', composeProfileExtensions([extensionOf(get), { ...extensionOf(get), name: 'other' }])],
   ])('keeps the application from starting when %s has the method and path', async (_name, extension) => {
     await expect(started(extension)).rejects.toThrow(/already declared/);
+  });
+
+  it('takes the password change, the one path outside sign-in, for a person\'s POST', async () => {
+    await expect(started(extensionOf({ ...PUBLIC_POST, permission: 'principal', url: '/v1/me/password' }))).resolves.toBeDefined();
   });
 
   it('takes the routes of every composed extension', async () => {

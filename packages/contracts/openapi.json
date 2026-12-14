@@ -677,6 +677,128 @@
         }
       }
     },
+    "/v1/me/password": {
+      "post": {
+        "operationId": "changePassword",
+        "summary": "A person with a local account changes their password",
+        "description": "Registered only where a sign-in mode is set. A session, with its proof and the Origin of the public address. Takes the current password (at most 128 characters, counted as code points after NFC normalization), a code of the authenticator (6 digits) and the new password; the body is at most 8 KiB. A change ends every session of the account, this one included, and the answer sets the cookie of a new one that ends no later than the one it replaces. A wrong current password or code counts toward a lock of the account; only a change that is made uses the code up.",
+        "parameters": [
+          {
+            "name": "x-neburyx-proof",
+            "in": "header",
+            "required": true,
+            "description": "The proof of the session",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The password is changed and the cookie of the new session is set"
+          },
+          "400": {
+            "description": "A body that does not fit, or a refusal with its reason: a password rule, password-not-correct or code-not-correct (INVALID_REQUEST)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody, or its session or account ended before the change was made (UNAUTHENTICATED). Nothing is changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The person has no password here, the request lacks the session proof or origin, or the connection may not carry a session (ACCESS_DENIED); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+          },
+          "404": {
+            "description": "Sign-in is not used here (NOT_FOUND)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The media type of the body is not supported (UNSUPPORTED_MEDIA_TYPE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The account is locked (reason locked), or too many passwords are being hashed (reason busy) (RATE_LIMITED). retryAfterMs and Retry-After say how long to wait",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Nothing was changed, unless the database's answer to the commit was lost: then the server cannot tell whether the change was made. If it was, the new password holds and every session has ended (INTERNAL_ERROR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The change could not be recorded, so it was not made (AUDIT_UNAVAILABLE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me/preferences": {
       "get": {
         "operationId": "getPreferences",
@@ -13439,6 +13561,28 @@
         "required": [
           "challenge",
           "code"
+        ],
+        "additionalProperties": false
+      },
+      "ChangePasswordRequest": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "minLength": 1
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^\\d{6}$"
+          },
+          "newPassword": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "currentPassword",
+          "code",
+          "newPassword"
         ],
         "additionalProperties": false
       },
@@ -33083,7 +33227,8 @@
                       "reason": {
                         "type": "string",
                         "enum": [
-                          "busy"
+                          "busy",
+                          "locked"
                         ]
                       },
                       "retryAfterMs": {

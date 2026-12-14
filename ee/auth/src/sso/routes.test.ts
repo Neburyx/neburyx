@@ -263,7 +263,7 @@ describe('a second start while the first return is being answered', () => {
       issueFor: async (write, check) => {
         const client = { query: async () => ({ rows: [{ id: '0192f000-0000-7000-8000-000000000009', role: null }] }) };
         await write(client as never);
-        token = (await check?.(client as never, {} as never)) ? 'synthetic-session' : undefined;
+        token = (await check?.(client as never, {} as never, 'synthetic-session')) ? 'synthetic-session' : undefined;
         return token;
       },
     });
@@ -288,7 +288,7 @@ describe('a second start while the first return is being answered', () => {
     const issueFor: SessionStore['issueFor'] = async (write, check) => {
       const client = { query: async () => ({ rows: [{ id: '0192f000-0000-7000-8000-000000000009', role: null }] }) };
       await write(client as never);
-      if (!(await check?.(client as never, {} as never))) return undefined;
+      if (!(await check?.(client as never, {} as never, 'synthetic-session'))) return undefined;
       claimed = true;
       await commit.open;
       return 'synthetic-session';
@@ -388,7 +388,7 @@ describe('a second start while the first return is being answered', () => {
       issueFor: async (write, check) => {
         const client = { query: async () => ({ rows: [{ id: '0192f000-0000-7000-8000-000000000009', role: null }] }) };
         await write(client as never);
-        return (await check?.(client as never, {} as never)) ? 'synthetic-session' : undefined;
+        return (await check?.(client as never, {} as never, 'synthetic-session')) ? 'synthetic-session' : undefined;
       },
     });
     const [first, second] = await Promise.all([start('192.0.2.1', ONE_BROWSER), start('192.0.2.1', ONE_BROWSER)]);

@@ -64,6 +64,8 @@ async function started(options: { readonly publicUrl?: string; readonly audit?: 
     signInRoutes: [
       { method: 'POST', url: '/v1/auth/test/start', permission: 'public', requestSchema: z.strictObject({}), handler: async (request) => (handled(request.clientAddress), {}) },
       { method: 'GET', url: '/v1/auth/test/callback', permission: 'public', handler: async (request) => (handled(request.clientAddress), {}) },
+      // the one path of a sign-in route that is a person's, so the sweeps of their routes reach it
+      { method: 'POST', url: '/v1/me/password', permission: 'principal', requestSchema: z.strictObject({}), handler: async () => ({}) },
     ],
   };
   const sessions = createSessionResolver({ checks, store: { lookup } });
@@ -163,6 +165,7 @@ describe('every route of a person', () => {
     const { app, used, gateCalls, renew, events } = await started(extension === undefined ? {} : { extension: extension() });
     const routes = registeredRoutesOf(app).filter((route) => route.permission === 'principal');
     expect(routes.length).toBeGreaterThan(20);
+    expect(routes.map((route) => route.url)).toContain('/v1/me/password');
 
     for (const { method, url } of routes) {
       if (method !== 'GET' && method !== 'HEAD' && method !== 'POST' && method !== 'PUT' && method !== 'DELETE') throw new Error(`the sweep cannot call ${method} ${url}`);
