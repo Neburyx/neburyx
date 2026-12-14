@@ -158,10 +158,14 @@ interface Joined {
   readonly session: string;
 }
 
+type Role = 'administrator' | 'investigator' | 'viewer';
+
 const JORDAN = { name: 'jordan.example', displayName: 'Jordan Example' };
 const SAM = { name: 'sam.example', displayName: 'Sam Example' };
+const ALEX = { name: 'alex.example', displayName: 'Alex Example' };
 
-const forPerson = (command: string, person: typeof JORDAN): string => command.replace(JORDAN.displayName, person.displayName).replace(JORDAN.name, person.name);
+const forPerson = (command: string, person: typeof JORDAN, role: Role = 'administrator'): string =>
+  command.replace(JORDAN.displayName, person.displayName).replace(JORDAN.name, person.name).replace('--role administrator', `--role ${role}`);
 
 /** The sign-in of a person who has joined, as the sign-in page sends it: the password step, then the code step. */
 async function signIn(send: Send, origin: URL, person: typeof JORDAN, code: string): Promise<Reply> {
@@ -186,7 +190,7 @@ function proofHeaders(origin: URL, before: Reply): Readonly<Record<string, strin
 }
 
 /** The invite, the join and the sign-in as the two pages of the web app send them, ending on the signed-in person's own request. */
-async function joinAndSignIn(send: Send, origin: URL, link: string, person = JORDAN): Promise<Joined> {
+async function joinAndSignIn(send: Send, origin: URL, link: string, person = JORDAN, invitedAs: Role = 'administrator'): Promise<Joined> {
   const invite = new URL(link);
   expect([invite.origin, invite.pathname]).toEqual([origin.origin, '/invite']);
   const token = new URLSearchParams(invite.hash.slice(1)).get('t') ?? '';
@@ -201,7 +205,7 @@ async function joinAndSignIn(send: Send, origin: URL, link: string, person = JOR
   const opened = await post('/v1/auth/local/links/redeem', { token });
   expect(opened.status, opened.body).toBe(200);
   const { authenticator, ticket, role } = openedInviteSchema.parse(JSON.parse(opened.body));
-  expect(role).toBe('administrator');
+  expect(role).toBe(invitedAs);
   // one step for the join and the next for the sign-in: a code is taken once, and both are inside the window
   const step = totpStepAt(new Date());
   const joined = await post('/v1/auth/local/links/redeem', { token, password: PASSWORD, code: totpCode(fromBase32(authenticator.key), step), ticket });
@@ -216,7 +220,7 @@ async function joinAndSignIn(send: Send, origin: URL, link: string, person = JOR
 
   const me = await send('/v1/me', { headers: { cookie: session } });
   expect(me.status, me.body).toBe(200);
-  expect(meResponseSchema.parse(JSON.parse(me.body))).toMatchObject({ identityMode: 'user_based', principal: { role: 'administrator', displayName: person.displayName } });
+  expect(meResponseSchema.parse(JSON.parse(me.body))).toMatchObject({ identityMode: 'user_based', principal: { role: invitedAs, displayName: person.displayName } });
   expect((await send('/v1/me')).status, 'a request with no session').toBe(401);
   return { key: authenticator.key, step: step + 1, session };
 }
@@ -235,6 +239,16 @@ const inviteLink = (output: string): string => {
   if (link === undefined) throw new Error('the invite command printed no link');
   return link;
 };
+
+/** A command of the guide that the application refuses, with what it says. */
+async function refusalOf(operator: Operator, command: string): Promise<string> {
+  const failure = await operator.run(command).then(
+    () => undefined,
+    (error: unknown) => String(error),
+  );
+  if (failure === undefined) throw new Error(`the command was not refused: ${command}`);
+  return failure;
+}
 
 const operators: Operator[] = [];
 
@@ -258,6 +272,23 @@ describe('docs/identity.md over loopback', () => {
     const jordan = await joinAndSignIn(send, origin, link);
     const other = sender(new URL(`http://127.0.0.1:${port}`), port);
     expect((await other('/v1/auth/sign-in')).status, 'another name than the public address').toBe(403);
+
+    // the accounts: the only Administrator stays, a second person is stopped, let back in, then given another role
+    expect(await refusalOf(operator, identityBlock('disable'))).toContain('this is the last active Administrator');
+    await operator.run(forPerson(identityBlock('invite'), ALEX, 'investigator'));
+    await operator.run(forPerson(identityBlock('disable'), ALEX));
+    const alex = await joinAndSignIn(send, origin, inviteLink(await operator.run(forPerson(identityBlock('invite'), ALEX, 'investigator'))), ALEX, 'investigator');
+    const asAlex = (session: string) => send('/v1/me', { headers: { cookie: session } });
+    await operator.run(forPerson(identityBlock('disable'), ALEX));
+    expect((await asAlex(alex.session)).status, 'a sign-in of a disabled person').toBe(401);
+    await operator.run(forPerson(identityBlock('enable'), ALEX));
+    expect((await asAlex(alex.session)).status, 'enabling gives no sign-in back').toBe(401);
+    await vi.waitFor(() => expect(totpStepAt(new Date())).toBeGreaterThan(alex.step), { timeout: READY_TIMEOUT_MS * 2, interval: 1_000 });
+    const back = await signIn(send, origin, ALEX, totpCode(fromBase32(alex.key), totpStepAt(new Date())));
+    expect(back.status, back.body).toBe(204);
+
+    await operator.run(forPerson(identityBlock('disable'), ALEX));
+    await joinAndSignIn(send, origin, inviteLink(await operator.run(forPerson(identityBlock('invite'), ALEX, 'viewer'))), ALEX, 'viewer');
 
     // the key is lost: a code never used before is now refused, and the guide's way back ends signed in
     operator.write('source.env', operator.read('source.env').toString('utf8').replace(/^NEBURYX_TOTP_KEY=.*\n/m, ''), 0o600);

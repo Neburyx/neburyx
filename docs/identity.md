@@ -226,7 +226,7 @@ docker compose run --rm --no-deps api admin invite --role administrator --name "
 
 It prints a link to `public_url` that works **once, for 24 hours, for whoever holds it**. Send it to the person on a channel you trust, and give them their sign-in name separately. A sign-in name is 3 to 64 of the letters `a` to `z`, digits and `. _ @ -`; capitals are accepted and stored as small letters. `--name` is the name shown in the application, and `--email` records an address. `--role` is `administrator`, `investigator` or `viewer`; use the same command for every later person.
 
-If the link is lost, the sign-in name stays taken until the invite expires. To stop an invite that may have been seen, run `docker compose run --rm --no-deps api admin disable jordan.example`, then invite again.
+If the link is lost, the sign-in name stays taken until the invite expires. To stop an invite that may have been seen, or one that is lost and whose name you need now, run `docker compose run --rm --no-deps api admin disable jordan.example`, then invite again. If someone else has already used the link, the same command disables the account they made; where that account is the only active Administrator, first [invite a replacement](#change-a-role-or-replace-a-lost-password-or-authenticator) under another name.
 
 ## Join and sign in
 
@@ -263,6 +263,29 @@ A change to the mapping file applies after `docker compose restart api`. A sign-
 | The sign-in page cannot sign anyone in over `http` | Open the address in `public_url` under exactly that host name and port. |
 | The same over `https` | The proxy's address is in `server.trusted_proxies`, the proxy sends `X-Forwarded-Proto: https`, and `public_url` is the address in the browser's bar. |
 
-## Accounts afterwards
+## Manage accounts
 
-[Disable or enable an account](configuration.md#disable-and-enable-an-account) from the host. There is no command that changes a role, and no page that manages accounts.
+Accounts are managed from the host, from `deploy/compose` with the stack up. No page of the application manages them.
+
+**Add a person** with the [invite command](#issue-an-invite), giving the role in `--role`.
+
+**Shut a person out** with the [disable command](#if-the-key-is-lost-or-changed), with their sign-in name. It ends every sign-in of theirs and revokes an open invite of the name; what they saved is kept. **Let them back in** with:
+
+<!-- identity:enable -->
+```bash
+docker compose run --rm --no-deps api admin enable jordan.example
+```
+
+They get the same account back, with its password and authenticator, and sign in again. The last active Administrator cannot be disabled. [Disable and enable an account](configuration.md#disable-and-enable-an-account) lists how an account is named and what the two commands refuse.
+
+### Change a role, or replace a lost password or authenticator
+
+There is no command that changes a role, and none yet that resets a password or an authenticator. For either, and for a person who has lost both:
+
+1. Disable the account.
+2. [Invite](#issue-an-invite) the same sign-in name, with the role the person should have.
+3. The person joins again, with a new password and authenticator.
+
+This makes a new account. What the person saved stays with the old, disabled account, and the new one does not see it.
+
+If the person is the only active Administrator, the first step is refused. Invite a replacement Administrator under another sign-in name, have that person join **and sign in**, and then disable the old account.

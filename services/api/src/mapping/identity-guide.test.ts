@@ -85,7 +85,7 @@ describe('the sign-in guide', () => {
       const match = /\bapi admin (\S+)(.*)$/.exec(line);
       return match === null ? [] : [{ word: match[1] ?? '', rest: match[2] ?? '' }];
     });
-    expect(commands.map((command) => command.word)).toEqual(expect.arrayContaining(['invite', 'disable']));
+    expect(commands.map((command) => command.word)).toEqual(expect.arrayContaining(['invite', 'disable', 'enable']));
     for (const { word, rest } of commands) {
       const found = usage.find((line) => line.startsWith(`admin ${word} `));
       expect(found, word).toBeDefined();

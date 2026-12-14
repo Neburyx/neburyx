@@ -1,7 +1,7 @@
 import { Doc } from './doc.js';
 
 /** The blocks of docs/identity.md that an operator runs or saves, each named by the comment above it. */
-export const IDENTITY_BLOCKS = ['key', 'mapping-loopback', 'tls-folder', 'certificates', 'nginx', 'compose-tls', 'compose-file', 'services', 'mapping-tls', 'start', 'invite', 'restart', 'disable'] as const;
+export const IDENTITY_BLOCKS = ['key', 'mapping-loopback', 'tls-folder', 'certificates', 'nginx', 'compose-tls', 'compose-file', 'services', 'mapping-tls', 'start', 'invite', 'restart', 'disable', 'enable'] as const;
 
 type IdentityBlock = (typeof IDENTITY_BLOCKS)[number];
 
