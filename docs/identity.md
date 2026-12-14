@@ -34,21 +34,23 @@ Keep a copy of the key with your other secrets.
 
 ### If the key is lost or changed
 
-There is no key rotation. With another key the application still starts, but no stored authenticator can be read, so nobody who already has an account can sign in. If you have the original key, put it back in `source.env` and run the command below. If you do not, remove the `NEBURYX_TOTP_KEY` line from `source.env`, run the command above to make a new key, and recreate the application:
+There is no key rotation. With another key the application still starts, but no stored authenticator can be read, so nobody who already has an account can sign in.
+
+If you have the original key, put it back in `source.env` and recreate the application with the command below; nothing else is needed. If you do not have it, remove the `NEBURYX_TOTP_KEY` line from `source.env`, run the command above to make a new key, and recreate the application the same way:
 
 <!-- identity:restart -->
 ```bash
 docker compose up --wait --force-recreate api
 ```
 
-Each account then needs a new authenticator. The command for that keeps the account and what it saved: it prints a [recovery link](#replace-a-lost-password-or-authenticator) that gives the account a new authenticator once the person has given their password. Issue it with `--reset authenticator`; `--reset password` is no use here, because it asks for a code of the old authenticator, which the new key cannot read.
+**With a new key**, each account needs a new authenticator. A [recovery link](#replace-a-lost-password-or-authenticator) is made for that and keeps the account and what it saved, but **the page that opens it is not built yet**, so nobody can use one from a browser. Issuing one signs the person out all the same, so do not issue it before the person has a way to use it. The command is this one, with `--reset authenticator`; `--reset password` is no use here, because it asks for a code of the old authenticator, which the new key cannot read:
 
 <!-- identity:recover-authenticator -->
 ```bash
 docker compose run --rm --no-deps api admin recovery-link --reset authenticator jordan.example
 ```
 
-**The page that opens this link is not built yet**, so nobody can use it from a browser. If people can wait, leave their accounts as they are. If someone cannot, replace their account with a new one:
+If people can wait, leave their accounts as they are. If someone cannot, replace their account with a new one:
 
 1. Issue an [invite](#issue-an-invite) for a new Administrator under a sign-in name that is not in use. Have that person join **and sign in** before you go on: the last active Administrator cannot be disabled.
 2. For each old account you replace, run the [disable command](#disable-or-let-a-person-back-in) with its sign-in name, then invite the same name again with the role the person should have, and have the person join again. What the person saved stays with the old account.
@@ -297,16 +299,16 @@ They get the same account back, with its password and authenticator, and sign in
 
 ### Replace a lost password or authenticator
 
-A recovery link is for a person who has lost one of the two and still has the other: it replaces what was lost and keeps the account. **The page that opens this link is not built yet**, so today nobody can use one from a browser. To get a person back in now, [replace their account](#replace-an-account-or-change-its-role).
+A recovery link is for a person with an active account who has lost one of the two and still has the other: it replaces what was lost and keeps the account. **The page that opens this link is not built yet**, so today nobody can use one from a browser. To get a person back in now, [replace their account](#replace-an-account-or-change-its-role).
 
-For a forgotten password the command is:
+Issuing a link changes things at once, even if nobody ever uses it: it signs the person out everywhere, lifts a lockout and ends an earlier recovery link of the account. The password and authenticator stay as they are until the link is used. For a forgotten password the command is:
 
 <!-- identity:recover-password -->
 ```bash
 docker compose run --rm --no-deps api admin recovery-link --reset password jordan.example
 ```
 
-For a lost authenticator, use `--reset authenticator`. The command prints a link that works once, for 72 hours, and using it needs the factor the person still has, so the link alone is not enough; still send it on a channel you trust. Issuing it signs the person out everywhere, lifts a lockout and ends an earlier recovery link of the account. The password and authenticator stay as they are until the link is used. It is refused when no active account has the sign-in name.
+For a lost authenticator, use `--reset authenticator`. The command prints a link that works once, for 72 hours. Using it takes the factor the person still has: a forgotten password is replaced with a code of the authenticator, and a lost authenticator with the password. The link alone is therefore not enough; still send it on a channel you trust. The command is refused when no active account has the sign-in name.
 
 ### Replace an account, or change its role
 

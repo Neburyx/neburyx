@@ -846,7 +846,7 @@ design.
     password, so one leaked reset link or one stolen factor is never enough. Issuing either revokes
     the user's sessions and clears any lockout. Invites are bearer credentials: 24-hour expiry, sent
     by a separate channel, redemption shown to the issuer. A user who lost both factors is invited
-    as a new user, and moving their work is a separate, audited step. If the only Administrator is
+    as a new user, and moving their work is a separate, audited step (planned: nothing moves it yet). If the only Administrator is
     locked out, `neburyx admin recovery-link` on the host issues a link, and if they lost both
     factors `neburyx admin invite --role administrator` issues an invite for a new Administrator.
     A break-glass account that lost its TOTP is replaced with `neburyx admin break-glass create
@@ -1082,9 +1082,9 @@ normalized errors. The OpenAPI document is generated from the code and published
 | `GET /v1/admin/users` · `PUT /v1/admin/users/{id}/grants` | Users with their role (from groups in SSO mode, set in the console in user-based mode); replace the user's grant set `{grants[]{sourceId, viewSensitive}, expectedVersion}` | C |
 | `POST /v1/admin/users/{id}/disable` · `…/enable` | Disable (revokes all sessions) or re-enable a user **[Later]** | C |
 | `POST /v1/admin/users/{id}/transfer-investigations` | Move a disabled user's investigations to another user, for example the new account of someone who lost both factors (audited) **[Later]** | C |
-| `GET /v1/auth/sign-in` · `POST /v1/auth/local/login` · `POST …/mfa` · `POST …/links/redeem` · `POST /v1/auth/logout` | How people sign in (public, no names); sign-in with a password, then a TOTP code; redeem an invite link; sign out. The token of a link travels in the URL fragment and the request body, never in a URL the server sees. `GET /v1/auth/sign-in` is there in every mode, the others only where `auth.mode` is set, and sign-in and invite links work only in `user_based` | C |
+| `GET /v1/auth/sign-in` · `POST /v1/auth/local/login` · `POST …/mfa` · `POST …/links/redeem` · `POST /v1/auth/logout` | How people sign in (public, no names); sign-in with a password, then a TOTP code; redeem an invite link, or a password-reset (needs a TOTP code) or TOTP-reset (needs the password) link; sign out. The token of a link travels in the URL fragment and the request body, never in a URL the server sees. `GET /v1/auth/sign-in` is there in every mode, the others only where `auth.mode` is set, and sign-in and invite links work only in `user_based` | C |
 | `POST /v1/auth/oidc/login` · `GET …/callback` | SSO sign-in; only where `auth.mode` is `sso`; no page starts it and no role is given yet | C |
-| `POST …/links/redeem` (reset links) · `POST /v1/me/password` | Redeem a password-reset (needs a TOTP code) or TOTP-reset (needs the password) link; change your own password with the current password and a TOTP code; break-glass sign-in **[Later]** | C |
+| `POST /v1/me/password` | Change your own password with the current password and a TOTP code; break-glass sign-in **[Later]** | C |
 | `POST /v1/admin/users` · `PUT …/{id}/role` · `POST …/{id}/reset-password` · `POST …/{id}/reset-mfa` · `GET/POST/PUT/DELETE /v1/admin/teams` | User-based mode only: invite users, set roles, issue password-reset or TOTP-reset links (audited), manage teams **[Later]** | C |
 | `GET /v1/admin/sources` | Data-store state, last test, limits. No secrets | E |
 | `GET /v1/admin/settings` · `PUT /v1/admin/settings/{key}` | Feature switches and retention (versioned) | E |

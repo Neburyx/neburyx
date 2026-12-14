@@ -324,14 +324,18 @@ describe('docs/identity.md over loopback', () => {
 
     const forgotten = recoveryLink(await operator.run(forPerson(identityBlock('recover-password'), ALEX)), origin);
     expect((await asAlex(cookieOf(back, 'nbx_session'))).status, 'a sign-in from before the recovery link').toBe(401);
-    expect((await opening(send, origin, forgotten)).status, 'the recovery link before the disable').toBe(200);
+    const offered = await opening(send, origin, forgotten);
+    expect(openedLinkSchema.parse(JSON.parse(offered.body)).purpose, offered.body).toBe('password_reset');
     const last = totpStepAt(new Date());
     await vi.waitFor(() => expect(totpStepAt(new Date())).toBeGreaterThan(last), { timeout: READY_TIMEOUT_MS * 2, interval: 1_000 });
     const unchanged = await signIn(send, origin, ALEX, () => totpCode(fromBase32(alex.key), totpStepAt(new Date())));
     expect(unchanged.status, 'the old factors until the link is used').toBe(204);
 
     await operator.run(forPerson(identityBlock('disable'), ALEX));
-    expect((await opening(send, origin, forgotten)).status, 'the recovery link once disabled').toBe(404);
+    // enabled again, so that the answer is about the link and not about a disabled account
+    await operator.run(forPerson(identityBlock('enable'), ALEX));
+    expect((await opening(send, origin, forgotten)).status, 'the recovery link after a disable').toBe(404);
+    await operator.run(forPerson(identityBlock('disable'), ALEX));
     const viewer = await joinAndSignIn(send, origin, inviteLink(await operator.run(forPerson(identityBlock('invite'), ALEX, 'viewer'))), ALEX, 'viewer');
     expect(viewer.id, 'a new account').not.toBe(alex.id);
 
