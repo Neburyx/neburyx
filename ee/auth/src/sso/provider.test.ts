@@ -18,6 +18,19 @@ describe('the address a sign-in starts at', () => {
     await expect(provider.authorizationUrl(start).then(() => undefined, providerFailureCodeOf)).resolves.toBe('OIDC_ISSUER_REFUSED');
   });
 
+  it('is not built where the provider’s issuer is the same address written another way', async () => {
+    await expect(discovering({ issuer: `${ISSUER}/` }).authorizationUrl(start).then(() => undefined, providerFailureCodeOf)).resolves.toBe('OIDC_ISSUER_REFUSED');
+  });
+
+  it.each([
+    ['one string that holds a method’s name', 'client_secret_basic'],
+    ['a list that holds something else than names', ['client_secret_basic', 7]],
+    ['neither way of sending a secret', ['private_key_jwt', 'none']],
+    ['an empty list', []],
+  ])('is not built where the ways a secret may be sent are %s', async (_, methods) => {
+    await expect(discovering({ token_endpoint_auth_methods_supported: methods }).authorizationUrl(start).then(() => undefined, providerFailureCodeOf)).resolves.toBe('OIDC_CLIENT_AUTH_REFUSED');
+  });
+
   it('reads no more of an answer than its limit', async () => {
     let sent = 0;
     const endless = new ReadableStream<Uint8Array>({ pull: (controller) => { sent += 64 * 1024; controller.enqueue(new Uint8Array(64 * 1024)); } });
@@ -94,7 +107,7 @@ const { privateKey, publicKey } = await generateKeyPair('RS256');
 const published = { ...(await exportJWK(publicKey)), kid: 'key-1', alg: 'RS256', use: 'sig' };
 
 /** A provider whose token is issued and ends so many seconds from now. */
-async function redeeming({ issued = 0, ends = 600 }: { readonly issued?: number; readonly ends?: number }, keys: (signal: AbortSignal | undefined) => Promise<Response> = async () => Response.json({ keys: [published] })) {
+async function redeeming({ issued = 0, ends = 600 }: { readonly issued?: number; readonly ends?: number }, keys: (signal: AbortSignal | undefined) => Promise<Response> = async () => Response.json({ keys: [published] }), advertised: Record<string, unknown> = {}, sent: { authorization: string | undefined; body: string }[] = []) {
   const now = Math.floor(Date.now() / 1000);
   const token = await new SignJWT({ nonce: 'nonce-1' })
     .setProtectedHeader({ alg: 'RS256', kid: 'key-1' })
@@ -108,9 +121,12 @@ async function redeeming({ issued = 0, ends = 600 }: { readonly issued?: number;
     settings,
     clientSecret: 'synthetic-secret',
     fetch: async (url, options) => {
-      if (url.endsWith('/token')) return Response.json({ access_token: 'synthetic', token_type: 'bearer', id_token: token });
+      if (url.endsWith('/token')) {
+        sent.push({ authorization: new Headers(options.headers).get('authorization') ?? undefined, body: String(options.body) });
+        return Response.json({ access_token: 'synthetic', token_type: 'bearer', id_token: token });
+      }
       if (url.endsWith('/jwks')) return keys(options.signal ?? undefined);
-      return Response.json(metadata);
+      return Response.json({ ...metadata, ...advertised });
     },
   });
   return provider.redeem({ redirectUri: start.redirectUri, returned: new URLSearchParams({ code: 'code-1', state: 'state-1' }), state: 'state-1', nonce: 'nonce-1', verifier: start.verifier });
@@ -140,4 +156,20 @@ describe('the provider’s keys', () => {
     await expect(redeeming({}, silent).then(() => undefined, providerOutcomeOf)).resolves.toBe('timeout');
     expect(Date.now() - started).toBeGreaterThanOrEqual(5000);
   }, 15_000);
+});
+
+describe('how the client secret is sent', () => {
+  it.each([
+    ['says nothing', {}, 'basic'],
+    ['names both', { token_endpoint_auth_methods_supported: ['client_secret_post', 'client_secret_basic'] }, 'basic'],
+    ['names the form alone', { token_endpoint_auth_methods_supported: ['client_secret_post'] }, 'post'],
+  ])('is as the provider takes it, where it %s', async (_, advertised, way) => {
+    const sent: { authorization: string | undefined; body: string }[] = [];
+
+    await redeeming({}, undefined, advertised, sent);
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.authorization?.startsWith('Basic ') ?? false).toBe(way === 'basic');
+    expect(new URLSearchParams(sent[0]?.body).has('client_secret')).toBe(way === 'post');
+  });
 });

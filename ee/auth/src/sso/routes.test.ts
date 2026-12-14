@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createPendingSignIns, type PendingSignIns } from './pending.js';
 import { createOidcProvider, type OidcProvider } from './provider.js';
 import { createSsoRoutes } from './routes.js';
+import type { SessionStore } from '../sessions/store.js';
 import { createMemorySignInThrottle, type SignInThrottle } from '../sign-in-limits/throttle.js';
 
 const TRACE = 'trace-1';
@@ -12,7 +13,7 @@ const noRedemption = { redeem: async () => Promise.reject(new Error('no callback
 const unlimited: SignInThrottle = { admit: async () => ({ admitted: true }) };
 const limited = (perAddress: number, total: number) => createMemorySignInThrottle({ perName: 1, perAddress, total }, () => undefined);
 
-function routes({ provider, limit, origin = 'https://nbx.example', throttle = unlimited, pending: given }: { readonly provider?: OidcProvider; readonly limit?: number; readonly origin?: string; readonly throttle?: SignInThrottle; readonly pending?: PendingSignIns } = {}) {
+function routes({ provider, limit, origin = 'https://nbx.example', throttle = unlimited, pending: given, issueFor, record }: { readonly issueFor?: SessionStore['issueFor']; readonly record?: () => Promise<void>; readonly provider?: OidcProvider; readonly limit?: number; readonly origin?: string; readonly throttle?: SignInThrottle; readonly pending?: PendingSignIns } = {}) {
   const events: AuditEvent[] = [];
   const asked: string[] = [];
   const logged: unknown[] = [];
@@ -39,14 +40,21 @@ function routes({ provider, limit, origin = 'https://nbx.example', throttle = un
     pending,
     throttle,
     sessions: {
-      issueFor: async () => {
-        sessionsAsked += 1;
-        return undefined;
-      },
+      issueFor:
+        issueFor ??
+        (async () => {
+          sessionsAsked += 1;
+          return undefined;
+        }),
     },
     newId: () => '0192f000-0000-7000-8000-000000000009',
-    durableAudit: () => undefined,
-    audit: () => ({ record: async (event) => void events.push(event) }),
+    durableAudit: () => (issueFor === undefined ? undefined : { record: async (event) => void events.push(event) }),
+    audit: () => ({
+      record: async (event) => {
+        events.push(event);
+        await record?.();
+      },
+    }),
     logger: () => ({ warn: (fields, message) => logged.push([fields, message]) }),
   });
   if (login === undefined || callback === undefined) throw new Error('no sign-in routes');
@@ -211,31 +219,74 @@ describe('a callback that holds no live sign-in', () => {
 });
 
 describe('a second start while the first return is being answered', () => {
-  it('keeps the second browser cookie: the first answer drops none, and the second sign-in can be used', async () => {
+  const stateOf = (answer: SignInAnswer) => new URL((answer.body as { authorizationUrl: string }).authorizationUrl).searchParams.get('state') ?? '';
+  const valueOf = (answer: SignInAnswer) => answer.cookies?.[0]?.value ?? '';
+  const gate = () => {
     let release = () => undefined as void;
-    const redeeming = new Promise<void>((resolve) => (release = resolve));
+    const open = new Promise<void>((resolve) => (release = resolve));
+    return { open, release: () => release() };
+  };
+  const failure = { actorId: ANONYMOUS_ACTOR_ID, actorRole: null, action: 'auth.signin', result: 'failed', traceId: TRACE };
+
+  it('gives the first no session and drops no cookie, though the provider accepts it', async () => {
+    const redeeming = gate();
     let redemptions = 0;
     const provider: OidcProvider = {
       authorizationUrl: async ({ state }) => `https://id.example.test/auth?state=${state}`,
       redeem: async () => {
         redemptions += 1;
-        if (redemptions === 1) await redeeming;
-        throw new Error('synthetic refusal');
+        await redeeming.open;
+        return { iss: 'https://id.example.test', sub: 'person-1', aud: 'neburyx', iat: 0, exp: 0 };
       },
     };
-    const { start, comeBack } = routes({ provider });
-    const stateOf = (answer: SignInAnswer) => new URL((answer.body as { authorizationUrl: string }).authorizationUrl).searchParams.get('state') ?? '';
-    const valueOf = (answer: SignInAnswer) => answer.cookies?.[0]?.value ?? '';
+    let token: string | undefined = 'not asked';
+    const { start, comeBack, events } = routes({
+      provider,
+      issueFor: async (write, check) => {
+        const client = { query: async () => ({ rows: [{ id: '0192f000-0000-7000-8000-000000000009', role: null }] }) };
+        await write(client as never);
+        token = (await check?.(client as never, {} as never)) ? 'synthetic-session' : undefined;
+        return token;
+      },
+    });
     const first = await start();
 
     const answering = comeBack(stateOf(first), valueOf(first));
     await vi.waitFor(() => expect(redemptions).toBe(1));
+    await start('192.0.2.1', valueOf(first));
+    redeeming.release();
+    const answer = await answering;
+
+    expect(token).toBeUndefined();
+    expect(answer.redirect).toBe(`/signin?outcome=failed&traceId=${TRACE}`);
+    expect(answer.cookies).toEqual([]);
+    expect(events).toEqual([failure]);
+  });
+
+  it('drops no cookie when the second starts while the first refusal is being recorded, and the second can be used', async () => {
+    const recording = gate();
+    let recorded = 0;
+    const { start, comeBack } = routes({
+      provider: {
+        authorizationUrl: async ({ state }) => `https://id.example.test/auth?state=${state}`,
+        redeem: async () => {
+          throw new Error('synthetic refusal');
+        },
+      },
+      record: async () => {
+        recorded += 1;
+        if (recorded === 1) await recording.open;
+      },
+    });
+    const first = await start();
+
+    const answering = comeBack(stateOf(first), valueOf(first));
+    await vi.waitFor(() => expect(recorded).toBe(1));
     const second = await start('192.0.2.1', valueOf(first));
-    release();
+    recording.release();
 
     expect((await answering).cookies).toEqual([]);
     expect((await comeBack(stateOf(second), valueOf(second))).cookies).toEqual([expect.objectContaining({ name: '__Host-nbx_oidc', maxAgeSeconds: 0 })]);
-    expect(redemptions).toBe(2);
   });
 });
 

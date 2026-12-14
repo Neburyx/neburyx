@@ -43,7 +43,7 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
   const https = publicOrigin.startsWith('https:');
   const redirectUri = `${publicOrigin}${CALLBACK_PATH}`;
 
-  /** The callbacks under way, by the binding they presented; marked when the same browser starts again. */
+  /** The callbacks under way, by the binding they presented; one is marked, and then fails, when the same browser starts again. */
   const answering = new Map<string, { superseded: boolean }>();
 
   const recordFailure = async (traceId: string): Promise<void> => {
@@ -93,7 +93,7 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
   };
 
   /** The person's row, the success event and the session commit together or not at all. */
-  const signIn = async (claims: Parameters<typeof personOf>[0], traceId: string): Promise<string | undefined> => {
+  const signIn = async (claims: Parameters<typeof personOf>[0], traceId: string, superseded: () => boolean): Promise<string | undefined> => {
     const person = personOf(claims);
     if (person === undefined) return undefined;
     const writer = durableAudit();
@@ -102,7 +102,7 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
     return sessions.issueFor(
       async (client) => (written = await writePerson(client, newId(), person))?.id,
       async (_client, transaction) => {
-        if (written === undefined) return false;
+        if (written === undefined || superseded()) return false;
         await writer.record({ actorId: written.id, actorRole: written.role, action: SIGN_IN_ACTION, result: 'success', traceId }, { transaction });
         return true;
       },
@@ -131,22 +131,22 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
       };
 
       try {
-        if (held === undefined || typeof state !== 'string') return refused('state');
+        if (held === undefined || typeof state !== 'string') return await refused('state');
         const returned = singleParameters(query);
-        if (returned === undefined) return refused('response');
+        if (returned === undefined) return await refused('response');
         let claims;
         try {
           claims = await provider.redeem({ redirectUri, returned, state, nonce: held.nonce, verifier: held.verifier });
         } catch (error) {
-          return refused('provider', error);
+          return await refused('provider', error);
         }
         let token;
         try {
-          token = await signIn(claims, traceId);
+          token = await signIn(claims, traceId, () => flight.superseded);
         } catch (error) {
-          return refused('store', error);
+          return await refused('store', error);
         }
-        if (token === undefined) return refused('person');
+        if (token === undefined) return await refused('person');
         return { redirect: held.returnPath, cookies: [setCookie('session', token, https), ...cleared()] };
       } finally {
         if (taken !== undefined) answering.delete(taken);

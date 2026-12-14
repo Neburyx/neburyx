@@ -8,9 +8,9 @@ describe('the page a person is sent back to', () => {
   it.each([
     '/',
     INVESTIGATION,
-    `${INVESTIGATION}?view=2`,
+    '/investigations?tab=views&status=closed&deleted=1',
     '/investigations',
-    '/search?source=banking-demo&q=a%20b',
+    '/search?source=banking-demo&type=Person&type=Account&mode=name',
     '/patterns',
     '/sources',
     '/assistant',
@@ -23,7 +23,16 @@ describe('the page a person is sent back to', () => {
   });
 
   it('keeps the page and drops its fragment', () => {
-    expect(returnPathOf(`${INVESTIGATION}?view=2#node`, ORIGIN)).toBe(`${INVESTIGATION}?view=2`);
+    expect(returnPathOf(`${INVESTIGATION}#node`, ORIGIN)).toBe(INVESTIGATION);
+  });
+
+  it.each([
+    ['/investigations?q=Jordan+Example&status=closed', '/investigations?status=closed'],
+    ['/search?source=banking-demo&q=Jordan%20Example', '/search?source=banking-demo'],
+    ['/search?source=Jordan+Example', '/search'],
+    [`${INVESTIGATION}?name=Jordan`, INVESTIGATION],
+  ])('keeps no words of a person’s from %s', (asked, kept) => {
+    expect(returnPathOf(asked, ORIGIN)).toBe(kept);
   });
 
   it.each([
@@ -59,7 +68,7 @@ describe('the page a person is sent back to', () => {
     '/healthz',
     '/readyz',
     '/%zz',
-    `/${'é'.repeat(700)}`,
+    `/explore/${'é'.repeat(700)}`,
   ])('keeps / in place of %j', (asked) => {
     expect(returnPathOf(asked, ORIGIN)).toBe('/');
   });

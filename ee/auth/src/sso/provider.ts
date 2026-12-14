@@ -75,6 +75,9 @@ function bounded(send: client.CustomFetch): client.CustomFetch {
   };
 }
 
+const usableAuthMethods = (methods: unknown): boolean =>
+  Array.isArray(methods) && methods.every((method) => typeof method === 'string') && (methods.includes('client_secret_basic') || methods.includes('client_secret_post'));
+
 /** The method the provider says it takes; one that says nothing takes `client_secret_basic`. */
 function clientAuthentication(secret: string): client.ClientAuth {
   const basic = client.ClientSecretBasic(secret);
@@ -99,10 +102,10 @@ export function createOidcProvider({ settings, clientSecret, fetch }: { readonly
       [client.customFetch]: bounded(fetch ?? ((url, options) => globalThis.fetch(url, options as RequestInit))),
     });
     const metadata = configuration.serverMetadata();
-    // the library does not compare the two for a setting that is itself the address of the metadata
-    if (new URL(metadata.issuer).href !== issuer.href) throw Object.assign(new Error('the provider names another issuer than the configured one'), { code: 'OIDC_ISSUER_REFUSED' });
-    const methods = metadata.token_endpoint_auth_methods_supported;
-    if (methods !== undefined && !methods.includes('client_secret_basic') && !methods.includes('client_secret_post')) {
+    // exactly as written, as discovery asks: the library compares them as addresses, and not at all for a setting that is the metadata's own address
+    if (metadata.issuer !== settings.issuer) throw Object.assign(new Error('the provider names another issuer than the configured one'), { code: 'OIDC_ISSUER_REFUSED' });
+    const methods: unknown = metadata.token_endpoint_auth_methods_supported;
+    if (methods !== undefined && !usableAuthMethods(methods)) {
       throw Object.assign(new Error('the provider takes no client secret the way it is sent here'), { code: 'OIDC_CLIENT_AUTH_REFUSED' });
     }
     for (const name of USED_ENDPOINTS) {

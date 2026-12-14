@@ -361,22 +361,25 @@ describe('coming back from the provider', () => {
 
   it('works through a trusted proxy that ends TLS', async () => {
     const api = await running(ssoOf(idp.issuer), { public_url: PROXIED, trusted_proxies: ['127.0.0.1'] });
-    await api.app.listen({ port: 0, host: '127.0.0.1' });
     const proxy = await proxyTo((api.app.server.address() as AddressInfo).port, () => 'https', () => '192.0.2.7');
-    const facts = await through(proxy.port, '/v1/auth/sign-in', { 'x-neburyx-proof-request': '1' });
-    const started = await through(proxy.port, '/v1/auth/oidc/login', { origin: PROXIED, cookie: pairOf(cookiesOf(facts.headers['set-cookie']), '__Host-nbx_pre'), 'x-neburyx-proof': String(facts.headers['x-neburyx-proof']) }, {});
-    expect(cookiesOf(started.headers['set-cookie'])).toEqual([expect.stringMatching(/^__Host-nbx_oidc=[^;]+; Path=\/; Max-Age=600; HttpOnly; Secure; SameSite=Lax$/)]);
-    const { authorizationUrl } = JSON.parse(started.body) as { authorizationUrl: string };
-    const address = new URL(await testBrowser(idp.issuer).signIn(authorizationUrl, 'vik.viewer'));
-    expect(address.origin).toBe(PROXIED);
+    try {
+      const facts = await through(proxy.port, '/v1/auth/sign-in', { 'x-neburyx-proof-request': '1' });
+      const started = await through(proxy.port, '/v1/auth/oidc/login', { origin: PROXIED, cookie: pairOf(cookiesOf(facts.headers['set-cookie']), '__Host-nbx_pre'), 'x-neburyx-proof': String(facts.headers['x-neburyx-proof']) }, {});
+      expect(cookiesOf(started.headers['set-cookie'])).toEqual([expect.stringMatching(/^__Host-nbx_oidc=[^;]+; Path=\/; Max-Age=600; HttpOnly; Secure; SameSite=Lax$/)]);
+      const { authorizationUrl } = JSON.parse(started.body) as { authorizationUrl: string };
+      const address = new URL(await testBrowser(idp.issuer).signIn(authorizationUrl, 'vik.viewer'));
+      expect(address.origin).toBe(PROXIED);
 
-    const answer = await through(proxy.port, `${address.pathname}${address.search}`, { cookie: pairOf(cookiesOf(started.headers['set-cookie']), '__Host-nbx_oidc') });
+      const answer = await through(proxy.port, `${address.pathname}${address.search}`, { cookie: pairOf(cookiesOf(started.headers['set-cookie']), '__Host-nbx_oidc') });
 
-    expect([answer.status, answer.headers['location']]).toEqual([303, '/']);
-    const session = pairOf(cookiesOf(answer.headers['set-cookie']), '__Host-nbx_session');
-    expect((await through(proxy.port, '/v1/me', { cookie: session })).status).toBe(200);
-    proxy.server.close();
-    await api.close();
+      expect([answer.status, answer.headers['location']]).toEqual([303, '/']);
+      const session = pairOf(cookiesOf(answer.headers['set-cookie']), '__Host-nbx_session');
+      expect((await through(proxy.port, '/v1/me', { cookie: session })).status).toBe(200);
+    } finally {
+      proxy.server.closeAllConnections();
+      proxy.server.close();
+      await api.close();
+    }
   });
 
   it('is unknown with accounts kept in the application', async () => {
@@ -510,7 +513,9 @@ describe('a doubtful return from the provider', () => {
   });
 
   it.each([
-    ['/investigations/0192f000-0000-7000-8000-000000000001?view=1', '/investigations/0192f000-0000-7000-8000-000000000001?view=1'],
+    ['/explore/0192f000-0000-7000-8000-000000000001', '/explore/0192f000-0000-7000-8000-000000000001'],
+    ['/investigations?status=closed&q=synthetic', '/investigations?status=closed'],
+    ['/investigations/0192f000-0000-7000-8000-000000000001', '/'],
     ['//elsewhere.example', '/'],
     ['/v1/me', '/'],
     ['/signin', '/'],

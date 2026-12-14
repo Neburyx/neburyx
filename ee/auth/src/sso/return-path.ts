@@ -3,12 +3,15 @@ const MAX_LENGTH = 2048;
 const DOUBTFUL = /[\\\u0000-\u001f\u007f-\u009f]|%2f|%5c|%2e/i;
 /** The pages of the web app a person can come back to; a new page is added here, and until then answers `/`. */
 const PAGES = /^\/(?:|investigations|search|patterns|sources|(?:assistant|explore)(?:\/[^/]+)?|[^/]+\/entity\/[^/]+\/[^/]+)\/?$/;
+/** The fields of a page's address that are kept: choices of the app's own. What a person typed, a filter's text, is not. */
+const QUERY_FIELDS = new Set(['source', 'type', 'mode', 'status', 'deleted', 'tab']);
+const QUERY_VALUE = /^[A-Za-z0-9_.:-]{1,64}$/;
 /** A link to an entity starts with the ID of its source, which is none of these. */
 const NOT_SOURCES = /^\/(v1|signin|healthz|readyz|invite)(\/|$)/;
 
 /**
- * Where to send a person after their sign-in: the path and query they came from when they are a page of the web app on the public origin, and `/` for anything
- * else. A fragment is dropped: no page reads one but the invite's, where it is a credential.
+ * Where to send a person after their sign-in: the path they came from when it is a page of the web app on the public origin, with the fields of its query that
+ * are kept, and `/` for anything else. A fragment is dropped: no page reads one but the invite's, where it is a credential.
  * A path that starts with two slashes names another host, also when resolving dot segments is what made it so.
  */
 export function returnPathOf(asked: string | undefined, publicOrigin: string): string {
@@ -21,6 +24,8 @@ export function returnPathOf(asked: string | undefined, publicOrigin: string): s
   } catch {
     return '/';
   }
-  const kept = `${url.pathname}${url.search}`;
+  const fields = [...url.searchParams].filter(([name, value]) => QUERY_FIELDS.has(name) && QUERY_VALUE.test(value));
+  const query = new URLSearchParams(fields).toString();
+  const kept = query === '' ? url.pathname : `${url.pathname}?${query}`;
   return !PAGES.test(url.pathname) || NOT_SOURCES.test(path) || kept.length > MAX_LENGTH ? '/' : kept;
 }
