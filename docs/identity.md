@@ -221,9 +221,9 @@ docker compose run --rm --no-deps api admin invite --role administrator --name "
 
 It prints a link to `public_url` that works **once, for 24 hours, for whoever holds it**. Send it to the person on a channel you trust, and give them their sign-in name separately. A sign-in name is 3 to 64 of the letters `a` to `z`, digits and `. _ @ -`; capitals are accepted and stored as small letters. `--name` is the name shown in the application, and `--email` records an address. `--role` is `administrator`, `investigator` or `viewer`; use the same command for every later person.
 
-A link that nobody uses stops working after 24 hours, and the sign-in name is free again: invite again. To stop a link sooner, or to shut out the account someone made with a link that was seen, [disable](#disable-or-let-a-person-back-in) the sign-in name.
+A link that nobody uses stops working after 24 hours, and until then the sign-in name stays taken. To stop one sooner, or to shut out the account someone made with a link that was seen, [disable](#disable-or-let-a-person-back-in) the sign-in name.
 
-`disable` acts on whatever holds the name **now**: the active account with it, or else the open invite. That is what your link made as long as you have not, since you issued it, issued another invite for the name or disabled or enabled it. If you have, first find out whose account or invite holds the name. Then read the answer:
+`disable` acts on whatever holds the name **now**: the active account with it, or else the open invite. That may not be what your link made, for example where someone has since invited the name again or let an older account back in. The answer says what was stopped, and it can be put right: a revoked invite is replaced by inviting again, and a disabled account is let back in by its ID, though its sign-ins do not come back.
 
 - `invite … is revoked`: the invite that was still open for the name is revoked, so its link no longer works. Invite again.
 - `account … is disabled`: the account that holds the name now is disabled. If the account is the right person's (ask them whether they joined), [let them back in](#disable-or-let-a-person-back-in) with `enable --id` and the ID the answer shows; otherwise invite again.
