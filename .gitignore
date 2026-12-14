@@ -17,6 +17,8 @@ build/
 !.env.example
 deploy/compose/config/neburyx.yaml
 deploy/compose/source.env
+deploy/compose/compose.tls.yaml
+deploy/compose/tls/
 *.pem
 *.key
 .dev/

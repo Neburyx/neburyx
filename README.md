@@ -29,14 +29,17 @@ analysts who investigate fraud, claims and similar networks.
   against a source you cannot afford to touch.
 - **It does not run a query you typed.** No query text reaches your database: every read is a fixed,
   parameterised template.
-- **It does not sign anyone in.** The app has no sign-in yet.
+- **It does not sign anyone in unless you turn sign-in on.** By default there is no sign-in; [Set up sign-in](docs/identity.md) turns it on for a fresh install.
 
 ## Warning: run it on your own machine only
 
-The app has **no sign-in**. The demo and the Community install publish it on `127.0.0.1`, which only
-your own machine can reach, and the app cannot see Docker's port mapping, so it cannot warn you if
-that changes. **Do not change the published address, and do not put the app on a network** or behind a
-proxy that others can reach, until a sign-in exists.
+As shipped, the app has **no sign-in**. The demo and the Community install publish it on `127.0.0.1`,
+which only your own machine can reach, and the app cannot see Docker's port mapping, so it cannot warn
+you if that changes. **Do not change the published address.** Without a sign-in, do not put the app on a
+network or behind a proxy that others can reach. [Set up sign-in](docs/identity.md) says how to turn it
+on for a fresh install; the app's port stays on `127.0.0.1` there too, and other machines reach an
+isolated test deployment through a TLS proxy only. A role does not yet limit what data a signed-in person
+can read.
 
 ## Quickstart
 
@@ -45,7 +48,8 @@ Run Neburyx on two synthetic demo graphs, on your own machine, with the demo com
 
 ### What you need
 
-- Docker with Compose, and a checkout of this repository.
+- Docker with Compose, and a checkout of this repository. Use Docker Engine 28 or later: with an older
+  engine, other machines on the same network segment can reach a port published on `127.0.0.1`.
 - Memory for Docker. The containers of the whole demo stack together used at most 3,911 MiB and
   4,471 MiB at their peak in two measured runs, so allow Docker more than that.
 

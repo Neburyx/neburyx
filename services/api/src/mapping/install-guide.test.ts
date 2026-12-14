@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -73,7 +73,37 @@ describe('the install guide', () => {
     const text = section('Loopback only');
     expect(text).toContain('docker compose port api 8080');
     expect(text).toContain('127.0.0.1:8080');
-    expect(text).toContain('no sign-in');
+    expect(text).toContain('As shipped the app has no sign-in');
+    expect(text).toContain('(identity.md)');
+  });
+
+  it('adds a source\'s login to source.env without losing what the file holds', () => {
+    const command = blocks('bash').find((block) => block.includes('source.env')) ?? '';
+    const folder = mkdtempSync(join(tmpdir(), 'source-env-'));
+    try {
+      writeFileSync(join(folder, 'source.env'), 'KEPT=value');
+      chmodSync(join(folder, 'source.env'), 0o644);
+      expect(spawnSync('bash', ['-c', command], { cwd: folder }).status).toBe(0);
+      const written = readFileSync(join(folder, 'source.env'), 'utf8');
+      expect(written).toMatch(/^KEPT=value$/m);
+      expect(written).toMatch(/^MY_GRAPH_PASSWORD=/m);
+      expect(statSync(join(folder, 'source.env')).mode & 0o777).toBe(0o600);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('writes no login where source.env cannot be made private', () => {
+    const command = blocks('bash').find((block) => block.includes('source.env')) ?? '';
+    const folder = mkdtempSync(join(tmpdir(), 'source-env-open-'));
+    try {
+      writeFileSync(join(folder, 'source.env'), 'KEPT=value\n');
+      writeFileSync(join(folder, 'chmod'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      expect(spawnSync('bash', ['-c', command], { cwd: folder, env: { ...process.env, PATH: `${folder}:${process.env['PATH'] ?? ''}` } }).status).not.toBe(0);
+      expect(readFileSync(join(folder, 'source.env'), 'utf8')).toBe('KEPT=value\n');
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it('says what a roll back refuses, and that it applies nothing then', () => {

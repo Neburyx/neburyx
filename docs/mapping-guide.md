@@ -121,7 +121,7 @@ Everything else about Ask (the provider, the model, the key, the limits, prompt 
 
 ### The auth section
 
-The top-level `auth` block says how a person is identified. It is not the `auth` of a source (`sources[].auth`), which names the login Neburyx uses to read that Neo4j database. Without the block, or without its `mode`, there is no sign-in: everyone who reaches the application acts as one local user. No way to sign in is built yet, so with a mode set every request that needs a person is refused. With a mode set `server.public_url` is required.
+The top-level `auth` block says how a person is identified. It is not the `auth` of a source (`sources[].auth`), which names the login Neburyx uses to read that Neo4j database. Without the block, or without its `mode`, there is no sign-in: everyone who reaches the application acts as one local user. With `user_based`, people sign in with accounts Neburyx keeps ([Set up sign-in](identity.md)). With `sso` there is no way to sign in yet, so every request that needs a person is refused. With a mode set `server.public_url` is required.
 
 <!-- keys: sign-in -->
 | Key | Required | What it does |

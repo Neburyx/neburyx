@@ -1,0 +1,268 @@
+# Set up sign-in
+
+By default Neburyx has no sign-in: everyone who reaches it acts as one local user. This guide turns on **user-based sign-in** on a fresh Community install: Neburyx keeps the accounts itself, and each person signs in with a password and a code from an authenticator app. Single sign-on (`auth.mode: sso`) is not covered here and cannot sign anyone in yet.
+
+Sign-in needs a release that includes it. Until one does, build the image from this repository, as [install.md](install.md#what-you-need) describes.
+
+## Before you start
+
+- **This is for isolated testing.** Roles do not yet limit which data a person can read: every account has one of three roles (Administrator, Investigator or Viewer), but any person who can sign in can read every source. Give accounts only to people who may see all of it, and do not rely on sign-in to protect a graph of real people.
+- **You need** Docker Engine 28 or later with Docker Compose 2.24 or later (`docker version`, `docker compose version`), and `openssl` (1.1.1 or later, for `req -addext`, if you make your own certificate authority). With an older Docker Engine, other machines on the same network segment can reach a port published on `127.0.0.1`.
+- **Use a fresh application database.** The mode is fixed at the first start: it is stored in the database, and a server whose mapping names another mode does not start. An install that has already started without sign-in stays without it. Do not point sign-in at a database that holds work you need to keep.
+- **Follow [Install](install.md#install) up to and including the step that writes `.env`**, and do not start the stack yet. Every command here runs from `deploy/compose`.
+- **Run one API process.** Sign-ins in progress and request counts are held in its memory.
+
+## Make the authenticator key
+
+Neburyx encrypts each account's authenticator secret with a key that you give it. Make one, once:
+
+<!-- identity:key -->
+```bash
+( umask 077
+touch source.env && chmod 600 source.env || exit 1
+if grep -q '^NEBURYX_TOTP_KEY=' source.env; then
+  echo "NEBURYX_TOTP_KEY is already set; not changed"
+else
+  key=$(openssl rand -base64 32) && [ ${#key} -eq 44 ] || { echo "no key was written" >&2; exit 1; }
+  printf '\nNEBURYX_TOTP_KEY=%s\n' "$key" >> source.env
+fi )
+```
+
+`source.env` is the file that holds your secrets: git and the image build leave it out, and the `api` and `migrate` services read it. The key is never written in `neburyx.yaml`; the mapping only names the variable that holds it. `docker compose config` prints the values of this file, so do not share that output. When you [add a source's login](install.md#the-source-login), add to this file and do not replace it.
+
+Keep a copy of the key with your other secrets.
+
+### If the key is lost or changed
+
+There is no key rotation. With another key the application still starts, but no stored authenticator can be read, so nobody who already has an account can sign in. If you have the original key, put it back in `source.env` and run the command below. If you do not:
+
+1. Remove the `NEBURYX_TOTP_KEY` line from `source.env`, run the command above to make a new key, and recreate the application:
+
+<!-- identity:restart -->
+```bash
+docker compose up --wait --force-recreate api
+```
+
+2. Issue an [invite](#issue-an-invite) for a new Administrator under a sign-in name that is not in use. Have that person join **and sign in** before you go on: the last active Administrator cannot be disabled.
+3. For each old account, run the command below with its sign-in name in place of `jordan.example`, then invite the same name again with the role the person should have, and have the person join again:
+
+<!-- identity:disable -->
+```bash
+docker compose run --rm --no-deps api admin disable jordan.example
+```
+
+A person who is already signed in stays signed in until the sign-in ends by itself or the account is disabled. What a person saved stays with the old account.
+
+## Choose how people reach it
+
+Sign-in sends a password, so Neburyx accepts it in two arrangements only. In both, the application's own port stays published on `127.0.0.1`.
+
+| Arrangement | Who it is for | What it protects |
+|---|---|---|
+| **Loopback** | Trying it on one machine | Nothing on the network is exposed: the port is published on `127.0.0.1` only. There is no TLS, so every program on the machine is trusted. |
+| **TLS at a reverse proxy** | People on other machines, for an isolated test deployment | The browser's connection to the proxy is encrypted and the browser checks the certificate. The proxy reaches the application over a network inside Docker. |
+
+### Loopback: add the sign-in settings
+
+Add these two blocks to `config/neburyx.yaml`, at the top level, beside `sources`:
+
+<!-- identity:mapping-loopback -->
+```yaml
+auth:
+  mode: user_based
+  organization: Example Organization
+  totp_key_env: NEBURYX_TOTP_KEY
+server:
+  public_url: "http://localhost:8080"
+```
+
+`organization` is the name the sign-in pages show; leave it out to show none. `public_url` is the address browsers use. Open `http://localhost:8080` under exactly that host name: `http://127.0.0.1:8080` is refused. If you set `NEBURYX_PORT`, use that port here. Then [start and invite](#start-and-invite-the-first-administrator).
+
+### TLS at a reverse proxy
+
+This example runs nginx beside the application and gives it a certificate from a certificate authority you make yourself. It uses `neburyx.example.test`; replace it with your host name everywhere it appears. The name must resolve to this machine for the people who use it.
+
+**1. Make the folder for the proxy's files.**
+
+<!-- identity:tls-folder -->
+```bash
+( umask 077; mkdir -p tls )
+```
+
+**2. Put a server certificate in it.** Use one of two ways.
+
+*Your organization issues certificates:* put the server certificate, followed by its intermediate certificates, in `tls/server.pem`, and its key in `tls/server.key` with mode `0600`. Browsers that already trust your organization's authority need nothing more. Skip to the next step.
+
+*You make your own authority:*
+
+<!-- identity:certificates -->
+```bash
+( set -eu; umask 077
+for file in tls/ca.pem tls/ca.key tls/server.pem tls/server.key; do [ ! -e "$file" ] || { echo "$file exists; nothing replaced" >&2; exit 1; }; done
+openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj "/CN=Neburyx local authority" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" -keyout tls/ca.key -out tls/ca.pem
+openssl req -newkey rsa:3072 -nodes -subj "/CN=neburyx.example.test" -keyout tls/server.key -out tls/server.csr
+printf 'subjectAltName=DNS:neburyx.example.test\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n' > tls/server.ext
+openssl x509 -req -in tls/server.csr -CA tls/ca.pem -CAkey tls/ca.key -CAcreateserial -days 365 -extfile tls/server.ext -out tls/server.pem
+)
+```
+
+It replaces nothing. If it stops part-way, delete the `ca.*` and `server.*` files it made in `tls/` and run it again.
+
+Each browser that opens the application must then trust `tls/ca.pem`: import it as a trusted certificate authority. Do not tell people to click through a certificate warning. `tls/ca.key` can sign a certificate for any name that those browsers will accept, so move it off this machine, or delete it and make a new authority next time. Both certificates expire after 365 days.
+
+**3. Configure the proxy.** Save this as `tls/nginx.conf`:
+
+<!-- identity:nginx -->
+```nginx
+server {
+    listen 443 ssl;
+    server_name neburyx.example.test;
+
+    ssl_certificate /etc/nginx/tls/server.pem;
+    ssl_certificate_key /etc/nginx/tls/server.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    # room for the largest request, an evidence capture
+    client_max_body_size 13m;
+    # Docker's name server, so that a re-created api container is found again
+    resolver 127.0.0.11 valid=10s;
+
+    location / {
+        set $api http://api:8080;
+        proxy_pass $api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+    }
+}
+```
+
+The application believes `X-Forwarded-Proto` and `X-Forwarded-For` only from a proxy you list, and the proxy must overwrite what a client sent, as above.
+
+**4. Add the proxy to the stack.** Save this as `compose.tls.yaml`, next to `compose.yaml`, which you do not change:
+
+<!-- identity:compose-tls -->
+```yaml
+services:
+  api:
+    networks: [default, edge]
+  proxy:
+    image: nginx:1.30.9
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${NEBURYX_TLS_PORT:-443}:443"
+    volumes:
+      - ./tls/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./tls/server.pem:/etc/nginx/tls/server.pem:ro
+      - ./tls/server.key:/etc/nginx/tls/server.key:ro
+    networks:
+      edge:
+        ipv4_address: 172.31.250.10
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
+```
+
+The proxy has a fixed address so that the application can be told to trust it, and nothing else. If Docker says the subnet overlaps another network, choose another one and change the proxy's address here and in `server.trusted_proxies` in the last step, keeping it a single address (`/32`). Keep nginx on a current release: use the newest 1.30 release rather than an older one. Unlike the application's own port, the proxy's port is published on every address of this machine. If port 443 is taken, or your Docker cannot publish ports below 1024, set `NEBURYX_TLS_PORT` in `.env` to another port and put that port in `server.public_url`.
+
+**5. Tell Compose to use both files**, so that every later command does too:
+
+<!-- identity:compose-file -->
+```bash
+grep -q '^COMPOSE_FILE=' .env && echo "COMPOSE_FILE is already set; add compose.tls.yaml to it" || printf '\nCOMPOSE_FILE=compose.yaml:compose.tls.yaml\n' >> .env
+```
+
+A `COMPOSE_FILE` variable set in your shell wins over the one in `.env`: unset it. Then check that the proxy is selected; this lists service names only:
+
+<!-- identity:services -->
+```bash
+docker compose config --services
+```
+
+It must list `proxy` with the others.
+
+**6. Add the sign-in settings** to `config/neburyx.yaml`, at the top level, beside `sources`:
+
+<!-- identity:mapping-tls -->
+```yaml
+auth:
+  mode: user_based
+  organization: Example Organization
+  totp_key_env: NEBURYX_TOTP_KEY
+server:
+  public_url: "https://neburyx.example.test"
+  trusted_proxies: ["172.31.250.10/32"]
+```
+
+`public_url` is the address browsers use, with the port if it is not 443.
+
+## Start and invite the first Administrator
+
+Start the stack:
+
+<!-- identity:start -->
+```bash
+docker compose up --wait
+```
+
+### Issue an invite
+
+Issue the first invite on this machine:
+
+<!-- identity:invite -->
+```bash
+docker compose run --rm --no-deps api admin invite --role administrator --name "Jordan Example" jordan.example
+```
+
+It prints a link to `public_url` that works **once, for 24 hours, for whoever holds it**. Send it to the person on a channel you trust, and give them their sign-in name separately. A sign-in name is 3 to 64 of the letters `a` to `z`, digits and `. _ @ -`; capitals are accepted and stored as small letters. `--name` is the name shown in the application, and `--email` records an address. `--role` is `administrator`, `investigator` or `viewer`; use the same command for every later person.
+
+If the link is lost, the sign-in name stays taken until the invite expires. To stop an invite that may have been seen, run `docker compose run --rm --no-deps api admin disable jordan.example`, then invite again.
+
+## Join and sign in
+
+1. Open the link. The page says **Join** and your organization's name, or **Join Neburyx** where none is set, and the role you were invited with.
+2. Set a password: at least 12 characters and at most 128, and not one of the common passwords the image ships with. A phrase works well. Type it again under **Repeat password**.
+3. Set up your authenticator: scan the QR code with an authenticator app, or type the key into it.
+4. Enter the six-digit code the app shows, and choose **Finish**.
+5. Choose **Sign in**, then give your sign-in name and password, and on the next step a code. A code is accepted once, so if the app still shows the one you used to finish, wait for the next.
+
+A sign-in ends after 30 minutes without activity, and after 12 hours in any case. **Sign out** is in the menu that opens from your name.
+
+## Lockout, limits and sessions
+
+| What | Default | Setting |
+|---|---|---|
+| Failed attempts that lock an account | 10 | `auth.lockout.attempts` |
+| How long a lock lasts | 15 minutes | `auth.lockout.minutes` |
+| Password attempts in 60 seconds, for one sign-in name | 5 | `auth.sign_in_limits.per_name` |
+| Password attempts in 60 seconds, from one client address | 5 | `auth.sign_in_limits.per_address` |
+| Password attempts in 60 seconds, altogether | 300 | `auth.sign_in_limits.total` |
+| Idle time that ends a sign-in | 30 minutes | `auth.session.idle_minutes` |
+| Longest a sign-in lasts | 12 hours | `auth.session.absolute_hours` |
+
+The ranges are in [the mapping guide](mapping-guide.md#the-auth-section), and [configuration](configuration.md#failed-and-repeated-sign-ins) says how attempts are counted. A wrong password counts toward a lock, and so does a wrong code after a right password. A locked account is told nothing different from a wrong password or code; the lock is logged and ends by itself. A limit on one name or address shows "Too many attempts. Try again in a minute."; the overall limit shows "Sign-in is unavailable right now. Try again shortly." An IPv6 client is counted by its /64 network. Behind a proxy, `trusted_proxies` is what lets each client be counted apart; if the proxy sees every client as one address, the per-address limit counts them together.
+
+A change to the mapping file applies after `docker compose restart api`. A sign-in that already exists still ends at the time `absolute_hours` gave it when it began; a changed idle time applies to it the next time its use renews it.
+
+## If something is refused
+
+| What you see | Check |
+|---|---|
+| The `api` service does not start and names `auth.totp_key_env` | `NEBURYX_TOTP_KEY` is set in `source.env` and is 32 bytes in base64, as the command above makes it. |
+| The `api` service stops with "this database was set up with identity mode … and the configuration names …" | The database was started before with another mode. Sign-in needs a fresh application database. |
+| The sign-in page cannot sign anyone in over `http` | Open the address in `public_url` under exactly that host name and port. |
+| The same over `https` | The proxy's address is in `server.trusted_proxies`, the proxy sends `X-Forwarded-Proto: https`, and `public_url` is the address in the browser's bar. |
+
+## Accounts afterwards
+
+[Disable or enable an account](configuration.md#disable-and-enable-an-account) from the host. There is no command that changes a role, and no page that manages accounts.

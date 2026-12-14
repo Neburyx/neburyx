@@ -24,7 +24,7 @@ describe('the README opens as a first-time evaluator needs', () => {
 
   it('says what it does not do, with the one opt-in write', () => {
     const section = readme.text.slice(readme.text.indexOf('## What it does not do'), readme.text.indexOf('## Warning')).toLowerCase();
-    for (const phrase of ['only reads', 'read-only login', '--write-probe', 'always rolled back', 'test environment', 'no query text reaches your database', 'no sign-in']) expect(section).toContain(phrase);
+    for (const phrase of ['only reads', 'read-only login', '--write-probe', 'always rolled back', 'test environment', 'no query text reaches your database', 'unless you turn sign-in on', 'by default there is no sign-in', '(docs/identity.md)']) expect(section).toContain(phrase);
   });
 });
 
@@ -37,7 +37,9 @@ describe('the warning comes before any command that starts the app or opens a po
     const next = readme.headings().find((heading) => heading.line > start);
     const section = readme.lines.slice(start, (next?.line ?? readme.lines.length + 1) - 1).join(' ').replace(/\s+/g, ' ').toLowerCase();
     expect(section).toContain('127.0.0.1');
-    expect(section).toContain('no sign-in');
+    expect(section).toContain('as shipped, the app has **no sign-in**');
+    expect(section).toContain('(docs/identity.md)');
+    expect(section).toContain('does not yet limit what data');
     expect(section).toContain('do not change the published address');
     expect(section).toContain('do not put the app on a network');
   });

@@ -6,7 +6,7 @@ A setting that is out of range, of the wrong type or not known is refused when t
 
 ## Sign-in
 
-Where `auth.mode` is set, `server.public_url` must be set too; the keys of `server` and `auth.session` are in [the mapping guide](mapping-guide.md). The application accepts a request for sign-in, or for a person, in these arrangements only:
+[Set up sign-in](identity.md) walks through turning on user-based sign-in. Where `auth.mode` is set, `server.public_url` must be set too; the keys of `server` and `auth.session` are in [the mapping guide](mapping-guide.md). The application accepts a request for sign-in, or for a person, in these arrangements only:
 
 | Public address | How requests reach the application |
 |---|---|
@@ -35,7 +35,7 @@ In user-based mode the first accounts are made with invites, issued on the host 
 neburyx admin invite --role administrator --name "Jordan Example" jordan.example
 ```
 
-In a container, run `node entrypoint.mjs admin invite ...` in the `api` service. The command needs the settings the application starts with (`NEBURYX_CONFIG`, `DATABASE_URL` and the key variable), after the application has started once. It prints a link that works once, for 24 hours. Whoever holds the link can set up the account, so send it to the person on a channel you trust. The sign-in name is 3 to 64 of `a-z 0-9 . _ @ -`. No page accepts the link yet.
+In a container, run `node entrypoint.mjs admin invite ...` in the `api` service. The command needs the settings the application starts with (`NEBURYX_CONFIG`, `DATABASE_URL` and the key variable), after the application has started once. It prints a link that works once, for 24 hours. Whoever holds the link can set up the account, so send it to the person on a channel you trust. The sign-in name is 3 to 64 of the letters `a` to `z`, digits and `. _ @ -`; capitals are accepted and stored as small letters.
 
 ### Disable and enable an account
 
@@ -49,7 +49,7 @@ neburyx admin disable jordan.example
 neburyx admin enable jordan.example
 ```
 
-A local account is named by its sign-in name, any account by `--id <account id>`, and an SSO account by `--email <address>`. A sign-in name means the active account that has it where there is one. Where none has it, `disable` revokes the open invite of the name, if there is one. Where several accounts match otherwise, the command lists their IDs and changes nothing. Disabling ends every session of the person and revokes their recovery links, and revokes an open invite of the sign-in name, even where no account was made yet. It keeps everything the person saved. Enabling gives back the same account, not the sessions or links. The last active Administrator and the break-glass account cannot be disabled. Both commands exit 0 when done, 1 when refused and 2 for wrong arguments. If the database does not confirm the change, the command says so and exits 1; run it again to find out.
+A local account is named by its sign-in name, any account by `--id <account id>`, and an SSO account by `--email <address>`. A sign-in name means the active account that has it where there is one. Where none has it, `disable` revokes the open invite of the name, if there is one. Where several accounts match otherwise, the command lists their IDs and changes nothing. Disabling ends every session of the person, and revokes an open invite of the sign-in name, even where no account was made yet. It keeps everything the person saved. Enabling gives back the same account, not the sessions. The last active Administrator cannot be disabled. Recovery links and a break-glass account are not available yet. Both commands exit 0 when done, 1 when refused and 2 for wrong arguments. If the database does not confirm the change, the command says so and exits 1; run it again to find out.
 
 ## Dev reload
 

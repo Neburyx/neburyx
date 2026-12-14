@@ -1,0 +1,251 @@
+import { spawnSync } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { BlockList } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { MAX_DRAFT_DOCUMENT_BYTES } from '@neburyx/contracts';
+import { createIdentityExtension } from '@neburyx/ee-auth';
+import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import { z } from 'zod';
+import { identityServerOf } from '../identity/start-settings.js';
+import { Doc, REPOSITORY_ROOT } from '../testing/doc.js';
+import { IDENTITY_BLOCKS, identityBlock, identityGuide, fencedBlocks } from '../testing/identity-guide.js';
+import { parseMapping } from './load.js';
+
+const read = (path: string): string => readFileSync(join(REPOSITORY_ROOT, path), 'utf8');
+
+const mappingOf = (name: 'mapping-loopback' | 'mapping-tls') => parseMapping(`sources: []\n${identityBlock(name)}\n`, 'identity.md');
+
+const composeOverride = z
+  .object({
+    services: z.object({
+      api: z.object({ networks: z.array(z.string()) }),
+      proxy: z.object({ image: z.string(), ports: z.array(z.string()), volumes: z.array(z.string()), networks: z.object({ edge: z.object({ ipv4_address: z.string() }) }) }),
+    }),
+    networks: z.object({ edge: z.object({ ipam: z.object({ config: z.tuple([z.object({ subnet: z.string() })]) }) }) }),
+  })
+  .parse(parse(identityBlock('compose-tls')));
+
+/** Each row of the table of defaults: its setting and the default as written, unit included. */
+function settingRows(): Readonly<Record<string, string>> {
+  return Object.fromEntries(
+    identityGuide.lines.flatMap((line) => {
+      const cells = line.split('|').map((cell) => cell.trim());
+      const setting = /^`(auth\.[a-z_.]+)`$/.exec(cells[3] ?? '')?.[1];
+      return setting === undefined ? [] : [[setting, cells[2] ?? '']];
+    }),
+  );
+}
+
+/** The defaults as the schemas of the settings declare them. */
+function declaredDefaults(): Readonly<Record<string, string>> {
+  const throttling = read('ee/auth/src/sign-in-limits/settings.ts');
+  const sessions = read('ee/auth/src/sessions/settings.ts');
+  const whole = (key: string) => Number(new RegExp(`\\b${key}: whole\\(\\d[\\d_]*, \\d[\\d_]*, (\\d+)\\)`).exec(throttling)?.[1]);
+  const constant = (name: string) => Number(new RegExp(`const ${name} = \\{[^}]*default: (\\d+)`).exec(sessions)?.[1]);
+  return {
+    'auth.lockout.attempts': `${whole('attempts')}`,
+    'auth.lockout.minutes': `${whole('minutes')} minutes`,
+    'auth.sign_in_limits.per_name': `${whole('per_name')}`,
+    'auth.sign_in_limits.per_address': `${whole('per_address')}`,
+    'auth.sign_in_limits.total': `${whole('total')}`,
+    'auth.session.idle_minutes': `${constant('IDLE_MINUTES')} minutes`,
+    'auth.session.absolute_hours': `${constant('ABSOLUTE_HOURS')} hours`,
+  };
+}
+
+describe('the sign-in guide', () => {
+  it('marks each block a person runs or saves once', () => {
+    expect(fencedBlocks().map((block) => block.name ?? `unmarked at line ${block.line}`).sort()).toEqual([...IDENTITY_BLOCKS].sort());
+  });
+
+  it('shows only YAML that loads', () => {
+    for (const block of fencedBlocks().filter((found) => found.info === 'yaml')) expect(() => parse(block.text) as unknown, `line ${block.line}`).not.toThrow();
+  });
+
+  it('shows mapping blocks that load and that a start accepts, each with its public address', () => {
+    for (const name of ['mapping-loopback', 'mapping-tls'] as const) {
+      const mapping = mappingOf(name);
+      expect(mapping.auth).toMatchObject({ mode: 'user_based', totp_key_env: 'NEBURYX_TOTP_KEY' });
+      expect(identityServerOf(mapping.server, { host: '0.0.0.0', inContainer: true }).ok, name).toBe(true);
+    }
+  });
+
+  it('states the defaults of the sign-in settings, with their units, and links the ranges', () => {
+    expect(settingRows()).toEqual(declaredDefaults());
+    expect(identityGuide.links().map((link) => link.target)).toContain('mapping-guide.md#the-auth-section');
+  });
+
+  it('gives only admin commands and options that exist', () => {
+    const usage = createIdentityExtension().commands?.find((command) => command.name === 'admin')?.usage.split('\n') ?? [];
+    const lines = [...fencedBlocks().flatMap((block) => (block.info === 'bash' ? block.text.split('\n') : [])), ...identityGuide.lines.flatMap((line) => [...line.matchAll(/`([^`]*\badmin [^`]*)`/g)].map((match) => match[1] ?? ''))];
+    const commands = lines.flatMap((line) => {
+      const match = /\bapi admin (\S+)(.*)$/.exec(line);
+      return match === null ? [] : [{ word: match[1] ?? '', rest: match[2] ?? '' }];
+    });
+    expect(commands.map((command) => command.word)).toEqual(expect.arrayContaining(['invite', 'disable']));
+    for (const { word, rest } of commands) {
+      const found = usage.find((line) => line.startsWith(`admin ${word} `));
+      expect(found, word).toBeDefined();
+      for (const [option] of rest.matchAll(/--[a-z-]+/g)) expect(found, option).toContain(option);
+    }
+    for (const word of ['--role', '--name', '--email']) expect(usage.join('\n')).toContain(word);
+  });
+
+  it('gives only Compose commands for services its files hold', () => {
+    const compose = z.object({ services: z.record(z.string(), z.unknown()) }).parse(parse(read('deploy/compose/compose.yaml'), { logLevel: 'error' }));
+    const services = new Set([...Object.keys(compose.services), ...Object.keys(composeOverride.services)]);
+    const commands = fencedBlocks().filter((block) => block.info === 'bash').flatMap((block) => block.text.split('\n')).filter((line) => line.startsWith('docker compose '));
+    expect(commands.length).toBeGreaterThan(0);
+    const known = [/^docker compose up --wait$/, /^docker compose up --wait --force-recreate (\S+)$/, /^docker compose run --rm --no-deps (\S+) admin .+$/, /^docker compose config --services$/];
+    for (const command of commands) {
+      const match = known.map((pattern) => pattern.exec(command)).find((found) => found !== null);
+      expect(match, command).toBeDefined();
+      if (match?.[1] !== undefined) expect([...services], command).toContain(match[1]);
+    }
+    for (const [, service = ''] of identityGuide.text.matchAll(/`docker compose restart (\S+)`/g)) expect([...services]).toContain(service);
+  });
+
+  it('names only variables that the compose files or its own blocks hold', () => {
+    const held = [read('deploy/compose/compose.yaml'), identityBlock('compose-tls'), identityBlock('mapping-loopback')].join('\n');
+    const names = new Set([...identityGuide.text.matchAll(/\bNEBURYX_[A-Z0-9_]+\b/g)].map((match) => match[0]));
+    expect(names.size).toBeGreaterThan(0);
+    for (const name of names) expect(held, name).toContain(name);
+  });
+
+  it('gives the proxy the address the application is told to trust, inside its network', () => {
+    const address = composeOverride.services.proxy.networks.edge.ipv4_address;
+    const [subnet = '', bits = ''] = composeOverride.networks.edge.ipam.config[0].subnet.split('/');
+    const network = new BlockList();
+    network.addSubnet(subnet, Number(bits), 'ipv4');
+    expect(network.check(address, 'ipv4')).toBe(true);
+    expect(parse(identityBlock('mapping-tls'))).toMatchObject({ server: { trusted_proxies: [`${address}/32`] } });
+    expect(composeOverride.services.api.networks).toEqual(['default', 'edge']);
+  });
+
+  it('configures the proxy to overwrite what a client sent and to carry the largest request', () => {
+    const nginx = identityBlock('nginx');
+    expect(nginx).toContain('proxy_set_header X-Forwarded-Proto https;');
+    expect(nginx).toContain('proxy_set_header X-Forwarded-For $remote_addr;');
+    expect(nginx).not.toContain('proxy_add_x_forwarded_for');
+    const host = new URL(z.object({ server: z.object({ public_url: z.string() }) }).parse(parse(identityBlock('mapping-tls'))).server.public_url).hostname;
+    expect(nginx).toContain(`server_name ${host};`);
+    const limit = Number(/client_max_body_size (\d+)m;/.exec(nginx)?.[1]) * 1024 * 1024;
+    const capture = Number(/EVIDENCE_PACK_CAPTURE_BODY_LIMIT = ([\d_]+);/.exec(read('ee/evidence/src/capture-route.ts'))?.[1]?.replaceAll('_', ''));
+    expect(capture).toBeGreaterThan(2 * MAX_DRAFT_DOCUMENT_BYTES + 4096);
+    expect(limit).toBeGreaterThanOrEqual(capture);
+  });
+
+  it('makes a key of 32 bytes in a file only its owner reads, once, keeping what the file holds', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'identity-key-'));
+    try {
+      const file = join(folder, 'source.env');
+      writeFileSync(file, 'MY_GRAPH_USER=reader');
+      chmodSync(file, 0o644);
+      const run = () => spawnSync('bash', ['-c', identityBlock('key')], { cwd: folder, encoding: 'utf8' });
+      expect(run().status).toBe(0);
+      const written = readFileSync(file, 'utf8');
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+      expect(written).toMatch(/^MY_GRAPH_USER=reader$/m);
+      const value = /^NEBURYX_TOTP_KEY=(.+)$/m.exec(written)?.[1] ?? '';
+      expect(Buffer.from(value, 'base64')).toHaveLength(32);
+      expect(run().stdout).toContain('already set');
+      expect(readFileSync(file, 'utf8')).toBe(written);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('writes no key and fails when openssl does', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'identity-no-key-'));
+    try {
+      writeFileSync(join(folder, 'openssl'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      const run = spawnSync('bash', ['-c', identityBlock('key')], { cwd: folder, encoding: 'utf8', env: { ...process.env, PATH: `${folder}:${process.env['PATH'] ?? ''}` } });
+      expect(run.status).not.toBe(0);
+      expect(run.stderr).toContain('no key was written');
+      expect(readFileSync(join(folder, 'source.env'), 'utf8')).toBe('');
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('makes a server certificate for its host that its own authority signed, and replaces no authority', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'identity-tls-'));
+    try {
+      const run = (block: 'tls-folder' | 'certificates') => spawnSync('bash', ['-c', identityBlock(block)], { cwd: folder, encoding: 'utf8' });
+      expect(run('tls-folder').status).toBe(0);
+      const made = run('certificates');
+      expect(made.status, made.stderr).toBe(0);
+      const pem = readFileSync(join(folder, 'tls/ca.pem'));
+      const authority = new X509Certificate(pem);
+      const server = new X509Certificate(readFileSync(join(folder, 'tls/server.pem')));
+      expect([authority.ca, server.ca]).toEqual([true, false]);
+      expect(server.checkIssued(authority) && server.verify(authority.publicKey)).toBe(true);
+      const host = new URL(z.object({ server: z.object({ public_url: z.string() }) }).parse(parse(identityBlock('mapping-tls'))).server.public_url).hostname;
+      expect(server.checkHost(host)).toBe(host);
+      for (const name of ['ca.key', 'server.key']) expect(statSync(join(folder, 'tls', name)).mode & 0o777, name).toBe(0o600);
+
+      expect(run('certificates').status).not.toBe(0);
+      expect(readFileSync(join(folder, 'tls/ca.pem'))).toEqual(pem);
+
+      // what a run that stopped part-way, or another authority, left behind is not written over
+      for (const name of ['ca.pem', 'ca.key', 'server.key']) rmSync(join(folder, 'tls', name));
+      const left = readFileSync(join(folder, 'tls/server.pem'));
+      const refused = run('certificates');
+      expect(refused.status).not.toBe(0);
+      expect(refused.stderr).toContain('nothing replaced');
+      expect(readFileSync(join(folder, 'tls/server.pem'))).toEqual(left);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('tells Compose of both files without changing a setting already there', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'identity-compose-'));
+    try {
+      // a file edited by hand may end without a newline
+      writeFileSync(join(folder, '.env'), 'NEBURYX_TAG=local');
+      const run = () => spawnSync('bash', ['-c', identityBlock('compose-file')], { cwd: folder, encoding: 'utf8' });
+      run();
+      run();
+      expect(readFileSync(join(folder, '.env'), 'utf8')).toBe('NEBURYX_TAG=local\nCOMPOSE_FILE=compose.yaml:compose.tls.yaml\n');
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the files it has people make out of git and out of the image build', () => {
+    expect(read('.gitignore').split('\n')).toEqual(expect.arrayContaining(['deploy/compose/tls/', 'deploy/compose/compose.tls.yaml', 'deploy/compose/source.env']));
+    expect(read('.dockerignore').split('\n')).toEqual(expect.arrayContaining(['deploy/compose/tls', 'deploy/compose/compose.tls.yaml', 'deploy/compose/source.env']));
+  });
+
+  it('holds no planning label and no address but loopback, the proxy network and the name server', () => {
+    expect(identityGuide.text).not.toMatch(/\b(EP|FE|F|B|OD|DM|G|Q)-\d+\b/);
+    expect(identityGuide.text).not.toMatch(/\b(Q([1-9]|10)|D[1-5])\b/);
+    const addresses = [...identityGuide.text.matchAll(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/g)].map((match) => match[0]);
+    expect(addresses.filter((address) => !['127.0.0.1', '127.0.0.11'].includes(address) && !address.startsWith('172.31.250.'))).toEqual([]);
+  });
+
+  it('has every link, its own included, pointing at something', () => {
+    for (const link of identityGuide.links()) {
+      if (/^https?:/.test(link.target)) continue;
+      const resolved = link.target.startsWith('#') ? { exists: true, anchorFound: identityGuide.anchors().includes(link.target.slice(1)) } : identityGuide.resolveLink(link.target);
+      expect([resolved.exists, resolved.anchorFound], link.target).toEqual([true, true]);
+    }
+  });
+
+  it('is linked from the README, the install page and the configuration page', () => {
+    for (const path of ['README.md', 'docs/install.md', 'docs/configuration.md', 'docs/README.md', 'deploy/compose/README.md', 'deploy/docker/README.md', 'docs/mapping-guide.md']) {
+      const targets = new Doc(path).links().map((link) => link.target.split('#')[0] ?? '');
+      expect(targets.some((target) => target.endsWith('identity.md')), path).toBe(true);
+    }
+  });
+
+  it('leaves no page saying the application cannot have a sign-in', () => {
+    for (const page of ['README.md', 'docs/install.md', 'docs/configuration.md', 'docs/mapping-guide.md', 'docs/technical-architecture.md', 'deploy/compose/README.md', 'deploy/demo/README.md', 'deploy/docker/README.md', 'ee/README.md']) {
+      expect(read(page), page).not.toMatch(/Community has no sign-in|No page accepts the link|Nothing enforces|has no sign-in yet|No way to sign in is built/i);
+    }
+  });
+});

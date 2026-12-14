@@ -6,7 +6,7 @@ Every command runs from `deploy/compose` in the repository unless it says otherw
 
 ## What you need
 
-- Docker with Docker Compose 2.24 or later (`docker compose version`). The settings files in this guide are optional files, which older Compose versions refuse.
+- Docker Engine 28 or later with Docker Compose 2.24 or later (`docker version`, `docker compose version`). With an older Engine, other machines on the same network segment can reach a port published on `127.0.0.1`. The settings files in this guide are optional files, which older Compose versions refuse.
 - A Neo4j 5 server and a login for it (see [Connect your Neo4j](#connect-your-neo4j)).
 - Port 8080 free on this machine, or another port that you set as `NEBURYX_PORT`.
 - A mapping file that describes your graph. [The domain packs](../domain-packs/README.md) explain how to write one.
@@ -74,7 +74,7 @@ You set the tag `local` as `NEBURYX_TAG` in the next section. Each version you b
 
 ## Loopback only
 
-The install publishes the API on `127.0.0.1` only: other machines cannot reach it, and Postgres publishes nothing. The app has no sign-in yet, so **do not change the published address**. Neburyx cannot see how Docker publishes its port, so it cannot warn you if you change it.
+The install publishes the API on `127.0.0.1` only: other machines cannot reach it, and Postgres publishes nothing. As shipped the app has no sign-in, so **do not change the published address**. [Set up sign-in](identity.md) turns sign-in on, on a fresh application database. Neburyx cannot see how Docker publishes its port, so it cannot warn you if you change it.
 
 Confirm it:
 
@@ -109,14 +109,14 @@ sources:
 
 ### The source login
 
-Put the two variables in a file named `source.env` next to `.env`:
+Put the two variables in a file named `source.env` next to `.env`. The command adds to the file, so that nothing already in it is lost; if it already holds these names, edit them instead:
 
 ```bash
-cat > source.env <<'EOF'
+( umask 077; touch source.env ) && chmod 600 source.env && cat >> source.env <<'EOF'
+
 MY_GRAPH_USER=neburyx_reader
 MY_GRAPH_PASSWORD=replace-with-the-password
 EOF
-chmod 600 source.env
 ```
 
 Never commit it (git ignores it). `docker compose config` prints the values of this file once it exists, so never paste or share its output. Apply the change:

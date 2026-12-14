@@ -3,6 +3,7 @@
 Public technical documentation.
 
 - [install.md](install.md): install Community with Docker Compose on your own machine, keep it loopback-only, connect your Neo4j with a read-only login, rotate a login, set retention, upgrade and roll back.
+- [identity.md](identity.md): turn on user-based sign-in on a fresh install: the authenticator key, loopback or TLS at a reverse proxy, the first invite, joining and signing in, lockout, limits and sessions.
 - [technical-architecture.md](technical-architecture.md): how Neburyx is built: the gate, the schema mapping, the templates, the API, security, deployment and testing, with the decisions behind them.
 - [kit-artifacts.md](kit-artifacts.md): where the vendored Neburyx Kit libraries come from, the checksum and licence checks (`pnpm check:kit-artifacts`, `pnpm check:kit-licences`) and how to move to a new version.
 - [unused-code.md](unused-code.md): find unused files, exports, types and dependencies with knip, and how to add an entry or an ignore.

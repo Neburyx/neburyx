@@ -807,9 +807,14 @@ message ─► local entity resolution (search + the investigation's own entitie
   structural suites run on every reply. Injection fixtures include messages that ask for raw
   Cypher, for other sources, or to "just run it".
 
-## 10. Identity, authorization, PII and audit (Enterprise; masking controls in Community)
+## 10. Identity, authorization, PII and audit
 
-- **Identity modes (ADR-15).** Each Enterprise deployment runs in one mode, set in `neburyx.yaml`:
+Built so far: invites, sign-in, sessions, lockout and request limits where `auth.mode` is `user_based`, and the host
+commands `neburyx admin invite`, `disable` and `enable` ([Set up sign-in](identity.md)), with no Enterprise switch.
+`GET /v1/auth/sign-in` answers with sign-in off too. A sign-in in progress is kept in the API process. The console, SSO, recovery links, password change, break-glass, roles from groups and per-source grants below are the
+target design.
+
+- **Identity modes (ADR-15).** Each deployment with sign-in runs in one mode, set in `neburyx.yaml`:
   - *SSO:* OIDC (validate issuer, audience, nonce and token lifetime); SAML through the customer's
     gateway. Roles and teams come from the identity provider's groups (for example AD groups).
   - *User-based:* local accounts managed in the admin console. Passwords hashed with Argon2id;
@@ -947,7 +952,7 @@ message ─► local entity resolution (search + the investigation's own entitie
 - **On demand (C) [W2].** A read or export request may carry `mask: true`. The gate masks the `pii` fields,
   in properties and in titles built from them, before the response is built. The UI switch ("Mask
   sensitive values", per session, off by default; not saved with a view) and the export button ("Mask
-  critical fields", off by default) set this flag. In Community, which has no sign-in, this is a
+  critical fields", off by default) set this flag. With no sign-in mode this is a
   convenience for screen sharing and file hygiene. It is not access control and must not be described
   as security.
 - **Policy floor (E).** Role policy masks first, and masking is **on by default for every role**. The
@@ -1075,8 +1080,9 @@ normalized errors. The OpenAPI document is generated from the code and published
 | `GET /v1/admin/users` · `PUT /v1/admin/users/{id}/grants` | Users with their role (from groups in SSO mode, set in the console in user-based mode); replace the user's grant set `{grants[]{sourceId, viewSensitive}, expectedVersion}` | E |
 | `POST /v1/admin/users/{id}/disable` · `…/enable` | Disable (revokes all sessions) or re-enable a user **[Later]** | E |
 | `POST /v1/admin/users/{id}/transfer-investigations` | Move a disabled user's investigations to another user, for example the new account of someone who lost both factors (audited) **[Later]** | E |
-| `POST /v1/auth/oidc/login` · `GET …/callback` · `POST /v1/auth/logout` | SSO sign-in and sign-out **[Later]** | E |
-| `POST /v1/auth/local/login` · `POST …/mfa` · `POST …/links/redeem` · `POST /v1/me/password` | User-based mode and break-glass: password, then TOTP; redeem an invite, password-reset (needs a TOTP code) or TOTP-reset (needs the password) link; the token travels in the URL fragment and the request body, never in a URL the server sees; change your own password with the current password and a TOTP code **[Later]** | E |
+| `GET /v1/auth/sign-in` · `POST /v1/auth/local/login` · `POST …/mfa` · `POST …/links/redeem` · `POST /v1/auth/logout` | How people sign in (public, no names); sign-in with a password, then a TOTP code; redeem an invite link; sign out. The token of a link travels in the URL fragment and the request body, never in a URL the server sees. `GET /v1/auth/sign-in` is there in every mode, the others only where `auth.mode` is set, and sign-in and invite links work only in `user_based` | C |
+| `POST /v1/auth/oidc/login` · `GET …/callback` | SSO sign-in **[Later]** | E |
+| `POST …/links/redeem` (reset links) · `POST /v1/me/password` | Redeem a password-reset (needs a TOTP code) or TOTP-reset (needs the password) link; change your own password with the current password and a TOTP code; break-glass sign-in **[Later]** | E |
 | `POST /v1/admin/users` · `PUT …/{id}/role` · `POST …/{id}/reset-password` · `POST …/{id}/reset-mfa` · `GET/POST/PUT/DELETE /v1/admin/teams` | User-based mode only: invite users, set roles, issue password-reset or TOTP-reset links (audited), manage teams **[Later]** | E |
 | `GET /v1/admin/sources` | Data-store state, last test, limits. No secrets | E |
 | `GET /v1/admin/settings` · `PUT /v1/admin/settings/{key}` | Feature switches and retention (versioned) | E |
@@ -1206,15 +1212,17 @@ An endpoint not in the table has no version until one is added, and then follows
 **Permission per endpoint.** Every route says who may call it, in its route options: `config: { permission: 'public' }` or
 `config: { permission: 'principal' }`.
 
-- `public`: no sign-in is needed (the probes, `/healthz` and `/readyz`). `principal`: a signed-in principal; in Community that
+- `public`: no sign-in is needed (the probes, `/healthz` and `/readyz`). `principal`: a signed-in principal; with no sign-in mode that
   is the `local` one (`/v1/me`). The web build's files are public by construction and are served by the static-files plugin,
   outside this declaration.
 - There is **no default**. A route with no declaration, or with a value that is not one of the two, fails a unit test that
   reads every route the application registers (the app records each route with its declared permission, whatever its path,
   beside the shorter list the contract test uses). That makes "who may call this" a decision made where the route is added.
-- Nothing enforces the value at run time yet: Community has one principal. The declaration is what Enterprise's
-  authorization reads, and Enterprise adds roles and capabilities as further values when its policy exists (the questions
-  are: who may Ask or summarize, run `test-source`, duplicate, delete, share or run a pattern, export a table).
+- At run time every `principal` route names its person before anything is read: with a sign-in mode, a request that names
+  nobody answers `UNAUTHENTICATED`, and a person with no role `ACCESS_DENIED` (except `/v1/me` and sign-out). Some actions are
+  already refused to a Viewer (exporting a table, evidence packs, the assistant and the case summary), and no role limits
+  which data a person can read. Enterprise adds roles and capabilities as further values when its policy exists (the open
+  questions are: who may Ask, run `test-source`, duplicate, delete, share or run a pattern).
 
 ## 13. Jobs, progress and cancellation
 

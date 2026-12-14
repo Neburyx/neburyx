@@ -387,7 +387,7 @@ Every route says who may call it, in its route options:
 app.get('/v1/me', { config: { permission: 'principal', withoutRole: true } }, handler);
 ```
 
-- `public`: no sign-in is needed (the health probes and the sign-in facts, `GET /v1/auth/sign-in`). `principal`: a signed-in principal; in Community that is the local one.
+- `public`: no sign-in is needed (the health probes and the sign-in facts, `GET /v1/auth/sign-in`). `principal`: a signed-in principal; with no `auth.mode` that is the local one.
 - An extension's route is `principal`. Only its sign-in routes (`/v1/auth/`) may be `public`; they alone see request headers,
   set cookies and redirect, the application checks each whole answer before it sends any of it, and every answer of one
   carries `Cache-Control: no-store`.
