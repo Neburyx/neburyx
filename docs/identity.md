@@ -221,10 +221,12 @@ docker compose run --rm --no-deps api admin invite --role administrator --name "
 
 It prints a link to `public_url` that works **once, for 24 hours, for whoever holds it**. Send it to the person on a channel you trust, and give them their sign-in name separately. A sign-in name is 3 to 64 of the letters `a` to `z`, digits and `. _ @ -`; capitals are accepted and stored as small letters. `--name` is the name shown in the application, and `--email` records an address. `--role` is `administrator`, `investigator` or `viewer`; use the same command for every later person.
 
-If the link is lost, the sign-in name stays taken until the invite expires; after that, invite again. To stop an invite that may have been seen, or one that is lost and whose name you need now, [disable](#disable-or-let-a-person-back-in) the sign-in name. This acts on whatever holds the name **now**, so do it only while the link you mean is the last one you issued for that name: otherwise it can revoke a newer invite or shut out another person. Then read the answer:
+A link that nobody uses stops working after 24 hours, and the sign-in name is free again: invite again. To stop a link sooner, or to shut out the account someone made with a link that was seen, [disable](#disable-or-let-a-person-back-in) the sign-in name.
+
+`disable` acts on whatever holds the name **now**: the active account with it, or else the open invite. That is what your link made as long as you have not, since you issued it, issued another invite for the name or disabled or enabled it. If you have, first find out whose account or invite holds the name. Then read the answer:
 
 - `invite … is revoked`: the invite that was still open for the name is revoked, so its link no longer works. Invite again.
-- `account … is disabled`: the account that holds the name now is disabled. If the link had been used, that is the account it made, unless the name has been given to someone else since. If the account is the right person's (ask them whether they joined), [let them back in](#disable-or-let-a-person-back-in) with `enable --id` and the ID the answer shows; otherwise invite again.
+- `account … is disabled`: the account that holds the name now is disabled. If the account is the right person's (ask them whether they joined), [let them back in](#disable-or-let-a-person-back-in) with `enable --id` and the ID the answer shows; otherwise invite again.
 - A refusal because it is the last active Administrator: the account stays active. [Invite a replacement](#change-a-role-or-replace-a-lost-password-or-authenticator) under another name, and until you have disabled this account let only people you trust reach the application.
 
 ## Join and sign in
