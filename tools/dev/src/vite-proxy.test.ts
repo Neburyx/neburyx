@@ -27,10 +27,12 @@ function freePort(): Promise<number> {
   });
 }
 
-async function stubApi(port: number): Promise<void> {
+async function stubApi(port: number, identityMode = 'none'): Promise<void> {
   const server = createHttpServer((request, response) => {
+    // the API's own entry page, which says how people sign in where they do
+    if (request.url === '/') return void response.end(`<head>${identityMode === 'none' ? '' : `<meta name="neburyx-identity" content="${identityMode}" />`}</head>`);
     response.setHeader('content-type', 'application/json');
-    response.end(JSON.stringify({ from: 'the stub api', path: request.url }));
+    response.end(JSON.stringify({ from: 'the stub api', path: request.url, host: request.headers.host }));
   });
   await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
   stops.push(() => new Promise((resolve) => void server.close(() => resolve())));
@@ -68,8 +70,21 @@ describe('the web dev server', () => {
     for (const path of ['/v1/sources', '/healthz', '/readyz']) {
       const response = await probeBody(`http://127.0.0.1:${webPort}${path}`, 5000);
       expect(response?.status, path).toBe(200);
-      expect(JSON.parse(response?.body ?? 'null'), path).toEqual({ from: 'the stub api', path });
+      expect(JSON.parse(response?.body ?? 'null'), path).toEqual({ from: 'the stub api', path, host: `127.0.0.1:${webPort}` });
     }
+  }, 60_000);
+
+  it.each([
+    ['sso', true],
+    ['user_based', true],
+    ['none', false],
+  ])('marks its page where the API’s own page says people sign in (%s)', async (identityMode, marked) => {
+    const apiPort = await freePort();
+    const webPort = await freePort();
+    await stubApi(apiPort, identityMode);
+    await startVite(webPort, `http://127.0.0.1:${apiPort}`);
+    const page = await probeBody(`http://127.0.0.1:${webPort}/signin`, 5000);
+    expect(page?.body.includes(`<meta name="neburyx-identity" content="${identityMode}">`)).toBe(marked);
   }, 60_000);
 
   it('listens on 127.0.0.1 only: it names no other address, and the machine’s other address refuses the connection', async () => {

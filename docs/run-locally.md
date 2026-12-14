@@ -9,7 +9,7 @@ For a trial that needs no setup of your own, use the demo environment instead: [
 - Node 24 (`.nvmrc`; with nvm, `nvm use`) and pnpm through Corepack (`corepack enable`).
 - A Neo4j you can reach, a mapping file for it, and a login for it. Use a read-only login.
 - A Postgres 16 with the `pg_trgm` extension available, with the database and two logins set up as described below.
-- Nothing listening on fixed ports: the tool chooses free ports for the API and the web app. Both listen on `127.0.0.1` only.
+- Nothing listening on fixed ports: the tool chooses free ports for the API and the web app, unless `NEBURYX_DEV_WEB_PORT` [fixes the web app's](#single-sign-on-against-the-test-provider). Both listen on `127.0.0.1` only.
 
 ## The settings file
 
@@ -55,6 +55,32 @@ psql -v ON_ERROR_STOP=1 -v migration_password=… -v app_password=… -f tools/d
 It needs a login to run it that is a superuser or has the `CREATEROLE` and `CREATEDB` attributes (the file grants that login the right to set the role of the new migration login, which Postgres 16 requires to give it the database); the product itself needs no superuser. The data on your Postgres is never removed by this tool.
 
 The connection strings may name a host that takes seconds to resolve (a `.local` name takes about 5 seconds on macOS): the migrate step and the API look the name up once and keep the address, wait up to `NEBURYX_DATABASE_CONNECT_TIMEOUT_MS` (default 10000, from 1000 to 120000) to open a connection, and `/readyz` allows `NEBURYX_READINESS_LIMIT_MS` (default 2000, from 500 to 60000). `pnpm dev` hands both settings to the migrate step and the API when they are set in its environment. It also hands the API the two prompt-cache settings of the AI preview, `NEBURYX_AI_CACHE` and `NEBURYX_AI_CACHE_TTL` ([prompt caching](ai-preview.md#prompt-caching)), and `NEBURYX_AI_MAX_SLOT_SHARE`, the share of the read slots that AI reads may hold when the agent or a provider is enabled. A step that runs out of the connect limit says the name lookup or the connection took too long and names the setting. Give the mapping's `uri` (the Neo4j source) an address rather than such a name: a read waits at most 2 seconds for a connection to a source.
+
+## Single sign-on against the test provider
+
+`pnpm dev:idp` runs an OpenID Connect provider with synthetic people on your machine ([its README](../packages/test-idp/README.md)). The provider has to know the app's address before the app starts, so give the app a fixed port:
+
+1. Add `NEBURYX_DEV_WEB_PORT=5173` to the settings file (any port from 1024 to 65535 that is free).
+2. In your mapping file, set the sign-in mode and the address people open:
+
+   ```yaml
+   auth:
+     mode: sso
+     sso:
+       issuer: http://127.0.0.1:9400
+       client_id: neburyx-test       # the client ID the provider prints
+       client_secret_env: OIDC_CLIENT_SECRET
+       roles:
+         administrator: [neburyx-administrators]
+         investigator: [neburyx-investigators]
+         viewer: [neburyx-viewers]
+   server:
+     public_url: http://localhost:5173
+   ```
+
+3. Put `OIDC_CLIENT_SECRET=<the client secret the provider prints>` in the env file that `NEBURYX_DEV_MAPPING_ENV` names. Only the API is given it. Do not use a name that starts with `NEBURYX_`, which that file refuses.
+4. Start the provider with `pnpm dev:idp --public-url http://localhost:5173`, then, in another terminal, `pnpm dev`, with a fresh application database.
+5. Open `http://localhost:5173`, the address in `server.public_url`, and not the `127.0.0.1` one `pnpm dev` prints: the API refuses a sign-in from another name. **Continue with single sign-on** takes you to the provider's list of people; `nora.nogroup` is in no group and reaches the page that says they have no role.
 
 ## Start
 

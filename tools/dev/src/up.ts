@@ -60,7 +60,7 @@ export async function up(deps: Dependencies): Promise<number> {
     await step('migrating the database', deps.nodePath, [entry, join(deps.root, 'services/api/dist/cli.js'), 'migrate'], migrationEnvironment({ ...withLimits, ...aiDecisionEnvironment(deps.env) }, database.migrationUrl, database.appRole, own.mappingPath, profile === '' ? undefined : profile));
 
     const apiPort = await deps.freePort();
-    const webPort = await deps.freePort();
+    const webPort = config.NEBURYX_DEV_WEB_PORT === undefined ? await deps.freePort() : Number(config.NEBURYX_DEV_WEB_PORT);
     const apiUrl = `http://127.0.0.1:${apiPort}`;
     deps.out(`web app:  http://127.0.0.1:${webPort}\napi:      ${apiUrl}\nsources:  ${apiUrl}/v1/sources (the sources of the mapping you chose; this command does not check that their logins are read-only)\nstop with Ctrl-C`);
 

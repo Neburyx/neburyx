@@ -180,6 +180,14 @@ describe('pnpm dev', () => {
     expect(JSON.stringify(api)).not.toMatch(/MIGPW|DATABASE_MIGRATION_URL|DEMO_NEO4J/);
   });
 
+  it('serves the web app on the fixed port where the settings name one, and picks a free one for the API alone', async () => {
+    const { deps, supervision, ports } = rig({ env: { NEBURYX_DEV_WEB_PORT: '5173' } });
+    await up(deps);
+    const web = supervision()?.children.find((child) => child.args.includes('vite'));
+    expect(web?.args).toEqual(['exec', 'vite', '--host', '127.0.0.1', '--port', '5173', '--strictPort']);
+    expect(ports).toEqual([4000]);
+  });
+
   it('gives the logins to the API and to no other process', async () => {
     const { deps, calls, supervision } = rig();
     await up(deps);

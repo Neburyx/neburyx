@@ -10,8 +10,10 @@ pnpm dev:idp
 
 It prints the issuer URL, the client ID and secret, the redirect URIs it accepts and the people. By default it
 listens on port 9400 and accepts the usual addresses of the API (`localhost` and `127.0.0.1`, port 8080) and of the
-web server (port 5173). `pnpm dev` picks a free port for each run, so give the address it prints with
-`--public-url` (once for each address); `--port` changes the provider's own port.
+web server (port 5173). `pnpm dev` picks a free port for each run unless `NEBURYX_DEV_WEB_PORT` fixes one: set it, and
+give `http://localhost:<that port>` with `--public-url` (once for each address), as
+[Run Neburyx locally](../../docs/run-locally.md#single-sign-on-against-the-test-provider) describes. `--port` changes
+the provider's own port.
 
 The client secret is a fixed value for development. Do not use this provider, or that value, anywhere else.
 

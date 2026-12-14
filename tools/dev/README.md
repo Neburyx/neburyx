@@ -22,7 +22,7 @@ Before it takes the lock, builds or starts anything, the command stops with a me
 
 - the settings file is missing, or `NEBURYX_DEV_CONFIG` is not an absolute path, or there is no `HOME` to find the default file;
 - a key of `NEBURYX_DEV_MAPPING`, `NEBURYX_DEV_MAPPING_ENV`, `NEBURYX_DEV_DATABASE_URL`, `NEBURYX_DEV_DATABASE_MIGRATION_URL` or `NEBURYX_DEV_DATABASE_APP_ROLE` is in neither the file nor the environment, or has an empty value;
-- the file holds a key that is not one of those five;
+- the file holds a key that is not one of those five or `NEBURYX_DEV_WEB_PORT`, or that port is not a number from 1024 to 65535;
 - the file's mode is wider than `0600` (run `chmod 600` on it; a symlink is judged by the file it points to);
 - a path is not absolute or the file it names is missing, or the env file's mode is wider than `0600`, it holds no settings, it gives a variable an empty value, or it sets a name the tool sets itself (`PATH`, `HOME`, `TMPDIR`, `LANG`, `NODE_*`, `DATABASE_*`, `NEBURYX_*`);
 - the cursor key file is wider than `0600`, does not hold base64 of at least 32 bytes, cannot be written, or would be inside the repository.

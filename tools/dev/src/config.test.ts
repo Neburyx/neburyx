@@ -67,6 +67,18 @@ describe('the settings file of pnpm dev', () => {
     expect(loadDevConfig(env, files).NEBURYX_DEV_MAPPING).toBe('/p/m.yaml');
   });
 
+  it('takes a fixed port of the web app from the file or the environment, and none where neither gives one', () => {
+    const { files } = rig({ [DEFAULT]: `${FILE_TEXT}NEBURYX_DEV_WEB_PORT=5173\n` });
+    expect(loadDevConfig({ HOME }, files).NEBURYX_DEV_WEB_PORT).toBe('5173');
+    expect(loadDevConfig({ HOME, NEBURYX_DEV_WEB_PORT: '6000' }, files).NEBURYX_DEV_WEB_PORT).toBe('6000');
+    expect(loadDevConfig({ HOME, NEBURYX_DEV_WEB_PORT: '' }, rig({ [DEFAULT]: FILE_TEXT }).files)).not.toHaveProperty('NEBURYX_DEV_WEB_PORT');
+  });
+
+  it.each(['80', '65536', 'abc', '5173 '])('refuses %j as the port of the web app, without repeating it', (port) => {
+    const error = failure(() => loadDevConfig({ HOME, NEBURYX_DEV_WEB_PORT: port }, rig({ [DEFAULT]: FILE_TEXT }).files));
+    expect(error.message).toBe('NEBURYX_DEV_WEB_PORT must be a port from 1024 to 65535');
+  });
+
   it('stops when the default file is missing, even when the environment holds every key, and names the file', () => {
     const { files } = rig({});
     const env = Object.fromEntries(CONFIG_KEYS.map((key) => [key, '/x']));
