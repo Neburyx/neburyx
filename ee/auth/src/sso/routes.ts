@@ -43,9 +43,6 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
   const https = publicOrigin.startsWith('https:');
   const redirectUri = `${publicOrigin}${CALLBACK_PATH}`;
 
-  /** The callbacks under way, by the binding they presented; one is marked, and then fails, when the same browser starts again. */
-  const answering = new Map<string, { superseded: boolean }>();
-
   const recordFailure = async (traceId: string): Promise<void> => {
     const lost = () => logger()?.warn({ event: 'identity.audit_failed' }, 'a failed sign-in could not be recorded');
     const sink = audit();
@@ -84,16 +81,15 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
         await recordFailure(traceId);
         return answer({ outcome, traceId });
       }
-      if (!(await pending.add(state, { bindingHash: bindingHashOf(binding), nonce, verifier, returnPath }))) return busy;
-      const previous = bindingOf(headers);
-      const earlier = previous === undefined ? undefined : answering.get(bindingHashOf(previous));
-      if (earlier !== undefined) earlier.superseded = true;
+      const earlier = bindingOf(headers);
+      // the browser's earlier sign-ins give way to this one, so that who is chosen last is who is signed in
+      if (!(await pending.add(state, { bindingHash: bindingHashOf(binding), nonce, verifier, returnPath }, earlier === undefined ? undefined : bindingHashOf(earlier)))) return busy;
       return { ...answer({ outcome: 'redirect', authorizationUrl }), cookies: [bindingCookie(binding, https)] };
     },
   };
 
   /** The person's row, the success event and the session commit together or not at all. */
-  const signIn = async (claims: Parameters<typeof personOf>[0], traceId: string, superseded: () => boolean): Promise<string | undefined> => {
+  const signIn = async (claims: Parameters<typeof personOf>[0], traceId: string, claim: () => boolean): Promise<string | undefined> => {
     const person = personOf(claims);
     if (person === undefined) return undefined;
     const writer = durableAudit();
@@ -104,8 +100,8 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
       async (_client, transaction) => {
         if (written === undefined) return false;
         await writer.record({ actorId: written.id, actorRole: written.role, action: SIGN_IN_ACTION, result: 'success', traceId }, { transaction });
-        // asked last, and the commit follows: a start of this browser that came before wins, one that comes after does not undo it
-        return !superseded();
+        // asked last, and the commit follows
+        return claim();
       },
     );
   };
@@ -119,11 +115,8 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
       const binding = bindingOf(headers);
       const { state } = callbackQuerySchema.parse(query);
       const held = binding === undefined || typeof state !== 'string' ? undefined : await pending.take(state, bindingHashOf(binding));
-      const taken = held === undefined ? undefined : held.bindingHash;
-      const flight = { superseded: false };
-      if (taken !== undefined) answering.set(taken, flight);
       // only the callback that used a sign-in up drops the cookie, and not once this browser has started another: both have one name
-      const cleared = () => (taken === undefined || flight.superseded ? [] : [clearedBindingCookie(https)]);
+      const cleared = (end = held?.settle()) => (end === undefined || end.replaced ? [] : [clearedBindingCookie(https)]);
       const refused = async (stage: 'state' | 'response' | 'provider' | 'person' | 'store', error?: unknown) => {
         const outcome = stage === 'provider' ? providerOutcomeOf(error) : 'failed';
         logger()?.warn({ event: 'identity.sign_in_failed', stage, outcome, traceId, ...(error === undefined ? {} : { code: providerFailureCodeOf(error) }) }, 'a sign-in did not complete');
@@ -131,8 +124,8 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
         return { redirect: `${SIGN_IN_PAGE}?${new URLSearchParams({ outcome, traceId }).toString()}`, cookies: cleared() };
       };
 
+      if (held === undefined || typeof state !== 'string') return refused('state');
       try {
-        if (held === undefined || typeof state !== 'string') return await refused('state');
         const returned = singleParameters(query);
         if (returned === undefined) return await refused('response');
         let claims;
@@ -143,14 +136,17 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
         }
         let token;
         try {
-          token = await signIn(claims, traceId, () => flight.superseded);
+          token = await signIn(claims, traceId, held.claim);
         } catch (error) {
           return await refused('store', error);
         }
         if (token === undefined) return await refused('person');
-        return { redirect: held.returnPath, cookies: [setCookie('session', token, https), ...cleared()] };
+        const end = held.settle();
+        // a later start stopped waiting for this commit: the session is given to nobody
+        if (end.lost) return await refused('person');
+        return { redirect: held.returnPath, cookies: [setCookie('session', token, https), ...cleared(end)] };
       } finally {
-        if (taken !== undefined) answering.delete(taken);
+        held.settle();
       }
     },
   };

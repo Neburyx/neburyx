@@ -506,6 +506,22 @@ describe('a doubtful return from the provider', () => {
     expect((await comeBack(api, second)).headers['location']).toBe('/');
   });
 
+  it('signs in the person chosen at the second start of a browser, and not the one its delayed first return brings', async () => {
+    const first = await returnedFromProvider(api, 'vik.viewer');
+    const headers = await before(api.app);
+    const started = await login(api.app, { ...headers, cookie: `${headers.cookie}; ${first.binding}` });
+    const binding = pairOf(cookiesOf(started.headers['set-cookie']), 'nbx_oidc');
+    const address = new URL(await testBrowser(idp.issuer).signIn(started.json<{ authorizationUrl: string }>().authorizationUrl, 'alex.admin'));
+
+    const late = await comeBack(api, first);
+    const chosen = await comeBack(api, { path: `${address.pathname}${address.search}`, binding });
+
+    expect([late.statusCode, late.headers['set-cookie']]).toEqual([303, undefined]);
+    expect(late.headers['location']).toMatch(/^\/signin\?outcome=failed/);
+    const session = pairOf(cookiesOf(chosen.headers['set-cookie']), 'nbx_session');
+    expect((await api.app.inject({ url: '/v1/me', headers: { host: HOST, cookie: session } })).json()).toMatchObject({ principal: { displayName: 'Alex Admin' } });
+  });
+
   it('accepts what providers add to a callback', async () => {
     const answer = await comeBack(api, changed(await fresh(), (query) => query.set('session_state', 'synthetic-session-state')));
 

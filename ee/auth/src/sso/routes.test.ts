@@ -275,6 +275,82 @@ describe('a second start while the first return is being answered', () => {
     expect(events.at(-1)).toEqual(failure);
   });
 
+  /** A store that accepts what the callback writes and then holds its commit until released. */
+  function committing() {
+    const commit = gate();
+    let claimed = false;
+    const issueFor: SessionStore['issueFor'] = async (write, check) => {
+      const client = { query: async () => ({ rows: [{ id: '0192f000-0000-7000-8000-000000000009', role: null }] }) };
+      await write(client as never);
+      if (!(await check?.(client as never, {} as never))) return undefined;
+      claimed = true;
+      await commit.open;
+      return 'synthetic-session';
+    };
+    const provider: OidcProvider = {
+      authorizationUrl: async ({ state }) => `https://id.example.test/auth?state=${state}`,
+      redeem: async () => ({ iss: 'https://id.example.test', sub: 'person-1', aud: 'neburyx', iat: 0, exp: 0 }),
+    };
+    return { issueFor, provider, release: commit.release, claimed: () => claimed };
+  }
+
+  it('lets the first complete when the second starts during its commit: the second waits, and the first drops no cookie', async () => {
+    const { issueFor, provider, release, claimed } = committing();
+    const { start, comeBack } = routes({ provider, issueFor });
+    const first = await start();
+    const answering = comeBack(stateOf(first), valueOf(first));
+    await vi.waitFor(() => expect(claimed()).toBe(true));
+    let started = false;
+
+    const second = start('192.0.2.1', valueOf(first)).then((answer) => {
+      started = true;
+      return answer;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(started).toBe(false);
+    release();
+
+    expect((await answering).cookies).toEqual([expect.objectContaining({ value: 'synthetic-session' })]);
+    expect((await second).body).toMatchObject({ outcome: 'redirect' });
+  });
+
+  it('answers busy when the first commit does not end in time, and gives the first no cookie', async () => {
+    const { issueFor, provider, release, claimed } = committing();
+    const { start, comeBack } = routes({ provider, issueFor, pending: createPendingSignIns({ commitWaitMs: 10 }) });
+    const first = await start();
+    const answering = comeBack(stateOf(first), valueOf(first));
+    await vi.waitFor(() => expect(claimed()).toBe(true));
+
+    const second = await start('192.0.2.1', valueOf(first));
+    release();
+
+    expect(second).toEqual({ body: { outcome: 'busy', traceId: TRACE } });
+    expect(await answering).toEqual({ redirect: `/signin?outcome=failed&traceId=${TRACE}`, cookies: [] });
+  });
+
+  it('refuses the first callback when it is served after the second start, and drops no cookie', async () => {
+    const redeemed: string[] = [];
+    const { start, comeBack } = routes({
+      provider: {
+        authorizationUrl: async ({ state }) => `https://id.example.test/auth?state=${state}`,
+        redeem: async ({ state }) => {
+          redeemed.push(state);
+          throw new Error('synthetic refusal');
+        },
+      },
+    });
+    const first = await start();
+    const second = await start('192.0.2.1', valueOf(first));
+
+    // the request left the browser before the second cookie arrived, so it still holds the first
+    const late = await comeBack(stateOf(first), valueOf(first));
+
+    expect(late).toEqual({ redirect: `/signin?outcome=failed&traceId=${TRACE}`, cookies: [] });
+    expect(redeemed).toEqual([]);
+    await comeBack(stateOf(second), valueOf(second));
+    expect(redeemed).toEqual([stateOf(second)]);
+  });
+
   it('drops no cookie when the second starts while the first refusal is being recorded, and the second can be used', async () => {
     const recording = gate();
     let recorded = 0;
