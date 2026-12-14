@@ -76,16 +76,13 @@ describe('the identity menu', () => {
 });
 
 describe('the identity menu with single sign-on', () => {
-  const sso = (role: 'investigator' | null) => ({ ok: true, value: { ...person(role), identityMode: 'sso' as const } }) as const;
+  const sso = (role: 'investigator') => ({ ok: true, value: { ...person(role), identityMode: 'sso' as const } }) as const;
 
-  it.each([
-    ['investigator', ['Avery Quinn', 'Investigator', 'Example Bank (synthetic)']],
-    [null, ['Avery Quinn', 'Example Bank (synthetic)']],
-  ] as const)('shows the person and the role (%s), and Sign out alone', async (role, lines) => {
+  it('shows the person and the role, and Sign out alone', async () => {
     const user = userEvent.setup();
-    renderApp('/', client({ getMe: async () => sso(role), getSignInFacts: async () => ({ ok: true, value: { identityMode: 'sso', organization: 'Example Bank (synthetic)', syntheticData: false } }) }));
+    renderApp('/', client({ getMe: async () => sso('investigator'), getSignInFacts: async () => ({ ok: true, value: { identityMode: 'sso', organization: 'Example Bank (synthetic)', syntheticData: false } }) }));
     const button = await trigger();
-    await waitFor(() => expect([...button.children].map((line) => line.textContent)).toEqual(lines));
+    await waitFor(() => expect([...button.children].map((line) => line.textContent)).toEqual(['Avery Quinn', 'Investigator', 'Example Bank (synthetic)']));
     await user.click(button);
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Sign out']);
   });

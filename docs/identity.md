@@ -1,6 +1,6 @@
 # Set up sign-in
 
-By default Neburyx has no sign-in: everyone who reaches it acts as one local user. This guide turns on **user-based sign-in** on a fresh Community install: Neburyx keeps the accounts itself, and each person signs in with a password and a code from an authenticator app. [Single sign-on](#single-sign-on) (`auth.mode: sso`) is not ready to use yet.
+By default Neburyx has no sign-in: everyone who reaches it acts as one local user. This guide turns on **user-based sign-in** on a fresh Community install: Neburyx keeps the accounts itself, and each person signs in with a password and a code from an authenticator app. With [single sign-on](#single-sign-on) (`auth.mode: sso`) people sign in at your organization's identity provider instead.
 
 Sign-in needs a release that includes it. Until one does, build the image from this repository, as [install.md](install.md#what-you-need) describes.
 
@@ -330,7 +330,7 @@ If the person is the only active Administrator, the first step is refused. Invit
 
 ## Single sign-on
 
-**Not ready to use.** The server can complete a sign-in at an OpenID Connect provider and give the person a role from the provider's groups, but the sign-in page cannot start one (it says sign-in is unavailable). Do not turn it on for people. What follows is for preparing the provider, on a separate test installation with a fresh application database.
+With `auth.mode: sso` people sign in at an OpenID Connect provider and get a role from the provider's groups. The sign-in page has one button, **Continue with single sign-on**, which sends the browser to the provider and brings it back to the page asked for. A person whose groups give no role sees who they are signed in as and **Sign out**, and nothing else. A sign-in that does not complete says so, with a support reference to give an administrator. Turn it on for an installation with a fresh application database. The mapping blocks above are for user-based sign-in: take from them only the `server` lines of your [arrangement](#choose-how-people-reach-it).
 
 ### Register at the provider
 

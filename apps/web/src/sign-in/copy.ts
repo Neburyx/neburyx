@@ -7,6 +7,24 @@ export const AUTH_COPY = {
   organization: 'Organization',
 } as const;
 
+export const SSO_COPY = {
+  continue: 'Continue with single sign-on',
+  reference: 'Support reference',
+  retry: 'Try again',
+  notSignedIn: 'Not signed in.',
+  failed: { chip: 'Sign-in failed', title: 'Sign-in did not complete', text: 'Signing in with your organization’s identity provider did not work. Try again, or give the support reference to your administrator.' },
+  timeout: { chip: 'Unavailable', title: 'Identity provider timed out', text: 'Your organization’s identity provider did not respond in time. Try signing in again.' },
+  busy: { chip: 'Unavailable', title: 'Sign-in is unavailable right now', text: 'Try again shortly.' },
+} as const;
+
+export const NO_ROLE_COPY = {
+  chip: 'Access denied',
+  title: 'Signed in · no role',
+  text: 'Your groups do not give you a role here. Contact your organization administrator to request access.',
+  signOut: 'Sign out',
+  signOutFailed: 'Sign out did not work. Try again.',
+} as const;
+
 export const SIGN_IN_COPY = {
   title: 'Sign in',
   passwordStep: 'Step 1 of 2. Enter your sign-in name and password. You will be asked for a one-time code next.',

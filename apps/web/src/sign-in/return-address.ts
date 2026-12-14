@@ -39,6 +39,11 @@ export function keepReturn(address: string): void {
   });
 }
 
+/** The page kept for after sign-in, left in place: a sign-in that fails at the provider is tried again for the same page. */
+export function keptReturn(): string | undefined {
+  return ownPath(inTab((storage) => storage.getItem(RETURN_KEY)));
+}
+
 /** Marks that the session of this tab ended, so that sign-in says so. `stays`: sign-in shows even if the server still names a person. */
 export function markSessionEnded(stays = false): void {
   inTab((storage) => storage.setItem(ENDED_KEY, stays ? STAYS : '1'));

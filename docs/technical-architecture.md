@@ -61,7 +61,7 @@ tagged **[W2]** (the second wave) or **[Later]**.
 
 | Profile | Run it | State | Auth |
 |---|---|---|---|
-| **Community** | `docker compose up` with the published compose file: the Neburyx image + a Postgres container, `neburyx.yaml` mounted | Postgres (container volume) + local files | None unless `auth.mode` is set in `neburyx.yaml` (ADR-15): then user-based local accounts with password and TOTP, or SSO **[Later]**. The compose file publishes only on `127.0.0.1`, and Postgres is not published at all. The app can't see Docker's port mapping, so the README carries the warning; the app warns only when run outside a container with a non-loopback bind. |
+| **Community** | `docker compose up` with the published compose file: the Neburyx image + a Postgres container, `neburyx.yaml` mounted | Postgres (container volume) + local files | None unless `auth.mode` is set in `neburyx.yaml` (ADR-15): then user-based local accounts with password and TOTP, or single sign-on at an OpenID Connect provider. The compose file publishes only on `127.0.0.1`, and Postgres is not published at all. The app can't see Docker's port mapping, so the README carries the warning; the app warns only when run outside a container with a non-loopback bind. |
 | **Enterprise** | Same image, `NEBURYX_PROFILE=enterprise`; container platform or Helm chart (Later); several `api` copies behind the customer's load balancer, plus `worker` copies | The customer's managed PostgreSQL + Valkey + object store + secrets manager | The same identity modes as Community (ADR-15) |
 | **Demo** | `docker compose up` in `deploy/demo/`: two Neo4j Community containers (one per domain pack, because Neo4j Community has one standard database per instance) + loader + Postgres + Neburyx | Synthetic graph, one domain pack per source (§5.1) | None |
 
@@ -812,7 +812,7 @@ message ─► local entity resolution (search + the investigation's own entitie
 Built so far: invites, sign-in, sessions, lockout and request limits where `auth.mode` is `user_based`, and the host
 commands `neburyx admin invite`, `recovery-link`, `disable` and `enable` ([Set up sign-in](identity.md)), with no Enterprise switch.
 A recovery link is issued with the host command and redeemed on the page it opens, `/recover`.
-`GET /v1/auth/sign-in` answers with sign-in off too. A sign-in in progress is kept in the API process. With `sso` the server can complete a sign-in at the provider, which no page starts yet; the role comes from the provider's
+`GET /v1/auth/sign-in` answers with sign-in off too. A sign-in in progress is kept in the API process. With `sso` people sign in at the provider from the sign-in page; the role comes from the provider's
 groups. The console, password change, break-glass and per-source grants below are the target design.
 
 - **Identity modes (ADR-15).** Each deployment with sign-in runs in one mode, set in `neburyx.yaml`:
@@ -1082,7 +1082,7 @@ normalized errors. The OpenAPI document is generated from the code and published
 | `POST /v1/admin/users/{id}/disable` · `…/enable` | Disable (revokes all sessions) or re-enable a user **[Later]** | C |
 | `POST /v1/admin/users/{id}/transfer-investigations` | Move a disabled user's investigations to another user, for example the new account of someone who lost both factors (audited) **[Later]** | C |
 | `GET /v1/auth/sign-in` · `POST /v1/auth/local/login` · `POST …/mfa` · `POST …/links/redeem` · `POST /v1/auth/logout` | How people sign in (public, no names); sign-in with a password, then a TOTP code; redeem an invite link, or a password-reset (needs a TOTP code) or TOTP-reset (needs the password) link; sign out. The token of a link travels in the URL fragment and the request body, never in a URL the server sees. `GET /v1/auth/sign-in` is there in every mode, the others only where `auth.mode` is set, and sign-in and invite links work only in `user_based` | C |
-| `POST /v1/auth/oidc/login` · `GET …/callback` | SSO sign-in; only where `auth.mode` is `sso`; no page starts it yet; the role comes from the provider's groups | C |
+| `POST /v1/auth/oidc/login` · `GET …/callback` · `GET …/logout` | SSO sign-in and sign-out at the provider; only where `auth.mode` is `sso`; the role comes from the provider's groups | C |
 | `POST /v1/me/password` | Change your own password with the current password and a TOTP code; break-glass sign-in **[Later]** | C |
 | `POST /v1/admin/users` · `PUT …/{id}/role` · `POST …/{id}/reset-password` · `POST …/{id}/reset-mfa` · `GET/POST/PUT/DELETE /v1/admin/teams` | User-based mode only: invite users, set roles, issue password-reset or TOTP-reset links (audited), manage teams **[Later]** | C |
 | `GET /v1/admin/sources` | Data-store state, last test, limits. No secrets | E |

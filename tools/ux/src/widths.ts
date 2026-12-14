@@ -33,6 +33,7 @@ export const WIDTH_DEPENDENT: readonly string[] = [
   'identity-menu.spec.ts',
   'identity-session-ended.spec.ts',
   'identity-sign-in.spec.ts',
+  'identity-sso.spec.ts',
   'identity-invite.spec.ts',
   'identity-password.spec.ts',
   'identity-recovery.spec.ts',

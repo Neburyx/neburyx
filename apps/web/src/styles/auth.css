@@ -298,3 +298,88 @@
 .auth-field-error:empty {
   position: absolute;
 }
+
+/* frame 17's button is taller than the form's and carries a muted symbol before its words */
+.auth-submit.auth-provider {
+  height: var(--auth-box-height);
+  gap: var(--space-10);
+  font-weight: var(--font-weight-semibold);
+}
+
+.auth-panel:has(> .auth-provider) {
+  gap: var(--auth-provider-panel-gap);
+}
+
+.auth-provider + .auth-managed {
+  font-size: var(--auth-text-size);
+  line-height: 1.45;
+}
+
+.auth-panel:has(> .auth-state) {
+  gap: var(--space-16);
+}
+
+.auth-provider .ui-icon,
+.auth-chip .ui-icon {
+  color: var(--color-tool-icon);
+}
+
+/* a state that takes the place of the form, as the cards of the states sheet lay it out */
+.auth-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-16);
+  line-height: 1.45;
+  /* the states sheet's cards give their words 4px less than the sign-in panel, and a paragraph wraps by it */
+  max-width: var(--auth-state-width);
+}
+
+.auth-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-badge);
+  background: var(--color-danger-surface);
+  color: var(--color-danger);
+  font-size: var(--font-size-small);
+}
+
+.auth-state-title {
+  margin: 0;
+  font-size: var(--auth-state-title-size);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.45;
+}
+
+.auth-state-text {
+  font-size: var(--font-size-body);
+}
+
+.auth-reference,
+.auth-person {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.auth-person {
+  gap: 0;
+}
+
+.auth-reference code {
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.auth-state-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}

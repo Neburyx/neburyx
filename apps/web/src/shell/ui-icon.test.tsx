@@ -19,6 +19,9 @@ const SIZES: readonly (readonly [UiIconName, number, number])[] = [
   ['key-option', 12, 12],
   ['key-delete', 12, 12],
   ['key-return', 12, 12],
+  ['shield-check', 18, 18],
+  ['shield-off', 18, 18],
+  ['timer-off', 18, 18],
 ];
 const NAMES = SIZES.map(([name]) => name);
 

@@ -48,6 +48,17 @@ describe('what waits for /v1/me where people sign in', () => {
   const signIn = (answer: (path: string) => Response | Promise<Response>) => api(answer, true);
   const paths = (sent: ReadonlyArray<{ readonly path: string }>) => sent.map((request) => request.path);
 
+  it('sends no read of saved work or data for a person with no role, and still lets them sign out', async () => {
+    const roleless = () => new Response(JSON.stringify({ ...ME, identityMode: 'sso', principal: { ...ME.principal, role: null } }));
+    const { client, sent } = signIn((path) => (path === '/v1/me' ? roleless() : new Response(null, { status: 204 })));
+    const before = client.getSources();
+    await client.getMe();
+    expect(await before).toMatchObject({ ok: false, failure: { code: 'ACCESS_DENIED' } });
+    expect(await client.getAiStatus()).toMatchObject({ ok: false, failure: { code: 'ACCESS_DENIED' } });
+    expect(await client.signOut()).toBe('ended');
+    expect(paths(sent)).toEqual(['/v1/me', '/v1/auth/logout']);
+  });
+
   it('sends nothing before a person is found, from the start', async () => {
     const { client, sent } = signIn((path) => (path === '/v1/me' ? found() : other()));
     const sources = client.getSources();

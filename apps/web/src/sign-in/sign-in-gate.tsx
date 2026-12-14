@@ -2,10 +2,13 @@ import { useEffect, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
 import { peopleSignIn } from '../session/identity-mode.js';
+import { SessionWatch } from '../session/session-watch.js';
 import { AuthFailure, AuthPage } from './auth-page.js';
 import { SIGN_IN_COPY } from './copy.js';
 import { forgetSessionEnded, keepReturn, sessionEndedMark, staysSignedOut, takeReturn } from './return-address.js';
+import { NoRolePage } from './no-role-page.js';
 import { SignInPage } from './sign-in-page.js';
+import { ssoProblemOf } from './sso-sign-in.js';
 
 const SIGN_IN_PATH = '/signin';
 
@@ -43,19 +46,39 @@ function ToStart() {
  * signs in, it changes nothing. The application draws while `/v1/me` is on its way, and the client sends nothing else until it has answered.
  */
 export function SignInGate({ children, load = loadAfresh }: { readonly children: ReactNode; readonly load?: (to: string) => void }) {
-  const { me } = useShellData();
+  const { me, organization } = useShellData();
   const location = useLocation();
+  const navigate = useNavigate();
   const answered = answeredData(me);
   const failure = retainedFailure(me);
   const onSignInPage = location.pathname === SIGN_IN_PATH;
+  // a sign-in at the provider comes back to the page itself, so what was kept for afterwards is forgotten once the person is there
+  const arrived = answered?.identityMode === 'sso' && !onSignInPage;
+  useEffect(() => {
+    if (arrived) takeReturn();
+  }, [arrived]);
   // the sign-in address waits for the answer, so it never flashes another page
-  if (answered === undefined && failure === undefined) return onSignInPage ? null : children;
   const signedOut = answered === undefined && failure?.code === 'UNAUTHENTICATED';
+  const showsSignIn = onSignInPage && (answered !== undefined || failure !== undefined) && (signedOut || staysSignedOut());
+  // the sign-in page has read what the provider's return said; a reload or Back must not say it again
+  const outcomeShown = showsSignIn && ssoProblemOf(location.search) !== undefined;
+  useEffect(() => {
+    if (outcomeShown) void navigate({ pathname: SIGN_IN_PATH, hash: location.hash }, { replace: true });
+  }, [outcomeShown, location.hash, navigate]);
+
+  if (answered === undefined && failure === undefined) return onSignInPage ? null : children;
   if (signedOut && !onSignInPage) return <ToSignIn from={`${location.pathname}${location.search}${location.hash}`} />;
   // a session the page gave up stays given up, though its sign-out may not have reached the server
-  if (onSignInPage && (signedOut || staysSignedOut())) return <SignInPage ended={sessionEndedMark()} onSignedIn={() => load(takeReturn())} />;
+  if (showsSignIn) return <SignInPage ended={sessionEndedMark()} returned={ssoProblemOf(location.search)} onSignedIn={() => load(takeReturn())} />;
   if (onSignInPage && peopleSignIn(answered?.identityMode)) return <ToStart />;
   // who is there could not be told: sign-in says so, rather than that the page does not exist
   if (onSignInPage && answered === undefined) return <SignInUnavailable onRetry={() => load(SIGN_IN_PATH)} />;
+  if (answered?.identityMode === 'sso' && answered.principal.role === null)
+    return (
+      <>
+        <SessionWatch />
+        <NoRolePage person={answered.principal} organization={organization} />
+      </>
+    );
   return children;
 }

@@ -3,9 +3,11 @@ import { flushSync } from 'react-dom';
 import type { SignInFacts } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import type { ApiFailure } from '../api/client.js';
+import { peopleSignIn } from '../session/identity-mode.js';
 import { AuthFailure, AuthField, AuthNotice, AuthPage } from './auth-page.js';
 import { CodeBoxes, NO_DIGITS } from './code-boxes.js';
 import { SIGN_IN_COPY } from './copy.js';
+import { SsoSignIn, type SsoProblem } from './sso-sign-in.js';
 
 /** What a failed step says. A limit on one name or address has no reason; the limit on everyone's attempts is `busy`, and is not the person's to wait out. */
 function messageOf(failure: ApiFailure): string {
@@ -19,10 +21,17 @@ export interface SignInPageProps {
   readonly ended: boolean;
   /** Signed in: the caller loads the application. */
   readonly onSignedIn: () => void;
+  /** What the return from the identity provider said of a sign-in that did not complete. */
+  readonly returned?: SsoProblem | undefined;
+  /** Leaves for the identity provider. */
+  readonly leave?: (to: string) => void;
 }
 
-/** The two pages of a sign-in with a name, a password and a code. What is typed, and the challenge, are held only here. */
-export function SignInPage({ ended, onSignedIn }: SignInPageProps) {
+const goTo = (to: string): void => window.location.assign(to);
+
+/** Sign-in in the mode the server names: one action for single sign-on, or two steps with a name, a password and a code. What is typed, and the challenge, are held only here. */
+export function SignInPage({ ended, onSignedIn, returned, leave = goTo }: SignInPageProps) {
+  const [problem, setProblem] = useState(returned);
   const client = useApiClient();
   const [facts, setFacts] = useState<SignInFacts>();
   const [name, setName] = useState('');
@@ -49,8 +58,8 @@ export function SignInPage({ ended, onSignedIn }: SignInPageProps) {
           if (result.ok) setFacts(result.value);
           else setUnread(true);
         }
-        // a password is sent only where the server says people have one
-        return result.ok && result.value.identityMode === 'user_based';
+        // nothing is sent before the server has said how people sign in here
+        return result.ok && peopleSignIn(result.value.identityMode);
       })),
     [client],
   );
@@ -159,14 +168,16 @@ export function SignInPage({ ended, onSignedIn }: SignInPageProps) {
     });
   };
 
+  const single = facts?.identityMode === 'sso';
+  // a state that takes the form's place stands alone, as its card does
+  const inState = single && problem !== undefined;
   const described = ended ? `${noticeId} ${stepText}` : stepText;
-  // single sign-on has its own page
-  const otherMode = facts !== undefined && facts.identityMode !== 'user_based';
+  const otherMode = facts !== undefined && !peopleSignIn(facts.identityMode);
 
   return (
-    <AuthPage organization={facts?.organization ?? undefined} syntheticData={facts?.syntheticData}>
-      {ended ? <AuthNotice id={noticeId} title={SIGN_IN_COPY.endedTitle} text={SIGN_IN_COPY.ended} /> : null}
-      <h1 className="auth-title">{onCodeStep ? SIGN_IN_COPY.codeTitle : SIGN_IN_COPY.title}</h1>
+    <AuthPage organization={inState ? undefined : (facts?.organization ?? undefined)} syntheticData={inState ? false : facts?.syntheticData}>
+      {ended && !inState ? <AuthNotice id={noticeId} title={SIGN_IN_COPY.endedTitle} text={SIGN_IN_COPY.ended} /> : null}
+      {single ? <SsoSignIn problem={problem} onProblem={setProblem} open={open} leave={leave} /> : <h1 className="auth-title">{onCodeStep ? SIGN_IN_COPY.codeTitle : SIGN_IN_COPY.title}</h1>}
       {otherMode ? <AuthFailure text={SIGN_IN_COPY.unavailable} /> : null}
       {facts === undefined ? (
         <>

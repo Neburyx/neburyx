@@ -29,12 +29,13 @@ import {
   aiStatusResponseSchema,
   meResponseSchema,
   localLoginResponseSchema,
+  ssoLoginResponseSchema,
   ERROR_TABLE,
   signInFactsSchema,
   openedLinkSchema,
   type OpenedLink,
   type RedeemLinkRequest,
-  type LocalLoginRequest, type LocalLoginResponse, type LocalMfaRequest, type SignInFacts,
+  type LocalLoginRequest, type LocalLoginResponse, type LocalMfaRequest, type SignInFacts, type SsoLoginRequest, type SsoLoginResponse,
   preferencesResponseSchema,
   type PreferencesResponse,
   type PreferencesWriteRequest,
@@ -218,6 +219,8 @@ export interface ApiClient {
   openSignIn(signal?: AbortSignal): Promise<ApiResult<SignInFacts>>;
   signInWithPassword(body: LocalLoginRequest, signal?: AbortSignal): Promise<ApiResult<LocalLoginResponse>>;
   signInWithCode(body: LocalMfaRequest, signal?: AbortSignal): Promise<ApiResult<null>>;
+  /** Asks where to go to sign in at the identity provider; sent with the proof `openSignIn` read. */
+  startSingleSignOn(body: SsoLoginRequest, signal?: AbortSignal): Promise<ApiResult<SsoLoginResponse>>;
   /** Opens an invite or recovery link, which uses nothing up. Sent with the proof `openSignIn` read, as is the call that finishes it. */
   openLink(body: { readonly token: string }, signal?: AbortSignal): Promise<ApiResult<OpenedLink>>;
   finishLink(body: Exclude<RedeemLinkRequest, { readonly password?: never; readonly currentPassword?: never }>, signal?: AbortSignal): Promise<ApiResult<null>>;
@@ -557,8 +560,8 @@ function waitingRoom() {
 }
 
 /**
- * Where the page says that people sign in, nothing is sent but `/v1/me` and the sign-in routes until a read of `/v1/me` has found a person: a signed-out
- * browser asks for no saved work and no data. Where that read is refused, what was kept back is answered with the same refusal. A read that says neither,
+ * Where the page says that people sign in, nothing is sent but `/v1/me` and the sign-in routes until a read of `/v1/me` has found a person with a role:
+ * a signed-out browser, and a person who has none, ask for no saved work and no data. Where that read is refused, what was kept back is answered with the same refusal. A read that says neither,
  * one that did not arrive among them, releases nothing. Once a person has been found, nothing is kept back again: what ends a session is the server's to say.
  */
 function admission(send: Fetcher) {
@@ -584,14 +587,14 @@ function admission(send: Fetcher) {
   return {
     fetcher,
     /** Takes note of a read of `/v1/me`; an answer to an older read than one already taken says nothing. */
-    hear<T>(read: Promise<ApiResult<T>>): Promise<ApiResult<T>> {
+    hear(read: Promise<ApiResult<MeResponse>>): Promise<ApiResult<MeResponse>> {
       const turn = ++asked;
       void read.then(
         (result) => {
           if (turn < kept) return;
           if (result.ok) {
             someone = true;
-            refusal = undefined;
+            refusal = result.value.principal.role === null ? 'ACCESS_DENIED' : undefined;
             decided(turn);
           } else if (!someone && (result.failure.code === 'UNAUTHENTICATED' || result.failure.code === 'ACCESS_DENIED')) {
             refusal = result.failure.code;
@@ -606,7 +609,7 @@ function admission(send: Fetcher) {
 }
 
 /** Where nobody signs in, or the page does not say that somebody does, every request goes out as it is made. */
-const openToAll = (send: Fetcher) => ({ fetcher: send, hear: <T,>(read: Promise<ApiResult<T>>): Promise<ApiResult<T>> => read });
+const openToAll = (send: Fetcher) => ({ fetcher: send, hear: (read: Promise<ApiResult<MeResponse>>): Promise<ApiResult<MeResponse>> => read });
 
 async function meRequest(fetcher: Fetcher, keep: (given: string | null, me: MeResponse) => void, signal: AbortSignal | undefined): Promise<ApiResult<MeResponse>> {
   let given: string | null = null;
@@ -677,6 +680,7 @@ function preSessionRequests(send: Fetcher) {
       return result.ok && peopleSignIn(result.value.identityMode) && given === null ? failed('UNEXPECTED_FAILURE') : result;
     },
     password: (body: LocalLoginRequest, signal: AbortSignal | undefined): Promise<ApiResult<LocalLoginResponse>> => boundedRead((own) => request(fetcher, '/v1/auth/local/login', localLoginResponseSchema, own, 'POST', body, proved()), signal),
+    provider: (body: SsoLoginRequest, signal: AbortSignal | undefined): Promise<ApiResult<SsoLoginResponse>> => boundedRead((own) => request(fetcher, '/v1/auth/oidc/login', ssoLoginResponseSchema, own, 'POST', body, proved()), signal),
     code: (body: LocalMfaRequest, signal: AbortSignal | undefined): Promise<ApiResult<null>> => done('/v1/auth/local/mfa', body, signal),
     openLink: (body: { readonly token: string }, signal: AbortSignal | undefined): Promise<ApiResult<OpenedLink>> => boundedRead((own) => request(fetcher, ACCOUNT_LINK, openedLinkSchema, own, 'POST', body, proved()), signal),
     finishLink: (body: Exclude<RedeemLinkRequest, { readonly password?: never; readonly currentPassword?: never }>, signal: AbortSignal | undefined): Promise<ApiResult<null>> => done(ACCOUNT_LINK, body, signal),
@@ -735,6 +739,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     openSignIn: preSession.open,
     signInWithPassword: preSession.password,
     signInWithCode: preSession.code,
+    startSingleSignOn: preSession.provider,
     openLink: preSession.openLink,
     finishLink: preSession.finishLink,
     sessionLost: guard.lost,

@@ -171,7 +171,7 @@ describe('the sign-in pages', () => {
   });
 
   it('asks for no password where the server does not say that people have one', async () => {
-    show({ openSignIn: async () => ({ ok: true as const, value: { identityMode: 'sso' as const, organization: null, syntheticData: false } }) });
+    show({ openSignIn: async () => ({ ok: true as const, value: { identityMode: 'none' as const, organization: null, syntheticData: false } }) });
     await waitFor(() => expect(alert()).toBe(UNAVAILABLE));
     expect(screen.queryByLabelText('Password')).toBeNull();
   });
