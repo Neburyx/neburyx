@@ -14,10 +14,11 @@ export type GroupsClaim =
   /** No such claim, and no sign that the provider left it out. */
   | { readonly kind: 'absent' }
   | { readonly kind: 'read'; readonly groups: readonly string[] }
-  /** Not a list of names within the bounds, or left out or cut by the provider: nothing of it is used. */
-  | { readonly kind: 'unreadable' };
+  /** Left out or cut by the provider, or not a list of names within the bounds: nothing of it is used. */
+  | { readonly kind: 'unreadable'; readonly cause: 'left-out' | 'invalid' };
 
-const UNREADABLE: GroupsClaim = { kind: 'unreadable' };
+const LEFT_OUT: GroupsClaim = { kind: 'unreadable', cause: 'left-out' };
+const INVALID: GroupsClaim = { kind: 'unreadable', cause: 'invalid' };
 
 // a name the database could not keep as it is, with a NUL or half a character, is not one
 const isGroupName = (value: unknown): value is string => typeof value === 'string' && value !== '' && [...value].length <= MAX_GROUP_NAME && !/[\u0000\p{Surrogate}]/u.test(value);
@@ -30,11 +31,11 @@ function leftOut(claims: IdTokenClaims, claim: string): boolean {
 
 /** The person's groups as the validated ID token names them: the one reading of the claim. */
 export function groupsClaimOf(claims: IdTokenClaims, claim: string = DEFAULT_GROUPS_CLAIM): GroupsClaim {
-  if (leftOut(claims, claim)) return UNREADABLE;
+  if (leftOut(claims, claim)) return LEFT_OUT;
   if (!Object.hasOwn(claims, claim)) return { kind: 'absent' };
   const value = claims[claim];
   const names = typeof value === 'string' ? [value] : value;
-  return Array.isArray(names) && names.length <= MAX_ENTRIES && names.every(isGroupName) ? { kind: 'read', groups: names } : UNREADABLE;
+  return Array.isArray(names) && names.length <= MAX_ENTRIES && names.every(isGroupName) ? { kind: 'read', groups: names } : INVALID;
 }
 
 /** The highest role the groups map to, matched exactly; none is `null`. */

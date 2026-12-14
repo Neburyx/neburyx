@@ -700,7 +700,15 @@ describe('the role a group gives', () => {
     await api.close();
   });
 
-  it.each(['mixed.list', 'an.object', 'cut.list', 'too.many', 'held.elsewhere', 'long.name', 'empty.name'])('is taken away when the claim of %s cannot be read, with one warning that holds none of it', async (subject) => {
+  it.each([
+    ['mixed.list', 'invalid'],
+    ['an.object', 'invalid'],
+    ['cut.list', 'left-out'],
+    ['too.many', 'invalid'],
+    ['held.elsewhere', 'left-out'],
+    ['long.name', 'invalid'],
+    ['empty.name', 'invalid'],
+  ])('is taken away when the claim of %s cannot be read, with one warning that names the cause (%s) and holds none of it', async (subject, cause) => {
     const api = await mapped();
     await signIn(api, subject);
     await rows(api.database.ownerUrl, "UPDATE users SET role = 'administrator' WHERE subject = $1", [subject]);
@@ -711,7 +719,7 @@ describe('the role a group gives', () => {
     expect((await me(api, session)).json()).toMatchObject({ principal: { role: null } });
     expect((await changes(api)).map((event) => event['detail'])).toEqual([{ roleChange: { from: 'administrator', to: null } }]);
     const added = warnings(api, 'identity.groups_unreadable').slice(seen);
-    expect(added).toEqual([expect.objectContaining({ claim: 'groups', traceId: answer.headers['x-trace-id'] })]);
+    expect(added).toEqual([expect.objectContaining({ claim: 'groups', cause, traceId: answer.headers['x-trace-id'] })]);
     expect(JSON.stringify(added)).not.toContain('neburyx-');
     await api.close();
   });

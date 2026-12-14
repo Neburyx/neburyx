@@ -51,13 +51,19 @@ describe('a claim that cannot be read', () => {
     ['a list with a list in it', { groups: [['admins']] }],
     ['a list with a name holding a NUL', { groups: ['admins', 'a\u0000b'] }],
     ['a list with a name holding half a character', { groups: ['admins', '\ud800'] }],
+  ])('is %s, not a list of names, and gives no role', (_, more) => {
+    expect(groupsClaimOf(claims(more))).toEqual({ kind: 'unreadable', cause: 'invalid' });
+    expect(roleFor(more)).toBeNull();
+  });
+
+  it.each<readonly [string, Record<string, unknown>]>([
     ['a list beside the name of an elsewhere-held list', { groups: ['admins'], _claim_names: { groups: 'src1' } }],
     ['only the name of an elsewhere-held list', { _claim_names: { groups: 'src1' } }],
     ['a list beside the mark of a cut list', { groups: ['admins'], hasgroups: true }],
     ['one name as text beside the mark of a cut list', { groups: 'admins', hasgroups: true }],
     ['only the mark of a cut list', { hasgroups: true }],
-  ])('is %s, and gives no role', (_, more) => {
-    expect(groupsClaimOf(claims(more))).toEqual({ kind: 'unreadable' });
+  ])('is %s, left out by the provider, and gives no role', (_, more) => {
+    expect(groupsClaimOf(claims(more))).toEqual({ kind: 'unreadable', cause: 'left-out' });
     expect(roleFor(more)).toBeNull();
   });
 

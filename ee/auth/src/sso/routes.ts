@@ -18,6 +18,11 @@ const ROLE_CHANGE_ACTION = 'user.role.changed';
 const CALLBACK_PATH = '/v1/auth/oidc/callback';
 const SIGN_IN_PAGE = '/signin';
 
+const UNREADABLE_GROUPS = {
+  'left-out': 'the identity provider left the groups out of the ID token, so the sign-in gives no role',
+  invalid: 'the groups claim of a sign-in is not a list of names within the limits, so the sign-in gives no role',
+} as const;
+
 const headerOf = (headers: Parameters<SignInRoute['handler']>[0]['headers']): string | undefined => (typeof headers['cookie'] === 'string' ? headers['cookie'] : undefined);
 
 /** Any parameters, repeated ones included: a bad callback ends at the sign-in page and not as an error answer. */
@@ -101,7 +106,7 @@ export function createSsoRoutes({ publicOrigin, provider, roles, groupsClaim = D
     if (writer === undefined) throw new Error('there is no writer for the event of a sign-in');
     const read = groupsClaimOf(claims, groupsClaim);
     // the claim's name and never anything it holds
-    if (read.kind === 'unreadable') logger()?.warn({ event: 'identity.groups_unreadable', claim: groupsClaim, traceId }, 'the groups claim of a sign-in could not be read');
+    if (read.kind === 'unreadable') logger()?.warn({ event: 'identity.groups_unreadable', claim: groupsClaim, cause: read.cause, traceId }, UNREADABLE_GROUPS[read.cause]);
     const role = roleOf(read, roles);
     let written: WrittenPerson | undefined;
     let memberships: MembershipChange | undefined;
