@@ -79,7 +79,7 @@ describe('the sign-in guide', () => {
     }
   });
 
-  it('shows single sign-on settings that load, map a group to every role and are accepted at a start', () => {
+  it('shows single sign-on settings that load, map a group to every role and pass the server check', () => {
     const mapping = mappingOf('mapping-sso');
     expect(mapping.auth).toMatchObject({ mode: 'sso', sso: { roles: { administrator: expect.any(Array) as unknown, investigator: expect.any(Array) as unknown, viewer: expect.any(Array) as unknown } } });
     expect(identityServerOf(mapping.server, { host: '0.0.0.0', inContainer: true }).ok).toBe(true);

@@ -334,7 +334,7 @@ The provider must also put each person's groups in the ID token, as a list in th
 
 ### Add the settings
 
-Add these blocks to `config/neburyx.yaml`, at the top level, beside `sources`, in place of the user-based blocks above. Use your provider's issuer address and client ID and your own group names. The `server` lines are those of [TLS at a reverse proxy](#tls-at-a-reverse-proxy); for loopback, take the `server` lines of that block.
+Add these blocks to `config/neburyx.yaml`, at the top level, beside `sources`, in place of the user-based blocks above. Use your provider's issuer address and client ID and your own group names. The `server` lines are those of [TLS at a reverse proxy](#tls-at-a-reverse-proxy); for loopback, take the `server` lines of the [loopback block](#loopback-add-the-sign-in-settings).
 
 <!-- identity:mapping-sso -->
 ```yaml
@@ -365,6 +365,8 @@ Nobody is invited: a person's account is made when they first sign in, and the p
 - Each group the token names also makes a team, whether or not it gives a role, and a person leaves the teams of groups it no longer names. A team gives no access.
 
 **If the provider cuts a long list of groups** out of the token, and says so (`hasgroups` or `_claim_names`), the person gets no role and loses one they had. The log has the warning `identity.groups_unreadable` with the cause `left-out`; set the provider to send fewer groups, such as only those the application uses. The same warning with the cause `invalid` means that the claim is not a list of names within [the limits](mapping-guide.md#the-auth-section). In both cases the person's teams stay as they were.
+
+A token with no groups claim at all, for example because a needed scope is not asked for, also gives no role, takes the person out of the teams the provider made, and writes no warning.
 
 ### Known limits
 
