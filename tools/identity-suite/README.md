@@ -79,6 +79,12 @@ The time the password step takes is not checked by a test; it is measured on the
 | Every identity screen is usable by keyboard at laptop size | user-based | `tools/ux/tests/identity-invite.spec.ts` | says what to fix after a wrong code and a common password, and gives a new key after a setup that timed out |
 | Every identity screen is usable by keyboard at laptop size | user-based | `tools/ux/tests/identity-invite.spec.ts` | shows only that the invite is over, or how to go on, and offers another try when it cannot be opened |
 | Every identity screen is usable by keyboard at laptop size | user-based | `tools/ux/tests/identity-invite.spec.ts` | keeps what was typed where a new setup cannot be read, and takes a truncated, overlong or unknown link as over |
+| Every identity screen is usable by keyboard at laptop size | user-based | `tools/ux/tests/identity-recovery.spec.ts` | resets the password from the link with the keyboard, asking for two things and keeping no secret |
+| Every identity screen is usable by keyboard at laptop size | user-based | `tools/ux/tests/identity-recovery.spec.ts` | replaces the authenticator from the link with the keyboard, keeping no secret |
+| Every identity screen is usable by keyboard at laptop size | user-based | `tools/ux/tests/identity-recovery.spec.ts` | says what to fix after a wrong code and a common password |
+| Every identity screen is usable by keyboard at laptop size | user-based | `tools/ux/tests/identity-recovery.spec.ts` | says a wrong current password under its field and gives a new key after a setup that timed out |
+| Every identity screen is usable by keyboard at laptop size | user-based | `tools/ux/tests/identity-recovery.spec.ts` | shows only that the link is over, or how to go on, and offers another try when it cannot be opened |
+| A link token travels in the fragment and no page sends a referrer | user-based | `tools/ux/tests/identity-recovery.spec.ts` | resets the password from the link with the keyboard, asking for two things and keeping no secret |
 | A recovery link works once and expires | user-based | `services/api/src/identity/recovery.integration.test.ts` | replaces the password once, ends every session and starts none, and is recorded |
 | A recovery link works once and expires | user-based | `services/api/src/identity/recovery.integration.test.ts` | is a dead link when |
 | A recovery link works once and expires | user-based | `services/api/src/identity/recovery.integration.test.ts` | cannot be finished when its link is |
@@ -115,9 +121,8 @@ Runs that need more than CI has. Each row names the run that was made: a date, t
 | A new installation signs in its first person | both | a test of a new installation up to the first sign-in of each mode |
 | Single sign-on works against an independent identity provider | SSO | the run against Keycloak |
 | Sign-in and sign-out work in a real browser against the real application | both | single sign-on and the run of the two paths |
-| Every identity screen is usable by keyboard at laptop size | both | the screens recovery, password change, session ended, no access and break-glass, and the menu with single sign-on, with their browser tests |
+| Every identity screen is usable by keyboard at laptop size | both | the screens password change, session ended, no access and break-glass, and the menu with single sign-on, with their browser tests |
 | No password, code, token or cookie is in a row or a log line | SSO | single sign-on (client secret, state, nonce, verifier) |
 | A change of credentials ends a sign-in in progress | SSO | the replacement of the break-glass account |
-| A link token travels in the fragment and no page sends a referrer | user-based | the recovery pages |
 | The session token is only in the cookie, stored hashed and revocable, and every change needs its proof | SSO | single sign-on |
 | Passwords are stored as Argon2id hashes and authenticator secrets are encrypted | SSO | the break-glass account |

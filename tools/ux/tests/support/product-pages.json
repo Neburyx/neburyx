@@ -77,6 +77,9 @@
     { "name": "The not-found page", "route": "*" },
     { "name": "First run", "route": "" },
     { "name": "Invite page with its form", "route": "invite" },
-    { "name": "Invite page when it cannot be opened", "route": "invite" }
+    { "name": "Invite page when it cannot be opened", "route": "invite" },
+    { "name": "Recovery page for a new password", "route": "recover" },
+    { "name": "Recovery page for a new authenticator", "route": "recover" },
+    { "name": "Recovery page when it cannot be opened", "route": "recover" }
   ]
 }

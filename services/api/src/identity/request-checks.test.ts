@@ -313,7 +313,7 @@ describe('the headers of an installation with sign-in', () => {
   it('are on every answer, errors, web files and unknown paths included', async () => {
     const { app } = await started();
 
-    for (const [url, headers] of [['/', secure], ['/healthz', secure], ['/invite', secure], ['/v1/me', session()], ['/v1/me', secure], ['/v1/nothing', secure], ['/v1/%', secure], ['/%761/me', session()]] as const) {
+    for (const [url, headers] of [['/', secure], ['/healthz', secure], ['/invite', secure], ['/recover', secure], ['/v1/me', session()], ['/v1/me', secure], ['/v1/nothing', secure], ['/v1/%', secure], ['/%761/me', session()]] as const) {
       const response = await app.inject({ url, headers });
       expect(response.headers, url).toMatchObject({ 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY', 'strict-transport-security': 'max-age=31536000' });
       expect(String(response.headers['content-security-policy']), url).toContain("frame-ancestors 'none'");

@@ -31,8 +31,8 @@ import {
   localLoginResponseSchema,
   ERROR_TABLE,
   signInFactsSchema,
-  openedInviteSchema,
-  type OpenedInvite,
+  openedLinkSchema,
+  type OpenedLink,
   type RedeemLinkRequest,
   type LocalLoginRequest, type LocalLoginResponse, type LocalMfaRequest, type SignInFacts,
   preferencesResponseSchema,
@@ -216,9 +216,9 @@ export interface ApiClient {
   openSignIn(signal?: AbortSignal): Promise<ApiResult<SignInFacts>>;
   signInWithPassword(body: LocalLoginRequest, signal?: AbortSignal): Promise<ApiResult<LocalLoginResponse>>;
   signInWithCode(body: LocalMfaRequest, signal?: AbortSignal): Promise<ApiResult<null>>;
-  /** Opens an invite link, which uses nothing up. Sent with the proof `openSignIn` read, as is the call that finishes it. */
-  openInvite(body: { readonly token: string }, signal?: AbortSignal): Promise<ApiResult<OpenedInvite>>;
-  finishInvite(body: Extract<RedeemLinkRequest, { readonly password: string }>, signal?: AbortSignal): Promise<ApiResult<null>>;
+  /** Opens an invite or recovery link, which uses nothing up. Sent with the proof `openSignIn` read, as is the call that finishes it. */
+  openLink(body: { readonly token: string }, signal?: AbortSignal): Promise<ApiResult<OpenedLink>>;
+  finishLink(body: Exclude<RedeemLinkRequest, { readonly password?: never; readonly currentPassword?: never }>, signal?: AbortSignal): Promise<ApiResult<null>>;
   signOut(): Promise<SignOutAnswer>;
   /** Hears that the session this client signed in with is gone or is another person's. */
   sessionLost(listener: (loss: SessionLoss) => void): () => void;
@@ -626,7 +626,7 @@ async function signOutRequest(fetcher: Fetcher, keepalive = false): Promise<Sign
   }
 }
 
-const INVITE_LINK = '/v1/auth/local/links/redeem';
+const ACCOUNT_LINK = '/v1/auth/local/links/redeem';
 
 /**
  * The requests made before there is a session: the facts give the proof of the browser's pre-session cookie, which both steps send back. None of them is
@@ -662,8 +662,8 @@ function preSessionRequests(send: Fetcher) {
     },
     password: (body: LocalLoginRequest, signal: AbortSignal | undefined): Promise<ApiResult<LocalLoginResponse>> => boundedRead((own) => request(fetcher, '/v1/auth/local/login', localLoginResponseSchema, own, 'POST', body, proved()), signal),
     code: (body: LocalMfaRequest, signal: AbortSignal | undefined): Promise<ApiResult<null>> => done('/v1/auth/local/mfa', body, signal),
-    openInvite: (body: { readonly token: string }, signal: AbortSignal | undefined): Promise<ApiResult<OpenedInvite>> => boundedRead((own) => request(fetcher, INVITE_LINK, openedInviteSchema, own, 'POST', body, proved()), signal),
-    finishInvite: (body: Extract<RedeemLinkRequest, { readonly password: string }>, signal: AbortSignal | undefined): Promise<ApiResult<null>> => done(INVITE_LINK, body, signal),
+    openLink: (body: { readonly token: string }, signal: AbortSignal | undefined): Promise<ApiResult<OpenedLink>> => boundedRead((own) => request(fetcher, ACCOUNT_LINK, openedLinkSchema, own, 'POST', body, proved()), signal),
+    finishLink: (body: Exclude<RedeemLinkRequest, { readonly password?: never; readonly currentPassword?: never }>, signal: AbortSignal | undefined): Promise<ApiResult<null>> => done(ACCOUNT_LINK, body, signal),
   };
 }
 
@@ -711,8 +711,8 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     openSignIn: preSession.open,
     signInWithPassword: preSession.password,
     signInWithCode: preSession.code,
-    openInvite: preSession.openInvite,
-    finishInvite: preSession.finishInvite,
+    openLink: preSession.openLink,
+    finishLink: preSession.finishLink,
     sessionLost: guard.lost,
     getPreferences: (signal) => request(fetcher, '/v1/me/preferences', preferencesResponseSchema, signal),
     putPreferences: (body, signal) => request(fetcher, '/v1/me/preferences', preferencesResponseSchema, signal, 'PUT', body),

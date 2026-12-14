@@ -811,7 +811,7 @@ message ─► local entity resolution (search + the investigation's own entitie
 
 Built so far: invites, sign-in, sessions, lockout and request limits where `auth.mode` is `user_based`, and the host
 commands `neburyx admin invite`, `recovery-link`, `disable` and `enable` ([Set up sign-in](identity.md)), with no Enterprise switch.
-A recovery link is issued with the host command and redeemed through the API; the page that opens it is not built.
+A recovery link is issued with the host command and redeemed on the page it opens, `/recover`.
 `GET /v1/auth/sign-in` answers with sign-in off too. A sign-in in progress is kept in the API process. With `sso` the server can complete a sign-in at the provider, which no page starts yet; the role comes from the provider's
 groups. The console, password change, break-glass and per-source grants below are the target design.
 

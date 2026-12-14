@@ -1,4 +1,4 @@
-/* The page an invite link opens, on the layout of the sign-in pages. */
+/* The pages an invite or recovery link opens, on the layout of the sign-in pages. */
 
 .invite-step {
   display: flex;
@@ -50,6 +50,15 @@
   font-size: var(--auth-text-size);
   font-weight: var(--font-weight-medium);
   overflow-wrap: anywhere;
+}
+
+/* the recovery frames set their title at its own height and their blocks by the form's gap alone */
+.recovery-title {
+  line-height: normal;
+}
+
+.recovery-form .invite-authenticator {
+  margin-block: 0;
 }
 
 .invite-dead {

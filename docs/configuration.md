@@ -39,13 +39,15 @@ In a container, run `node entrypoint.mjs admin invite ...` in the `api` service.
 
 ### Recover an account
 
-A recovery link is for a person who lost one of their two factors. **The page that opens this link is not built yet**, so nobody can use one from a browser; to get a person back in now, [replace their account](identity.md#replace-an-account-or-change-its-role). Issuing a link signs the person out everywhere, lifts a lockout and ends any earlier recovery link of the account, even if the link is never used. It is issued on the host:
+A recovery link is for a person who lost one of their two factors. Issuing a link signs the person out everywhere, lifts a lockout and ends any earlier recovery link of the account, even if the link is never used. It is issued on the host:
 
 ```bash
 neburyx admin recovery-link --reset password jordan.example
 ```
 
 `--reset authenticator` is for a lost authenticator. The link works once, for 72 hours. Whoever holds it still needs the other factor, so send it to the person on a channel you trust. The break-glass account is not recovered this way.
+
+The link opens a page where the person chooses a new password, with a code from their authenticator, or sets up a new authenticator, with their password. Nobody is signed in by it: the person signs in afterwards as usual.
 
 ### Disable and enable an account
 

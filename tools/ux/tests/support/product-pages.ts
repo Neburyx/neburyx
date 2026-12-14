@@ -73,10 +73,22 @@ async function openInvitePage(page: Page, opens: boolean): Promise<void> {
   await expect(page.getByRole('button', { name: opens ? 'Finish' : 'Try again' })).toBeVisible();
 }
 
+/** Stands for a deployment that has issued one recovery link. */
+async function openRecoveryPage(page: Page, purpose: 'password_reset' | 'mfa_reset' | undefined): Promise<void> {
+  await page.route('**/v1/auth/sign-in', (route) => route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'before' }, body: JSON.stringify({ identityMode: 'user_based', organization: null, syntheticData: false }) }));
+  const setup = purpose === 'mfa_reset' ? { authenticator: { key: 'A'.repeat(32), uri: 'otpauth://totp/Neburyx:ada.reed?secret=AAAA' }, ticket: 'ticket' } : {};
+  await page.route('**/v1/auth/local/links/redeem', (route) => (purpose === undefined ? route.fulfill({ status: 502, body: '' }) : route.fulfill({ contentType: 'application/json', body: JSON.stringify({ purpose, expiresAt: '2027-01-02T03:04:05.000Z', ...setup }) })));
+  await page.goto(`/recover#t=${'x'.repeat(43)}`);
+  await expect(page.getByRole('button', { name: purpose === undefined ? 'Try again' : purpose === 'mfa_reset' ? 'Save new authenticator' : 'Reset password' })).toBeVisible();
+}
+
 /** Brings the page to the state of each entry, and waits until the controls of that state are on screen. */
 export const REACH: Readonly<Record<string, (page: Page) => Promise<void>>> = {
   'Invite page with its form': (page) => openInvitePage(page, true),
   'Invite page when it cannot be opened': (page) => openInvitePage(page, false),
+  'Recovery page for a new password': (page) => openRecoveryPage(page, 'password_reset'),
+  'Recovery page for a new authenticator': (page) => openRecoveryPage(page, 'mfa_reset'),
+  'Recovery page when it cannot be opened': (page) => openRecoveryPage(page, undefined),
   'Home with Recent rows': async (page) => {
     await openEntity(page, 'banking-demo', `PA-${unique()}`);
     await openEntity(page, 'claims-demo', `PB-${unique()}`);

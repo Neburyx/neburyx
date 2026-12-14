@@ -43,14 +43,14 @@ If you have the original key, put it back in `source.env` and recreate the appli
 docker compose up --wait --force-recreate api
 ```
 
-**With a new key**, each account needs a new authenticator. A [recovery link](#replace-a-lost-password-or-authenticator) is made for that and keeps the account and what it saved, but **the page that opens it is not built yet**, so nobody can use one from a browser. Issuing one signs the person out all the same, so do not issue it before the person has a way to use it. The command is this one, with `--reset authenticator`; `--reset password` is no use here, because it asks for a code of the old authenticator, which the new key cannot read:
+**With a new key**, each account needs a new authenticator. A [recovery link](#replace-a-lost-password-or-authenticator) is made for that and keeps the account and what it saved. Issuing one signs the person out, so issue it when the person can use it. The command is this one, with `--reset authenticator`; `--reset password` is no use here, because it asks for a code of the old authenticator, which the new key cannot read:
 
 <!-- identity:recover-authenticator -->
 ```bash
 docker compose run --rm --no-deps api admin recovery-link --reset authenticator jordan.example
 ```
 
-If people can wait, leave their accounts as they are. If someone cannot, replace their account with a new one:
+The person needs their password as well. If someone has lost that too, replace their account with a new one:
 
 1. Issue an [invite](#issue-an-invite) for a new Administrator under a sign-in name that is not in use. Have that person join **and sign in** before you go on: the last active Administrator cannot be disabled.
 2. For each old account you replace, run the [disable command](#disable-or-let-a-person-back-in) with its sign-in name, then invite the same name again with the role the person should have, and have the person join again. What the person saved stays with the old account.
@@ -299,7 +299,7 @@ They get the same account back, with its password and authenticator, and sign in
 
 ### Replace a lost password or authenticator
 
-A recovery link is for a person with an active account who has lost one of the two and still has the other: it replaces what was lost and keeps the account. **The page that opens this link is not built yet**, so today nobody can use one from a browser. To get a person back in now, [replace their account](#replace-an-account-or-change-its-role).
+A recovery link is for a person with an active account who has lost one of the two and still has the other: it replaces what was lost and keeps the account. To get back in, the person opens the link and follows the page. It signs nobody in: they sign in afterwards as usual.
 
 Issuing a link changes things at once, even if nobody ever uses it: it signs the person out everywhere, lifts a lockout and ends an earlier recovery link of the account. The password and authenticator stay as they are until the link is used. For a forgotten password the command is:
 
@@ -312,7 +312,7 @@ For a lost authenticator, use `--reset authenticator`. The command prints a link
 
 ### Replace an account, or change its role
 
-There is no command that changes a role. To change one, or to give a new password and authenticator to a person who has lost both, or one of them while a recovery link cannot be used:
+There is no command that changes a role. To change one, or to give a new password and authenticator to a person who has lost both:
 
 1. Disable the account.
 2. [Invite](#issue-an-invite) the same sign-in name, with the role the person should have.

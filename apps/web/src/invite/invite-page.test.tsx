@@ -26,8 +26,8 @@ const ok = <T,>(value: T) => ({ ok: true as const, value });
 type Code = 'NOT_FOUND' | 'ACCESS_DENIED' | 'INTERNAL_ERROR' | 'RATE_LIMITED' | 'AUDIT_UNAVAILABLE';
 const refused = (code: Code) => ({ ok: false as const, failure: { code, message: ERROR_TABLE[code].message, retryable: ERROR_TABLE[code].retryable, traceId: 't' } as ApiFailure });
 const invalid = (reason: keyof typeof INVALID_REQUEST_ENTRIES) => ({ ok: false as const, failure: { code: 'INVALID_REQUEST', message: INVALID_REQUEST_ENTRIES[reason].message, retryable: false, traceId: 't', details: { reason } } as ApiFailure });
-const openings = (...answers: Array<Awaited<ReturnType<ApiClient['openInvite']>>>) => {
-  const open = vi.fn<ApiClient['openInvite']>(async () => ok(INVITE));
+const openings = (...answers: Array<Awaited<ReturnType<ApiClient['openLink']>>>) => {
+  const open = vi.fn<ApiClient['openLink']>(async () => ok(INVITE));
   for (const answer of answers) open.mockResolvedValueOnce(answer);
   return open;
 };
@@ -35,8 +35,8 @@ const openings = (...answers: Array<Awaited<ReturnType<ApiClient['openInvite']>>
 function show(overrides: Partial<ApiClient> = {}, address = `/invite#t=${TOKEN}`, strict = false) {
   const client = fakeClient({
     openSignIn: vi.fn(async () => ok(FACTS)),
-    openInvite: vi.fn(async () => ok(INVITE)),
-    finishInvite: vi.fn(async () => ok(null)),
+    openLink: vi.fn(async () => ok(INVITE)),
+    finishLink: vi.fn(async () => ok(null)),
     ...overrides,
   });
   const load = vi.fn();
@@ -78,7 +78,7 @@ describe('the invite page', () => {
     expect(screen.getByRole('img', { name: 'QR code of the authenticator key' })).toBeTruthy();
     expect(router.state.location.hash).toBe('');
     expect(router.state.historyAction).toBe('REPLACE');
-    expect(client.openInvite).toHaveBeenCalledWith({ token: TOKEN }, expect.anything());
+    expect(client.openLink).toHaveBeenCalledWith({ token: TOKEN }, expect.anything());
     expect(document.activeElement).toBe(password());
   });
 
@@ -86,11 +86,11 @@ describe('the invite page', () => {
     const { client } = show({}, `/invite#t=${TOKEN}`, true);
     await form();
 
-    expect(vi.mocked(client.openInvite).mock.calls.filter(([, signal]) => signal?.aborted !== true)).toHaveLength(1);
+    expect(vi.mocked(client.openLink).mock.calls.filter(([, signal]) => signal?.aborted !== true)).toHaveLength(1);
   });
 
   it('names who invited, and joins the product where no organization is set', async () => {
-    show({ openSignIn: vi.fn(async () => ok({ ...FACTS, organization: null })), openInvite: vi.fn(async () => ok({ ...INVITE, role: 'viewer' as const, issuer: { name: 'Avery Quinn', role: 'administrator' as const } })) });
+    show({ openSignIn: vi.fn(async () => ok({ ...FACTS, organization: null })), openLink: vi.fn(async () => ok({ ...INVITE, role: 'viewer' as const, issuer: { name: 'Avery Quinn', role: 'administrator' as const } })) });
     await form();
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Join Neburyx');
@@ -99,15 +99,15 @@ describe('the invite page', () => {
 
   it('finishes once, says the account is ready and goes to the start page', async () => {
     let answer: () => void = () => {};
-    const finishInvite = vi.fn(() => new Promise<ReturnType<typeof ok<null>>>((resolve) => (answer = () => resolve(ok(null)))));
-    const { load, user } = show({ finishInvite });
+    const finishLink = vi.fn(() => new Promise<ReturnType<typeof ok<null>>>((resolve) => (answer = () => resolve(ok(null)))));
+    const { load, user } = show({ finishLink });
     await form();
     await fill(user);
     await user.keyboard('{Enter}');
     await user.click(finishButton());
 
-    expect(finishInvite).toHaveBeenCalledTimes(1);
-    expect(finishInvite).toHaveBeenCalledWith({ token: TOKEN, password: PASSWORD, code: '123456', ticket: 'ticket-1' }, expect.anything());
+    expect(finishLink).toHaveBeenCalledTimes(1);
+    expect(finishLink).toHaveBeenCalledWith({ token: TOKEN, password: PASSWORD, code: '123456', ticket: 'ticket-1' }, expect.anything());
     expect(finishButton().getAttribute('aria-busy')).toBe('true');
     act(() => answer());
 
@@ -132,7 +132,7 @@ describe('the invite page', () => {
 
     expect(document.activeElement).toBe(digit(1));
     expect(digit(1).getAttribute('aria-invalid')).toBe('true');
-    expect(client.finishInvite).not.toHaveBeenCalled();
+    expect(client.finishLink).not.toHaveBeenCalled();
   });
 
   it('sends nothing where the passwords differ', async () => {
@@ -142,7 +142,7 @@ describe('the invite page', () => {
     await user.click(finishButton());
 
     expect(described(repeat())).toContain('The two passwords do not match.');
-    expect(client.finishInvite).not.toHaveBeenCalled();
+    expect(client.finishLink).not.toHaveBeenCalled();
     expect(code()).toBe('');
     expect(repeat().getAttribute('aria-invalid')).toBe('true');
     expect(document.activeElement).toBe(repeat());
@@ -153,7 +153,7 @@ describe('the invite page', () => {
     ['password-too-long', 'The password must be at most 128 characters.'],
     ['password-too-common', 'This password is too common. Choose another one.'],
   ] as const)('shows %s under the password, keeps what was typed and clears the code', async (reason, text) => {
-    const { user } = show({ finishInvite: vi.fn(async () => invalid(reason)) });
+    const { user } = show({ finishLink: vi.fn(async () => invalid(reason)) });
     await form();
     await fill(user);
     await user.click(finishButton());
@@ -167,7 +167,7 @@ describe('the invite page', () => {
   });
 
   it('marks, clears and focuses the boxes of a wrong code', async () => {
-    const { user } = show({ finishInvite: vi.fn(async () => invalid('code-not-correct')) });
+    const { user } = show({ finishLink: vi.fn(async () => invalid('code-not-correct')) });
     await form();
     await fill(user);
     await user.click(finishButton());
@@ -181,8 +181,8 @@ describe('the invite page', () => {
   });
 
   it.each(['RATE_LIMITED', 'AUDIT_UNAVAILABLE', 'INTERNAL_ERROR'] as const)('keeps the form and lets the person finish again after %s', async (failure) => {
-    const finishInvite = vi.fn<ApiClient['finishInvite']>().mockResolvedValueOnce(refused(failure)).mockResolvedValue(ok(null));
-    const { user } = show({ finishInvite });
+    const finishLink = vi.fn<ApiClient['finishLink']>().mockResolvedValueOnce(refused(failure)).mockResolvedValue(ok(null));
+    const { user } = show({ finishLink });
     await form();
     await fill(user);
     await user.click(finishButton());
@@ -200,9 +200,9 @@ describe('the invite page', () => {
 
   it.each(lapses)('opens the link again, once, where %s', async (_, lapse) => {
     const fresh = { ...INVITE, authenticator: { key: 'KRUGS4ZANFXW2YLTKRUGS4ZANFXW2YLT', uri: 'otpauth://totp/Neburyx:ada.reed?secret=KRUG' }, ticket: 'ticket-2' };
-    const openInvite = openings(ok(INVITE), ok(fresh));
-    const finishInvite = vi.fn<ApiClient['finishInvite']>().mockResolvedValueOnce(lapse).mockResolvedValue(ok(null));
-    const { user } = show({ openInvite, finishInvite });
+    const openLink = openings(ok(INVITE), ok(fresh));
+    const finishLink = vi.fn<ApiClient['finishLink']>().mockResolvedValueOnce(lapse).mockResolvedValue(ok(null));
+    const { user } = show({ openLink, finishLink });
     await form();
     await fill(user);
     await user.click(finishButton());
@@ -215,14 +215,14 @@ describe('the invite page', () => {
     expect(document.activeElement).toBe(digit(1));
     await user.keyboard('654321');
     await user.click(finishButton());
-    expect(finishInvite).toHaveBeenLastCalledWith({ token: TOKEN, password: PASSWORD, code: '654321', ticket: 'ticket-2' }, expect.anything());
-    expect(openInvite).toHaveBeenCalledTimes(2);
+    expect(finishLink).toHaveBeenLastCalledWith({ token: TOKEN, password: PASSWORD, code: '654321', ticket: 'ticket-2' }, expect.anything());
+    expect(openLink).toHaveBeenCalledTimes(2);
   });
 
   it('cannot be finished until a setup succeeds, where the second opening fails', async () => {
-    const openInvite = openings(ok(INVITE), refused('INTERNAL_ERROR'), ok({ ...INVITE, ticket: 'ticket-2' }));
-    const finishInvite = vi.fn<ApiClient['finishInvite']>().mockResolvedValue(invalid('enrolment-expired'));
-    const { user } = show({ openInvite, finishInvite });
+    const openLink = openings(ok(INVITE), refused('INTERNAL_ERROR'), ok({ ...INVITE, ticket: 'ticket-2' }));
+    const finishLink = vi.fn<ApiClient['finishLink']>().mockResolvedValue(invalid('enrolment-expired'));
+    const { user } = show({ openLink, finishLink });
     await form();
     await fill(user);
     await user.click(finishButton());
@@ -234,11 +234,11 @@ describe('the invite page', () => {
     expect(await screen.findByText('This setup timed out.')).toBeTruthy();
     expect((finishButton() as HTMLButtonElement).disabled).toBe(false);
     expect(password().value).toBe(PASSWORD);
-    expect(finishInvite).toHaveBeenCalledTimes(1);
+    expect(finishLink).toHaveBeenCalledTimes(1);
   });
 
   it('shows no form where the first opening fails, and opens on Try again', async () => {
-    const { user } = show({ openInvite: openings(refused('INTERNAL_ERROR')) });
+    const { user } = show({ openLink: openings(refused('INTERNAL_ERROR')) });
     await waitFor(() => expect(alerts()).toContain(UNAVAILABLE));
     expect(screen.queryByLabelText('Password')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
@@ -250,25 +250,25 @@ describe('the invite page', () => {
     const { client } = show({ openSignIn: vi.fn(async () => refused('INTERNAL_ERROR')) });
     await waitFor(() => expect(alerts()).toContain(UNAVAILABLE));
 
-    expect(client.openInvite).not.toHaveBeenCalled();
+    expect(client.openLink).not.toHaveBeenCalled();
   });
 
   it.each([
     ['once', openings(refused('ACCESS_DENIED')), 2, 'Finish'],
     ['not twice', openings(refused('ACCESS_DENIED'), refused('ACCESS_DENIED')), 2, 'Try again'],
-  ] as const)('reads the proof again %s where the first opening is refused', async (_, openInvite, calls, button) => {
-    const { client } = show({ openInvite });
+  ] as const)('reads the proof again %s where the first opening is refused', async (_, openLink, calls, button) => {
+    const { client } = show({ openLink });
 
     expect(await screen.findByRole('button', { name: button })).toBeTruthy();
-    expect(openInvite).toHaveBeenCalledTimes(calls);
+    expect(openLink).toHaveBeenCalledTimes(calls);
     expect(client.openSignIn).toHaveBeenCalledTimes(calls);
     expect(screen.queryByText('This setup timed out.')).toBeNull();
   });
 
   it.each([
-    ['on opening', { openInvite: vi.fn(async () => refused('NOT_FOUND')) }, false],
-    ['on Finish', { finishInvite: vi.fn(async () => refused('NOT_FOUND')) }, true],
-    ['on opening again', { openInvite: openings(ok(INVITE), refused('NOT_FOUND')), finishInvite: vi.fn(async () => invalid('enrolment-expired')) }, true],
+    ['on opening', { openLink: vi.fn(async () => refused('NOT_FOUND')) }, false],
+    ['on Finish', { finishLink: vi.fn(async () => refused('NOT_FOUND')) }, true],
+    ['on opening again', { openLink: openings(ok(INVITE), refused('NOT_FOUND')), finishLink: vi.fn(async () => invalid('enrolment-expired')) }, true],
   ] as const)('shows only that the invite is over, for a dead link %s', async (_, overrides, finish) => {
     const { user } = show(overrides);
     if (finish) {
@@ -288,7 +288,7 @@ describe('the invite page', () => {
     await waitFor(() => expect(alerts()).toBe(DEAD));
 
     expect(client.openSignIn).not.toHaveBeenCalled();
-    expect(client.openInvite).not.toHaveBeenCalled();
+    expect(client.openLink).not.toHaveBeenCalled();
     expect(router.state.location.hash).toBe('');
   });
 
@@ -296,12 +296,12 @@ describe('the invite page', () => {
     const { client, router } = show({}, '/invite');
     expect(await screen.findByText(REOPEN)).toBeTruthy();
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Join Example Bank (synthetic)'));
-    expect(client.openInvite).not.toHaveBeenCalled();
+    expect(client.openLink).not.toHaveBeenCalled();
 
     await act(() => router.navigate(`/invite#t=${OTHER}`));
 
     expect(await form()).toBeTruthy();
-    expect(client.openInvite).toHaveBeenCalledWith({ token: OTHER }, expect.anything());
+    expect(client.openLink).toHaveBeenCalledWith({ token: OTHER }, expect.anything());
     expect(router.state.location.hash).toBe('');
   });
 
@@ -333,13 +333,13 @@ describe('the invite page among the pages of the application', () => {
     const getMe = vi.fn<ApiClient['getMe']>(() => new Promise(() => undefined));
     const getAiStatus = vi.fn<ApiClient['getAiStatus']>(() => new Promise(() => undefined));
     const getSources = vi.fn<ApiClient['getSources']>(() => new Promise(() => undefined));
-    const openInvite = vi.fn<ApiClient['openInvite']>(async () => ok(INVITE));
-    const client = fakeClient({ getMe, getAiStatus, getSources, openSignIn: async () => ok(FACTS), openInvite });
+    const openLink = vi.fn<ApiClient['openLink']>(async () => ok(INVITE));
+    const client = fakeClient({ getMe, getAiStatus, getSources, openSignIn: async () => ok(FACTS), openLink });
     window.history.pushState(null, '', '/invite');
     render(<RouterProvider router={createMemoryRouter(appRoutes(client, createClientState()), { initialEntries: [`/invite#t=${TOKEN}`] })} />);
 
     await screen.findByRole('button', { name: 'Finish' });
-    expect(openInvite).toHaveBeenCalledTimes(1);
+    expect(openLink).toHaveBeenCalledTimes(1);
     expect([getMe, getAiStatus, getSources].map((read) => read.mock.calls.length)).toEqual([0, 0, 0]);
     window.history.pushState(null, '', '/');
   });
@@ -347,15 +347,27 @@ describe('the invite page among the pages of the application', () => {
 
 describe('the invite page of a deployment with synthetic data', () => {
   it('says so before anyone signs in, and only there', async () => {
-    show({ openSignIn: async () => ok({ ...FACTS, syntheticData: true }), openInvite: openings(ok(INVITE)) });
+    show({ openSignIn: async () => ok({ ...FACTS, syntheticData: true }), openLink: openings(ok(INVITE)) });
     await screen.findByRole('button', { name: 'Finish' });
     const badge = screen.getByText('Synthetic data');
     expect(badge.previousElementSibling).toBe(screen.getByRole('heading', { name: 'Join Example Bank (synthetic)' }));
     expect(screen.getAllByText('Synthetic data')).toHaveLength(1);
     cleanup();
 
-    show({ openInvite: openings(ok(INVITE)) });
+    show({ openLink: openings(ok(INVITE)) });
     await screen.findByRole('button', { name: 'Finish' });
     expect(screen.queryByText('Synthetic data')).toBeNull();
+  });
+});
+
+describe('a recovery link on the invite page', () => {
+  it.each([
+    ['for a new password', { purpose: 'password_reset', expiresAt: '2027-01-02T03:04:05.000Z' }],
+    ['for a new authenticator', { purpose: 'mfa_reset', expiresAt: '2027-01-02T03:04:05.000Z', authenticator: { key: KEY, uri: 'otpauth://totp/x' }, ticket: 'ticket-9' }],
+  ] as const)('%s is shown as a dead link, with no form', async (_kind, answer) => {
+    show({ openLink: vi.fn(async () => ok(answer)) });
+
+    await waitFor(() => expect(alerts()).toContain(DEAD));
+    expect(screen.queryByLabelText('Password')).toBeNull();
   });
 });

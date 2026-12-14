@@ -14,7 +14,8 @@ export interface CodeBoxesProps {
   readonly onChange: (digits: readonly string[]) => void;
   /** A submit found boxes empty. */
   readonly incomplete: boolean;
-  readonly describedBy: string;
+  /** The text that says which code is meant, where the page has one. */
+  readonly describedBy?: string | undefined;
   /** What is wrong with the code; it is said under the boxes, and they are marked. */
   readonly error?: string | undefined;
   /** What the boxes are called, where the page words it its own way. */
@@ -62,7 +63,7 @@ export function CodeBoxes({ digits, onChange, incomplete, describedBy, error, la
             key={index}
             ref={(element) => void (boxes.current[index] = element)}
             aria-label={SIGN_IN_COPY.digit(index + 1)}
-            aria-describedby={index === 0 ? (error === undefined ? describedBy : `${describedBy} ${errorId}`) : undefined}
+            aria-describedby={index === 0 ? [describedBy, error === undefined ? undefined : errorId].filter(Boolean).join(' ') || undefined : undefined}
             aria-invalid={incomplete ? digit === '' || undefined : error !== undefined || undefined}
             required
             inputMode="numeric"

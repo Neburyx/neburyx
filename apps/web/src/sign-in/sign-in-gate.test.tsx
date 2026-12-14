@@ -76,7 +76,7 @@ describe('the address to return to', () => {
     expect(ownPath(address, origin)).toBe(address);
   });
 
-  it.each(['https://elsewhere.example.test/', '//elsewhere.example.test/x', '/\\elsewhere.example.test', '/\t/elsewhere.example.test', 'javascript:alert(1)', 'investigations', '/signin', '/signin?ended', '/a/..//elsewhere.example.test', '', null])('does not follow %j', (address) => {
+  it.each(['https://elsewhere.example.test/', '//elsewhere.example.test/x', '/\\elsewhere.example.test', '/\t/elsewhere.example.test', 'javascript:alert(1)', 'investigations', '/signin', '/signin?ended', '/invite', '/recover', '/a/..//elsewhere.example.test', '', null])('does not follow %j', (address) => {
     expect(ownPath(address, origin)).toBeUndefined();
   });
 
@@ -87,7 +87,7 @@ describe('the address to return to', () => {
       return route.children === undefined ? (route.path === '*' ? [] : [path || '/']) : paths(route.children, path);
     });
     // the development pages are not part of a build, and nobody is sent back to the page of a one-time link
-    const unreachable = paths(pages).filter((path) => !path.startsWith('/dev/') && path !== '/invite').filter((path) => ownPath(path.replace(/:\w+\??/g, 'x'), origin) === undefined);
+    const unreachable = paths(pages).filter((path) => !path.startsWith('/dev/') && path !== '/invite' && path !== '/recover').filter((path) => ownPath(path.replace(/:\w+\??/g, 'x'), origin) === undefined);
     expect(unreachable).toEqual([]);
   });
 
