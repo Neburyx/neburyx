@@ -102,9 +102,10 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
     return sessions.issueFor(
       async (client) => (written = await writePerson(client, newId(), person))?.id,
       async (_client, transaction) => {
-        if (written === undefined || superseded()) return false;
+        if (written === undefined) return false;
         await writer.record({ actorId: written.id, actorRole: written.role, action: SIGN_IN_ACTION, result: 'success', traceId }, { transaction });
-        return true;
+        // asked last, and the commit follows: a start of this browser that came before wins, one that comes after does not undo it
+        return !superseded();
       },
     );
   };

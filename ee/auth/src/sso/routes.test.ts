@@ -48,7 +48,15 @@ function routes({ provider, limit, origin = 'https://nbx.example', throttle = un
         }),
     },
     newId: () => '0192f000-0000-7000-8000-000000000009',
-    durableAudit: () => (issueFor === undefined ? undefined : { record: async (event) => void events.push(event) }),
+    durableAudit: () =>
+      issueFor === undefined
+        ? undefined
+        : {
+            record: async (event) => {
+              events.push(event);
+              await record?.();
+            },
+          },
     audit: () => ({
       record: async (event) => {
         events.push(event);
@@ -228,20 +236,24 @@ describe('a second start while the first return is being answered', () => {
   };
   const failure = { actorId: ANONYMOUS_ACTOR_ID, actorRole: null, action: 'auth.signin', result: 'failed', traceId: TRACE };
 
-  it('gives the first no session and drops no cookie, though the provider accepts it', async () => {
-    const redeeming = gate();
-    let redemptions = 0;
+  it.each(['the code is being exchanged', 'its success is being recorded'])('gives the first no session and drops no cookie when the second starts while %s', async (moment) => {
+    const paused = gate();
+    let waiting = 0;
+    const pause = async () => {
+      waiting += 1;
+      if (waiting === 1) await paused.open;
+    };
     const provider: OidcProvider = {
       authorizationUrl: async ({ state }) => `https://id.example.test/auth?state=${state}`,
       redeem: async () => {
-        redemptions += 1;
-        await redeeming.open;
+        if (moment === 'the code is being exchanged') await pause();
         return { iss: 'https://id.example.test', sub: 'person-1', aud: 'neburyx', iat: 0, exp: 0 };
       },
     };
     let token: string | undefined = 'not asked';
     const { start, comeBack, events } = routes({
       provider,
+      ...(moment === 'its success is being recorded' ? { record: pause } : {}),
       issueFor: async (write, check) => {
         const client = { query: async () => ({ rows: [{ id: '0192f000-0000-7000-8000-000000000009', role: null }] }) };
         await write(client as never);
@@ -252,15 +264,15 @@ describe('a second start while the first return is being answered', () => {
     const first = await start();
 
     const answering = comeBack(stateOf(first), valueOf(first));
-    await vi.waitFor(() => expect(redemptions).toBe(1));
+    await vi.waitFor(() => expect(waiting).toBe(1));
     await start('192.0.2.1', valueOf(first));
-    redeeming.release();
+    paused.release();
     const answer = await answering;
 
     expect(token).toBeUndefined();
     expect(answer.redirect).toBe(`/signin?outcome=failed&traceId=${TRACE}`);
     expect(answer.cookies).toEqual([]);
-    expect(events).toEqual([failure]);
+    expect(events.at(-1)).toEqual(failure);
   });
 
   it('drops no cookie when the second starts while the first refusal is being recorded, and the second can be used', async () => {
