@@ -12,6 +12,21 @@ const providerAnswering = (answer: () => Promise<Response>, more: { readonly sco
 const discovering = (changes: Record<string, unknown> = {}, more: { readonly scopes?: readonly string[] } = {}) => providerAnswering(async () => Response.json({ ...metadata, ...changes }), more);
 
 describe('the address a sign-in starts at', () => {
+  it('is not built where the setting is the address of the metadata and names another issuer than it', async () => {
+    const provider = createOidcProvider({ settings: { ...settings, issuer: `${ISSUER}/.well-known/openid-configuration` }, clientSecret: 'synthetic-secret', fetch: async () => Response.json(metadata) });
+
+    await expect(provider.authorizationUrl(start).then(() => undefined, providerFailureCodeOf)).resolves.toBe('OIDC_ISSUER_REFUSED');
+  });
+
+  it('reads no more of an answer than its limit', async () => {
+    let sent = 0;
+    const endless = new ReadableStream<Uint8Array>({ pull: (controller) => { sent += 64 * 1024; controller.enqueue(new Uint8Array(64 * 1024)); } });
+    const provider = providerAnswering(async () => new Response(endless, { status: 200, headers: { 'content-type': 'application/json' } }));
+
+    await expect(provider.authorizationUrl(start).then(() => undefined, providerFailureCodeOf)).resolves.toBe('OIDC_RESPONSE_REFUSED');
+    expect(sent).toBeLessThan(2 * 1024 * 1024);
+  });
+
   it('asks for the code flow with PKCE and keeps the query the provider gave', async () => {
     const address = new URL(await discovering().authorizationUrl(start));
 

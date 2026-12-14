@@ -13,7 +13,9 @@ import { stringify } from 'yaml';
 import { clearRegisteredExtension } from '../profile/extension.js';
 import { rows, runInProcess, testPool } from '../testing/database.js';
 import { startPostgres, type TestPostgres } from '../testing/postgres.js';
+import { proxyTo, through } from '../testing/socket-proxy.js';
 import { startApi, stopApi, webRoot } from '../testing/start-api.js';
+import { TOTP_ENVIRONMENT, USER_BASED } from '../testing/totp-key.js';
 
 const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
 const HOST = 'localhost:8080';
@@ -160,7 +162,7 @@ describe('starting a sign-in at the provider', () => {
   });
 
   it('is unknown with accounts kept in the application', async () => {
-    const api = await running({ mode: 'user_based' });
+    const api = await running(USER_BASED, undefined, TOTP_ENVIRONMENT);
 
     const answer = await login(api.app, await before(api.app));
 
@@ -222,6 +224,22 @@ describe('too many starts', () => {
     expect(first[2]?.headers['set-cookie']).toBeUndefined();
     expect(other.statusCode).toBe(200);
     expect(await api.events()).toEqual([]);
+    await api.close();
+  });
+
+  it('are answered 429 as busy when everybody together is over the limit, whatever address they come from', async () => {
+    const api = await running({ ...ssoOf(idp.issuer), sign_in_limits: { per_address: 3, total: 10 } });
+    const headers = await before(api.app);
+    const from = (remoteAddress: string) => api.app.inject({ method: 'POST', url: '/v1/auth/oidc/login', headers, payload: {}, remoteAddress });
+    const admitted: number[] = [];
+    for (let made = 0; made < 10; made += 1) admitted.push((await from(`192.0.2.${1 + (made % 5)}`)).statusCode);
+
+    const refused = await from('192.0.2.200');
+
+    expect(admitted).toEqual(Array.from({ length: 10 }, () => 200));
+    expect(refused.statusCode).toBe(429);
+    expect(refused.json()).toMatchObject({ error: { code: 'RATE_LIMITED', details: { reason: 'busy' } } });
+    expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0);
     await api.close();
   });
 });
@@ -343,23 +361,26 @@ describe('coming back from the provider', () => {
 
   it('works through a trusted proxy that ends TLS', async () => {
     const api = await running(ssoOf(idp.issuer), { public_url: PROXIED, trusted_proxies: ['127.0.0.1'] });
-    const forwarded = { host: 'nbx.example', 'x-forwarded-proto': 'https' };
-    const facts = await api.app.inject({ url: '/v1/auth/sign-in', headers: { ...forwarded, 'x-neburyx-proof-request': '1' } });
-    const started = await login(api.app, { ...forwarded, origin: PROXIED, cookie: pairOf(cookiesOf(facts.headers['set-cookie']), '__Host-nbx_pre'), 'x-neburyx-proof': String(facts.headers['x-neburyx-proof']) });
+    await api.app.listen({ port: 0, host: '127.0.0.1' });
+    const proxy = await proxyTo((api.app.server.address() as AddressInfo).port, () => 'https', () => '192.0.2.7');
+    const facts = await through(proxy.port, '/v1/auth/sign-in', { 'x-neburyx-proof-request': '1' });
+    const started = await through(proxy.port, '/v1/auth/oidc/login', { origin: PROXIED, cookie: pairOf(cookiesOf(facts.headers['set-cookie']), '__Host-nbx_pre'), 'x-neburyx-proof': String(facts.headers['x-neburyx-proof']) }, {});
     expect(cookiesOf(started.headers['set-cookie'])).toEqual([expect.stringMatching(/^__Host-nbx_oidc=[^;]+; Path=\/; Max-Age=600; HttpOnly; Secure; SameSite=Lax$/)]);
-    const address = new URL(await testBrowser(idp.issuer).signIn(started.json<{ authorizationUrl: string }>().authorizationUrl, 'vik.viewer'));
+    const { authorizationUrl } = JSON.parse(started.body) as { authorizationUrl: string };
+    const address = new URL(await testBrowser(idp.issuer).signIn(authorizationUrl, 'vik.viewer'));
     expect(address.origin).toBe(PROXIED);
 
-    const answer = await api.app.inject({ url: `${address.pathname}${address.search}`, headers: { ...forwarded, cookie: pairOf(cookiesOf(started.headers['set-cookie']), '__Host-nbx_oidc') } });
+    const answer = await through(proxy.port, `${address.pathname}${address.search}`, { cookie: pairOf(cookiesOf(started.headers['set-cookie']), '__Host-nbx_oidc') });
 
-    expect([answer.statusCode, answer.headers['location']]).toEqual([303, '/']);
+    expect([answer.status, answer.headers['location']]).toEqual([303, '/']);
     const session = pairOf(cookiesOf(answer.headers['set-cookie']), '__Host-nbx_session');
-    expect((await api.app.inject({ url: '/v1/me', headers: { ...forwarded, cookie: session } })).statusCode).toBe(200);
+    expect((await through(proxy.port, '/v1/me', { cookie: session })).status).toBe(200);
+    proxy.server.close();
     await api.close();
   });
 
   it('is unknown with accounts kept in the application', async () => {
-    const api = await running({ mode: 'user_based' });
+    const api = await running(USER_BASED, undefined, TOTP_ENVIRONMENT);
 
     expect((await api.app.inject({ url: '/v1/auth/oidc/callback?state=x', headers: { host: HOST } })).statusCode).toBe(404);
     await api.close();

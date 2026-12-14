@@ -149,10 +149,12 @@ auth:
     issuer: "https://id.example.com"
     client_id: neburyx
     client_secret_env: NEBURYX_OIDC_CLIENT_SECRET
+server:
+  public_url: "https://neburyx.example.com"
 sources: []
 ```
 
-At the provider, register `<public URL>/v1/auth/oidc/callback` as the redirect address, where `<public URL>` is the address people open the installation at. The server does not start when the variable is unset or empty. It does not call the provider at start, so a provider that is down does not stop it.
+At the provider, register `<public URL>/v1/auth/oidc/callback` as the redirect address, where `<public URL>` is `server.public_url`, the address people open the installation at. The server does not start when the variable is unset or empty. It does not call the provider at start, so a provider that is down does not stop it.
 
 ```yaml
 auth:

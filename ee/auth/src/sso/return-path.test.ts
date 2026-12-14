@@ -2,11 +2,28 @@ import { describe, expect, it } from 'vitest';
 import { returnPathOf } from './return-path.js';
 
 const ORIGIN = 'https://nbx.example';
-const INVESTIGATION = '/investigations/0192f000-0000-7000-8000-000000000001';
+const INVESTIGATION = '/explore/0192f000-0000-7000-8000-000000000001';
 
 describe('the page a person is sent back to', () => {
-  it.each(['/', INVESTIGATION, `${INVESTIGATION}?view=2#node`, '/claims/entity/person/P-1', '/search?q=a%20b', '/v1x', '/signing', '/investigations/a/../b'])('keeps %s as a page of the app', (asked) => {
+  it.each([
+    '/',
+    INVESTIGATION,
+    `${INVESTIGATION}?view=2`,
+    '/investigations',
+    '/search?source=banking-demo&q=a%20b',
+    '/patterns',
+    '/sources',
+    '/assistant',
+    '/assistant/0192f000-0000-7000-8000-000000000001',
+    '/explore',
+    '/claims/entity/person/P-1',
+    '/search/../sources',
+  ])('keeps %s as a page of the app', (asked) => {
     expect(returnPathOf(asked, ORIGIN)).toBe(new URL(asked, ORIGIN).href.slice(ORIGIN.length));
+  });
+
+  it('keeps the page and drops its fragment', () => {
+    expect(returnPathOf(`${INVESTIGATION}?view=2#node`, ORIGIN)).toBe(`${INVESTIGATION}?view=2`);
   });
 
   it.each([
@@ -31,6 +48,14 @@ describe('the page a person is sent back to', () => {
     '/x/../v1/me',
     '/signin',
     '/signin/local',
+    '/invite',
+    '/invite#link-secret',
+    '/invite/entity/a/b',
+    '/v1/entity/person/P-1',
+    '/nowhere',
+    '/investigations/0192f000-0000-7000-8000-000000000001',
+    '/signing',
+    '/dev/fixture',
     '/healthz',
     '/readyz',
     '/%zz',

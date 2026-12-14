@@ -3,6 +3,8 @@ import * as client from 'openid-client';
 
 const CALL_TIMEOUT_SECONDS = 5;
 const CLOCK_TOLERANCE_SECONDS = 60;
+/** Far more than a discovery document, a token answer or a set of keys takes. */
+const MAX_RESPONSE_BYTES = 1024 * 1024;
 const STANDARD_SCOPES = ['openid', 'profile', 'email'];
 const USED_ENDPOINTS = ['authorization_endpoint', 'token_endpoint', 'jwks_uri'] as const;
 
@@ -57,6 +59,22 @@ export function providerFailureCodeOf(error: unknown): string {
   return chainOf(error).map(codeIn).find((code) => code !== undefined) ?? 'UNKNOWN';
 }
 
+/** Reads an answer of the provider no further than the limit: the time limit alone leaves the memory it takes without one. */
+function bounded(send: client.CustomFetch): client.CustomFetch {
+  return async (url, options) => {
+    const response = await send(url, options);
+    if (response.body === null) return response;
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.byteLength;
+      if (size > MAX_RESPONSE_BYTES) throw Object.assign(new Error('the provider answered with more than is read'), { code: 'OIDC_RESPONSE_REFUSED' });
+      chunks.push(chunk);
+    }
+    return new Response(Buffer.concat(chunks), { status: response.status, statusText: response.statusText, headers: response.headers });
+  };
+}
+
 /** The method the provider says it takes; one that says nothing takes `client_secret_basic`. */
 function clientAuthentication(secret: string): client.ClientAuth {
   const basic = client.ClientSecretBasic(secret);
@@ -78,9 +96,15 @@ export function createOidcProvider({ settings, clientSecret, fetch }: { readonly
       timeout: CALL_TIMEOUT_SECONDS,
       // the ID token's signature is checked even though it arrives over TLS; `http` is a provider on this machine only
       execute: [client.enableNonRepudiationChecks, ...(issuer.protocol === 'http:' ? [client.allowInsecureRequests] : [])],
-      ...(fetch === undefined ? {} : { [client.customFetch]: fetch }),
+      [client.customFetch]: bounded(fetch ?? ((url, options) => globalThis.fetch(url, options as RequestInit))),
     });
     const metadata = configuration.serverMetadata();
+    // the library does not compare the two for a setting that is itself the address of the metadata
+    if (new URL(metadata.issuer).href !== issuer.href) throw Object.assign(new Error('the provider names another issuer than the configured one'), { code: 'OIDC_ISSUER_REFUSED' });
+    const methods = metadata.token_endpoint_auth_methods_supported;
+    if (methods !== undefined && !methods.includes('client_secret_basic') && !methods.includes('client_secret_post')) {
+      throw Object.assign(new Error('the provider takes no client secret the way it is sent here'), { code: 'OIDC_CLIENT_AUTH_REFUSED' });
+    }
     for (const name of USED_ENDPOINTS) {
       const endpoint = metadata[name];
       if (endpoint === undefined || !isProviderAddress(endpoint)) throw Object.assign(new Error(`the provider's ${name} is not an address that may be used`), { code: ENDPOINT_REFUSED });

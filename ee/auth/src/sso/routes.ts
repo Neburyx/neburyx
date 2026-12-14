@@ -28,7 +28,7 @@ export interface SsoRouteOptions {
   readonly publicOrigin: string;
   readonly provider: OidcProvider;
   readonly pending: PendingSignIns;
-  /** The limits on attempts, so that one client cannot take every place a started sign-in may hold. */
+  /** The limits on attempts, which at their defaults keep one client from taking every place a started sign-in may hold. */
   readonly throttle: SignInThrottle;
   readonly sessions: Pick<SessionStore, 'issueFor'>;
   /** Makes the id of a person the sign-in creates. */
@@ -43,11 +43,19 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
   const https = publicOrigin.startsWith('https:');
   const redirectUri = `${publicOrigin}${CALLBACK_PATH}`;
 
+  /** The callbacks under way, by the binding they presented; marked when the same browser starts again. */
+  const answering = new Map<string, { superseded: boolean }>();
+
   const recordFailure = async (traceId: string): Promise<void> => {
     const lost = () => logger()?.warn({ event: 'identity.audit_failed' }, 'a failed sign-in could not be recorded');
     const sink = audit();
     if (sink === undefined) lost();
     else await sink.record({ actorId: ANONYMOUS_ACTOR_ID, actorRole: null, action: SIGN_IN_ACTION, result: 'failed', traceId }).catch(lost);
+  };
+
+  const bindingOf = (headers: Parameters<SignInRoute['handler']>[0]['headers']): string | undefined => {
+    const cookie = headers['cookie'];
+    return readBindingValue(typeof cookie === 'string' ? cookie : undefined, https);
   };
 
   const login: SignInRoute = {
@@ -56,7 +64,7 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
     permission: 'public',
     requestSchema: ssoLoginRequestSchema,
     responseSchema: ssoLoginResponseSchema,
-    handler: async ({ body, clientAddress, traceId }) => {
+    handler: async ({ headers, body, clientAddress, traceId }) => {
       const admission = await throttle.admit({ clientAddress });
       if (!admission.admitted) {
         // the limit on everybody is the server being busy, not this person asking too often
@@ -77,6 +85,9 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
         return answer({ outcome, traceId });
       }
       if (!(await pending.add(state, { bindingHash: bindingHashOf(binding), nonce, verifier, returnPath }))) return busy;
+      const previous = bindingOf(headers);
+      const earlier = previous === undefined ? undefined : answering.get(bindingHashOf(previous));
+      if (earlier !== undefined) earlier.superseded = true;
       return { ...answer({ outcome: 'redirect', authorizationUrl }), cookies: [bindingCookie(binding, https)] };
     },
   };
@@ -104,36 +115,42 @@ export function createSsoRoutes({ publicOrigin, provider, pending, throttle, ses
     permission: 'public',
     query: callbackQuerySchema,
     handler: async ({ headers, query, traceId }) => {
-      const cookie = headers['cookie'];
-      const binding = readBindingValue(typeof cookie === 'string' ? cookie : undefined, https);
+      const binding = bindingOf(headers);
       const { state } = callbackQuerySchema.parse(query);
       const held = binding === undefined || typeof state !== 'string' ? undefined : await pending.take(state, bindingHashOf(binding));
-      // only the callback that used a sign-in up drops the cookie; a later sign-in's cookie is left alone
-      const cleared = held === undefined ? [] : [clearedBindingCookie(https)];
+      const taken = held === undefined ? undefined : held.bindingHash;
+      const flight = { superseded: false };
+      if (taken !== undefined) answering.set(taken, flight);
+      // only the callback that used a sign-in up drops the cookie, and not once this browser has started another: both have one name
+      const cleared = () => (taken === undefined || flight.superseded ? [] : [clearedBindingCookie(https)]);
       const refused = async (stage: 'state' | 'response' | 'provider' | 'person' | 'store', error?: unknown) => {
         const outcome = stage === 'provider' ? providerOutcomeOf(error) : 'failed';
         logger()?.warn({ event: 'identity.sign_in_failed', stage, outcome, traceId, ...(error === undefined ? {} : { code: providerFailureCodeOf(error) }) }, 'a sign-in did not complete');
         await recordFailure(traceId);
-        return { redirect: `${SIGN_IN_PAGE}?${new URLSearchParams({ outcome, traceId }).toString()}`, cookies: cleared };
+        return { redirect: `${SIGN_IN_PAGE}?${new URLSearchParams({ outcome, traceId }).toString()}`, cookies: cleared() };
       };
 
-      if (held === undefined || typeof state !== 'string') return refused('state');
-      const returned = singleParameters(query);
-      if (returned === undefined) return refused('response');
-      let claims;
       try {
-        claims = await provider.redeem({ redirectUri, returned, state, nonce: held.nonce, verifier: held.verifier });
-      } catch (error) {
-        return refused('provider', error);
+        if (held === undefined || typeof state !== 'string') return refused('state');
+        const returned = singleParameters(query);
+        if (returned === undefined) return refused('response');
+        let claims;
+        try {
+          claims = await provider.redeem({ redirectUri, returned, state, nonce: held.nonce, verifier: held.verifier });
+        } catch (error) {
+          return refused('provider', error);
+        }
+        let token;
+        try {
+          token = await signIn(claims, traceId);
+        } catch (error) {
+          return refused('store', error);
+        }
+        if (token === undefined) return refused('person');
+        return { redirect: held.returnPath, cookies: [setCookie('session', token, https), ...cleared()] };
+      } finally {
+        if (taken !== undefined) answering.delete(taken);
       }
-      let token;
-      try {
-        token = await signIn(claims, traceId);
-      } catch (error) {
-        return refused('store', error);
-      }
-      if (token === undefined) return refused('person');
-      return { redirect: held.returnPath, cookies: [setCookie('session', token, https), ...cleared] };
     },
   };
 

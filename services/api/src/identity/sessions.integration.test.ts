@@ -1,5 +1,4 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, request as httpRequest, type IncomingHttpHeaders, type OutgoingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,6 +16,7 @@ import { clearRegisteredExtension } from '../profile/extension.js';
 import { rows, runInProcess, testPool } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { authBlockOf, SSO_SECRET_ENV } from '../testing/sign-in-mapping.js';
+import { proxyTo, through } from '../testing/socket-proxy.js';
 import { startApi, stopApi, webRoot } from '../testing/start-api.js';
 import { TOTP_ENVIRONMENT, USER_BASED } from '../testing/totp-key.js';
 
@@ -288,35 +288,6 @@ function buildThatSignsIn(issue: (refuse: boolean) => Promise<string | undefined
   };
   return { extensionLoader: { ...SIGN_IN_BUILD.extensionLoader, loadIdentity } };
 }
-
-/** A reverse proxy on a socket that ends the browser's connection, as `proto` says, and passes it on over http. */
-async function proxyTo(port: number, proto: () => string, hop: () => string): Promise<{ readonly server: Server; readonly port: number }> {
-  const server = createServer((incoming, outgoing) => {
-    const sent = incoming.headers['x-forwarded-for'];
-    const headers = { ...incoming.headers, 'x-forwarded-proto': proto(), 'x-forwarded-for': sent === undefined ? hop() : `${String(sent)}, ${hop()}` };
-    incoming.pipe(httpRequest({ host: '127.0.0.1', port, method: incoming.method, path: incoming.url, headers }, (answer) => {
-      outgoing.writeHead(answer.statusCode ?? 502, answer.headers);
-      answer.pipe(outgoing);
-    }));
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  return { server, port: (server.address() as AddressInfo).port };
-}
-
-interface Answered {
-  readonly status: number;
-  readonly headers: IncomingHttpHeaders;
-}
-
-const through = (port: number, path: string, headers: OutgoingHttpHeaders, body?: unknown): Promise<Answered> =>
-  new Promise((resolve, reject) => {
-    const sent = httpRequest({ host: '127.0.0.1', port, path, method: body === undefined ? 'GET' : 'POST', headers: { host: 'nbx.example', ...headers, ...(body === undefined ? {} : { 'content-type': 'application/json' }) } }, (answer) => {
-      answer.resume();
-      answer.on('end', () => resolve({ status: answer.statusCode ?? 0, headers: answer.headers }));
-    });
-    sent.on('error', reject);
-    sent.end(body === undefined ? undefined : JSON.stringify(body));
-  });
 
 describe('a sign-in through a reverse proxy on a socket', () => {
   it('makes a session whose cookie the next requests carry, and reports the hop the proxy saw', async () => {

@@ -207,11 +207,13 @@ export function buildOpenApiDocument(
           operationId: 'startSingleSignOn',
           summary: 'Start a sign-in at the identity provider',
           description: 'Public. Registered only in the sso mode. The request carries the pre-session cookie, its proof and the public origin. The answer gives the provider\'s address for the code flow with PKCE and sets the cookie that binds the sign-in to this browser for 10 minutes, or says why there is none, with the reference support finds it by.',
+          parameters: [{ name: 'x-neburyx-proof', in: 'header', required: true, description: 'The proof given with the pre-session cookie', schema: { type: 'string' } }],
           requestBody: { required: true, content: jsonBody('SsoLoginRequest') },
           responses: {
             '200': { description: 'The address to go to (redirect), or failed, timeout or busy with a trace ID', content: jsonBody('SsoLoginResponse') },
             '400': { description: 'A body that is not the request: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
             '403': { description: 'The pre-session cookie, its proof or the origin is missing or wrong, or the connection may not carry a sign-in (ACCESS_DENIED)', content: jsonBody('ErrorResponse') },
+            '415': { description: 'The media type of the body is not supported (UNSUPPORTED_MEDIA_TYPE)', content: jsonBody('ErrorResponse') },
             '429': { description: 'Refused by a limit on attempts, before anything is asked of the identity provider: of this address (RATE_LIMITED), or of everybody (reason busy). retryAfterMs and Retry-After say how long to wait', headers: RETRY_AFTER_HEADER, content: jsonBody('ErrorResponse') },
           },
         },
@@ -223,7 +225,7 @@ export function buildOpenApiDocument(
           description: 'Public. Registered only in the sso mode. The provider sends the browser here, so no proof is asked for: the state and the cookie of the sign-in are what is checked. It takes whatever parameters the provider adds and always answers with a redirect: into the app with the session cookie, or to the sign-in page with the outcome (failed or timeout) and a trace ID.',
           parameters: ['state', 'code', 'iss', 'session_state', 'error'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'string' } })),
           responses: {
-            '303': { description: 'Signed in, or not signed in; the Location header says which' },
+            '303': { description: 'Signed in, or not signed in; the Location header says which', headers: { Location: { description: 'The page of the app, or the sign-in page with the outcome and the trace ID', schema: { type: 'string' } } } },
             '403': { description: 'The connection may not carry a sign-in (ACCESS_DENIED)', content: jsonBody('ErrorResponse') },
           },
         },

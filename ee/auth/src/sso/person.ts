@@ -6,6 +6,8 @@ const MAX_NAME = 255;
 const MAX_EMAIL = 320;
 const EMAIL = /^[^\s@]+@[^\s@]+$/;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+/** Half of a character, which is stored as another one. */
+const LONE_SURROGATE = /\p{Surrogate}/u;
 
 export interface SignedInPerson {
   readonly issuer: string;
@@ -19,14 +21,15 @@ export interface WrittenPerson {
   readonly role: 'administrator' | 'investigator' | 'viewer' | null;
 }
 
-const usableName = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '' && [...value].length <= MAX_NAME && !CONTROL.test(value);
+const usableName = (value: unknown): value is string => typeof value === 'string' && !LONE_SURROGATE.test(value) && value.trim() !== '' && [...value].length <= MAX_NAME && !CONTROL.test(value);
 
 /** Undefined when the token names no subject that can be kept. */
 export function personOf(claims: IdTokenClaims): SignedInPerson | undefined {
   const { iss, sub, name, preferred_username: preferred, email } = claims;
-  if (sub === '' || [...sub].length > MAX_SUBJECT || sub.includes('\u0000')) return undefined;
+  // two subjects that differ only in such a half would be one account
+  if (sub === '' || LONE_SURROGATE.test(sub) || [...sub].length > MAX_SUBJECT || sub.includes('\u0000')) return undefined;
   const displayName = [name, preferred].find(usableName) ?? sub;
-  const usable = typeof email === 'string' && email.length <= MAX_EMAIL && EMAIL.test(email) && !CONTROL.test(email);
+  const usable = typeof email === 'string' && !LONE_SURROGATE.test(email) && email.length <= MAX_EMAIL && EMAIL.test(email) && !CONTROL.test(email);
   return { issuer: iss, subject: sub, displayName, email: usable ? email : null };
 }
 

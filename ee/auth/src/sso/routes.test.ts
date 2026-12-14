@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { ANONYMOUS_ACTOR_ID, type AuditEvent, type SignInAnswer } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createPendingSignIns, type PendingSignIns } from './pending.js';
 import { createOidcProvider, type OidcProvider } from './provider.js';
 import { createSsoRoutes } from './routes.js';
@@ -50,7 +50,7 @@ function routes({ provider, limit, origin = 'https://nbx.example', throttle = un
     logger: () => ({ warn: (fields, message) => logged.push([fields, message]) }),
   });
   if (login === undefined || callback === undefined) throw new Error('no sign-in routes');
-  const start = (clientAddress = '192.0.2.1'): Promise<SignInAnswer> => login.handler({ method: 'POST', headers: {}, traceId: TRACE, body: {}, clientAddress });
+  const start = (clientAddress = '192.0.2.1', cookie?: string): Promise<SignInAnswer> => login.handler({ method: 'POST', headers: cookie === undefined ? {} : { cookie: `__Host-nbx_oidc=${cookie}` }, traceId: TRACE, body: {}, clientAddress });
   const comeBack = (state: string, cookie: string) => callback.handler({ method: 'GET', headers: { cookie: `__Host-nbx_oidc=${cookie}` }, traceId: TRACE, query: { state, code: 'synthetic-code' } });
   return { start, comeBack, events, asked, kept, logged, sessionsAsked: () => sessionsAsked };
 }
@@ -207,5 +207,51 @@ describe('a callback that holds no live sign-in', () => {
     expect(redeemed).toHaveLength(before.redeemed);
     expect(sessionsAsked()).toBe(0);
     expect(events.slice(before.events)).toEqual([{ actorId: ANONYMOUS_ACTOR_ID, actorRole: null, action: 'auth.signin', result: 'failed', traceId: TRACE }]);
+  });
+});
+
+describe('a second start while the first return is being answered', () => {
+  it('keeps the second browser cookie: the first answer drops none, and the second sign-in can be used', async () => {
+    let release = () => undefined as void;
+    const redeeming = new Promise<void>((resolve) => (release = resolve));
+    let redemptions = 0;
+    const provider: OidcProvider = {
+      authorizationUrl: async ({ state }) => `https://id.example.test/auth?state=${state}`,
+      redeem: async () => {
+        redemptions += 1;
+        if (redemptions === 1) await redeeming;
+        throw new Error('synthetic refusal');
+      },
+    };
+    const { start, comeBack } = routes({ provider });
+    const stateOf = (answer: SignInAnswer) => new URL((answer.body as { authorizationUrl: string }).authorizationUrl).searchParams.get('state') ?? '';
+    const valueOf = (answer: SignInAnswer) => answer.cookies?.[0]?.value ?? '';
+    const first = await start();
+
+    const answering = comeBack(stateOf(first), valueOf(first));
+    await vi.waitFor(() => expect(redemptions).toBe(1));
+    const second = await start('192.0.2.1', valueOf(first));
+    release();
+
+    expect((await answering).cookies).toEqual([]);
+    expect((await comeBack(stateOf(second), valueOf(second))).cookies).toEqual([expect.objectContaining({ name: '__Host-nbx_oidc', maxAgeSeconds: 0 })]);
+    expect(redemptions).toBe(2);
+  });
+});
+
+describe('a subject that cannot be stored as it is', () => {
+  it('is refused with no row asked for and no session', async () => {
+    const provider: OidcProvider = {
+      authorizationUrl: async ({ state }) => `https://id.example.test/auth?state=${state}`,
+      redeem: async () => ({ iss: 'https://id.example.test', sub: 'person-\ud800', aud: 'neburyx', iat: 0, exp: 0 }),
+    };
+    const { start, comeBack, sessionsAsked } = routes({ provider });
+    const started = await start();
+    const state = new URL((started.body as { authorizationUrl: string }).authorizationUrl).searchParams.get('state') ?? '';
+
+    const answer = await comeBack(state, started.cookies?.[0]?.value ?? '');
+
+    expect(answer.redirect).toBe(`/signin?outcome=failed&traceId=${TRACE}`);
+    expect(sessionsAsked()).toBe(0);
   });
 });
