@@ -152,6 +152,7 @@ class Operator {
 }
 
 interface Joined {
+  readonly id: string;
   readonly key: string;
   /** The code step last used, which is not taken again. */
   readonly step: number;
@@ -168,12 +169,12 @@ const forPerson = (command: string, person: typeof JORDAN, role: Role = 'adminis
   command.replace(JORDAN.displayName, person.displayName).replace(JORDAN.name, person.name).replace('--role administrator', `--role ${role}`);
 
 /** The sign-in of a person who has joined, as the sign-in page sends it: the password step, then the code step. */
-async function signIn(send: Send, origin: URL, person: typeof JORDAN, code: string): Promise<Reply> {
+async function signIn(send: Send, origin: URL, person: typeof JORDAN, code: () => string): Promise<Reply> {
   const before = await factsOf(send);
   const headers = proofHeaders(origin, before);
   const first = await send('/v1/auth/local/login', { method: 'POST', headers, body: { name: person.name, password: PASSWORD } });
   expect(first.status, first.body).toBe(200);
-  return send('/v1/auth/local/mfa', { method: 'POST', headers, body: { challenge: localLoginResponseSchema.parse(JSON.parse(first.body)).challenge, code } });
+  return send('/v1/auth/local/mfa', { method: 'POST', headers, body: { challenge: localLoginResponseSchema.parse(JSON.parse(first.body)).challenge, code: code() } });
 }
 
 async function factsOf(send: Send): Promise<Reply> {
@@ -212,7 +213,7 @@ async function joinAndSignIn(send: Send, origin: URL, link: string, person = JOR
   expect(joined.status, joined.body).toBeLessThan(300);
   expect((await post('/v1/auth/local/links/redeem', { token })).status, 'the link works once').toBe(404);
 
-  const second = await signIn(send, origin, person, totpCode(fromBase32(authenticator.key), step + 1));
+  const second = await signIn(send, origin, person, () => totpCode(fromBase32(authenticator.key), step + 1));
   expect(second.status, second.body).toBe(204);
   expectCookie(before, https ? '__Host-nbx_pre' : 'nbx_pre', https);
   expectCookie(second, https ? '__Host-nbx_session' : 'nbx_session', https);
@@ -222,7 +223,7 @@ async function joinAndSignIn(send: Send, origin: URL, link: string, person = JOR
   expect(me.status, me.body).toBe(200);
   expect(meResponseSchema.parse(JSON.parse(me.body))).toMatchObject({ identityMode: 'user_based', principal: { role: invitedAs, displayName: person.displayName } });
   expect((await send('/v1/me')).status, 'a request with no session').toBe(401);
-  return { key: authenticator.key, step: step + 1, session };
+  return { id: meResponseSchema.parse(JSON.parse(me.body)).principal.id, key: authenticator.key, step: step + 1, session };
 }
 
 /** What a browser needs of a cookie, which the requests of this file would not: it reaches the application through the proxy with these attributes. */
@@ -239,6 +240,12 @@ const inviteLink = (output: string): string => {
   if (link === undefined) throw new Error('the invite command printed no link');
   return link;
 };
+
+/** The invite page's first request: what an invite link opens, without using it. */
+async function opening(send: Send, origin: URL, link: string): Promise<Reply> {
+  const headers = proofHeaders(origin, await factsOf(send));
+  return send('/v1/auth/local/links/redeem', { method: 'POST', headers, body: { token: new URLSearchParams(new URL(link).hash.slice(1)).get('t') } });
+}
 
 /** A command of the guide that the application refuses, with what it says. */
 async function refusalOf(operator: Operator, command: string): Promise<string> {
@@ -275,27 +282,33 @@ describe('docs/identity.md over loopback', () => {
 
     // the accounts: the only Administrator stays, a second person is stopped, let back in, then given another role
     expect(await refusalOf(operator, identityBlock('disable'))).toContain('this is the last active Administrator');
-    await operator.run(forPerson(identityBlock('invite'), ALEX, 'investigator'));
-    await operator.run(forPerson(identityBlock('disable'), ALEX));
+    expect((await send('/v1/me', { headers: { cookie: jordan.session } })).status, 'after the refusal').toBe(200);
+    const seen = inviteLink(await operator.run(forPerson(identityBlock('invite'), ALEX, 'investigator')));
+    expect((await opening(send, origin, seen)).status, 'the invite before it is revoked').toBe(200);
+    expect(await operator.run(forPerson(identityBlock('disable'), ALEX))).toMatch(/invite \S+ is revoked/);
+    expect((await opening(send, origin, seen)).status, 'the invite once revoked').toBe(404);
     const alex = await joinAndSignIn(send, origin, inviteLink(await operator.run(forPerson(identityBlock('invite'), ALEX, 'investigator'))), ALEX, 'investigator');
     const asAlex = (session: string) => send('/v1/me', { headers: { cookie: session } });
-    await operator.run(forPerson(identityBlock('disable'), ALEX));
+    expect(await operator.run(forPerson(identityBlock('disable'), ALEX))).toMatch(/account \S+ is disabled/);
     expect((await asAlex(alex.session)).status, 'a sign-in of a disabled person').toBe(401);
     await operator.run(forPerson(identityBlock('enable'), ALEX));
     expect((await asAlex(alex.session)).status, 'enabling gives no sign-in back').toBe(401);
     await vi.waitFor(() => expect(totpStepAt(new Date())).toBeGreaterThan(alex.step), { timeout: READY_TIMEOUT_MS * 2, interval: 1_000 });
-    const back = await signIn(send, origin, ALEX, totpCode(fromBase32(alex.key), totpStepAt(new Date())));
+    const back = await signIn(send, origin, ALEX, () => totpCode(fromBase32(alex.key), totpStepAt(new Date())));
     expect(back.status, back.body).toBe(204);
+    const again = await asAlex(cookieOf(back, 'nbx_session'));
+    expect(meResponseSchema.parse(JSON.parse(again.body)).principal.id, 'the same account').toBe(alex.id);
 
     await operator.run(forPerson(identityBlock('disable'), ALEX));
-    await joinAndSignIn(send, origin, inviteLink(await operator.run(forPerson(identityBlock('invite'), ALEX, 'viewer'))), ALEX, 'viewer');
+    const viewer = await joinAndSignIn(send, origin, inviteLink(await operator.run(forPerson(identityBlock('invite'), ALEX, 'viewer'))), ALEX, 'viewer');
+    expect(viewer.id, 'a new account').not.toBe(alex.id);
 
     // the key is lost: a code never used before is now refused, and the guide's way back ends signed in
     operator.write('source.env', operator.read('source.env').toString('utf8').replace(/^NEBURYX_TOTP_KEY=.*\n/m, ''), 0o600);
     await operator.run(identityBlock('key'));
     await operator.run(identityBlock('restart'));
     await vi.waitFor(() => expect(totpStepAt(new Date())).toBeGreaterThan(jordan.step), { timeout: READY_TIMEOUT_MS * 2, interval: 1_000 });
-    const refused = await signIn(send, origin, JORDAN, totpCode(fromBase32(jordan.key), totpStepAt(new Date())));
+    const refused = await signIn(send, origin, JORDAN, () => totpCode(fromBase32(jordan.key), totpStepAt(new Date())));
     expect(errorResponseSchema.parse(JSON.parse(refused.body)).error, refused.body).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'sign-in-failed' } });
     expect(refused.headers['set-cookie'] ?? []).not.toEqual(expect.arrayContaining([expect.stringMatching(/^nbx_session=[^;]+/)]));
 

@@ -44,12 +44,7 @@ docker compose up --wait --force-recreate api
 ```
 
 2. Issue an [invite](#issue-an-invite) for a new Administrator under a sign-in name that is not in use. Have that person join **and sign in** before you go on: the last active Administrator cannot be disabled.
-3. For each old account, run the command below with its sign-in name in place of `jordan.example`, then invite the same name again with the role the person should have, and have the person join again:
-
-<!-- identity:disable -->
-```bash
-docker compose run --rm --no-deps api admin disable jordan.example
-```
+3. For each old account, run the [disable command](#disable-or-let-a-person-back-in) with its sign-in name, then invite the same name again with the role the person should have, and have the person join again.
 
 A person who is already signed in stays signed in until the sign-in ends by itself or the account is disabled. What a person saved stays with the old account.
 
@@ -226,7 +221,11 @@ docker compose run --rm --no-deps api admin invite --role administrator --name "
 
 It prints a link to `public_url` that works **once, for 24 hours, for whoever holds it**. Send it to the person on a channel you trust, and give them their sign-in name separately. A sign-in name is 3 to 64 of the letters `a` to `z`, digits and `. _ @ -`; capitals are accepted and stored as small letters. `--name` is the name shown in the application, and `--email` records an address. `--role` is `administrator`, `investigator` or `viewer`; use the same command for every later person.
 
-If the link is lost, the sign-in name stays taken until the invite expires. To stop an invite that may have been seen, or one that is lost and whose name you need now, run `docker compose run --rm --no-deps api admin disable jordan.example`, then invite again. If someone else has already used the link, the same command disables the account they made; where that account is the only active Administrator, first [invite a replacement](#change-a-role-or-replace-a-lost-password-or-authenticator) under another name.
+If the link is lost, the sign-in name stays taken until the invite expires. To stop an invite that may have been seen, or one that is lost and whose name you need now, [disable](#disable-or-let-a-person-back-in) the sign-in name, and read the answer:
+
+- `invite … is revoked`: nobody had used the link. Invite again.
+- `account … is disabled`: the link had been used, and the account it made is now disabled. If the right person had used it, [let them back in](#disable-or-let-a-person-back-in); otherwise invite again.
+- A refusal because it is the last active Administrator: the account stays active. [Invite a replacement](#change-a-role-or-replace-a-lost-password-or-authenticator) under another name, and until you have disabled this account let only people you trust reach the application.
 
 ## Join and sign in
 
@@ -265,18 +264,27 @@ A change to the mapping file applies after `docker compose restart api`. A sign-
 
 ## Manage accounts
 
-Accounts are managed from the host, from `deploy/compose` with the stack up. No page of the application manages them.
+Accounts are managed from the host, from `deploy/compose` with the stack up. No page of the application and no HTTP request manages them. If a sign-in name starts with `-`, write `--` before it in these commands.
 
 **Add a person** with the [invite command](#issue-an-invite), giving the role in `--role`.
 
-**Shut a person out** with the [disable command](#if-the-key-is-lost-or-changed), with their sign-in name. It ends every sign-in of theirs and revokes an open invite of the name; what they saved is kept. **Let them back in** with:
+### Disable, or let a person back in
+
+To shut a person out, run this with their sign-in name:
+
+<!-- identity:disable -->
+```bash
+docker compose run --rm --no-deps api admin disable jordan.example
+```
+
+It ends every sign-in of theirs and revokes an open invite of the name. What they saved is kept. To let them back in:
 
 <!-- identity:enable -->
 ```bash
 docker compose run --rm --no-deps api admin enable jordan.example
 ```
 
-They get the same account back, with its password and authenticator, and sign in again. The last active Administrator cannot be disabled. [Disable and enable an account](configuration.md#disable-and-enable-an-account) lists how an account is named and what the two commands refuse.
+They get the same account back, with its password and authenticator, and sign in again; an account that is locked stays locked until the lock ends. Enabling is refused while a newer account or an open invite holds the sign-in name. The last active Administrator cannot be disabled. [Disable and enable an account](configuration.md#disable-and-enable-an-account) lists how an account is named and what the two commands refuse.
 
 ### Change a role, or replace a lost password or authenticator
 
@@ -286,19 +294,21 @@ There is no command that changes a role, and none yet that resets a password or 
 2. [Invite](#issue-an-invite) the same sign-in name, with the role the person should have.
 3. The person joins again, with a new password and authenticator.
 
-This makes a new account. What the person saved stays with the old, disabled account, and the new one does not see it.
+This makes a new account. The person's private work stays with the old, disabled account, and the new one does not see it; a saved pattern that was shared stays available as before.
 
 If the person is the only active Administrator, the first step is refused. Invite a replacement Administrator under another sign-in name, have that person join **and sign in**, and then disable the old account.
 
 ## Single sign-on
 
-**Not ready to use.** The server can complete a sign-in at an OpenID Connect provider, but the sign-in page does not offer it (it says sign-in is unavailable), and a person who signs in is given no role, so they can use nothing. Do not turn it on for people yet. What follows is for preparing the provider.
+**Not ready to use.** The server can complete a sign-in at an OpenID Connect provider, but the sign-in page cannot start one (it says sign-in is unavailable), and a person who signs in is given no role, so they can do nothing that needs one. Do not turn it on for people. What follows is for preparing the provider, on a separate test installation with a fresh application database. The mapping blocks above are for user-based sign-in: take from them only the `server` lines of your [arrangement](#choose-how-people-reach-it).
 
-At the provider, register a client with a client secret, for the authorization code flow with PKCE. Its redirect address is `<public URL>/v1/auth/oidc/callback`, where `<public URL>` is `server.public_url`.
+At the provider, register a client for the authorization code flow with PKCE (`S256`), with a client secret that the provider accepts as `client_secret_basic` or `client_secret_post`. The redirect address is the origin of `server.public_url` followed by `/v1/auth/oidc/callback`: the scheme, the host name in small letters, and the port only where it is not the default, as in `https://neburyx.example.test/v1/auth/oidc/callback`. The provider returns to it with a `GET`, the result in the query.
 
-In the mapping, `auth.sso` names the provider's issuer address, the client ID and the variable that holds the client secret; [the mapping guide](mapping-guide.md#the-auth-section) lists the keys. Put the secret in `source.env` under that variable's name, never in `neburyx.yaml`. The server does not start when the variable is unset or empty. It does not call the provider at start. Write the issuer exactly as the provider names itself. The provider's addresses are `https` (`http` only on this machine), and both the server and the browsers must reach them. Sign-in needs a fresh application database and one of the two [arrangements](#choose-how-people-reach-it) above, as user-based sign-in does.
+In the mapping, `auth.sso` names the provider's issuer address, the client ID and the variable that holds the client secret; [the mapping guide](mapping-guide.md#the-auth-section) lists the keys. Put the secret in `source.env` under that variable's name, never in `neburyx.yaml`. The server does not start when the variable is unset or empty. It does not call the provider at start. Write the issuer exactly as the provider names itself. Both the server and the browsers must reach the provider. Its addresses are `https`; `http` is accepted for a `localhost` address only, and under Compose the server looks such an address up inside its own container, not on your machine.
 
 There are two known limits. Both happen only when one browser starts a sign-in twice and the server's answers reach it out of order, and neither reaches another person's account:
 
-- Coming back from the provider can say that the sign-in failed. Nothing is signed in; trying again works.
-- An answer of the earlier attempt that is held back until after the later one has finished leaves the browser signed in as the earlier attempt's account. Signing out and in again corrects it.
+- Coming back from the provider can say that the sign-in failed. No new sign-in is made; trying again works.
+- An answer of the earlier attempt that is held back until after the later one has finished leaves the browser signed in as the earlier attempt's account.
+
+So complete one attempt at a time, and check which account you choose at the provider. Signing out of Neburyx does not sign a person out of the provider.

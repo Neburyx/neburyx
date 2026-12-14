@@ -121,7 +121,7 @@ Everything else about Ask (the provider, the model, the key, the limits, prompt 
 
 ### The auth section
 
-The top-level `auth` block says how a person is identified. It is not the `auth` of a source (`sources[].auth`), which names the login Neburyx uses to read that Neo4j database. Without the block, or without its `mode`, there is no sign-in: everyone who reaches the application acts as one local user. With `user_based`, people sign in with accounts Neburyx keeps ([Set up sign-in](identity.md)). With `sso` there is no way to sign in yet, so every request that needs a person is refused. With a mode set `server.public_url` is required.
+The top-level `auth` block says how a person is identified. It is not the `auth` of a source (`sources[].auth`), which names the login Neburyx uses to read that Neo4j database. Without the block, or without its `mode`, there is no sign-in: everyone who reaches the application acts as one local user. With `user_based`, people sign in with accounts Neburyx keeps ([Set up sign-in](identity.md)). With `sso` the sign-in page cannot start a sign-in yet and no role is given, so it is not ready to use ([Single sign-on](identity.md#single-sign-on)). With a mode set `server.public_url` is required.
 
 <!-- keys: sign-in -->
 | Key | Required | What it does |
@@ -140,7 +140,7 @@ The top-level `auth` block says how a person is identified. It is not the `auth`
 | `issuer` | yes | The provider's issuer address, written exactly as the provider names itself (a final `/` counts): `https`, or `http` on this machine only, with no user name, password, query or fragment |
 | `client_id` | yes | The client ID the provider gave this installation |
 | `client_secret_env` | yes | The name of the environment variable that holds the client secret. The secret itself never goes in this file |
-| `scopes` | no | A list of up to 20 further scopes to ask the provider for, such as one that releases groups. `openid profile email` are always asked for |
+| `scopes` | no | A list of up to 20 further scopes to ask the provider for, `openid profile email` are always asked for |
 
 ```yaml
 auth:

@@ -64,7 +64,7 @@ describe('the sign-in guide', () => {
   it('gives the provider the redirect address the server listens on', () => {
     const path = /const CALLBACK_PATH = '([^']+)';/.exec(read('ee/auth/src/sso/routes.ts'))?.[1];
     expect(path).toBeDefined();
-    expect(identityGuide.lines.join('\n')).toContain(`\`<public URL>${path}\``);
+    expect(identityGuide.lines.join('\n')).toContain(`followed by \`${path}\``);
   });
 
   it('shows only YAML that loads', () => {
