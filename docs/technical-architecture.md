@@ -810,9 +810,10 @@ message ─► local entity resolution (search + the investigation's own entitie
 ## 10. Identity, authorization, PII and audit
 
 Built so far: invites, sign-in, sessions, lockout and request limits where `auth.mode` is `user_based`, and the host
-commands `neburyx admin invite`, `disable` and `enable` ([Set up sign-in](identity.md)), with no Enterprise switch.
+commands `neburyx admin invite`, `recovery-link`, `disable` and `enable` ([Set up sign-in](identity.md)), with no Enterprise switch.
+A recovery link can be issued and used through the API; the page that opens it is not built.
 `GET /v1/auth/sign-in` answers with sign-in off too. A sign-in in progress is kept in the API process. With `sso` the server can complete a sign-in at the provider, which no page starts yet and which gives no role. The
-console, recovery links, password change, break-glass, roles from groups and per-source grants below are the target
+console, password change, break-glass, roles from groups and per-source grants below are the target
 design.
 
 - **Identity modes (ADR-15).** Each deployment with sign-in runs in one mode, set in `neburyx.yaml`:

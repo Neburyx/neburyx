@@ -6,7 +6,7 @@ import { request as httpsRequest } from 'node:https';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { errorResponseSchema, localLoginResponseSchema, meResponseSchema, openedInviteSchema, signInFactsSchema } from '@neburyx/contracts';
+import { errorResponseSchema, localLoginResponseSchema, meResponseSchema, openedInviteSchema, openedLinkSchema, signInFactsSchema } from '@neburyx/contracts';
 import { totpCode, totpStepAt } from '@neburyx/ee-auth/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { docker, dockerStream } from '../image/docker.js';
@@ -251,6 +251,25 @@ async function opening(send: Send, origin: URL, link: string): Promise<Reply> {
   return send('/v1/auth/local/links/redeem', { method: 'POST', headers, body: { token: new URLSearchParams(new URL(link).hash.slice(1)).get('t') } });
 }
 
+const recoveryLink = (output: string, origin: URL): string => {
+  const link = output.split('\n').find((line) => line.includes('/recover#t='))?.trim() ?? '';
+  expect(link.startsWith(`${origin.origin}/recover#t=`), output).toBe(true);
+  return link;
+};
+
+/** A new authenticator for an account, as the page of a recovery link will ask the server for it: the link, then the password and a code of the new key. */
+async function replaceAuthenticator(send: Send, origin: URL, link: string): Promise<{ readonly key: string; readonly step: number }> {
+  const headers = proofHeaders(origin, await factsOf(send));
+  const post = (body: unknown) => send('/v1/auth/local/links/redeem', { method: 'POST', headers, body });
+  const token = new URLSearchParams(new URL(link).hash.slice(1)).get('t');
+  const opened = openedLinkSchema.parse(JSON.parse((await post({ token })).body));
+  if (opened.purpose !== 'mfa_reset') throw new Error(`a link for ${opened.purpose}`);
+  const step = totpStepAt(new Date());
+  const finished = await post({ token, currentPassword: PASSWORD, code: totpCode(fromBase32(opened.authenticator.key), step), ticket: opened.ticket });
+  expect(finished.status, finished.body).toBeLessThan(300);
+  return { key: opened.authenticator.key, step };
+}
+
 /** A command of the guide that the application refuses, with what it says. */
 async function refusalOf(operator: Operator, command: string): Promise<string> {
   const failure = await operator.run(command).then(
@@ -303,7 +322,16 @@ describe('docs/identity.md over loopback', () => {
     const again = await asAlex(cookieOf(back, 'nbx_session'));
     expect(meResponseSchema.parse(JSON.parse(again.body)).principal.id, 'the same account').toBe(alex.id);
 
+    const forgotten = recoveryLink(await operator.run(forPerson(identityBlock('recover-password'), ALEX)), origin);
+    expect((await asAlex(cookieOf(back, 'nbx_session'))).status, 'a sign-in from before the recovery link').toBe(401);
+    expect((await opening(send, origin, forgotten)).status, 'the recovery link before the disable').toBe(200);
+    const last = totpStepAt(new Date());
+    await vi.waitFor(() => expect(totpStepAt(new Date())).toBeGreaterThan(last), { timeout: READY_TIMEOUT_MS * 2, interval: 1_000 });
+    const unchanged = await signIn(send, origin, ALEX, () => totpCode(fromBase32(alex.key), totpStepAt(new Date())));
+    expect(unchanged.status, 'the old factors until the link is used').toBe(204);
+
     await operator.run(forPerson(identityBlock('disable'), ALEX));
+    expect((await opening(send, origin, forgotten)).status, 'the recovery link once disabled').toBe(404);
     const viewer = await joinAndSignIn(send, origin, inviteLink(await operator.run(forPerson(identityBlock('invite'), ALEX, 'viewer'))), ALEX, 'viewer');
     expect(viewer.id, 'a new account').not.toBe(alex.id);
 
@@ -318,10 +346,19 @@ describe('docs/identity.md over loopback', () => {
 
     const replacement = inviteLink(await operator.run(forPerson(identityBlock('invite'), SAM)));
     await joinAndSignIn(send, origin, replacement, SAM);
-    const me = () => send('/v1/me', { headers: { cookie: jordan.session } });
-    expect((await me()).status, 'a sign-in from before the key was lost').toBe(200);
+    const meWith = (session: string) => send('/v1/me', { headers: { cookie: session } });
+    expect((await meWith(jordan.session)).status, 'a sign-in from before the key was lost').toBe(200);
+    // the link keeps the account: its authenticator is replaced with no use of the lost key
+    const lost = recoveryLink(await operator.run(identityBlock('recover-authenticator')), origin);
+    expect((await meWith(jordan.session)).status, 'that sign-in once a recovery link is issued').toBe(401);
+    const replaced = await replaceAuthenticator(send, origin, lost);
+    await vi.waitFor(() => expect(totpStepAt(new Date())).toBeGreaterThan(replaced.step), { timeout: READY_TIMEOUT_MS * 2, interval: 1_000 });
+    const recovered = await signIn(send, origin, JORDAN, () => totpCode(fromBase32(replaced.key), totpStepAt(new Date())));
+    expect(recovered.status, recovered.body).toBe(204);
+    const session = cookieOf(recovered, 'nbx_session');
+    expect(meResponseSchema.parse(JSON.parse((await meWith(session)).body)).principal.id, 'the same account').toBe(jordan.id);
     await operator.run(identityBlock('disable'));
-    expect((await me()).status, 'the same sign-in once the account is disabled').toBe(401);
+    expect((await meWith(session)).status, 'the same sign-in once the account is disabled').toBe(401);
     await joinAndSignIn(send, origin, inviteLink(await operator.run(identityBlock('invite'))));
   }, STACK_TEST_TIMEOUT_MS);
 });

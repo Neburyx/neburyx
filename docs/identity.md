@@ -34,19 +34,26 @@ Keep a copy of the key with your other secrets.
 
 ### If the key is lost or changed
 
-There is no key rotation. With another key the application still starts, but no stored authenticator can be read, so nobody who already has an account can sign in. If you have the original key, put it back in `source.env` and run the command below. If you do not:
-
-1. Remove the `NEBURYX_TOTP_KEY` line from `source.env`, run the command above to make a new key, and recreate the application:
+There is no key rotation. With another key the application still starts, but no stored authenticator can be read, so nobody who already has an account can sign in. If you have the original key, put it back in `source.env` and run the command below. If you do not, remove the `NEBURYX_TOTP_KEY` line from `source.env`, run the command above to make a new key, and recreate the application:
 
 <!-- identity:restart -->
 ```bash
 docker compose up --wait --force-recreate api
 ```
 
-2. Issue an [invite](#issue-an-invite) for a new Administrator under a sign-in name that is not in use. Have that person join **and sign in** before you go on: the last active Administrator cannot be disabled.
-3. For each old account, run the [disable command](#disable-or-let-a-person-back-in) with its sign-in name, then invite the same name again with the role the person should have, and have the person join again.
+Each account then needs a new authenticator. The command for that keeps the account and what it saved: it prints a [recovery link](#replace-a-lost-password-or-authenticator) that gives the account a new authenticator once the person has given their password. Issue it with `--reset authenticator`; `--reset password` is no use here, because it asks for a code of the old authenticator, which the new key cannot read.
 
-A person who is already signed in stays signed in until the sign-in ends by itself or the account is disabled. What a person saved stays with the old account.
+<!-- identity:recover-authenticator -->
+```bash
+docker compose run --rm --no-deps api admin recovery-link --reset authenticator jordan.example
+```
+
+**The page that opens this link is not built yet**, so nobody can use it from a browser. If people can wait, leave their accounts as they are. If someone cannot, replace their account with a new one:
+
+1. Issue an [invite](#issue-an-invite) for a new Administrator under a sign-in name that is not in use. Have that person join **and sign in** before you go on: the last active Administrator cannot be disabled.
+2. For each old account you replace, run the [disable command](#disable-or-let-a-person-back-in) with its sign-in name, then invite the same name again with the role the person should have, and have the person join again. What the person saved stays with the old account.
+
+A person who is already signed in stays signed in until the sign-in ends by itself, the account is disabled or a recovery link is issued for it.
 
 ## Choose how people reach it
 
@@ -227,7 +234,7 @@ A link that nobody uses stops working after 24 hours, and until then the sign-in
 
 - `invite … is revoked`: the invite that was still open for the name is revoked, so its link no longer works. Before you invite again, confirm with whoever issued it who it was for and with which role.
 - `account … is disabled`: the account that holds the name now is disabled. Before you [let anyone back in](#disable-or-let-a-person-back-in), confirm that the person controls this very account, not only that they once joined: `enable --id`, with the ID the answer shows, brings back the password and authenticator already on it. A newer invite or another active account with the name blocks this, even by ID. Otherwise leave it disabled and invite again.
-- A refusal because it is the last active Administrator: the account stays active. [Invite a replacement](#change-a-role-or-replace-a-lost-password-or-authenticator) under another name, and until you have disabled this account let only people you trust reach the application.
+- A refusal because it is the last active Administrator: the account stays active. [Invite a replacement](#replace-an-account-or-change-its-role) under another name, and until you have disabled this account let only people you trust reach the application.
 
 ## Join and sign in
 
@@ -279,7 +286,7 @@ To shut a person out, run this with their sign-in name:
 docker compose run --rm --no-deps api admin disable jordan.example
 ```
 
-It ends every sign-in of theirs and revokes an open invite of the name. What they saved is kept. To let them back in:
+It ends every sign-in of theirs and revokes an open invite of the name and any recovery link of the account. What they saved is kept. To let them back in:
 
 <!-- identity:enable -->
 ```bash
@@ -288,9 +295,22 @@ docker compose run --rm --no-deps api admin enable jordan.example
 
 They get the same account back, with its password and authenticator, and sign in again; an account that is locked stays locked until the lock ends. Enabling is refused while another active account or an open invite holds the sign-in name. Where a name has been used more than once, `enable` with the name means the active account that has it, and where none has and several disabled accounts do, it lists their IDs and changes nothing. Name the account you mean with `--id <account id>`, such as the ID that `disable` printed. The last active Administrator cannot be disabled. [Disable and enable an account](configuration.md#disable-and-enable-an-account) lists how an account is named and what the two commands refuse.
 
-### Change a role, or replace a lost password or authenticator
+### Replace a lost password or authenticator
 
-There is no command that changes a role, and none yet that resets a password or an authenticator. For either, and for a person who has lost both:
+A recovery link is for a person who has lost one of the two and still has the other: it replaces what was lost and keeps the account. **The page that opens this link is not built yet**, so today nobody can use one from a browser. To get a person back in now, [replace their account](#replace-an-account-or-change-its-role).
+
+For a forgotten password the command is:
+
+<!-- identity:recover-password -->
+```bash
+docker compose run --rm --no-deps api admin recovery-link --reset password jordan.example
+```
+
+For a lost authenticator, use `--reset authenticator`. The command prints a link that works once, for 72 hours, and using it needs the factor the person still has, so the link alone is not enough; still send it on a channel you trust. Issuing it signs the person out everywhere, lifts a lockout and ends an earlier recovery link of the account. The password and authenticator stay as they are until the link is used. It is refused when no active account has the sign-in name.
+
+### Replace an account, or change its role
+
+There is no command that changes a role. To change one, or to give a new password and authenticator to a person who has lost both, or one of them while a recovery link cannot be used:
 
 1. Disable the account.
 2. [Invite](#issue-an-invite) the same sign-in name, with the role the person should have.
