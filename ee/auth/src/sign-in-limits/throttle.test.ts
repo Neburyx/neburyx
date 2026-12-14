@@ -38,6 +38,15 @@ describe('the limits on sign-in attempts', () => {
     expect(await admit('f', '192.0.2.6')).toMatchObject({ admitted: false, limit: 'total' });
   });
 
+  it('counts an attempt that names nobody for its address and the total alone', async () => {
+    const { throttle, sizes } = rig();
+    for (let made = 0; made < 3; made += 1) expect(await throttle.admit({ clientAddress: '192.0.2.1' })).toEqual({ admitted: true });
+
+    expect(await throttle.admit({ clientAddress: '192.0.2.1' })).toMatchObject({ admitted: false, limit: 'client' });
+    expect(await throttle.admit({ clientAddress: '192.0.2.2' })).toEqual({ admitted: true });
+    expect(sizes()).toEqual([2, 0, 1]);
+  });
+
   it('counts a refused attempt towards nothing', async () => {
     const { admit, throttle } = rig({ perName: 1, perAddress: 100, total: 3 });
     await admit('ada', '192.0.2.1');

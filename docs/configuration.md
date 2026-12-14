@@ -23,7 +23,7 @@ Sign-ins in progress are held in the application's memory: run one API process w
 
 An account is locked for 15 minutes after 10 failed attempts since its last sign-in or lock. A wrong password is a failure, and so is a wrong code after a right password. A locked account answers like any other wrong sign-in, so a locked person is told nothing; the lock is logged with the account's ID, recorded as `auth.lockout`, stays across a restart and ends by itself.
 
-Separately, password attempts are limited in any 60 seconds: 5 for one sign-in name, 5 from one client address and 300 altogether. An IPv6 client is counted by its /64 network. Behind a proxy, set `server.trusted_proxies`, or everyone is counted as the proxy's one address. Refused attempts write no audit event; the log says how many there were, at most once a minute. These counts are held in the application's memory and start again with it.
+Separately, password attempts are limited in any 60 seconds: 5 for one sign-in name, 5 from one client address and 300 altogether. An IPv6 client is counted by its /64 network. Starting a single sign-on sign-in is limited the same way, from one client address and altogether, with the same numbers; it names nobody, so there is no limit by name. Behind a proxy, set `server.trusted_proxies`, or everyone is counted as the proxy's one address. Refused attempts write no audit event; the log says how many there were, at most once a minute. These counts are held in the application's memory and start again with it.
 
 The numbers are `auth.lockout` and `auth.sign_in_limits` in [the mapping guide](mapping-guide.md). A new installation needs no change.
 

@@ -156,6 +156,7 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
             publicOrigin: origin,
             provider: clientOfProvider,
             pending: createPendingSignIns(),
+            throttle,
             sessions: store,
             newId: () => {
               if (database === undefined) throw new Error('the sessions are not open');

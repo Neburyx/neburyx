@@ -47,7 +47,8 @@ function mappingFile(auth: Record<string, unknown>, server: Record<string, unkno
   return path;
 }
 
-const ssoOf = (issuer: string) => ({ mode: 'sso', sso: { issuer, client_id: CLIENT_ID, client_secret_env: 'OIDC_CLIENT_SECRET' } });
+/** Room for the many starts one test address makes; the limits have tests of their own. */
+const ssoOf = (issuer: string) => ({ mode: 'sso', sign_in_limits: { per_address: 1000 }, sso: { issuer, client_id: CLIENT_ID, client_secret_env: 'OIDC_CLIENT_SECRET' } });
 
 async function running(auth: Record<string, unknown> = ssoOf(idp.issuer), server?: Record<string, unknown>, env: Readonly<Record<string, string>> = {}) {
   const file = mappingFile(auth, server);
@@ -205,6 +206,25 @@ async function breaks(api: Running, table: string, when: string): Promise<void> 
   await rows(api.database.ownerUrl, `CREATE FUNCTION refuse_${table}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by the test'; END $$`);
   await rows(api.database.ownerUrl, `CREATE TRIGGER refuse_${table} BEFORE INSERT ON ${table} FOR EACH ROW ${when} EXECUTE FUNCTION refuse_${table}()`);
 }
+
+describe('too many starts', () => {
+  it('are answered 429 with the wait for the address that floods, and another address can still start', async () => {
+    const api = await running({ ...ssoOf(idp.issuer), sign_in_limits: { per_address: 2 } });
+    const headers = await before(api.app);
+    const from = (remoteAddress: string) => api.app.inject({ method: 'POST', url: '/v1/auth/oidc/login', headers, payload: {}, remoteAddress });
+
+    const first = [await from('192.0.2.1'), await from('192.0.2.1'), await from('192.0.2.1')];
+    const other = await from('192.0.2.2');
+
+    expect(first.map((answer) => answer.statusCode)).toEqual([200, 200, 429]);
+    expect(first[2]?.json()).toMatchObject({ error: { code: 'RATE_LIMITED', retryable: true } });
+    expect(Number(first[2]?.headers['retry-after'])).toBeGreaterThan(0);
+    expect(first[2]?.headers['set-cookie']).toBeUndefined();
+    expect(other.statusCode).toBe(200);
+    expect(await api.events()).toEqual([]);
+    await api.close();
+  });
+});
 
 describe('coming back from the provider', () => {
   it('signs in a new person with no role, who may see themselves and sign out and nothing else', async () => {

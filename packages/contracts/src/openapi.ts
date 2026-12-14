@@ -212,6 +212,7 @@ export function buildOpenApiDocument(
             '200': { description: 'The address to go to (redirect), or failed, timeout or busy with a trace ID', content: jsonBody('SsoLoginResponse') },
             '400': { description: 'A body that is not the request: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
             '403': { description: 'The pre-session cookie, its proof or the origin is missing or wrong, or the connection may not carry a sign-in (ACCESS_DENIED)', content: jsonBody('ErrorResponse') },
+            '429': { description: 'Refused by a limit on attempts, before anything is asked of the identity provider: of this address (RATE_LIMITED), or of everybody (reason busy). retryAfterMs and Retry-After say how long to wait', headers: RETRY_AFTER_HEADER, content: jsonBody('ErrorResponse') },
           },
         },
       },

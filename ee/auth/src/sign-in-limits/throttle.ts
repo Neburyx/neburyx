@@ -10,8 +10,8 @@ export interface SignInLimits {
 }
 
 interface SignInAttempt {
-  /** The sign-in name in the one form it is compared in; it need not be a name anybody has. */
-  readonly name: string;
+  /** The sign-in name in the one form it is compared in; it need not be a name anybody has. Absent where an attempt names nobody, which then counts for its address and in the total. */
+  readonly name?: string;
   readonly clientAddress: string | undefined;
 }
 
@@ -82,11 +82,11 @@ export function createMemorySignInThrottle(limits: SignInLimits, report: (refuse
     async admit({ name, clientAddress }) {
       const at = now();
       const checks = [
-        { limit: 'client', window: windows.address, key: keyOf(clientKeyOf(clientAddress)), max: limits.perAddress },
-        { limit: 'name', window: windows.name, key: keyOf(name), max: limits.perName },
-        { limit: 'total', window: windows.total, key: 'total', max: limits.total },
-      ] as const;
-      for (const { window } of checks) window.sweep(at);
+        { limit: 'client' as const, window: windows.address, key: keyOf(clientKeyOf(clientAddress)), max: limits.perAddress },
+        ...(name === undefined ? [] : [{ limit: 'name' as const, window: windows.name, key: keyOf(name), max: limits.perName }]),
+        { limit: 'total' as const, window: windows.total, key: 'total', max: limits.total },
+      ];
+      for (const window of Object.values(windows)) window.sweep(at);
       for (const { limit, window, key, max } of checks) {
         const retryAfterMs = window.waitFor(key, max, at);
         if (retryAfterMs === undefined) continue;

@@ -4,16 +4,21 @@ import { describe, expect, it } from 'vitest';
 import { createPendingSignIns, type PendingSignIns } from './pending.js';
 import { createOidcProvider, type OidcProvider } from './provider.js';
 import { createSsoRoutes } from './routes.js';
+import { createMemorySignInThrottle, type SignInThrottle } from '../sign-in-limits/throttle.js';
 
 const TRACE = 'trace-1';
 const noRedemption = { redeem: async () => Promise.reject(new Error('no callback in these cases')) };
 
-function routes({ provider, limit, origin = 'https://nbx.example' }: { readonly provider?: OidcProvider; readonly limit?: number; readonly origin?: string } = {}) {
+const unlimited: SignInThrottle = { admit: async () => ({ admitted: true }) };
+const limited = (perAddress: number, total: number) => createMemorySignInThrottle({ perName: 1, perAddress, total }, () => undefined);
+
+function routes({ provider, limit, origin = 'https://nbx.example', throttle = unlimited, pending: given }: { readonly provider?: OidcProvider; readonly limit?: number; readonly origin?: string; readonly throttle?: SignInThrottle; readonly pending?: PendingSignIns } = {}) {
   const events: AuditEvent[] = [];
   const asked: string[] = [];
   const logged: unknown[] = [];
   const kept: Parameters<PendingSignIns['add']>[] = [];
-  const store = createPendingSignIns(limit === undefined ? {} : { limit });
+  const store = given ?? createPendingSignIns(limit === undefined ? {} : { limit });
+  let sessionsAsked = 0;
   const pending: PendingSignIns = {
     ...store,
     add: async (...entry) => {
@@ -22,7 +27,7 @@ function routes({ provider, limit, origin = 'https://nbx.example' }: { readonly 
       return added;
     },
   };
-  const [login] = createSsoRoutes({
+  const [login, callback] = createSsoRoutes({
     publicOrigin: origin,
     provider: provider ?? {
       ...noRedemption,
@@ -32,15 +37,22 @@ function routes({ provider, limit, origin = 'https://nbx.example' }: { readonly 
       },
     },
     pending,
-    sessions: { issueFor: async () => undefined },
+    throttle,
+    sessions: {
+      issueFor: async () => {
+        sessionsAsked += 1;
+        return undefined;
+      },
+    },
     newId: () => '0192f000-0000-7000-8000-000000000009',
     durableAudit: () => undefined,
     audit: () => ({ record: async (event) => void events.push(event) }),
     logger: () => ({ warn: (fields, message) => logged.push([fields, message]) }),
   });
-  if (login === undefined) throw new Error('no login route');
-  const start = (): Promise<SignInAnswer> => login.handler({ method: 'POST', headers: {}, traceId: TRACE, body: {} });
-  return { start, events, asked, kept, logged };
+  if (login === undefined || callback === undefined) throw new Error('no sign-in routes');
+  const start = (clientAddress = '192.0.2.1'): Promise<SignInAnswer> => login.handler({ method: 'POST', headers: {}, traceId: TRACE, body: {}, clientAddress });
+  const comeBack = (state: string, cookie: string) => callback.handler({ method: 'GET', headers: { cookie: `__Host-nbx_oidc=${cookie}` }, traceId: TRACE, query: { state, code: 'synthetic-code' } });
+  return { start, comeBack, events, asked, kept, logged, sessionsAsked: () => sessionsAsked };
 }
 
 describe('starting a sign-in', () => {
@@ -132,5 +144,68 @@ describe('starting a sign-in', () => {
     expect(kept).toEqual([]);
     expect(logged).toContainEqual([{ event: 'identity.provider_failed', outcome: 'failed', code: 'OIDC_ENDPOINT_REFUSED', traceId: TRACE }, expect.any(String)]);
     expect(JSON.stringify([events, logged])).not.toContain('synthetic-marker-secret');
+  });
+});
+
+describe('the limits on starting a sign-in', () => {
+  const refusalOf = (limit: 'client' | 'total') => ({ code: 'RATE_LIMITED', retryAfterMs: expect.any(Number), reason: limit === 'total' ? 'busy' : undefined });
+
+  it('refuses a flood from one address before anything is asked or kept, and leaves another address able to start', async () => {
+    const { start, asked, kept, events } = routes({ throttle: limited(3, 100) });
+    for (let made = 0; made < 3; made += 1) await start('192.0.2.1');
+
+    for (let made = 0; made < 20; made += 1) await expect(start('192.0.2.1')).rejects.toMatchObject(refusalOf('client'));
+    const other = await start('192.0.2.2');
+
+    expect(other.body).toMatchObject({ outcome: 'redirect' });
+    expect(asked).toHaveLength(4);
+    expect(kept).toHaveLength(4);
+    expect(events).toEqual([]);
+  });
+
+  it('says busy when everybody together is over the limit', async () => {
+    const { start, asked } = routes({ throttle: limited(3, 2) });
+    await start('192.0.2.1');
+    await start('192.0.2.2');
+
+    await expect(start('192.0.2.3')).rejects.toMatchObject(refusalOf('total'));
+    expect(asked).toHaveLength(2);
+  });
+});
+
+describe('a callback that holds no live sign-in', () => {
+  /** A provider that fails the test if a callback reaches it. */
+  function watched() {
+    const redeemed: unknown[] = [];
+    const provider: OidcProvider = {
+      authorizationUrl: async ({ state }) => `https://id.example.test/auth?state=${state}`,
+      redeem: async (given) => {
+        redeemed.push(given);
+        throw new Error('synthetic refusal');
+      },
+    };
+    return { provider, redeemed };
+  }
+  const started = async (start: ReturnType<typeof routes>['start']) => {
+    const answer = await start();
+    const state = new URL((answer.body as { authorizationUrl: string }).authorizationUrl).searchParams.get('state') ?? '';
+    return { state, cookie: answer.cookies?.[0]?.value ?? '' };
+  };
+
+  it.each(['unknown', 'used', 'expired'] as const)('refuses an %s state with one audit event, asking the provider nothing and writing nothing', async (kind) => {
+    let at = 0;
+    const { provider, redeemed } = watched();
+    const { start, comeBack, events, sessionsAsked } = routes({ provider, pending: createPendingSignIns({ now: () => at }) });
+    const sent = await started(start);
+    if (kind === 'used') await comeBack(sent.state, sent.cookie);
+    if (kind === 'expired') at += 10 * 60_000;
+    const before = { redeemed: redeemed.length, events: events.length };
+
+    const answer = await comeBack(kind === 'unknown' ? 'a-state-nobody-was-given' : sent.state, sent.cookie);
+
+    expect(answer.redirect).toBe(`/signin?outcome=failed&traceId=${TRACE}`);
+    expect(redeemed).toHaveLength(before.redeemed);
+    expect(sessionsAsked()).toBe(0);
+    expect(events.slice(before.events)).toEqual([{ actorId: ANONYMOUS_ACTOR_ID, actorRole: null, action: 'auth.signin', result: 'failed', traceId: TRACE }]);
   });
 });

@@ -1,8 +1,9 @@
-import { ANONYMOUS_ACTOR_ID, ssoLoginRequestSchema, ssoLoginResponseSchema, type AuditSink, type ExtensionLogger, type SignInRoute, type SsoLoginResponse } from '@neburyx/contracts';
+import { ANONYMOUS_ACTOR_ID, ExtensionRefusal, ssoLoginRequestSchema, ssoLoginResponseSchema, type AuditSink, type ExtensionLogger, type SignInRoute, type SsoLoginResponse } from '@neburyx/contracts';
 import { randomNonce, randomPKCECodeVerifier, randomState } from 'openid-client';
 import { z } from 'zod';
 import { setCookie } from '../request-proof/cookies.js';
 import type { SessionStore } from '../sessions/store.js';
+import type { SignInThrottle } from '../sign-in-limits/throttle.js';
 import { bindingCookie, bindingHashOf, clearedBindingCookie, newBindingValue, readBindingValue } from './cookie.js';
 import type { PendingSignIns } from './pending.js';
 import { personOf, writePerson, type WrittenPerson } from './person.js';
@@ -27,6 +28,8 @@ export interface SsoRouteOptions {
   readonly publicOrigin: string;
   readonly provider: OidcProvider;
   readonly pending: PendingSignIns;
+  /** The limits on attempts, so that one client cannot take every place a started sign-in may hold. */
+  readonly throttle: SignInThrottle;
   readonly sessions: Pick<SessionStore, 'issueFor'>;
   /** Makes the id of a person the sign-in creates. */
   readonly newId: () => string;
@@ -36,7 +39,7 @@ export interface SsoRouteOptions {
   readonly logger: () => ExtensionLogger | undefined;
 }
 
-export function createSsoRoutes({ publicOrigin, provider, pending, sessions, newId, durableAudit, audit, logger }: SsoRouteOptions): readonly SignInRoute[] {
+export function createSsoRoutes({ publicOrigin, provider, pending, throttle, sessions, newId, durableAudit, audit, logger }: SsoRouteOptions): readonly SignInRoute[] {
   const https = publicOrigin.startsWith('https:');
   const redirectUri = `${publicOrigin}${CALLBACK_PATH}`;
 
@@ -53,7 +56,12 @@ export function createSsoRoutes({ publicOrigin, provider, pending, sessions, new
     permission: 'public',
     requestSchema: ssoLoginRequestSchema,
     responseSchema: ssoLoginResponseSchema,
-    handler: async ({ body, traceId }) => {
+    handler: async ({ body, clientAddress, traceId }) => {
+      const admission = await throttle.admit({ clientAddress });
+      if (!admission.admitted) {
+        // the limit on everybody is the server being busy, not this person asking too often
+        throw new ExtensionRefusal({ code: 'RATE_LIMITED', retryAfterMs: admission.retryAfterMs, ...(admission.limit === 'total' ? { reason: 'busy' as const } : {}) });
+      }
       const returnPath = returnPathOf(ssoLoginRequestSchema.parse(body ?? {}).returnPath, publicOrigin);
       const answer = (body: SsoLoginResponse) => ({ body });
       const busy = answer({ outcome: 'busy', traceId });

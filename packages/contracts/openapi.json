@@ -200,6 +200,25 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Refused by a limit on attempts, before anything is asked of the identity provider: of this address (RATE_LIMITED), or of everybody (reason busy). retryAfterMs and Retry-After say how long to wait",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
