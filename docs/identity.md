@@ -36,7 +36,7 @@ Keep a copy of the key with your other secrets.
 
 There is no key rotation. With another key the application still starts, but no stored authenticator can be read, so nobody who already has an account can sign in.
 
-If you have the original key, put it back in `source.env` and recreate the application with the command below; nothing else is needed. If you do not have it, remove the `NEBURYX_TOTP_KEY` line from `source.env`, run the command above to make a new key, and recreate the application the same way:
+If you have the original key, put it back in `source.env` and recreate the application with the command below. Nothing else is needed, except for anyone who set up an authenticator while another key was in place: replace or recover their account, as below. If you do not have it, remove the `NEBURYX_TOTP_KEY` line from `source.env`, run the command above to make a new key, and recreate the application the same way:
 
 <!-- identity:restart -->
 ```bash
