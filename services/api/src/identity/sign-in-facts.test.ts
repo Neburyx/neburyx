@@ -54,7 +54,7 @@ describe('GET /v1/auth/sign-in', () => {
 
 describe('the synthetic-data fact', () => {
   const mappingOf = (mode: 'user_based' | 'sso' | undefined, ...synthetic: boolean[]) =>
-    parseMapping(stringify({ ...(mode === undefined ? {} : { auth: { mode } }), sources: synthetic.map((value, index) => baseSource({ id: `source_${index}`, synthetic: value })) }), 'neburyx.yaml');
+    parseMapping(stringify({ ...(mode === undefined ? {} : { auth: authBlockOf(mode) }), sources: synthetic.map((value, index) => baseSource({ id: `source_${index}`, synthetic: value })) }), 'neburyx.yaml');
 
   it.each([
     ['every source is marked synthetic', 'user_based', [true, true], true],

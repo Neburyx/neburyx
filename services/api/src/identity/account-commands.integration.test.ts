@@ -11,6 +11,7 @@ import { clearRegisteredExtension } from '../profile/extension.js';
 import { rows, runInProcess, testPool } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { openInviteLink, PUBLIC_ORIGIN } from '../testing/sign-in-browser.js';
+import { SSO_SECRET_ENV, authBlockOf } from '../testing/sign-in-mapping.js';
 import { startApi, stopApi } from '../testing/start-api.js';
 import { TOTP_ENVIRONMENT, USER_BASED } from '../testing/totp-key.js';
 
@@ -51,13 +52,13 @@ async function startedAs(mode: IdentityMode): Promise<TestDatabase> {
 
 function mappingFile(mode: IdentityMode): string {
   const path = join(folder, `${mode}.yaml`);
-  const auth = mode === 'user_based' ? { ...USER_BASED, organization: 'Example Organization' } : { mode };
+  const auth = mode === 'user_based' ? { ...USER_BASED, organization: 'Example Organization' } : authBlockOf(mode);
   writeFileSync(path, mode === 'none' ? 'sources: []\n' : `auth: ${JSON.stringify(auth)}\nserver: {"public_url": "${PUBLIC_ORIGIN}"}\nsources: []\n`);
   return path;
 }
 
 async function neburyx(database: TestDatabase, mode: IdentityMode, ...args: readonly string[]) {
-  const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: mappingFile(mode), ...TOTP_ENVIRONMENT };
+  const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: mappingFile(mode), ...TOTP_ENVIRONMENT, ...SSO_SECRET_ENV };
   let stdout = '';
   let stderr = '';
   const io = { stdout: { write: (text: string) => (stdout += text) }, stderr: { write: (text: string) => (stderr += text) } };
@@ -156,7 +157,7 @@ async function inviting(given?: TestDatabase) {
   const database = given ?? (await postgres.newDatabase());
   const file = mappingFile('user_based');
   await migrate(database, 'user_based');
-  const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT };
+  const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT, ...SSO_SECRET_ENV };
   const { result, stderr } = await startApi(env, undefined, SIGN_IN);
   if (result.exitCode !== 0) throw new Error(stderr);
   const invite = async (name: string, role = 'investigator') => {

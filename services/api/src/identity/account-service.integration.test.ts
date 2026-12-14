@@ -11,6 +11,7 @@ import { createCommandAuditStore } from '../audit/wiring.js';
 import { clearRegisteredExtension } from '../profile/extension.js';
 import { attempt, rows, runInProcess, testPool } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
+import { SSO_SECRET_ENV, authBlockOf } from '../testing/sign-in-mapping.js';
 import { uuidv7 } from './uuid.js';
 
 const SEEDED = '00000000-0000-4000-9000-000000000001';
@@ -19,7 +20,7 @@ const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
 const SIGN_IN = { extensionLoader: { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => createIdentityExtension() } };
 const folder = mkdtempSync(join(tmpdir(), 'account-service-'));
 const file = join(folder, 'mapping.yaml');
-writeFileSync(file, 'auth: {"mode": "sso"}\nserver: {"public_url": "https://nbx.example"}\nsources: []\n');
+writeFileSync(file, `auth: ${JSON.stringify(authBlockOf('sso'))}\nserver: {"public_url": "https://nbx.example"}\nsources: []\n`);
 
 let postgres: TestPostgres;
 let database: TestDatabase;
@@ -39,7 +40,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   database = await postgres.newDatabase();
-  const migrated = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: file }, SHIPPED, SIGN_IN);
+  const migrated = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: file, ...SSO_SECRET_ENV }, SHIPPED, SIGN_IN);
   expect([migrated.code, migrated.stderr]).toEqual([0, '']);
   pool = testPool(database.appUrl);
   audit = createCommandAuditStore({ databaseUrl: database.appUrl, poolSize: 2, connectionTimeoutMs: 5000, statementTimeoutMs: 5000, queryTimeoutMs: 5000, newId: uuidv7, onConnectionError: () => undefined, onWriteRefused: () => undefined });

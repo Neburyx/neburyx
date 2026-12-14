@@ -137,7 +137,7 @@ describe('starting a sign-in at the provider', () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(5000);
     expect(answer.json()).toEqual({ outcome: 'timeout', traceId: answer.headers['x-trace-id'] });
     expect(answer.headers['set-cookie']).toBeUndefined();
-    await vi.waitFor(async () => expect(await api.events()).toEqual([{ actor_id: '00000000-0000-4000-8000-000000000001', actor_role: 'system', action: 'auth.signin', result: 'failed', source_id: null, trace_id: answer.headers['x-trace-id'] }]));
+    await vi.waitFor(async () => expect(await api.events()).toEqual([{ actor_id: '00000000-0000-4000-8000-000000000001', actor_role: null, action: 'auth.signin', result: 'failed', source_id: null, trace_id: answer.headers['x-trace-id'] }]));
     await api.close();
     await provider.close();
   });
@@ -257,7 +257,7 @@ describe('coming back from the provider', () => {
     const seen = await me(api, session);
     expect(seen.json()).toMatchObject({ principal: { displayName: 'Vik Viewer', role: null }, identityMode: 'sso', sources: [] });
     const [{ id } = {}] = await rows(api.database.ownerUrl, "SELECT id FROM users WHERE subject = 'vik.viewer'");
-    expect(await api.events()).toEqual([{ actor_id: id, actor_role: 'system', action: 'auth.signin', result: 'success', source_id: null, trace_id: answer.headers['x-trace-id'] }]);
+    expect(await api.events()).toEqual([{ actor_id: id, actor_role: null, action: 'auth.signin', result: 'success', source_id: null, trace_id: answer.headers['x-trace-id'] }]);
     const refused = await api.app.inject({ url: '/v1/investigations', headers: { host: HOST, cookie: session } });
     expect([refused.statusCode, refused.json<{ error: { code: string } }>().error.code]).toEqual([403, 'ACCESS_DENIED']);
 

@@ -13,6 +13,7 @@ import { clearRegisteredExtension } from '../profile/extension.js';
 import { rows, runInProcess, testPool } from '../testing/database.js';
 import { startPostgres, type TestPostgres } from '../testing/postgres.js';
 import { codeOf, HOST, openInviteLink, PUBLIC_ORIGIN, signInBrowser } from '../testing/sign-in-browser.js';
+import { SSO_SECRET_ENV, authBlockOf } from '../testing/sign-in-mapping.js';
 import { startApi, stopApi } from '../testing/start-api.js';
 import { TOTP_ENVIRONMENT, USER_BASED } from '../testing/totp-key.js';
 
@@ -40,11 +41,11 @@ afterAll(async () => {
 
 async function running(mode: 'user_based' | 'sso' = 'user_based') {
   const file = join(folder, `${mode}.yaml`);
-  writeFileSync(file, stringify({ auth: mode === 'sso' ? { mode } : USER_BASED, server: { public_url: PUBLIC_ORIGIN }, sources: [] }));
+  writeFileSync(file, stringify({ auth: mode === 'sso' ? authBlockOf('sso') : USER_BASED, server: { public_url: PUBLIC_ORIGIN }, sources: [] }));
   const database = await postgres.newDatabase();
   const migrated = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: file }, SHIPPED, BUILD);
   expect([migrated.code, migrated.stderr]).toEqual([0, '']);
-  const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT };
+  const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT, ...SSO_SECRET_ENV };
   const { result, stderr } = await startApi(env, undefined, BUILD);
   if (result.exitCode !== 0) throw new Error(stderr);
   opened.push(() => stopApi(result));
