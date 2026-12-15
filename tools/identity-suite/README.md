@@ -123,6 +123,7 @@ Runs that need more than CI has. Each row names the run that was made: a date, t
 
 | Case | Mode | File | Test | Recorded run |
 |---|---|---|---|---|
+| Single sign-on works against an independent identity provider | SSO | `services/api/src/identity/real-provider.keycloak.test.ts` | ends the session here, then at the provider, which returns to the sign-in page | 2026-12-15, commit 536594d9a, image quay.io/keycloak/keycloak:26.8.2 |
 
 ## Pending
 
@@ -132,7 +133,6 @@ Runs that need more than CI has. Each row names the run that was made: a date, t
 | No secret of any flow is in a log, an audit event or a table | both | one run through every flow |
 | Single sign-on checks issuer, audience, nonce, signature, state and lifetime | SSO | single sign-on |
 | A new installation signs in its first person | both | a test of a new installation up to the first sign-in of each mode |
-| Single sign-on works against an independent identity provider | SSO | the run against Keycloak |
 | Sign-in and sign-out work in a real browser against the real application | both | single sign-on and the run of the two paths |
 | Every identity screen is usable by keyboard at laptop size | both | the screens session ended, no access and break-glass, and the menu with single sign-on, with their browser tests |
 | No password, code, token or cookie is in a row or a log line | SSO | single sign-on (client secret, state, nonce, verifier) |
