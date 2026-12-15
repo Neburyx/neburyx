@@ -55,7 +55,7 @@ The person needs their password as well. If someone has lost that too, replace t
 1. Issue an [invite](#issue-an-invite) for a new Administrator under a sign-in name that is not in use. Have that person join **and sign in** before you go on: the last active Administrator cannot be disabled.
 2. For each old account you replace, run the [disable command](#disable-or-let-a-person-back-in) with its sign-in name, then invite the same name again with the role the person should have, and have the person join again. What the person saved stays with the old account.
 
-A person who is already signed in stays signed in until the sign-in ends by itself, the account is disabled or a recovery link is issued for it.
+Changing the key ends nothing: a person who is already signed in stays signed in until the sign-in ends by itself, the account is disabled, or a recovery link is issued or used for it.
 
 ## Choose how people reach it
 
@@ -246,13 +246,13 @@ A link that nobody uses stops working after 24 hours, and until then the sign-in
 4. Enter the six-digit code the app shows, and choose **Finish**.
 5. Choose **Sign in**, then give your sign-in name and password, and on the next step a code. A code is accepted once, so if the app still shows the one you used to finish, wait for the next.
 
-A sign-in ends after 30 minutes without activity, and after 12 hours in any case. **Sign out** is in the menu that opens from your name.
+A sign-in ends after 30 minutes without activity, and after 12 hours in any case. **Sign out** is in the menu that opens from your name. If your last changes to an investigation could not be saved, the first **Sign out** ends nothing and the investigation says what was not saved; choosing it again drops those changes and signs you out.
 
 ## Change your own password
 
-Open the menu from your name and choose **Account**. Give your current password, a code from your authenticator and the new password twice. The new password follows the same rules as when you joined.
+Open the menu from your name and choose **Account**. Give your current password, a code from your authenticator that you have not used yet and the new password twice. The new password follows the same rules as when you joined.
 
-The change signs you out on your other devices. The one you used stays signed in, and that sign-in ends no later than the one it replaced would have. A [recovery link](#replace-a-lost-password-or-authenticator) of the account that nobody has used stops working. A wrong current password or code counts toward a lock, and a locked account is told "Too many attempts. Try again later." An account that signs in with single sign-on has no password here and no **Account** item.
+The change ends every other sign-in of yours, on other devices and in other browsers. The one you used stays signed in, and that sign-in ends no later than the one it replaced would have. A [recovery link](#replace-a-lost-password-or-authenticator) of the account that nobody has used stops working. A wrong current password or code counts toward a lock, and a locked account is told "Too many attempts. Try again later." An account that signs in with single sign-on has no password here and no **Account** item.
 
 ## Lockout, limits and sessions
 
@@ -283,7 +283,7 @@ A change to the mapping file applies after `docker compose restart api`. A sign-
 
 Accounts are managed from the host, from `deploy/compose` with the stack up. No page of the application and no HTTP request manages them; a person changes only [their own password](#change-your-own-password) or recovers their own account. If a sign-in name starts with `-`, write `--` before it in these commands.
 
-With [single sign-on](#single-sign-on), people and roles are managed at the provider. Of the commands here only `disable` and `enable` apply, naming the account with `--email <address>` or `--id <account id>`; `invite` and `recovery-link` are refused.
+With [single sign-on](#single-sign-on), people and roles are managed at the provider. Of the commands here only `disable` and `enable` apply, naming the account with `--id <account id>` or `--email <address>`; `invite` and `recovery-link` are refused. `--email` matches the address the provider gave at the person's last sign-in, so use `--id` where an address is missing, has changed or has passed to someone else. The last active Administrator cannot be disabled here either.
 
 **Add a person** with the [invite command](#issue-an-invite), giving the role in `--role`.
 
@@ -307,7 +307,7 @@ They get the same account back, with its password and authenticator, and sign in
 
 ### Replace a lost password or authenticator
 
-A recovery link is for a person with an active account who has lost one of the two and still has the other: it replaces what was lost and keeps the account. To get back in, the person opens the link and follows the page. It signs nobody in: they sign in afterwards as usual.
+A recovery link is for a person with an active account who has lost one of the two and still has the other: it replaces what was lost and keeps the account. To get back in, the person opens the link and follows the page. For a forgotten password they give a current code of their authenticator and the new password twice. For a lost authenticator they give their password, add the key the page shows to an authenticator app and enter a code from the new entry. Using the link ends every sign-in of theirs and signs nobody in: they sign in afterwards as usual, with a new code, since the one the page took is used up.
 
 Issuing a link changes things at once, even if nobody ever uses it: it signs the person out everywhere, lifts a lockout and ends an earlier recovery link of the account. The password and authenticator stay as they are until the link is used. For a forgotten password the command is:
 
@@ -332,13 +332,13 @@ If the person is the only active Administrator, the first step is refused. Invit
 
 ## Single sign-on
 
-With `auth.mode: sso` people sign in at an OpenID Connect provider and get a role from the provider's groups. The sign-in page has one button, **Continue with single sign-on**, which sends the browser to the provider and brings it back to the page asked for. A person whose groups give no role sees who they are signed in as and **Sign out**, and nothing else. A sign-in that does not complete says so, with a support reference to give an administrator. Turn it on for an installation with a fresh application database. The mapping blocks above are for user-based sign-in: take from them only the `server` lines of your [arrangement](#choose-how-people-reach-it).
+With `auth.mode: sso` people sign in at an OpenID Connect provider and get a role from the provider's groups. The sign-in page has one button, **Continue with single sign-on**, which sends the browser to the provider and brings it back to the page of the application the person asked for, or to the start page; text typed into a filter and anything after `#` are not kept. A person whose groups give no role sees who they are signed in as and **Sign out**, and nothing else. A sign-in that does not complete says so, with a support reference to give an administrator. It needs no authenticator key. Turn it on for an installation with a fresh application database. The mapping blocks above are for user-based sign-in: take from them only the `server` lines of your [arrangement](#choose-how-people-reach-it).
 
 ### Register at the provider
 
 At the provider, register a client for the authorization code flow with PKCE (`S256`), with a client secret. Neburyx sends the secret as `client_secret_basic` when the provider's metadata lists that method or omits `token_endpoint_auth_methods_supported`, and as `client_secret_post` when that is the only one of the two it lists; a list with neither is refused. The redirect address is the origin of `server.public_url` followed by `/v1/auth/oidc/callback`: the scheme, the host name in small letters, and the port only where it is not the default, as in `https://neburyx.example.test/v1/auth/oidc/callback`. The provider returns to it with a `GET`, the result in the query.
 
-The provider must also put each person's groups in the ID token, as a list in the claim `groups`, or in the claim that `auth.sso.groups_claim` names. Groups are read from nowhere else. Some providers release them only for a further scope, which `auth.sso.scopes` asks for.
+The provider must also put each person's groups in the ID token, as a list of names (a single name may be plain text) in the claim `groups`, or in the claim that `auth.sso.groups_claim` names. Groups are read from nowhere else. Some providers release them only for a further scope, which `auth.sso.scopes` asks for.
 
 ### Add the settings
 
@@ -369,7 +369,7 @@ Nobody is invited: a person's account is made when they first sign in, and the p
 
 - A role is given by the groups that `roles` lists. A name matches a group exactly, letter case and spaces included. A person in groups of several roles gets the highest: Administrator, then Investigator, then Viewer.
 - A person in none of the listed groups can sign in and sign out, and nothing else. The server starts with a warning (`identity.no_group_mapped`) when no group is listed for any role.
-- A change of groups at the provider takes effect when the person next signs in, in any browser, and then applies to their other sign-ins too. Until then a sign-in already made keeps its role until it ends, at the latest after `auth.session.absolute_hours`. To shut someone out at once, [disable](configuration.md#disable-and-enable-an-account) their account, naming it with `--email <address>`.
+- A change of groups at the provider takes effect when the person next signs in, in any browser, and then applies to their other sign-ins too. Until then a sign-in already made keeps its role until it ends, at the latest after `auth.session.absolute_hours`. To shut someone out at once, [disable](#disable-or-let-a-person-back-in) their account, named as [Manage accounts](#manage-accounts) says.
 - Each group the token names also makes a team, whether or not it gives a role, and a person leaves the teams of groups it no longer names. A team gives no access.
 
 **If the provider cuts a long list of groups** out of the token, and says so (`hasgroups` or `_claim_names`), the person gets no role and loses one they had. The log has the warning `identity.groups_unreadable` with the cause `left-out`; set the provider to send fewer groups, such as only those the application uses. The same warning with the cause `invalid` means that the claim is not a list of names within [the limits](mapping-guide.md#the-auth-section). In both cases the person's teams stay as they were.
@@ -378,16 +378,16 @@ A token with no groups claim at all, for example because a needed scope is not a
 
 ### Sign out
 
-**Sign out** ends the sign-in at Neburyx first and then sends the browser to the provider to sign out there, where the provider names an end-session address. Register the origin of `server.public_url` followed by `/signin` as the sign-out return address (the post-logout redirect address). No ID token is sent with the request, so the provider may ask the person to confirm. Where the provider names no such address, or cannot be asked, the browser goes to the sign-in page and the person stays signed in at the provider.
+**Sign out** ends the sign-in at Neburyx first (if it says that did not work, nothing was ended) and then sends the browser to the provider to sign out there, where the provider names an end-session address. Register the origin of `server.public_url` followed by `/signin` as the sign-out return address (the post-logout redirect address). No ID token is sent with the request, so the provider may ask the person to confirm. Where the provider names no such address, or cannot be asked, the browser goes to the sign-in page and the person stays signed in at the provider.
 
-Only **Sign out** does this. A sign-in that ends by itself, or because the account is disabled, leaves the person signed in at the provider, so on a shared computer **Continue with single sign-on** may then let the next person in as them.
+Only **Sign out** does this. A sign-in that ends by itself leaves the person signed in at the provider, so **Continue with single sign-on** may then sign the next user of that browser in as them; a disabled account is refused. On a shared computer, choose **Sign out** and check that the provider has signed you out before you hand it over.
 
 ### If a sign-in does not complete
 
-The page shows a support reference. The server's log lines for that attempt carry it as `traceId`:
+Where the sign-in page says **Sign-in did not complete**, **Identity provider timed out** or **Sign-in is unavailable right now** with a support reference, the server's log lines for that attempt carry it as `traceId`. A short message under the button, without a reference, means too many attempts or a request that did not reach the server. An unavailable sign-in with a reference and no log line means too many sign-ins are waiting; try again shortly. The log lines are:
 
 - `identity.provider_failed`: the provider could not be reached, or did not answer as expected, when the sign-in was started. Check the issuer address and that the server reaches it.
-- `identity.sign_in_failed`: the sign-in failed on the way back, and `stage` says where. `state`: the attempt is no longer known, because it took more than 10 minutes, was already used, began in another browser or the server restarted. `provider`: the provider refused, or its answer or ID token was not accepted; check the client secret and the redirect address. `person`: the account is disabled, the token names no usable subject, or a later attempt replaced this one. `response` and `store`: the return address was malformed, or the database did not keep the sign-in.
+- `identity.sign_in_failed`: the sign-in failed on the way back, and `stage` says where. `state`: the attempt is no longer known, because it took more than 10 minutes, was already used, began in another browser or the server restarted. `provider`: the provider refused, or its answer or ID token was not accepted; check the client secret and the redirect address. `person`: the account is disabled, the token names no usable subject, or a later attempt replaced this one. `response`: the answer the provider sent back could not be read, for example because a parameter was repeated. `store`: the database did not keep the sign-in or its audit record.
 
 ### Known limits
 

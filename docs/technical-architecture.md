@@ -844,7 +844,7 @@ groups. A person with a local account changes their own password from the accoun
     user. A password-reset link needs a current TOTP code; a TOTP-reset link needs the current
     password, so one leaked reset link or one stolen factor is never enough. Issuing either revokes
     the user's sessions and clears any lockout. Invites are bearer credentials: 24-hour expiry, sent
-    by a separate channel, redemption shown to the issuer. A user who lost both factors is invited
+    by a separate channel, redemption recorded in the audit log (showing it to the issuer is planned, with the console). A user who lost both factors is invited
     as a new user, and moving their work is a separate, audited step (planned: nothing moves it yet). If the only Administrator is
     locked out, `neburyx admin recovery-link` on the host issues a link, and if they lost both
     factors `neburyx admin invite --role administrator` issues an invite for a new Administrator.
