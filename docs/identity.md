@@ -354,26 +354,6 @@ Keycloak is one example of a provider; nothing in Neburyx is specific to it, and
 
 What the test did: it started Keycloak over `http` on the same machine with the realm read from a file, signed people in by the server's own endpoints, and checked that each person has the role and teams of their groups and that a person in no listed group has no role. It also ended a sign-in at Neburyx and then at Keycloak, confirming where Keycloak asked, and checked that Keycloak sent the browser back to `/signin`. It did not click **Sign out** in the application or open the **Signed in · no role** page. Nobody has yet followed these steps in Keycloak's administration pages. When you try it, use two browser sessions: a person in a mapped group, who should reach the application with that role, and a person in none, who should see **Signed in · no role**. Then choose **Sign out**, complete any confirmation Keycloak asks for, and check that you return to the sign-in page. Returning there does not show that Keycloak ended its own session, since Neburyx goes to the same page when it cannot ask Keycloak to; choose **Continue with single sign-on** again in the same browser and check that Keycloak asks you to sign in again, as it asks for a name and password in the test realm; in a realm that signs in another way, check that the old Keycloak session is not reused.
 
-### A provider whose certificate a private authority signed
-
-If the provider's `https` certificate comes from your organization's own certificate authority, the application's container does not trust it, and every sign-in fails when it starts. There is no setting for this in Neburyx. Give the application the authority's certificate through Node's `NODE_EXTRA_CA_CERTS`, which adds the authority to the ones the application already trusts for its own outgoing `https` connections. The file is the authority's certificate in PEM form: the root, and any intermediate certificate that the provider does not send itself. Browsers need to trust the authority on their own; that is done on each computer, as for [the proxy's authority](#tls-at-a-reverse-proxy).
-
-Put the file in `tls/provider-ca.pem`, readable by everyone (it is a public certificate; the container runs as another user than yours, so a file only you can read is not read there), and save this as `compose.ca.yaml`, next to `compose.yaml`:
-
-<!-- identity:compose-ca -->
-```yaml
-services:
-  api:
-    environment:
-      NODE_EXTRA_CA_CERTS: /etc/provider-ca/provider-ca.pem
-    volumes:
-      - ./tls/provider-ca.pem:/etc/provider-ca/provider-ca.pem:ro
-```
-
-Add `compose.ca.yaml` to `COMPOSE_FILE` in `.env`, after the files it already lists (`compose.yaml:compose.tls.yaml:compose.ca.yaml` with the proxy of this guide, `compose.yaml:compose.ca.yaml` without), and recreate the application, since a variable is read only when its process starts: `docker compose up --wait --force-recreate api`.
-
-Without it, or with a file that does not hold the provider's authority, starting a sign-in fails. The sign-in page says **Sign-in did not complete** with a support reference, and the log has `identity.provider_failed` with `outcome` `failed`, that reference as `traceId`, and a `code` that names the certificate: `UNABLE_TO_VERIFY_LEAF_SIGNATURE` or `SELF_SIGNED_CERT_IN_CHAIN`. The application stays up and keeps answering its other requests; no session or account is made. If the file is missing or cannot be read in the container, Node writes `Warning: Ignoring extra certs from` the path, `load failed` and the reason to the container's output at start (`docker compose logs api`), carries on without it, and the same failure follows. Neburyx's test ran the application with the authority named in `NODE_EXTRA_CA_CERTS`, signing a person in against Keycloak over `https`, and without it, showing this failure. Nobody has yet followed the Compose steps above by hand.
-
 ### Add the settings
 
 Add these blocks to `config/neburyx.yaml`, at the top level, beside `sources`, in place of the user-based blocks above. Use your provider's issuer address and client ID and your own group names. The `server` lines are those of [TLS at a reverse proxy](#tls-at-a-reverse-proxy); for loopback, take the `server` lines of the [loopback block](#loopback-add-the-sign-in-settings).
@@ -396,6 +376,33 @@ server:
 ```
 
 [The mapping guide](mapping-guide.md#the-auth-section) lists every key and its limits. Put the secret in `source.env` under that variable's name, never in `neburyx.yaml`. The server does not start when the variable is unset or empty. It does not call the provider at start. Write the issuer exactly as the provider names itself. Both the server and the browsers must reach the provider. Its addresses are `https`; `http` is accepted for a loopback address only, such as `localhost`, `127.0.0.1` or `[::1]`, and under Compose the server looks such an address up inside its own container, not on your machine.
+
+### A provider whose certificate a private authority signed
+
+Do this before the first start, or recreate the application afterwards as below. If the provider's `https` certificate comes from your organization's own certificate authority, the application's container does not trust it, and every sign-in fails when it starts. There is no setting for this in Neburyx. Give the application the authority's certificate through Node's `NODE_EXTRA_CA_CERTS`, which adds the authority to the roots the application already trusts for its outgoing `https` connections. That means every such connection of the application, not only the provider's. The file is the authority's root certificate in PEM form, and the provider should send its own certificate and any intermediate ones; adding intermediates to the file can complete the chain for the application, but browsers need a chain they can check without it. Browsers also need to trust the authority themselves, on each computer, as for [the proxy's authority](#tls-at-a-reverse-proxy). If `source.env` already sets `NODE_EXTRA_CA_CERTS`, the entry below replaces it, so put the roots you still need in the same file.
+
+Create the folder with `mkdir -p tls` if you made none, put the file in it as `tls/provider-ca.pem`, and make it readable by everyone with `chmod 0644 tls/provider-ca.pem`: it is a public certificate, and the application runs in the container as the user `node`, which cannot read a file only you can. Then save this as `compose.ca.yaml`, next to `compose.yaml`:
+
+<!-- identity:compose-ca -->
+```yaml
+services:
+  api:
+    environment:
+      NODE_EXTRA_CA_CERTS: /etc/provider-ca/provider-ca.pem
+    volumes:
+      - type: bind
+        source: ./tls/provider-ca.pem
+        target: /etc/provider-ca/provider-ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
+```
+
+With `create_host_path: false` Compose refuses to start when the file is missing, instead of making a folder of that name. Add `compose.ca.yaml` to `COMPOSE_FILE` in `.env`, after the files it already lists: `compose.yaml:compose.tls.yaml:compose.ca.yaml` with the proxy of this guide, `compose.yaml:compose.ca.yaml` without it, where you add the line yourself. A `COMPOSE_FILE` set in your shell wins over `.env`: unset it. Check with `docker compose config --services` and `docker compose config | grep NODE_EXTRA_CA_CERTS`, which prints a path and no secret. On a first install, finish the steps up to [Start and sign in](#start-and-sign-in) and start the whole stack there. On a stack that already runs, a variable is read only when its process starts, so recreate the application: `docker compose up --wait --force-recreate api`.
+
+Without it, or with a file that does not hold the provider's authority, a sign-in fails. The certificate check can fail when the sign-in starts, and then the page says **Sign-in did not complete** with a support reference, and the log has `identity.provider_failed` with `outcome` `failed`, that reference as `traceId`, and a `code` such as `UNABLE_TO_VERIFY_LEAF_SIGNATURE` or `SELF_SIGNED_CERT_IN_CHAIN`, which are examples of the codes Node gives for a chain it cannot verify. If the provider's discovery succeeds and a later connection fails, the log has `identity.sign_in_failed` with the stage `provider` instead. The application stays up and keeps answering its other requests, and no session or account is made. The check that the application is ready does not contact the provider, so only a real sign-in shows that this works: make one after recreating. If the file is missing or cannot be read in the container, Node writes `Warning: Ignoring extra certs from` the path, `load failed` and the reason to the container's output at start (`docker compose logs api`) and carries on without it; a readable file that holds the wrong authority gives no warning, only the failure above.
+
+What was tested: Neburyx's own test started the application as a host process through the image's entry script, with the authority named in `NODE_EXTRA_CA_CERTS`, and signed a person in against Keycloak served over `https` with a certificate that authority signed; without the variable the sign-in failed as described, and the application stayed up. It did not run Compose, the mount, or the container user. Nobody has yet followed the Compose steps above by hand.
 
 ### Start and sign in
 

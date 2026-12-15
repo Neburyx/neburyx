@@ -9,5 +9,6 @@
 **/*.key
 deploy/compose/source.env
 deploy/compose/compose.tls.yaml
+deploy/compose/compose.ca.yaml
 deploy/compose/tls
 **/.DS_Store

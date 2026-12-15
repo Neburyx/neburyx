@@ -142,18 +142,18 @@ describe('the sign-in guide', () => {
   });
 
   it('mounts the private authority where NODE_EXTRA_CA_CERTS names it, and describes the failure its own test shows', () => {
-    const override = z.object({ services: z.object({ api: z.object({ environment: z.object({ NODE_EXTRA_CA_CERTS: z.string() }), volumes: z.tuple([z.string()]) }) }) }).parse(parse(identityBlock('compose-ca')));
-    const { NODE_EXTRA_CA_CERTS: path } = override.services.api.environment;
-    expect(override.services.api.volumes[0]).toBe(`./tls/provider-ca.pem:${path}:ro`);
+    const volume = z.object({ type: z.literal('bind'), source: z.literal('./tls/provider-ca.pem'), target: z.string().startsWith('/'), read_only: z.literal(true), bind: z.object({ create_host_path: z.literal(false) }) });
+    const override = z.object({ services: z.object({ api: z.object({ environment: z.object({ NODE_EXTRA_CA_CERTS: z.string() }), volumes: z.tuple([volume]) }) }) }).parse(parse(identityBlock('compose-ca')));
+    expect(override.services.api.volumes[0].target).toBe(override.services.api.environment.NODE_EXTRA_CA_CERTS);
     const text = identityGuide.text;
-    const section = text.slice(text.indexOf('### A provider whose certificate a private authority signed'), text.indexOf('### Add the settings'));
+    const section = text.slice(text.indexOf('### A provider whose certificate a private authority signed'), text.indexOf('### Start and sign in'));
     const test = read('services/api/src/identity/private-ca.keycloak.test.ts');
-    for (const word of ['NODE_EXTRA_CA_CERTS', 'identity.provider_failed', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN', 'Sign-in did not complete']) expect(section, word).toContain(word);
-    for (const word of ['NODE_EXTRA_CA_CERTS', 'identity.provider_failed', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN']) expect(test, word).toContain(word);
-    expect(test).toContain("outcome: 'failed'");
-    expect(read('ee/auth/src/sso/provider.ts')).toContain("export function providerFailureCodeOf");
+    for (const word of ['NODE_EXTRA_CA_CERTS', 'identity.provider_failed', 'identity.sign_in_failed', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN', 'Sign-in did not complete', 'chmod 0644 tls/provider-ca.pem', 'Warning: Ignoring extra certs from']) expect(section, word).toContain(word);
+    for (const word of ['NODE_EXTRA_CA_CERTS', 'identity.provider_failed', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN', "outcome: 'failed'"]) expect(test, word).toContain(word);
+    expect(read('ee/auth/src/sso/routes.ts')).toContain("stage: 'provider'");
     expect(read('deploy/docker/Dockerfile')).toContain('USER node');
-    expect(section).toContain('`compose.yaml:compose.tls.yaml:compose.ca.yaml`');
+    for (const list of ['`compose.yaml:compose.tls.yaml:compose.ca.yaml`', '`compose.yaml:compose.ca.yaml`']) expect(section).toContain(list);
+    expect(text.indexOf('### A provider whose certificate')).toBeLessThan(text.indexOf('### Start and sign in'));
   });
 
   it('names the groups claim and the log events as the server has them', () => {
@@ -329,8 +329,8 @@ describe('the sign-in guide', () => {
   });
 
   it('keeps the files it has people make out of git and out of the image build', () => {
-    expect(read('.gitignore').split('\n')).toEqual(expect.arrayContaining(['deploy/compose/tls/', 'deploy/compose/compose.tls.yaml', 'deploy/compose/source.env']));
-    expect(read('.dockerignore').split('\n')).toEqual(expect.arrayContaining(['deploy/compose/tls', 'deploy/compose/compose.tls.yaml', 'deploy/compose/source.env']));
+    expect(read('.gitignore').split('\n')).toEqual(expect.arrayContaining(['deploy/compose/tls/', 'deploy/compose/compose.tls.yaml', 'deploy/compose/compose.ca.yaml', 'deploy/compose/source.env']));
+    expect(read('.dockerignore').split('\n')).toEqual(expect.arrayContaining(['deploy/compose/tls', 'deploy/compose/compose.tls.yaml', 'deploy/compose/compose.ca.yaml', 'deploy/compose/source.env']));
   });
 
   it('holds no planning label and no address but loopback, the proxy network, the name server and the documentation range', () => {
