@@ -196,6 +196,12 @@ describe('the audit store', () => {
     await expect(onConnect()({ query: () => Promise.reject(new Error('no')) })).rejects.toThrow('no');
   });
 
+  it('refuses a client address under any action but the break-glass sign-in', async () => {
+    const { store, calls } = rig();
+    await expect(store.sink.record({ ...EVENT, action: 'auth.signin', detail: { clientAddress: '192.0.2.1' } })).rejects.toMatchObject({ code: 'AUDIT_DETAIL_REFUSED' });
+    expect(calls).toEqual([]);
+  });
+
   it('refuses a detail that is not a known shape, and writes nothing', async () => {
     const { store, calls } = rig();
     await expect(store.sink.record({ ...EVENT, detail: { notKnown: 'x' } as never })).rejects.toMatchObject({ code: 'AUDIT_DETAIL_REFUSED' });

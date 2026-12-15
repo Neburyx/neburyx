@@ -27,6 +27,20 @@ Separately, password attempts are limited in any 60 seconds: 5 for one sign-in n
 
 The numbers are `auth.lockout` and `auth.sign_in_limits` in [the mapping guide](mapping-guide.md). A new installation needs no change.
 
+### The break-glass account
+
+With `auth.mode: sso`, one local Administrator account can be kept for when the identity provider is down. It needs `auth.totp_key_env`, as above, and it is made from an interactive terminal, since the command asks for a password and shows the authenticator key once:
+
+```
+neburyx admin break-glass create
+```
+
+The server side is in place; no page of the application signs in with this account yet. No other local account can sign in with single sign-on.
+
+The account is never locked, so that nobody can shut it out during an outage. Instead one password attempt in 10 seconds is admitted from a client address (the `sign_in_limits.total` limit still applies), and one password change in 10 seconds. `auth.break_glass.allowed_cidrs` closes its sign-in to every other address. A request whose address cannot be told is refused, so behind a proxy set `server.trusted_proxies`. Five failures within 15 minutes write one `identity.break_glass_alert` warning to the log and one `auth.break_glass.alert` audit event: have your log monitoring tell someone. Every sign-in is recorded as `auth.break_glass.signin` with the client address.
+
+`neburyx admin break-glass create --replace` gives the account a new password and authenticator and ends its sessions. `neburyx admin break-glass unlock` makes a running server forget the break-glass attempts it has slowed and the failures it has counted toward the alert; the `sign_in_limits.total` limit on everybody stays.
+
 ### Invite a person
 
 In user-based mode the first accounts are made with invites, issued on the host by someone who can run commands there:

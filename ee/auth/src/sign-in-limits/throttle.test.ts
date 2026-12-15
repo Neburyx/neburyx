@@ -44,7 +44,7 @@ describe('the limits on sign-in attempts', () => {
 
     expect(await throttle.admit({ clientAddress: '192.0.2.1' })).toMatchObject({ admitted: false, limit: 'client' });
     expect(await throttle.admit({ clientAddress: '192.0.2.2' })).toEqual({ admitted: true });
-    expect(sizes()).toEqual([2, 0, 1]);
+    expect(sizes()).toEqual([2, 0, 1, 0, 0]);
   });
 
   it('counts a refused attempt towards nothing', async () => {
@@ -61,12 +61,12 @@ describe('the limits on sign-in attempts', () => {
   it('keeps no more entries than the total, and drops those whose time is over', async () => {
     const { admit, move, sizes } = rig();
     for (let at = 0; at < 200; at += 1) await admit(`name-${at}`, `198.51.100.${at}`);
-    expect(sizes()).toEqual([5, 5, 1]);
+    expect(sizes()).toEqual([5, 5, 1, 0, 0]);
 
     move(60_000);
     await admit('another', '203.0.113.1');
 
-    expect(sizes()).toEqual([1, 1, 1]);
+    expect(sizes()).toEqual([1, 1, 1, 0, 0]);
   });
 
   it('says to wait in whole milliseconds', async () => {
@@ -101,5 +101,72 @@ describe('the limits on sign-in attempts', () => {
     expect(reports).toEqual([30, 1]);
     await vi.advanceTimersByTimeAsync(600_000);
     expect(reports).toEqual([30, 1]);
+  });
+});
+
+describe('the limits of the break-glass account', () => {
+  const limits = { perName: 100, perAddress: 100, total: 3 };
+
+  it('admit one password step from an address in ten seconds, and count it in the total', async () => {
+    let clock = 0;
+    const throttle = createMemorySignInThrottle(limits, () => undefined, () => clock);
+    const from = (clientAddress: string) => throttle.admitBreakGlass({ clientAddress });
+
+    expect(await from('203.0.113.1')).toEqual({ admitted: true });
+    clock = 4_000;
+    expect(await from('203.0.113.1')).toEqual({ admitted: false, limit: 'client', retryAfterMs: 6_000 });
+    expect(await from('203.0.113.2')).toEqual({ admitted: true });
+    clock = 10_001;
+    expect(await from('203.0.113.1')).toEqual({ admitted: true });
+    expect(await from('203.0.113.3')).toMatchObject({ admitted: false, limit: 'total' });
+  });
+
+  it('admit one password change in ten seconds for the account, outside the total', async () => {
+    let clock = 0;
+    const throttle = createMemorySignInThrottle(limits, () => undefined, () => clock);
+
+    for (let change = 0; change < 5; change += 1, clock += 10_001) expect(await throttle.admitBreakGlassChange('an-account')).toEqual({ admitted: true });
+    clock -= 10_000;
+    expect(await throttle.admitBreakGlassChange('an-account')).toMatchObject({ admitted: false });
+  });
+
+  it('hold no address and no account id, and drop a key once its window is over', async () => {
+    let clock = 0;
+    const throttle = createMemorySignInThrottle(limits, () => undefined, () => clock);
+    await throttle.admitBreakGlass({ clientAddress: '203.0.113.1' });
+    await throttle.admitBreakGlassChange('an-account');
+
+    const kept = () => throttle.contents().flatMap((window) => [...window.keys()]);
+    expect(kept().join()).not.toMatch(/203\.0\.113|an-account/);
+    clock = 61_000;
+    await throttle.admitBreakGlass({ clientAddress: '203.0.113.2' });
+    expect(kept()).toHaveLength(2);
+  });
+});
+
+describe('an unlock of the break-glass account', () => {
+  it('clears once, and a time read late from before it clears nothing', async () => {
+    const throttle = createMemorySignInThrottle({ perName: 1, perAddress: 1, total: 100 }, () => undefined, () => 0);
+    const attempt = () => throttle.admitBreakGlass({ clientAddress: '192.0.2.1' });
+    await attempt();
+
+    throttle.forgetBreakGlass(2);
+    expect(await attempt()).toEqual({ admitted: true });
+    for (const late of [2, 1, undefined]) throttle.forgetBreakGlass(late);
+    expect(await attempt()).toMatchObject({ admitted: false });
+  });
+});
+
+describe('the failures counted toward the alert', () => {
+  it('leave out those of attempts that began before an unlock', async () => {
+    const throttle = createMemorySignInThrottle({ perName: 1, perAddress: 1, total: 100 }, () => undefined, () => 0);
+    const before = await throttle.breakGlassEpoch();
+    throttle.forgetBreakGlass(1);
+
+    for (let pending = 0; pending < 6; pending += 1) expect(await throttle.countBreakGlassFailure(before)).toBeUndefined();
+    const after = await throttle.breakGlassEpoch();
+    const counted = [];
+    for (let failure = 0; failure < 5; failure += 1) counted.push(await throttle.countBreakGlassFailure(after));
+    expect(counted).toEqual([undefined, undefined, undefined, undefined, 5]);
   });
 });

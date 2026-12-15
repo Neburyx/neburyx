@@ -13,7 +13,7 @@ function routeWithoutAccount(person: unknown) {
   const unused = vi.fn(async () => undefined);
   const local: PasswordChange = {
     pool,
-    totpKey: Buffer.alloc(32),
+    accounts: 'every', totpKey: Buffer.alloc(32),
     common: new Set(),
     hashing: createHashingQueue(),
     sessions: { issue: unused, endBy: vi.fn(async () => true), revokeAll: unused, expiryOf: unused, standingOf: unused },

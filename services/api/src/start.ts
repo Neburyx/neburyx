@@ -367,7 +367,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     try {
       identity.attachLogger?.(io.logger);
       const settings = signInSettingsOf(mapping);
-      const signIn = settings === undefined ? undefined : { ...settings, publicOrigin: read.origin, ...(mapping.auth?.organization === undefined ? {} : { organization: mapping.auth.organization }), ...(mapping.auth?.session === undefined ? {} : { session: mapping.auth.session }), ...(mapping.auth?.lockout === undefined ? {} : { lockout: mapping.auth.lockout }), ...(mapping.auth?.sign_in_limits === undefined ? {} : { limits: mapping.auth.sign_in_limits }), ...(mapping.auth?.totp_key_env === undefined ? {} : { totpKeyEnv: mapping.auth.totp_key_env }) };
+      const signIn = settings === undefined ? undefined : { ...settings, publicOrigin: read.origin, ...(mapping.auth?.organization === undefined ? {} : { organization: mapping.auth.organization }), ...(mapping.auth?.session === undefined ? {} : { session: mapping.auth.session }), ...(mapping.auth?.lockout === undefined ? {} : { lockout: mapping.auth.lockout }), ...(mapping.auth?.sign_in_limits === undefined ? {} : { limits: mapping.auth.sign_in_limits }), ...(mapping.auth?.totp_key_env === undefined ? {} : { totpKeyEnv: mapping.auth.totp_key_env }), ...(mapping.auth?.break_glass?.allowed_cidrs === undefined ? {} : { breakGlass: { allowedCidrs: mapping.auth.break_glass.allowed_cidrs } }) };
       const outcome = await identity.configure?.({}, env, { sourceIds: mapping.sources.map((source) => source.id), ...(signIn === undefined ? {} : { signIn }) });
       if (outcome !== undefined && !outcome.ok) {
         for (const problem of outcome.problems) io.stderr.write(`invalid configuration: ${problem}\n`);
@@ -466,6 +466,8 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     // the extension's own stores are made with the same login; it builds no audit sink, and its events go through the queue and the durable writer below
     openedStores = mounted?.openStores?.(auditContext);
     await openedStores?.ready?.();
+    const storeProblems = (await openedStores?.startProblems?.()) ?? [];
+    if (storeProblems.length > 0) throw new StartupStop(storeProblems.map((problem) => `invalid configuration: ${problem}`).join('\n'));
     const audit = wireAudit({ sinkNames: config.auditSinks, store: auditStore, settings: auditSettingsOf(config), logger: io.logger });
     auditQueue = audit.queue;
     mounted?.attachAudit?.(audit.queue.sink);

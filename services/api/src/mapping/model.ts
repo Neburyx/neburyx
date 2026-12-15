@@ -235,6 +235,7 @@ interface AuthSettings {
   readonly session?: unknown;
   /** The environment variable that holds the key of the authenticator secrets. */
   readonly totp_key_env?: string;
+  readonly break_glass?: { readonly allowed_cidrs?: readonly string[] };
   readonly lockout?: unknown;
   readonly sign_in_limits?: unknown;
   readonly sso?: SsoSettings;

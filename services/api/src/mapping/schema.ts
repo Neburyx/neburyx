@@ -1,6 +1,7 @@
 import { RESERVED_SOURCE_IDS } from './reserved-source-ids.js';
 import { addressableTextOfAtMost, aiSettingsSchema, BUILT_IN_DEFINITION_LIMITS, FILTER_KINDS, iconKeySchema, MAX_CASE_REF_LENGTH, MAX_PROPERTY_LABEL, MAX_PROPERTY_UNIT, MAX_STABLE_ID_LENGTH, MAX_STYLE_LABEL, PII_CLASSES, presetTemplateSchema, STYLE_OPERATORS, type PiiClass, SIGN_IN_MODES, isProviderAddress } from '@neburyx/contracts';
 import { z } from 'zod';
+import { isAddressRange } from '../identity/server-settings.js';
 import { isWellFormed } from '../reference/well-formed.js';
 import { budgetsSchema } from './budgets.js';
 import { retentionSchema } from './retention.js';
@@ -289,9 +290,13 @@ const ssoSettingsSchema = z.strictObject({
   scopes: z.array(z.string().max(MAX_SCOPE_LENGTH).regex(/^[\x21\x23-\x5B\x5D-\x7E]+$/, { message: 'must be a scope name, with no space, quote or backslash' })).max(MAX_SCOPES).optional(),
 });
 
-const authSettingsSchema = z.strictObject({ mode: z.enum(SIGN_IN_MODES).optional(), organization: description.optional(), session: z.unknown().optional(), lockout: z.unknown().optional(), sign_in_limits: z.unknown().optional(), totp_key_env: envName.optional(), sso: ssoSettingsSchema.optional() }).superRefine((auth, context) => {
+// an empty list is refused, so that a mistake never opens the sign-in to every address
+const breakGlassSchema = z.strictObject({ allowed_cidrs: z.array(z.string().refine(isAddressRange, { message: 'must be an address or a CIDR range' })).min(1, { message: 'must name an address or a range, or be left out' }).optional() });
+
+const authSettingsSchema = z.strictObject({ break_glass: breakGlassSchema.optional(), mode: z.enum(SIGN_IN_MODES).optional(), organization: description.optional(), session: z.unknown().optional(), lockout: z.unknown().optional(), sign_in_limits: z.unknown().optional(), totp_key_env: envName.optional(), sso: ssoSettingsSchema.optional() }).superRefine((auth, context) => {
   if (auth.mode === 'sso' && auth.sso === undefined) context.addIssue({ code: 'custom', path: ['sso'], message: 'is required when mode is sso' });
   if (auth.mode !== 'sso' && auth.sso !== undefined) context.addIssue({ code: 'custom', path: ['sso'], message: 'is allowed only when mode is sso' });
+  if (auth.mode !== 'sso' && auth.break_glass !== undefined) context.addIssue({ code: 'custom', path: ['break_glass'], message: 'is allowed only when mode is sso' });
 });
 
 export const mappingFileSchema = z.strictObject({ sources: z.array(sourceSchema), retention: retentionSchema.optional(), ai: aiSettingsSchema.optional(), auth: authSettingsSchema.optional(), server: z.unknown().optional() });

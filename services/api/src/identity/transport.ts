@@ -19,6 +19,9 @@ export interface Transport {
 }
 
 /** The address of the person's machine, believing `X-Forwarded-For` only as far as the hops that wrote it are trusted. */
+/** A zone id (`fe80::1%eth0`) names an interface of the machine that saw the address, and nothing that stores an address takes one. */
+const unzoned = (address: string | undefined): string | undefined => address?.split('%', 1)[0];
+
 function clientAddressOf(facts: ConnectionFacts, settings: ServerSettings): string | undefined {
   const { peerAddress, forwardedFor } = facts;
   if (peerAddress === undefined || forwardedFor === undefined || !settings.isTrustedProxy(peerAddress)) return peerAddress;
@@ -27,7 +30,7 @@ function clientAddressOf(facts: ConnectionFacts, settings: ServerSettings): stri
   for (let index = hops.length - 1; index >= 0 && settings.isTrustedProxy(address); index -= 1) {
     const hop = (hops[index] ?? '').trim();
     if (isIP(hop) === 0) return undefined;
-    address = hop;
+    address = unzoned(hop) ?? hop;
   }
   return address;
 }
@@ -43,7 +46,9 @@ function isAcceptable(facts: ConnectionFacts, settings: ServerSettings): boolean
 }
 
 export function transportOf(facts: ConnectionFacts, settings: ServerSettings): Transport {
-  return { acceptable: isAcceptable(facts, settings), clientAddress: clientAddressOf(facts, settings) };
+  // one reading of the address for trust, for limits and for records
+  const peer = { ...facts, peerAddress: unzoned(facts.peerAddress) };
+  return { acceptable: isAcceptable(peer, settings), clientAddress: clientAddressOf(peer, settings) };
 }
 
 /** Cleartext identity is for this machine only. In a container the port mapping cannot be seen, so the listener is not judged there. */

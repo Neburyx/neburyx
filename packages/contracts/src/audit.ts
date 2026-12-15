@@ -422,9 +422,13 @@ export const auditDetailSchema = z.union([
   z.strictObject({ savedList: savedListAuditDetailSchema }),
   z.strictObject({ fileQuery: z.strictObject({ intent: z.string().regex(ASK_INTENT_NAME).optional(), queryHash: z.string().regex(/^[0-9a-f]{64}$/).optional(), cut: valuesCutSchema.optional() }), reason: z.enum(['cancelled', 'timeout', 'file-query-masked']).optional() }),
   z.strictObject({ cut: valuesCutSchema }),
+  // the one raw address the audit log holds, on the sign-ins of the break-glass account
+  z.strictObject({ clientAddress: z.union([z.ipv4(), z.ipv6()]) }),
 ]);
 
 export type AuditDetail =
+  /** The address a sign-in of the break-glass account came from; no other event holds one. */
+  | { readonly clientAddress: string; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly counts?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** A person's role before and after; `null` is no role. */
   | { readonly roleChange: RoleChangeAuditDetail; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** How many team memberships a sign-in made and ended: counts only, never a group name. */
@@ -561,4 +565,13 @@ export interface MountedAuditSink {
   readonly sink: AuditSink;
   /** Ends the sink's connections; a second call does nothing. */
   close(): Promise<void>;
+}
+
+/** The one event whose detail may hold a client address. */
+const HOLDS_AN_ADDRESS = 'auth.break_glass.signin';
+
+/** Whether this detail is one of the known shapes and may be written under this action. */
+export function isAuditDetailOf(action: string, detail: unknown): boolean {
+  const parsed = auditDetailSchema.safeParse(detail);
+  return parsed.success && (action === HOLDS_AN_ADDRESS || !('clientAddress' in parsed.data));
 }

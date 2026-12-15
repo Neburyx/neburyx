@@ -131,6 +131,7 @@ The top-level `auth` block says how a person is identified. It is not the `auth`
 | `totp_key_env` | no | The name of the environment variable that holds the key of the authenticator secrets. `user_based` does not start without it; see [configuration](configuration.md#sign-in) |
 | `session` | no | How long a sign-in lasts: `idle_minutes` (5 to 720, 30 by default) and `absolute_hours` (up to 168, 12 by default, never shorter than the idle limit) |
 | `lockout` | no | When an account is locked after failed passwords or codes: `attempts` (3 to 100, 10 by default) and `minutes` (1 to 1440, 15 by default); see [configuration](configuration.md#failed-and-repeated-sign-ins) |
+| `break_glass` | no | With `mode: sso` only. `allowed_cidrs` lists the addresses and ranges the [break-glass sign-in](configuration.md#the-break-glass-account) is open to; an empty list is refused |
 | `sign_in_limits` | no | Attempts admitted in any 60 seconds: `per_name` (1 to 100, 5 by default), `per_address` (1 to 1000, 5 by default) and `total` (10 to 10000, 300 by default) |
 | `sso` | no | The identity provider. Required with `mode: sso` and refused with any other mode |
 

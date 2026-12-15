@@ -52,6 +52,12 @@ function addProxy(list: BlockList, entry: string): boolean {
   return true;
 }
 
+/** Whether this is an address or a CIDR range. A range of length 0, every address of its family, is one: in a list of clients it says what it means. */
+export const isAddressRange = (entry: string): boolean => {
+  const [address = '', prefix, ...rest] = entry.split('/');
+  return prefix === '0' && rest.length === 0 ? familyOf(address) !== undefined : addProxy(new BlockList(), entry);
+};
+
 /** Reads the `server` block; a failure names the keys and never a value. */
 export function parseServerSettings(input: unknown): ServerSettingsResult {
   const parsed = schema.safeParse(input ?? {});

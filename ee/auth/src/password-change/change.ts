@@ -4,7 +4,7 @@ import { openSecret } from '../authenticator/secret-box.js';
 import { matchTotpStep } from '../authenticator/totp.js';
 import { acceptTotpStep } from '../authenticator/used-step.js';
 import { inTransaction } from '../database.js';
-import { accountOfId, type LocalAccount } from '../local-sign-in/accounts.js';
+import { accountOfId, type LocalAccount, type LocalAccounts } from '../local-sign-in/accounts.js';
 import { clearFailures, countFailure, type LockedAccount, type LockoutSettings } from '../lockout/lockout.js';
 import type { HashingQueue } from '../password/hashing-queue.js';
 import { hashPassword, verifyPassword } from '../password/password-hash.js';
@@ -16,6 +16,11 @@ const BUSY_RETRY_MS = 1000;
 
 export interface PasswordChange {
   readonly pool: pg.Pool;
+  readonly accounts: LocalAccounts;
+  /** How long the break-glass account has to wait before its next change; undefined admits this one. */
+  readonly paced?: (userId: string) => Promise<number | undefined>;
+  /** Asked as an attempt begins where it is on the break-glass account; gives what to tell of its failure. */
+  readonly breakGlassAttempt?: () => Promise<(traceId: string) => Promise<void>>;
   readonly totpKey: Buffer;
   readonly common: ReadonlySet<string>;
   readonly hashing: HashingQueue;
@@ -46,11 +51,11 @@ class CodeUsed extends Error {}
  * Holds the credentials and the session, then looks again at what the factors were judged against, as it is after every
  * wait. The person's row is held by the caller. Gives when the session ends.
  */
-async function judgedStill(client: pg.PoolClient, sessions: PasswordChange['sessions'], account: LocalAccount, caller: ChangeCaller): Promise<Date> {
+async function judgedStill(client: pg.PoolClient, { sessions, accounts }: PasswordChange, account: LocalAccount, caller: ChangeCaller): Promise<Date> {
   await client.query('SELECT 1 FROM local_credentials WHERE user_id = $1 FOR NO KEY UPDATE', [caller.userId]);
   const expiresAt = await sessions.expiryOf(client, caller.sessionToken);
   if (expiresAt === undefined) throw ended();
-  const current = await accountOfId(client, caller.userId);
+  const current = await accountOfId(client, caller.userId, accounts);
   if (current === undefined || current.credentialVersion !== account.credentialVersion) throw ended();
   if (current.locked) throw locked(current.lockedForMs);
   return expiresAt;
@@ -60,13 +65,15 @@ async function judgedStill(client: pg.PoolClient, sessions: PasswordChange['sess
  * Counts a wrong factor and refuses with it. A call that lost its session or account to another counts nothing and is
  * told so, and one whose account was locked meanwhile is told only that.
  */
-async function refuseFactor({ pool, sessions, lockout, onLocked }: PasswordChange, account: LocalAccount, caller: ChangeCaller, factor: Factor): Promise<never> {
+async function refuseFactor(change: PasswordChange, account: LocalAccount, caller: ChangeCaller, factor: Factor, failed: ((traceId: string) => Promise<void>) | undefined): Promise<never> {
+  const { pool, lockout, onLocked } = change;
   const locks = await inTransaction(pool, async (client) => {
     await client.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [caller.userId]);
-    await judgedStill(client, sessions, account, caller);
+    await judgedStill(client, change, account, caller);
     return countFailure(client, caller.userId, lockout);
   });
   if (locks) await onLocked({ userId: caller.userId, role: caller.role }, caller.traceId);
+  await failed?.(caller.traceId);
   throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: factor });
 }
 
@@ -95,9 +102,14 @@ function stepOf(totpKey: Buffer, account: LocalAccount, code: string, at: Date):
 export async function changePassword(change: PasswordChange, account: LocalAccount, request: ChangePasswordRequest, caller: ChangeCaller): Promise<string> {
   const { pool, totpKey, common, hashing, sessions, writer } = change;
   const arrived = new Date();
+  // before anything is judged, so that an unlock during the change leaves its failure out of the count
+  const failed = change.accounts === 'break-glass' ? await change.breakGlassAttempt?.() : undefined;
   const problem = passwordProblem(request.newPassword, common);
   if (problem !== undefined) throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: problem });
   if (account.locked) throw locked(account.lockedForMs);
+  // it is never locked, so the attempts on it are slowed instead
+  const retryAfterMs = change.accounts === 'break-glass' ? await change.paced?.(caller.userId) : undefined;
+  if (retryAfterMs !== undefined) throw new ExtensionRefusal({ code: 'RATE_LIMITED', reason: 'throttled', retryAfterMs });
   const hashed = await hashing.run(async () => {
     await stillAllowed(change, account, caller);
     // the queue stops listening once it gives a place, and the read above takes a moment
@@ -111,15 +123,15 @@ export async function changePassword(change: PasswordChange, account: LocalAccou
     await stillAllowed(change, account, caller);
     throw new ExtensionRefusal({ code: 'RATE_LIMITED', reason: 'busy', retryAfterMs: BUSY_RETRY_MS });
   }
-  if (hashed.value.wrong !== undefined) return refuseFactor(change, account, caller, hashed.value.wrong);
+  if (hashed.value.wrong !== undefined) return refuseFactor(change, account, caller, hashed.value.wrong, failed);
   const { step, newHash } = hashed.value;
   let token: string | undefined;
   try {
     token = await sessions.issue(caller.userId, async (client, transaction, issued) => {
-      const expiresAt = await judgedStill(client, sessions, account, caller);
+      const expiresAt = await judgedStill(client, change, account, caller);
       // the credentials' row is held since it was read unlocked, so no failure can have locked it
       await clearFailures(client, caller.userId);
-      if (!(await acceptTotpStep(client, caller.userId, step, account.credentialVersion))) throw new CodeUsed();
+      if (!(await acceptTotpStep(client, caller.userId, step, account.credentialVersion, account.passwordHash))) throw new CodeUsed();
       await client.query('UPDATE local_credentials SET password_hash = $2, password_changed_at = statement_timestamp(), credential_version = credential_version + 1 WHERE user_id = $1', [caller.userId, newHash]);
       // the session this one replaces reached its end while it was made
       if (!(await sessions.endBy(client, issued, expiresAt))) return false;
@@ -133,7 +145,7 @@ export async function changePassword(change: PasswordChange, account: LocalAccou
       return true;
     });
   } catch (error) {
-    if (error instanceof CodeUsed) return refuseFactor(change, account, caller, 'code-not-correct');
+    if (error instanceof CodeUsed) return refuseFactor(change, account, caller, 'code-not-correct', failed);
     throw error;
   }
   if (token === undefined) throw ended();

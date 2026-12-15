@@ -350,7 +350,7 @@
       "post": {
         "operationId": "signInWithPassword",
         "summary": "The password step of a sign-in with a local account",
-        "description": "Registered only where a sign-in mode is set. Public, with the pre-session cookie and its proof. Answers a challenge for the code step the same way whether or not the name and the password are right, after one password verification. It starts no session. The name is at most 254 code points and the password at most 128 code points after NFC normalization; the body is at most 8 KiB. The request needs the Origin of the public address.",
+        "description": "Registered only where a sign-in mode is set. Public, with the pre-session cookie and its proof. Answers a challenge for the code step the same way whether or not the name and the password are right, after one password verification. It starts no session. With single sign-on only the break-glass account signs in here. The name is at most 254 code points and the password at most 128 code points after NFC normalization; the body is at most 8 KiB. The request needs the Origin of the public address.",
         "parameters": [
           {
             "name": "x-neburyx-proof",
@@ -394,7 +394,7 @@
             }
           },
           "403": {
-            "description": "The connection may not carry a sign-in, or the request lacks the pre-session proof or origin (ACCESS_DENIED)",
+            "description": "The connection may not carry a sign-in, or the request lacks the pre-session proof or origin; with single sign-on also an address outside auth.break_glass.allowed_cidrs, or one that cannot be told, refused before the body is read (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -424,7 +424,7 @@
             }
           },
           "429": {
-            "description": "Refused by a limit on attempts, before the name is looked up: of this name or this address (RATE_LIMITED), or of everybody (reason busy); or too many passwords are being hashed (reason busy). retryAfterMs and Retry-After say how long to wait",
+            "description": "Refused by a limit on attempts, before the name is looked up: of this name or this address, or with single sign-on of this address alone, one in ten seconds (RATE_LIMITED), or of everybody (reason busy); or too many passwords are being hashed (reason busy). retryAfterMs and Retry-After say how long to wait",
             "headers": {
               "Retry-After": {
                 "description": "Whole seconds to wait",
@@ -459,7 +459,7 @@
       "post": {
         "operationId": "signInWithCode",
         "summary": "The code step of a sign-in with a local account",
-        "description": "Registered only where a sign-in mode is set. Public, with the pre-session cookie and its proof. A call that passes the connection, origin and proof checks, with a challenge and a code of at most 32 characters, uses the challenge up; the challenge works only in the browser that asked for it. The body is at most 8 KiB. The request needs the Origin of the public address.",
+        "description": "Registered only where a sign-in mode is set. Public, with the pre-session cookie and its proof. A call from an admitted address that passes the connection, origin and proof checks, with a challenge and a code of at most 32 characters, uses the challenge up; the challenge works only in the browser that asked for it. With single sign-on only the break-glass account signs in here. The body is at most 8 KiB. The request needs the Origin of the public address.",
         "parameters": [
           {
             "name": "x-neburyx-proof",
@@ -496,7 +496,7 @@
             }
           },
           "403": {
-            "description": "The connection may not carry a sign-in, or the request lacks the pre-session proof or origin (ACCESS_DENIED)",
+            "description": "The connection may not carry a sign-in, or the request lacks the pre-session proof or origin; with single sign-on also an address outside auth.break_glass.allowed_cidrs, or one that cannot be told, refused before the body is read (ACCESS_DENIED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -711,7 +711,7 @@
       "post": {
         "operationId": "changePassword",
         "summary": "A person with a local account changes their password",
-        "description": "Registered only where a sign-in mode is set. A session, with its proof and the Origin of the public address. Takes the current password (at most 128 characters, counted as code points after NFC normalization), a code of the authenticator (6 digits) and the new password; the body is at most 8 KiB. A change ends every session of the account, this one included, and the answer sets the cookie of a new one that ends no later than the one it replaces. A wrong current password or code counts toward a lock of the account; only a change that is made uses the code up.",
+        "description": "Registered only where a sign-in mode is set. A session, with its proof and the Origin of the public address. Takes the current password (at most 128 characters, counted as code points after NFC normalization), a code of the authenticator (6 digits) and the new password; the body is at most 8 KiB. A change ends every session of the account, this one included, and the answer sets the cookie of a new one that ends no later than the one it replaces. A wrong current password or code counts toward a lock of the account; the break-glass account is never locked and is admitted one change in ten seconds. Only a change that is made uses the code up.",
         "parameters": [
           {
             "name": "x-neburyx-proof",
@@ -788,7 +788,7 @@
             }
           },
           "429": {
-            "description": "The account is locked (reason locked), or too many passwords are being hashed (reason busy) (RATE_LIMITED). retryAfterMs and Retry-After say how long to wait",
+            "description": "The account is locked (reason locked), or the break-glass account changed or tried to change within ten seconds (reason throttled), or too many passwords are being hashed (reason busy) (RATE_LIMITED). retryAfterMs and Retry-After say how long to wait",
             "headers": {
               "Retry-After": {
                 "description": "Whole seconds to wait",
@@ -33258,7 +33258,8 @@
                         "type": "string",
                         "enum": [
                           "busy",
-                          "locked"
+                          "locked",
+                          "throttled"
                         ]
                       },
                       "retryAfterMs": {

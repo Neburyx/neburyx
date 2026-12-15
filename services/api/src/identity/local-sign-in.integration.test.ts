@@ -12,7 +12,6 @@ const { mappingFile, opened } = rig;
 // these cases sign in far more often than a person does; the limits have their own file
 const USERS_AUTH = { ...USER_BASED, sign_in_limits: { per_name: 100, per_address: 1000 } };
 const USERS = mappingFile('users', { auth: USERS_AUTH, server: { public_url: ORIGIN } });
-const SSO = mappingFile('sso', { auth: authBlockOf('sso'), server: { public_url: ORIGIN } });
 const NONE = mappingFile('none', {});
 // requests of the tests come from 127.0.0.1, which stands for the proxy that ends TLS
 const SECURE = mappingFile('secure', { auth: USERS_AUTH, server: { public_url: SECURE_ORIGIN, trusted_proxies: ['127.0.0.1/32'] } });
@@ -142,6 +141,7 @@ describe('a password step', () => {
     const unused: AuditSink = { record: () => Promise.reject(new Error('a password step records nothing')) };
     const signIn: LocalSignIn = {
       pool,
+      accounts: 'every',
       totpKey: Buffer.from(TOTP_KEY, 'base64'),
       hashing: { run: (work, signal) => queue.run(() => ((verified += 1), work()), signal) },
       challenges,
@@ -149,7 +149,8 @@ describe('a password step', () => {
       writer: unused,
       refusalAudit: unused,
       onUnrecorded: () => undefined,
-      throttle: { admit: () => Promise.resolve({ admitted: true }) },
+      throttle: { admit: () => Promise.resolve({ admitted: true }), admitBreakGlass: () => Promise.reject(new Error('every account signs in here')), admitBreakGlassChange: () => Promise.reject(new Error('no password is changed here')), countBreakGlassFailure: () => Promise.reject(new Error('no code is judged here')), breakGlassEpoch: () => Promise.reject(new Error('no code is judged here')), forgetBreakGlass: () => undefined },
+      allows: () => true,
       lockout: { attempts: 10, minutes: 15 },
       onLocked: () => Promise.reject(new Error('no account is locked here')),
     };
@@ -159,7 +160,9 @@ describe('a password step', () => {
     for (const [name, password] of asked) await passwordStep(signIn, { name, password }, caller);
     expect(verified).toBe(asked.length);
     const kept = [...challenges.contents().values()];
-    for (const entry of kept) expect(entry).toEqual({ challenge: { browser: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), account: entry === kept[2] || entry === kept[3] || entry === kept[6] ? undefined : { userId: expect.any(String), credentialVersion: 1 }, passwordOk: expect.any(Boolean) }, expiresAt: expect.any(Number) });
+    // nothing a guess could be tested against is kept
+    expect(JSON.stringify(kept)).not.toContain('argon2');
+    for (const entry of kept) expect(entry).toEqual({ challenge: { browser: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), account: entry === kept[2] || entry === kept[3] || entry === kept[6] ? undefined : { userId: expect.any(String), credentialVersion: 1, credentialDigest: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) }, passwordOk: expect.any(Boolean) }, expiresAt: expect.any(Number) });
     for (const typed of [PASSWORD, WRONG_PASSWORD, 'not a name!', caller.preSession]) expect(JSON.stringify(kept)).not.toContain(typed);
 
     let release = (): void => undefined;
@@ -219,6 +222,17 @@ describe('a sign-in that fails', () => {
     await vi.waitFor(async () => expect(await api.events()).toHaveLength(expected.length));
     const sorted = (events: readonly unknown[]) => events.map((event) => JSON.stringify(event, Object.keys(event as object).sort())).sort();
     expect(sorted(await api.events())).toEqual(sorted(expected));
+  });
+
+  it('is recorded, as a sign-in that succeeds is, with no address', async () => {
+    const api = await running();
+    const sam = await api.account('sam');
+    const person = await api.browser();
+
+    expect((await person.mfa(await person.login('sam'), 'no code')).statusCode).toBe(400);
+    expect((await person.mfa(await person.login('sam'), codeOf(sam.key))).statusCode).toBe(204);
+
+    await vi.waitFor(async () => expect(await api.sql('SELECT DISTINCT result, detail FROM audit_events ORDER BY result')).toEqual([{ result: 'refused', detail: null }, { result: 'success', detail: null }]));
   });
 
   it('is what a challenge gets after five minutes, and after a restart', async () => {
@@ -451,12 +465,7 @@ describe('a sign-in request from elsewhere', () => {
     expect((await Promise.all(asked)).map((response) => response.statusCode).filter((status) => status === 200)).toHaveLength(20);
   });
 
-  it('finds no route where accounts are not kept here, and none where there is no sign-in', async () => {
-    const sso = await running(SSO);
-    const person = await sso.browser();
-    expect((await person.post(LOGIN, { name: 'sam', password: PASSWORD })).statusCode).toBe(404);
-    expect((await person.mfa('A'.repeat(43), '000000')).statusCode).toBe(404);
-
+  it('finds no route where there is no sign-in', async () => {
     const none = await running(NONE);
     for (const url of [LOGIN, MFA]) expect((await none.app().inject({ method: 'POST', url, headers: { host: HOST }, payload: {} })).statusCode).toBe(404);
   });

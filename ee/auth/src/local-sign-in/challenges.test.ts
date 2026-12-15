@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CHALLENGE_LIMITS, createMemoryLoginChallenges, type LoginChallenge } from './challenges.js';
 
-const HELD: LoginChallenge = { browser: 'digest-of-a-browser', account: { userId: '0198c0de-0000-7000-8000-00000000000a', credentialVersion: 1 }, passwordOk: true };
+const HELD: LoginChallenge = { browser: 'digest-of-a-browser', account: { userId: '0198c0de-0000-7000-8000-00000000000a', credentialVersion: 1, credentialDigest: 'digest' }, passwordOk: true };
 
 describe('the challenges of a sign-in', () => {
   it('gives each one back once, to its own token alone', async () => {

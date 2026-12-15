@@ -1,4 +1,4 @@
-import { SYSTEM_ACTOR_ID, auditDetailSchema, type AuditEvent, type AuditSinkContext, type MountedAuditSink } from '@neburyx/contracts';
+import { SYSTEM_ACTOR_ID, auditDetailSchema, isAuditDetailOf, type AuditEvent, type AuditSinkContext, type MountedAuditSink } from '@neburyx/contracts';
 import pg from 'pg';
 
 const INSERT = `INSERT INTO audit_events (id, actor_id, actor_role, action, result, source_id, investigation_id, resource_type, resource_ref, trace_id, detail)
@@ -66,7 +66,7 @@ export function createAuditSink(context: AuditSinkContext, deps: AuditSinkDeps =
         let detail: string | null = null;
         if (event.detail !== undefined) {
           const parsed = auditDetailSchema.safeParse(event.detail);
-          if (!parsed.success) throw new AuditSinkError('AUDIT_DETAIL_REFUSED');
+          if (!parsed.success || !isAuditDetailOf(event.action, event.detail)) throw new AuditSinkError('AUDIT_DETAIL_REFUSED');
           detail = JSON.stringify(parsed.data);
         }
         try {

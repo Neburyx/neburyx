@@ -141,6 +141,8 @@ export interface SignInRoute {
   readonly requestSchema?: ZodType;
   /** The strict schema of the body of an answer; a route that declares none answers with no body. */
   readonly responseSchema?: ZodType;
+  /** Runs before the body is read or checked, so a caller it turns away learns nothing else; throws an `ExtensionRefusal`. */
+  readonly refuseFirst?: (request: Pick<SignInRequest, 'clientAddress' | 'traceId'>) => Promise<void>;
   readonly handler: (request: SignInRequest) => Promise<SignInAnswer>;
 }
 
@@ -481,9 +483,9 @@ export interface ConfigureContext {
   readonly typeDescriptions?: Readonly<Record<string, TypeDescriptions>>;
   /**
    * Given to the sign-in code alone: the mode and provider the mapping names, the origin browsers use, as `server.public_url` gave it, the organization's name,
-   * the `auth.session`, `auth.lockout` and `auth.sign_in_limits` blocks as written and the name of the variable `auth.totp_key_env` gives.
+   * the `auth.session`, `auth.lockout` and `auth.sign_in_limits` blocks as written, the allowlist of `auth.break_glass` and the name of the variable `auth.totp_key_env` gives.
    */
-  readonly signIn?: SignInSettings & { readonly publicOrigin: string; readonly organization?: string; readonly session?: unknown; readonly lockout?: unknown; readonly limits?: unknown; readonly totpKeyEnv?: string };
+  readonly signIn?: SignInSettings & { readonly publicOrigin: string; readonly organization?: string; readonly session?: unknown; readonly lockout?: unknown; readonly limits?: unknown; readonly totpKeyEnv?: string; readonly breakGlass?: { readonly allowedCidrs?: readonly string[] } };
 }
 
 export interface ConfigureWarning {
@@ -534,6 +536,8 @@ export interface MountedStores {
   stopRuns?(): Promise<void>;
   /** Start-up checks that only warn; the application awaits it before it serves. It never throws. */
   ready?(): Promise<void>;
+  /** Why the process must not start with what the stores hold, one sentence each and none with a value; the application awaits it before it serves. */
+  startProblems?(): Promise<readonly string[]>;
 }
 
 /** The streams a command line command writes to. */

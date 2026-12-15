@@ -89,3 +89,18 @@ describe('the listener of a cleartext installation', () => {
     expect(listenerFits(HTTPS, { loopback: false, inContainer: false })).toBe(true);
   });
 });
+
+describe('a client address with a zone', () => {
+  it.each([
+    ['of the socket', { peerAddress: 'fe80::1%en0' }],
+    ['named by a trusted proxy', { peerAddress: PROXY, forwardedFor: 'fe80::1%en0' }],
+  ])('%s loses it', (_what, over) => {
+    expect(transportOf(facts(over), HTTPS).clientAddress).toBe('fe80::1');
+  });
+});
+
+describe('a hop with a zone', () => {
+  it('is matched as the trusted address it is, and the walk goes on', () => {
+    expect(transportOf(facts({ peerAddress: `::ffff:${PROXY}`, forwardedFor: `203.0.113.24, ::ffff:${PROXY}%eth0` }), HTTPS).clientAddress).toBe('203.0.113.24');
+  });
+});

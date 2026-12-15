@@ -38,6 +38,18 @@ describe('the stdout sink', () => {
     expect(out.lines).toEqual([]);
   });
 
+  it('writes a client address under the one action that may hold it, and under no other', async () => {
+    const out = capture();
+    const sink = createStdoutSink({ write: out.write, clock: CLOCK });
+    const detail = { clientAddress: '192.0.2.1' } as const;
+
+    await sink.record(event('auth.break_glass.signin', { detail }));
+    await expect(sink.record(event('auth.signin', { detail }))).rejects.toThrow('not one of the known shapes');
+
+    expect(out.lines).toHaveLength(1);
+    expect(out.lines[0]).toContain('192.0.2.1');
+  });
+
   it('fails the write, with a fixed message and no value, when standard output cannot be written', async () => {
     const out = capture(true);
     const failure = createStdoutSink({ write: out.write, clock: CLOCK }).record(event('a', { resourceRef: 'CANARY' }));

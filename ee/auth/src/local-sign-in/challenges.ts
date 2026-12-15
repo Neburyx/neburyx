@@ -8,6 +8,8 @@ export const CHALLENGE_LIMITS = { lifetimeMs: 5 * 60_000, held: 10_000 };
 export interface ChallengeAccount {
   readonly userId: string;
   readonly credentialVersion: number;
+  /** A keyed digest of the password hash: unique to one setting of the password, also where a row made anew repeats a version, and no verifier to test a guess against. */
+  readonly credentialDigest: string;
 }
 
 /** What the password step learned, kept for the code step: never the password or the name. */

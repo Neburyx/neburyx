@@ -191,7 +191,18 @@ describe('a mode in a build with sign-in code', () => {
     return { ...started, lines, steps, openStore, loads: () => loads, env: { ...DATABASE_ENV, NEBURYX_CONFIG: fileWith(mode), ...TOTP_ENVIRONMENT, ...SSO_SECRET_ENV, ...env } };
   }
 
-  const identityWith = (more: Partial<ProfileExtension>): (() => Promise<ProfileExtension>) => async () => ({ ...createIdentityExtension(), ...more });
+  // no database is behind these starts, so the check of what one holds is left out
+  const identityWith = (more: Partial<ProfileExtension>): (() => Promise<ProfileExtension>) => async () => {
+    const real = createIdentityExtension();
+    return {
+      ...real,
+      openStores: (context) => {
+        const stores = real.openStores?.(context);
+        return { close: async () => stores?.close() };
+      },
+      ...more,
+    };
+  };
   // for the cases whose `configure` is faked, so the real check has no settings to work from
   const allowsAll = { allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) };
   const secret = (): Promise<never> => Promise.reject(Object.assign(new Error('synthetic-secret-message'), { code: 'synthetic-secret-code', name: 'synthetic-secret-name' }));
@@ -262,7 +273,7 @@ describe('a mode in a build with sign-in code', () => {
   });
 
   it('starts in sso with a provider that is not there, and says the secret nowhere', async () => {
-    const started = run('sso', async () => createIdentityExtension(), { OIDC_CLIENT_SECRET: 'synthetic-marker-secret' });
+    const started = run('sso', identityWith({}), { OIDC_CLIENT_SECRET: 'synthetic-marker-secret' });
     const result = await start(started.env, started.io);
     if (result.exitCode !== 0) throw new Error(started.errors.join(''));
     const answer = await result.app.inject({ url: '/v1/auth/sign-in' });

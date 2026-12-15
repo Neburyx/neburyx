@@ -163,7 +163,7 @@ This section is the summary.
 | Patterns | `saved_patterns` [W2] · `pattern_shares` [Later] | C · E |
 | Jobs | graphile-worker's own schema (maintenance tasks from v0.1) and `jobs` (user-visible operations, §13) [Later] | C |
 | Assistant and Ask | `assistant_threads`, `assistant_turns`, `ask_runs` [W2] | E |
-| Governance | `settings` (versioned rows) [Later], `audit_events` (append-only, no raw PII) [W2, a plain table; monthly partitions Later], `audit_seals` (chained, anchored tamper evidence) [Later] | E |
+| Governance | `settings` (versioned rows) [Later], `audit_events` (append-only, no raw PII but the client address of break-glass sign-ins) [W2, a plain table; monthly partitions Later], `audit_seals` (chained, anchored tamper evidence) [Later] | E |
 | Later | `evidence_packs`, `template_defs`, `alert_rules`, `alert_runs`, `channel_checks` | E |
 
 No table stores property values from the customer graph. What is stored: element refs, counts,
@@ -813,7 +813,7 @@ Built so far: invites, sign-in, sessions, lockout and request limits where `auth
 commands `neburyx admin invite`, `recovery-link`, `disable` and `enable` ([Set up sign-in](identity.md)), with no Enterprise switch.
 A recovery link is issued with the host command and redeemed on the page it opens, `/recover`.
 `GET /v1/auth/sign-in` answers with sign-in off too. A sign-in in progress is kept in the API process. With `sso` people sign in at the provider from the sign-in page; the role comes from the provider's
-groups. A person with a local account changes their own password from the account menu. The console, break-glass and per-source grants below are the target design.
+groups. A person with a local account changes their own password from the account menu. The break-glass account works on the server and the command line, with no sign-in page yet. The console and per-source grants below are the target design.
 
 - **Identity modes (ADR-15).** Each deployment with sign-in runs in one mode, set in `neburyx.yaml`:
   - *SSO:* OIDC (validate issuer, audience, nonce and token lifetime); SAML through the customer's
@@ -823,7 +823,8 @@ groups. A person with a local account changes their own password from the accoun
     that expires. Roles and teams are assigned in the console.
   - *Break-glass:* an SSO deployment also keeps one local Administrator account (password + TOTP)
     for when the identity provider is down. It is created with `neburyx admin break-glass create`,
-    never in the console; its role is fixed at Administrator; every sign-in with it is audited and
+    never in the console; its role is fixed at Administrator; every sign-in with it is audited with
+    the client address it came from, the one raw piece of personal data the audit log holds, and
     shown on the admin overview. It signs in at a fixed path (`/signin/local`) that the admin runbook
     documents and the normal sign-in page doesn't link to.
   - *Local sign-in rules:* the password step always runs one Argon2id check (against a dummy hash
@@ -838,7 +839,8 @@ groups. A person with a local account changes their own password from the accoun
     lock it during an outage); instead attempts are throttled per client address (taken from
     `X-Forwarded-For` only through `server.trusted_proxies`; refused if it can't be determined) on top of the
     global sign-in rate limit, repeated failures raise an alert, and an optional address allowlist
-    refuses everyone else before any check. It is created on an interactive terminal only, so its
+    refuses everyone else before any check. `neburyx admin break-glass unlock` clears what the
+    server has counted. It is created on an interactive terminal only, so its
     TOTP secret never reaches logs.
   - *Recovery:* single-use 72-hour links that an Administrator issues, at most one outstanding per
     user. A password-reset link needs a current TOTP code; a TOTP-reset link needs the current

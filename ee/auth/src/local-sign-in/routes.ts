@@ -1,6 +1,6 @@
 import { ExtensionRefusal, localLoginRequestSchema, localLoginResponseSchema, localMfaRequestSchema, type SignInRequest, type SignInRoute } from '@neburyx/contracts';
 import { clearedCookie, cookieName, readCookie, setCookie } from '../request-proof/cookies.js';
-import { codeStep, passwordStep, type LocalSignIn, type SignInCaller } from './sign-in.js';
+import { codeStep, passwordStep, refuseOutsider, type LocalSignIn, type SignInCaller } from './sign-in.js';
 
 const BODY_LIMIT = 8 * 1024;
 
@@ -18,7 +18,11 @@ export function localSignInRoutes(installation: () => LocalSignInSetting | undef
     const caller: SignInCaller = { preSession, clientAddress: request.clientAddress, traceId: request.traceId, ...(request.signal === undefined ? {} : { signal: request.signal }) };
     return { signIn, caller };
   };
-  const shared = { method: 'POST', permission: 'public', bodyLimit: BODY_LIMIT } as const;
+  const refuseFirst: NonNullable<SignInRoute['refuseFirst']> = async (request) => {
+    const signIn = installation();
+    if (signIn !== undefined) await refuseOutsider(signIn, request);
+  };
+  const shared = { method: 'POST', permission: 'public', bodyLimit: BODY_LIMIT, refuseFirst } as const;
   return [
     {
       ...shared,

@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ANONYMOUS_ACTOR_ID, errorResponseSchema, sourceLinkSegmentOf, type ExtensionRouteStream, type ProfileExtension } from '@neburyx/contracts';
+import { ANONYMOUS_ACTOR_ID, errorResponseSchema, ExtensionRefusal, sourceLinkSegmentOf, type ExtensionRouteStream, type ProfileExtension, type SignInRoute } from '@neburyx/contracts';
 import { createEvidenceExtension } from '@neburyx/ee-evidence';
 import { createPreSessionValues, createRequestChecks, createRequestGuard, createSessionResolver, proofOf } from '@neburyx/ee-auth/testing';
 import type { FastifyInstance, InjectOptions } from 'fastify';
@@ -45,7 +45,7 @@ const [source] = mapping.sources;
 if (source === undefined) throw new Error('the mapping has no source');
 const keys = deriveReferenceKeys(Buffer.alloc(32, 7));
 
-async function started(options: { readonly publicUrl?: string; readonly audit?: AuditSink; readonly extension?: ProfileExtension } = {}) {
+async function started(options: { readonly publicUrl?: string; readonly audit?: AuditSink; readonly extension?: ProfileExtension; readonly refuseFirst?: SignInRoute['refuseFirst'] } = {}) {
   const publicUrl = options.publicUrl ?? ORIGIN;
   const parsed = parseServerSettings({ public_url: publicUrl, trusted_proxies: ['127.0.0.1'] });
   if (!parsed.ok) throw new Error('the test settings are invalid');
@@ -62,7 +62,7 @@ async function started(options: { readonly publicUrl?: string; readonly audit?: 
     routeGroups: [],
     requestGuard: () => guard,
     signInRoutes: [
-      { method: 'POST', url: '/v1/auth/test/start', permission: 'public', requestSchema: z.strictObject({}), handler: async (request) => (handled(request.clientAddress), {}) },
+      { method: 'POST', url: '/v1/auth/test/start', permission: 'public', requestSchema: z.strictObject({}), handler: async (request) => (handled(request.clientAddress), {}), ...(options.refuseFirst === undefined ? {} : { refuseFirst: options.refuseFirst }) },
       { method: 'GET', url: '/v1/auth/test/callback', permission: 'public', handler: async (request) => (handled(request.clientAddress), {}) },
       // the one path of a sign-in route that is a person's, so the sweeps of their routes reach it
       { method: 'POST', url: '/v1/me/password', permission: 'principal', requestSchema: z.strictObject({}), handler: async () => ({}) },
@@ -125,6 +125,16 @@ describe('a request over a connection that may not sign in', () => {
 });
 
 describe('the order of the refusals', () => {
+  it('lets a sign-in route turn a caller away before the proof is asked for and the body is read', async () => {
+    const asked: (string | undefined)[] = [];
+    const { app, events, handled } = await started({ refuseFirst: async (request) => (asked.push(request.clientAddress), Promise.reject(new ExtensionRefusal({ code: 'ACCESS_DENIED' }))) });
+
+    const response = await send(app, { method: 'POST', url: '/v1/auth/test/start', headers: { ...secure, 'content-type': 'application/json' }, payload: '{' });
+
+    expect([response.statusCode, codeOf(response), asked, events, handled.mock.calls]).toEqual([403, 'ACCESS_DENIED', ['127.0.0.1'], [], []]);
+    await app.close();
+  });
+
   it.each([
     ['a session and no proof', session(), 403],
     ['a proof and another origin', { ...proved(), origin: 'https://sibling.nbx.example' }, 403],

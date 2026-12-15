@@ -198,6 +198,20 @@ describe('starting a sign-in at the provider', () => {
     await back.stop();
   });
 
+  it('never changes the break-glass account, whatever the provider says of a person with its name', async () => {
+    const api = await running();
+    const [held] = await rows(api.database.ownerUrl, "INSERT INTO users (id, issuer, subject, login_name, email, display_name, role, break_glass) VALUES (gen_random_uuid(), 'local', 'one.name', 'one.name', 'one.name@example.test', 'Emergency administrator', 'administrator', true) RETURNING id");
+    const local = () => rows(api.database.ownerUrl, 'SELECT issuer, subject, login_name, display_name, email, role, status, grants_version FROM users WHERE id = $1', [held?.['id']]);
+    const before = await local();
+
+    const { answer } = await signIn(api, 'one.name');
+
+    expect(answer.statusCode).toBe(303);
+    expect(await local()).toEqual(before);
+    expect(await people(api)).toHaveLength(1);
+    await api.close();
+  });
+
   it('is unknown with accounts kept in the application', async () => {
     const api = await running(USER_BASED, undefined, TOTP_ENVIRONMENT);
 

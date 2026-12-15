@@ -252,6 +252,7 @@ describe('the limits on requests', () => {
     const unused: AuditSink = { record: () => Promise.reject(new Error('a password step records nothing')) };
     const signIn: LocalSignIn = {
       pool,
+      accounts: 'every',
       totpKey: Buffer.from(TOTP_KEY, 'base64'),
       hashing: { run: (work, signal) => ((hashed += 1), queue.run(work, signal)) },
       challenges,
@@ -259,7 +260,8 @@ describe('the limits on requests', () => {
       writer: unused,
       refusalAudit: unused,
       onUnrecorded: () => undefined,
-      throttle: { admit: () => Promise.resolve({ admitted: false, limit: 'name', retryAfterMs: 5000 }) },
+      throttle: { admit: () => Promise.resolve({ admitted: false, limit: 'name', retryAfterMs: 5000 }), admitBreakGlass: () => Promise.reject(new Error('every account signs in here')), admitBreakGlassChange: () => Promise.reject(new Error('no password is changed here')), countBreakGlassFailure: () => Promise.reject(new Error('no code is judged here')), breakGlassEpoch: () => Promise.reject(new Error('no code is judged here')), forgetBreakGlass: () => undefined },
+      allows: () => true,
       lockout: { attempts: 10, minutes: 15 },
       onLocked: () => Promise.reject(new Error('nothing is locked here')),
     };
@@ -310,12 +312,12 @@ describe('the limits on requests', () => {
   it('keeps no more than the total of any count through a flood of new names and addresses, and drops them when their time is over', async () => {
     const api = await running(TOTAL_PROXIED);
     for (let at = 0; at < 40; at += 1) await statusOf(await api.browser({ remoteAddress: '10.0.0.1', forwardedFor: `203.0.113.${at}` }), `flood-${at}`);
-    expect(api.counted()).toEqual([10, 10, 1]);
+    expect(api.counted()).toEqual([10, 10, 1, 0, 0]);
 
     api.later(60_000);
     expect(await statusOf(await api.browser({ remoteAddress: '10.0.0.1', forwardedFor: '198.51.100.1' }), 'sam')).toBe(200);
 
-    expect(api.counted()).toEqual([1, 1, 1]);
+    expect(api.counted()).toEqual([1, 1, 1, 0, 0]);
   });
 
   it('does not limit the code step, which the challenge bounds', async () => {

@@ -57,6 +57,7 @@ describe('the table of local credentials', () => {
       ['locked_until', 'timestamp with time zone', 'YES'],
       ['password_changed_at', 'timestamp with time zone', 'NO'],
       ['credential_version', 'integer', 'NO'],
+      ['throttle_cleared_at', 'timestamp with time zone', 'YES'],
     ]);
     await expect(rows(database.ownerUrl, `INSERT INTO local_credentials (user_id, password_hash, totp_secret, password_changed_at) VALUES ('${ALICE}', 'h', '\\x01', now())`)).rejects.toThrow(/duplicate key/);
   });

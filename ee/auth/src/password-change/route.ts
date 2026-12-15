@@ -31,7 +31,7 @@ export function passwordChangeRoute(installation: () => PasswordChangeSetting): 
       const token = sessionToken(typeof cookie === 'string' ? cookie : undefined);
       const { principal, traceId } = request;
       if (principal === undefined || token === undefined) throw new ExtensionRefusal({ code: 'UNAUTHENTICATED' });
-      const account = local === undefined ? undefined : await accountOfId(local.pool, principal.id);
+      const account = local === undefined ? undefined : await accountOfId(local.pool, principal.id, local.accounts);
       if (local === undefined || account === undefined) {
         // disabled or signed out since the request was let in: that is no refusal of a person
         if ((await personOf(token)) === undefined) throw new ExtensionRefusal({ code: 'UNAUTHENTICATED' });

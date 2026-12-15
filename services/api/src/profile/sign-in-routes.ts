@@ -88,20 +88,25 @@ function checked(schema: SignInRoute['query'], value: unknown): unknown {
   return parsed.data;
 }
 
+/** What a route that did not answer is told: its refusal, or an internal error that says nothing. */
+function refusalError(error: unknown, extensionName: string, request: FastifyRequest): AppError {
+  const refusal = parseExtensionRefusal(error);
+  if (refusal === undefined) {
+    // nothing of the error is logged: it may quote a credential
+    request.log.error({ event: 'extension.handler_failed', extension: extensionName }, 'an extension handler failed');
+    return new AppError('INTERNAL_ERROR');
+  }
+  if ('audited' in refusal && !refusal.audited) request.log.warn({ event: 'extension.audit_failed', extension: extensionName }, 'the audit event of a refusal could not be written');
+  if (refusal.code === 'SOURCE_UNAVAILABLE') return new AppError(refusal.code, detailsOfRefusal(refusal), refusal.reason);
+  return new AppError(refusal.code, detailsOfRefusal(refusal));
+}
+
 async function answerOf(route: SignInRoute, extensionName: string, request: FastifyRequest, input: SignInRequest): Promise<CheckedAnswer> {
   let answer: unknown;
   try {
     answer = await route.handler(input);
   } catch (error) {
-    const refusal = parseExtensionRefusal(error);
-    if (refusal === undefined) {
-      // nothing of the error is logged: it may quote a credential
-      request.log.error({ event: 'extension.handler_failed', extension: extensionName }, 'an extension handler failed');
-      throw new AppError('INTERNAL_ERROR');
-    }
-    if ('audited' in refusal && !refusal.audited) request.log.warn({ event: 'extension.audit_failed', extension: extensionName }, 'the audit event of a refusal could not be written');
-    if (refusal.code === 'SOURCE_UNAVAILABLE') throw new AppError(refusal.code, detailsOfRefusal(refusal), refusal.reason);
-    throw new AppError(refusal.code, detailsOfRefusal(refusal));
+    throw refusalError(error, extensionName, request);
   }
   const whole = checkAnswer(route, answer);
   if (whole === undefined) {
@@ -132,7 +137,22 @@ export function mountSignInRoutes(app: FastifyInstance, extension: ProfileExtens
       url: route.url,
       exposeHeadRoute: false,
       ...(route.bodyLimit === undefined ? {} : { bodyLimit: route.bodyLimit }),
-      config: { permission: route.permission, signIn: true, ...(route.withoutRole === true ? { withoutRole: true as const } : {}) },
+      config: {
+        permission: route.permission,
+        signIn: true,
+        ...(route.withoutRole === true ? { withoutRole: true as const } : {}),
+        // run by the request checks, ahead of the proof and before Fastify reads the body
+        ...(route.refuseFirst === undefined
+          ? {}
+          : {
+              refuseFirst: async (request: FastifyRequest) => {
+                const address = clientAddress(request);
+                await route.refuseFirst?.({ ...(address === undefined ? {} : { clientAddress: address }), traceId: request.id }).catch((error: unknown) => {
+                  throw refusalError(error, extension.name, request);
+                });
+              },
+            }),
+      },
       handler: async (request, reply) => {
         const address = clientAddress(request);
         const query = checked(route.query, request.query);

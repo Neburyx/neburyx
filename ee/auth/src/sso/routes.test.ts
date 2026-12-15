@@ -11,10 +11,10 @@ import { createMemorySignInThrottle, type SignInThrottle } from '../sign-in-limi
 const TRACE = 'trace-1';
 const noRedemption = { redeem: async () => Promise.reject(new Error('no callback in these cases')), endSessionUrl: async () => undefined };
 
-const unlimited: SignInThrottle = { admit: async () => ({ admitted: true }) };
+const unlimited: Pick<SignInThrottle, 'admit'> = { admit: async () => ({ admitted: true }) };
 const limited = (perAddress: number, total: number) => createMemorySignInThrottle({ perName: 1, perAddress, total }, () => undefined);
 
-function routes({ provider, limit, origin = 'https://nbx.example', throttle = unlimited, pending: given, issueFor, record }: { readonly issueFor?: SessionStore['issueFor']; readonly record?: () => Promise<void>; readonly provider?: OidcProvider; readonly limit?: number; readonly origin?: string; readonly throttle?: SignInThrottle; readonly pending?: PendingSignIns } = {}) {
+function routes({ provider, limit, origin = 'https://nbx.example', throttle = unlimited, pending: given, issueFor, record }: { readonly issueFor?: SessionStore['issueFor']; readonly record?: () => Promise<void>; readonly provider?: OidcProvider; readonly limit?: number; readonly origin?: string; readonly throttle?: Pick<SignInThrottle, 'admit'>; readonly pending?: PendingSignIns } = {}) {
   const events: AuditEvent[] = [];
   const asked: string[] = [];
   const logged: unknown[] = [];

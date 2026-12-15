@@ -104,6 +104,18 @@ The time the password step takes is not checked by a test; it is measured on the
 | Every route refuses a disabled person and a person with no role, signed in for real | both | `services/api/src/identity/real-sessions.integration.test.ts` | refuses a person with no role, but for their own facts, which name no source, and sign-out |
 | One person reaches nothing of another’s private work | both | `services/api/src/identity/private-work.integration.test.ts` | is reached by neither of them for the other, by identifier or by list, and stays as it was |
 | One person reaches nothing of another’s private work | both | `services/api/src/identity/private-work.integration.test.ts` | includes a shared pattern the other may read, run and copy, and not change |
+| The break-glass account signs in with a password and an authenticator code | SSO | `services/api/src/identity/break-glass.integration.test.ts` | opens a session with no provider running, records it with the address, and the session is like any other |
+| An authenticator code is accepted once | SSO | `services/api/src/identity/break-glass.integration.test.ts` | accepts an authenticator code once |
+| The break-glass account is the only local sign-in with single sign-on, is never locked and is audited | SSO | `services/api/src/identity/break-glass.integration.test.ts` | answers every other name as it answers an unknown one, at the same cost, and records them without an address |
+| The break-glass account is the only local sign-in with single sign-on, is never locked and is audited | SSO | `services/api/src/identity/break-glass.integration.test.ts` | never locks the account: after many failures the right password and code sign in |
+| The break-glass account is the only local sign-in with single sign-on, is never locked and is audited | SSO | `services/api/src/identity/break-glass.integration.test.ts` | opens a session with no provider running, records it with the address, and the session is like any other |
+| Lockout and request limits, read through trusted proxies only | SSO | `services/api/src/identity/break-glass.integration.test.ts` | admits one password step from an address in ten seconds, whatever the name, and no more limit but the total |
+| Lockout and request limits, read through trusted proxies only | SSO | `services/api/src/identity/break-glass.integration.test.ts` | refuses %s on both routes, before the limit and every other check, recording no address |
+| The break-glass account is throttled, limited to allowed addresses and alerts | SSO | `services/api/src/identity/break-glass.integration.test.ts` | admits one password step from an address in ten seconds, whatever the name, and no more limit but the total |
+| The break-glass account is throttled, limited to allowed addresses and alerts | SSO | `services/api/src/identity/break-glass.integration.test.ts` | refuses %s on both routes, before the limit and every other check, recording no address |
+| The break-glass account is throttled, limited to allowed addresses and alerts | SSO | `services/api/src/identity/break-glass.integration.test.ts` | comes once at the fifth failure in a quarter of an hour, unknown names counted, and again only after it |
+| A change of credentials ends a sign-in in progress | SSO | `services/api/src/identity/break-glass.integration.test.ts` | keeps the account and its name, and leaves the old password, code, session and challenge dead |
+| Passwords are stored as Argon2id hashes and authenticator secrets are encrypted | SSO | `services/api/src/identity/break-glass.integration.test.ts` | asks for a name, a password and a code of the key it shows, then stores one Administrator with its event |
 
 ## Run once per epic
 
@@ -117,18 +129,11 @@ Runs that need more than CI has. Each row names the run that was made: a date, t
 | Case | Mode | Missing |
 |---|---|---|
 | Single sign-on maps the provider’s groups to roles | SSO | single sign-on and the group mapping |
-| The break-glass account signs in with a password and an authenticator code | SSO | the break-glass account |
-| An authenticator code is accepted once | SSO | the break-glass account |
-| The break-glass account is the only local sign-in with single sign-on, is never locked and is audited | SSO | the break-glass account |
 | No secret of any flow is in a log, an audit event or a table | both | one run through every flow |
-| Lockout and request limits, read through trusted proxies only | SSO | the break-glass account |
-| The break-glass account is throttled, limited to allowed addresses and alerts | SSO | the break-glass account |
 | Single sign-on checks issuer, audience, nonce, signature, state and lifetime | SSO | single sign-on |
 | A new installation signs in its first person | both | a test of a new installation up to the first sign-in of each mode |
 | Single sign-on works against an independent identity provider | SSO | the run against Keycloak |
 | Sign-in and sign-out work in a real browser against the real application | both | single sign-on and the run of the two paths |
 | Every identity screen is usable by keyboard at laptop size | both | the screens session ended, no access and break-glass, and the menu with single sign-on, with their browser tests |
 | No password, code, token or cookie is in a row or a log line | SSO | single sign-on (client secret, state, nonce, verifier) |
-| A change of credentials ends a sign-in in progress | SSO | the replacement of the break-glass account |
 | The session token is only in the cookie, stored hashed and revocable, and every change needs its proof | SSO | single sign-on |
-| Passwords are stored as Argon2id hashes and authenticator secrets are encrypted | SSO | the break-glass account |

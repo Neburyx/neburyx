@@ -82,6 +82,7 @@ export function createRequestIdentity({ settings, guard, audit }: { readonly set
 
     async check(request) {
       if (request.is404) return;
+      await request.routeOptions.config.refuseFirst?.(request);
       const { permission, signIn, navigation, changesOnRead } = request.routeOptions.config;
       if (permission === 'public' && signIn !== true) return;
       const asked = facts(request);

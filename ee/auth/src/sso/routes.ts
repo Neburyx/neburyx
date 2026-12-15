@@ -46,7 +46,7 @@ export interface SsoRouteOptions {
   /** What a sign-out here gives the browser, so that it may be sent on to the provider. */
   readonly signOutPasses: SignOutPasses;
   /** The limits on attempts, which at their defaults keep one client from taking every place a started sign-in may hold. */
-  readonly throttle: SignInThrottle;
+  readonly throttle: Pick<SignInThrottle, 'admit'>;
   readonly sessions: Pick<SessionStore, 'issueFor'>;
   /** Makes the id of a person the sign-in creates. */
   readonly newId: () => string;

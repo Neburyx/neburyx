@@ -14,6 +14,7 @@ describe('allowedDetails', () => {
     expect(allowedDetails('QUERY_BUDGET_EXCEEDED', { maxPage: 50, retryAfterMs: 5, query: 'MATCH (n)' })).toEqual({ maxPage: 50 });
     expect(allowedDetails('RATE_LIMITED', { retryAfterMs: 2000, maxPage: 50 })).toEqual({ retryAfterMs: 2000 });
     expect(allowedDetails('RATE_LIMITED', { reason: 'busy', retryAfterMs: 1000 })).toEqual({ reason: 'busy', retryAfterMs: 1000 });
+    expect(allowedDetails('RATE_LIMITED', { reason: 'throttled', retryAfterMs: 1000 })).toEqual({ reason: 'throttled', retryAfterMs: 1000 });
     expect(allowedDetails('RATE_LIMITED', { reason: 'code-not-correct', retryAfterMs: 1000 })).toEqual({ retryAfterMs: 1000 });
     expect(allowedDetails('SOURCE_UNAVAILABLE', { reason: 'repeated-timeouts', retryAfterMs: 2000, maxPage: 50 })).toEqual({ reason: 'repeated-timeouts', retryAfterMs: 2000 });
   });

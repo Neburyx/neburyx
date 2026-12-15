@@ -1,4 +1,4 @@
-import { auditDetailSchema, type AuditEvent, type AuditSink } from '@neburyx/contracts';
+import { isAuditDetailOf, type AuditEvent, type AuditSink } from '@neburyx/contracts';
 
 export interface StdoutSinkOptions {
   /** Writes text to standard output and calls back with the failure, if any. */
@@ -17,7 +17,7 @@ export function createStdoutSink(options: StdoutSinkOptions = {}): AuditSink {
   const clock = options.clock ?? (() => new Date());
   return {
     record(event: AuditEvent) {
-      if (event.detail !== undefined && !auditDetailSchema.safeParse(event.detail).success) return Promise.reject(new Error('the audit event detail is not one of the known shapes'));
+      if (event.detail !== undefined && !isAuditDetailOf(event.action, event.detail)) return Promise.reject(new Error('the audit event detail is not one of the known shapes'));
       const line = `${JSON.stringify({ at: clock().toISOString(), ...event })}\n`;
       return new Promise<void>((resolve, reject) => {
         write(line, (error) => (error === undefined || error === null ? resolve() : reject(new Error('the audit line could not be written'))));

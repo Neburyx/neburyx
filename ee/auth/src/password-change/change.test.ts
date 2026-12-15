@@ -22,7 +22,7 @@ function changeAfterWaiting(hashing: HashingQueue, standingOf: () => Promise<Sta
   const unused = vi.fn(async () => undefined);
   const change: PasswordChange = {
     pool,
-    totpKey: Buffer.alloc(32),
+    accounts: 'every', totpKey: Buffer.alloc(32),
     common: new Set(),
     hashing,
     sessions: { issue: unused, endBy: vi.fn(async () => true), revokeAll: unused, expiryOf: unused, standingOf },

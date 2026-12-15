@@ -1,4 +1,4 @@
-import { SYSTEM_ACTOR_ID, auditDetailSchema, type AuditCounts, type AuditEvent, type AuditSink, type AuditSinkContext, type AuditTransaction } from '@neburyx/contracts';
+import { SYSTEM_ACTOR_ID, auditDetailSchema, isAuditDetailOf, type AuditCounts, type AuditEvent, type AuditSink, type AuditSinkContext, type AuditTransaction } from '@neburyx/contracts';
 import pg from 'pg';
 import { idFieldsOf } from './queue.js';
 
@@ -277,7 +277,7 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
   function detailOf(event: AuditEvent): string | null {
     if (event.detail === undefined) return null;
     const parsed = auditDetailSchema.safeParse(event.detail);
-    if (!parsed.success) throw new StoreSinkError('AUDIT_DETAIL_REFUSED');
+    if (!parsed.success || !isAuditDetailOf(event.action, event.detail)) throw new StoreSinkError('AUDIT_DETAIL_REFUSED');
     return JSON.stringify(parsed.data);
   }
 

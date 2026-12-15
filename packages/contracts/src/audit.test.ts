@@ -96,12 +96,16 @@ describe('the detail of an audit event', () => {
     { export: { format: 'csv', entities: 3, maskedFields: 1 } },
     { export: { format: 'json', refusal: 'access-changed' } },
     { ai: AI },
+    { clientAddress: '203.0.113.24' },
+    { clientAddress: '2001:db8::24' },
   ])('accepts the shape %j', (detail) => {
     expect(parseAuditDetail(detail)).toEqual(detail);
   });
 
   it.each([
     { text: 'x' },
+    { clientAddress: 'host.example.test' },
+    { clientAddress: '203.0.113.24', reason: 'timeout' },
     { reason: 'cancelled', prompt: 'x' },
     { reason: 'other' },
     { reason: 'ai-off', text: 'x' },

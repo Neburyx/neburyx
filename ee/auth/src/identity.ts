@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { AuditSink, ExtensionLogger, ProfileExtension, RequestGuard, SignInRoute } from '@neburyx/contracts';
 import type pg from 'pg';
@@ -5,7 +6,13 @@ import { z } from 'zod';
 import { accountSubcommands } from './accounts/account-commands.js';
 import { createAdminCommand } from './admin/command.js';
 import { readTotpKey } from './authenticator/totp-key.js';
+import { breakGlassSubcommand } from './break-glass/command.js';
+import { breakGlassStartProblems } from './break-glass/start-check.js';
+import { countBreakGlassFailure } from './break-glass/alert.js';
+import { createAllowlist } from './break-glass/allowlist.js';
+import { heedingUnlock } from './break-glass/unlock-mark.js';
 import { openPool } from './database.js';
+import type { LocalAccounts } from './local-sign-in/accounts.js';
 import { inviteSubcommand } from './invites/invite-command.js';
 import { redeemRoute } from './invites/redeem-route.js';
 import { createMemoryLoginChallenges } from './local-sign-in/challenges.js';
@@ -41,10 +48,11 @@ interface Configured {
   readonly checks: RequestChecks;
   readonly preSession: ReturnType<typeof createPreSessionValues>;
   readonly organization: string | undefined;
-  /** What local accounts need; absent where they are not kept here. */
-  readonly accounts: { readonly totpKey: Buffer; readonly common: ReadonlySet<string> } | undefined;
+  /** What a sign-in with a password needs, and which accounts have one here. */
+  readonly accounts: { readonly totpKey: Buffer; readonly common: ReadonlySet<string>; readonly accounts: LocalAccounts };
   readonly lockout: LockoutSettings;
   readonly throttle: SignInThrottle;
+  readonly allows: (clientAddress: string | undefined) => boolean;
 }
 
 /** The code of sign-in, loaded wherever `auth.mode` is set. A test gives the throttle it wants to look into, or the queue it wants to fill. */
@@ -58,6 +66,8 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
   /** Set in the sso mode alone. */
   let signOutPasses: SignOutPasses | undefined;
   const challenges = createMemoryLoginChallenges();
+  let mode: 'sso' | 'user_based' | undefined;
+  let startKey: Buffer | undefined;
 
   const settled = (): Configured => {
     if (configured === undefined) throw new Error('the sign-in code was not configured');
@@ -107,22 +117,32 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
     record: (event) => (audit === undefined ? Promise.reject(new Error('no audit sink')) : audit.record(event)),
   };
   const onLocked = (account: LockedAccount, traceId: string) => announceLockout(signInRefusalAudit, logger, account, traceId);
+  const breakGlassAttempt = async () => {
+    const since = await settled().throttle.breakGlassEpoch();
+    return async (traceId: string): Promise<void> => {
+      if (database !== undefined) await countBreakGlassFailure({ throttle: settled().throttle, since, pool: database.pool, audit: signInRefusalAudit, logger }, traceId);
+    };
+  };
   const redeem = redeemRoute(() => {
     const { accounts, https, preSession, organization, lockout } = settled();
-    if (accounts === undefined || database === undefined || writer === undefined) return undefined;
+    // invites and recovery links are of user-based sign-in alone
+    if (mode !== 'user_based' || database === undefined || writer === undefined) return undefined;
     return { ...database, ...accounts, writer, organization, hashing, https, preSession, lockout, onLocked };
   });
   const localSignIn = localSignInRoutes(() => {
-    const { accounts, https, lockout, throttle } = settled();
-    if (accounts === undefined || database === undefined || writer === undefined) return undefined;
+    const { accounts, https, lockout, throttle, allows } = settled();
+    if (database === undefined || writer === undefined) return undefined;
     const onUnrecorded = () => logger?.warn({ event: 'identity.audit_failed' }, 'a refused sign-in could not be recorded');
-    return { pool: database.pool, totpKey: accounts.totpKey, hashing, challenges, sessions: store, writer, refusalAudit: signInRefusalAudit, onUnrecorded, https, lockout, throttle, onLocked };
+    return { pool: database.pool, accounts: accounts.accounts, totpKey: accounts.totpKey, hashing, challenges, sessions: store, writer, refusalAudit: signInRefusalAudit, onUnrecorded, https, lockout, throttle, onLocked, allows, breakGlassAttempt };
   });
 
   const passwordChange = passwordChangeRoute(() => {
-    const { accounts, https, lockout, checks } = settled();
+    const { accounts, https, lockout, checks, throttle } = settled();
     const onUnrecorded = () => logger?.warn({ event: 'identity.audit_failed' }, 'a refused password change could not be recorded');
-    const local = accounts === undefined || database === undefined || writer === undefined ? undefined : { pool: database.pool, ...accounts, hashing, sessions: store, writer, lockout, onLocked };
+    const local = database === undefined || writer === undefined ? undefined : { pool: database.pool, ...accounts, hashing, sessions: store, writer, lockout, onLocked, breakGlassAttempt, paced: async (userId: string) => {
+      const admission = await throttle.admitBreakGlassChange(userId);
+      return admission.admitted ? undefined : admission.retryAfterMs;
+    } };
     return { local, https, sessionToken: checks.sessionToken, personOf: store.lookup, audit: signInRefusalAudit, onUnrecorded };
   });
   const keptRoutes = [signOut, redeem, ...localSignIn, passwordChange];
@@ -133,7 +153,7 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
     name: 'identity',
     routeGroups: [],
     signInRoutes,
-    commands: [createAdminCommand([inviteSubcommand, recoveryLinkSubcommand, ...accountSubcommands()])],
+    commands: [createAdminCommand([inviteSubcommand, recoveryLinkSubcommand, ...accountSubcommands(), breakGlassSubcommand])],
     migrationsDirectory: MIGRATIONS_DIRECTORY,
     attachLogger: (given) => {
       logger = given;
@@ -150,19 +170,23 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
       if (!session.ok) return { ok: false, problems: session.keys.map((key) => `${key} is not a value that is allowed`) };
       const provider = configureSignIn(env, signIn);
       if (!provider.ok) return provider;
-      let accounts: Configured['accounts'];
-      if (signIn.mode === 'user_based') {
-        if (signIn.totpKeyEnv === undefined) return { ok: false, problems: ['auth.totp_key_env is required where auth.mode is user_based'] };
-        const totpKey = readTotpKey(signIn.totpKeyEnv, env);
-        if (totpKey === undefined) return { ok: false, problems: ['the variable auth.totp_key_env names must hold 32 bytes in base64'] };
-        accounts = { totpKey, common: loadCommonPasswords() };
-      }
+      if (signIn.mode === 'user_based' && signIn.totpKeyEnv === undefined) return { ok: false, problems: ['auth.totp_key_env is required where auth.mode is user_based'] };
+      // optional with single sign-on, where only the break-glass account keeps an authenticator
+      const totpKey = signIn.totpKeyEnv === undefined ? undefined : readTotpKey(signIn.totpKeyEnv, env);
+      if (signIn.totpKeyEnv !== undefined && totpKey === undefined) return { ok: false, problems: ['the variable auth.totp_key_env names must hold 32 bytes in base64'] };
+      mode = signIn.mode;
+      startKey = totpKey;
+      // with no key there is no account to open, and a sign-in is still refused at the same cost as any
+      const accounts: Configured['accounts'] = { totpKey: totpKey ?? randomBytes(32), common: loadCommonPasswords(), accounts: signIn.mode === 'sso' ? 'break-glass' : 'every' };
       const throttling = parseThrottlingSettings(signIn.lockout, signIn.limits);
       if (!throttling.ok) return { ok: false, problems: throttling.keys.map((key) => `${key} is not a value that is allowed`) };
-      const throttle = createThrottle(throttling.limits, (refused) => logger?.warn({ event: 'identity.sign_in_limited', refused }, 'sign-in attempts were refused by a limit'));
+      const throttle = heedingUnlock(createThrottle(throttling.limits, (refused) => logger?.warn({ event: 'identity.sign_in_limited', refused }, 'sign-in attempts were refused by a limit')), () => {
+        if (database === undefined) throw new Error('the sessions are not open');
+        return database.pool;
+      });
       const { origin, protocol } = new URL(signIn.publicOrigin);
       const preSession = createPreSessionValues();
-      configured = { https: protocol === 'https:', limits: session.limits, checks: createRequestChecks({ origin, preSession }), preSession, organization: signIn.organization, accounts, lockout: throttling.lockout, throttle };
+      configured = { https: protocol === 'https:', limits: session.limits, checks: createRequestChecks({ origin, preSession }), preSession, organization: signIn.organization, accounts, lockout: throttling.lockout, throttle, allows: createAllowlist(signIn.breakGlass?.allowedCidrs) };
       signInRoutes.length = keptRoutes.length;
       signOutPasses = signIn.mode === 'sso' ? createSignOutPasses({ https: protocol === 'https:' }) : undefined;
       if (signIn.mode === 'sso' && signOutPasses !== undefined) {
@@ -200,7 +224,10 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
       opened = createSessionStore({ pool, limits: settled().limits });
       database = { pool, newId: context.newId };
       let closing: Promise<void> | undefined;
-      return { close: () => (closing ??= pool.end()) };
+      return {
+        close: () => (closing ??= pool.end()),
+        startProblems: async () => (mode === 'sso' ? breakGlassStartProblems(pool, startKey) : []),
+      };
     },
   };
 }

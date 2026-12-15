@@ -92,6 +92,7 @@ export function composeProfileExtensions(members: readonly ProfileExtension[]): 
               ready: async () => {
                 await Promise.all(opened.map((stores) => stores.ready?.()));
               },
+              startProblems: async () => (await Promise.all(opened.map(async (stores) => (await stores.startProblems?.()) ?? []))).flat(),
             };
           },
         }),
