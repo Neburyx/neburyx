@@ -5,6 +5,7 @@ import { answeredData, useShellData } from '../shell/shell-data.js';
 import { keepReturn, markSessionEnded } from '../sign-in/return-address.js';
 import { useClientState } from '../state/context.js';
 import { peopleSignIn } from './identity-mode.js';
+import { signInPathOf } from './sign-in-path.js';
 import { leavePage } from './leave-page.js';
 import { sessionChannel, type SessionChannel } from './session-channel.js';
 
@@ -18,6 +19,7 @@ export function SessionWatch({ channel = sessionChannel(), leave = leavePage }: 
   const { me } = useShellData();
   const answered = answeredData(me);
   const principalId = answered !== undefined && peopleSignIn(answered.identityMode) ? answered.principal.id : undefined;
+  const signInPath = signInPathOf(answered);
   const state = useClientState();
   const client = useApiClient();
   const shown = useRef<string | undefined>(undefined);
@@ -30,7 +32,7 @@ export function SessionWatch({ channel = sessionChannel(), leave = leavePage }: 
     }
     shown.current = principalId;
     const stop = channel.hear((news) => {
-      if (news.kind === 'signed-out') drop('/signin');
+      if (news.kind === 'signed-out') drop(signInPath);
       else if (news.principalId !== principalId) drop('/');
       // the session of this browser was replaced in another tab: the proof of the new one is read before this tab needs it
       else if (news.kind === 'renewed') void client.getMe();
@@ -41,7 +43,7 @@ export function SessionWatch({ channel = sessionChannel(), leave = leavePage }: 
       if (loss === 'abandoned') channel.tell({ kind: 'signed-out' });
       // the address is kept and the notice marked for the page that comes next, so both are written as this one is emptied
       const from = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-      leave('/signin', draftSyncOf(state, client), undefined, () => {
+      leave(signInPath, draftSyncOf(state, client), undefined, () => {
         keepReturn(from);
         markSessionEnded(loss === 'abandoned');
       });
@@ -51,6 +53,6 @@ export function SessionWatch({ channel = sessionChannel(), leave = leavePage }: 
       stop();
       unheard();
     };
-  }, [principalId, channel, leave, state, client]);
+  }, [principalId, signInPath, channel, leave, state, client]);
   return null;
 }

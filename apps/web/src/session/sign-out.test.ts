@@ -78,10 +78,10 @@ function draftOf(outcomes: readonly ('held' | 'failed' | 'conflict' | 'none')[],
   return { draft, hold, release, written };
 }
 
-function attempt(draft: DraftSync, api = server(['ended']), atProvider = false) {
+function attempt(draft: DraftSync, api = server(['ended']), atProvider = false, signInPath?: string) {
   const leave = vi.fn();
   const tell = vi.fn();
-  return { api, leave, tell, result: signOutHere({ client: api, draft, principalId: PERSON, atProvider, channel: { tell }, leave }) };
+  return { api, leave, tell, result: signOutHere({ client: api, draft, principalId: PERSON, atProvider, ...(signInPath === undefined ? {} : { signInPath }), channel: { tell }, leave }) };
 }
 
 describe('signing out here', () => {
@@ -96,6 +96,15 @@ describe('signing out here', () => {
     expect(order).toEqual(['draft', 'logout']);
     expect(tell).toHaveBeenCalledWith({ kind: 'signed-out' });
     expect(leave).toHaveBeenCalledWith('/signin');
+  });
+
+  it('leaves for the sign-in address it is given, and never for the identity provider, where the person has none', async () => {
+    const { draft } = draftOf(['none']);
+    const { leave, tell, result } = attempt(draft, server(['ended']), false, '/signin/local');
+    expect(await result).toBe('left');
+    expect(tell).toHaveBeenCalledWith({ kind: 'signed-out' });
+    expect(leave).toHaveBeenCalledTimes(1);
+    expect(leave).toHaveBeenCalledWith('/signin/local');
   });
 
   it.each([

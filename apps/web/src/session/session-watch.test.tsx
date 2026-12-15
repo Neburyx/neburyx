@@ -43,6 +43,8 @@ function watch(answer: () => MeResponse) {
 }
 
 const signedIn = (id = PERSON) => me({ identityMode: 'user_based', principal: { id, displayName: 'Ada', role: 'investigator' } });
+const emergency = () => me({ identityMode: 'sso', principal: { id: PERSON, displayName: 'Emergency administrator', role: 'administrator', localAccount: true } });
+const providerPerson = () => me({ identityMode: 'sso', principal: { id: PERSON, displayName: 'Ada', role: 'investigator' } });
 
 describe('what a tab does on news of another', () => {
   it('says who it is once that is known', async () => {
@@ -107,6 +109,18 @@ describe('what a tab does on news of another', () => {
     // a sign-out of the page's own is told to the other tabs
     expect(told.some((news) => JSON.stringify(news).includes('signed-out'))).toBe(stays);
     window.history.replaceState(null, '', '/');
+  });
+
+  it.each([
+    ['the emergency account', emergency, '/signin/local'],
+    ['a person of the provider', providerPerson, '/signin'],
+  ] as const)('sends %s to %s on a sign-out elsewhere and when its session ended', async (_who, answer, to) => {
+    const { told, leave, hear, lose } = watch(answer);
+    await waitFor(() => expect(told).toHaveLength(1));
+    hear({ kind: 'signed-out' });
+    expect(leave).toHaveBeenLastCalledWith(to, expect.anything());
+    lose('abandoned');
+    expect(leave).toHaveBeenLastCalledWith(to, expect.anything(), undefined, expect.any(Function));
   });
 
   it('drops its work for the start page, with no notice, when the session is another person’s by now', async () => {

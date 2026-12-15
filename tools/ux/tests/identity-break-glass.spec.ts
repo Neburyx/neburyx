@@ -1,6 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { localMfaRequestSchema, meResponseSchema } from '@neburyx/contracts';
 import { expectInsideViewport } from './support/regions.ts';
+import { canvasOf, grabbablePoint, openWithDraft } from './support/workspace.ts';
 
 const PERSON = { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Emergency administrator', role: 'administrator', localAccount: true };
 const NAME = 'emergency.admin';
@@ -9,6 +10,7 @@ const CHALLENGE = 'q'.repeat(43);
 const FAILED = 'Sign-in failed. Check your details and try again.';
 const UNAVAILABLE = 'Sign-in is unavailable right now. Try again shortly.';
 const FEW_SECONDS = 'Too many attempts. Try again in a few seconds.';
+const IDS = ['AC-1', 'AC-2', 'AC-3'];
 
 interface Deployment {
   signedIn: boolean;
@@ -138,12 +140,67 @@ test('goes to the code step of frame 44a, which keeps its title and warning, and
   await expect(page.getByLabel('Sign-in name')).toBeFocused();
 });
 
-test('signs in with a code and opens the application', async ({ page, context }) => {
+test('signs in with a code, opens the application, and the menu offers Account and Sign out', async ({ page, context }) => {
   const state = await deployment(context);
   await page.goto('/signin/local');
   await passwordStep(page);
   await codeStep(page);
   await expect(page).toHaveURL(/\/$/);
+  await page.getByRole('button', { name: /Emergency administrator/ }).first().click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Account', 'Sign out']);
+  expect(providerPaths(state)).toEqual([]);
+});
+
+test('signs out to its own page and never asks the identity provider, which may be down', async ({ page, context }) => {
+  const state = await deployment(context);
+  await page.goto('/signin/local');
+  await passwordStep(page);
+  await codeStep(page);
+  await page.getByRole('button', { name: /Emergency administrator/ }).first().click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/signin\/local$/);
+  await expect(heading(page, 'Emergency sign-in')).toBeVisible();
+  expect(providerPaths(state)).toEqual([]);
+});
+
+test('tells another tab of the browser, which goes to the same page', async ({ page, context }) => {
+  const state = await deployment(context);
+  await page.goto('/signin/local');
+  await passwordStep(page);
+  await codeStep(page);
+  await expect(page).toHaveURL(/\/$/);
+  const other = await context.newPage();
+  await other.goto('/');
+  await expect(other.getByRole('button', { name: /Emergency administrator/ }).first()).toBeVisible();
+  await page.getByRole('button', { name: /Emergency administrator/ }).first().click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await expect(other).toHaveURL(/\/signin\/local$/);
+  expect(providerPaths(state)).toEqual([]);
+});
+
+test('says that a session revoked during work has ended, at its own page, with no call to the identity provider', async ({ page, context }) => {
+  const state = await deployment(context);
+  state.signedIn = true;
+  await openWithDraft(page, IDS, (index) => ({ x: index * 100, y: index * 50 }));
+  await page.reload();
+  await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', String(IDS.length));
+  const node = await grabbablePoint(page);
+  const from = page.url();
+  page.on('dialog', (dialog) => void dialog.accept());
+  state.signedIn = false;
+  await page.mouse.move(node.x, node.y);
+  await page.mouse.down();
+  await page.mouse.move(node.x + 60, node.y + 40, { steps: 5 });
+  await page.mouse.up();
+  await expect(page).toHaveURL(/\/signin\/local$/);
+  await expect(page.getByText('Your session ended.')).toBeVisible();
+  await expect(page.getByText('Sign in again to continue.')).toBeVisible();
+  await expect(heading(page, 'Emergency sign-in')).toBeVisible();
+  await expectInsideViewport(page, { card: page.locator('.auth-plain-card') });
+  // signing in again opens the work that was open
+  await passwordStep(page);
+  await codeStep(page);
+  await expect(page).toHaveURL(from);
   expect(providerPaths(state)).toEqual([]);
 });
 
@@ -157,6 +214,7 @@ test('says that sign-in failed, for a wrong code and for an address it does not 
   state.alwaysDenied = true;
   await passwordStep(page);
   await expect(page.getByRole('alert').filter({ hasText: FAILED })).toBeVisible();
+  await expect(page.getByLabel('Sign-in name')).toHaveValue('');
   await expect(page.getByLabel('Password')).toHaveValue('');
   await expectInsideViewport(page, { card: page.locator('.auth-plain-card') });
 });

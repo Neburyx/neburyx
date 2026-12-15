@@ -35,6 +35,8 @@ export interface IdentityMenuProps {
   readonly principalId: string;
   /** Signing out goes on to the identity provider. */
   readonly atProvider: boolean;
+  /** Where the person signs in again after signing out here; the address of the application's sign-in where it is left out. */
+  readonly signInPath?: string;
   readonly side: MenuSide;
   readonly className: string;
   /** The button's name where its content is no name, as initials are. */
@@ -46,7 +48,7 @@ export interface IdentityMenuProps {
   readonly children: ReactNode;
 }
 
-export function IdentityMenu({ principalId, atProvider, side, className, label, heading, localAccount = false, children }: IdentityMenuProps) {
+export function IdentityMenu({ principalId, atProvider, signInPath, side, className, label, heading, localAccount = false, children }: IdentityMenuProps) {
   const client = useApiClient();
   const state = useClientState();
   const [place, setPlace] = useState<{ readonly left: number; readonly bottom: number } | undefined>();
@@ -127,7 +129,7 @@ export function IdentityMenu({ principalId, atProvider, side, className, label, 
     setBusy(true);
     setFailed(false);
     const draft = draftSyncOf(state, client);
-    const result = await signOutHere({ client, draft, principalId, atProvider, channel: sessionChannel(), leave: (to) => leavePage(to, draft) });
+    const result = await signOutHere({ client, draft, principalId, atProvider, ...(signInPath === undefined ? {} : { signInPath }), channel: sessionChannel(), leave: (to) => leavePage(to, draft) });
     if (result === 'left') return;
     sending.current = false;
     setBusy(false);

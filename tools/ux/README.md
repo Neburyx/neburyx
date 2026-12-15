@@ -50,7 +50,7 @@ It opens one investigation, writes its ID to the `NEBURYX_UX_IMAGE_CREATED` file
 
 ## The page of the emergency account
 
-`tests/identity-break-glass.spec.ts` stands for a deployment where people sign in at an identity provider and the emergency account has a password and a code of its own, with routes over the support server for who is signed in, the sign-in steps and the sign-out, and runs at both sizes. It covers the plain page of its address, the code step, the failures (a wrong code, an address the account does not allow), the request limit at both steps, a busy server, that no link on the sign-in page leads to it, and that it is no page where people have a password of their own.
+`tests/identity-break-glass.spec.ts` stands for a deployment where people sign in at an identity provider and the emergency account has a password and a code of its own, with routes over the support server for who is signed in, the sign-in steps and the sign-out, and runs at both sizes. It covers the plain page of its address, the code step, the failures (a wrong code, an address the account does not allow), the request limit at both steps, a busy server, that no link on the sign-in page leads to it, that it is no page where people have a password of their own, sign-out, a sign-out in another tab and a session that ended during work, and for the last three that the identity provider is never asked.
 
 ## The signed-in identity menu
 
