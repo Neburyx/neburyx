@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { MeResponse } from './me.js';
 
 export const CAPABILITIES = ['explore', 'save', 'export', 'ai', 'viewSensitive', 'manageUsers'] as const;
 export const capabilitySchema = z.enum(CAPABILITIES);
@@ -46,4 +47,24 @@ export function communityDecision(): Extract<PolicyDecision, { allowed: true }> 
     restrictedRelationshipTypes: [],
     policyVersion: COMMUNITY_POLICY_VERSION,
   };
+}
+
+/** The person of a request. The policy version of the person is read with their role, in one read, and travels with the request; it is never a field of `GET /v1/me`. */
+export type ResolvedPrincipal = MeResponse['principal'] & { readonly policyVersion?: number };
+
+export interface SourceAuthorizationRequest {
+  readonly principal: ResolvedPrincipal;
+  readonly sourceId: string;
+}
+
+export interface PersonAuthorizationRequest {
+  readonly principal: ResolvedPrincipal;
+}
+
+export type SourceDecision = { readonly allowed: true } | { readonly allowed: false; readonly reason: string };
+
+export interface PolicyProvider {
+  authorizeSource(request: SourceAuthorizationRequest): Promise<SourceDecision>;
+  /** What the person may do, with no source in question: their capabilities, the sensitive-properties grant, the restricted types and the policy version. A provider without it is read as the Community policy. */
+  decidePerson?(request: PersonAuthorizationRequest): Promise<PolicyDecision>;
 }

@@ -1,25 +1,12 @@
-import { communityDecision, type AskClassifier, type AuditSink, type CaseSummarizer, type EvidencePackStore, type MeResponse, type PolicyDecision, type PrincipalResolver } from '@neburyx/contracts';
+import { communityDecision, type AskClassifier, type AuditSink, type CaseSummarizer, type EvidencePackStore, type PersonAuthorizationRequest, type PolicyDecision, type PolicyProvider, type PrincipalResolver, type ResolvedPrincipal, type SourceDecision } from '@neburyx/contracts';
 
-export type Principal = MeResponse['principal'];
+export type Principal = ResolvedPrincipal;
 
-interface AuthorizationRequest {
-  readonly principal: Principal;
-  readonly sourceId: string;
-}
+export type Decision = SourceDecision;
 
-export type Decision = { readonly allowed: true } | { readonly allowed: false; readonly reason: string };
+export type { PolicyProvider };
 
-interface PersonRequest {
-  readonly principal: Principal;
-}
-
-export interface PolicyProvider {
-  authorizeSource(request: AuthorizationRequest): Promise<Decision>;
-  /** What the person may do, with no source in question: their capabilities, the sensitive-properties grant, the restricted types and the policy version. A provider without it is read as the Community policy. */
-  decidePerson?(request: PersonRequest): Promise<PolicyDecision>;
-}
-
-export function personDecisionOf(policy: PolicyProvider, request: PersonRequest): Promise<PolicyDecision> {
+export function personDecisionOf(policy: PolicyProvider, request: PersonAuthorizationRequest): Promise<PolicyDecision> {
   return policy.decidePerson === undefined ? Promise.resolve(communityDecision()) : policy.decidePerson(request);
 }
 

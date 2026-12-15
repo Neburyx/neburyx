@@ -20,7 +20,7 @@ export { commitTransaction, TransactionNotCommittedError } from './transaction.j
 export type { AgentRunAuditDetail, SchemaReadsCost, AssistantStepAuditDetail, AssistantStepOutcome, AssistantTurnAuditDetail, AssistantTurnOutcome, AiAuditDetail, AskRunAuditDetail, CaseSummaryAuditDetail, NotesAuditDetail, SavedListAuditDetail, AuditDetail, AuditEvent, AuditResult, AuditSink, AuditSinkContext, AuditTransaction, AuditWriteOptions, MountedAuditSink, TokenCount } from './audit.js';
 export { editionSchema, meResponseSchema, permittedSourceSchema, roleSchema } from './me.js';
 export { CAPABILITIES, COMMUNITY_POLICY_VERSION, DENIAL_REASONS, capabilitySchema, communityDecision, denialReasonSchema, policyDecisionSchema, policyVersionSchema, rolePolicyDecisionSchema } from './policy.js';
-export type { Capability, DenialReason, PolicyDecision } from './policy.js';
+export type { Capability, DenialReason, PersonAuthorizationRequest, PolicyDecision, PolicyProvider, ResolvedPrincipal, SourceAuthorizationRequest, SourceDecision } from './policy.js';
 export { openedInviteSchema, openedLinkSchema, redeemLinkRequestSchema, type OpenedInvite, type OpenedLink, type RedeemLinkRequest } from './account-links.js';
 export { changePasswordRequestSchema, localLoginRequestSchema, localLoginResponseSchema, localMfaRequestSchema, type ChangePasswordRequest, type LocalLoginRequest, type LocalLoginResponse, type LocalMfaRequest } from './local-sign-in.js';
 export { identityModeSchema, isProviderAddress, SIGN_IN_MODES, signInFactsSchema, ssoLoginRequestSchema, ssoLoginResponseSchema, type IdentityMode, type SignInFacts, type SignInSettings, type SsoLoginRequest, type SsoLoginResponse, type SsoSettings } from './sign-in.js';
