@@ -132,6 +132,10 @@ describe('the sign-in guide', () => {
       expect(realm, inRealm).toContain(inRealm);
       expect(example, inGuide).toContain(inGuide);
     }
+    expect(realm).toContain("attributes: { 'post.logout.redirect.uris': postLogoutRedirectUri }");
+    expect(read('services/api/src/identity/real-provider.keycloak.test.ts')).toContain('const SIGNED_OUT = `${ORIGIN}/signin`;');
+    expect(example).toContain('the sign-out return address, the origin of `server.public_url` followed by `/signin`');
+    expect(example).toContain('**Add to ID token** on, and the access token, the userinfo response and the other outputs off');
     for (const reversed of ['direct access grants on', 'full group path on,', 'access token on']) expect(example).not.toContain(reversed);
   });
 
