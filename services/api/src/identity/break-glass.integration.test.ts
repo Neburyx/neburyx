@@ -79,6 +79,13 @@ function keyOf(printed: string): Buffer {
   return Buffer.from(bytes);
 }
 
+/** What a creation or replacement prints, line by line: the key block, then the one line that says it is done. */
+function printedLines(stdout: string): readonly string[] {
+  const lines = stdout.split('\n');
+  expect(lines.slice(0, 3)).toEqual(['Add this key to an authenticator app:', expect.stringMatching(/^ {2}([A-Z2-7]{4} ){7}[A-Z2-7]{4}$/), expect.stringMatching(/^ {2}otpauth:\/\/totp\//)]);
+  return lines.slice(3);
+}
+
 interface Script {
   readonly name?: string;
   readonly passwords?: readonly string[];
@@ -165,6 +172,15 @@ describe('creating the break-glass account', () => {
     const written = JSON.stringify([events, run.stderr, users]);
     for (const secret of secrets) expect(written).not.toContain(secret);
     expect(run.stdout).not.toContain(PASSWORD);
+  });
+
+  it('says on stdout, as its last line, that the account is created, and nothing on stderr', async () => {
+    const database = await installed();
+
+    const run = await breakGlass(database, ['create'], { script: { name: 'Emergency.Admin' } });
+
+    expect([run.code, run.stderr]).toEqual([0, '']);
+    expect(printedLines(run.stdout)).toEqual([`The break-glass account ${NAME} is created.`, '']);
   });
 
   it.each([
@@ -720,6 +736,16 @@ describe('replacing the factors of the account', () => {
   const replace = (database: TestDatabase, script: Script = {}) => breakGlass(database, ['create', '--replace'], { script: { passwords: [NEW_PASSWORD, NEW_PASSWORD], ...script } });
   const held = (database: TestDatabase) => rows(database.ownerUrl, 'SELECT password_hash, totp_secret, credential_version FROM local_credentials');
   const replaced = (database: TestDatabase) => rows(database.ownerUrl, "SELECT actor_role, resource_ref FROM audit_events WHERE action = 'user.break_glass.replace'");
+
+  it('says on stdout, as its last line, that the password and authenticator are new and the sessions ended, and nothing on stderr', async () => {
+    const database = await installed();
+    expect((await breakGlass(database)).code).toBe(0);
+
+    const run = await replace(database);
+
+    expect([run.code, run.stderr]).toEqual([0, '']);
+    expect(printedLines(run.stdout)).toEqual([`The break-glass account ${NAME} has a new password and authenticator. Its sessions are ended.`, '']);
+  });
 
   it('keeps the account and its name, and leaves the old password, code, session and challenge dead', async () => {
     const api = await served();
