@@ -48,7 +48,7 @@ export function parseRegister(text: string): Register {
 /** The files `pnpm test:identity` runs. A test of the register holds these to the command and to the configs it uses. */
 export const RUN_BY_THE_COMMAND: readonly RegExp[] = [
   /^ee\/auth\/src\/.+\.test\.ts$/,
-  /^services\/api\/src\/identity\/.+\.test\.ts$/,
+  /^services\/api\/src\/identity\/.+(?<!\.keycloak)\.test\.ts$/,
   /^tools\/ux\/tests\/identity-[^/]+\.spec\.ts$/,
 ];
 export const CI_COMMAND = 'pnpm test:identity';

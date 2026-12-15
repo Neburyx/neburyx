@@ -11,6 +11,7 @@
     "test:except-identity": "vitest run --passWithNoTests --exclude 'src/identity/**'",
     "test:integration:except-identity": "vitest run --config vitest.integration.config.ts --exclude 'src/identity/**'",
     "test:identity": "vitest run --config vitest.identity.config.ts",
+    "test:identity:keycloak": "vitest run --config vitest.keycloak.config.ts",
     "test:neo4j": "vitest run --config vitest.neo4j.config.ts --reporter=verbose",
     "test:supernodes": "vitest run --config vitest.supernodes.config.ts --reporter=verbose",
     "bench:render": "vitest run --config vitest.render.config.ts",
@@ -52,6 +53,7 @@
     "@types/pg": "8.23.1",
     "ajv": "8.20.0",
     "fast-check": "4.10.2",
+    "testcontainers": "12.2.1",
     "vitest": "5.0.5"
   }
 }

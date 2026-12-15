@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -11,6 +11,10 @@ const text = (file: string) => readFileSync(resolve(root, file), 'utf8');
 const json = (file: string) => JSON.parse(text(file)) as { scripts: Record<string, string> };
 const workflow = parse(text('.github/workflows/ci.yml')) as { jobs: Record<string, { steps: { run?: string }[] }> };
 const ciRuns = Object.values(workflow.jobs).flatMap((job) => job.steps.flatMap((step) => step.run ?? []));
+/** Every command any workflow of the repository runs: CI, the release and the nightly runs. */
+const workflowRuns = readdirSync(resolve(root, '.github/workflows'))
+  .filter((file) => file.endsWith('.yml'))
+  .flatMap((file) => Object.values((parse(text(`.github/workflows/${file}`)) as { jobs?: Record<string, { steps?: { run?: string }[] }> }).jobs ?? {}).flatMap((job) => (job.steps ?? []).flatMap((step) => step.run ?? [])));
 
 describe('the register of the identity cases', () => {
   it('holds every case, each proved by a test the command runs or marked pending', () => {
@@ -41,6 +45,7 @@ describe('the check of the register', () => {
     ['a file that does not exist', sound, { read: () => undefined }, 'does not exist'],
     ['a file the command does not run', { ...sound, proved: [{ ...entry, file: 'services/api/src/app.test.ts' }] }, {}, '"A" names a file the command does not run'],
     ['a command no CI job runs', sound, { ciRuns: ['pnpm test:unit:api'] }, 'no CI job'],
+    ['a run against the real provider counted as run by the command', { ...sound, proved: [{ ...entry, file: 'services/api/src/identity/a.keycloak.test.ts' }] }, {}, '"A" names a file the command does not run'],
     ['a once-per-epic entry with no recorded run', { proved: [], oncePerEpic: [{ ...once, run: 'run by hand' }], pending: [] }, {}, '"A" has no recorded run'],
     ['a case with no row', sound, { cases: ['A', 'B'] }, '"B" has no row'],
     ['a row for no listed case', sound, { cases: [] }, '"A" is not a listed case'],
@@ -77,6 +82,21 @@ describe('what the command runs', () => {
     expect(suffixes('services/api/vitest.identity.config.ts')).toEqual(suffixes('services/api/vitest.config.ts').filter((kind) => kind !== 'integration'));
     expect(json('tools/ux/package.json').scripts['test:identity']).toContain('tests/identity-');
     expect(RUN_BY_THE_COMMAND).toHaveLength(3);
+  });
+
+  it('leaves the run against a real identity provider to the person who closes the epic', () => {
+    expect(json('package.json').scripts['test:identity:keycloak']).toContain('--filter @neburyx/api test:identity:keycloak');
+    expect(json('services/api/package.json').scripts['test:identity:keycloak']).toBe('vitest run --config vitest.keycloak.config.ts');
+    for (const config of ['services/api/vitest.config.ts', 'services/api/vitest.identity.config.ts']) expect(text(config), config).toContain("'**/*.keycloak.test.ts'");
+    // what every workflow runs, and what every other test command runs, followed through the root scripts each of them calls
+    const scripts = json('package.json').scripts;
+    const reached = (command: string, seen = new Set<string>()): string[] => [
+      command,
+      ...[...command.matchAll(/\bpnpm (?:run )?([\w:-]+)/g)].flatMap(([, name = '']) => (seen.has(name) || scripts[name] === undefined ? [] : reached(scripts[name], seen.add(name)))),
+    ];
+    const run = [...workflowRuns, 'pnpm test', 'pnpm test:integration', 'pnpm test:identity'].flatMap((command) => reached(command));
+    expect(run).toContain(scripts['test:identity']);
+    expect(run.filter((command) => command.includes('keycloak'))).toEqual([]);
   });
 
   it('is left out of the jobs that would run it a second time', () => {

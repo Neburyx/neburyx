@@ -119,7 +119,7 @@ The time the password step takes is not checked by a test; it is measured on the
 
 ## Run once per epic
 
-Runs that need more than CI has. Each row names the run that was made: a date, the commit and the image.
+Runs that need more than CI has. Each row names the run that was made: a date, the commit and the image. The run against a real identity provider is `pnpm test:identity:keycloak` (needs Docker).
 
 | Case | Mode | File | Test | Recorded run |
 |---|---|---|---|---|
