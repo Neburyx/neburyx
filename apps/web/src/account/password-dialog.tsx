@@ -1,6 +1,7 @@
 import { changePasswordRequestSchema } from '@neburyx/contracts';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useApiClient } from '../api/client-context.js';
+import type { ApiFailure } from '../api/client.js';
 import { INVITE_COPY } from '../invite/copy.js';
 import { sessionChannel } from '../session/session-channel.js';
 import { AuthFailure, AuthField } from '../sign-in/auth-page.js';
@@ -15,6 +16,17 @@ type Errors = Partial<Record<Field, string>>;
 const FIELD_ORDER: readonly Field[] = ['current', 'code', 'next', 'repeat'];
 const CURRENT_FIELD = 'input[name="current-password"]';
 const FIELD_INPUTS: Readonly<Record<Field, string>> = { current: CURRENT_FIELD, code: '.auth-code-boxes input', next: 'input[name="new-password"]', repeat: 'input[name="repeat-password"]' };
+
+/** The line a refusal puts under a field, by the reason the server gives. */
+const FIELD_REFUSALS: Readonly<Record<string, readonly [Field, string]>> = {
+  'password-not-correct': ['current', ACCOUNT_COPY.currentNotCorrect],
+  'code-not-correct': ['code', INVITE_COPY.codeNotCorrect],
+  'password-too-short': ['next', INVITE_COPY.passwordTooShort],
+  'password-too-long': ['next', INVITE_COPY.passwordTooLong],
+  'password-too-common': ['next', INVITE_COPY.passwordTooCommon],
+};
+
+const reasonOf = (failure: ApiFailure): string | undefined => ('details' in failure ? failure.details?.reason : undefined);
 
 /** What is wrong with what was typed before anything is sent. */
 function problemsOf(current: string, digits: readonly string[], next: string, repeat: string): Errors {
@@ -65,9 +77,12 @@ export function PasswordDialog({ principalId, onClose }: { readonly principalId:
       sessionChannel().tell({ kind: 'renewed', principalId });
       return;
     }
+    const reason = reasonOf(result.failure);
+    const refusal = reason === undefined ? undefined : FIELD_REFUSALS[reason];
     setDigits(NO_DIGITS);
+    if (refusal !== undefined) return setErrors({ [refusal[0]]: refusal[1] });
     // a session that has ended is told by the watch over it, which leaves this page
-    setFailure(SIGN_IN_COPY.unavailable);
+    setFailure(reason === 'locked' ? ACCOUNT_COPY.locked : SIGN_IN_COPY.unavailable);
   };
 
   const submit = (event: FormEvent): void => {

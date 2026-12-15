@@ -252,7 +252,7 @@ A sign-in ends after 30 minutes without activity, and after 12 hours in any case
 
 Open the menu from your name and choose **Account**. Give your current password, a code from your authenticator and the new password twice. The new password follows the same rules as when you joined.
 
-The change signs you out on your other devices. The one you used stays signed in, and that sign-in ends no later than the one it replaced would have. A [recovery link](#replace-a-lost-password-or-authenticator) of the account that nobody has used stops working. An account that signs in with single sign-on has no password here and no **Account** item.
+The change signs you out on your other devices. The one you used stays signed in, and that sign-in ends no later than the one it replaced would have. A [recovery link](#replace-a-lost-password-or-authenticator) of the account that nobody has used stops working. A wrong current password or code counts toward a lock, and a locked account is told "Too many attempts. Try again later." An account that signs in with single sign-on has no password here and no **Account** item.
 
 ## Lockout, limits and sessions
 

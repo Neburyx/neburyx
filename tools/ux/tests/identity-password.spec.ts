@@ -9,6 +9,7 @@ const CURRENT = 'synthetic old passphrase';
 const NEXT = 'synthetic new passphrase';
 const CODE = '246813';
 const DONE = 'You were signed out on your other devices. This one stays signed in.';
+const UNAVAILABLE = 'Sign-in is unavailable right now. Try again shortly.';
 
 /** The sessions the server keeps: this browser's, whose proof is replaced by a change, and one of another device. */
 interface Server {
@@ -242,4 +243,59 @@ test('sends nothing where the two new passwords differ, and says so', async ({ p
   await expect(dialog(page).getByText('The two passwords do not match.')).toBeVisible();
   await expect(repeat(page)).toBeFocused();
   expect(state.changes).toEqual([]);
+});
+
+test('says under its field what was refused, and moves the focus there', async ({ page, context }) => {
+  const state = server();
+  await browser(context, state);
+  await page.goto('/');
+  await openDialog(page);
+  await typeAll(page);
+  state.refuse = { status: 400, code: 'INVALID_REQUEST', reason: 'code-not-correct' };
+  await change(page).click();
+  await expect(dialog(page).getByText('That code is not correct. Enter the newest code from your authenticator.')).toBeVisible();
+  await expect(firstDigit(page)).toBeFocused();
+  await expect(firstDigit(page)).toHaveValue('');
+  await page.keyboard.type(CODE);
+  state.refuse = { status: 400, code: 'INVALID_REQUEST', reason: 'password-not-correct' };
+  await change(page).click();
+  await expect(dialog(page).getByText('The current password is not correct.')).toBeVisible();
+  await expect(current(page)).toBeFocused();
+  await expectInsideViewport(page, { dialog: dialog(page) });
+});
+
+for (const [name, refuse, line] of [
+  ['a locked account', { status: 429, code: 'RATE_LIMITED', reason: 'locked' }, 'Too many attempts. Try again later.'],
+  ['a busy server', { status: 429, code: 'RATE_LIMITED', reason: 'busy' }, UNAVAILABLE],
+  ['an audit record that cannot be written', { status: 503, code: 'AUDIT_UNAVAILABLE' }, UNAVAILABLE],
+  ['a lost connection', 'cut', UNAVAILABLE],
+  ['a fault of the server', { status: 500, code: 'INTERNAL_ERROR' }, UNAVAILABLE],
+] as const) {
+  test(`says ${name} above the fields and stays signed in`, async ({ page, context }) => {
+    const state = server();
+    state.refuse = refuse;
+    await browser(context, state);
+    await page.goto('/');
+    await openDialog(page);
+    await typeAll(page);
+    await change(page).click();
+    await expect(dialog(page).getByRole('alert').filter({ hasText: line })).toBeVisible();
+    await expect(firstDigit(page)).toHaveValue('');
+    await expect(current(page)).toHaveValue(CURRENT);
+    await expect(page).toHaveURL(/\/$/);
+    await expectInsideViewport(page, { dialog: dialog(page) });
+  });
+}
+
+test('leaves for sign-in, saying the session ended, where it had ended as the change was sent', async ({ page, context }) => {
+  const state = server();
+  await browser(context, state);
+  await page.goto('/');
+  await openDialog(page);
+  await typeAll(page);
+  state.signedIn = false;
+  await change(page).click();
+  await expect(page).toHaveURL(/\/signin$/);
+  await expect(page.getByText('Your session ended.')).toBeVisible();
+  await expect(dialog(page)).toHaveCount(0);
 });

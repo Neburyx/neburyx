@@ -1,7 +1,7 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { ApiClient } from '../api/client.js';
+import type { ApiClient, ApiFailure } from '../api/client.js';
 import { fakeClient } from '../api/fake-client.js';
 import { sessionChannel } from '../session/session-channel.js';
 import { me, renderApp } from '../test-utils.js';
@@ -13,6 +13,7 @@ function client(overrides: Partial<ApiClient> = {}, localAccount = true): ApiCli
 }
 
 const changed = vi.fn(async (): ReturnType<ApiClient['changePassword']> => ({ ok: true, value: null }));
+const refused = (failure: ApiFailure) => vi.fn(async (): ReturnType<ApiClient['changePassword']> => ({ ok: false, failure }));
 
 const trigger = async () => within(screen.getByRole('region', { name: 'Identity' })).findByRole('button', { name: /Avery Quinn/ });
 const dialog = () => screen.getByRole('dialog');
@@ -154,5 +155,36 @@ describe('the change of one’s own password', () => {
     expect(screen.getByText('Enter all six digits.')).toBeTruthy();
     expect(document.activeElement).toBe(field('Current password'));
     expect(changePassword).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['password-not-correct', 'Current password', 'The current password is not correct.'],
+    ['password-too-short', 'New password', 'The password must be at least 12 characters.'],
+    ['password-too-long', 'New password', 'The password must be at most 128 characters.'],
+    ['password-too-common', 'New password', 'This password is too common. Choose another one.'],
+    ['code-not-correct', 'Digit 1 of 6', 'That code is not correct. Enter the newest code from your authenticator.'],
+  ])('puts the line of %s under its field, keeps the rest and clears the code', async (reason, label, line) => {
+    const { user } = await open({ changePassword: refused({ code: 'INVALID_REQUEST', message: 'refused', retryable: false, traceId: 't', details: { reason } } as ApiFailure) });
+    await fill(user);
+    await submit(user);
+    await waitFor(() => expect(described(field(label))).toContain(line));
+    expect(document.activeElement).toBe(field(label));
+    expect(digits().map((box) => box.value).join('')).toBe('');
+    expect(field('New password').value).toBe('new passphrase here');
+  });
+
+  it.each([
+    ['a locked account', { code: 'RATE_LIMITED', details: { reason: 'locked' } }, 'Too many attempts. Try again later.'],
+    ['a busy server', { code: 'RATE_LIMITED', details: { reason: 'busy' } }, 'Sign-in is unavailable right now. Try again shortly.'],
+    ['an audit record that cannot be written', { code: 'AUDIT_UNAVAILABLE' }, 'Sign-in is unavailable right now. Try again shortly.'],
+    ['a fault of the server', { code: 'INTERNAL_ERROR' }, 'Sign-in is unavailable right now. Try again shortly.'],
+    ['no connection', { code: 'NETWORK_UNAVAILABLE' }, 'Sign-in is unavailable right now. Try again shortly.'],
+  ])('says %s above the fields, stays and clears the code', async (_name, failure, line) => {
+    const { user } = await open({ changePassword: refused(failure as ApiFailure) });
+    await fill(user);
+    await submit(user);
+    await waitFor(() => expect(within(dialog()).getByRole('alert').textContent).toBe(line));
+    expect(digits().map((box) => box.value).join('')).toBe('');
+    expect(field('Current password').value).toBe('old passphrase here');
   });
 });

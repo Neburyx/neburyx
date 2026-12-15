@@ -14,4 +14,5 @@ export const ACCOUNT_COPY = {
   done: 'You were signed out on your other devices. This one stays signed in.',
   close: 'Close',
   currentNotCorrect: 'The current password is not correct.',
+  locked: 'Too many attempts. Try again later.',
 } as const;
