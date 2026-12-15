@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { localLoginResponseSchema, openedInviteSchema } from '@neburyx/contracts';
+import { localLoginResponseSchema, openedInviteSchema, type ProfileExtension } from '@neburyx/contracts';
 import { createIdentityExtension } from '@neburyx/ee-auth';
 import { createMemorySignInThrottle, totpCode, totpStepAt, type HashingQueue, type MemorySignInThrottle } from '@neburyx/ee-auth/testing';
 import { pino } from 'pino';
@@ -13,6 +13,7 @@ import { clearRegisteredExtension } from '../profile/extension.js';
 import { rows, runInProcess, testPool } from './database.js';
 import { startPostgres } from './postgres.js';
 import { startApi, stopApi } from './start-api.js';
+import type { StartIo } from '../start.js';
 import { SSO_SECRET_ENV } from './sign-in-mapping.js';
 import { TOTP_ENVIRONMENT } from './totp-key.js';
 
@@ -45,7 +46,7 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
   const folder = mkdtempSync(join(tmpdir(), 'sign-in-'));
   const behindProxy = new Set<string>();
   const opened: Array<() => unknown> = [];
-  let postgres: Awaited<ReturnType<typeof startPostgres>>;
+  let postgres: Awaited<ReturnType<typeof startPostgres>> | undefined;
 
   beforeAll(async () => {
     postgres = await startPostgres();
@@ -56,32 +57,36 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
     for (const close of opened.splice(0).reverse()) await close();
   });
   afterAll(async () => {
-    await postgres.stop();
-    rmSync(folder, { recursive: true, force: true });
-    clearRegisteredExtension();
+    try {
+      await postgres?.stop();
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+      clearRegisteredExtension();
+    }
   });
 
-  function mappingFile(name: string, settings: { readonly auth?: object; readonly server?: { readonly public_url: string; readonly trusted_proxies?: readonly string[] } }): string {
+  function mappingFile(name: string, settings: { readonly auth?: object; readonly server?: { readonly public_url: string; readonly trusted_proxies?: readonly string[] }; readonly sources?: readonly unknown[] }): string {
     const path = join(folder, `${name}.yaml`);
-    writeFileSync(path, stringify({ ...settings, sources: [] }));
+    writeFileSync(path, stringify({ sources: [], ...settings }, { aliasDuplicateObjects: false }));
     if (settings.server?.public_url === SECURE_ORIGIN) behindProxy.add(path);
     return path;
   }
 
-    async function running(file: string, { hashing }: { readonly hashing?: HashingQueue } = {}) {
+  async function running(file: string, { hashing, load, env: more = {}, io = {} }: { readonly hashing?: HashingQueue; readonly load?: () => Promise<ProfileExtension>; readonly env?: Readonly<Record<string, string>>; readonly io?: Partial<StartIo> } = {}) {
     // what the application counts attempts in, and how far the test has moved the clock of those counts
     let throttle: MemorySignInThrottle | undefined;
     let movedMs = 0;
     const createThrottle: typeof createMemorySignInThrottle = (limits, report) => (throttle = createMemorySignInThrottle(limits, report, () => performance.now() + movedMs));
-    const BUILD = { extensionLoader: { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => createIdentityExtension({ createThrottle, ...(hashing === undefined ? {} : { hashing }) }) } };
+    const BUILD = { extensionLoader: { load: load ?? (async () => ({ name: 'none', routeGroups: [] })), loadIdentity: async () => createIdentityExtension({ createThrottle, ...(hashing === undefined ? {} : { hashing }) }) } };
+    if (postgres === undefined) throw new Error('the rig is used inside a test');
     const database = await postgres.newDatabase();
-    const migrated = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: file }, SHIPPED, BUILD);
+    const migrated = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: file, ...more }, SHIPPED, BUILD);
     expect([migrated.code, migrated.stderr]).toEqual([0, '']);
     let logged = '';
     const logger = pino({ level: 'trace' }, { write: (line: string) => (logged += line) });
-    const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT, ...SSO_SECRET_ENV };
+    const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT, ...SSO_SECRET_ENV, ...more };
     const start = async () => {
-      const { result, stderr } = await startApi(env, undefined, { ...BUILD, logger });
+      const { result, stderr } = await startApi(env, undefined, { ...BUILD, logger, ...io });
       if (result.exitCode !== 0) throw new Error(stderr);
       return result;
     };

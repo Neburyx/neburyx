@@ -96,6 +96,14 @@ The time the password step takes is not checked by a test; it is measured on the
 | A change of credentials ends a sign-in in progress | user-based | `services/api/src/identity/recovery.integration.test.ts` | replaces the password once, ends every session and starts none, and is recorded |
 | A change of credentials ends a sign-in in progress | user-based | `services/api/src/identity/recovery-link.integration.test.ts` | refuses a login challenge made before it |
 | Every identity screen is usable by keyboard at laptop size | user-based | `tools/ux/tests/identity-password.spec.ts` | changes the password by keyboard, signs the other device out and keeps this one signed in |
+| A disabled single sign-on account gets no session from a valid provider response | SSO | `services/api/src/identity/real-sessions.integration.test.ts` | gets no session from a valid response of the provider, stays disabled and records no successful sign-in |
+| Every route refuses a request with no session | both | `services/api/src/identity/real-sessions.integration.test.ts` | is mounted as the contract has it, and refuses a request with no session, reading and changing nothing |
+| Every route refuses a request with no session | both | `services/api/src/identity/real-sessions.integration.test.ts` | refuses insecure transport first, then a missing or dead session whatever its origin, and only then a navigation from elsewhere, reading and renewing nothing |
+| Every route refuses a request with no session | both | `services/api/src/identity/real-sessions.integration.test.ts` | refuses a name that is not its own before the session, over cleartext on this machine |
+| Every route refuses a disabled person and a person with no role, signed in for real | both | `services/api/src/identity/real-sessions.integration.test.ts` | refuses the session of a person disabled since they signed in, reading and changing nothing |
+| Every route refuses a disabled person and a person with no role, signed in for real | both | `services/api/src/identity/real-sessions.integration.test.ts` | refuses a person with no role, but for their own facts, which name no source, and sign-out |
+| One person reaches nothing of another’s private work | both | `services/api/src/identity/private-work.integration.test.ts` | is reached by neither of them for the other, by identifier or by list, and stays as it was |
+| One person reaches nothing of another’s private work | both | `services/api/src/identity/private-work.integration.test.ts` | includes a shared pattern the other may read, run and copy, and not change |
 
 ## Run once per epic
 
@@ -112,9 +120,6 @@ Runs that need more than CI has. Each row names the run that was made: a date, t
 | The break-glass account signs in with a password and an authenticator code | SSO | the break-glass account |
 | An authenticator code is accepted once | SSO | the break-glass account |
 | The break-glass account is the only local sign-in with single sign-on, is never locked and is audited | SSO | the break-glass account |
-| A disabled single sign-on account gets no session from a valid provider response | SSO | single sign-on |
-| Every route refuses a disabled person and a person with no role, signed in for real | both | a sweep of the routes with sessions from a real sign-in of each mode |
-| One person reaches nothing of another’s private work | both | a run with sessions from a real sign-in of each mode, and teams with single sign-on |
 | No secret of any flow is in a log, an audit event or a table | both | one run through every flow |
 | Lockout and request limits, read through trusted proxies only | SSO | the break-glass account |
 | The break-glass account is throttled, limited to allowed addresses and alerts | SSO | the break-glass account |

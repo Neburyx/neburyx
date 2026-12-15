@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { entityViewKey, type PrincipalResolver, type ProfileExtension } from '@neburyx/contracts';
+import { entityViewKey, investigationResponseSchema, type PrincipalResolver, type ProfileExtension } from '@neburyx/contracts';
 import { createPgAgentRunStore, createPgSavedListStore, createRunRecordReader, createSaveCheckedListRoute, createShowSavedListRoute } from '@neburyx/ee-ask';
 import type { LightMyRequestResponse } from 'fastify';
 import { stringify } from 'yaml';
@@ -22,6 +22,7 @@ import { rigStores, startRig } from '../testing/investigation-rig.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { startPostgres, type TestPostgres } from '../testing/postgres.js';
 import { webRoot } from '../testing/start-api.js';
+import { BY_ID, UNKNOWN, type Call, type Work } from '../testing/foreign-calls.js';
 
 const mapping = parseMapping(fileOf(baseSource({ id: 'demo', entities: [{ type: 'widget', label: 'Widget', stable_id: 'widgetId' }, { type: 'gizmo', label: 'Gizmo', stable_id: 'gizmoId' }], relationships: [{ type: 'LINKS', from: 'widget', to: 'gizmo' }] })), 'neburyx.yaml');
 const DEFINITION = { anchorType: 'widget', steps: [{ relationshipTypes: ['LINKS'], direction: 'out', arrivesAt: 'gizmo' }] };
@@ -29,7 +30,6 @@ const lines: string[] = [];
 const NO_MATCH = { a: plainNode(['Widget'], { widgetId: 'W-1' }), bounded: false, stopListed: false, heavy: [], x: null, mid: [], r1: null, hops: 1 };
 const patternRead = (call: ExecuteCall): ExecuteOutcome | undefined =>
   call.templateId === 'pattern' ? { status: 'rows', rows: [NO_MATCH] } : call.templateId === 'pattern-count' ? { status: 'rows', rows: [{ matches: 0, bounded: false, stopListed: false, supernodes: 0 }] } : undefined;
-const UNKNOWN = '0192f000-0000-7000-8000-00000000ffff';
 const JSON_BODY = { 'content-type': 'application/json' };
 
 const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
@@ -54,13 +54,6 @@ afterAll(async () => {
 });
 
 type Who = 'a' | 'b';
-
-interface Call {
-  readonly method: 'GET' | 'POST' | 'PUT' | 'DELETE';
-  readonly url: string;
-  readonly payload?: object;
-  readonly headers?: Readonly<Record<string, string>>;
-}
 
 const PLAN = 'plan.1';
 const opened: { close(): Promise<void> }[] = [];
@@ -158,7 +151,7 @@ async function madeBy(context: Awaited<ReturnType<typeof started>>, who: Who) {
   expect(opened.statusCode).toBe(201);
   const investigationId = String((opened.json() as { investigation: { id: string } }).investigation.id);
   const read = await call('a', { method: 'GET', url: `/v1/investigations/${investigationId}` });
-  const draft = (read.json() as { draft: { version: number; layout: object; queryContext: object } }).draft;
+  const { draft } = investigationResponseSchema.parse(read.json());
   const viewSaved = await call('a', { method: 'POST', url: `/v1/investigations/${investigationId}/views`, payload: { name: 'A view', notes: null }, headers: { 'if-match': `"${draft.version}"` } });
   expect(viewSaved.statusCode).toBe(201);
   const viewId = String((viewSaved.json() as { view: { id: string } }).view.id);
@@ -178,31 +171,6 @@ async function madeBy(context: Awaited<ReturnType<typeof started>>, who: Who) {
 }
 
 const workOfA = (context: Awaited<ReturnType<typeof started>>) => madeBy(context, 'a');
-
-type Work = Awaited<ReturnType<typeof madeBy>>;
-
-const BY_ID: readonly (readonly [string, (work: Work, id: (real: string) => string) => Call])[] = [
-  ['the investigation and its draft', (work, id) => ({ method: 'GET', url: `/v1/investigations/${id(work.investigationId)}` })],
-  ['its view list', (work, id) => ({ method: 'GET', url: `/v1/investigations/${id(work.investigationId)}/views` })],
-  ['a draft write', (work, id) => ({ method: 'PUT', url: `/v1/investigations/${id(work.investigationId)}/draft`, payload: { layout: work.draft.layout, queryContext: work.draft.queryContext, notes: null }, headers: { 'if-match': `"${work.draft.version}"` } })],
-  ['a rename', (work, id) => ({ method: 'PUT', url: `/v1/investigations/${id(work.investigationId)}`, payload: { title: 'Mine', expectedVersion: 1 } })],
-  ['a status change', (work, id) => ({ method: 'POST', url: `/v1/investigations/${id(work.investigationId)}/status`, payload: { status: 'closed', expectedVersion: 1 } })],
-  ['a delete', (work, id) => ({ method: 'DELETE', url: `/v1/investigations/${id(work.investigationId)}`, headers: { 'if-match': '"1"' } })],
-  ['a restore', (work, id) => ({ method: 'POST', url: `/v1/investigations/${id(work.investigationId)}/restore`, payload: { expectedVersion: 1 } })],
-  ['a view save', (work, id) => ({ method: 'POST', url: `/v1/investigations/${id(work.investigationId)}/views`, payload: { name: 'Mine', notes: null }, headers: { 'if-match': `"${work.draft.version}"` } })],
-  ['a view rename', (work, id) => ({ method: 'PUT', url: `/v1/investigations/${id(work.investigationId)}/views/${id(work.viewId)}`, payload: { name: 'Mine' }, headers: { 'if-match': '"1"' } })],
-  ['a view delete', (work, id) => ({ method: 'POST', url: `/v1/investigations/${id(work.investigationId)}/views/${id(work.viewId)}/delete`, payload: {}, headers: { 'if-match': '"1"' } })],
-  ['a view restore', (work, id) => ({ method: 'POST', url: `/v1/investigations/${id(work.investigationId)}/views/${id(work.viewId)}/restore`, headers: { 'if-match': `"${work.draft.version}"` } })],
-  ['an export creation', (work, id) => ({ method: 'POST', url: `/v1/investigations/${id(work.investigationId)}/exports`, payload: { kind: 'view', format: 'json', entities: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }] }, headers: { 'idempotency-key': `key-${randomUUID()}` } })],
-  ['an export record', (work, id) => ({ method: 'GET', url: `/v1/exports/${id(work.exportId)}` })],
-  ['an export download', (work, id) => ({ method: 'GET', url: `/v1/exports/${id(work.exportId)}/download` })],
-  ['a run of a private pattern', (work, id) => ({ method: 'POST', url: `/v1/patterns/${id(work.patternId)}/run`, payload: { anchor: { entityType: 'widget', stableId: 'W-1' } }, headers: { 'idempotency-key': `key-${randomUUID()}` } })],
-  ['a copy of a private pattern', (work, id) => ({ method: 'POST', url: `/v1/patterns/${id(work.patternId)}/copy` })],
-  ['a change of a private pattern', (work, id) => ({ method: 'PUT', url: `/v1/patterns/${id(work.patternId)}`, payload: { name: 'Mine', expectedVersion: 1 } })],
-  ['a delete of a private pattern', (work, id) => ({ method: 'DELETE', url: `/v1/patterns/${id(work.patternId)}`, headers: { 'if-match': '"1"' } })],
-  ['the saved checked list', (work, id) => ({ method: 'GET', url: `/v1/investigations/${id(work.investigationId)}/checked-list` })],
-  ['a save of a checked list', (work, id) => ({ method: 'POST', url: `/v1/investigations/${id(work.investigationId)}/checked-lists`, payload: { runId: work.runId } })],
-];
 
 describe.each([
   ['with no team', false],
