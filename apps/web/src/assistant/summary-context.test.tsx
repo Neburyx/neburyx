@@ -8,7 +8,17 @@ import { harness, messageOf, RECORD, REFUSE, typeAndSend } from './assistant-kit
 import type { AttachedSummary } from './assistant-session.js';
 import { ASSISTANT_COPY } from './copy.js';
 
-afterEach(cleanup);
+// the assistant's action is registered for the whole page, so a test that fails before it stops its panel would fail every test after it
+const stops: (() => void)[] = [];
+const bindPanel = (...args: Parameters<typeof bindAssistantPanel>): (() => void) => {
+  const stop = bindAssistantPanel(...args);
+  stops.push(stop);
+  return stop;
+};
+afterEach(() => {
+  cleanup();
+  for (const stop of stops.splice(0)) stop();
+});
 
 const ARRIVED = Date.UTC(2026, 10, 20, 9, 46);
 const SUMMARY: AttachedSummary = { token: 'v1.tok', sentences: ['Account A and account B both used device D.', 'Account A is linked to a customer.', 'Account A sent one transaction.'], model: 'claude-sonnet-5-5', arrivedAt: ARRIVED, status: 'attached' };
@@ -107,7 +117,7 @@ describe('the summary handed to the Assistant thread', () => {
 describe('the summary cleared from the thread', () => {
   function bound(summary: AttachedSummary | undefined) {
     const h = harness(async () => ok(REFUSE));
-    const stop = bindAssistantPanel(h.state, createPanelRegistry(), h.session);
+    const stop = bindPanel(h.state, createPanelRegistry(), h.session);
     h.session.store.setState({ ...h.session.store.getState(), summary });
     return { ...h, stop };
   }
@@ -152,7 +162,7 @@ describe('the summary cleared from the thread', () => {
 describe('the other clearings of a summary attached to the thread', () => {
   function bound() {
     const h = harness(async () => ok(REFUSE));
-    const stop = bindAssistantPanel(h.state, createPanelRegistry(), h.session);
+    const stop = bindPanel(h.state, createPanelRegistry(), h.session);
     h.session.store.setState({ ...h.session.store.getState(), summary: SUMMARY });
     return { ...h, stop };
   }

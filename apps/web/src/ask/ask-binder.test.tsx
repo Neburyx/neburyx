@@ -11,7 +11,17 @@ import { createToolRegistry, ToolsProvider } from '../workspace/tool-registry.js
 import { createPanelRegistryFor } from '../workspace/panel-registry.js';
 import { bindAskPanel } from './ask-binder.js';
 
-afterEach(cleanup);
+// Ask's action is registered for the whole page, so a test that fails before it stops its panel would fail every test after it
+const stops: (() => void)[] = [];
+const bindPanel = (...args: Parameters<typeof bindAskPanel>): (() => void) => {
+  const stop = bindAskPanel(...args);
+  stops.push(stop);
+  return stop;
+};
+afterEach(() => {
+  cleanup();
+  for (const stop of stops.splice(0)) stop();
+});
 
 const ANSWER: AskAnswer = { answered: { intent: 'shared-devices', entities: { account: 'acc-1' }, outcome: 'complete', result: { templateId: 'shared-attribute', result: okRun(['acc-2']) } } };
 const CLEARED = 'Masking changed, so this answer is cleared. Ask again to see it.';
@@ -22,7 +32,7 @@ describe('the Ask session while its panel is closed', () => {
     state.bindSource('a');
     const panels = createPanelRegistryFor(state);
     const register = vi.spyOn(panels, 'register');
-    const unbind = bindAskPanel(state, panels);
+    const unbind = bindPanel(state, panels);
     const client = fakeClient({ ask: async () => ({ ok: true, value: ANSWER }) });
     const view = (content: (() => React.ReactNode) | undefined) => (
       <ApiClientProvider client={client}>

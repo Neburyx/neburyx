@@ -10,7 +10,17 @@ import { harness, REFUSE, type ReadRefsCall } from './assistant-kit.js';
 import { ASK_COPY, pathCapText } from '../ask/copy.js';
 import { ASSISTANT_COPY, listedText, noticeKeptOf, linesNotKept, noticeEntriesNotKept, pathsNotKept, rowsNotKept } from './copy.js';
 
-afterEach(cleanup);
+// the assistant's action is registered for the whole page, so a test that fails before it stops its panel would fail every test after it
+const stops: (() => void)[] = [];
+const bindPanel = (...args: Parameters<typeof bindAssistantPanel>): (() => void) => {
+  const stop = bindAssistantPanel(...args);
+  stops.push(stop);
+  return stop;
+};
+afterEach(() => {
+  cleanup();
+  for (const stop of stops.splice(0)) stop();
+});
 
 const ok = <T,>(value: T): ApiResult<T> => ({ ok: true, value });
 const A = ref('a', 'type-a', 'ent-1');
@@ -28,7 +38,7 @@ const thread = (result: ReadAskResult, over: Record<string, unknown> = {}): Assi
 const exact = (value: number) => ({ value, quality: 'exact' as const, scope: 's' });
 function open(response: AssistantThreadResponse, refs: ReadRefsCall = async () => read([])) {
   const h = harness(async () => ok(REFUSE), 1000, async () => ok(response), false, refs);
-  const stop = bindAssistantPanel(h.state, createPanelRegistry(), h.session);
+  const stop = bindPanel(h.state, createPanelRegistry(), h.session);
   render(h.tree());
   return { ...h, stop };
 }

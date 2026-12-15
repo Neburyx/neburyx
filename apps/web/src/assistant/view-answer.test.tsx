@@ -11,7 +11,17 @@ import { harness, RECORD, REFUSE, typeAndSend } from './assistant-kit.js';
 import { READ_STOPPED_SENTENCE } from '../ask/copy.js';
 import { ASSISTANT_COPY } from './copy.js';
 
-afterEach(cleanup);
+// the assistant's action is registered for the whole page, so a test that fails before it stops its panel would fail every test after it
+const stops: (() => void)[] = [];
+const bindPanel = (...args: Parameters<typeof bindAssistantPanel>): (() => void) => {
+  const stop = bindAssistantPanel(...args);
+  stops.push(stop);
+  return stop;
+};
+afterEach(() => {
+  cleanup();
+  for (const stop of stops.splice(0)) stop();
+});
 
 const A = ref('a', 'type-a', 'ent-1');
 const B = ref('a', 'type-a', 'ent-2');
@@ -130,7 +140,7 @@ describe('the Assistant panel: an answer from the view', () => {
   function bound(turn: Parameters<typeof harness>[0]) {
     const h = harness(turn);
     shown(h);
-    return { ...h, stop: bindAssistantPanel(h.state, createPanelRegistry(), h.session) };
+    return { ...h, stop: bindPanel(h.state, createPanelRegistry(), h.session) };
   }
 
   it('clears the answer when the masking changes and drops the late answer of a request sent before', async () => {

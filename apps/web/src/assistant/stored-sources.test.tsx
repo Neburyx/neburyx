@@ -10,7 +10,17 @@ import { bindAssistantPanel } from './assistant-binder.js';
 import { harness, RECORD, REFUSE, type ReadRefsCall } from './assistant-kit.js';
 import { ASSISTANT_COPY } from './copy.js';
 
-afterEach(cleanup);
+// the assistant's action is registered for the whole page, so a test that fails before it stops its panel would fail every test after it
+const stops: (() => void)[] = [];
+const bindPanel = (...args: Parameters<typeof bindAssistantPanel>): (() => void) => {
+  const stop = bindAssistantPanel(...args);
+  stops.push(stop);
+  return stop;
+};
+afterEach(() => {
+  cleanup();
+  for (const stop of stops.splice(0)) stop();
+});
 
 const ok = <T,>(value: T): ApiResult<T> => ({ ok: true, value });
 const failed = (): ApiResult<ReadRefsResponse> => ({ ok: false, failure: { code: 'INTERNAL_ERROR', message: 'no', retryable: true, traceId: 'tr-1' } });
@@ -32,7 +42,7 @@ const deferred = <T,>() => {
 function open(refs: ReadRefsCall, drawn = false) {
   const h = harness(async () => ok(REFUSE), 1000, async () => ok(STORED), false, refs);
   if (drawn) h.state.show({ id: 'inv-2', sourceId: 'a', record: RECORD, resultKeys: [key('a')], nodeRefs: [A, B], edgeRefs: [EDGE.ref] }, [{ key: key('a'), result: result('a', ['ent-1', 'ent-2'], [['rel-1', 'ent-1', 'ent-2']]) }]);
-  const stop = bindAssistantPanel(h.state, createPanelRegistry(), h.session);
+  const stop = bindPanel(h.state, createPanelRegistry(), h.session);
   render(h.tree());
   return { ...h, stop };
 }
@@ -141,7 +151,7 @@ describe('the Sources of a stored answer, read by reference when they are opened
       if (request.edges.length > 0) return ok({ nodes: [], edges: [EDGE], missing: { entities: [], edges: [] } });
       return ok({ nodes: [{ ...node('a', 'ent-1'), display: { title: 'Account One', type: 'type-a' } }, { ...node('a', 'ent-2'), display: { title: 'Account Two', type: 'type-a' } }], edges: [], missing: { entities: [], edges: [] } });
     });
-    const stop = bindAssistantPanel(h.state, createPanelRegistry(), h.session);
+    const stop = bindPanel(h.state, createPanelRegistry(), h.session);
     render(h.tree());
     await userEvent.click(await screen.findByRole('button', { name: `${ASSISTANT_COPY.sources} · 1` }));
     expect(await screen.findByText(/Account One → Account Two · rel-a/)).toBeTruthy();

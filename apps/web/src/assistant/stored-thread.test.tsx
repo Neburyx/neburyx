@@ -9,9 +9,17 @@ import { harness, RECORD, REFUSE, typeAndSend, type ThreadCall } from './assista
 import { withoutLiveTurns } from './stored-thread.js';
 import { ASSISTANT_COPY } from './copy.js';
 
+// the assistant's action is registered for the whole page, so a test that fails before it stops its panel would fail every test after it
+const stops: (() => void)[] = [];
+const bindPanel = (...args: Parameters<typeof bindAssistantPanel>): (() => void) => {
+  const stop = bindAssistantPanel(...args);
+  stops.push(stop);
+  return stop;
+};
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  for (const stop of stops.splice(0)) stop();
 });
 
 const ok = <T,>(value: T): ApiResult<T> => ({ ok: true, value });
@@ -34,7 +42,7 @@ const deferred = <T,>() => {
 
 function bound(thread: ThreadCall, limit: number | null = 1000, turn: Parameters<typeof harness>[0] = async () => ok(REFUSE)) {
   const h = harness(turn, limit, thread);
-  const stop = bindAssistantPanel(h.state, createPanelRegistry(), h.session);
+  const stop = bindPanel(h.state, createPanelRegistry(), h.session);
   return { ...h, stop };
 }
 

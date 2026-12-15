@@ -11,9 +11,17 @@ import { continueOf, harness, messageOf, RECORD, REFUSE, typeAndSend, VIEW } fro
 import { READ_STOPPED_SENTENCE, READ_STOPPED_TITLE } from '../ask/copy.js';
 import { ASSISTANT_COPY } from './copy.js';
 
+// the assistant's action is registered for the whole page, so a test that fails before it stops its panel would fail every test after it
+const stops: (() => void)[] = [];
+const bindPanel = (...args: Parameters<typeof bindAssistantPanel>): (() => void) => {
+  const stop = bindAssistantPanel(...args);
+  stops.push(stop);
+  return stop;
+};
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  for (const stop of stops.splice(0)) stop();
 });
 
 const TOKEN = `${'1'.repeat(10)}.${'a'.repeat(64)}`;
@@ -375,7 +383,7 @@ describe('the Assistant thread: the session', () => {
 describe('the Assistant thread: clearing', () => {
   function bound(turn: (request: AssistantTurnRequest) => Promise<ApiResult<AssistantTurnAnswer>>) {
     const h = harness(turn);
-    const stop = bindAssistantPanel(h.state, createPanelRegistry(), h.session);
+    const stop = bindPanel(h.state, createPanelRegistry(), h.session);
     return { ...h, stop };
   }
 

@@ -1,14 +1,25 @@
 import { summaryResponseSchema } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { createClientState } from '../state/client-state.js';
 import { ref } from '../state/test-data.js';
 import { createPanelRegistryFor } from '../workspace/panel-registry.js';
 import { bindSummaryPanel } from './summary-binder.js';
 import { EMPTY_SUMMARY_SESSION, summarySessionOf } from './summary-session.js';
 
+// the summary's actions are registered for the whole page, so a test that fails before it stops its panel would fail every test after it
+const stops: (() => void)[] = [];
+const bindPanel = (...args: Parameters<typeof bindSummaryPanel>): (() => void) => {
+  const stop = bindSummaryPanel(...args);
+  stops.push(stop);
+  return stop;
+};
+afterEach(() => {
+  for (const stop of stops.splice(0)) stop();
+});
+
 function bound() {
   const state = createClientState();
-  const unbind = bindSummaryPanel(state, createPanelRegistryFor(state));
+  const unbind = bindPanel(state, createPanelRegistryFor(state));
   const session = summarySessionOf(state);
   if (session === undefined) throw new Error('the session was not registered');
   session.setState({ ...EMPTY_SUMMARY_SESSION, investigationId: 'i-1', attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: 'investigation' } }, copies: 2 });
