@@ -8,6 +8,8 @@ function person(role: ResolvedPrincipal['role'], policyVersion: number | 'unread
   return { id: '00000000-0000-4000-8000-000000000001', displayName: 'A', role, ...(policyVersion === 'unread' ? {} : { policyVersion }) };
 }
 
+const ROLES = ['administrator', 'investigator', 'viewer'] as const;
+
 const TABLE: Record<Role, Record<Capability, boolean>> = {
   administrator: { explore: true, save: true, export: true, ai: true, viewSensitive: true, manageUsers: true },
   investigator: { explore: true, save: true, export: true, ai: true, viewSensitive: false, manageUsers: false },
@@ -35,7 +37,7 @@ describe('a person whose policy version was not read', () => {
 });
 
 describe('the capabilities of a role', () => {
-  for (const role of Object.keys(TABLE) as Role[]) {
+  for (const role of ROLES) {
     for (const capability of CAPABILITIES) {
       it(`${role} ${TABLE[role][capability] ? 'holds' : 'lacks'} ${capability}`, async () => {
         const decision = await createRolePolicy().decidePerson?.({ principal: person(role) });

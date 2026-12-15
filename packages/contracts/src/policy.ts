@@ -10,7 +10,7 @@ export const COMMUNITY_POLICY_VERSION = 'none';
 /** `none` is the version of the policy that decides nothing; a role policy's version counts up from `r1`. */
 export const policyVersionSchema = z.string().regex(/^(none|r[1-9][0-9]*(\.g[1-9][0-9]*)?)$/);
 
-export const DENIAL_REASONS = ['no-role', 'no-grant', 'unknown-source', 'policy-unavailable'] as const;
+export const DENIAL_REASONS = ['no-role', 'policy-unavailable'] as const;
 export const denialReasonSchema = z.enum(DENIAL_REASONS);
 export type DenialReason = z.infer<typeof denialReasonSchema>;
 
