@@ -116,6 +116,14 @@ The time the password step takes is not checked by a test; it is measured on the
 | The break-glass account is throttled, limited to allowed addresses and alerts | SSO | `services/api/src/identity/break-glass.integration.test.ts` | comes once at the fifth failure in a quarter of an hour, unknown names counted, and again only after it |
 | A change of credentials ends a sign-in in progress | SSO | `services/api/src/identity/break-glass.integration.test.ts` | keeps the account and its name, and leaves the old password, code, session and challenge dead |
 | Passwords are stored as Argon2id hashes and authenticator secrets are encrypted | SSO | `services/api/src/identity/break-glass.integration.test.ts` | asks for a name, a password and a code of the key it shows, then stores one Administrator with its event |
+| A new installation signs in its first person | user-based | `services/api/src/identity/install.integration.test.ts` | in %s mode signs in its first person, and /v1/me answers them |
+| A new installation signs in its first person | SSO | `services/api/src/identity/install.integration.test.ts` | in %s mode signs in its first person, and /v1/me answers them |
+| The break-glass account signs in with a password and an authenticator code | SSO | `services/api/src/identity/install.integration.test.ts` | in single sign-on mode signs in the break-glass account its command made, with the provider stopped |
+| A restart refuses an earlier sign-in challenge | user-based | `services/api/src/identity/restart.integration.test.ts` | refuses a sign-in challenge, starts the request counts at zero and keeps a lockout |
+| A restart clears request counts and keeps a lockout | user-based | `services/api/src/identity/restart.integration.test.ts` | refuses a sign-in challenge, starts the request counts at zero and keeps a lockout |
+| No secret of any flow is in a log, an audit event or a table | user-based | `services/api/src/identity/secrets.integration.test.ts` | is no password, code, key, link, session, challenge or proof in any log line, audit event, diagnostic or table |
+| No secret of any flow is in a log, an audit event or a table | SSO | `services/api/src/identity/secrets.integration.test.ts` | is no client secret, state, nonce, verifier, session token, key, password or code in any log line, audit event, diagnostic or table |
+| No password, code, token or cookie is in a row or a log line | SSO | `services/api/src/identity/secrets.integration.test.ts` | is no client secret, state, nonce, verifier, session token, key, password or code in any log line, audit event, diagnostic or table |
 
 ## Run once per epic
 
@@ -132,10 +140,7 @@ Runs that need more than CI has. Each row names the run that was made: a date, t
 | Case | Mode | Missing |
 |---|---|---|
 | Single sign-on maps the provider’s groups to roles | SSO | single sign-on and the group mapping |
-| No secret of any flow is in a log, an audit event or a table | both | one run through every flow |
 | Single sign-on checks issuer, audience, nonce, signature, state and lifetime | SSO | single sign-on |
-| A new installation signs in its first person | both | a test of a new installation up to the first sign-in of each mode |
 | Sign-in and sign-out work in a real browser against the real application | both | single sign-on and the run of the two paths |
 | Every identity screen is usable by keyboard at laptop size | both | the screens session ended, no access and break-glass, and the menu with single sign-on, with their browser tests |
-| No password, code, token or cookie is in a row or a log line | SSO | single sign-on (client secret, state, nonce, verifier) |
 | The session token is only in the cookie, stored hashed and revocable, and every change needs its proof | SSO | single sign-on |

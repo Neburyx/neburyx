@@ -1,12 +1,13 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { AGENT_ENABLED_VARIABLE, meResponseSchema, ssoLoginResponseSchema } from '@neburyx/contracts';
 import { createEnterpriseExtension } from '@neburyx/ee-ask';
 import { createEvidenceExtension } from '@neburyx/ee-evidence';
 import { CLIENT_ID, CLIENT_SECRET, TEST_GROUPS, startTestIdp, testBrowser, type TestIdp } from '@neburyx/test-idp';
 import type { LightMyRequestResponse } from 'fastify';
+import { totpStepAt } from '@neburyx/ee-auth/testing';
 import { afterAll, beforeAll, expect } from 'vitest';
 import { assembleGate } from '../gate/assemble.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
@@ -19,8 +20,9 @@ import { entityRows, plainNode } from './entity-fixtures.js';
 import { TestExecutor } from './gate.js';
 import { baseSource, fileOf } from './mapping.js';
 import { withOnlineIndexes } from './search-fixtures.js';
-import { codeOf, HOST, ORIGIN, SECURE_ORIGIN, useSignInRig } from './sign-in-rig.js';
-import { USER_BASED } from './totp-key.js';
+import { codeAt, codeOf, HOST, ORIGIN, PASSWORD, SECURE_ORIGIN, useSignInRig } from './sign-in-rig.js';
+import { exportDirectory, webRoot } from './start-api.js';
+import { TOTP_KEY_ENV, USER_BASED } from './totp-key.js';
 
 export type Mode = 'user_based' | 'sso';
 
@@ -79,15 +81,15 @@ const filesUnder = (folder: string): readonly (readonly [string, string])[] =>
  */
 export function useInstallations(options: { readonly forgetCodeStatement: string }) {
   let work: string | undefined;
-  let idp: TestIdp | undefined;
   let installations = 0;
-  // registered before the rig's own hooks, which therefore close the application before the folders and the provider go
-  afterAll(async () => {
+  // registered before the rig's own hooks, which therefore close the application before the folders go
+  afterAll(() => {
     try {
-      await idp?.stop();
+      if (work !== undefined) rmSync(work, { recursive: true, force: true });
     } finally {
       try {
-        if (work !== undefined) rmSync(work, { recursive: true, force: true });
+        rmSync(webRoot, { recursive: true, force: true });
+        rmSync(dirname(exportDirectory), { recursive: true, force: true });
       } finally {
         removeAskFolders();
       }
@@ -100,12 +102,18 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
     const keyFile = join(work, 'key.pem');
     writeFileSync(keyFile, generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(), { mode: 0o600 });
     chmodSync(keyFile, 0o600);
-    idp = await startTestIdp({ redirectUris: [SECURE_ORIGIN, ORIGIN].map((origin) => `${origin}/v1/auth/oidc/callback`) });
   });
 
-  return async function install(mode: Mode, { onLoopback = false }: { readonly onLoopback?: boolean } = {}) {
-    if (work === undefined || idp === undefined) throw new Error('the installation is used inside a test');
-    const provider = idp;
+  return async function install(mode: Mode, { onLoopback = false, auth: more = {}, breakGlass = false }: { readonly onLoopback?: boolean; readonly auth?: Readonly<Record<string, unknown>> & { readonly mode?: never }; readonly breakGlass?: boolean } = {}) {
+    if (work === undefined) throw new Error('the installation is used inside a test');
+    const provider = mode === 'sso' ? await startTestIdp({ redirectUris: [SECURE_ORIGIN, ORIGIN].map((origin) => `${origin}/v1/auth/oidc/callback`) }) : undefined;
+    let stopping: Promise<void> | undefined;
+    const stopProvider = (): Promise<void> => (stopping ??= provider?.stop() ?? Promise.resolve());
+    rig.opened.push(stopProvider);
+    const idp = (): TestIdp => {
+      if (provider === undefined) throw new Error('only an installation with single sign-on has a provider');
+      return provider;
+    };
     const publicUrl = onLoopback ? ORIGIN : SECURE_ORIGIN;
     const base: Readonly<Record<string, string>> = onLoopback ? { host: HOST } : SECURE;
     const name = `${mode}-${(installations += 1)}`;
@@ -115,8 +123,8 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
     mkdirSync(evidenceFolder, { mode: 0o700 });
     const auth =
       mode === 'sso'
-        ? { mode, sign_in_limits: { per_address: 1000 }, sso: { issuer: provider.issuer, client_id: CLIENT_ID, client_secret_env: 'OIDC_CLIENT_SECRET', roles: { investigator: [TEST_GROUPS.investigator] } } }
-        : { ...USER_BASED, sign_in_limits: { per_address: 1000 } };
+        ? { mode, sign_in_limits: { per_address: 1000 }, ...(breakGlass ? { totp_key_env: TOTP_KEY_ENV } : {}), sso: { issuer: idp().issuer, client_id: CLIENT_ID, client_secret_env: 'OIDC_CLIENT_SECRET', roles: { investigator: [TEST_GROUPS.investigator] } }, ...more }
+        : { ...USER_BASED, sign_in_limits: { per_address: 1000 }, ...more };
     const file = rig.mappingFile(name, { auth, server: { public_url: publicUrl, ...(onLoopback ? {} : { trusted_proxies: ['127.0.0.1'] }) }, sources: [SOURCE] });
     const mapping = parseMapping(fileOf(SOURCE), 'neburyx.yaml');
     const [source] = mapping.sources;
@@ -138,32 +146,35 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
       },
       io: { openSourceGate, tasks: [], startupProblem: () => undefined, pingIntervalMs: 3_600_000 },
     });
-    const app = running.app();
+    const live = () => running.app();
 
     const signedIn = async (cookie: string, userId: string): Promise<Session> => {
-      const answer = await app.inject({ url: '/v1/me', headers: { ...base, cookie } });
+      const answer = await live().inject({ url: '/v1/me', headers: { ...base, cookie } });
       expect(answer.statusCode, answer.body).toBe(200);
       expect(meResponseSchema.parse(answer.json()).principal.id).toBe(userId);
-      return { userId, cookie, proof: String(answer.headers['x-neburyx-proof']) };
+      const proof = answer.headers['x-neburyx-proof'];
+      expect(proof, 'the answer gives the proof').toEqual(expect.stringMatching(/./));
+      return { userId, cookie, proof: String(proof) };
     };
 
-    /** Sends a person to the provider; gives the address it sends the browser back to, and the presenting of it. */
+    /** Sends a person to the provider; gives what the application started, the address it sends the browser back to, and the presenting of it. */
     const returnedFromProvider = async (subject: string) => {
-      const facts = await app.inject({ url: '/v1/auth/sign-in', headers: { ...base, 'x-neburyx-proof-request': '1' } });
+      const facts = await live().inject({ url: '/v1/auth/sign-in', headers: { ...base, 'x-neburyx-proof-request': '1' } });
       const headers = { ...base, origin: publicUrl, cookie: String(facts.headers['set-cookie']).split(';', 1)[0] ?? '', 'x-neburyx-proof': String(facts.headers['x-neburyx-proof']) };
-      const started = await app.inject({ method: 'POST', url: '/v1/auth/oidc/login', headers, payload: {} });
+      const started = await live().inject({ method: 'POST', url: '/v1/auth/oidc/login', headers, payload: {} });
       const answer = ssoLoginResponseSchema.parse(started.json());
       if (answer.outcome !== 'redirect') throw new Error(`the sign-in did not start: ${answer.outcome}`);
-      const address = new URL(await testBrowser(provider.issuer).signIn(answer.authorizationUrl, subject));
-      const present = () => app.inject({ url: `${address.pathname}${address.search}`, headers: { ...base, cookie: pairOf(started, 'nbx_oidc'), 'sec-fetch-site': 'cross-site' } });
-      return { address, present };
+      const authorizationUrl = new URL(answer.authorizationUrl);
+      const address = new URL(await testBrowser(idp().issuer).signIn(answer.authorizationUrl, subject));
+      const present = () => live().inject({ url: `${address.pathname}${address.search}`, headers: { ...base, cookie: pairOf(started, 'nbx_oidc'), 'sec-fetch-site': 'cross-site' } });
+      return { address, authorizationUrl, binding: pairOf(started, 'nbx_oidc'), headers, present };
     };
 
     const ssoSignIn = async (subject: string): Promise<Session> => {
       const answer = await (await returnedFromProvider(subject)).present();
       const cookie = pairOf(answer, 'nbx_session');
       expect(cookie, `${subject}: ${String(answer.headers['location'])}`).not.toBe('');
-      const [user] = await running.sql('SELECT id FROM users WHERE issuer = $1 AND subject = $2', [provider.issuer, subject]);
+      const [user] = await running.sql('SELECT id FROM users WHERE issuer = $1 AND subject = $2', [idp().issuer, subject]);
       return signedIn(cookie, String(user?.['id']));
     };
 
@@ -176,7 +187,7 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
     };
 
     const call = (session: Session | undefined, sent: Sent) =>
-      app.inject({
+      live().inject({
         method: sent.method,
         url: sent.url,
         headers: {
@@ -190,10 +201,50 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
         ...(sent.payload === undefined ? {} : { payload: sent.payload }),
       });
 
+    /** The account the operator makes at the host with the command that asks for a name, a password and a code of the key it shows. */
+    const makeBreakGlass = async (login: string, password = PASSWORD, args: readonly string[] = ['create']) => {
+      const shown = (printed: string) => /secret=([A-Z2-7]+)/.exec(printed)?.[1] ?? '';
+      const issued: { codes: string[]; values: { label: string; value: string }[] } = { codes: [], values: [] };
+      const run = await running.commandAsking(
+        (printed) => ({
+          ask: (question) => {
+            if (question.startsWith('Sign-in name')) return Promise.resolve(login);
+            const code = codeOf(shown(printed()));
+            issued.codes.push(code);
+            return Promise.resolve(code);
+          },
+          askSecret: () => Promise.resolve(password),
+        }),
+        'break-glass',
+        ...args,
+      );
+      expect([run.code, run.stderr]).toEqual([0, '']);
+      const [user] = await running.sql('SELECT id FROM users WHERE break_glass');
+      const id = String(user?.['id']);
+      const key = shown(run.stdout);
+      expect(key).not.toBe('');
+      const signIn = async (): Promise<Session> => {
+        const browser = await running.browser();
+        const challenge = await browser.login(login, password);
+        const code = codeAt(key, totpStepAt(new Date()) + 1);
+        issued.codes.push(code);
+        const answer = await browser.mfa(challenge, code);
+        expect(answer.statusCode, answer.body).toBe(204);
+        issued.values.push({ label: 'break-glass login challenge', value: challenge }, { label: 'break-glass pre-session cookie', value: browser.headers.cookie.split('=')[1] ?? '' }, { label: 'break-glass request proof', value: browser.headers['x-neburyx-proof'] });
+        return signedIn(pairOf(answer, 'nbx_session'), id);
+      };
+      return { id, login, password, key, printed: run.stdout, issued, signIn };
+    };
+
     return {
       ...running,
-      app,
+      get app() {
+        return live();
+      },
       call,
+      issuer: provider?.issuer ?? '',
+      stopProvider,
+      makeBreakGlass,
       executor,
       /** What the source's mapping and pattern list are at, as a run records them. */
       versions: { mapping: source.configHash, patterns: packPatternsOf(source).version },
@@ -207,14 +258,19 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
       },
       /** Every file the application keeps outside its database. */
       files: () => [filesUnder(exportFolder), filesUnder(evidenceFolder)],
-      /** Every row of every table but the audit events. */
+      /** Every row of every table of every schema of the application's database but the audit events. */
       tables: async (): Promise<string> => {
-        const names = (await running.sql(`SELECT format('%I.%I', table_schema, table_name) AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'audit_events' ORDER BY 1`)).map((row) => String(row['name']));
+        const names = (await running.sql(`SELECT format('%I.%I', table_schema, table_name) AS name FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema') AND table_type = 'BASE TABLE' AND table_name <> 'audit_events' ORDER BY 1`)).map((row) => String(row['name']));
         const held = await Promise.all(names.map((table) => running.sql(`SELECT * FROM ${table} t ORDER BY t::text`)));
-        return JSON.stringify(names.map((table, index) => [table, held[index]]));
+        return JSON.stringify(
+          names.map((table, index) => [table, held[index]]),
+          (_key, value: unknown) => (isBytes(value) ? `bytes:${Buffer.from(value.data).toString('hex')}:${Buffer.from(value.data).toString('utf8')}` : value),
+        );
       },
     };
   };
 }
+
+const isBytes = (value: unknown): value is { readonly type: 'Buffer'; readonly data: number[] } => typeof value === 'object' && value !== null && 'type' in value && value.type === 'Buffer' && 'data' in value && Array.isArray(value.data);
 
 export type Installation = Awaited<ReturnType<ReturnType<typeof useInstallations>>>;

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +9,7 @@ import { stringify } from 'yaml';
 import { z } from 'zod';
 import { createAppStore } from '../app-store.js';
 import { runCli } from '../testing/cli.js';
-import { rows } from '../testing/database.js';
+import { fixtureFolder, removeFixtureFolders, rows, runInProcess } from '../testing/database.js';
 import { authBlockOf, SSO_SECRET_ENV } from '../testing/sign-in-mapping.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { startApi, stopApi, webRoot } from '../testing/start-api.js';
@@ -108,7 +108,10 @@ const mismatch = (stored: IdentityMode, configured: IdentityMode): string =>
   `this database was set up with identity mode ${stored} and the configuration names ${configured}; the mode is fixed at the first start`;
 
 const modeFolder = mkdtempSync(join(tmpdir(), 'nbx-mode-'));
-afterAll(() => rmSync(modeFolder, { recursive: true, force: true }));
+afterAll(() => {
+  rmSync(modeFolder, { recursive: true, force: true });
+  removeFixtureFolders();
+});
 function modeFile(mode: IdentityMode): string {
   const path = join(modeFolder, `${mode}.yaml`);
   writeFileSync(path, stringify({ auth: mode === 'user_based' ? USER_BASED : authBlockOf(mode), server: { public_url: 'http://localhost:8080' }, sources: [] }));
@@ -179,17 +182,31 @@ describe('the identity mode of a database', () => {
   });
 
   it('keeps the saved work of a database an earlier release set up, started with no mode', async () => {
-    const database = await migrated();
+    const database = await postgres.newDatabase();
+    const earlier = fixtureFolder(Object.fromEntries(readdirSync(SHIPPED).filter((name) => name.endsWith('.sql') && name < '0022').map((name) => [name, readFileSync(join(SHIPPED, name), 'utf8')])));
+    const first = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole }, earlier);
+    expect([first.code, first.stderr]).toEqual([0, '']);
     const user = '0192f000-0000-7000-8000-0000000000a1';
     const investigation = '0192f000-0000-7000-8000-0000000000b1';
     await rows(database.ownerUrl, `INSERT INTO deployment (edition, identity_mode) VALUES ('community', 'none')`);
     await rows(database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name, role) VALUES ('${user}', 'local', 'local', 'Local workspace', 'administrator')`);
     await rows(database.ownerUrl, `INSERT INTO sources (id, alias, connector, uri, database, secret_ref, config_hash, identity_hash) VALUES ('demo', 'Demo', 'neo4j', 'neo4j://graph.example.test', 'neo4j', 'env:DEMO', 'a', 'b')`);
     await rows(database.ownerUrl, `INSERT INTO investigations (id, source_id, source_identity_hash, owner_id, title) VALUES ('${investigation}', 'demo', 'b', '${user}', 'Synthetic referral')`);
+    for (const [id, kind, name] of [['0192f000-0000-7000-8000-0000000000c1', 'draft', null], ['0192f000-0000-7000-8000-0000000000c2', 'named', 'Synthetic view']] as const) {
+      await rows(database.ownerUrl, `INSERT INTO saved_views (id, investigation_id, kind, name, notes, layout, query_context, mapping_hash, content_hash, node_count, edge_count, counts_policy_version, created_by) VALUES ($1, $2, $3, $4, 'a synthetic note', '{"nodes":[]}', '{}', 'm', 'c', 2, 1, 'p1', $5)`, [id, investigation, kind, name, user]);
+    }
+    const work = async () => JSON.stringify({ investigations: await rows(database.ownerUrl, 'SELECT * FROM investigations ORDER BY id'), views: await rows(database.ownerUrl, 'SELECT * FROM saved_views ORDER BY id') });
+    const before = await work();
 
+    const upgraded = await runCli(['migrate'], { DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole }).done;
+    expect(upgraded.code).toBe(0);
     const { result } = await startApi({ DATABASE_URL: database.appUrl });
     expect(result.exitCode).toBe(0);
     await stopApi(result);
-    expect(await rows(database.ownerUrl, 'SELECT id, owner_id, title FROM investigations')).toEqual([{ id: investigation, owner_id: user, title: 'Synthetic referral' }]);
+
+    expect(await work()).toBe(before);
+    expect(JSON.parse(before).views).toHaveLength(2);
+    expect(await rows(database.ownerUrl, 'SELECT identity_mode FROM deployment')).toEqual([{ identity_mode: 'none' }]);
+    expect(await rows(database.ownerUrl, 'SELECT id, role FROM users')).toEqual([{ id: user, role: 'administrator' }]);
   });
 });

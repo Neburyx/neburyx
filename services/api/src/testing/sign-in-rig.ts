@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { localLoginResponseSchema, openedInviteSchema, type ProfileExtension } from '@neburyx/contracts';
+import { localLoginResponseSchema, openedInviteSchema, type ExtensionCommandTerminal, type ProfileExtension } from '@neburyx/contracts';
 import { createIdentityExtension } from '@neburyx/ee-auth';
 import { createMemorySignInThrottle, totpCode, totpStepAt, type HashingQueue, type MemorySignInThrottle } from '@neburyx/ee-auth/testing';
 import { pino } from 'pino';
@@ -54,7 +54,15 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
   afterEach(async () => {
     vi.useRealTimers();
     // the last opened goes first, so a held lock or place is let go before what waits on it is closed
-    for (const close of opened.splice(0).reverse()) await close();
+    const failures: unknown[] = [];
+    for (const close of opened.splice(0).reverse()) {
+      try {
+        await close();
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    if (failures.length > 0) throw new AggregateError(failures, 'a closer failed');
   });
   afterAll(async () => {
     try {
@@ -122,6 +130,13 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
       return { code, stdout, stderr };
     };
     const command = (...args: readonly string[]) => commandWith({}, ...args);
+    const commandAsking = async (terminalFor: (printed: () => string) => ExtensionCommandTerminal, ...args: readonly string[]) => {
+      let stdout = '';
+      let stderr = '';
+      const io = { stdout: { write: (text: string) => (stdout += text) }, stderr: { write: (text: string) => (stderr += text) } };
+      const code = await runExtensionCommand(['admin', ...args], env, io, BUILD.extensionLoader, { terminal: terminalFor(() => stdout) });
+      return { code, stdout, stderr };
+    };
 
     // made the way a person gets one: the command on the host, then the invite link
     const account = async (name: string, role = 'investigator') => {
@@ -132,14 +147,15 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
       const redeem = '/v1/auth/local/links/redeem';
       const opened = openedInviteSchema.parse((await person.post(redeem, { token })).json());
       const { key } = opened.authenticator;
-      const finished = await person.post(redeem, { token, password: PASSWORD, code: codeOf(key), ticket: opened.ticket });
+      const code = codeOf(key);
+      const finished = await person.post(redeem, { token, password: PASSWORD, code, ticket: opened.ticket });
       expect(finished.statusCode, finished.body).toBe(204);
       const [user] = await sql("SELECT id FROM users WHERE login_name = $1 AND status = 'active'", [name.toLowerCase()]);
       const id = String(user?.['id']);
       // the code that finished the invite is used up; the tests sign in within the same half minute
       const forgetCode = () => sql(forgetCodeStatement, [id]);
       await forgetCode();
-      return { id, key, forgetCode };
+      return { id, key, forgetCode, token, ticket: opened.ticket, redeemed: { code, cookie: person.headers.cookie, proof: person.headers['x-neburyx-proof'] } };
     };
 
     const sessions = () => sql('SELECT user_id FROM sessions');
@@ -173,7 +189,7 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
     const counted = () => (throttle?.contents() ?? []).map((store) => store.size);
     const later = (ms: number) => void (movedMs += ms);
 
-    return { database, account, command, commandWith, inLine, browser, sql, sessions, events, restart, counted, later, logged: () => logged, app: () => server.app };
+    return { database, account, command, commandWith, commandAsking, inLine, browser, sql, sessions, events, restart, counted, later, logged: () => logged, app: () => server.app };
   }
 
   return { mappingFile, running, opened };
