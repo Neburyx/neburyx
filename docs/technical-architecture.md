@@ -813,7 +813,7 @@ Built so far: invites, sign-in, sessions, lockout and request limits where `auth
 commands `neburyx admin invite`, `recovery-link`, `disable` and `enable` ([Set up sign-in](identity.md)), with no Enterprise switch.
 A recovery link is issued with the host command and redeemed on the page it opens, `/recover`.
 `GET /v1/auth/sign-in` answers with sign-in off too. A sign-in in progress is kept in the API process. With `sso` people sign in at the provider from the sign-in page; the role comes from the provider's
-groups. A person with a local account changes their own password from the account menu. The break-glass account works on the server and the command line, with no sign-in page yet. The console and per-source grants below are the target design.
+groups. A person with a local account changes their own password from the account menu. The break-glass account works on the server, the command line and its own sign-in page at `/signin/local`. The console and per-source grants below are the target design.
 
 - **Identity modes (ADR-15).** Each deployment with sign-in runs in one mode, set in `neburyx.yaml`:
   - *SSO:* OIDC (validate issuer, audience, nonce and token lifetime); SAML through the customer's
@@ -824,9 +824,9 @@ groups. A person with a local account changes their own password from the accoun
   - *Break-glass:* an SSO deployment also keeps one local Administrator account (password + TOTP)
     for when the identity provider is down. It is created with `neburyx admin break-glass create`,
     never in the console; its role is fixed at Administrator; every sign-in with it is audited with
-    the client address it came from, the one raw piece of personal data the audit log holds. Showing
-    those on the admin overview, and a sign-in page for it at a fixed path (`/signin/local`) that the
-    normal sign-in page doesn't link to, are planned: neither is built yet.
+    the client address it came from, the one raw piece of personal data the audit log holds. Its sign-in
+    page is at a fixed path (`/signin/local`) that nothing in the application links to; showing its
+    sign-ins on the admin overview is planned and not built.
   - *Local sign-in rules:* the password step always runs one Argon2id check (against a dummy hash
     for an unknown, disabled or locked user), stores only the outcome in a 5-minute login challenge
     in Valkey (never the password, never a session) and always answers the same way. The TOTP step
@@ -1083,9 +1083,9 @@ normalized errors. The OpenAPI document is generated from the code and published
 | `GET /v1/admin/users` · `PUT /v1/admin/users/{id}/grants` | Users with their role (from groups in SSO mode, set in the console in user-based mode); replace the user's grant set `{grants[]{sourceId, viewSensitive}, expectedVersion}` | C |
 | `POST /v1/admin/users/{id}/disable` · `…/enable` | Disable (revokes all sessions) or re-enable a user **[Later]** | C |
 | `POST /v1/admin/users/{id}/transfer-investigations` | Move a disabled user's investigations to another user, for example the new account of someone who lost both factors (audited) **[Later]** | C |
-| `GET /v1/auth/sign-in` · `POST /v1/auth/local/login` · `POST …/mfa` · `POST …/links/redeem` · `POST /v1/auth/logout` | How people sign in (public, no names); sign-in with a password, then a TOTP code (in `sso` mode only the break-glass account signs in this way; the application has no page for it yet); redeem an invite link, or a password-reset (needs a TOTP code) or TOTP-reset (needs the password) link; sign out. The token of a link travels in the URL fragment and the request body, never in a URL the server sees. `GET /v1/auth/sign-in` is there in every mode, the others only where `auth.mode` is set, and invite and recovery links work only in `user_based` | C |
+| `GET /v1/auth/sign-in` · `POST /v1/auth/local/login` · `POST …/mfa` · `POST …/links/redeem` · `POST /v1/auth/logout` | How people sign in (public, no names); sign-in with a password, then a TOTP code (in `sso` mode only the break-glass account signs in this way, at `/signin/local`); redeem an invite link, or a password-reset (needs a TOTP code) or TOTP-reset (needs the password) link; sign out. The token of a link travels in the URL fragment and the request body, never in a URL the server sees. `GET /v1/auth/sign-in` is there in every mode, the others only where `auth.mode` is set, and invite and recovery links work only in `user_based` | C |
 | `POST /v1/auth/oidc/login` · `GET …/callback` · `GET …/logout` | SSO sign-in and sign-out at the provider; only where `auth.mode` is `sso`; the role comes from the provider's groups | C |
-| `POST /v1/me/password` | Change your own password with the current password and a TOTP code; also for the break-glass account (limited to one in 10 seconds); its sign-in page is **[Later]** | C |
+| `POST /v1/me/password` | Change your own password with the current password and a TOTP code; also for the break-glass account (limited to one in 10 seconds) | C |
 | `POST /v1/admin/users` · `PUT …/{id}/role` · `POST …/{id}/reset-password` · `POST …/{id}/reset-mfa` · `GET/POST/PUT/DELETE /v1/admin/teams` | User-based mode only: invite users, set roles, issue password-reset or TOTP-reset links (audited), manage teams **[Later]** | C |
 | `GET /v1/admin/sources` | Data-store state, last test, limits. No secrets | E |
 | `GET /v1/admin/settings` · `PUT /v1/admin/settings/{key}` | Feature switches and retention (versioned) | E |

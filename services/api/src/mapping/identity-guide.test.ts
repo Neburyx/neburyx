@@ -107,6 +107,35 @@ describe('the sign-in guide', () => {
     expect(identityGuide.text).toContain('**Emergency administrator**');
   });
 
+  it('describes the page of the break-glass account with the path and the words the application ships', () => {
+    const path = /LOCAL_SIGN_IN_PATH = '([^']+)'/.exec(read('apps/web/src/session/sign-in-path.ts'))?.[1];
+    expect(path).toBe('/signin/local');
+    expect(identityGuide.text).toContain(`\`${path}\``);
+    const copy = read('apps/web/src/sign-in/copy.ts');
+    const emergency = copy.slice(copy.indexOf('export const EMERGENCY_COPY'), copy.indexOf('export const SIGN_IN_COPY'));
+    const signIn = copy.slice(copy.indexOf('export const SIGN_IN_COPY'));
+    const shipped = (block: string, key: string): string => new RegExp(`\\b${key}: '([^']+)'`).exec(block)?.[1] ?? '';
+    const lines = [
+      ...['title', 'intro', 'warning', 'passwordStep', 'tooMany'].map((key) => shipped(emergency, key)),
+      ...['failed', 'unavailable', 'endedTitle', 'ended', 'back', 'continue', 'signIn', 'codeStep'].map((key) => shipped(signIn, key)),
+    ];
+    expect(lines.every((line) => line !== '')).toBe(true);
+    const guide = identityGuide.text.replace(/\*\*/g, '');
+    for (const line of lines) expect(guide, line).toContain(line);
+    const where = read('apps/web/src/session/sign-in-path.ts');
+    expect(where).toContain('isEmergencyAccount(me) ? LOCAL_SIGN_IN_PATH : SIGN_IN_PATH');
+    expect(where).toContain("me?.identityMode === 'sso' && me.principal.localAccount === true");
+    for (const file of ['apps/web/src/shell/identity-block.tsx', 'apps/web/src/workspace/rail-identity.tsx']) {
+      expect(read(file), file).toContain("atProvider={answered.identityMode === 'sso' && !isEmergencyAccount(answered)}");
+      expect(read(file), file).toContain('signInPath={signInPathOf(answered)}');
+    }
+    expect(read('apps/web/src/sign-in/sign-in-gate.tsx')).toContain('onNotHere={() => void navigate(SIGN_IN_PATH, { replace: true })}');
+    expect(read('apps/web/src/sign-in/sign-in-gate.tsx')).toContain('<ToSignIn from=');
+    expect(identityGuide.text).not.toMatch(/no sign-in page for this account|has no sign-in page|page for it yet/);
+    expect(read('docs/configuration.md')).not.toMatch(/no sign-in page/);
+    expect(read('docs/technical-architecture.md')).not.toMatch(/the application has no page for it yet|with no sign-in page yet|sign-in page is \*\*\[Later\]\*\*/);
+  });
+
   it('gives the Keycloak example the settings its own test realm is made with', () => {
     const realm = read('services/api/src/testing/keycloak.ts');
     const version = /keycloak:(\d+\.\d+\.\d+)@/.exec(realm)?.[1];

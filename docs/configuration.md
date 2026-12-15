@@ -35,7 +35,7 @@ With `auth.mode: sso`, one local Administrator account can be kept for when the 
 neburyx admin break-glass create
 ```
 
-The account can be made and kept, and the server accepts its sign-in; the application has no sign-in page for it yet, so it cannot be used in a browser. No other local account can sign in with single sign-on.
+It signs in at `/signin/local` after `server.public_url`, a page that nothing in the application links to; [the identity guide](identity.md#sign-in-with-it) describes it. No other local account can sign in with single sign-on.
 
 The account is never locked, so that guessing cannot lock it. Instead one password attempt in 10 seconds is admitted from a client address (the `sign_in_limits.total` limit still applies), and one password change in 10 seconds. `auth.break_glass.allowed_cidrs` closes its sign-in to every other address. A request whose address cannot be told is refused, so behind a proxy set `server.trusted_proxies`. Five failures within 15 minutes write one `identity.break_glass_alert` warning to the log and one `auth.break_glass.alert` audit event: have your log monitoring tell someone. Every sign-in is recorded as `auth.break_glass.signin` with the client address.
 

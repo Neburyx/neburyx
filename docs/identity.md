@@ -334,7 +334,7 @@ If the person is the only active Administrator, the first step is refused. Invit
 
 ## Single sign-on
 
-With `auth.mode: sso` people sign in at an OpenID Connect provider and get a role from the provider's groups. The sign-in page has one button, **Continue with single sign-on**, which sends the browser to the provider and brings it back to the page of the application the person asked for, or to the start page; text typed into a filter and anything after `#` are not kept. A person whose groups give no role is signed in and sees **Signed in · no role**: who they are, a line telling them to contact their organization administrator, **Sign out**, and nothing else. A sign-in that does not complete says so, usually with a support reference to give an administrator. It needs no authenticator key, except for the [break-glass account](#break-glass-account), which you can keep for when the provider is down (the application has no sign-in page for it yet). Turn it on for an installation with a fresh application database. The mapping blocks above are for user-based sign-in: take from them only the `server` lines of your [arrangement](#choose-how-people-reach-it).
+With `auth.mode: sso` people sign in at an OpenID Connect provider and get a role from the provider's groups. The sign-in page has one button, **Continue with single sign-on**, which sends the browser to the provider and brings it back to the page of the application the person asked for, or to the start page; text typed into a filter and anything after `#` are not kept. A person whose groups give no role is signed in and sees **Signed in · no role**: who they are, a line telling them to contact their organization administrator, **Sign out**, and nothing else. A sign-in that does not complete says so, usually with a support reference to give an administrator. It needs no authenticator key, except for the [break-glass account](#break-glass-account), which you can keep for when the provider is down. Turn it on for an installation with a fresh application database. The mapping blocks above are for user-based sign-in: take from them only the `server` lines of your [arrangement](#choose-how-people-reach-it).
 
 ### Register at the provider
 
@@ -454,7 +454,7 @@ So complete one attempt at a time, and check which account you choose at the pro
 
 With single sign-on, one local Administrator account can be kept for when the provider is down. It is the only account that signs in with a password, and only with `auth.mode: sso`; any other password sign-in is refused as if no such account existed. It has the sign-in name you choose, the display name **Emergency administrator**, and a password and an authenticator like those of [user-based mode](#join-and-sign-in).
 
-**The application has no sign-in page for this account yet.** What is built is the server side: the commands below, the limits, the allowlist, the alert and the audit events. Until a page exists, nobody can use the account in a browser, so it is not yet a way back in during an outage. Make it only if you want it ready for then, and keep at least one active Administrator that the provider gives roles to: the rule that the last active Administrator cannot be disabled counts this account too, so it does not stop you from disabling the last provider-backed one.
+The account signs in at its own page, [described below](#sign-in-with-it). Nothing in the application links to that page, so your administrators need to know its address. Keep at least one active Administrator that the provider gives roles to: the rule that the last active Administrator cannot be disabled counts this account too, so it does not stop you from disabling the last provider-backed one.
 
 ### Before you make it
 
@@ -500,6 +500,27 @@ docker compose run --rm --no-deps api admin break-glass unlock
 ```
 
 `unlock` needs neither a terminal nor the key. It records the time; the running server then forgets the break-glass limits of every client address, the limit on the account's password changes and the failures it has counted toward the alert. An address can try again at once only if the shared limit below has room. It changes no password and ends no sign-in. It says so and does nothing where there is no account, and points to `--replace` where the account has no password and authenticator.
+
+### Sign in with it
+
+The account signs in at `/signin/local`, after the address in `server.public_url`: for `https://neburyx.example.org` that is `https://neburyx.example.org/signin/local`. The normal sign-in page and the rest of the application do not link to it, so write the address down where your administrators will find it during an outage. The page does not need the provider, and it works only where `auth.mode` is `sso`: where it is not, the browser is sent on to `/signin` and sends nothing.
+
+The page is headed **Emergency sign-in**. It says: "For the emergency administrator only. Use it when single sign-on is unavailable." and "Every sign-in here is recorded in the audit log and shown to administrators." Today the sign-ins are in the audit log as `auth.break_glass.signin`; no page of the application shows them to administrators yet. It shows no organization name and no single sign-on button. It has two steps, as the sign-in of [user-based mode](#join-and-sign-in) has:
+
+1. The page says "Step 1 of 2. A one-time code follows." Enter the sign-in name you chose and the password, then choose **Continue**.
+2. The page says "Step 2 of 2. Open your authenticator app and type the 6-digit code." Type the code, then choose **Sign in**. **Back to the sign-in name and password** returns to step 1.
+
+After a sign-in the browser goes to the page the person was on when the session ended, where the application kept it, or to the start page. The person is the **Emergency administrator**, an Administrator, and the menu that opens from their name offers **Account** and **Sign out**.
+
+What the page says when a step does not succeed:
+
+| The page says | When |
+|---|---|
+| Sign-in failed. Check your details and try again. | A wrong name or password, a wrong code, or a request from an address `allowed_cidrs` does not admit. Every one of these reads the same, and the page returns to step 1 with the fields empty. |
+| Too many attempts. Try again in a few seconds. | The limit of one password attempt in 10 seconds from a client address, or another sign-in limit, refused the step. At step 1 the name stays and the password is cleared. At step 2 the page stays where it is with the code cleared, because the code was not judged. Wait, then try again. |
+| Sign-in is unavailable right now. Try again shortly. | The server is busy (the shared `total` limit has no room, see [How it is protected](#how-it-is-protected)), the audit record could not be written, the server failed, or the page could not reach it. At step 2 the page returns to step 1. |
+
+**Sign out** ends the sign-in and goes to `/signin/local`, never to the provider, which may be down. The same page is where a tab that is open goes when the sign-in ends by itself, after the idle time or the longest time of [Lockout, limits and sessions](#lockout-limits-and-sessions) (the account's sessions are made like everyone else's), or when the person signs out in another tab; it says "Your session ended. Sign in again to continue." A tab that is reloaded or opened afterwards shows `/signin`, whose only action needs the provider, so go to `/signin/local` yourself. People who sign in at the provider are sent to `/signin` as before.
 
 ### How it is protected
 
