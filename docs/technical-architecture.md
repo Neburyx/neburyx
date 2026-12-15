@@ -824,9 +824,9 @@ groups. A person with a local account changes their own password from the accoun
   - *Break-glass:* an SSO deployment also keeps one local Administrator account (password + TOTP)
     for when the identity provider is down. It is created with `neburyx admin break-glass create`,
     never in the console; its role is fixed at Administrator; every sign-in with it is audited with
-    the client address it came from, the one raw piece of personal data the audit log holds, and
-    shown on the admin overview. It signs in at a fixed path (`/signin/local`) that the admin runbook
-    documents and the normal sign-in page doesn't link to.
+    the client address it came from, the one raw piece of personal data the audit log holds. Showing
+    those on the admin overview, and a sign-in page for it at a fixed path (`/signin/local`) that the
+    normal sign-in page doesn't link to, are planned: neither is built yet.
   - *Local sign-in rules:* the password step always runs one Argon2id check (against a dummy hash
     for an unknown, disabled or locked user), stores only the outcome in a 5-minute login challenge
     in Valkey (never the password, never a session) and always answers the same way. The TOTP step

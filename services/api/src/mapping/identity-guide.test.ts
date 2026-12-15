@@ -85,12 +85,13 @@ describe('the sign-in guide', () => {
     expect(identityServerOf(mapping.server, { host: '0.0.0.0', inContainer: true }).ok).toBe(true);
   });
 
-  it('shows break-glass settings that load beside the single sign-on ones, and gives its commands, events and limits as the server has them', () => {
+  it('shows break-glass settings that load beside the single sign-on ones, and gives its events and limits as the server has them', () => {
     const raw = (name: 'mapping-sso' | 'mapping-break-glass') => z.object({ auth: z.record(z.string(), z.unknown()) }).passthrough().parse(parse(identityBlock(name)));
     const merged = { ...raw('mapping-sso'), auth: { ...raw('mapping-sso').auth, ...raw('mapping-break-glass').auth } };
     const mapping = parseMapping(`sources: []\n${stringify(merged)}`, 'identity.md');
     expect(mapping.auth).toMatchObject({ mode: 'sso', totp_key_env: 'NEBURYX_TOTP_KEY', break_glass: { allowed_cidrs: expect.any(Array) as unknown } });
-    expect(() => parseMapping('sources: []\nauth:\n  mode: sso\n  break_glass:\n    allowed_cidrs: []\n', 'x')).toThrow();
+    const emptied = { ...merged, auth: { ...merged.auth, break_glass: { allowed_cidrs: [] } } };
+    expect(() => parseMapping(`sources: []\n${stringify(emptied)}`, 'identity.md')).toThrow(/allowed_cidrs/);
     const sources = ['alert.ts', 'account.ts', 'command.ts'].map((file) => read(`ee/auth/src/break-glass/${file}`)).join('') + read('ee/auth/src/sign-in-limits/throttle.ts') + read('ee/auth/src/local-sign-in/sign-in.ts');
     for (const name of ['identity.break_glass_alert', 'auth.break_glass.alert', 'auth.break_glass.signin', 'user.break_glass.create', 'user.break_glass.replace', 'user.break_glass.unlock']) {
       expect(identityGuide.text).toContain(`\`${name}\``);
