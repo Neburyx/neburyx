@@ -111,9 +111,28 @@ describe('the sign-in guide', () => {
     const realm = read('services/api/src/testing/keycloak.ts');
     const version = /keycloak:(\d+\.\d+\.\d+)@/.exec(realm)?.[1];
     expect(version).toBeDefined();
-    expect(identityGuide.text).toContain(`Keycloak ${version}`);
-    for (const line of ["directAccessGrantsEnabled: false", "protocolMapper: 'oidc-group-membership-mapper'", "'claim.name': 'groups'", "'full.path': 'false'", "'id.token.claim': 'true'", "'access.token.claim': 'false'", "emailVerified: true", "publicClient: false"]) expect(realm).toContain(line);
-    for (const phrase of ['client authentication on', 'direct access grants', '*Group Membership*', '**full group path off**', 'verified email address', 'no required action']) expect(identityGuide.text).toContain(phrase);
+    const text = identityGuide.text;
+    const example = text.slice(text.indexOf('### Example: Keycloak'), text.indexOf('### Add the settings'));
+    expect(example).toContain(`Keycloak ${version}`);
+    const wanted: readonly (readonly [string, string])[] = [
+      ['directAccessGrantsEnabled: false', 'direct access grants and every other flow off'],
+      ['standardFlowEnabled: true', '**Standard flow**'],
+      ['publicClient: false', 'client authentication on'],
+      ["protocolMapper: 'oidc-group-membership-mapper'", '**Group Membership**'],
+      ["'claim.name': 'groups'", 'token claim name `groups`'],
+      ["'full.path': 'false'", '**full group path off**'],
+      ["'id.token.claim': 'true'", '**Add to ID token** on'],
+      ["'access.token.claim': 'false'", 'the access token, the userinfo response'],
+      ["'userinfo.token.claim': 'false'", 'the access token, the userinfo response'],
+      ['emailVerified: true', 'a verified email address'],
+      ['post.logout.redirect.uris', '**Valid post logout redirect URIs**'],
+      ['redirectUris: [redirectUri]', '**Valid redirect URIs**'],
+    ];
+    for (const [inRealm, inGuide] of wanted) {
+      expect(realm, inRealm).toContain(inRealm);
+      expect(example, inGuide).toContain(inGuide);
+    }
+    for (const reversed of ['direct access grants on', 'full group path on,', 'access token on']) expect(example).not.toContain(reversed);
   });
 
   it('names the groups claim and the log events as the server has them', () => {
