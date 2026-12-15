@@ -119,11 +119,13 @@ The time the password step takes is not checked by a test; it is measured on the
 
 ## Run once per epic
 
-Runs that need more than CI has. Each row names the run that was made: a date, the commit and the image. The run against a real identity provider is `pnpm test:identity:keycloak` (needs Docker).
+Runs that need more than CI has. Each row names the run that was made: a date, the commit and the image. The run against a real identity provider is `pnpm test:identity:keycloak` (needs Docker and `openssl`).
 
 | Case | Mode | File | Test | Recorded run |
 |---|---|---|---|---|
 | Single sign-on works against an independent identity provider | SSO | `services/api/src/identity/real-provider.keycloak.test.ts` | ends the session here, then at the provider, which returns to the sign-in page | 2026-12-15, commit 536594d9a, image quay.io/keycloak/keycloak:26.8.2 |
+| Single sign-on works with a provider whose certificate a private authority signed, once the authority is named in `NODE_EXTRA_CA_CERTS`, and is refused without it | SSO | `services/api/src/identity/private-ca.keycloak.test.ts` | signs a person in when the application is started with the authority named in NODE_EXTRA_CA_CERTS | 2026-12-15, commit a8cfa8996, image quay.io/keycloak/keycloak:26.8.2 |
+| Single sign-on works with a provider whose certificate a private authority signed, once the authority is named in `NODE_EXTRA_CA_CERTS`, and is refused without it | SSO | `services/api/src/identity/private-ca.keycloak.test.ts` | refuses a sign-in with the error of the product, and stays up, when the application is started without it | 2026-12-15, commit a8cfa8996, image quay.io/keycloak/keycloak:26.8.2 |
 
 ## Pending
 

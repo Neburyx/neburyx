@@ -33,6 +33,7 @@ export const CASES: readonly string[] = [
   'A new installation signs in its first person',
   'An installation without sign-in keeps its work through an upgrade',
   'Single sign-on works against an independent identity provider',
+  'Single sign-on works with a provider whose certificate a private authority signed, once the authority is named in `NODE_EXTRA_CA_CERTS`, and is refused without it',
   'Sign-in and sign-out work in a real browser against the real application',
   'Every identity screen is usable by keyboard at laptop size',
 ];
