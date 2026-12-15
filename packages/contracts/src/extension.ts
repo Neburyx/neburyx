@@ -16,6 +16,7 @@ import type { CapturedView } from './evidence-capture.js';
 import type { PresetTemplate } from './mapping.js';
 import type { PatternDefinition } from './pattern.js';
 import type { MeResponse } from './me.js';
+import type { ResolvedPrincipal } from './policy.js';
 
 /** What a list route binds a cursor to; a request that differs in any member cannot use the cursor. `source` is null for a list that is not scoped to one source. */
 export interface ExtensionCursorBinding {
@@ -54,7 +55,7 @@ export interface PrincipalRequest {
 }
 
 export interface PrincipalResolver {
-  readonly resolve: (request: PrincipalRequest) => Promise<MeResponse['principal'] | undefined>;
+  readonly resolve: (request: PrincipalRequest) => Promise<ResolvedPrincipal | undefined>;
 }
 
 /** What a request shows of where it comes from, for the check that runs before anyone is resolved. A header sent twice arrives as one joined text, or as a list, and neither matches anything. */

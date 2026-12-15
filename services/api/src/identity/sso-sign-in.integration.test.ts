@@ -661,6 +661,22 @@ describe('the role a group gives', () => {
     await api.close();
   });
 
+  it('raises the policy version of the person when the refresh changes the role, and leaves it when it does not', async () => {
+    const api = await mapped();
+    const version = async () => (await rows(api.database.ownerUrl, "SELECT policy_version FROM users WHERE subject = 'vik.viewer'"))[0]?.['policy_version'];
+    const { session } = await signIn(api, 'vik.viewer');
+    const afterFirst = await version();
+    await signIn(api, 'vik.viewer');
+    expect(await version()).toBe(afterFirst);
+
+    await rows(api.database.ownerUrl, "UPDATE users SET role = 'administrator' WHERE subject = 'vik.viewer'");
+    const raisedByHand = await version();
+    await signIn(api, 'vik.viewer');
+    expect(Number(await version())).toBe(Number(raisedByHand) + 1);
+    expect(((await me(api, session)).json() as { principal: Record<string, unknown> }).principal).not.toHaveProperty('policyVersion');
+    await api.close();
+  });
+
   it('is removed, with its event, when no group gives it any more', async () => {
     const api = await mapped();
     await signIn(api, 'nora.nogroup');

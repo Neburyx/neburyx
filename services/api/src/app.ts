@@ -462,7 +462,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     if (proof !== undefined) void reply.header(PROOF_HEADER, proof);
     const [deployment, rows] = await Promise.all([options.store.deployment(), principal.role === null ? [] : options.store.listSources()]);
     const sources = summariesOf(rows, mapping, undefined, options.referenceKeys).map((source) => ({ sourceId: source.id, viewSensitive: true, synthetic: source.synthetic }));
-    return meResponseSchema.parse({ ...deployment, principal, edition: options.edition ?? (options.extension === undefined ? 'community' : 'enterprise'), sources });
+    return meResponseSchema.parse({ ...deployment, principal: { id: principal.id, displayName: principal.displayName, role: principal.role, ...(principal.localAccount === true ? { localAccount: true } : {}) }, edition: options.edition ?? (options.extension === undefined ? 'community' : 'enterprise'), sources });
   });
 
   app.get('/v1/me/preferences', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
