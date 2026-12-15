@@ -136,6 +136,28 @@ describe('the sign-in guide', () => {
     expect(read('docs/technical-architecture.md')).not.toMatch(/the application has no page for it yet|with no sign-in page yet|sign-in page is \*\*\[Later\]\*\*/);
   });
 
+  it('states the limitations as the other public pages and the code have them', () => {
+    const limits = identityGuide.text.slice(identityGuide.text.indexOf('\n## Limitations'));
+    expect(limits.length).toBeGreaterThan(0);
+    expect(limits).toContain('Roles limit no access');
+    expect(limits).toContain('fresh database');
+    expect(limits).toContain('Do not remove the `auth` block');
+    expect(read('docs/mapping-guide.md')).toContain('Do not remove the `auth` block');
+    expect(read('docs/configuration.md')).toContain('run one API process where `auth.mode` is set');
+    expect(limits).toContain('An account lock is stored and holds across a restart');
+    expect(read('services/api/src/identity/restart.integration.test.ts')).toContain('keeps a lockout');
+    expect(read('docs/configuration.md')).toContain('stays across a restart');
+    for (const anchor of ['if-the-key-is-lost-or-changed', 'replace-a-lost-password-or-authenticator', 'replace-an-account-or-change-its-role', 'known-limits']) {
+      expect(limits).toContain(`(#${anchor})`);
+      expect(identityGuide.text, anchor).toMatch(new RegExp(`^#{2,3} ${anchor.replace(/-/g, '[ ,-]+')}`, 'im'));
+    }
+    expect(limits).not.toContain('no page for it');
+    expect(limits).not.toContain('the key and the allowlist');
+    expect(read('ee/auth/src/break-glass/allowlist.ts')).toContain('if (entries === undefined) return true');
+    expect(read('apps/web/src/routes.tsx')).toContain("'/recover'");
+    expect(identityGuide.text).toContain('[Limitations](#limitations)');
+  });
+
   it('gives the Keycloak example the settings its own test realm is made with', () => {
     const realm = read('services/api/src/testing/keycloak.ts');
     const version = /keycloak:(\d+\.\d+\.\d+)@/.exec(realm)?.[1];

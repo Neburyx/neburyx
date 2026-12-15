@@ -11,6 +11,7 @@ Sign-in needs a release that includes it. Until one does, build the image from t
 - **Use a fresh application database.** The mode is fixed at the first start: it is stored in the database, and a server whose mapping names another mode does not start. An install that has already started without sign-in stays without it. Do not point sign-in at a database that holds work you need to keep.
 - **Follow [Install](install.md#install) up to and including the step that writes `.env`**, and do not start the stack yet. Every command here runs from `deploy/compose`.
 - **Run one API process.** Sign-ins in progress and request counts are held in its memory.
+- **Read [Limitations](#limitations)** at the end of this guide before you rely on sign-in.
 
 ## Make the authenticator key
 
@@ -531,3 +532,27 @@ What the page says when a step does not succeed:
 ### What is recorded
 
 A successful sign-in is recorded as `auth.break_glass.signin`, written in the same transaction that makes the session, so a sign-in whose record cannot be kept does not happen. It holds the client address the request resolved to, which is personal data and is kept as long as the audit log. A code step refused for this account is recorded as `auth.break_glass.signin` too, queued, with the address; a code step that names no account, such as one after an unknown sign-in name, is recorded as `auth.signin` with no address, and a refusal by a limit or the allowlist is not recorded as a sign-in at all (the allowlist queues `access.denied`). A missing row therefore does not show that nobody tried. The commands record `user.break_glass.create`, `user.break_glass.replace` and `user.break_glass.unlock`, as the system, with no name or secret. [The audit events](audit-events.md) lists them all.
+
+## Limitations
+
+What sign-in does not do, in one place. Each is also said where it applies.
+
+- **It protects no data yet.** Roles limit no access to what a source holds: an Administrator, an Investigator and a Viewer can each read every source, and a person with no role (single sign-on only) reads nothing. Use sign-in for isolated testing, with people who may see all of it, and not to protect a graph of real people.
+- **Only a fresh database can start with it.** The mode is fixed at the first start and stored in the application database. An install that has already started without sign-in stays without it, and a server whose mapping names another mode does not start. Do not remove the `auth` block from the mapping and then run a release from before this check: that release does not compare the mode.
+- **There is one copy of the application, and a restart forgets some things.** Sign-ins that are half done (a password step without its code, a start at the provider without its return), the counts of the request limits, and the break-glass limits and alert counts are held in the memory of the one process, and so is the proof that ties an invite or recovery page to its browser. A restart, or recreating it, drops them, so a person starts that sign-in again, an invite or recovery page left open is started again from its link (which still works if it was not used), and the limits count from zero. An account lock is stored and holds across a restart. Do not run two copies: each would count and remember its own.
+- **There is no key rotation** for the authenticator key. With another key, nobody's stored authenticator can be read; the [section on the lost key](#if-the-key-is-lost-or-changed) says what to do.
+- **A lost factor is recovered by the host, not by the person.** The person cannot ask for it from the sign-in page: the host issues a recovery link, which the person opens on its own page. Which way depends on what is lost:
+
+| Lost | What to do |
+|---|---|
+| The password (the authenticator is kept) | A [recovery link](#replace-a-lost-password-or-authenticator) with `--reset password`. |
+| The authenticator (the password is kept) | A recovery link with `--reset authenticator`. |
+| Both | [Disable the account and invite the same name again](#replace-an-account-or-change-its-role). The saved work stays with the old account. |
+| The only Administrator, with both factors lost (user-based) | Invite a replacement Administrator under another name, have them sign in, then disable the old account. |
+| The only Administrator at the provider (single sign-on) | Restore the person's groups at the provider; while the provider is down, use the break-glass account. `invite` is refused in this mode. |
+| The break-glass password or authenticator | `admin break-glass create --replace`; a recovery link does not apply. |
+| The authenticator key | [Put the original back, or make a new one](#if-the-key-is-lost-or-changed) and recover each account. With single sign-on only the break-glass account uses the key: after a new key is set, `admin break-glass create --replace` (see [Before you make it](#before-you-make-it)). |
+
+- **Accounts are managed from the host.** No page or request of an administrator invites, disables or changes the role of an account: in user-based mode the host commands do it and the person's own invite link makes the account; with single sign-on the first sign-in makes it and the provider's groups set the role. There is no command that changes a role: replace the account, or change the person's groups at the provider.
+- **Single sign-on follows the provider.** A change of groups applies at the person's next sign-in, a sign-in that ends by itself leaves the person signed in at the provider, and there are two [known limits](#known-limits) when one browser starts a sign-in twice.
+- **The break-glass account is one account on one page.** It needs the key. `allowed_cidrs` is optional and closes the sign-in to other addresses, so set it. The account shares the overall request limit with everyone, and its sign-ins are in the audit log: no page of the application shows them to administrators yet. A deployment that cannot reach its provider and has not made the account has no way in until you make it from the host, so make it before you need it.
