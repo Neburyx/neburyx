@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { MAX_DRAFT_DOCUMENT_BYTES } from '@neburyx/contracts';
 import { createIdentityExtension } from '@neburyx/ee-auth';
 import { describe, expect, it } from 'vitest';
-import { parse } from 'yaml';
+import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { identityServerOf } from '../identity/start-settings.js';
 import { Doc, REPOSITORY_ROOT } from '../testing/doc.js';
@@ -83,6 +83,27 @@ describe('the sign-in guide', () => {
     const mapping = mappingOf('mapping-sso');
     expect(mapping.auth).toMatchObject({ mode: 'sso', sso: { roles: { administrator: expect.any(Array) as unknown, investigator: expect.any(Array) as unknown, viewer: expect.any(Array) as unknown } } });
     expect(identityServerOf(mapping.server, { host: '0.0.0.0', inContainer: true }).ok).toBe(true);
+  });
+
+  it('shows break-glass settings that load beside the single sign-on ones, and gives its commands, events and limits as the server has them', () => {
+    const raw = (name: 'mapping-sso' | 'mapping-break-glass') => z.object({ auth: z.record(z.string(), z.unknown()) }).passthrough().parse(parse(identityBlock(name)));
+    const merged = { ...raw('mapping-sso'), auth: { ...raw('mapping-sso').auth, ...raw('mapping-break-glass').auth } };
+    const mapping = parseMapping(`sources: []\n${stringify(merged)}`, 'identity.md');
+    expect(mapping.auth).toMatchObject({ mode: 'sso', totp_key_env: 'NEBURYX_TOTP_KEY', break_glass: { allowed_cidrs: expect.any(Array) as unknown } });
+    expect(() => parseMapping('sources: []\nauth:\n  mode: sso\n  break_glass:\n    allowed_cidrs: []\n', 'x')).toThrow();
+    const sources = ['alert.ts', 'account.ts', 'command.ts'].map((file) => read(`ee/auth/src/break-glass/${file}`)).join('') + read('ee/auth/src/sign-in-limits/throttle.ts') + read('ee/auth/src/local-sign-in/sign-in.ts');
+    for (const name of ['identity.break_glass_alert', 'auth.break_glass.alert', 'auth.break_glass.signin', 'user.break_glass.create', 'user.break_glass.replace', 'user.break_glass.unlock']) {
+      expect(identityGuide.text).toContain(`\`${name}\``);
+      expect(sources).toContain(`'${name}'`);
+    }
+    const throttle = read('ee/auth/src/sign-in-limits/throttle.ts');
+    expect(throttle).toContain('BREAK_GLASS_WINDOW_MS = 10_000');
+    expect(throttle).toContain('ALERT_FAILURES = 5');
+    expect(throttle).toContain('ALERT_WINDOW_MS = 15 * 60_000');
+    expect(identityGuide.text).toContain('one password attempt in 10 seconds');
+    expect(identityGuide.text).toContain('five failures within 15 minutes');
+    expect(read('ee/auth/src/break-glass/account.ts')).toContain("DISPLAY_NAME = 'Emergency administrator'");
+    expect(identityGuide.text).toContain('**Emergency administrator**');
   });
 
   it('names the groups claim and the log events as the server has them', () => {
@@ -262,11 +283,11 @@ describe('the sign-in guide', () => {
     expect(read('.dockerignore').split('\n')).toEqual(expect.arrayContaining(['deploy/compose/tls', 'deploy/compose/compose.tls.yaml', 'deploy/compose/source.env']));
   });
 
-  it('holds no planning label and no address but loopback, the proxy network and the name server', () => {
+  it('holds no planning label and no address but loopback, the proxy network, the name server and the documentation range', () => {
     expect(identityGuide.text).not.toMatch(/\b(EP|FE|F|B|OD|DM|G|Q)-\d+\b/);
     expect(identityGuide.text).not.toMatch(/\b(Q([1-9]|10)|D[1-5])\b/);
     const addresses = [...identityGuide.text.matchAll(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/g)].map((match) => match[0]);
-    expect(addresses.filter((address) => !['127.0.0.1', '127.0.0.11'].includes(address) && !address.startsWith('172.31.250.'))).toEqual([]);
+    expect(addresses.filter((address) => !['127.0.0.1', '127.0.0.11'].includes(address) && !address.startsWith('172.31.250.') && !address.startsWith('192.0.2.'))).toEqual([]);
   });
 
   it('has every link, its own included, pointing at something', () => {

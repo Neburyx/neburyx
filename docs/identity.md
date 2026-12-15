@@ -14,7 +14,7 @@ Sign-in needs a release that includes it. Until one does, build the image from t
 
 ## Make the authenticator key
 
-This is for user-based sign-in; [single sign-on](#single-sign-on) needs no such key. Neburyx encrypts each account's authenticator secret with a key that you give it. Make one, once:
+This is for user-based sign-in. [Single sign-on](#single-sign-on) needs it only if you keep a [break-glass account](#break-glass-account). Neburyx encrypts each account's authenticator secret with a key that you give it. Make one, once:
 
 <!-- identity:key -->
 ```bash
@@ -285,7 +285,7 @@ A change to the mapping file applies after `docker compose restart api`. A sign-
 
 Accounts are managed from the host, from `deploy/compose` with the stack up. No page of the application and no HTTP request manages them; a person changes only [their own password](#change-your-own-password) or recovers their own account. If a sign-in name starts with `-`, write `--` before it in these commands.
 
-With [single sign-on](#single-sign-on), people and roles are managed at the provider. Of the commands here only `disable` and `enable` apply, naming the account with `--id <account id>` or `--email <address>`; `invite` and `recovery-link` are refused. `--email` matches the address the provider gave at the person's last sign-in, so use `--id` where an address is missing, has changed or has passed to someone else. The last active Administrator cannot be disabled here either.
+With [single sign-on](#single-sign-on), people and roles are managed at the provider. Of the commands here only `disable` and `enable` apply, naming the account with `--id <account id>` or `--email <address>`; `invite` and `recovery-link` are refused. `--email` matches the address the provider gave at the person's last sign-in, so use `--id` where an address is missing, has changed or has passed to someone else. The last active Administrator cannot be disabled here either, and neither can the [break-glass account](#break-glass-account), which a recovery link does not recover either.
 
 **Add a person** with the [invite command](#issue-an-invite), giving the role in `--role`.
 
@@ -334,7 +334,7 @@ If the person is the only active Administrator, the first step is refused. Invit
 
 ## Single sign-on
 
-With `auth.mode: sso` people sign in at an OpenID Connect provider and get a role from the provider's groups. The sign-in page has one button, **Continue with single sign-on**, which sends the browser to the provider and brings it back to the page of the application the person asked for, or to the start page; text typed into a filter and anything after `#` are not kept. A person whose groups give no role is signed in and sees **Signed in · no role**: who they are, a line telling them to contact their organization administrator, **Sign out**, and nothing else. A sign-in that does not complete says so, usually with a support reference to give an administrator. It needs no authenticator key. Turn it on for an installation with a fresh application database. The mapping blocks above are for user-based sign-in: take from them only the `server` lines of your [arrangement](#choose-how-people-reach-it).
+With `auth.mode: sso` people sign in at an OpenID Connect provider and get a role from the provider's groups. The sign-in page has one button, **Continue with single sign-on**, which sends the browser to the provider and brings it back to the page of the application the person asked for, or to the start page; text typed into a filter and anything after `#` are not kept. A person whose groups give no role is signed in and sees **Signed in · no role**: who they are, a line telling them to contact their organization administrator, **Sign out**, and nothing else. A sign-in that does not complete says so, usually with a support reference to give an administrator. It needs no authenticator key, except for the [break-glass account](#break-glass-account), which you can keep for when the provider is down. Turn it on for an installation with a fresh application database. The mapping blocks above are for user-based sign-in: take from them only the `server` lines of your [arrangement](#choose-how-people-reach-it).
 
 ### Register at the provider
 
@@ -403,3 +403,64 @@ There are two known limits. Both happen only when one browser starts a sign-in t
 - An answer of the earlier attempt that is held back until after the later one has finished leaves the browser signed in as the earlier attempt's account.
 
 So complete one attempt at a time, and check which account you choose at the provider.
+
+## Break-glass account
+
+With single sign-on, one local Administrator account can be kept for when the provider is down. It is the only account that signs in with a password, and only in `auth.mode: sso`; every other password sign-in is refused as if no such account existed. It has the sign-in name you choose, the display name **Emergency administrator**, and a password and an authenticator like those of [user-based mode](#join-and-sign-in).
+
+**The application has no page for this sign-in yet.** The server side is built: the commands below, the limits, the allowlist, the alert and the audit events. Until the page exists, nobody can use the account in a browser, so make it only if you want it ready, and do not count on it in an outage.
+
+### Before you make it
+
+The account needs the authenticator key, which single sign-on otherwise does not. [Make the key](#make-the-authenticator-key) and add its name to the mapping, with the addresses the sign-in is open to:
+
+<!-- identity:mapping-break-glass -->
+```yaml
+auth:
+  totp_key_env: NEBURYX_TOTP_KEY
+  break_glass:
+    allowed_cidrs: ["192.0.2.0/24", "2001:db8::/48"]
+```
+
+Put these keys inside the `auth` block you already have, then run `docker compose restart api`. `allowed_cidrs` lists the addresses and ranges, IPv4 or IPv6, that the sign-in is open to; a request from any other address is refused and recorded as `access.denied`, before anything else is looked at. Leave `break_glass` out and every address is admitted, which leaves the account exposed to guessing from anywhere: name your administrators' network. An empty list is refused when the server starts. A request whose address cannot be told is refused, so behind a proxy set `server.trusted_proxies` as the [arrangement](#choose-how-people-reach-it) does, or the proxy's own address is what is checked.
+
+Once the account exists, the server needs the key at every start. It does not start when the variable is unset, when its key does not open the account's authenticator, or when the account has no password and authenticator. The message names the setting and holds no value. Keep a copy of the key: a lost key makes the account unusable, and [`--replace`](#replace-or-unlock) needs the key in place to give it new factors.
+
+### Make it
+
+Run this on the host, in an interactive terminal:
+
+<!-- identity:break-glass-create -->
+```bash
+docker compose run --rm --no-deps api admin break-glass create
+```
+
+It asks for a sign-in name, a password twice (the same rules as for anyone: 12 to 128 characters, not a common one), then shows an authenticator key and asks for a current code of it. Nothing is saved until the code is right, and then the account, its credentials and its audit event are saved together. It is refused when `auth.mode` is not `sso`, when the key is not set, when there is no interactive terminal, when the account already exists, and when an active account already has the sign-in name. There is one break-glass account at most. It exits 0 when done and 1 when refused, and 2 for wrong arguments.
+
+### Replace or unlock
+
+<!-- identity:break-glass-replace -->
+```bash
+docker compose run --rm --no-deps api admin break-glass create --replace
+```
+
+`--replace` asks for a new password and a new authenticator, in a terminal, for the account that exists, with the same sign-in name. It ends every sign-in of the account and clears its count of failed attempts; the old password and authenticator stop working. It is refused where there is no account. The attempts that were slowed are forgotten by `unlock`, not by this. Use it when either is lost or exposed. The recovery link does not apply to this account.
+
+<!-- identity:break-glass-unlock -->
+```bash
+docker compose run --rm --no-deps api admin break-glass unlock
+```
+
+`unlock` needs no terminal. It makes the running server forget the break-glass attempts it has slowed and the failures it has counted toward the alert, so an address that was waiting can try at once. It changes no password and ends no sign-in, and the overall limit on every sign-in stays. Where the account has no password and authenticator it says so and does nothing.
+
+### How it is protected
+
+- **It is never locked**, so that nobody can shut it out during an outage. Instead one password attempt in 10 seconds is admitted from a client address, whatever name is given, and the overall limit of `auth.sign_in_limits.total` still applies. A password change by the account is also limited to one in 10 seconds.
+- **The overall limit is shared.** Someone who sends many attempts can use it up for everyone, including a person with the right password; closing the sign-in to your own addresses with `allowed_cidrs` is the answer.
+- **An alert**: five failures within 15 minutes, a failed password change among them, and counted whatever name was given, write one `identity.break_glass_alert` warning to the log and one `auth.break_glass.alert` audit event, and no second one within those 15 minutes. Have your log monitoring tell someone when it appears. The alert holds no address and no name. The counts are held in the application's memory and start again with it, or with `unlock`.
+
+### What is recorded
+
+Each sign-in is `auth.break_glass.signin`, written in the same transaction that makes the session, so a sign-in whose record cannot be kept does not happen. It holds the client address the request resolved to, which is personal data and is kept as long as the audit log. A refused code step is recorded the same way. The commands record `user.break_glass.create`, `user.break_glass.replace` and `user.break_glass.unlock`, as the system, with no name or secret. [The audit events](audit-events.md) lists them all.
+
+What has not been run: the sign-in with this account in a browser, since no page exists, and the account against a stopped provider.
