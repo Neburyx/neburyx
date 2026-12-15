@@ -12,7 +12,11 @@ const PURPOSES: ReadonlyMap<string, RecoveryPurpose> = new Map([
   ['authenticator', 'mfa_reset'],
 ]);
 
-const REFUSALS = { 'no-account': 'no active account has this sign-in name\n', 'break-glass': 'the break-glass account is not recovered with a link\n' };
+const REFUSALS = {
+  'no-account': 'no active account has this sign-in name\n',
+  'break-glass': 'the break-glass account is not recovered with a link\n',
+  'key-mismatch': "the key in the variable auth.totp_key_env names does not open this account's authenticator, so a password link would not work; use --reset authenticator\n",
+};
 
 type Arguments = { readonly ok: true; readonly signInName: string; readonly reset: string; readonly purpose: RecoveryPurpose } | { readonly ok: false; readonly problem: string };
 
@@ -50,7 +54,7 @@ export const recoveryLinkSubcommand: AdminSubcommand = {
     }
     const pool = openPool(deployment.database);
     try {
-      const issued = await issueRecoveryLink(pool, read.signInName, read.purpose, { writer: deployment.audit, newId: deployment.database.newId });
+      const issued = await issueRecoveryLink(pool, read.signInName, read.purpose, { writer: deployment.audit, newId: deployment.database.newId, totpKey: installation.totpKey });
       if (!issued.ok) {
         io.stderr.write(REFUSALS[issued.refused]);
         return 1;

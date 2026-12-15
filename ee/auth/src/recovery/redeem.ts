@@ -62,7 +62,11 @@ const enrolment = (linkId: string, preSession: string): SecretContext => ({ use:
 export async function openRecovery({ pool, totpKey, organization }: Recovery, token: string, purpose: RecoveryPurpose, caller: Caller): Promise<OpenedLink> {
   const link = await liveLink(pool, token, purpose);
   const expiresAt = link.expires_at.toISOString();
-  if (purpose === 'password_reset') return { purpose, expiresAt };
+  if (purpose === 'password_reset') {
+    // a link that asks for a code the key cannot read could never be used: it is answered as a dead one
+    if (openSecret(totpKey, link.totp_secret, { use: 'credential', bound: [link.user_id] }) === undefined) throw deadLink();
+    return { purpose, expiresAt };
+  }
   const secret = newTotpSecret();
   const key = base32(secret);
   return { purpose, expiresAt, authenticator: { key, uri: keyUri(key, link.login_name, organization) }, ticket: sealSecret(totpKey, secret, enrolment(link.id, caller.preSession)).toString('base64url') };
@@ -119,11 +123,12 @@ type PasswordReset = Extract<RedeemLinkRequest, { readonly password: string }>;
 export async function resetPassword(recovery: Recovery, { token, password, code }: PasswordReset, caller: Caller): Promise<void> {
   const { totpKey, common } = recovery;
   const link = await liveLink(recovery.pool, token, 'password_reset');
+  // first, as at opening: a key that cannot read the authenticator leaves nothing to judge a code by, and nothing is counted
+  const secret = openSecret(totpKey, link.totp_secret, { use: 'credential', bound: [link.user_id] });
+  if (secret === undefined) throw deadLink();
   if (link.locked) throw invalid(WRONG_FACTOR.password_reset);
   const problem = passwordProblem(password, common);
   if (problem !== undefined) throw invalid(problem);
-  const secret = openSecret(totpKey, link.totp_secret, { use: 'credential', bound: [link.user_id] });
-  if (secret === undefined) throw new Error('the authenticator key of the account could not be opened');
   // judged as the request arrives, so a wait for hashing does not lapse the code
   const step = matchTotpStep(secret, code, new Date());
   if (step === undefined || (link.totp_last_step !== null && step <= Number(link.totp_last_step))) {

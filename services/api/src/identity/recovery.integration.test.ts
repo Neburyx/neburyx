@@ -169,6 +169,51 @@ describe('a password reset', () => {
     expect(api.logged()).not.toContain(code);
   });
 
+  describe('when the key of the authenticators was changed after the account was made', () => {
+    /** What a stored authenticator is after another key was put in place: bytes the key of the application does not open. */
+    const changeKey = (api: Awaited<ReturnType<typeof withSam>>) => api.sql("UPDATE local_credentials SET totp_secret = decode('01' || repeat('ab', 60), 'hex') WHERE user_id = $1", [api.sam.id]);
+
+    it.each([
+      ['with a good password', {}],
+      ['with a password that breaks the rule', { password: 'short' }],
+    ])('answers a password link as a dead one, opening or finishing %s, and counts nothing', async (_name, more) => {
+      const api = await withSam();
+      const token = await api.link();
+      await changeKey(api);
+      const before = await api.state();
+
+      expect(answerOf(await api.redeem({ token }))).toEqual(DEAD);
+      expect(answerOf(await api.redeem(api.passwordForm(token, { code: '123456', ...more })))).toEqual(DEAD);
+      expect(await api.state()).toEqual(before);
+      expect(api.logged()).not.toContain('handler_failed');
+    });
+
+    it('answers a locked account the same way, and keeps its lock', async () => {
+      const api = await withSam();
+      const token = await api.link();
+      await changeKey(api);
+      await api.sql("UPDATE local_credentials SET locked_until = clock_timestamp() + interval '1 hour'");
+      const before = await api.state();
+
+      expect(answerOf(await api.redeem({ token }))).toEqual(DEAD);
+      expect(answerOf(await api.redeem(api.passwordForm(token, { code: '123456' })))).toEqual(DEAD);
+      expect(await api.state()).toEqual(before);
+      expect(api.logged()).not.toContain('handler_failed');
+    });
+
+    it('still replaces the authenticator, and then a new password link works', async () => {
+      const api = await withSam();
+      const lost = await api.link('authenticator');
+      await changeKey(api);
+      const opened = await api.open(lost);
+      expect((await api.redeem(api.authenticatorForm(lost, opened))).statusCode).toBe(204);
+      const token = await api.link();
+
+      expect((await api.redeem({ token })).statusCode).toBe(200);
+      expect((await api.redeem(api.passwordForm(token, { code: codeAt(opened.authenticator.key, totpStepAt(new Date()) + 1) }))).statusCode).toBe(204);
+    });
+  });
+
   it('judges the new password before the code, so a refused password spends and counts nothing', async () => {
     const api = await withSam();
     const token = await api.link();

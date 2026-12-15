@@ -171,6 +171,27 @@ describe('a recovery link that is refused', () => {
     expect(await links(api)).toEqual([]);
   });
 
+  it('makes no password link for an account the authenticator key cannot open, and says to make an authenticator link', async () => {
+    const api = await running(FILE);
+    const sam = await api.account('sam');
+    // a link ends the sign-ins of its account, so the person signs in after it is made
+    expect((await issue(api, 'sam', 'authenticator')).code).toBe(0);
+    await signedIn(api, 'sam', sam.key);
+    await api.sql('UPDATE local_credentials SET failed_attempts = 2 WHERE user_id = $1', [sam.id]);
+    await api.sql("UPDATE local_credentials SET totp_secret = decode('01' || repeat('ab', 60), 'hex') WHERE user_id = $1", [sam.id]);
+    const before = await state(api);
+    expect(before.sessions).not.toEqual([]);
+    expect(await liveLinks(api)).toEqual([{ purpose: 'mfa_reset' }]);
+
+    const refused = await issue(api, 'sam');
+
+    expect(refused).toEqual({ code: 1, stdout: '', stderr: "the key in the variable auth.totp_key_env names does not open this account's authenticator, so a password link would not work; use --reset authenticator\n" });
+    expect(await state(api)).toEqual(before);
+    const other = await issue(api, 'sam', 'authenticator');
+    expect(other.code).toBe(0);
+    expect(tokenIn(other.stdout)).toHaveLength(43);
+  });
+
   it('needs a public address and the authenticator key', async () => {
     const api = await running(FILE);
     await api.account('sam');
