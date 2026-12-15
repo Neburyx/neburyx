@@ -193,12 +193,14 @@ Runs that need more than CI has. Each row names the run that was made: a date, t
 
 | Case | Mode | File | Test | Recorded run |
 |---|---|---|---|---|
-| Single sign-on works against an independent identity provider | SSO | `services/api/src/identity/real-provider.keycloak.test.ts` | ends the session here, then at the provider, which returns to the sign-in page | 2026-12-15, commit 536594d9a, image quay.io/keycloak/keycloak:26.8.2 |
-| Single sign-on works with a provider whose certificate a private authority signed, once the authority is named in `NODE_EXTRA_CA_CERTS`, and is refused without it | SSO | `services/api/src/identity/private-ca.keycloak.test.ts` | signs a person in when the application is started with the authority named in NODE_EXTRA_CA_CERTS | 2026-12-15, commit a8cfa8996, image quay.io/keycloak/keycloak:26.8.2 |
-| Single sign-on works with a provider whose certificate a private authority signed, once the authority is named in `NODE_EXTRA_CA_CERTS`, and is refused without it | SSO | `services/api/src/identity/private-ca.keycloak.test.ts` | refuses a sign-in with the error of the product, and stays up, when the application is started without it | 2026-12-15, commit a8cfa8996, image quay.io/keycloak/keycloak:26.8.2 |
+| Single sign-on works against an independent identity provider | SSO | `services/api/src/identity/real-provider.keycloak.test.ts` | ends the session here, then at the provider, which returns to the sign-in page | 2026-12-15, commit 7d2f47e8d, images quay.io/keycloak/keycloak:26.8.2, postgres:16.15 |
+| Single sign-on works with a provider whose certificate a private authority signed, once the authority is named in `NODE_EXTRA_CA_CERTS`, and is refused without it | SSO | `services/api/src/identity/private-ca.keycloak.test.ts` | signs a person in when the application is started with the authority named in NODE_EXTRA_CA_CERTS | 2026-12-15, commit 7d2f47e8d, images quay.io/keycloak/keycloak:26.8.2, postgres:16.15 |
+| Single sign-on works with a provider whose certificate a private authority signed, once the authority is named in `NODE_EXTRA_CA_CERTS`, and is refused without it | SSO | `services/api/src/identity/private-ca.keycloak.test.ts` | refuses a sign-in with the error of the product, and stays up, when the application is started without it | 2026-12-15, commit 7d2f47e8d, images quay.io/keycloak/keycloak:26.8.2, postgres:16.15 |
+| Sign-in and sign-out work in a real browser against the real application | user-based | `services/api/src/identity/identity.paths.test.ts` | takes a person invited by the host command from the link to the workspace, and out again | 2026-12-15, commit 7d2f47e8d, images quay.io/keycloak/keycloak:26.8.2, postgres:16.15 |
+| Sign-in and sign-out work in a real browser against the real application | SSO | `services/api/src/identity/identity.paths.test.ts` | takes a person of a mapped group to the workspace and out through the provider’s end-session page | 2026-12-15, commit 7d2f47e8d, images quay.io/keycloak/keycloak:26.8.2, postgres:16.15 |
+| Sign-in and sign-out work in a real browser against the real application | SSO | `services/api/src/identity/identity.paths.test.ts` | shows a person of no mapped group the no-access state and nothing else | 2026-12-15, commit 7d2f47e8d, images quay.io/keycloak/keycloak:26.8.2, postgres:16.15 |
 
 ## Pending
 
 | Case | Mode | Missing |
 |---|---|---|
-| Sign-in and sign-out work in a real browser against the real application | both | single sign-on and the run of the two paths |
