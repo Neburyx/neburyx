@@ -35,9 +35,9 @@ With `auth.mode: sso`, one local Administrator account can be kept for when the 
 neburyx admin break-glass create
 ```
 
-The server side is in place; no page of the application signs in with this account yet. No other local account can sign in with single sign-on.
+The account can be made and kept, and the server accepts its sign-in; the application has no sign-in page for it yet, so it cannot be used in a browser. No other local account can sign in with single sign-on.
 
-The account is never locked, so that nobody can shut it out during an outage. Instead one password attempt in 10 seconds is admitted from a client address (the `sign_in_limits.total` limit still applies), and one password change in 10 seconds. `auth.break_glass.allowed_cidrs` closes its sign-in to every other address. A request whose address cannot be told is refused, so behind a proxy set `server.trusted_proxies`. Five failures within 15 minutes write one `identity.break_glass_alert` warning to the log and one `auth.break_glass.alert` audit event: have your log monitoring tell someone. Every sign-in is recorded as `auth.break_glass.signin` with the client address.
+The account is never locked, so that guessing cannot lock it. Instead one password attempt in 10 seconds is admitted from a client address (the `sign_in_limits.total` limit still applies), and one password change in 10 seconds. `auth.break_glass.allowed_cidrs` closes its sign-in to every other address. A request whose address cannot be told is refused, so behind a proxy set `server.trusted_proxies`. Five failures within 15 minutes write one `identity.break_glass_alert` warning to the log and one `auth.break_glass.alert` audit event: have your log monitoring tell someone. Every sign-in is recorded as `auth.break_glass.signin` with the client address.
 
 `neburyx admin break-glass create --replace` gives the account a new password and authenticator and ends its sessions. `neburyx admin break-glass unlock` makes a running server forget the break-glass attempts it has slowed and the failures it has counted toward the alert; the `sign_in_limits.total` limit on everybody stays.
 
@@ -75,7 +75,7 @@ neburyx admin disable jordan.example
 neburyx admin enable jordan.example
 ```
 
-A local account is named by its sign-in name, any account by `--id <account id>`, and an SSO account by `--email <address>`. A sign-in name means the active account that has it where there is one. Where none has it, `disable` revokes the open invite of the name, if there is one. Where several accounts match otherwise, the command lists their IDs and changes nothing. Disabling ends every session of the person and any recovery link of the account, and revokes an open invite of the sign-in name, even where no account was made yet. It keeps everything the person saved. Enabling gives back the same account, not the sessions. The last active Administrator cannot be disabled. A break-glass account is not available yet. Both commands exit 0 when done, 1 when refused and 2 for wrong arguments. If the database does not confirm the change, the command says so and exits 1; run it again to find out.
+A local account is named by its sign-in name, any account by `--id <account id>`, and an SSO account by `--email <address>`. A sign-in name means the active account that has it where there is one. Where none has it, `disable` revokes the open invite of the name, if there is one. Where several accounts match otherwise, the command lists their IDs and changes nothing. Disabling ends every session of the person and any recovery link of the account, and revokes an open invite of the sign-in name, even where no account was made yet. It keeps everything the person saved. Enabling gives back the same account, not the sessions. The last active Administrator cannot be disabled, and the break-glass account counts as one; neither command acts on it. Both commands exit 0 when done, 1 when refused and 2 for wrong arguments. If the database does not confirm the change, the command says so and exits 1; run it again to find out.
 
 ## Dev reload
 
