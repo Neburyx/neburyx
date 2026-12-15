@@ -136,6 +136,8 @@ describe('the sign-in guide', () => {
     expect(read('services/api/src/identity/real-provider.keycloak.test.ts')).toContain('const SIGNED_OUT = `${ORIGIN}/signin`;');
     expect(example).toContain('the sign-out return address, the origin of `server.public_url` followed by `/signin`');
     expect(example).toContain('**Add to ID token** on, and the access token, the userinfo response and the other outputs off');
+    expect(read('services/api/src/identity/real-provider.keycloak.test.ts')).toContain('const CALLBACK = `${ORIGIN}/v1/auth/oidc/callback`;');
+    expect(example).toContain('In **Valid redirect URIs** put the one callback address of [the section above](#register-at-the-provider)');
     for (const reversed of ['direct access grants on', 'full group path on,', 'access token on']) expect(example).not.toContain(reversed);
   });
 
