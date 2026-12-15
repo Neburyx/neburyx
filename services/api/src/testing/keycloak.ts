@@ -5,6 +5,7 @@ import { expect } from 'vitest';
 
 const KEYCLOAK_IMAGE = 'quay.io/keycloak/keycloak:26.8.2@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406';
 const PORT = 8080;
+const SECURE_PORT = 8443;
 /** What a request of a test to the provider may take. */
 export const DEADLINE_MS = 30_000;
 const STARTUP_TIMEOUT_MS = 300_000;
@@ -77,21 +78,36 @@ function imported(realm: KeycloakRealm, redirectUri: string, postLogoutRedirectU
   });
 }
 
-/** A Keycloak of its own, in development mode over http on this machine, holding the realms given. */
-export async function startKeycloak(realms: readonly KeycloakRealm[], { redirectUri, postLogoutRedirectUri }: { readonly redirectUri: string; readonly postLogoutRedirectUri: string }) {
+/** A Keycloak of its own, in development mode on this machine, holding the realms given: over http, or over https with the certificate and key given. */
+export async function startKeycloak(
+  realms: readonly KeycloakRealm[],
+  { redirectUri, postLogoutRedirectUri, certificate }: { readonly redirectUri: string; readonly postLogoutRedirectUri: string; readonly certificate?: { readonly chain: string; readonly key: string } },
+) {
   const last = realms.at(-1);
   if (last === undefined) throw new Error('a Keycloak is started with at least one realm');
-  const container = await startWithRetry((labels) =>
-    new GenericContainer(KEYCLOAK_IMAGE)
-      .withCommand(['start-dev', '--import-realm'])
-      .withCopyContentToContainer(realms.map((realm) => ({ content: imported(realm, redirectUri, postLogoutRedirectUri), target: `/opt/keycloak/data/import/${realm.name}-realm.json` })))
-      .withExposedPorts(PORT)
-      .withWaitStrategy(Wait.forHttp(`/realms/${last.name}/.well-known/openid-configuration`, PORT).forStatusCode(200))
+  const port = certificate === undefined ? PORT : SECURE_PORT;
+  const wait = Wait.forHttp(`/realms/${last.name}/.well-known/openid-configuration`, port).forStatusCode(200);
+  const container = await startWithRetry((labels) => {
+    const files = realms.map((realm) => ({ content: imported(realm, redirectUri, postLogoutRedirectUri), target: `/opt/keycloak/data/import/${realm.name}-realm.json` }));
+    const secured =
+      certificate === undefined
+        ? []
+        : [
+            // copied files belong to root and the provider runs as another user: the key is one made for this run, and lives in the container and a folder the test removes
+            { content: certificate.chain, target: '/opt/keycloak/conf/server.pem', mode: 0o644 },
+            { content: certificate.key, target: '/opt/keycloak/conf/server.key', mode: 0o644 },
+          ];
+    return new GenericContainer(KEYCLOAK_IMAGE)
+      .withCommand(['start-dev', '--import-realm', ...(certificate === undefined ? [] : ['--https-certificate-file=/opt/keycloak/conf/server.pem', '--https-certificate-key-file=/opt/keycloak/conf/server.key'])])
+      .withCopyContentToContainer([...files, ...secured])
+      .withExposedPorts(port)
+      // the check of the start-up is not the test: it only waits for an answer, from a server whose certificate it was not given
+      .withWaitStrategy(certificate === undefined ? wait : wait.usingTls().allowInsecure())
       .withStartupTimeout(STARTUP_TIMEOUT_MS)
       .withLabels(labels)
-      .start(),
-  );
-  const origin = `http://${container.getHost()}:${container.getMappedPort(PORT)}`;
+      .start();
+  });
+  const origin = `${certificate === undefined ? 'http' : 'https'}://${container.getHost()}:${container.getMappedPort(port)}`;
   return { issuer: (realm: KeycloakRealm) => `${origin}/realms/${realm.name}`, stop: async () => void (await container.stop()) };
 }
 
@@ -115,7 +131,7 @@ function formOf(page: string): { readonly action: string; readonly fields: Recor
 }
 
 /** A person's browser at the provider: it keeps the provider's cookies, follows the provider's own redirects and sends nothing anywhere else. No error quotes an address or a page. */
-export function keycloakBrowser(issuer: string) {
+export function keycloakBrowser(issuer: string, send: typeof fetch = fetch) {
   const provider = new URL(issuer).origin;
   const jar = new Map<string, string>();
 
@@ -128,7 +144,7 @@ export function keycloakBrowser(issuer: string) {
         if (hop === 0) throw new Error('the address is not one of this provider');
         return { away: next };
       }
-      const answer = await fetch(next, {
+      const answer = await send(next, {
         redirect: 'manual',
         signal: AbortSignal.timeout(DEADLINE_MS),
         headers: { cookie: [...jar].map(([name, value]) => `${name}=${value}`).join('; ') },
