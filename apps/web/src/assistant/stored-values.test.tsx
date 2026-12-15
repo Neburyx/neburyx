@@ -15,7 +15,17 @@ import { AssistantSessionProvider } from './assistant-session.js';
 import { useRefReads } from './stored-reads.js';
 import { ASSISTANT_COPY } from './copy.js';
 
-afterEach(cleanup);
+// the assistant's action is registered for the whole page, so a test that fails before it stops its panel would fail every test after it
+const stops: (() => void)[] = [];
+const bind = (h: ReturnType<typeof harness>): (() => void) => {
+  const stop = bindAssistantPanel(h.state, createPanelRegistry(), h.session);
+  stops.push(stop);
+  return stop;
+};
+afterEach(() => {
+  cleanup();
+  for (const stop of stops.splice(0)) stop();
+});
 
 const ok = <T,>(value: T): ApiResult<T> => ({ ok: true, value });
 const failed = <T,>(): ApiResult<T> => ({ ok: false, failure: { code: 'INTERNAL_ERROR', message: 'no', retryable: true, traceId: 'tr-1' } });
@@ -42,7 +52,7 @@ const deferred = <T,>() => {
 };
 function open(response: AssistantThreadResponse, refs: ReadRefsCall) {
   const h = harness(async () => ok(REFUSE), 1000, async () => ok(response), false, refs);
-  const stop = bindAssistantPanel(h.state, createPanelRegistry(), h.session);
+  const stop = bind(h);
   render(h.tree());
   return { ...h, stop };
 }
@@ -60,7 +70,7 @@ describe('the bound values of a stored answer, drawn from their elements under t
   it('draws a masked value as the gate returned it, and asks for the mask when the switch is on', async () => {
     const h = harness(async () => ok(REFUSE), 1000, async () => ok(thread([{ item: bindingItem('A-1', 'holder'), cites: [ref('A-1')] }])), false, async () => read([node('A-1', [{ key: 'holder', value: 'J••• L•••', masked: true }])]));
     h.state.setMask(true);
-    const stop = bindAssistantPanel(h.state, createPanelRegistry(), h.session);
+    const stop = bind(h);
     render(h.tree());
     expect(await screen.findByText(/The holder is J••• L•••\./)).toBeTruthy();
     expect(h.askedRefs[0]).toMatchObject({ mask: true });
