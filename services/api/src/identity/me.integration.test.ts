@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { meResponseSchema } from '@neburyx/contracts';
+import { CAPABILITIES, meResponseSchema } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SYSTEM_ID } from '../gate/system-principal.js';
 import { runCli } from '../testing/cli.js';
@@ -37,6 +37,7 @@ describe('GET /v1/me on a started API', () => {
       expect(response.statusCode).toBe(200);
       expect(response.json()).toEqual({
         principal: { id: user?.['id'], displayName: 'Local workspace', role: 'administrator' },
+        capabilities: [...CAPABILITIES],
         edition: 'community',
         identityMode: 'none',
         sources: [],
