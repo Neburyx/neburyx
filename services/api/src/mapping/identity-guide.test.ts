@@ -115,6 +115,21 @@ describe('the sign-in guide', () => {
     expect(read('docs/identity.md')).toContain(`prints "${printed}" and exits 0`);
   });
 
+  it('says of a changed key what the sign-in tests prove: no lock, no alert, and a warning that names the cause', () => {
+    const throttling = read('services/api/src/identity/sign-in-throttling.integration.test.ts');
+    const breakGlass = read('services/api/src/identity/break-glass.integration.test.ts');
+    const named = 'the key of the authenticators was changed, and the log names the cause';
+    expect(throttling).toContain(`is not locked, and not counted, by right passwords and codes that fail only because ${named}`);
+    expect(breakGlass).toContain(`is not raised by right passwords and codes that fail only because ${named}`);
+    for (const proof of [throttling, breakGlass]) expect(proof).toContain('identity\\.authenticator_key_mismatch');
+    const guide = read('docs/identity.md');
+    expect(guide).toContain('count toward no lock and not toward the break-glass alert');
+    expect(guide).not.toContain('people who retry get locked');
+    const key = guide.slice(guide.indexOf('### If the key is lost or changed'));
+    expect(key.slice(0, key.indexOf('\n### ', 5))).toContain('`identity.authenticator_key_mismatch`');
+    expect(guide.slice(guide.indexOf('**There is no key rotation**'))).toContain('`identity.authenticator_key_mismatch`');
+  });
+
   it('describes the page of the break-glass account with the path and the words the application ships', () => {
     const path = /LOCAL_SIGN_IN_PATH = '([^']+)'/.exec(read('apps/web/src/session/sign-in-path.ts'))?.[1];
     expect(path).toBe('/signin/local');

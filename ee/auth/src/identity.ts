@@ -117,6 +117,8 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
     record: (event) => (audit === undefined ? Promise.reject(new Error('no audit sink')) : audit.record(event)),
   };
   const onLocked = (account: LockedAccount, traceId: string) => announceLockout(signInRefusalAudit, logger, account, traceId);
+  const onAuthenticatorUnopenable = (userId: string, traceId: string): void =>
+    logger?.warn({ event: 'identity.authenticator_key_mismatch', userId, traceId }, 'the key in the variable auth.totp_key_env does not open the authenticator of an account, so its sign-in fails with no count against the account');
   const breakGlassAttempt = async () => {
     const since = await settled().throttle.breakGlassEpoch();
     return async (traceId: string): Promise<void> => {
@@ -133,7 +135,7 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
     const { accounts, https, lockout, throttle, allows } = settled();
     if (database === undefined || writer === undefined) return undefined;
     const onUnrecorded = () => logger?.warn({ event: 'identity.audit_failed' }, 'a refused sign-in could not be recorded');
-    return { pool: database.pool, accounts: accounts.accounts, totpKey: accounts.totpKey, hashing, challenges, sessions: store, writer, refusalAudit: signInRefusalAudit, onUnrecorded, https, lockout, throttle, onLocked, allows, breakGlassAttempt };
+    return { pool: database.pool, accounts: accounts.accounts, totpKey: accounts.totpKey, hashing, challenges, sessions: store, writer, refusalAudit: signInRefusalAudit, onUnrecorded, https, lockout, throttle, onLocked, onAuthenticatorUnopenable, allows, breakGlassAttempt };
   });
 
   const passwordChange = passwordChangeRoute(() => {

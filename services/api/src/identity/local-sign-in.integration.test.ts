@@ -153,6 +153,7 @@ describe('a password step', () => {
       allows: () => true,
       lockout: { attempts: 10, minutes: 15 },
       onLocked: () => Promise.reject(new Error('no account is locked here')),
+      onAuthenticatorUnopenable: () => undefined,
     };
 
     const caller = { preSession: 'a pre-session value', clientAddress: undefined, traceId: 't' };

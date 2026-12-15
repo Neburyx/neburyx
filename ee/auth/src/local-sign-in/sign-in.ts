@@ -40,6 +40,8 @@ export interface LocalSignIn {
   readonly throttle: SignInThrottle;
   readonly lockout: LockoutSettings;
   readonly onLocked: (account: LockedAccount, traceId: string) => Promise<void>;
+  /** Told when the key does not open the authenticator of an account whose password was right: the key changed, not the person's code. */
+  readonly onAuthenticatorUnopenable: (userId: string, traceId: string) => void;
 }
 
 /** What the sign-in of one account is recorded as: the break-glass one by its own action, with the address it came from. */
@@ -106,6 +108,10 @@ async function codeAccepted({ pool, totpKey }: LocalSignIn, account: LocalAccoun
   return acceptTotpStep(pool, enrolled.userId, step, enrolled.credentialVersion, enrolled.passwordHash);
 }
 
+/** Whether the key opens the account's authenticator. */
+const authenticatorOpens = ({ totpKey }: LocalSignIn, { userId, totpSecret }: LocalAccount): boolean =>
+  openSecret(totpKey, totpSecret, { use: 'credential', bound: [userId] }) !== undefined;
+
 const digestOf = ({ totpKey }: LocalSignIn, { passwordHash }: LocalAccount): string => createHmac('sha256', totpKey).update(`login-challenge\0${passwordHash}`).digest('base64url');
 
 /** Whether the account still has the credentials the password step saw; for a name that was no account, whether it still is none. */
@@ -149,10 +155,13 @@ export async function codeStep(signIn: LocalSignIn, { challenge, code }: LocalMf
   if (token !== undefined) return token;
   // a wrong code counts only after a right password: before that the password step counted the attempt
   const wrongCode = current && held.passwordOk && !accepted && account?.enrolled === true && !account.locked;
-  if (held !== undefined) await countFor(signIn, wrongCode ? account : undefined, caller.traceId);
+  // an authenticator the key cannot open is not the person's mistake: it counts toward no lock and no break-glass alert
+  const unopenable = wrongCode && account !== undefined && !authenticatorOpens(signIn, account) ? account : undefined;
+  if (held !== undefined) await countFor(signIn, wrongCode && unopenable === undefined ? account : undefined, caller.traceId);
+  if (unopenable !== undefined) signIn.onAuthenticatorUnopenable(unopenable.userId, caller.traceId);
   // an account disabled since the password step is no longer an active one, and is not named
   const actor = account === undefined ? { actorId: ANONYMOUS_ACTOR_ID, actorRole: null } : { actorId: account.userId, actorRole: account.role };
   await refusalAudit.record({ ...actor, ...recordedAs(signIn, account, caller), result: 'refused', traceId: caller.traceId }).catch(onUnrecorded);
-  await failed?.(caller.traceId);
+  if (unopenable === undefined) await failed?.(caller.traceId);
   throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'sign-in-failed' });
 }

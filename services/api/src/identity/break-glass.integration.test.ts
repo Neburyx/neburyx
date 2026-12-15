@@ -662,6 +662,24 @@ describe('the alert on repeated failures', () => {
     await vi.waitFor(async () => expect(await alerts()).toEqual([event, event]));
   });
 
+  it('is not raised by right passwords and codes that fail only because the key of the authenticators was changed, and the log names the cause', async () => {
+    let logged = '';
+    const api = await served({ logger: pino({ level: 'warn' }, { write: (line: string) => (logged += line) }) });
+    await rows(api.database.ownerUrl, "UPDATE local_credentials SET totp_secret = decode('01' || repeat('ab', 60), 'hex')");
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const answer = await api.signIn();
+      expect([answer.statusCode, answer.json().error.details]).toEqual([400, { reason: 'sign-in-failed' }]);
+    }
+
+    expect(logged).not.toContain('identity.break_glass_alert');
+    expect(logged.match(/identity\.authenticator_key_mismatch/g)).toHaveLength(6);
+    expect(logged).toContain(api.id);
+    expect(await rows(api.database.ownerUrl, 'SELECT failed_attempts, locked_until FROM local_credentials')).toEqual([{ failed_attempts: 0, locked_until: null }]);
+    expect((await api.events()).map(({ actor_id, result }) => [actor_id, result])).toEqual(Array.from({ length: 6 }, () => [api.id, 'refused']));
+    expect(await rows(api.database.ownerUrl, "SELECT 1 FROM audit_events WHERE action = 'auth.break_glass.alert'")).toEqual([]);
+  });
+
   it('names no account where none was made', async () => {
     let logged = '';
     const database = await installed();

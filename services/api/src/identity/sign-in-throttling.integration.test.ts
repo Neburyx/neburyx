@@ -73,6 +73,33 @@ describe('an account after repeated failures', () => {
     expect(await api.credentials('sam')).toMatchObject({ locked: true });
   });
 
+  it('is not locked, and not counted, by right passwords and codes that fail only because the key of the authenticators was changed, and the log names the cause', async () => {
+    const api = await running(LOCKING);
+    const sam = await api.account('sam');
+    const person = await api.browser();
+    const [kept] = await api.sql('SELECT encode(totp_secret, $2) AS hex FROM local_credentials WHERE user_id = $1', [sam.id, 'hex']);
+    await api.sql("UPDATE local_credentials SET totp_secret = decode('01' || repeat('ab', 60), 'hex') WHERE user_id = $1", [sam.id]);
+
+    // the same failure as a wrong code gives, four times: one more than the lock takes
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const answer = await person.mfa(await person.login('sam'), codeOf(sam.key));
+      expect([answer.statusCode, answer.json().error.details]).toEqual([400, { reason: 'sign-in-failed' }]);
+      await sam.forgetCode();
+    }
+
+    expect(await api.credentials('sam')).toMatchObject({ count: 0, locked: null });
+    expect(await api.lockouts()).toEqual([]);
+    expect(api.logged()).not.toContain('identity.account_locked');
+    expect(api.logged().match(/identity\.authenticator_key_mismatch/g)).toHaveLength(4);
+    expect(api.logged()).toContain(sam.id);
+    expect(await api.sessions()).toEqual([]);
+    // each refusal is still recorded
+    expect(await api.sql("SELECT actor_id, result FROM audit_events WHERE action = 'auth.signin' AND result = 'refused'")).toEqual(Array.from({ length: 4 }, () => ({ actor_id: sam.id, result: 'refused' })));
+    // with the key back, the same person signs in
+    await api.sql("UPDATE local_credentials SET totp_secret = decode($2, 'hex') WHERE user_id = $1", [sam.id, kept?.['hex']]);
+    expect((await person.mfa(await person.login('sam'), codeOf(sam.key))).statusCode).toBe(204);
+  });
+
   it('is locked by failures that arrive together, with one event', async () => {
     const api = await running(LOCKING);
     await api.account('sam');
@@ -264,6 +291,7 @@ describe('the limits on requests', () => {
       allows: () => true,
       lockout: { attempts: 10, minutes: 15 },
       onLocked: () => Promise.reject(new Error('nothing is locked here')),
+      onAuthenticatorUnopenable: () => undefined,
     };
     // any read would now fail
     await api.sql(`REVOKE SELECT ON users FROM "${api.database.appRole}"`);
