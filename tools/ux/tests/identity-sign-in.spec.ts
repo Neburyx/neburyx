@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
 import { localMfaRequestSchema, meResponseSchema } from '@neburyx/contracts';
+import { expectFocusVisible } from './support/controls.ts';
 import { expectInsideViewport } from './support/regions.ts';
 
 const PERSON = { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Avery Quinn', role: 'administrator' };
@@ -109,6 +110,8 @@ test('signs in with the keyboard and opens the address that was asked for, keepi
   await passwordStep(page);
   await expect(heading(page, 'Enter your code')).toBeVisible();
   await expect(page.getByLabel('Digit 1 of 6')).toBeFocused();
+  await expectFocusVisible(page);
+  await expectInsideViewport(page, { panel: page.locator('.auth-panel'), statement: page.locator('.auth-statement') });
   for (const secret of [PASSWORD, CHALLENGE]) expect(await seen()).not.toContain(secret);
   await typeCode(page, '123456');
   await expect(page).toHaveURL(/\/sources$/);
@@ -125,7 +128,8 @@ test('returns to the password step with one message after a wrong code, and says
   await expect(page.getByRole('alert')).toHaveText(FAILED);
   await expect(page.getByLabel('Sign-in name')).toHaveValue('');
   await expect(page.getByLabel('Password')).toHaveValue('');
-  await expectInsideViewport(page, { panel: page.locator('.auth-panel') });
+  await expectInsideViewport(page, { panel: page.locator('.auth-panel'), statement: page.locator('.auth-statement') });
+  await expectFocusVisible(page);
   state.down = true;
   await passwordStep(page);
   await expect(page.getByRole('alert')).toHaveText(UNAVAILABLE);
@@ -140,7 +144,8 @@ test('says to wait after a limit on the name, that sign-in is unavailable after 
   await expect(page.getByRole('alert')).toHaveText('Too many attempts. Try again in a minute.');
   await expect(page.getByLabel('Sign-in name')).not.toHaveValue('');
   await expect(page.getByLabel('Password')).toHaveValue('');
-  await expectInsideViewport(page, { panel: page.locator('.auth-panel') });
+  await expectInsideViewport(page, { panel: page.locator('.auth-panel'), statement: page.locator('.auth-statement') });
+  await expectFocusVisible(page);
   // the name stayed, so only the password is typed again
   const again = async (): Promise<void> => {
     const password = page.getByLabel('Password');
@@ -205,6 +210,11 @@ test('asks for nothing but who is there while that cannot be told', async ({ pag
   await context.route((url) => url.pathname === '/v1/me', (route) => route.fulfill({ status: 502, body: '' }));
   await page.goto('/sources');
   await expect(page.getByRole('navigation')).toBeVisible();
-  await expect(page.getByRole('button', { name: /try again/i }).first()).toBeVisible();
+  const again = page.getByRole('button', { name: /try again/i }).first();
+  await expect(again).toBeVisible();
+  for (let step = 0; step < 30 && !(await again.evaluate((element) => element === document.activeElement)); step += 1) await page.keyboard.press('Tab');
+  await expect(again).toBeFocused();
+  await expectInsideViewport(page, { navigation: page.getByRole('navigation'), again });
+  await expectFocusVisible(page);
   expect(state.asked.filter((path) => path !== '/v1/me')).toEqual([]);
 });

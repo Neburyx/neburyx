@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { expectFocusVisible } from './support/controls.ts';
 import { APPROXIMATE, boxOf, expectBox, expectInsideViewport } from './support/regions.ts';
 
 const TOKEN = 'synthetic-invite-token-'.padEnd(43, 'x');
@@ -106,7 +107,7 @@ async function fill(page: Page, code: string): Promise<void> {
   await page.keyboard.type(code);
 }
 
-const whole = (page: Page) => expectInsideViewport(page, { panel: page.locator('.auth-panel'), statement: page.locator('.auth-statement') });
+const parts = (page: Page) => ({ panel: page.locator('.auth-panel'), statement: page.locator('.auth-statement') });
 
 /** Walks on with Tab until the focus is there. */
 async function tabTo(page: Page, target: Locator): Promise<void> {
@@ -133,13 +134,15 @@ test('joins from the link with the keyboard, asking for two things and keeping n
   await expect(page.getByRole('heading', { level: 1, name: 'Join Example Bank (synthetic)' })).toBeVisible();
   await expect(page).toHaveURL(/\/invite$/);
   await expect(page.getByRole('img', { name: 'QR code of the authenticator key' })).toBeVisible();
-  await whole(page);
+  await expectInsideViewport(page, parts(page));
+  await expectFocusVisible(page);
   await expectAsDrawn(page);
   await fill(page, '123456');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Your account is ready' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeFocused();
-  await whole(page);
+  await expectInsideViewport(page, parts(page));
+  await expectFocusVisible(page);
   // this state's frame has its panel in the middle
   const ready = await boxOf(page.locator('.auth-panel'));
   expect(Math.abs(ready.y + ready.height / 2 - (page.viewportSize()?.height ?? 0) / 2)).toBeLessThanOrEqual(APPROXIMATE);
@@ -160,19 +163,22 @@ test('says what to fix after a wrong code and a common password, and gives a new
   await expect(page.getByText('That code is not correct. Enter the newest code from your authenticator.')).toBeVisible();
   await expect(page.getByLabel('Digit 1 of 6')).toBeFocused();
   await expect(page.getByLabel('Digit 1 of 6')).toHaveValue('');
-  await whole(page);
+  await expectInsideViewport(page, parts(page));
+  await expectFocusVisible(page);
   await page.keyboard.type('111111');
   await page.keyboard.press('Enter');
   await expect(page.getByText('This password is too common. Choose another one.')).toBeVisible();
   await expect(page.getByLabel('Password', { exact: true })).toBeFocused();
-  await whole(page);
+  await expectInsideViewport(page, parts(page));
+  await expectFocusVisible(page);
   await tabTo(page, page.getByLabel('Digit 1 of 6'));
   await page.keyboard.type('222222');
   await page.keyboard.press('Enter');
   await expect(page.getByText('This setup timed out.')).toBeVisible();
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue(PASSWORD);
   await expect(page.getByLabel('Digit 1 of 6')).toBeFocused();
-  await whole(page);
+  await expectInsideViewport(page, parts(page));
+  await expectFocusVisible(page);
   // with the notice the form still fits the taller window, so the space above it gave way
   if (page.viewportSize()?.height === 900) expect(await page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight)).toBe(0);
 });
@@ -183,8 +189,9 @@ test('shows only that the invite is over, or how to go on, and offers another tr
   await invite(page);
   await expect(page.getByRole('alert').filter({ hasText: UNAVAILABLE })).toBeVisible();
   await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0);
-  await whole(page);
+  await expectInsideViewport(page, parts(page));
   await tabTo(page, page.getByRole('button', { name: 'Try again' }));
+  await expectFocusVisible(page);
   await page.keyboard.press('Enter');
   await expect(finish(page)).toBeVisible();
 
@@ -198,7 +205,7 @@ test('shows only that the invite is over, or how to go on, and offers another tr
   await page.keyboard.press('Enter');
   await expect(page.getByRole('alert').filter({ hasText: DEAD })).toBeVisible();
   await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0);
-  await whole(page);
+  await expectInsideViewport(page, parts(page));
 
   const before = state.asked.length;
   await page.goto('/invite#t=short');
@@ -217,7 +224,8 @@ test('keeps what was typed where a new setup cannot be read, and takes a truncat
   await expect(page.getByRole('alert').filter({ hasText: UNAVAILABLE })).toBeVisible();
   await expect(finish(page)).toBeDisabled();
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue(PASSWORD);
-  await whole(page);
+  await expectInsideViewport(page, parts(page));
+  await expectFocusVisible(page);
   await tabTo(page, page.getByRole('button', { name: 'Try again' }));
   await page.keyboard.press('Enter');
   await expect(page.getByText('This setup timed out.')).toBeVisible();

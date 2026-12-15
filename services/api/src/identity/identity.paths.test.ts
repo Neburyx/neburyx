@@ -1,0 +1,184 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, expect as browserExpect, type Browser, type Page } from '@playwright/test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { stringify } from 'yaml';
+import { rows } from '../testing/database.js';
+import { freePort, installApp } from '../testing/installed-app.js';
+import { keycloakClient, keycloakUser, startKeycloak, type KeycloakRealm } from '../testing/keycloak.js';
+import { startPostgres, type TestPostgres } from '../testing/postgres.js';
+import { codeAt } from '../testing/sign-in-rig.js';
+import { exportDirectory, webRoot } from '../testing/start-api.js';
+import { TOTP_ENVIRONMENT, USER_BASED } from '../testing/totp-key.js';
+import { totpStepAt } from '@neburyx/ee-auth/testing';
+
+const BUILT_WEB = fileURLToPath(new URL('../../../../apps/web/dist', import.meta.url));
+const CLIENT = keycloakClient('neburyx');
+const INES = keycloakUser('ines', 'neburyx-investigators');
+const NORA = keycloakUser('nora', 'another-team');
+const REALM: KeycloakRealm = { name: 'paths', clients: [CLIENT], users: [INES, NORA] };
+const PASSWORD = 'a synthetic passphrase that nobody uses';
+const ADA = { login: 'ada.example', name: 'Ada Example' };
+const WAIT = { timeout: 30_000 };
+
+const folder = mkdtempSync(join(tmpdir(), 'paths-test-'));
+const stoppers: Array<() => Promise<void>> = [];
+let postgres: TestPostgres | undefined;
+let keycloak: Awaited<ReturnType<typeof startKeycloak>> | undefined;
+let browser: Browser | undefined;
+let port: number;
+let ending = false;
+let current = 0;
+
+beforeAll(async () => {
+  port = await freePort();
+  keycloak = await startKeycloak([REALM], { redirectUri: `http://localhost:${port}/v1/auth/oidc/callback`, postLogoutRedirectUri: `http://localhost:${port}/signin` });
+  postgres = await startPostgres();
+  const chrome = process.env['NEBURYX_UX_CHROME'];
+  browser = await chromium.launch(chrome === undefined ? {} : { executablePath: chrome });
+});
+beforeEach(() => {
+  ending = false;
+  current += 1;
+});
+afterEach(async () => {
+  ending = true;
+  for (const stop of [...stoppers].reverse()) {
+    await stop();
+    stoppers.splice(stoppers.indexOf(stop), 1);
+  }
+});
+afterAll(async () => {
+  const steps: Array<() => unknown> = [...stoppers.splice(0).reverse(), () => browser?.close(), () => keycloak?.stop(), () => postgres?.stop(), ...[webRoot, dirname(exportDirectory), folder].map((path) => () => rmSync(path, { recursive: true, force: true }))];
+  const failed: unknown[] = [];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (error) {
+      failed.push(error);
+    }
+  }
+  if (failed.length > 0) throw new AggregateError(failed, 'the test left something behind');
+});
+
+/** The application of an installation, as an operator runs it, serving the built web client. */
+async function installation(name: string, auth: Record<string, unknown>, environment: Readonly<Record<string, string>>) {
+  if (postgres === undefined) throw new Error('the installation is made inside a test');
+  const mine = current;
+  const file = join(folder, `${name}.yaml`);
+  writeFileSync(file, stringify({ sources: [], auth, server: { public_url: `http://localhost:${port}` } }));
+  const owner = { register: (stop: () => Promise<void>) => void stoppers.push(stop), mayStart: () => !ending && mine === current };
+  return installApp({ folder, port, database: await postgres.newDatabase(), mappingFile: file, environment, webFiles: BUILT_WEB, owner });
+}
+
+async function newPage(): Promise<Page> {
+  if (browser === undefined) throw new Error('the browser is used inside a test');
+  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  page.setDefaultTimeout(WAIT.timeout);
+  return page;
+}
+
+const heading = (page: Page, name: string | RegExp) => page.getByRole('heading', { level: 1, name });
+const signOutOf = async (page: Page, person: string) => {
+  await page.getByRole('region', { name: 'Identity' }).getByRole('button', { name: new RegExp(person) }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+};
+
+describe('in user-based mode, in a real browser', () => {
+  it('takes a person invited by the host command from the link to the workspace, and out again', async () => {
+    const app = await installation('users', USER_BASED, TOTP_ENVIRONMENT);
+    const printed = app.command('admin', 'invite', '--role', 'investigator', '--name', ADA.name, ADA.login);
+    const link = /^(http\S+\/invite#t=\S+)$/m.exec(printed)?.[1];
+    if (link === undefined) throw new Error('the command printed no link');
+    const page = await newPage();
+
+    await page.goto(link);
+    await browserExpect(heading(page, /^Join /)).toBeVisible();
+    const key = ((await page.locator('.invite-key').textContent()) ?? '').replace(/\s/g, '');
+    expect(key).toMatch(/^[A-Z2-7]{16,}$/);
+    await page.getByLabel('Password', { exact: true }).focus();
+    await page.keyboard.type(PASSWORD);
+    await page.keyboard.press('Tab');
+    await page.keyboard.type(PASSWORD);
+    await page.keyboard.press('Tab');
+    const setUp = totpStepAt(new Date());
+    await page.keyboard.type(codeAt(key, setUp));
+    await page.keyboard.press('Enter');
+    await browserExpect(page.getByRole('heading', { name: 'Your account is ready' })).toBeVisible();
+    await page.getByRole('button', { name: 'Sign in' }).click();
+
+    // the sign-in: the password, then a code of a later time step than the one that set the authenticator up
+    await browserExpect(heading(page, 'Sign in')).toBeVisible();
+    await page.getByLabel('Sign-in name').fill(ADA.login);
+    await page.getByLabel('Password').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByLabel('Digit 1 of 6').focus();
+    await page.keyboard.type(codeAt(key, setUp + 1));
+    await page.keyboard.press('Enter');
+    await browserExpect(page.getByRole('navigation')).toBeVisible();
+    await browserExpect(page.getByRole('region', { name: 'Identity' })).toContainText(ADA.name);
+    expect(await rows(app.database.ownerUrl, "SELECT login_name, role FROM users WHERE login_name = 'ada.example'")).toEqual([{ login_name: ADA.login, role: 'investigator' }]);
+
+    await signOutOf(page, ADA.name);
+    await browserExpect(heading(page, 'Sign in')).toBeVisible();
+    await page.reload();
+    await browserExpect(heading(page, 'Sign in')).toBeVisible();
+    await browserExpect(page.getByRole('navigation')).toHaveCount(0);
+    expect(await rows(app.database.ownerUrl, 'SELECT revoked_at IS NOT NULL AS ended FROM sessions')).toEqual([{ ended: true }]);
+  });
+});
+
+describe('in single sign-on mode, against Keycloak, in a real browser', () => {
+  const sso = (issuer: string) => ({ mode: 'sso', sso: { issuer, client_id: CLIENT.clientId, client_secret_env: 'OIDC_CLIENT_SECRET', roles: { investigator: ['neburyx-investigators'] } } });
+  const start = async () => {
+    if (keycloak === undefined) throw new Error('the provider is used inside a test');
+    return installation('sso', sso(keycloak.issuer(REALM)), { OIDC_CLIENT_SECRET: CLIENT.clientSecret });
+  };
+  const atProvider = async (page: Page, person: { readonly username: string; readonly password: string }) => {
+    await page.getByRole('button', { name: 'Continue with single sign-on' }).click();
+    await page.locator('#username').fill(person.username);
+    await page.locator('#password').fill(person.password);
+    await page.locator('#kc-login').click();
+  };
+
+  it('takes a person of a mapped group to the workspace and out through the provider’s end-session page', async () => {
+    const app = await start();
+    const endSession = `${keycloak?.issuer(REALM) ?? ''}/protocol/openid-connect/logout`;
+    const page = await newPage();
+    await page.goto(app.origin);
+    await browserExpect(heading(page, 'Sign in')).toBeVisible();
+    await atProvider(page, INES);
+    await browserExpect(page.getByRole('navigation')).toBeVisible();
+
+    const visited: string[] = [];
+    page.on('framenavigated', (frame) => frame === page.mainFrame() && visited.push(frame.url()));
+    await signOutOf(page, INES.username);
+    // the provider asks to confirm where it was not given the token of the person, and sends the browser back
+    await page.waitForURL((url) => url.href.startsWith(endSession));
+    const confirm = page.locator('#kc-logout');
+    if ((await confirm.count()) > 0) await confirm.click();
+    await page.waitForURL(`${app.origin}/signin`);
+    const atEnd = visited.findIndex((address) => address.startsWith(endSession));
+    expect(atEnd, visited.join(' ')).toBeGreaterThanOrEqual(0);
+    expect(visited.findIndex((address) => address === `${app.origin}/signin`)).toBeGreaterThan(atEnd);
+    await browserExpect(heading(page, 'Sign in')).toBeVisible();
+    await page.reload();
+    await browserExpect(heading(page, 'Sign in')).toBeVisible();
+    await browserExpect(page.getByRole('navigation')).toHaveCount(0);
+    // the browser's own cookies are asked, and the application answers nobody
+    expect((await page.request.get(`${app.origin}/v1/me`)).status()).toBe(401);
+    expect(await rows(app.database.ownerUrl, "SELECT revoked_at IS NOT NULL AS ended FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.issuer <> 'local'")).toEqual([{ ended: true }]);
+  });
+
+  it('shows a person of no mapped group the no-access state and nothing else', async () => {
+    const app = await start();
+    const page = await newPage();
+    await page.goto(app.origin);
+    await atProvider(page, NORA);
+    await browserExpect(heading(page, 'Signed in · no role')).toBeVisible();
+    await browserExpect(page.getByRole('navigation')).toHaveCount(0);
+    expect(await rows(app.database.ownerUrl, "SELECT role FROM users WHERE issuer <> 'local'")).toEqual([{ role: null }]);
+  });
+});

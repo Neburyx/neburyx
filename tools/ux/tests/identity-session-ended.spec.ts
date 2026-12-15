@@ -1,5 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { meResponseSchema } from '@neburyx/contracts';
+import { expectFocusVisible } from './support/controls.ts';
+import { expectInsideViewport } from './support/regions.ts';
 import { canvasOf, grabbablePoint, openWithDraft } from './support/workspace.ts';
 
 const PERSON = { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Avery Quinn', role: 'administrator' };
@@ -39,9 +41,13 @@ async function deployment(context: BrowserContext): Promise<Server> {
 }
 
 async function signInAgain(page: Page): Promise<void> {
-  await page.getByLabel('Sign-in name').fill('avery.quinn');
-  await page.getByLabel('Password').fill('synthetic passphrase for tests');
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByLabel('Sign-in name')).toBeFocused();
+  await page.keyboard.type('avery.quinn');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('synthetic passphrase for tests');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(page.getByLabel('Digit 1 of 6')).toBeFocused();
   await page.keyboard.type('123456');
   await page.keyboard.press('Enter');
@@ -78,6 +84,8 @@ test('says that a session revoked during work has ended, drops the unsaved work,
   await expect(page).toHaveURL(/\/signin$/);
   await expect(page.getByText('Your session ended.')).toBeVisible();
   await expect(canvasOf(page)).toHaveCount(0);
+  await expectInsideViewport(page, { panel: page.locator('.auth-panel'), notice: page.getByText('Your session ended.') });
+  await expectFocusVisible(page);
   await signInAgain(page);
   await expect(page).toHaveURL((url) => url.pathname === address);
   await expect(canvasOf(page)).toBeVisible();
@@ -110,6 +118,8 @@ test('says the same when the session is gone as an answer of the assistant is as
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/signin$/);
   await expect(page.getByText('Your session ended.')).toBeVisible();
+  await expectInsideViewport(page, { panel: page.locator('.auth-panel'), notice: page.getByText('Your session ended.') });
+  await expectFocusVisible(page);
   await signInAgain(page);
   await expect(page).toHaveURL((url) => url.pathname === address);
 });

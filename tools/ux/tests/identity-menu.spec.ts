@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expectFocusVisible } from './support/controls.ts';
 import { boxOf, expectInsideViewport } from './support/regions.ts';
 import { canvasOf, openWithDraft, positions } from './support/workspace.ts';
 
@@ -61,6 +62,7 @@ test('shows who is signed in, opens the menu above the block by keyboard and ret
   expect(menuBox.x).toBe(blockBox.x + 8);
   expect(Math.round(blockBox.y - (menuBox.y + menuBox.height))).toBe(8);
   await expectInsideViewport(page, { menu });
+  await expectFocusVisible(page);
   // one item: the arrows go round to it
   for (const key of ['ArrowDown', 'ArrowUp']) {
     await page.keyboard.press(key);
@@ -96,6 +98,21 @@ test('shows the initials on the workspace rail, whose menu stands beside it insi
   await page.keyboard.press('Escape');
   await expect(initials).toBeFocused();
   await expect(initials).toHaveCSS('border-top-width', '0px');
+});
+
+test('opens the menu on the workspace rail by keyboard, inside the window, and closes it with Escape', async ({ page, context }) => {
+  await signedIn(context);
+  await openWithDraft(page, IDS, (index) => ({ x: index * 100, y: index * 50 }));
+  await page.reload();
+  const initials = page.getByRole('button', { name: 'Avery Quinn' });
+  await initials.focus();
+  await page.keyboard.press('Enter');
+  await expect(signOut(page)).toBeFocused();
+  await expectInsideViewport(page, { menu: page.locator('.identity-menu') });
+  await expectFocusVisible(page);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.identity-menu')).toHaveCount(0);
+  await expect(initials).toBeFocused();
 });
 
 test('keeps the rail menu inside the window where a sign-out did not work', async ({ page, context }) => {
@@ -138,10 +155,13 @@ test('says that a sign-out did not work and keeps the person signed in', async (
   const sessions = await signedIn(context);
   sessions.failing = true;
   await page.goto('/');
-  await block(page).click();
-  await signOut(page).click();
+  await block(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(signOut(page)).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(page.getByRole('alert').filter({ hasText: FAILED })).toBeVisible();
   await expectInsideViewport(page, { menu: page.locator('.identity-menu') });
+  await expectFocusVisible(page);
   await expect(page).toHaveURL(/\/$/);
   await expect(block(page)).toBeVisible();
 });
@@ -282,9 +302,13 @@ test('with single sign-on, ends the session first, goes on to the provider and l
   await openWithDraft(page, IDS, (index) => ({ x: index * 100, y: index * 50 }));
   await page.reload();
   await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', String(IDS.length));
-  await page.getByRole('button', { name: 'Avery Quinn' }).click();
+  await page.getByRole('button', { name: 'Avery Quinn' }).focus();
+  await page.keyboard.press('Enter');
   await expect(page.getByRole('menuitem')).toHaveCount(1);
-  await signOut(page).click();
+  await expect(signOut(page)).toBeFocused();
+  await expectInsideViewport(page, { menu: page.locator('.identity-menu') });
+  await expectFocusVisible(page);
+  await page.keyboard.press('Enter');
 
   await expect(page).toHaveURL(/\/v1\/auth\/oidc\/logout$/);
   expect(visited).toEqual([undefined]);

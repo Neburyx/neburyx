@@ -124,10 +124,72 @@ The time the password step takes is not checked by a test; it is measured on the
 | No secret of any flow is in a log, an audit event or a table | user-based | `services/api/src/identity/secrets.integration.test.ts` | is no password, code, key, link, session, challenge or proof in any log line, audit event, diagnostic or table |
 | No secret of any flow is in a log, an audit event or a table | SSO | `services/api/src/identity/secrets.integration.test.ts` | is no client secret, state, nonce, verifier, session token, key, password or code in any log line, audit event, diagnostic or table |
 | No password, code, token or cookie is in a row or a log line | SSO | `services/api/src/identity/secrets.integration.test.ts` | is no client secret, state, nonce, verifier, session token, key, password or code in any log line, audit event, diagnostic or table |
+| Single sign-on maps the provider’s groups to roles | SSO | `services/api/src/identity/sso-sign-in.integration.test.ts` | is, for %s, %s |
+| Single sign-on maps the provider’s groups to roles | SSO | `services/api/src/identity/sso-sign-in.integration.test.ts` | is read from the configured claim |
+| Single sign-on maps the provider’s groups to roles | SSO | `services/api/src/identity/sso-sign-in.integration.test.ts` | is recorded when it changes, and not when it stays |
+| Single sign-on maps the provider’s groups to roles | SSO | `ee/auth/src/sso/role.test.ts` | is read from the configured claim alone |
+| Single sign-on maps the provider’s groups to roles | SSO | `ee/auth/src/sso/role.test.ts` | is none when no group is mapped to a role |
+| Single sign-on checks issuer, audience, nonce, signature, state and lifetime | SSO | `services/api/src/identity/sso-sign-in.integration.test.ts` | refuses an ID token with the fault %s |
+| Single sign-on checks issuer, audience, nonce, signature, state and lifetime | SSO | `services/api/src/identity/sso-sign-in.integration.test.ts` | refuses a callback without the cookie of its browser, or with another’s, and leaves the sign-in usable |
+| Single sign-on checks issuer, audience, nonce, signature, state and lifetime | SSO | `services/api/src/identity/sso-sign-in.integration.test.ts` | uses a state once, also when two callbacks come at once |
+| Single sign-on checks issuer, audience, nonce, signature, state and lifetime | SSO | `services/api/src/identity/sso-sign-in.integration.test.ts` | knows nothing of a sign-in after ten minutes |
+| Single sign-on checks issuer, audience, nonce, signature, state and lifetime | SSO | `ee/auth/src/sso/provider.test.ts` | is not built where the setting is the address of the metadata and names another issuer than it |
+| Single sign-on checks issuer, audience, nonce, signature, state and lifetime | SSO | `ee/auth/src/sso/provider.test.ts` | refuses one %s |
+| The session token is only in the cookie, stored hashed and revocable, and every change needs its proof | SSO | `services/api/src/identity/sso-sign-in.integration.test.ts` | signs in a new person with no role, who may see themselves and sign out and nothing else |
+| The session token is only in the cookie, stored hashed and revocable, and every change needs its proof | SSO | `ee/auth/src/sessions/token.test.ts` | is stored as its SHA-256 |
+| The session token is only in the cookie, stored hashed and revocable, and every change needs its proof | SSO | `services/api/src/identity/sso-sign-in.integration.test.ts` | changes nothing for a person signed in through the provider until the request shows the proof of the session |
+| Single sign-on checks issuer, audience, nonce, signature, state and lifetime | SSO | `services/api/src/identity/sso-sign-in.integration.test.ts` | refuses a callback with %s |
+
+## Screens
+
+Each screen or state names the browser test that completes it with the keyboard alone at 1440 and 1280 wide. The check of this register reads the spec: its file is in the list of specs that run at both widths, and the test calls `expectInsideViewport` (nothing is cut off) and `expectFocusVisible` (the focus outline of the tokens is drawn). A screen of the plan that is not here is in the table after this one.
+
+| Screen | Mode | File | Test |
+|---|---|---|---|
+| The sign-in page, its password and code steps | user-based | `tools/ux/tests/identity-sign-in.spec.ts` | signs in with the keyboard and opens the address that was asked for |
+| The sign-in page after a wrong code, and when sign-in is unavailable | user-based | `tools/ux/tests/identity-sign-in.spec.ts` | returns to the password step with one message after a wrong code |
+| The sign-in page after a limit on the name or on everyone | user-based | `tools/ux/tests/identity-sign-in.spec.ts` | says to wait after a limit on the name |
+| The sign-in page after a session ended | user-based | `tools/ux/tests/identity-session-ended.spec.ts` | says that a session revoked during work has ended |
+| The sign-in page of single sign-on | SSO | `tools/ux/tests/identity-sso.spec.ts` | sends a signed-out person to the provider by keyboard |
+| The single sign-on notices of a return that did not complete, timed out or found it busy | SSO | `tools/ux/tests/identity-sso.spec.ts` | says what the return from the provider said |
+| The signed-in state of a person with no role | SSO | `tools/ux/tests/identity-sso.spec.ts` | shows a person with no role who they are |
+| The sign-in page after a session ended, with single sign-on | SSO | `tools/ux/tests/identity-sso.spec.ts` | says on this page that a session ended while working |
+| The invite page and its account-ready state | user-based | `tools/ux/tests/identity-invite.spec.ts` | joins from the link with the keyboard |
+| The invite page, its refusals of a code and a common password | user-based | `tools/ux/tests/identity-invite.spec.ts` | says what to fix after a wrong code and a common password |
+| The invite page where the invite is over or cannot be opened | user-based | `tools/ux/tests/identity-invite.spec.ts` | shows only that the invite is over |
+| The reset-password page | user-based | `tools/ux/tests/identity-recovery.spec.ts` | resets the password from the link with the keyboard |
+| The reset-authenticator page | user-based | `tools/ux/tests/identity-recovery.spec.ts` | replaces the authenticator from the link with the keyboard |
+| The recovery pages, their refusals of a code and a common password | user-based | `tools/ux/tests/identity-recovery.spec.ts` | says what to fix after a wrong code and a common password |
+| The recovery pages where the link is over or cannot be opened | user-based | `tools/ux/tests/identity-recovery.spec.ts` | shows only that the link is over |
+| The identity menu | user-based | `tools/ux/tests/identity-menu.spec.ts` | shows who is signed in, opens the menu above the block by keyboard |
+| The identity menu, with single sign-on | SSO | `tools/ux/tests/identity-menu.spec.ts` | with single sign-on, ends the session first |
+| The change-password dialog and its Account entry | user-based | `tools/ux/tests/identity-password.spec.ts` | offers Account above Sign out and opens the dialog by keyboard |
+| The change-password dialog, with the password changed | user-based | `tools/ux/tests/identity-password.spec.ts` | changes the password by keyboard |
+| The change-password dialog, under a refused field | user-based | `tools/ux/tests/identity-password.spec.ts` | says under its field what was refused |
+| The change-password dialog, with a refusal above the fields | user-based | `tools/ux/tests/identity-password.spec.ts` | above the fields and stays signed in |
+| The reset-authenticator page, its refusal of the current password and its new key | user-based | `tools/ux/tests/identity-recovery.spec.ts` | says a wrong current password under its field |
+| The sign-in page while who is signed in cannot be told | user-based | `tools/ux/tests/identity-sign-in.spec.ts` | asks for nothing but who is there while that cannot be told |
+| The identity menu on the workspace rail | user-based | `tools/ux/tests/identity-menu.spec.ts` | opens the menu on the workspace rail by keyboard |
+| The identity menu after a sign-out that did not work | user-based | `tools/ux/tests/identity-menu.spec.ts` | says that a sign-out did not work |
+| The break-glass sign-in page, its password step | SSO | `tools/ux/tests/identity-break-glass.spec.ts` | at its address, with its warning and no way to single sign-on |
+| The break-glass sign-in page, its code step | SSO | `tools/ux/tests/identity-break-glass.spec.ts` | goes to the code step of |
+| The identity menu of the break-glass account | SSO | `tools/ux/tests/identity-break-glass.spec.ts` | signs in with a code, opens the application, and the menu offers Account and Sign out |
+| The break-glass sign-in page after a sign-out | SSO | `tools/ux/tests/identity-break-glass.spec.ts` | signs out to its own page and never asks the identity provider |
+| The break-glass sign-in page after a session ended | SSO | `tools/ux/tests/identity-break-glass.spec.ts` | says that a session revoked during work has ended, at its own page |
+| The break-glass sign-in page after a failed sign-in | SSO | `tools/ux/tests/identity-break-glass.spec.ts` | says that sign-in failed, for a wrong code |
+| The break-glass sign-in page asking to wait at the password step | SSO | `tools/ux/tests/identity-break-glass.spec.ts` | asks to wait a few seconds between the password and Continue |
+| The break-glass sign-in page asking to wait at the code step | SSO | `tools/ux/tests/identity-break-glass.spec.ts` | asks to wait a few seconds under the code |
+| The break-glass sign-in page when sign-in is unavailable | SSO | `tools/ux/tests/identity-break-glass.spec.ts` | says that sign-in is unavailable when the server is busy |
+| The change-password dialog, with the line for a change too soon after the last | SSO | `tools/ux/tests/identity-password.spec.ts` | says a change too soon after the last above the fields |
+
+## Pending screens
+
+| Screen | Mode | Missing |
+|---|---|---|
 
 ## Run once per epic
 
-Runs that need more than CI has. Each row names the run that was made: a date, the commit and the image. The run against a real identity provider is `pnpm test:identity:keycloak` (needs Docker and `openssl`).
+Runs that need more than CI has. Each row names the run that was made: a date, the commit and each image the run used. The run against a real identity provider is `pnpm test:identity:keycloak` (needs Docker and `openssl`); the two paths in a real browser are `pnpm test:identity:paths` (needs Docker and the browser of `pnpm test:ux`).
 
 | Case | Mode | File | Test | Recorded run |
 |---|---|---|---|---|
@@ -139,8 +201,4 @@ Runs that need more than CI has. Each row names the run that was made: a date, t
 
 | Case | Mode | Missing |
 |---|---|---|
-| Single sign-on maps the provider’s groups to roles | SSO | single sign-on and the group mapping |
-| Single sign-on checks issuer, audience, nonce, signature, state and lifetime | SSO | single sign-on |
 | Sign-in and sign-out work in a real browser against the real application | both | single sign-on and the run of the two paths |
-| Every identity screen is usable by keyboard at laptop size | both | the screens session ended, no access and break-glass, and the menu with single sign-on, with their browser tests |
-| The session token is only in the cookie, stored hashed and revocable, and every change needs its proof | SSO | single sign-on |

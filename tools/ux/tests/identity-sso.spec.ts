@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { meResponseSchema, ssoLoginRequestSchema } from '@neburyx/contracts';
+import { expectFocusVisible } from './support/controls.ts';
 import { expectInsideViewport } from './support/regions.ts';
 
 const PERSON = { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Maya Chen', role: null };
@@ -63,6 +64,7 @@ test('sends a signed-out person to the provider by keyboard, for the page they a
   await expect(page.getByText('Example Bank (synthetic)')).toBeVisible();
   await expect(page.getByText('Enterprise', { exact: true })).toHaveCount(0);
   await expectInsideViewport(page, parts(page));
+  await expectFocusVisible(page);
   expect(state.asked.filter((path) => path !== '/v1/me' && path !== '/v1/auth/sign-in')).toEqual([]);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new RegExp(`${AT_PROVIDER}$`));
@@ -80,6 +82,7 @@ for (const [outcome, title] of [['failed', 'Sign-in did not complete'], ['timeou
     await expect(page.getByText('Not signed in.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeFocused();
     await expectInsideViewport(page, parts(page));
+    await expectFocusVisible(page);
     await page.keyboard.press('Enter');
     await expect(page.getByText(reference(1))).toBeVisible();
     await expect(page.getByText(reference(0))).toHaveCount(0);
@@ -100,6 +103,7 @@ test('shows a person with no role who they are, asks for nothing else and signs 
   expect(state.asked.filter((path) => !/^\/v1\/(me$|auth\/)/.test(path))).toEqual([]);
   const signOut = page.getByRole('button', { name: 'Sign out' });
   await expect(signOut).toBeFocused();
+  await expectFocusVisible(page);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/v1\/auth\/oidc\/logout$/);
   expect(state.person).toBeUndefined();
@@ -117,4 +121,6 @@ test('says on this page that a session ended while working', async ({ page, cont
   await expect(page).toHaveURL(/\/signin$/);
   await expect(page.getByText('Your session ended.')).toBeVisible();
   await expect(proceed(page)).toBeFocused();
+  await expectInsideViewport(page, parts(page));
+  await expectFocusVisible(page);
 });

@@ -1,7 +1,8 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { localMfaRequestSchema, meResponseSchema } from '@neburyx/contracts';
+import { expectFocusVisible } from './support/controls.ts';
 import { expectInsideViewport } from './support/regions.ts';
-import { canvasOf, grabbablePoint, openWithDraft } from './support/workspace.ts';
+import { canvasOf, grabbablePoint, openWithDraft, tabTo } from './support/workspace.ts';
 
 const PERSON = { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Emergency administrator', role: 'administrator', localAccount: true };
 const NAME = 'emergency.admin';
@@ -82,10 +83,22 @@ const heading = (page: Page, name: string) => page.getByRole('heading', { level:
 const kept = (page: Page) => page.evaluate(() => JSON.stringify([window.localStorage, window.sessionStorage, window.history.state, window.location.href]));
 const providerPaths = (state: Deployment) => state.asked.filter((path) => path.startsWith('/v1/auth/oidc/'));
 
+/** The name and the password by keyboard, over whatever the fields hold, and Enter on Continue. */
 async function passwordStep(page: Page): Promise<void> {
-  await page.getByLabel('Sign-in name').fill(NAME);
-  await page.getByLabel('Password').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel('Sign-in name').focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type(NAME);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type(PASSWORD);
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeFocused();
+  await page.keyboard.press('Enter');
+}
+
+async function openMenu(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /Emergency administrator/ }).first().focus();
+  await page.keyboard.press('Enter');
 }
 
 async function codeStep(page: Page, code = '123456'): Promise<void> {
@@ -104,9 +117,12 @@ test('draws frame 44 at its address, with its warning and no way to single sign-
   await expect(page.getByRole('button', { name: /single sign-on/i })).toHaveCount(0);
   await expect(page.getByText(/managed by your organization/)).toHaveCount(0);
   await expectInsideViewport(page, { card: page.locator('.auth-plain-card') });
+  await page.getByLabel('Sign-in name').focus();
+  await expectFocusVisible(page);
   const before = await kept(page);
-  await page.getByLabel('Sign-in name').fill(NAME);
-  await page.getByLabel('Password').fill(PASSWORD);
+  await page.keyboard.type(NAME);
+  await page.keyboard.press('Tab');
+  await page.keyboard.type(PASSWORD);
   expect(await kept(page)).toBe(before);
   expect(state.asked.filter((path) => path.startsWith('/v1/auth/local/'))).toEqual([]);
 });
@@ -136,7 +152,10 @@ test('goes to the code step of frame 44a, which keeps its title and warning, and
   await expect(page.getByText('Every sign-in here is recorded in the audit log and shown to administrators.')).toBeVisible();
   await expect(page.getByText('Step 2 of 2. Open your authenticator app and type the 6-digit code.')).toBeVisible();
   await expectInsideViewport(page, { card: page.locator('.auth-plain-card') });
-  await page.getByRole('button', { name: 'Back to the sign-in name and password' }).click();
+  await expectFocusVisible(page);
+  await tabTo(page, page.getByRole('button', { name: 'Back to the sign-in name and password' }));
+  await expectFocusVisible(page);
+  await page.keyboard.press('Enter');
   await expect(page.getByLabel('Sign-in name')).toBeFocused();
 });
 
@@ -146,8 +165,10 @@ test('signs in with a code, opens the application, and the menu offers Account a
   await passwordStep(page);
   await codeStep(page);
   await expect(page).toHaveURL(/\/$/);
-  await page.getByRole('button', { name: /Emergency administrator/ }).first().click();
+  await openMenu(page);
   await expect(page.getByRole('menuitem')).toHaveText(['Account', 'Sign out']);
+  await expectInsideViewport(page, { menu: page.locator('.identity-menu') });
+  await expectFocusVisible(page);
   expect(providerPaths(state)).toEqual([]);
 });
 
@@ -156,10 +177,15 @@ test('signs out to its own page and never asks the identity provider, which may 
   await page.goto('/signin/local');
   await passwordStep(page);
   await codeStep(page);
-  await page.getByRole('button', { name: /Emergency administrator/ }).first().click();
-  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await openMenu(page);
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeFocused();
+  await expectFocusVisible(page);
+  await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/signin\/local$/);
   await expect(heading(page, 'Emergency sign-in')).toBeVisible();
+  await expectInsideViewport(page, { card: page.locator('.auth-plain-card') });
+  await expectFocusVisible(page);
   expect(providerPaths(state)).toEqual([]);
 });
 
@@ -197,6 +223,7 @@ test('says that a session revoked during work has ended, at its own page, with n
   await expect(page.getByText('Sign in again to continue.')).toBeVisible();
   await expect(heading(page, 'Emergency sign-in')).toBeVisible();
   await expectInsideViewport(page, { card: page.locator('.auth-plain-card') });
+  await expectFocusVisible(page);
   // signing in again opens the work that was open
   await passwordStep(page);
   await codeStep(page);
@@ -217,6 +244,7 @@ test('says that sign-in failed, for a wrong code and for an address it does not 
   await expect(page.getByLabel('Sign-in name')).toHaveValue('');
   await expect(page.getByLabel('Password')).toHaveValue('');
   await expectInsideViewport(page, { card: page.locator('.auth-plain-card') });
+  await expectFocusVisible(page);
 });
 
 test('asks to wait a few seconds between the password and Continue at the password step, clearing the password and keeping the name (frame 44c)', async ({ page, context }) => {
@@ -237,6 +265,7 @@ test('asks to wait a few seconds between the password and Continue at the passwo
   expect(notice.y).toBeGreaterThan(password.y + password.height);
   expect(continueButton.y).toBeGreaterThan(notice.y + notice.height);
   await expectInsideViewport(page, { card: page.locator('.auth-plain-card') });
+  await expectFocusVisible(page);
 });
 
 test('asks to wait a few seconds under the code at the code step, which stays, with the code cleared (frame 44b)', async ({ page, context }) => {
@@ -249,6 +278,7 @@ test('asks to wait a few seconds under the code at the code step, which stays, w
   await expect(page.getByLabel('Digit 1 of 6')).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   await expectInsideViewport(page, { card: page.locator('.auth-plain-card') });
+  await expectFocusVisible(page);
 });
 
 test('says that sign-in is unavailable when the server is busy', async ({ page, context }) => {
@@ -257,4 +287,6 @@ test('says that sign-in is unavailable when the server is busy', async ({ page, 
   state.refuse.login = 'busy';
   await passwordStep(page);
   await expect(page.getByRole('alert').filter({ hasText: UNAVAILABLE })).toBeVisible();
+  await expectInsideViewport(page, { card: page.locator('.auth-plain-card') });
+  await expectFocusVisible(page);
 });

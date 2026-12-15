@@ -1,7 +1,8 @@
 import { ERROR_TABLE, INVALID_REQUEST_ENTRIES, type ErrorCode, type InvalidRequestReason } from '@neburyx/contracts';
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
+import { expectFocusVisible } from './support/controls.ts';
 import { boxOf, expectInsideViewport } from './support/regions.ts';
-import { canvasOf, openWithDraft, positions } from './support/workspace.ts';
+import { canvasOf, openWithDraft, positions, tabTo } from './support/workspace.ts';
 
 const PERSON = { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Avery Quinn', role: 'administrator', localAccount: true };
 const IDS = ['AC-1', 'AC-2', 'AC-3'];
@@ -20,6 +21,8 @@ interface Server {
   /** How the next changes are answered; `undefined` accepts them. */
   refuse: { readonly status: number; readonly code: ErrorCode; readonly reason?: string } | 'cut' | undefined;
   readonly changes: unknown[];
+  /** Single sign-on, where only the emergency account has a password of its own. */
+  mode: 'user_based' | 'sso';
 }
 
 /** A refusal as the server words it: the client takes no other sentence. */
@@ -28,7 +31,7 @@ function refusal(route: Route, status: number, code: ErrorCode, reason?: string)
   return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error: { code, message, retryable, traceId: 'ux', ...(reason === undefined ? {} : { details: { reason } }) } }) });
 }
 
-const server = (): Server => ({ proof: 'proof-1', signedIn: true, otherDevice: true, refuse: undefined, changes: [] });
+const server = (): Server => ({ proof: 'proof-1', signedIn: true, otherDevice: true, refuse: undefined, changes: [], mode: 'user_based' });
 
 /** Stands for a deployment where people sign in with a password, over the support server. */
 async function browser(context: BrowserContext, state: Server, device: 'this' | 'other' = 'this'): Promise<void> {
@@ -39,9 +42,9 @@ async function browser(context: BrowserContext, state: Server, device: 'this' | 
     if (!live()) return refusal(route, 401, 'UNAUTHENTICATED');
     const response = await route.fetch();
     const body = (await response.json()) as { sources: unknown };
-    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': device === 'this' ? state.proof : 'other' }, body: JSON.stringify({ ...body, principal: PERSON, edition: 'enterprise', identityMode: 'user_based' }) });
+    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': device === 'this' ? state.proof : 'other' }, body: JSON.stringify({ ...body, principal: PERSON, edition: 'enterprise', identityMode: state.mode }) });
   });
-  await context.route((url) => url.pathname === '/v1/auth/sign-in', (route) => route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'before' }, body: JSON.stringify({ identityMode: 'user_based', organization: 'Example Bank (synthetic)', syntheticData: true }) }));
+  await context.route((url) => url.pathname === '/v1/auth/sign-in', (route) => route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'before' }, body: JSON.stringify({ identityMode: state.mode, organization: 'Example Bank (synthetic)', syntheticData: true }) }));
   await context.route((url) => url.pathname === '/v1/me/password', (route) => {
     if (!live()) return refusal(route, 401, 'UNAUTHENTICATED');
     if (route.request().headers()['x-neburyx-proof'] !== state.proof) return refusal(route, 403, 'ACCESS_DENIED');
@@ -64,18 +67,23 @@ const firstDigit = (page: Page) => dialog(page).getByLabel('Digit 1 of 6');
 const change = (page: Page) => dialog(page).getByRole('button', { name: 'Change password' });
 
 async function openDialog(page: Page): Promise<void> {
-  await block(page).click();
-  await account(page).click();
+  await block(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(account(page)).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(current(page)).toBeFocused();
 }
 
-/** Fills the form by keyboard, from the current password on. */
+/** Fills the form by keyboard alone, from the current password on. */
 async function typeAll(page: Page, repeated = NEXT): Promise<void> {
-  await current(page).fill(CURRENT);
-  await firstDigit(page).focus();
+  await expect(current(page)).toBeFocused();
+  await page.keyboard.type(CURRENT);
+  await tabTo(page, firstDigit(page));
   await page.keyboard.type(CODE);
-  await next(page).fill(NEXT);
-  await repeat(page).fill(repeated);
+  await tabTo(page, next(page));
+  await page.keyboard.type(NEXT);
+  await tabTo(page, repeat(page));
+  await page.keyboard.type(repeated);
 }
 
 test('offers Account above Sign out and opens the dialog by keyboard, which Escape and Cancel close', async ({ page, context }) => {
@@ -86,9 +94,11 @@ test('offers Account above Sign out and opens the dialog by keyboard, which Esca
   await expect(account(page)).toBeFocused();
   await expect(page.getByRole('menuitem')).toHaveText(['Account', 'Sign out']);
   await expectInsideViewport(page, { menu: page.locator('.identity-menu') });
+  await expectFocusVisible(page);
   await page.keyboard.press('Enter');
   await expect(current(page)).toBeFocused();
   await expectInsideViewport(page, { dialog: dialog(page) });
+  await expectFocusVisible(page);
   expect((await boxOf(dialog(page))).width).toBe(480);
   // the focus stays in the dialog, round the ends
   await page.keyboard.press('Shift+Tab');
@@ -100,7 +110,8 @@ test('offers Account above Sign out and opens the dialog by keyboard, which Esca
   await expect(block(page)).toBeFocused();
 
   await openDialog(page);
-  await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+  await tabTo(page, dialog(page).getByRole('button', { name: 'Cancel' }));
+  await page.keyboard.press('Enter');
   await expect(dialog(page)).toHaveCount(0);
   await expect(block(page)).toBeFocused();
 });
@@ -143,6 +154,7 @@ test('changes the password by keyboard, signs the other device out and keeps thi
   await expect(dialog(page).getByRole('heading')).toHaveText('Password changed');
   await expect(dialog(page).locator('button.secondary')).toBeFocused();
   await expectInsideViewport(page, { dialog: dialog(page) });
+  await expectFocusVisible(page);
   expect(state.changes).toEqual([{ currentPassword: CURRENT, code: CODE, newPassword: NEXT }]);
 
   const kept = await page.evaluate(() => JSON.stringify([window.localStorage, window.sessionStorage, window.location.href, window.history.state]));
@@ -187,7 +199,7 @@ test('lets a change another tab had on its way land after the password change, w
   await page.goto('/');
   await openDialog(page);
   await typeAll(page);
-  await change(page).click();
+  await page.keyboard.press('Enter');
   await expect(dialog(page).getByRole('status')).toHaveText(DONE);
   release();
 
@@ -222,7 +234,7 @@ test('gives a second tab the new proof before it next needs one', async ({ page,
   await openDialog(page);
   await typeAll(page);
   const heard = tab.waitForResponse((response) => new URL(response.url()).pathname === '/v1/me');
-  await change(page).click();
+  await page.keyboard.press('Enter');
   await expect(dialog(page).getByRole('status')).toHaveText(DONE);
   await (await heard).finished();
 
@@ -239,7 +251,7 @@ test('sends nothing where the two new passwords differ, and says so', async ({ p
   await page.goto('/');
   await openDialog(page);
   await typeAll(page, 'another synthetic passphrase');
-  await change(page).click();
+  await page.keyboard.press('Enter');
   await expect(dialog(page).getByText('The two passwords do not match.')).toBeVisible();
   await expect(repeat(page)).toBeFocused();
   expect(state.changes).toEqual([]);
@@ -252,21 +264,21 @@ test('says under its field what was refused, and moves the focus there', async (
   await openDialog(page);
   await typeAll(page);
   state.refuse = { status: 400, code: 'INVALID_REQUEST', reason: 'code-not-correct' };
-  await change(page).click();
+  await page.keyboard.press('Enter');
   await expect(dialog(page).getByText('That code is not correct. Enter the newest code from your authenticator.')).toBeVisible();
   await expect(firstDigit(page)).toBeFocused();
   await expect(firstDigit(page)).toHaveValue('');
   await page.keyboard.type(CODE);
   state.refuse = { status: 400, code: 'INVALID_REQUEST', reason: 'password-not-correct' };
-  await change(page).click();
+  await page.keyboard.press('Enter');
   await expect(dialog(page).getByText('The current password is not correct.')).toBeVisible();
   await expect(current(page)).toBeFocused();
   await expectInsideViewport(page, { dialog: dialog(page) });
+  await expectFocusVisible(page);
 });
 
 for (const [name, refuse, line] of [
   ['a locked account', { status: 429, code: 'RATE_LIMITED', reason: 'locked' }, 'Too many attempts. Try again later.'],
-  ['a change too soon after the last', { status: 429, code: 'RATE_LIMITED', reason: 'throttled' }, 'Too many attempts. Try again in a few seconds.'],
   ['a busy server', { status: 429, code: 'RATE_LIMITED', reason: 'busy' }, UNAVAILABLE],
   ['an audit record that cannot be written', { status: 503, code: 'AUDIT_UNAVAILABLE' }, UNAVAILABLE],
   ['a lost connection', 'cut', UNAVAILABLE],
@@ -279,15 +291,34 @@ for (const [name, refuse, line] of [
     await page.goto('/');
     await openDialog(page);
     await typeAll(page);
-    await change(page).click();
+    await page.keyboard.press('Enter');
     await expect(dialog(page).getByRole('alert').filter({ hasText: line })).toBeVisible();
     await expect(dialog(page).locator('[aria-invalid="true"]')).toHaveCount(0);
     await expect(firstDigit(page)).toHaveValue('');
     await expect(current(page)).toHaveValue(CURRENT);
     await expect(page).toHaveURL(/\/$/);
     await expectInsideViewport(page, { dialog: dialog(page) });
+    await expectFocusVisible(page);
   });
 }
+
+test('says a change too soon after the last above the fields, for the emergency account with single sign-on, and stays signed in', async ({ page, context }) => {
+  const state = server();
+  state.mode = 'sso';
+  state.refuse = { status: 429, code: 'RATE_LIMITED', reason: 'throttled' };
+  await browser(context, state);
+  await page.goto('/');
+  await openDialog(page);
+  await typeAll(page);
+  await page.keyboard.press('Enter');
+  await expect(dialog(page).getByRole('alert').filter({ hasText: 'Too many attempts. Try again in a few seconds.' })).toBeVisible();
+  await expect(dialog(page).locator('[aria-invalid="true"]')).toHaveCount(0);
+  await expect(firstDigit(page)).toHaveValue('');
+  await expect(current(page)).toHaveValue(CURRENT);
+  await expect(page).toHaveURL(/\/$/);
+  await expectInsideViewport(page, { dialog: dialog(page) });
+  await expectFocusVisible(page);
+});
 
 test('leaves for sign-in, saying the session ended, where it had ended as the change was sent', async ({ page, context }) => {
   const state = server();
@@ -296,7 +327,7 @@ test('leaves for sign-in, saying the session ended, where it had ended as the ch
   await openDialog(page);
   await typeAll(page);
   state.signedIn = false;
-  await change(page).click();
+  await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/signin$/);
   await expect(page.getByText('Your session ended.')).toBeVisible();
   await expect(dialog(page)).toHaveCount(0);

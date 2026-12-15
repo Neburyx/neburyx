@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { expectFocusVisible } from './support/controls.ts';
 import { APPROXIMATE, boxOf, expectBox, expectInsideViewport } from './support/regions.ts';
 
 const TOKEN = 'synthetic-recovery-token-'.padEnd(43, 'x');
@@ -101,7 +102,7 @@ function listenTo(page: Page) {
 }
 
 const recover = (page: Page) => page.goto(`/recover#t=${TOKEN}`);
-const whole = (page: Page) => expectInsideViewport(page, { panel: page.locator('.auth-panel'), statement: page.locator('.auth-statement') });
+const parts = (page: Page) => ({ panel: page.locator('.auth-panel'), statement: page.locator('.auth-statement') });
 const digitOne = (page: Page) => page.getByLabel('Digit 1 of 6');
 
 /** Walks on with Tab until the focus is there. */
@@ -136,7 +137,8 @@ test('resets the password from the link with the keyboard, asking for two things
   await expect(page.getByRole('heading', { level: 1, name: 'Reset your password' })).toBeVisible();
   await expect(page).toHaveURL(/\/recover$/);
   await expect(digitOne(page)).toBeFocused();
-  await whole(page);
+  await expectInsideViewport(page, parts(page));
+  await expectFocusVisible(page);
   await expectAsDrawn(page);
   await page.keyboard.type(CODE);
   await page.keyboard.press('Tab');
@@ -146,7 +148,8 @@ test('resets the password from the link with the keyboard, asking for two things
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Your password was reset' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeFocused();
-  await whole(page);
+  await expectInsideViewport(page, parts(page));
+  await expectFocusVisible(page);
   await expectAsDrawn(page);
   expect([...new Set(state.asked)].sort()).toEqual([REDEEM, '/v1/auth/sign-in'].sort());
   expect(seen.origins()).toEqual([new URL(page.url()).origin]);
@@ -162,7 +165,8 @@ test('replaces the authenticator from the link with the keyboard, keeping no sec
   await expect(page.getByRole('heading', { level: 1, name: 'Set up a new authenticator' })).toBeVisible();
   await expect(page.getByRole('img', { name: 'QR code of the authenticator key' })).toBeVisible();
   await expect(page.getByLabel('Current password')).toBeFocused();
-  await whole(page);
+  await expectInsideViewport(page, parts(page));
+  await expectFocusVisible(page);
   await expectAsDrawn(page);
   await page.keyboard.type(CURRENT);
   await page.keyboard.press('Tab');
@@ -171,7 +175,8 @@ test('replaces the authenticator from the link with the keyboard, keeping no sec
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Your authenticator was replaced' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeFocused();
-  await whole(page);
+  await expectInsideViewport(page, parts(page));
+  await expectFocusVisible(page);
   expect([...new Set(state.asked)].sort()).toEqual([REDEEM, '/v1/auth/sign-in'].sort());
   expect(seen.origins()).toEqual([new URL(page.url()).origin]);
   await expectNothingKept(seen, [CURRENT, CODE, KEY, 'ticket-1', TOKEN]);
@@ -191,33 +196,40 @@ test('says what to fix after a wrong code and a common password', async ({ page,
   await expect(page.getByText('That code is not correct. Enter the newest code from your authenticator.')).toBeVisible();
   await expect(digitOne(page)).toBeFocused();
   await expect(digitOne(page)).toHaveValue('');
-  await whole(page);
+  await expectInsideViewport(page, parts(page));
+  await expectFocusVisible(page);
   await page.keyboard.type('111111');
   await page.keyboard.press('Enter');
   await expect(page.getByText('This password is too common. Choose another one.')).toBeVisible();
   await expect(page.getByLabel('New password', { exact: true })).toBeFocused();
-  await whole(page);
+  await expectInsideViewport(page, parts(page));
+  await expectFocusVisible(page);
 });
 
 test('says a wrong current password under its field and gives a new key after a setup that timed out', async ({ page, context }) => {
   const state = await deployment(context, 'mfa_reset');
   state.finishing = ['password', 'lapsed'];
   await recover(page);
-  await page.getByLabel('Current password').fill(CURRENT);
-  await digitOne(page).click();
+  await expect(page.getByLabel('Current password')).toBeFocused();
+  await page.keyboard.type(CURRENT);
+  await page.keyboard.press('Tab');
+  await expect(digitOne(page)).toBeFocused();
   await page.keyboard.type('000000');
   await page.keyboard.press('Enter');
   await expect(page.getByText('The current password is not correct.')).toBeVisible();
   await expect(page.getByLabel('Current password')).toBeFocused();
-  await whole(page);
-  await digitOne(page).click();
+  await expectInsideViewport(page, parts(page));
+  await expectFocusVisible(page);
+  await page.keyboard.press('Tab');
+  await expect(digitOne(page)).toBeFocused();
   await page.keyboard.type('111111');
   await page.keyboard.press('Enter');
   await expect(page.getByText('This setup timed out.')).toBeVisible();
   await expect(page.locator('.invite-key')).toHaveText(NEXT_KEY.replace(/(.{4})(?=.)/g, '$1 '));
   await expect(page.getByLabel('Current password')).toHaveValue(CURRENT);
   await expect(digitOne(page)).toBeFocused();
-  await whole(page);
+  await expectInsideViewport(page, parts(page));
+  await expectFocusVisible(page);
 });
 
 test('reads the proof again where the reset is refused for it, and sends the same once more', async ({ page, context }) => {
@@ -239,8 +251,9 @@ test('shows only that the link is over, or how to go on, and offers another try 
   await recover(page);
   await expect(page.getByRole('alert').filter({ hasText: UNAVAILABLE })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: 'Account recovery' })).toBeVisible();
-  await whole(page);
+  await expectInsideViewport(page, parts(page));
   await tabTo(page, page.getByRole('button', { name: 'Try again' }));
+  await expectFocusVisible(page);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Reset password' })).toBeVisible();
 
@@ -248,14 +261,14 @@ test('shows only that the link is over, or how to go on, and offers another try 
   await expect(page.getByText('Open your link again to continue.')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: 'Account recovery' })).toBeVisible();
   await expect(page.locator('form')).toHaveCount(0);
-  await whole(page);
+  await expectInsideViewport(page, parts(page));
 
   state.opening = ['dead'];
   await page.goto('about:blank');
   await recover(page);
   await expect(page.getByRole('alert').filter({ hasText: DEAD })).toBeVisible();
   await expect(page.locator('form')).toHaveCount(0);
-  await whole(page);
+  await expectInsideViewport(page, parts(page));
 
   const before = state.asked.length;
   await page.goto('about:blank');

@@ -326,6 +326,22 @@ describe('coming back from the provider', () => {
     await api.close();
   });
 
+  it('changes nothing for a person signed in through the provider until the request shows the proof of the session', async () => {
+    const api = await running({ ...ssoOf(idp.issuer), sso: { ...ssoOf(idp.issuer).sso, roles: { investigator: [TEST_GROUPS.investigator] } } });
+    const { session } = await signIn(api, 'ines.investigator');
+    const proof = String((await me(api, session)).headers['x-neburyx-proof']);
+    const write = (headers: Record<string, string>) => api.app.inject({ method: 'PUT', url: '/v1/me/preferences', headers, payload: { preferences: { tour: 'skipped' } } });
+    const held = { host: HOST, cookie: session };
+
+    expect((await write(held)).statusCode).toBe(403);
+    expect((await write({ ...held, origin: ORIGIN, 'x-neburyx-proof': 'wrong' })).statusCode).toBe(403);
+    expect((await write({ ...held, origin: 'http://evil.example', 'x-neburyx-proof': proof })).statusCode).toBe(403);
+    expect(await rows(api.database.ownerUrl, 'SELECT * FROM user_preferences')).toEqual([]);
+    expect((await write({ ...held, origin: ORIGIN, 'x-neburyx-proof': proof })).statusCode).toBe(200);
+    expect(await rows(api.database.ownerUrl, "SELECT 1 FROM user_preferences p JOIN users u ON u.id = p.user_id WHERE u.subject = 'ines.investigator'")).toHaveLength(1);
+    await api.close();
+  });
+
   it('keeps one row for one subject, refreshed, and another for another subject with the same email', async () => {
     const api = await running();
     await rows(api.database.ownerUrl, "INSERT INTO users (id, issuer, subject, display_name, email, role) VALUES ('0192f000-0000-7000-8000-000000000001', $1, 'another', 'Another', 'vik.viewer@example.test', 'viewer')", [idp.issuer]);

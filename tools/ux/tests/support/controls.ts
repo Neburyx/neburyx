@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 const LOOK_PROPERTIES = [
   'display', 'height', 'min-height', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
@@ -90,4 +90,12 @@ export async function withoutDefaultRules<T>(page: Page, read: () => Promise<T>)
       for (const { sheet, index, text } of taken.slice().reverse()) document.styleSheets[sheet]?.insertRule(text, index);
     }, removed);
   }
+}
+
+/** The control that has the focus draws the focus outline of the tokens: solid, as wide as `--focus-width`, in `--color-focus`. */
+export async function expectFocusVisible(page: Page): Promise<void> {
+  const focused = page.locator(':focus');
+  await expect(focused, 'no control has the focus').toHaveCount(1);
+  const expected = { 'outline-style': 'solid', 'outline-width': await focusWidth(page), 'outline-color': await tokenColour(page, '--color-focus') };
+  expect(await lookOf(focused, ['outline-style', 'outline-width', 'outline-color']), 'the focused control draws no focus outline of the tokens').toEqual(expected);
 }
