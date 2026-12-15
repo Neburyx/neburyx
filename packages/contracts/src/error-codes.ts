@@ -85,7 +85,7 @@ export type EvidenceUnavailableReason = (typeof EVIDENCE_UNAVAILABLE_REASONS)[nu
 
 export type InvalidRequestReason = (typeof INVALID_REQUEST_REASONS)[number];
 
-/** Why a `RATE_LIMITED` is not the request limit: the server's queue for password hashing is full, or the account is locked. One with no reason is the limit on requests. */
+/** Why a `RATE_LIMITED` is not the request limit: the server's queue for password hashing is full (`busy`), the account is locked (`locked`), or its password was changed too soon after the last try (`throttled`). One with no reason is the limit on requests. */
 export const RATE_LIMITED_REASONS = ['busy', 'locked', 'throttled'] as const;
 
 /** The status a read-only refusal names. */
