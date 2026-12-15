@@ -141,6 +141,21 @@ describe('the sign-in guide', () => {
     for (const reversed of ['direct access grants on', 'full group path on,', 'access token on']) expect(example).not.toContain(reversed);
   });
 
+  it('mounts the private authority where NODE_EXTRA_CA_CERTS names it, and describes the failure its own test shows', () => {
+    const override = z.object({ services: z.object({ api: z.object({ environment: z.object({ NODE_EXTRA_CA_CERTS: z.string() }), volumes: z.tuple([z.string()]) }) }) }).parse(parse(identityBlock('compose-ca')));
+    const { NODE_EXTRA_CA_CERTS: path } = override.services.api.environment;
+    expect(override.services.api.volumes[0]).toBe(`./tls/provider-ca.pem:${path}:ro`);
+    const text = identityGuide.text;
+    const section = text.slice(text.indexOf('### A provider whose certificate a private authority signed'), text.indexOf('### Add the settings'));
+    const test = read('services/api/src/identity/private-ca.keycloak.test.ts');
+    for (const word of ['NODE_EXTRA_CA_CERTS', 'identity.provider_failed', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN', 'Sign-in did not complete']) expect(section, word).toContain(word);
+    for (const word of ['NODE_EXTRA_CA_CERTS', 'identity.provider_failed', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN']) expect(test, word).toContain(word);
+    expect(test).toContain("outcome: 'failed'");
+    expect(read('ee/auth/src/sso/provider.ts')).toContain("export function providerFailureCodeOf");
+    expect(read('deploy/docker/Dockerfile')).toContain('USER node');
+    expect(section).toContain('`compose.yaml:compose.tls.yaml:compose.ca.yaml`');
+  });
+
   it('names the groups claim and the log events as the server has them', () => {
     const claim = /DEFAULT_GROUPS_CLAIM = '([^']+)';/.exec(read('ee/auth/src/sso/role.ts'))?.[1];
     expect(identityGuide.text).toContain(`in the claim \`${claim}\``);
