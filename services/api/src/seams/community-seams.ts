@@ -1,10 +1,11 @@
 import { withBreaker } from './breaker.js';
 import { createReadSlots } from './read-slots.js';
-import { EvidenceUnavailableError, type EvidencePackStore } from '@neburyx/contracts';
+import { communityDecision, EvidenceUnavailableError, type EvidencePackStore } from '@neburyx/contracts';
 import type { AskClassifier, AuditSink, CaseSummarizer, PolicyProvider, Seams } from './seams.js';
 
 export const communityPolicy: PolicyProvider = {
   authorizeSource: () => Promise.resolve({ allowed: true }),
+  decidePerson: () => Promise.resolve(communityDecision()),
 };
 
 export const communityAudit: AuditSink = {
