@@ -6,7 +6,7 @@ Sign-in needs a release that includes it. Until one does, build the image from t
 
 ## Before you start
 
-- **This is for isolated testing.** Roles do not yet limit which data a person can read: a person is an Administrator, an Investigator or a Viewer, and each of the three can read every source. Give accounts only to people who may see all of it, and do not rely on sign-in to protect a graph of real people.
+- **This is for isolated testing.** Roles do not yet limit which data a person can read: a person is an Administrator, an Investigator or a Viewer, and each of the three can read every source. With single sign-on a person can also have no role, and then reads nothing. Give accounts only to people who may see all of it, and do not rely on sign-in to protect a graph of real people.
 - **You need** Docker Engine 28 or later with Docker Compose 2.24 or later (`docker version`, `docker compose version`), and `openssl` (1.1.1 or later, for `req -addext`, if you make your own certificate authority). With an older Docker Engine, other machines on the same network segment can reach a port published on `127.0.0.1`.
 - **Use a fresh application database.** The mode is fixed at the first start: it is stored in the database, and a server whose mapping names another mode does not start. An install that has already started without sign-in stays without it. Do not point sign-in at a database that holds work you need to keep.
 - **Follow [Install](install.md#install) up to and including the step that writes `.env`**, and do not start the stack yet. Every command here runs from `deploy/compose`.
@@ -14,7 +14,7 @@ Sign-in needs a release that includes it. Until one does, build the image from t
 
 ## Make the authenticator key
 
-Neburyx encrypts each account's authenticator secret with a key that you give it. Make one, once:
+This is for user-based sign-in; [single sign-on](#single-sign-on) needs no such key. Neburyx encrypts each account's authenticator secret with a key that you give it. Make one, once:
 
 <!-- identity:key -->
 ```bash
@@ -42,6 +42,8 @@ If you have the original key, put it back in `source.env` and recreate the appli
 ```bash
 docker compose up --wait --force-recreate api
 ```
+
+Recreating the application drops sign-ins that are in progress.
 
 **With a new key**, each account needs a new authenticator. A [recovery link](#replace-a-lost-password-or-authenticator) is made for that and keeps the account and what it saved. Issuing one signs the person out, so issue it when the person can use it. The command is this one, with `--reset authenticator`; `--reset password` is no use here, because it asks for a code of the old authenticator, which the new key cannot read:
 
@@ -246,7 +248,7 @@ A link that nobody uses stops working after 24 hours, and until then the sign-in
 4. Enter the six-digit code the app shows, and choose **Finish**.
 5. Choose **Sign in**, then give your sign-in name and password, and on the next step a code. A code is accepted once, so if the app still shows the one you used to finish, wait for the next.
 
-A sign-in ends after 30 minutes without activity, and after 12 hours in any case. **Sign out** is in the menu that opens from your name. If your last changes to an investigation could not be saved, the first **Sign out** ends nothing and the investigation says what was not saved; choosing it again drops those changes and signs you out.
+A sign-in ends after 30 minutes without activity, and after 12 hours in any case. **Sign out** is in the menu that opens from your name. If your last changes to an investigation could not be saved, the first **Sign out** ends nothing and the investigation says what was not saved. Choosing it again drops those changes, even if the sign-out then fails.
 
 ## Change your own password
 
@@ -332,7 +334,7 @@ If the person is the only active Administrator, the first step is refused. Invit
 
 ## Single sign-on
 
-With `auth.mode: sso` people sign in at an OpenID Connect provider and get a role from the provider's groups. The sign-in page has one button, **Continue with single sign-on**, which sends the browser to the provider and brings it back to the page of the application the person asked for, or to the start page; text typed into a filter and anything after `#` are not kept. A person whose groups give no role sees who they are signed in as and **Sign out**, and nothing else. A sign-in that does not complete says so, with a support reference to give an administrator. It needs no authenticator key. Turn it on for an installation with a fresh application database. The mapping blocks above are for user-based sign-in: take from them only the `server` lines of your [arrangement](#choose-how-people-reach-it).
+With `auth.mode: sso` people sign in at an OpenID Connect provider and get a role from the provider's groups. The sign-in page has one button, **Continue with single sign-on**, which sends the browser to the provider and brings it back to the page of the application the person asked for, or to the start page; text typed into a filter and anything after `#` are not kept. A person whose groups give no role is signed in and sees **Signed in · no role**: who they are, a line telling them to contact their organization administrator, **Sign out**, and nothing else. A sign-in that does not complete says so, with a support reference to give an administrator. It needs no authenticator key. Turn it on for an installation with a fresh application database. The mapping blocks above are for user-based sign-in: take from them only the `server` lines of your [arrangement](#choose-how-people-reach-it).
 
 ### Register at the provider
 
@@ -378,13 +380,13 @@ A token with no groups claim at all, for example because a needed scope is not a
 
 ### Sign out
 
-**Sign out** ends the sign-in at Neburyx first (if it says that did not work, nothing was ended) and then sends the browser to the provider to sign out there, where the provider names an end-session address. Register the origin of `server.public_url` followed by `/signin` as the sign-out return address (the post-logout redirect address). No ID token is sent with the request, so the provider may ask the person to confirm. Where the provider names no such address, or cannot be asked, the browser goes to the sign-in page and the person stays signed in at the provider.
+**Sign out** ends the sign-in at Neburyx first (if it says that did not work, the end could not be confirmed, so try again) and then sends the browser to the provider to sign out there, where the provider names an end-session address. Register the origin of `server.public_url` followed by `/signin` as the sign-out return address (the post-logout redirect address). No ID token is sent with the request, so the provider may ask the person to confirm. Where the provider names no such address, or cannot be asked, the browser goes to the sign-in page and the person stays signed in at the provider.
 
 Only **Sign out** does this. A sign-in that ends by itself leaves the person signed in at the provider, so **Continue with single sign-on** may then sign the next user of that browser in as them; a disabled account is refused. On a shared computer, choose **Sign out** and check that the provider has signed you out before you hand it over.
 
 ### If a sign-in does not complete
 
-Where the sign-in page says **Sign-in did not complete**, **Identity provider timed out** or **Sign-in is unavailable right now** with a support reference, the server's log lines for that attempt carry it as `traceId`. A short message under the button, without a reference, means too many attempts or a request that did not reach the server. An unavailable sign-in with a reference and no log line means too many sign-ins are waiting; try again shortly. The log lines are:
+A sign-in that fails usually says so with a support reference. Where the sign-in page says **Sign-in did not complete**, **Identity provider timed out** or **Sign-in is unavailable right now** with a support reference, the server's log lines for that attempt carry it as `traceId`. A short message under the button, without a reference, means the start was refused, for instance after too many attempts, or did not reach the server. An unavailable sign-in with a reference and no log line means the server could not take another sign-in just then, because many are waiting or an earlier attempt of the same browser is still being completed; try again shortly. The log lines are:
 
 - `identity.provider_failed`: the provider could not be reached, or did not answer as expected, when the sign-in was started. Check the issuer address and that the server reaches it.
 - `identity.sign_in_failed`: the sign-in failed on the way back, and `stage` says where. `state`: the attempt is no longer known, because it took more than 10 minutes, was already used, began in another browser or the server restarted. `provider`: the provider refused, or its answer or ID token was not accepted; check the client secret and the redirect address. `person`: the account is disabled, the token names no usable subject, or a later attempt replaced this one. `response`: the answer the provider sent back could not be read, for example because a parameter was repeated. `store`: the database did not keep the sign-in or its audit record.
