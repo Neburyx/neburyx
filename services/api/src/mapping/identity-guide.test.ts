@@ -95,6 +95,25 @@ describe('the sign-in guide', () => {
     }
   });
 
+  it('gives the sign-out return address, the labels and the failures as the application has them', () => {
+    const routes = read('ee/auth/src/sso/routes.ts');
+    const signInPage = /const SIGN_IN_PAGE = '([^']+)';/.exec(routes)?.[1];
+    expect(signInPage).toBeDefined();
+    expect(identityGuide.text).toContain(`followed by \`${signInPage}\` as the sign-out return address`);
+    for (const name of ['identity.provider_failed', 'identity.sign_in_failed']) {
+      expect(identityGuide.text).toContain(`\`${name}\``);
+      expect(routes).toContain(`'${name}'`);
+    }
+    for (const stage of ['state', 'response', 'provider', 'person', 'store']) {
+      expect(identityGuide.text).toContain(`\`${stage}\``);
+      expect(routes).toContain(`'${stage}'`);
+    }
+    const minutes = /const LIFETIME_MS = (\d+) \* 60_000;/.exec(read('ee/auth/src/sso/pending.ts'))?.[1];
+    expect(identityGuide.text).toContain(`more than ${minutes} minutes`);
+    expect(read('apps/web/src/sign-in/copy.ts')).toContain("continue: 'Continue with single sign-on'");
+    expect(read('apps/web/src/account/copy.ts')).toContain("account: 'Account'");
+  });
+
   it('states the defaults of the sign-in settings, with their units, and links the ranges', () => {
     expect(settingRows()).toEqual(declaredDefaults());
     expect(identityGuide.links().map((link) => link.target)).toContain('mapping-guide.md#the-auth-section');

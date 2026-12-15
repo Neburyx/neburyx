@@ -813,7 +813,7 @@ Built so far: invites, sign-in, sessions, lockout and request limits where `auth
 commands `neburyx admin invite`, `recovery-link`, `disable` and `enable` ([Set up sign-in](identity.md)), with no Enterprise switch.
 A recovery link is issued with the host command and redeemed on the page it opens, `/recover`.
 `GET /v1/auth/sign-in` answers with sign-in off too. A sign-in in progress is kept in the API process. With `sso` people sign in at the provider from the sign-in page; the role comes from the provider's
-groups. The console, password change, break-glass and per-source grants below are the target design.
+groups. A person with a local account changes their own password from the account menu. The console, break-glass and per-source grants below are the target design.
 
 - **Identity modes (ADR-15).** Each deployment with sign-in runs in one mode, set in `neburyx.yaml`:
   - *SSO:* OIDC (validate issuer, audience, nonce and token lifetime); SAML through the customer's

@@ -6,7 +6,7 @@ Sign-in needs a release that includes it. Until one does, build the image from t
 
 ## Before you start
 
-- **This is for isolated testing.** Roles do not yet limit which data a person can read: every account has one of three roles (Administrator, Investigator or Viewer), but any person who can sign in can read every source. Give accounts only to people who may see all of it, and do not rely on sign-in to protect a graph of real people.
+- **This is for isolated testing.** Roles do not yet limit which data a person can read: a person is an Administrator, an Investigator or a Viewer, and each of the three can read every source. Give accounts only to people who may see all of it, and do not rely on sign-in to protect a graph of real people.
 - **You need** Docker Engine 28 or later with Docker Compose 2.24 or later (`docker version`, `docker compose version`), and `openssl` (1.1.1 or later, for `req -addext`, if you make your own certificate authority). With an older Docker Engine, other machines on the same network segment can reach a port published on `127.0.0.1`.
 - **Use a fresh application database.** The mode is fixed at the first start: it is stored in the database, and a server whose mapping names another mode does not start. An install that has already started without sign-in stays without it. Do not point sign-in at a database that holds work you need to keep.
 - **Follow [Install](install.md#install) up to and including the step that writes `.env`**, and do not start the stack yet. Every command here runs from `deploy/compose`.
@@ -281,7 +281,9 @@ A change to the mapping file applies after `docker compose restart api`. A sign-
 
 ## Manage accounts
 
-Accounts are managed from the host, from `deploy/compose` with the stack up. No page of the application and no HTTP request manages them. If a sign-in name starts with `-`, write `--` before it in these commands.
+Accounts are managed from the host, from `deploy/compose` with the stack up. No page of the application and no HTTP request manages them; a person changes only [their own password](#change-your-own-password) or recovers their own account. If a sign-in name starts with `-`, write `--` before it in these commands.
+
+With [single sign-on](#single-sign-on), people and roles are managed at the provider. Of the commands here only `disable` and `enable` apply, naming the account with `--email <address>` or `--id <account id>`; `invite` and `recovery-link` are refused.
 
 **Add a person** with the [invite command](#issue-an-invite), giving the role in `--role`.
 
@@ -374,6 +376,19 @@ Nobody is invited: a person's account is made when they first sign in, and the p
 
 A token with no groups claim at all, for example because a needed scope is not asked for, also gives no role, takes the person out of the teams the provider made, and writes no warning.
 
+### Sign out
+
+**Sign out** ends the sign-in at Neburyx first and then sends the browser to the provider to sign out there, where the provider names an end-session address. Register the origin of `server.public_url` followed by `/signin` as the sign-out return address (the post-logout redirect address). No ID token is sent with the request, so the provider may ask the person to confirm. Where the provider names no such address, or cannot be asked, the browser goes to the sign-in page and the person stays signed in at the provider.
+
+Only **Sign out** does this. A sign-in that ends by itself, or because the account is disabled, leaves the person signed in at the provider, so on a shared computer **Continue with single sign-on** may then let the next person in as them.
+
+### If a sign-in does not complete
+
+The page shows a support reference. The server's log lines for that attempt carry it as `traceId`:
+
+- `identity.provider_failed`: the provider could not be reached, or did not answer as expected, when the sign-in was started. Check the issuer address and that the server reaches it.
+- `identity.sign_in_failed`: the sign-in failed on the way back, and `stage` says where. `state`: the attempt is no longer known, because it took more than 10 minutes, was already used, began in another browser or the server restarted. `provider`: the provider refused, or its answer or ID token was not accepted; check the client secret and the redirect address. `person`: the account is disabled, the token names no usable subject, or a later attempt replaced this one. `response` and `store`: the return address was malformed, or the database did not keep the sign-in.
+
 ### Known limits
 
 There are two known limits. Both happen only when one browser starts a sign-in twice and the server's answers reach it out of order, and neither reaches another person's account:
@@ -382,5 +397,3 @@ There are two known limits. Both happen only when one browser starts a sign-in t
 - An answer of the earlier attempt that is held back until after the later one has finished leaves the browser signed in as the earlier attempt's account.
 
 So complete one attempt at a time, and check which account you choose at the provider.
-
-Signing out of Neburyx also sends the browser to the provider to sign out there, where the provider offers that. Register the origin of `server.public_url` followed by `/signin` as the sign-out return address.
