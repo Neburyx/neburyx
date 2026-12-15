@@ -13,8 +13,18 @@ export function scanDomainWords(root: string): WordViolation[] {
 }
 
 export function withoutAllowedWords(violations: readonly WordViolation[], allowlist: readonly AllowlistEntry[]): WordViolation[] {
-  const allowed = new Set(allowlist.map((entry) => entry.word));
-  return violations.filter((violation) => !allowed.has(violation.word));
+  return violations.filter((violation) => !allowlist.some((entry) => allows(entry, violation)));
+}
+
+const allows = (entry: AllowlistEntry, violation: WordViolation): boolean => entry.word === violation.word && (entry.paths?.includes(violation.file) ?? true);
+
+/** The entries, and the files of a scoped entry, that no violation needs: each as the word, followed by the file when the entry names files. */
+export function unusedAllowances(violations: readonly WordViolation[], allowlist: readonly AllowlistEntry[]): string[] {
+  return allowlist.flatMap((entry) => {
+    const places: { readonly entry: AllowlistEntry; readonly label: string }[] =
+      entry.paths === undefined ? [{ entry, label: entry.word }] : entry.paths.map((path) => ({ entry: { ...entry, paths: [path] }, label: `${entry.word} in ${path}` }));
+    return places.filter((place) => !violations.some((violation) => allows(place.entry, violation))).map((place) => place.label);
+  });
 }
 
 export function checkDomainWords(root: string, allowlist: readonly AllowlistEntry[] = ALLOWLIST): WordViolation[] {

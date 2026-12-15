@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { repoRoot } from '../workspace.js';
 import { ALLOWLIST } from './allowlist.js';
-import { scanDomainWords, withoutAllowedWords } from './check.js';
+import { scanDomainWords, unusedAllowances, withoutAllowedWords } from './check.js';
 import { formatWordViolations, type WordViolation } from './violations.js';
 
 // One pass over the product directories serves both tests.
@@ -17,8 +17,7 @@ describe('the repository', () => {
     expect(formatWordViolations(withoutAllowedWords(scanned, ALLOWLIST))).toBe('');
   });
 
-  it('holds only allowlisted words that the scanned code still uses as a string literal, so an entry nothing uses has to go', () => {
-    const used = new Set(scanned.map((violation) => violation.word));
-    expect(ALLOWLIST.filter((entry) => !used.has(entry.word)).map((entry) => entry.word)).toEqual([]);
+  it('holds only allowlisted words that the scanned code still uses as a string literal, in each file an entry names, so an entry nothing uses has to go', () => {
+    expect(unusedAllowances(scanned, ALLOWLIST)).toEqual([]);
   });
 });

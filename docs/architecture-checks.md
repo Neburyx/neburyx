@@ -181,9 +181,11 @@ are matched; a JSX attribute value is read after its numeric and basic named cha
 the wording into a pack (and read it from there), or, for a word the product itself uses, add it to the allowlist with a reason.
 
 **The allowlist.** `tools/workspace-checks/src/domain-words/allowlist.ts` lists a word and the reason for it. It holds only
-words that are ordinary in code or part of the product's own vocabulary, such as a property called `name`. Its tests require
+words that are ordinary in code or part of the product's own vocabulary, such as a property called `name`. An entry may name
+the files (paths from the repository root) that alone may hold the word; in any other scanned file it is still reported. Use
+that for a word of one screen's copy that a pack also uses; an entry with no files allows the word everywhere. Its tests require
 a reason on every entry, no repeats, that each word is an identifier of a shipped pack, and that the scanned code still uses
-each word as a literal, so an entry that nothing uses has to be removed.
+each word as a literal, in each file an entry names, so an entry that nothing uses has to be removed.
 
 **Instruction text.** A second scan, `tools/workspace-checks/src/domain-words/ai-text.ts`, reads the text the product sends a
 model as instructions: the prompt files in `ee/ask/prompts` and the sentences in the string literals of `ee/ask/src`,

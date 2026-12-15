@@ -5,6 +5,7 @@ import type { ApiClient, ApiFailure } from '../api/client.js';
 import { fakeClient } from '../api/fake-client.js';
 import { sessionChannel } from '../session/session-channel.js';
 import { me, renderApp } from '../test-utils.js';
+import { ACCOUNT_COPY } from './copy.js';
 
 const person = (localAccount: boolean) => me({ identityMode: 'user_based', edition: 'enterprise', principal: { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Avery Quinn', role: 'investigator', ...(localAccount ? { localAccount: true as const } : {}) } });
 
@@ -25,7 +26,7 @@ async function open(overrides: Partial<ApiClient> = {}) {
   renderApp('/', client(overrides));
   const button = await trigger();
   await user.click(button);
-  await user.click(screen.getByRole('menuitem', { name: 'Account' }));
+  await user.click(screen.getByRole('menuitem', { name: ACCOUNT_COPY.account }));
   return { user, button };
 }
 
@@ -51,7 +52,7 @@ describe('the Account entry', () => {
     renderApp('/', client());
     await user.click(await trigger());
     const items = screen.getAllByRole('menuitem');
-    expect(items.map((item) => item.textContent)).toEqual(['Account', 'Sign out']);
+    expect(items.map((item) => item.textContent)).toEqual([ACCOUNT_COPY.account, 'Sign out']);
     expect(document.activeElement).toBe(items[0]);
     await user.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(items[1]);
@@ -76,7 +77,7 @@ describe('the change of one’s own password', () => {
     expect(document.activeElement).toBe(button);
 
     await user.click(button);
-    await user.click(screen.getByRole('menuitem', { name: 'Account' }));
+    await user.click(screen.getByRole('menuitem', { name: ACCOUNT_COPY.account }));
     await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(button);
@@ -87,7 +88,7 @@ describe('the change of one’s own password', () => {
     await fill(user);
     await user.keyboard('{Escape}');
     await user.click(button);
-    await user.click(screen.getByRole('menuitem', { name: 'Account' }));
+    await user.click(screen.getByRole('menuitem', { name: ACCOUNT_COPY.account }));
     expect([field('Current password').value, field('New password').value, field('Repeat new password').value, ...digits().map((box) => box.value)].join('')).toBe('');
   });
 
