@@ -95,6 +95,7 @@ The time the password step takes is not checked by a test; it is measured on the
 | Failed authenticator codes count toward a lockout | user-based | `services/api/src/identity/recovery.integration.test.ts` | counts a wrong or used code and keeps the link, until the account locks |
 | A change of credentials ends a sign-in in progress | user-based | `services/api/src/identity/recovery.integration.test.ts` | replaces the password once, ends every session and starts none, and is recorded |
 | A change of credentials ends a sign-in in progress | user-based | `services/api/src/identity/recovery-link.integration.test.ts` | refuses a login challenge made before it |
+| Every identity screen is usable by keyboard at laptop size | user-based | `tools/ux/tests/identity-password.spec.ts` | changes the password by keyboard, signs the other device out and keeps this one signed in |
 
 ## Run once per epic
 
@@ -121,7 +122,7 @@ Runs that need more than CI has. Each row names the run that was made: a date, t
 | A new installation signs in its first person | both | a test of a new installation up to the first sign-in of each mode |
 | Single sign-on works against an independent identity provider | SSO | the run against Keycloak |
 | Sign-in and sign-out work in a real browser against the real application | both | single sign-on and the run of the two paths |
-| Every identity screen is usable by keyboard at laptop size | both | the screens password change, session ended, no access and break-glass, and the menu with single sign-on, with their browser tests |
+| Every identity screen is usable by keyboard at laptop size | both | the screens session ended, no access and break-glass, and the menu with single sign-on, with their browser tests |
 | No password, code, token or cookie is in a row or a log line | SSO | single sign-on (client secret, state, nonce, verifier) |
 | A change of credentials ends a sign-in in progress | SSO | the replacement of the break-glass account |
 | The session token is only in the cookie, stored hashed and revocable, and every change needs its proof | SSO | single sign-on |

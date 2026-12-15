@@ -29,10 +29,15 @@ export interface SessionGuard {
   lost(listener: (loss: SessionLoss) => void): () => void;
   /** Runs a sign-out the person asked for. No loss is reported while it is on its way, nor after it has ended the session: that is no surprise to them. */
   signingOut<T>(signOut: () => Promise<T>, ended: (answer: T) => boolean): Promise<T>;
+  /** Runs a change that replaces the session. A request turned away while it is under way is judged once it is over, with the session it left. */
+  replacing<T>(change: () => Promise<T>): Promise<T>;
 }
 
 /** The routes that say for themselves who the person is. */
 const OWN_ANSWERS = /^\/v1\/(me$|auth\/)/;
+
+/** Where the person's password is changed, which replaces the session every other request is made with. */
+export const PASSWORD_PATH = '/v1/me/password';
 
 /** A `401`, or the `403` with no reason that a refused proof and a missing role share. */
 async function troubleOf(response: Response, proof: string | undefined): Promise<'unauthenticated' | 'refused' | undefined> {
@@ -55,6 +60,7 @@ export function sessionGuard({ send, holder, readMe, signOut }: SessionGuardDeps
   let loss: SessionLoss | undefined;
   let reading: ReturnType<SessionGuardDeps['readMe']> | undefined;
   let leaving = 0;
+  let replacement: Promise<void> | undefined;
 
   const report = (given: SessionLoss): void => {
     if (loss !== undefined || leaving > 0) return;
@@ -88,6 +94,8 @@ export function sessionGuard({ send, holder, readMe, signOut }: SessionGuardDeps
     if (person === undefined || loss !== undefined || OWN_ANSWERS.test(path)) return first;
     const trouble = await troubleOf(first, proof);
     if (trouble === undefined) return first;
+    // the change itself is judged at once: it cannot wait for itself
+    if (path !== PASSWORD_PATH) await replacement;
     const found = await still(person);
     if (found === 'unknown') return first;
     if (found !== 'same') {
@@ -121,6 +129,20 @@ export function sessionGuard({ send, holder, readMe, signOut }: SessionGuardDeps
       leaving++;
       const answer = await work();
       if (!ended(answer)) leaving--;
+      return answer;
+    },
+    replacing(change) {
+      const answer = change();
+      const over = answer.then(
+        () => undefined,
+        () => undefined,
+      );
+      replacement = over;
+      void over.then(() => {
+        // a read sent before the session was replaced may answer for the one that is gone
+        reading = undefined;
+        if (replacement === over) replacement = undefined;
+      });
       return answer;
     },
   };

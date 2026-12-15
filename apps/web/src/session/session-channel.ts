@@ -1,5 +1,5 @@
 /** What one tab or window of the browser tells the others of who is signed in. */
-export type SessionNews = { readonly kind: 'signed-out' } | { readonly kind: 'person'; readonly principalId: string };
+export type SessionNews = { readonly kind: 'signed-out' } | { readonly kind: 'person' | 'renewed'; readonly principalId: string };
 
 export interface SessionChannel {
   tell(news: SessionNews): void;
@@ -19,7 +19,8 @@ export function readNews(data: unknown): SessionNews | undefined {
   const record: Record<string, unknown> = Object.fromEntries(Object.entries(data));
   if (record['kind'] === 'signed-out') return { kind: 'signed-out' };
   const principalId = record['principalId'];
-  return record['kind'] === 'person' && typeof principalId === 'string' ? { kind: 'person', principalId } : undefined;
+  const kind = record['kind'];
+  return (kind === 'person' || kind === 'renewed') && typeof principalId === 'string' ? { kind, principalId } : undefined;
 }
 
 function browserChannel(): BroadcastLike | undefined {

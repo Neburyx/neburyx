@@ -31,6 +31,8 @@ export function SessionWatch({ channel = sessionChannel(), leave = leavePage }: 
     const stop = channel.hear((news) => {
       if (news.kind === 'signed-out') drop('/signin');
       else if (news.principalId !== principalId) drop('/');
+      // the session of this browser was replaced in another tab: the proof of the new one is read before this tab needs it
+      else if (news.kind === 'renewed') void client.getMe();
     });
     const unheard = client.sessionLost((loss) => {
       if (loss === 'replaced') return drop('/');

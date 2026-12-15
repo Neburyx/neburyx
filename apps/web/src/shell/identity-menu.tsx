@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { ACCOUNT_COPY } from '../account/copy.js';
+import { PasswordDialog } from '../account/password-dialog.js';
 import { useApiClient } from '../api/client-context.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
 import { leavePage } from '../session/leave-page.js';
@@ -37,18 +39,22 @@ export interface IdentityMenuProps {
   readonly label?: string;
   /** Says who is signed in at the top of the menu, where the button does not. */
   readonly heading?: ReactNode;
+  /** The person has a password here, so the menu offers to change it. */
+  readonly localAccount?: boolean;
   readonly children: ReactNode;
 }
 
-export function IdentityMenu({ principalId, side, className, label, heading, children }: IdentityMenuProps) {
+export function IdentityMenu({ principalId, side, className, label, heading, localAccount = false, children }: IdentityMenuProps) {
   const client = useApiClient();
   const state = useClientState();
   const [place, setPlace] = useState<{ readonly left: number; readonly bottom: number } | undefined>();
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [changing, setChanging] = useState(false);
   const sending = useRef(false);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  /** The first item, which takes the focus as the menu opens. */
   const item = useRef<HTMLButtonElement>(null);
   const person = useRef<HTMLDivElement>(null);
   const menuId = useId();
@@ -105,6 +111,14 @@ export function IdentityMenu({ principalId, side, className, label, heading, chi
     };
   }, [open]);
 
+  const openAccount = (): void => {
+    close();
+    // the dialog gives the focus back to what had it as it opened
+    button.current?.focus();
+    setChanging(true);
+  };
+  const described = heading === undefined ? undefined : headingId;
+
   const signOut = async (): Promise<void> => {
     if (sending.current) return;
     sending.current = true;
@@ -141,12 +155,18 @@ export function IdentityMenu({ principalId, side, className, label, heading, chi
             </p>
           ) : null}
           <div id={menuId} role="menu" aria-label={MENU_LABEL}>
-            <button ref={item} type="button" role="menuitem" className="menu-row" aria-disabled={busy || undefined} aria-describedby={heading === undefined ? undefined : headingId} onClick={() => void signOut()}>
+            {localAccount ? (
+              <button ref={item} type="button" role="menuitem" className="menu-row" aria-haspopup="dialog" aria-describedby={described} onClick={openAccount}>
+                <span className="menu-label">{ACCOUNT_COPY.account}</span>
+              </button>
+            ) : null}
+            <button ref={localAccount ? undefined : item} type="button" role="menuitem" className="menu-row" aria-disabled={busy || undefined} aria-describedby={localAccount ? undefined : described} onClick={() => void signOut()}>
               <span className="menu-label">{SIGN_OUT}</span>
             </button>
           </div>
         </div>
       ) : null}
+      {changing ? <PasswordDialog principalId={principalId} onClose={() => setChanging(false)} /> : null}
     </>
   );
 }

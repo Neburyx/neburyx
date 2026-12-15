@@ -248,6 +248,12 @@ A link that nobody uses stops working after 24 hours, and until then the sign-in
 
 A sign-in ends after 30 minutes without activity, and after 12 hours in any case. **Sign out** is in the menu that opens from your name.
 
+## Change your own password
+
+Open the menu from your name and choose **Account**. Give your current password, a code from your authenticator and the new password twice. The new password follows the same rules as when you joined.
+
+The change signs you out on your other devices. The one you used stays signed in, and that sign-in ends no later than the one it replaced would have. A [recovery link](#replace-a-lost-password-or-authenticator) of the account that nobody has used stops working. An account that signs in with single sign-on has no password here and no **Account** item.
+
 ## Lockout, limits and sessions
 
 | What | Default | Setting |

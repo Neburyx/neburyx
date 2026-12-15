@@ -412,7 +412,7 @@
   --color-rail-initials-open-surface: #e9ecf1;
   --color-rail-initials-open-text: #5f6672;
   --menu-width-rail-identity: 232px;
-  --menu-row-height-rail-identity: 34px;
+  --menu-row-height-identity: 34px;
   --shadow-rail-identity: 0 6px 16px rgba(0, 0, 0, 0.12);
   --menu-width-row: 140px;
   --color-scrim: rgba(38, 49, 73, 0.35);
@@ -574,6 +574,9 @@
   --header-button-height: 32px;
   --view-dialog-top: 115px;
   --view-dialog-width: 520px;
+  --password-dialog-width: 480px;
+  --password-dialog-heading-height: 28px;
+  --password-dialog-radius: 12px;
   --save-dialog-top: 150px;
   --save-dialog-width: 480px;
   --save-summary-label-width: 194px;

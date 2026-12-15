@@ -25,7 +25,7 @@
 
 .identity-menu-failure {
   margin: 0;
-  padding: var(--space-6) var(--space-12) var(--space-6) var(--space-8);
+  padding: var(--space-6) var(--space-14);
   color: var(--color-danger);
   font-family: var(--font-family);
   font-size: var(--font-size-small);
@@ -34,6 +34,21 @@
 .identity-menu [role='menu'] {
   display: flex;
   flex-direction: column;
+}
+
+/* frames 42 and 42e: rows that run from edge to edge */
+.menu-panel.identity-menu {
+  padding: var(--space-6) 0;
+  border-color: var(--color-border);
+  border-radius: var(--radius-panel);
+}
+
+.identity-menu .menu-row {
+  height: var(--menu-row-height-identity);
+  flex-shrink: 0;
+  padding: 0 var(--space-14);
+  border-radius: 0;
+  color: var(--color-text);
 }
 
 .rail-initials {
@@ -64,9 +79,6 @@
 .menu-panel.identity-menu-beside {
   width: var(--menu-width-rail-identity);
   max-height: calc(var(--full-height) - 2 * var(--space-16));
-  padding: var(--space-6) 0;
-  border-color: var(--color-border);
-  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-rail-identity);
 }
 
@@ -105,10 +117,54 @@
   display: block;
 }
 
-.identity-menu-beside .menu-row {
-  height: var(--menu-row-height-rail-identity);
-  flex-shrink: 0;
-  padding: 0 var(--space-14);
-  border-radius: 0;
-  color: var(--color-text);
+/* frame 43: the change of one's own password, in the middle of the window */
+.sheet.password-dialog {
+  --sheet-gap: var(--space-16);
+  --sheet-padding-inline: var(--space-24);
+  --line-height-sheet-title: var(--password-dialog-heading-height);
+  top: 50%;
+  width: min(var(--password-dialog-width), calc(var(--viewport-width) - 2 * var(--sheet-margin)));
+  max-height: calc(var(--viewport-height) - 2 * var(--sheet-margin));
+  border: none;
+  border-radius: var(--password-dialog-radius);
+  translate: 0 -50%;
+}
+
+.password-form {
+  --auth-panel-gap: var(--space-16);
+}
+
+.password-intro {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-sheet-note);
+}
+
+.password-form .auth-label {
+  line-height: var(--line-height-sheet-note);
+}
+
+.password-form .auth-failure {
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-sheet-note);
+}
+
+.password-form .auth-failure,
+.password-form .auth-field-error {
+  margin: 0;
+}
+
+.password-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-8);
+}
+
+.password-actions button.primary,
+.password-actions button.secondary {
+  height: var(--auth-button-height);
+  padding: 0 calc(var(--space-24) - var(--border-width));
+  border-radius: var(--auth-radius);
+  font-size: var(--font-size-body);
 }

@@ -1,0 +1,17 @@
+export const ACCOUNT_COPY = {
+  account: 'Account',
+  title: 'Change password',
+  intro: 'You will be signed out on your other devices.',
+  current: 'Current password',
+  currentPlaceholder: '••••••••••••',
+  code: 'Code from your authenticator',
+  next: 'New password',
+  nextPlaceholder: 'At least 12 characters',
+  repeat: 'Repeat new password',
+  cancel: 'Cancel',
+  change: 'Change password',
+  doneTitle: 'Password changed',
+  done: 'You were signed out on your other devices. This one stays signed in.',
+  close: 'Close',
+  currentNotCorrect: 'The current password is not correct.',
+} as const;

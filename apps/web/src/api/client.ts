@@ -66,6 +66,7 @@ import {
   type SavedPattern,
   type SavedPatternRunRequest,
   type AskAnswer,
+  type ChangePasswordRequest,
   type AskContinueRequest,
   type AskQuestionRequest,
   askAnswerSchema,
@@ -159,7 +160,7 @@ import { lookupDenyResponseSchema, lookupDestinationsResponseSchema, lookupPrepa
 import type { z } from 'zod';
 import { sourcesOfEdge } from '../state/keys.js';
 import { boundedRead } from './read-wait.js';
-import { sessionGuard, type Holder, type SessionLoss } from './session-guard.js';
+import { PASSWORD_PATH, sessionGuard, type Holder, type SessionLoss } from './session-guard.js';
 
 export interface FetchInit {
   readonly signal?: AbortSignal;
@@ -220,6 +221,8 @@ export interface ApiClient {
   openLink(body: { readonly token: string }, signal?: AbortSignal): Promise<ApiResult<OpenedLink>>;
   finishLink(body: Exclude<RedeemLinkRequest, { readonly password?: never; readonly currentPassword?: never }>, signal?: AbortSignal): Promise<ApiResult<null>>;
   signOut(): Promise<SignOutAnswer>;
+  /** Changes the password of the person signed in, which ends their other sessions and replaces this one; the proof of the new one is read before it answers. */
+  changePassword(body: ChangePasswordRequest): Promise<ApiResult<null>>;
   /** Hears that the session this client signed in with is gone or is another person's. */
   sessionLost(listener: (loss: SessionLoss) => void): () => void;
   getPreferences(signal?: AbortSignal): Promise<ApiResult<PreferencesResponse>>;
@@ -626,6 +629,18 @@ async function signOutRequest(fetcher: Fetcher, keepalive = false): Promise<Sign
   }
 }
 
+/** A change waits for a place to hash, then checks one password and hashes another. */
+const PASSWORD_WAIT_MS = 30_000;
+
+async function passwordRequest(fetcher: Fetcher, body: ChangePasswordRequest, signal: AbortSignal): Promise<ApiResult<null>> {
+  try {
+    const response = await fetcher(PASSWORD_PATH, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
+    return response.status === 204 ? { ok: true, value: null } : refusalOf(response.status, await response.text());
+  } catch {
+    return failed(wasAborted(signal) ? 'ABORTED' : 'NETWORK_UNAVAILABLE');
+  }
+}
+
 const ACCOUNT_LINK = '/v1/auth/local/links/redeem';
 
 /**
@@ -688,14 +703,15 @@ export interface ApiClientOptions {
 export function createApiClient(transport: Fetcher = (input, init) => fetch(input, init), { signInRequired = false }: ApiClientOptions = {}): ApiClient {
   const proof = proofKeeper(transport);
   // the guard is inside the hold: who the person is, is read when a request is sent, not while it waits
+  const readMe = async (): Promise<'ok' | 'none' | 'unknown'> => {
+    const keep = proof.asking();
+    const me = await boundedRead((own) => meRequest(proof.send, keep, own), undefined);
+    return me.ok ? 'ok' : me.failure.code === 'UNAUTHENTICATED' ? 'none' : 'unknown';
+  };
   const guard = sessionGuard({
     send: proof.send,
     holder: proof.holder,
-    readMe: async () => {
-      const keep = proof.asking();
-      const me = await boundedRead((own) => meRequest(proof.send, keep, own), undefined);
-      return me.ok ? 'ok' : me.failure.code === 'UNAUTHENTICATED' ? 'none' : 'unknown';
-    },
+    readMe,
     signOut: () => signOutRequest(proof.send, true),
   });
   const gate = signInRequired ? admission(guard.fetcher) : openToAll(guard.fetcher);
@@ -708,6 +724,13 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     },
     getSignInFacts: (signal) => request(fetcher, '/v1/auth/sign-in', signInFactsSchema, signal),
     signOut: () => guard.signingOut(() => signOutRequest(fetcher), (answer) => answer === 'ended'),
+    changePassword: (body) =>
+      guard.replacing(async () => {
+        const result = await boundedRead((own) => passwordRequest(fetcher, body, own), undefined, PASSWORD_WAIT_MS);
+        // the proof of the session that replaced this one, before anything else needs it
+        if (result.ok) await readMe();
+        return result;
+      }),
     openSignIn: preSession.open,
     signInWithPassword: preSession.password,
     signInWithCode: preSession.code,

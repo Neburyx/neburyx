@@ -57,6 +57,7 @@ export function RailIdentity() {
   return (
     <IdentityMenu
       principalId={person.id}
+      localAccount={person.localAccount === true}
       side="beside"
       className="rail-initials"
       label={person.displayName}

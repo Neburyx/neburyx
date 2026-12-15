@@ -67,6 +67,19 @@ describe('what a tab does on news of another', () => {
     expect(leave).toHaveBeenCalledWith('/', expect.anything());
   });
 
+  it('reads /v1/me again when its own person’s session was replaced elsewhere, and keeps its work', async () => {
+    let reads = 0;
+    const { told, leave, hear } = watch(() => {
+      reads += 1;
+      return signedIn();
+    });
+    await waitFor(() => expect(told).toHaveLength(1));
+    const before = reads;
+    hear({ kind: 'renewed', principalId: PERSON });
+    await waitFor(() => expect(reads).toBe(before + 1));
+    expect(leave).not.toHaveBeenCalled();
+  });
+
   it('drops its work when a later read of /v1/me names another person', async () => {
     let id = PERSON;
     const { told, leave, reload } = watch(() => signedIn(id));
@@ -111,7 +124,8 @@ describe('what a tab does on news of another', () => {
     expect(leave).not.toHaveBeenCalled();
   });
 
-  it('takes only the two kinds of news', () => {
-    expect([readNews({ kind: 'signed-out' }), readNews({ kind: 'person' }), readNews({ kind: 'other' }), readNews('signed-out'), readNews(null)]).toEqual([{ kind: 'signed-out' }, undefined, undefined, undefined, undefined]);
+  it('takes only the kinds of news there are, each with what it needs', () => {
+    expect([readNews({ kind: 'signed-out' }), readNews({ kind: 'person' }), readNews({ kind: 'renewed' }), readNews({ kind: 'other' }), readNews('signed-out'), readNews(null)]).toEqual([{ kind: 'signed-out' }, undefined, undefined, undefined, undefined, undefined]);
+    expect(readNews({ kind: 'renewed', principalId: PERSON })).toEqual({ kind: 'renewed', principalId: PERSON });
   });
 });

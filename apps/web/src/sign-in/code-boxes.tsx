@@ -20,13 +20,17 @@ export interface CodeBoxesProps {
   readonly error?: string | undefined;
   /** What the boxes are called, where the page words it its own way. */
   readonly label?: string;
+  /** Whether the first box takes the focus as it appears; `false` where a field before it does. */
+  readonly focusFirst?: boolean;
 }
 
 /** Six boxes of one digit that read as one code. Typing moves on, a whole code pasted or filled in anywhere fills them all, and Backspace in an empty box goes back. */
-export function CodeBoxes({ digits, onChange, incomplete, describedBy, error, label = SIGN_IN_COPY.codeLabel }: CodeBoxesProps) {
+export function CodeBoxes({ digits, onChange, incomplete, describedBy, error, label = SIGN_IN_COPY.codeLabel, focusFirst = true }: CodeBoxesProps) {
   const errorId = useId();
   const boxes = useRef<(HTMLInputElement | null)[]>([]);
-  useEffect(() => boxes.current[0]?.focus(), []);
+  useEffect(() => {
+    if (focusFirst) boxes.current[0]?.focus();
+  }, [focusFirst]);
   const focus = (index: number) => boxes.current[Math.min(Math.max(index, 0), CODE_LENGTH - 1)]?.focus();
   const put = (from: number, given: string) => onChange(digits.map((digit, index) => (index >= from && index < from + given.length ? (given[index - from] ?? '') : digit)));
 
