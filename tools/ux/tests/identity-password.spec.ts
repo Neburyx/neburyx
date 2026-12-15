@@ -266,6 +266,7 @@ test('says under its field what was refused, and moves the focus there', async (
 
 for (const [name, refuse, line] of [
   ['a locked account', { status: 429, code: 'RATE_LIMITED', reason: 'locked' }, 'Too many attempts. Try again later.'],
+  ['a change too soon after the last', { status: 429, code: 'RATE_LIMITED', reason: 'throttled' }, 'Too many attempts. Try again in a few seconds.'],
   ['a busy server', { status: 429, code: 'RATE_LIMITED', reason: 'busy' }, UNAVAILABLE],
   ['an audit record that cannot be written', { status: 503, code: 'AUDIT_UNAVAILABLE' }, UNAVAILABLE],
   ['a lost connection', 'cut', UNAVAILABLE],
@@ -280,6 +281,7 @@ for (const [name, refuse, line] of [
     await typeAll(page);
     await change(page).click();
     await expect(dialog(page).getByRole('alert').filter({ hasText: line })).toBeVisible();
+    await expect(dialog(page).locator('[aria-invalid="true"]')).toHaveCount(0);
     await expect(firstDigit(page)).toHaveValue('');
     await expect(current(page)).toHaveValue(CURRENT);
     await expect(page).toHaveURL(/\/$/);

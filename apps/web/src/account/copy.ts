@@ -15,4 +15,5 @@ export const ACCOUNT_COPY = {
   close: 'Close',
   currentNotCorrect: 'The current password is not correct.',
   locked: 'Too many attempts. Try again later.',
+  throttled: 'Too many attempts. Try again in a few seconds.',
 } as const;

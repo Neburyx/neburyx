@@ -26,6 +26,9 @@ const FIELD_REFUSALS: Readonly<Record<string, readonly [Field, string]>> = {
   'password-too-common': ['next', INVITE_COPY.passwordTooCommon],
 };
 
+/** The line above the fields for a refusal that asks the person to wait; any other answer says that sign-in is unavailable. */
+const WAITS: Readonly<Record<string, string>> = { locked: ACCOUNT_COPY.locked, throttled: ACCOUNT_COPY.throttled };
+
 const reasonOf = (failure: ApiFailure): string | undefined => ('details' in failure ? failure.details?.reason : undefined);
 
 /** What is wrong with what was typed before anything is sent. */
@@ -82,7 +85,7 @@ export function PasswordDialog({ principalId, onClose }: { readonly principalId:
     setDigits(NO_DIGITS);
     if (refusal !== undefined) return setErrors({ [refusal[0]]: refusal[1] });
     // a session that has ended is told by the watch over it, which leaves this page
-    setFailure(reason === 'locked' ? ACCOUNT_COPY.locked : SIGN_IN_COPY.unavailable);
+    setFailure((reason === undefined ? undefined : WAITS[reason]) ?? SIGN_IN_COPY.unavailable);
   };
 
   const submit = (event: FormEvent): void => {

@@ -146,6 +146,7 @@
 }
 
 .password-form .auth-failure {
+  background: var(--color-check-failed-surface);
   font-size: var(--font-size-small);
   line-height: var(--line-height-sheet-note);
 }

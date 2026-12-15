@@ -176,6 +176,7 @@ describe('the change of one’s own password', () => {
 
   it.each([
     ['a locked account', { code: 'RATE_LIMITED', details: { reason: 'locked' } }, 'Too many attempts. Try again later.'],
+    ['a change too soon after the last', { code: 'RATE_LIMITED', details: { reason: 'throttled' } }, 'Too many attempts. Try again in a few seconds.'],
     ['a busy server', { code: 'RATE_LIMITED', details: { reason: 'busy' } }, 'Sign-in is unavailable right now. Try again shortly.'],
     ['an audit record that cannot be written', { code: 'AUDIT_UNAVAILABLE' }, 'Sign-in is unavailable right now. Try again shortly.'],
     ['a fault of the server', { code: 'INTERNAL_ERROR' }, 'Sign-in is unavailable right now. Try again shortly.'],
@@ -185,6 +186,7 @@ describe('the change of one’s own password', () => {
     await fill(user);
     await submit(user);
     await waitFor(() => expect(within(dialog()).getByRole('alert').textContent).toBe(line));
+    expect(dialog().querySelector('[aria-invalid="true"]')).toBeNull();
     expect(digits().map((box) => box.value).join('')).toBe('');
     expect(field('Current password').value).toBe('old passphrase here');
   });
