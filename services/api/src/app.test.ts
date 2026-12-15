@@ -1,4 +1,5 @@
 import { rmSync } from 'node:fs';
+import { CAPABILITIES } from '@neburyx/contracts';
 import Fastify from 'fastify';
 import pino from 'pino';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -101,7 +102,7 @@ describe('GET /v1/me', () => {
   it('answers with the identity the store holds', async () => {
     const response = await (await app()).inject({ method: 'GET', url: '/v1/me' });
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ ...LOCAL_IDENTITY, sources: [] });
+    expect(response.json()).toEqual({ ...LOCAL_IDENTITY, capabilities: [...CAPABILITIES], sources: [] });
   });
 
   it.each(['HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'] as const)('answers %s like any other unmatched /v1 route', async (method) => {

@@ -1,12 +1,10 @@
-import type { Capability, PersonAuthorizationRequest, PolicyDecision, PolicyProvider, ResolvedPrincipal, SourceAuthorizationRequest, SourceDecision } from '@neburyx/contracts';
+import { CAPABILITIES, type Capability, type PersonAuthorizationRequest, type PolicyDecision, type PolicyProvider, type ResolvedPrincipal, type SourceAuthorizationRequest, type SourceDecision } from '@neburyx/contracts';
 
 type Role = NonNullable<ResolvedPrincipal['role']>;
 
-const ALL: readonly Capability[] = ['explore', 'save', 'export', 'ai', 'viewSensitive', 'manageUsers'];
-
 /** What each role holds. An Investigator holds viewSensitive only with the sensitive-properties grant. */
 export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = {
-  administrator: ALL,
+  administrator: CAPABILITIES,
   investigator: ['explore', 'save', 'export', 'ai'],
   viewer: ['explore'],
 };
@@ -27,10 +25,11 @@ export function createRolePolicy(options: RolePolicyOptions = {}): PolicyProvide
     if (role === null) return REFUSED_NO_ROLE;
     if (principal.policyVersion === undefined) return REFUSED_NO_VERSION;
     const grant = role === 'administrator' ? true : role === 'investigator' && (await sensitiveGrantOf(principal));
-    const capabilities = ROLE_CAPABILITIES[role].filter((capability) => capability !== 'viewSensitive');
+    const held = new Set<Capability>(ROLE_CAPABILITIES[role]);
+    if (grant) held.add('viewSensitive');
     return {
       allowed: true,
-      capabilities: grant ? [...capabilities, 'viewSensitive'] : [...capabilities],
+      capabilities: CAPABILITIES.filter((capability) => held.has(capability)),
       sensitiveGrant: grant,
       restrictedEntityTypes: [],
       restrictedRelationshipTypes: [],

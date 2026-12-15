@@ -7,7 +7,7 @@ const ADA = '0198c0de-0000-7000-8000-00000000000a';
 const BO = '0198c0de-0000-7000-8000-00000000000b';
 const PROOF_HEADER = 'x-neburyx-proof';
 
-const me = (id: string, identityMode = 'user_based') => ({ principal: { id, displayName: 'Ada', role: 'investigator' }, edition: 'enterprise', identityMode, sources: [] });
+const me = (id: string, identityMode = 'user_based') => ({ principal: { id, displayName: 'Ada', role: 'investigator' }, capabilities: ['explore'], edition: 'enterprise', identityMode, sources: [] });
 const refusal = (status: number, code: 'UNAUTHENTICATED' | 'ACCESS_DENIED' | 'INTERNAL_ERROR', more: object = {}) => new Response(JSON.stringify({ error: { code, message: ERROR_TABLE[code].message, retryable: ERROR_TABLE[code].retryable, traceId: 't', ...more } }), { status });
 const reason = ACCESS_DENIED_REASONS[0];
 const changed = () => refusal(403, 'ACCESS_DENIED', { message: ACCESS_DENIED_ENTRIES[reason].message, retryable: ACCESS_DENIED_ENTRIES[reason].retryable, details: { reason } });

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { capabilitySchema } from './policy.js';
 import { identityModeSchema } from './sign-in.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -20,6 +21,8 @@ export const meResponseSchema = z.strictObject({
     /** Present where the person signs in with a password of this installation, so has one to change. */
     localAccount: z.literal(true).optional(),
   }),
+  /** What the person may do, as the policy answers for them; every capability when no identity mode is set, none for a person with no role. */
+  capabilities: z.array(capabilitySchema),
   edition: editionSchema,
   identityMode: identityModeSchema,
   sources: z.array(permittedSourceSchema),

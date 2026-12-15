@@ -40,7 +40,7 @@ describe('the requests made before there is a session', () => {
   });
 });
 
-const ME = { principal: { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Ada', role: 'investigator' }, edition: 'community', identityMode: 'none', sources: [] };
+const ME = { principal: { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Ada', role: 'investigator' }, capabilities: ['explore'], edition: 'community', identityMode: 'none', sources: [] };
 const found = () => new Response(JSON.stringify(ME));
 const other = () => new Response('{}');
 

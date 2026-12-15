@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createApiClient, type Fetcher } from './client.js';
 
 const PROOF = 'proof-of-this-session';
-const ME = { principal: { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Ada', role: 'investigator' }, edition: 'community', identityMode: 'none', sources: [] };
+const ME = { principal: { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Ada', role: 'investigator' }, capabilities: ['explore'], edition: 'community', identityMode: 'none', sources: [] };
 
 interface Sent {
   readonly path: string;

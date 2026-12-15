@@ -1,4 +1,4 @@
-import { exportedTimeLine, type AggregateEdgeDetail, type AggregateEdgeRef, type StoredEdgeDetail, type StoredEdgeRef } from '@neburyx/contracts';
+import { CAPABILITIES, exportedTimeLine, type AggregateEdgeDetail, type AggregateEdgeRef, type StoredEdgeDetail, type StoredEdgeRef } from '@neburyx/contracts';
 import type { ApiClient } from '../api/client.js';
 import { fakeClient } from '../api/fake-client.js';
 import { FRAME_SAMPLE_SOURCE } from './frame-sample.js';
@@ -66,7 +66,7 @@ export function sampleExportClient(): ApiClient {
 export function sampleClient(linkable = false): ApiClient {
   const asked = new Set<string>();
   return fakeClient({
-    getMe: async () => ({ ok: true, value: { principal: { id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', displayName: 'Local user', role: 'administrator' }, edition: 'community', identityMode: 'none', sources: [] } }),
+    getMe: async () => ({ ok: true, value: { principal: { id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', displayName: 'Local user', role: 'administrator' }, capabilities: [...CAPABILITIES], edition: 'community', identityMode: 'none', sources: [] } }),
     getSources: async () => ({ ok: true, value: { items: [], nextCursor: null } }),
     getEdge: async (ref) => {
       if ('aggregate' in ref) return { ok: true, value: aggregateDetailOf(ref) };

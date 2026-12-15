@@ -1,6 +1,6 @@
 import { configure, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { SourceSummary } from '@neburyx/contracts';
+import { CAPABILITIES, type SourceSummary } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { INVESTIGATION_A, INVESTIGATION_B, investigationOf, knowing, nodeOf, openedOf } from '../investigations/test-data.js';
 import type { ApiClient } from '../api/client.js';
@@ -30,7 +30,7 @@ const header = () => within(document.querySelector<HTMLElement>('.page-heading')
 
 describe('the First run page with one demo source', () => {
   it('does not say there is no sign-in where people sign in', async () => {
-    const me = vi.fn(async () => ({ ok: true as const, value: { principal: { id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', displayName: 'Avery Quinn', role: 'administrator' as const }, edition: 'enterprise' as const, identityMode: 'user_based' as const, sources: [] } }));
+    const me = vi.fn(async () => ({ ok: true as const, value: { principal: { id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', displayName: 'Avery Quinn', role: 'administrator' as const }, capabilities: [...CAPABILITIES], edition: 'enterprise' as const, identityMode: 'user_based' as const, sources: [] } }));
     show([demo('source-a')], { getMe: me });
     await emptyState();
     await screen.findAllByText('Avery Quinn');

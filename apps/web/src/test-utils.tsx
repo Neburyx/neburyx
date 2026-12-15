@@ -3,7 +3,7 @@ import { WALK_SENTENCE } from './canvas/graph-canvas.js';
 import { render } from '@testing-library/react';
 import { useMemo } from 'react';
 import { vi } from 'vitest';
-import type { AiStatusResponse, MeResponse, SourceProfile, SourceSummary, SourceTestReport } from '@neburyx/contracts';
+import { CAPABILITIES, type AiStatusResponse, MeResponse, SourceProfile, SourceSummary, SourceTestReport } from '@neburyx/contracts';
 import { MemoryRouter, RouterProvider, createMemoryRouter } from 'react-router';
 import type { ApiClient } from './api/client.js';
 import { fakeClient } from './api/fake-client.js';
@@ -39,7 +39,7 @@ import { createToolRegistry, ToolsProvider, type ToolRegistry } from './workspac
 import { WorkspaceShell } from './workspace/workspace-shell.js';
 
 export function me(overrides: Partial<MeResponse> = {}): MeResponse {
-  return { principal: { id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', displayName: 'Local user', role: 'administrator' }, edition: 'community', identityMode: 'none', sources: [], ...overrides };
+  return { principal: { id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', displayName: 'Local user', role: 'administrator' }, capabilities: [...CAPABILITIES], edition: 'community', identityMode: 'none', sources: [], ...overrides };
 }
 
 export function source(id: string, overrides: Partial<SourceSummary> = {}): SourceSummary {

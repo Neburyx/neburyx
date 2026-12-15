@@ -88,7 +88,7 @@ import type { CursorBinding } from './gate/cursor/codec.js';
 import { mountExtensionRoutes, withExtensionAnswer, type ExtensionMount } from './profile/mount.js';
 import { mountSignInRoutes, serialized } from './profile/sign-in-routes.js';
 import { IDENTITY_NO_CHECK_MESSAGE } from './profile/extension.js';
-import { privilegedAuditOf, readAuditOf, type AuditSink, type Seams } from './seams/seams.js';
+import { personDecisionOf, privilegedAuditOf, readAuditOf, type AuditSink, type Seams } from './seams/seams.js';
 import { identityModeOf, signInFactsOf } from './identity/mode.js';
 import type { RegisteredRoute } from './permissions.js';
 import { allUnknown, type ReachabilityView } from './source-ping/cache.js';
@@ -460,9 +460,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const principal = principalOf(request);
     const proof = identity?.sessionProof(request);
     if (proof !== undefined) void reply.header(PROOF_HEADER, proof);
-    const [deployment, rows] = await Promise.all([options.store.deployment(), principal.role === null ? [] : options.store.listSources()]);
+    const [deployment, rows, decision] = await Promise.all([options.store.deployment(), principal.role === null ? [] : options.store.listSources(), personDecisionOf((options.seams ?? communitySeams()).policy, { principal })]);
     const sources = summariesOf(rows, mapping, undefined, options.referenceKeys).map((source) => ({ sourceId: source.id, viewSensitive: true, synthetic: source.synthetic }));
-    return meResponseSchema.parse({ ...deployment, principal: { id: principal.id, displayName: principal.displayName, role: principal.role, ...(principal.localAccount === true ? { localAccount: true } : {}) }, edition: options.edition ?? (options.extension === undefined ? 'community' : 'enterprise'), sources });
+    return meResponseSchema.parse({ ...deployment, principal: { id: principal.id, displayName: principal.displayName, role: principal.role, ...(principal.localAccount === true ? { localAccount: true } : {}) }, capabilities: decision.allowed ? decision.capabilities : [], edition: options.edition ?? (options.extension === undefined ? 'community' : 'enterprise'), sources });
   });
 
   app.get('/v1/me/preferences', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {

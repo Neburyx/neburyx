@@ -7,7 +7,7 @@ const ADA = '0198c0de-0000-7000-8000-00000000000a';
 const PROOF_HEADER = 'x-neburyx-proof';
 const BODY = { currentPassword: 'old passphrase here', code: '123456', newPassword: 'new passphrase here' };
 
-const me = () => ({ principal: { id: ADA, displayName: 'Ada', role: 'investigator', localAccount: true }, edition: 'enterprise', identityMode: 'user_based', sources: [] });
+const me = () => ({ principal: { id: ADA, displayName: 'Ada', role: 'investigator', localAccount: true }, capabilities: ['explore'], edition: 'enterprise', identityMode: 'user_based', sources: [] });
 const unauthenticated = () => new Response(JSON.stringify({ error: { code: 'UNAUTHENTICATED', message: ERROR_TABLE.UNAUTHENTICATED.message, retryable: false, traceId: 't' } }), { status: 401 });
 const sources = () => new Response(JSON.stringify({ items: [], nextCursor: null }));
 

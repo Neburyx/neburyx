@@ -41650,6 +41650,20 @@
             ],
             "additionalProperties": false
           },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "explore",
+                "save",
+                "export",
+                "ai",
+                "viewSensitive",
+                "manageUsers"
+              ]
+            }
+          },
           "edition": {
             "type": "string",
             "enum": [
@@ -41692,6 +41706,7 @@
         },
         "required": [
           "principal",
+          "capabilities",
           "edition",
           "identityMode",
           "sources"
