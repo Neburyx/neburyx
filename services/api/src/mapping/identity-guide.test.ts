@@ -107,6 +107,14 @@ describe('the sign-in guide', () => {
     expect(identityGuide.text).toContain('**Emergency administrator**');
   });
 
+  it('states the unlock output and the next attempt of a slowed address as the unlock test proves them', () => {
+    const proof = read('services/api/src/identity/break-glass.integration.test.ts');
+    const printed = 'The sign-in limits of the break-glass account are cleared.';
+    expect(proof).toContain(`[0, '', '${printed}\\n']`);
+    expect(proof).toContain("admits the next attempt of a slowed address while the server runs");
+    expect(read('docs/identity.md')).toContain(`prints "${printed}" and exits 0`);
+  });
+
   it('describes the page of the break-glass account with the path and the words the application ships', () => {
     const path = /LOCAL_SIGN_IN_PATH = '([^']+)'/.exec(read('apps/web/src/session/sign-in-path.ts'))?.[1];
     expect(path).toBe('/signin/local');
@@ -173,8 +181,8 @@ describe('the sign-in guide', () => {
       ["'claim.name': 'groups'", 'token claim name `groups`'],
       ["'full.path': 'false'", '**full group path off**'],
       ["'id.token.claim': 'true'", '**Add to ID token** on'],
-      ["'access.token.claim': 'false'", 'the access token, the userinfo response'],
-      ["'userinfo.token.claim': 'false'", 'the access token, the userinfo response'],
+      ["'access.token.claim': 'false'", '**Add to access token**'],
+      ["'userinfo.token.claim': 'false'", '**Add to userinfo**'],
       ['emailVerified: true', 'a verified email address'],
       ['post.logout.redirect.uris', '**Valid post logout redirect URIs**'],
       ['redirectUris: [redirectUri]', '**Valid redirect URIs**'],
@@ -186,7 +194,7 @@ describe('the sign-in guide', () => {
     expect(realm).toContain("attributes: { 'post.logout.redirect.uris': postLogoutRedirectUri }");
     expect(read('services/api/src/identity/real-provider.keycloak.test.ts')).toContain('const SIGNED_OUT = `${ORIGIN}/signin`;');
     expect(example).toContain('the sign-out return address, the origin of `server.public_url` followed by `/signin`');
-    expect(example).toContain('**Add to ID token** on, and the access token, the userinfo response and the other outputs off');
+    expect(example).toContain('**Add to ID token** on, and **Add to access token**, **Add to lightweight access token**, **Add to userinfo** and **Add to token introspection** off');
     expect(read('services/api/src/identity/real-provider.keycloak.test.ts')).toContain('const CALLBACK = `${ORIGIN}/v1/auth/oidc/callback`;');
     expect(example).toContain('In **Valid redirect URIs** put the one callback address of [the section above](#register-at-the-provider)');
     for (const reversed of ['direct access grants on', 'full group path on,', 'access token on']) expect(example).not.toContain(reversed);
@@ -388,7 +396,7 @@ describe('the sign-in guide', () => {
     expect(identityGuide.text).not.toMatch(/\b(EP|FE|F|B|OD|DM|G|Q)-\d+\b/);
     expect(identityGuide.text).not.toMatch(/\b(Q([1-9]|10)|D[1-5])\b/);
     const addresses = [...identityGuide.text.matchAll(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/g)].map((match) => match[0]);
-    expect(addresses.filter((address) => !['127.0.0.1', '127.0.0.11'].includes(address) && !address.startsWith('172.31.250.') && !address.startsWith('192.0.2.'))).toEqual([]);
+    expect(addresses.filter((address) => !['127.0.0.1', '127.0.0.11', '172.18.0.1'].includes(address) && !address.startsWith('172.31.250.') && !address.startsWith('192.0.2.'))).toEqual([]);
   });
 
   it('has every link, its own included, pointing at something', () => {
