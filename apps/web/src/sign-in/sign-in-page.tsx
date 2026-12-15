@@ -4,14 +4,23 @@ import type { SignInFacts } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import type { ApiFailure } from '../api/client.js';
 import { peopleSignIn } from '../session/identity-mode.js';
-import { AuthFailure, AuthField, AuthNotice, AuthPage } from './auth-page.js';
+import { AuthFailure, AuthField, AuthNotice, AuthPage, PlainPage } from './auth-page.js';
 import { CodeBoxes, NO_DIGITS } from './code-boxes.js';
-import { SIGN_IN_COPY } from './copy.js';
+import { EMERGENCY_COPY, SIGN_IN_COPY } from './copy.js';
 import { SsoSignIn, type SsoProblem } from './sso-sign-in.js';
 
 /** What a failed step says. A limit on one name or address has no reason; the limit on everyone's attempts is `busy`, and is not the person's to wait out. */
+const isLimit = (failure: ApiFailure): boolean => failure.code === 'RATE_LIMITED' && !('details' in failure && failure.details !== undefined && 'reason' in failure.details);
+
+/** What a failed step says on the emergency page, where an address the account does not allow is refused like a wrong password. */
+function emergencyMessageOf(failure: ApiFailure): string {
+  if (isLimit(failure)) return EMERGENCY_COPY.tooMany;
+  const refused = failure.code === 'ACCESS_DENIED' || (failure.code === 'INVALID_REQUEST' && 'details' in failure && failure.details?.reason === 'sign-in-failed');
+  return refused ? SIGN_IN_COPY.failed : SIGN_IN_COPY.unavailable;
+}
+
 function messageOf(failure: ApiFailure): string {
-  if (failure.code === 'RATE_LIMITED' && !('details' in failure && failure.details !== undefined && 'reason' in failure.details)) return SIGN_IN_COPY.tooMany;
+  if (isLimit(failure)) return SIGN_IN_COPY.tooMany;
   const refusedSignIn = failure.code === 'INVALID_REQUEST' && 'details' in failure && failure.details?.reason === 'sign-in-failed';
   return refusedSignIn ? SIGN_IN_COPY.failed : SIGN_IN_COPY.unavailable;
 }
@@ -25,12 +34,16 @@ export interface SignInPageProps {
   readonly returned?: SsoProblem | undefined;
   /** Leaves for the identity provider. */
   readonly leave?: (to: string) => void;
+  /** The page of the emergency account, which asks for a name, a password and a code where everyone else signs in at a provider. */
+  readonly emergency?: boolean;
+  /** The server does not name single sign-on, so this is no page of the emergency account. */
+  readonly onNotHere?: () => void;
 }
 
 const goTo = (to: string): void => window.location.assign(to);
 
 /** Sign-in in the mode the server names: one action for single sign-on, or two steps with a name, a password and a code. What is typed, and the challenge, are held only here. */
-export function SignInPage({ ended, onSignedIn, returned, leave = goTo }: SignInPageProps) {
+export function SignInPage({ ended, onSignedIn, returned, leave = goTo, emergency = false, onNotHere }: SignInPageProps) {
   const [problem, setProblem] = useState(returned);
   const client = useApiClient();
   const [facts, setFacts] = useState<SignInFacts>();
@@ -74,8 +87,13 @@ export function SignInPage({ ended, onSignedIn, returned, leave = goTo }: SignIn
       attempt.current?.abort();
     };
   }, [open]);
+  const here = facts?.identityMode === 'sso';
+  useEffect(() => {
+    // nothing is sent from an address that is no page of this deployment
+    if (emergency && facts !== undefined && !here) onNotHere?.();
+  }, [emergency, facts, here, onNotHere]);
   // no field is shown before the facts say that people have a password here
-  const asks = facts?.identityMode === 'user_based';
+  const asks = emergency ? here : facts?.identityMode === 'user_based';
   useEffect(() => {
     if (!onCodeStep && asks) nameBox.current?.focus();
   }, [onCodeStep, asks]);
@@ -123,9 +141,11 @@ export function SignInPage({ ended, onSignedIn, returned, leave = goTo }: SignIn
       if (read && !signal.aborted) result = await client.signInWithPassword(body, signal);
     }
     if (signal.aborted) return;
+    // an address the account does not allow is refused like a wrong password: what was typed goes
+    if (emergency && result !== undefined && !result.ok && result.failure.code === 'ACCESS_DENIED') return startAgain(SIGN_IN_COPY.failed);
     setPassword('');
     if (result?.ok === true) setChallenge(result.value.challenge);
-    else setMessage(result === undefined ? SIGN_IN_COPY.unavailable : messageOf(result.failure));
+    else setMessage(result === undefined ? SIGN_IN_COPY.unavailable : (emergency ? emergencyMessageOf : messageOf)(result.failure));
   };
 
   const codeStep = async (given: string, signal: AbortSignal): Promise<void> => {
@@ -135,9 +155,15 @@ export function SignInPage({ ended, onSignedIn, returned, leave = goTo }: SignIn
       onSignedIn();
       return;
     }
+    if (emergency && isLimit(result.failure)) {
+      // the code was not judged, so it is asked for again here
+      setDigits(NO_DIGITS);
+      setMessage(EMERGENCY_COPY.tooMany);
+      return;
+    }
     // the next try starts at the password step, with a proof read again
     void open();
-    startAgain(result.failure.code === 'ACCESS_DENIED' ? SIGN_IN_COPY.failed : messageOf(result.failure));
+    startAgain(result.failure.code === 'ACCESS_DENIED' ? SIGN_IN_COPY.failed : (emergency ? emergencyMessageOf : messageOf)(result.failure));
   };
 
   const submit = (event: FormEvent<HTMLFormElement>): void => {
@@ -168,11 +194,61 @@ export function SignInPage({ ended, onSignedIn, returned, leave = goTo }: SignIn
     });
   };
 
-  const single = facts?.identityMode === 'sso';
+  const single = here && !emergency;
   // a state that takes the form's place stands alone, as its card does
   const inState = single && problem !== undefined;
   const described = ended ? `${noticeId} ${stepText}` : stepText;
   const otherMode = facts !== undefined && !peopleSignIn(facts.identityMode);
+
+  const fields = (
+    <form className="auth-form" method="post" onSubmit={submit} noValidate>
+      {onCodeStep ? (
+        <CodeBoxes digits={digits} onChange={setDigits} incomplete={incomplete} describedBy={stepText} error={incomplete && digits.includes('') ? SIGN_IN_COPY.missingCode : undefined} />
+      ) : (
+        <>
+          <AuthField ref={nameBox} label={SIGN_IN_COPY.name} name="username" required autoComplete="username" autoCapitalize="none" spellCheck={false} aria-describedby={described} error={incomplete && name === '' ? SIGN_IN_COPY.missingName : undefined} value={name} onChange={(event) => setName(event.target.value)} placeholder={emergency ? undefined : SIGN_IN_COPY.namePlaceholder} />
+          <AuthField label={SIGN_IN_COPY.password} type="password" name="password" required autoComplete="current-password" error={incomplete && password === '' ? SIGN_IN_COPY.missingPassword : undefined} placeholder={SIGN_IN_COPY.passwordPlaceholder} value={password} onChange={(event) => setPassword(event.target.value)} />
+        </>
+      )}
+      <AuthFailure text={message} />
+      <button type="submit" className="primary auth-submit" aria-busy={busy}>
+        {onCodeStep ? SIGN_IN_COPY.signIn : SIGN_IN_COPY.continue}
+      </button>
+    </form>
+  );
+
+  if (emergency)
+    return (
+      <PlainPage>
+        <h1 className="auth-title">{EMERGENCY_COPY.title}</h1>
+        <p className="auth-step">{EMERGENCY_COPY.intro}</p>
+        <p className="auth-warning">{EMERGENCY_COPY.warning}</p>
+        {ended ? <AuthNotice id={noticeId} title={SIGN_IN_COPY.endedTitle} text={SIGN_IN_COPY.ended} /> : null}
+        {facts === undefined ? (
+          <>
+            <AuthFailure text={message} />
+            {unread ? (
+              <button type="button" className="primary auth-submit" onClick={retry}>
+                {SIGN_IN_COPY.retry}
+              </button>
+            ) : null}
+          </>
+        ) : null}
+        {asks ? (
+          <>
+            {fields}
+            <p className="auth-step auth-fine" id={stepText}>
+              {onCodeStep ? SIGN_IN_COPY.codeStep : EMERGENCY_COPY.passwordStep}
+            </p>
+            {onCodeStep ? (
+              <button type="button" className="auth-back" disabled={busy} onClick={() => startAgain(undefined)}>
+                {SIGN_IN_COPY.back}
+              </button>
+            ) : null}
+          </>
+        ) : null}
+      </PlainPage>
+    );
 
   return (
     <AuthPage organization={inState ? undefined : (facts?.organization ?? undefined)} syntheticData={inState ? false : facts?.syntheticData}>
@@ -194,20 +270,7 @@ export function SignInPage({ ended, onSignedIn, returned, leave = goTo }: SignIn
           <p className="auth-step" id={stepText}>
             {onCodeStep ? SIGN_IN_COPY.codeStep : SIGN_IN_COPY.passwordStep}
           </p>
-          <form className="auth-form" method="post" onSubmit={submit} noValidate>
-            {onCodeStep ? (
-              <CodeBoxes digits={digits} onChange={setDigits} incomplete={incomplete} describedBy={stepText} error={incomplete && digits.includes('') ? SIGN_IN_COPY.missingCode : undefined} />
-            ) : (
-              <>
-                <AuthField ref={nameBox} label={SIGN_IN_COPY.name} name="username" required autoComplete="username" autoCapitalize="none" spellCheck={false} aria-describedby={described} error={incomplete && name === '' ? SIGN_IN_COPY.missingName : undefined} placeholder={SIGN_IN_COPY.namePlaceholder} value={name} onChange={(event) => setName(event.target.value)} />
-                <AuthField label={SIGN_IN_COPY.password} type="password" name="password" required autoComplete="current-password" error={incomplete && password === '' ? SIGN_IN_COPY.missingPassword : undefined} placeholder={SIGN_IN_COPY.passwordPlaceholder} value={password} onChange={(event) => setPassword(event.target.value)} />
-              </>
-            )}
-            <AuthFailure text={message} />
-            <button type="submit" className="primary auth-submit" aria-busy={busy}>
-              {onCodeStep ? SIGN_IN_COPY.signIn : SIGN_IN_COPY.continue}
-            </button>
-          </form>
+          {fields}
           {onCodeStep ? (
             // while the code is being checked the session may already be made, so there is no way back until the answer is in
             <button type="button" className="auth-back" disabled={busy} onClick={() => startAgain(undefined)}>

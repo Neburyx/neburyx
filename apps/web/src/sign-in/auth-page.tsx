@@ -44,6 +44,15 @@ export function AuthPage({ organization, syntheticData = false, wide = false, fr
   );
 }
 
+/** The page of a sign-in that is not the product's front door: one card on a plain ground, with no statement beside it. */
+export function PlainPage({ children }: { readonly children: ReactNode }) {
+  return (
+    <main className="auth-plain">
+      <div className="auth-plain-card">{children}</div>
+    </main>
+  );
+}
+
 /** Says that everything shown here is synthetic. It sits under the organization. */
 export function SyntheticBadge() {
   return <p className="badge auth-badge">{AUTH_COPY.syntheticData}</p>;

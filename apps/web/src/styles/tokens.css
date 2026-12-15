@@ -639,6 +639,10 @@
   --auth-text-size: 13px;
   --auth-panel-width: 400px;
   --auth-panel-wide-width: 520px;
+  --auth-plain-width: 460px;
+  --auth-plain-pad: 32px;
+  --auth-plain-radius: 12px;
+  --auth-plain-gap: 16px;
   /* 152px on a 900px high window and 39px on a 720px one, as drawn; a higher window keeps it just under the centre */
   --auth-panel-top: max(39px, min(100vh - 748px, 50vh - 298px));
   --auth-panel-gap: 18px;

@@ -1,13 +1,18 @@
-import { screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ERROR_TABLE } from '@neburyx/contracts';
 import type { RouteObject } from 'react-router';
 import { fakeClient } from '../api/fake-client.js';
+import { ApiClientProvider } from '../api/client-context.js';
 import { createBannerController } from '../banner/banner-controller.js';
+import { createShellData, ShellDataProvider } from '../shell/shell-data.js';
 import { appRoutes } from '../routes.js';
 import { createClientState } from '../state/client-state.js';
 import { me, renderApp } from '../test-utils.js';
-import { keepReturn, markSessionEnded, ownPath, sessionEndedMark, takeReturn } from './return-address.js';
+import { keepReturn, keptReturn, markSessionEnded, ownPath, sessionEndedMark, takeReturn } from './return-address.js';
+import { SignInGate } from './sign-in-gate.js';
 
 const signedOut = async () => ({ ok: false as const, failure: { code: 'UNAUTHENTICATED' as const, message: ERROR_TABLE.UNAUTHENTICATED.message, retryable: false, traceId: 't' } });
 const facts = async () => ({ ok: true as const, value: { identityMode: 'user_based' as const, organization: null, syntheticData: false } });
@@ -66,6 +71,71 @@ describe('to sign-in and back', () => {
     renderApp('/signin', fakeClient({ getMe: async () => ({ ok: true, value: me() }), openSignIn }));
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeTruthy();
     expect(openSignIn).not.toHaveBeenCalled();
+  });
+});
+
+const ssoFacts = async () => ({ ok: true as const, value: { identityMode: 'sso' as const, organization: 'Example Bank (synthetic)', syntheticData: false } });
+const providerPerson = me({ identityMode: 'sso', principal: { id: '0198c0de-0000-7000-8000-00000000000b', displayName: 'Ada', role: 'investigator' } });
+
+describe('the page of the emergency account', () => {
+  it('shows at its own address to a signed-out browser, and keeps the address that was kept and the mark of an abandoned session', async () => {
+    keepReturn('/sources');
+    markSessionEnded(true);
+    const { router } = renderApp('/signin/local', fakeClient({ getMe: async () => ({ ok: true, value: providerPerson }), openSignIn: ssoFacts }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Emergency sign-in' })).toBeTruthy();
+    expect(screen.getByText('Your session ended.')).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/signin/local');
+    expect(keptReturn()).toBe('/sources');
+    expect(sessionEndedMark()).toBe(true);
+  });
+
+  it('sends a signed-out person with single sign-on to the same page as for any address, not to it', async () => {
+    const { router } = renderApp('/sources', fakeClient({ getMe: signedOut, openSignIn: ssoFacts }));
+    expect(await screen.findByRole('button', { name: 'Continue with single sign-on' })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/signin');
+    expect(screen.queryByText('Emergency sign-in')).toBeNull();
+  });
+
+  it('is no page where people have a password of their own: the address is replaced by sign-in and nothing is sent', async () => {
+    const signInWithPassword = vi.fn();
+    const { router } = renderApp('/signin/local', fakeClient({ getMe: signedOut, openSignIn: facts, signInWithPassword }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/signin');
+    expect(signInWithPassword).not.toHaveBeenCalled();
+  });
+
+  it('is no page where nobody signs in', async () => {
+    const openSignIn = vi.fn();
+    renderApp('/signin/local', fakeClient({ getMe: async () => ({ ok: true, value: me() }), openSignIn }));
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeTruthy();
+    expect(openSignIn).not.toHaveBeenCalled();
+  });
+
+  it('sends a signed-in person to the start page and forgets the mark', async () => {
+    markSessionEnded();
+    const { router } = renderApp('/signin/local', fakeClient({ getMe: async () => ({ ok: true, value: providerPerson }) }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    expect(sessionEndedMark()).toBe(false);
+  });
+
+  it('tries again at its own address, not the identity provider’s, when who is there cannot be told', async () => {
+    const user = userEvent.setup();
+    const load = vi.fn();
+    const client = fakeClient({ getMe: async () => ({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }) });
+    const store = createShellData(client);
+    render(
+      <ApiClientProvider client={client}>
+        <ShellDataProvider store={store}>
+          <MemoryRouter initialEntries={['/signin/local']}>
+            <SignInGate load={load}>
+              <p>the application</p>
+            </SignInGate>
+          </MemoryRouter>
+        </ShellDataProvider>
+      </ApiClientProvider>,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(load).toHaveBeenCalledWith('/signin/local');
   });
 });
 

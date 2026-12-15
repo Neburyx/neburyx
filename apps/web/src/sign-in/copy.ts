@@ -25,6 +25,15 @@ export const NO_ROLE_COPY = {
   signOutFailed: 'Sign out did not work. Try again.',
 } as const;
 
+/** The page of the emergency account, as frames 44 to 44d draw it. */
+export const EMERGENCY_COPY = {
+  title: 'Emergency sign-in',
+  intro: 'For the emergency administrator only. Use it when single sign-on is unavailable.',
+  warning: 'Every sign-in here is recorded in the audit log and shown to administrators.',
+  passwordStep: 'Step 1 of 2. A one-time code follows.',
+  tooMany: 'Too many attempts. Try again in a few seconds.',
+} as const;
+
 export const SIGN_IN_COPY = {
   title: 'Sign in',
   passwordStep: 'Step 1 of 2. Enter your sign-in name and password. You will be asked for a one-time code next.',

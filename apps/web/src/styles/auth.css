@@ -383,3 +383,56 @@
   color: var(--color-text-muted);
   font-size: var(--font-size-small);
 }
+
+/* the emergency sign-in is a plain card, as frames 44 to 44d draw it */
+.auth-plain {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--auth-page-height);
+  padding: var(--space-24);
+  background: var(--color-surface-muted);
+}
+
+.auth-plain-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--auth-plain-gap);
+  box-sizing: border-box;
+  width: var(--auth-plain-width);
+  max-width: 100%;
+  padding: var(--auth-plain-pad);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--auth-plain-radius);
+  background: var(--color-surface);
+  line-height: normal;
+}
+
+.auth-plain-card p {
+  margin: 0;
+}
+
+.auth-plain-card .auth-title {
+  line-height: normal;
+}
+
+.auth-warning {
+  padding: var(--space-10) var(--space-12);
+  border-radius: var(--auth-radius);
+  background: var(--color-caution-surface);
+  color: var(--color-caution-text);
+  font-size: var(--font-size-small);
+}
+
+.auth-plain-card .auth-form {
+  gap: var(--auth-plain-gap);
+}
+
+.auth-plain-card .auth-fine,
+.auth-plain-card .auth-failure {
+  font-size: var(--font-size-small);
+}
+
+.auth-plain-card .auth-failure {
+  background: var(--color-check-failed-surface);
+}
