@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SYSTEM_ACTOR_ID } from '@neburyx/contracts';
-import { createIdentityExtension } from '@neburyx/ee-auth';
+import { createIdentityExtension } from '../testing/identity-build.js';
 import { stringify } from 'yaml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runExtensionCommand } from '../profile/extension-command.js';

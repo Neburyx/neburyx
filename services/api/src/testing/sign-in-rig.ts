@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localLoginResponseSchema, openedInviteSchema, type ExtensionCommandTerminal, type ProfileExtension } from '@neburyx/contracts';
-import { createIdentityExtension } from '@neburyx/ee-auth';
+import { createIdentityExtension } from './identity-build.js';
 import { createMemorySignInThrottle, totpCode, totpStepAt, type HashingQueue, type MemorySignInThrottle } from '@neburyx/ee-auth/testing';
 import { pino } from 'pino';
 import { stringify } from 'yaml';

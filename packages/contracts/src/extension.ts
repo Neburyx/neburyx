@@ -16,7 +16,7 @@ import type { CapturedView } from './evidence-capture.js';
 import type { PresetTemplate } from './mapping.js';
 import type { PatternDefinition } from './pattern.js';
 import type { MeResponse } from './me.js';
-import type { ResolvedPrincipal } from './policy.js';
+import type { PolicyProvider, ResolvedPrincipal } from './policy.js';
 
 /** What a list route binds a cursor to; a request that differs in any member cannot use the cursor. `source` is null for a list that is not scoped to one source. */
 export interface ExtensionCursorBinding {
@@ -598,6 +598,8 @@ export interface ProfileExtension {
   readonly signInRoutes?: readonly SignInRoute[];
   /** Read once, after `configure`. The sign-in code gives it before any store is opened, as the application reads it before its first database write; with no sign-in mode, undefined keeps the Community default, the one local person. */
   readonly principalResolver?: () => PrincipalResolver | undefined;
+  /** Read once, after `configure`, from the sign-in code alone: the policy that decides every request when an identity mode is set. A start with a mode and without it is refused; with no mode it is never read, and the Community policy answers. */
+  readonly policyProvider?: () => PolicyProvider | undefined;
   /** Given by the sign-in code alone, after `configure`: it judges the proofs of every request. A start with a sign-in mode and without it is refused. */
   readonly requestGuard?: () => RequestGuard | undefined;
   /** The store of evidence packs, once the extension has opened it; absent before that and when the settings leave packs unavailable. A store given to the application through its seams wins over it, and the Community default is used when there is none. */

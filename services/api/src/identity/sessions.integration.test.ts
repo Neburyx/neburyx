@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createIdentityExtension } from '@neburyx/ee-auth';
+import { createIdentityExtension } from '../testing/identity-build.js';
 import { createSessionStore, parseSessionSettings, proofOf, setCookie } from '@neburyx/ee-auth/testing';
 import type { FastifyInstance } from 'fastify';
 import pg from 'pg';

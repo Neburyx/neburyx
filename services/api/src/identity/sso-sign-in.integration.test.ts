@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createIdentityExtension } from '@neburyx/ee-auth';
+import { createIdentityExtension } from '../testing/identity-build.js';
 import { CLIENT_ID, CLIENT_SECRET, TEST_GROUPS, startTestIdp, testBrowser, type TestIdp } from '@neburyx/test-idp';
 import type { FastifyInstance } from 'fastify';
 import type { StartIo } from '../start.js';

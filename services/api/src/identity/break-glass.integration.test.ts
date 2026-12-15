@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ANONYMOUS_ACTOR_ID, localLoginResponseSchema, SYSTEM_ACTOR_ID, type ExtensionCommandTerminal, type IdentityMode } from '@neburyx/contracts';
-import { createIdentityExtension } from '@neburyx/ee-auth';
+import { createIdentityExtension } from '../testing/identity-build.js';
 import { createHashingQueue, createMemorySignInThrottle, openSecret, totpCode, totpStepAt } from '@neburyx/ee-auth/testing';
 import type { FastifyInstance } from 'fastify';
 import pino from 'pino';

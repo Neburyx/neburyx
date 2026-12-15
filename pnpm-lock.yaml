@@ -590,6 +590,9 @@ importers:
       '@neburyx/ee-evidence':
         specifier: workspace:*
         version: link:../../ee/evidence
+      '@neburyx/ee-policy':
+        specifier: workspace:*
+        version: link:../../ee/policy
       '@neburyx/test-containers':
         specifier: workspace:*
         version: link:../../packages/test-containers

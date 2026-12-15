@@ -3,7 +3,7 @@ import { accessSync, constants, existsSync, statSync, watch } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkAgentSettings } from '@neburyx/contracts';
-import type { AuditSinkContext, ConfigureSourceBudgets, MountedStores, PrincipalResolver, ProfileExtension, RecordJob, RequestGuard } from '@neburyx/contracts';
+import type { AuditSinkContext, ConfigureSourceBudgets, MountedStores, PolicyProvider, PrincipalResolver, ProfileExtension, RecordJob, RequestGuard } from '@neburyx/contracts';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
 import type { AuditQueue } from './audit/queue.js';
@@ -27,7 +27,7 @@ import { createLiveMapping } from './mapping/live.js';
 import { retentionOf } from './mapping/retention.js';
 import { createSwitchableGate } from './gate/switchable-gate.js';
 import { createSchemaReadTally } from './gate/schema-read-tally.js';
-import { causeOf, EXTENSION_CONFIGURE_FAILED_MESSAGE, EXTENSION_LOGGER_FAILED_MESSAGE, IDENTITY_CONFIGURE_FAILED_MESSAGE, IDENTITY_NO_CHECK_MESSAGE, IDENTITY_NO_PERSON_MESSAGE, identityCauseOf, loadIdentityExtension, loadProfileExtension, registeredExtensionLoader, type ExtensionLoader } from './profile/extension.js';
+import { causeOf, EXTENSION_CONFIGURE_FAILED_MESSAGE, EXTENSION_LOGGER_FAILED_MESSAGE, IDENTITY_CONFIGURE_FAILED_MESSAGE, IDENTITY_NO_CHECK_MESSAGE, IDENTITY_NO_PERSON_MESSAGE, IDENTITY_NO_POLICY_MESSAGE, identityCauseOf, loadIdentityExtension, loadProfileExtension, registeredExtensionLoader, type ExtensionLoader } from './profile/extension.js';
 import { composeProfileExtensions } from './profile/compose.js';
 import { decidePreviewSwitch, previewInputsOf } from './profile/switch.js';
 import type { MappingModel } from './mapping/model.js';
@@ -348,6 +348,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
   let principals: PrincipalResolver | undefined;
   let server: ServerSettings | undefined;
   let guard: RequestGuard | undefined;
+  let policy: PolicyProvider | undefined;
   if (identityMode !== 'none' && loadIdentity !== undefined) {
     const inContainer = isInContainer(env, io.fileExists ?? existsSync);
     const read = identityServerOf(mapping.server, { host: config.host, inContainer });
@@ -376,6 +377,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       for (const warning of outcome?.warnings ?? []) io.logger.warn({ event: warning.event }, warning.message);
       principals = identity.principalResolver?.();
       guard = identity.requestGuard?.();
+      policy = identity.policyProvider?.();
     } catch (error) {
       io.logger.error({ event: 'identity.configure_failed', cause: identityCauseOf(error) }, 'sign-in code could not be configured');
       io.stderr.write(`${IDENTITY_CONFIGURE_FAILED_MESSAGE}\n`);
@@ -387,6 +389,10 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     }
     if (guard === undefined) {
       io.stderr.write(`${IDENTITY_NO_CHECK_MESSAGE}\n`);
+      return { exitCode: 1 };
+    }
+    if (policy === undefined) {
+      io.stderr.write(`${IDENTITY_NO_POLICY_MESSAGE}\n`);
       return { exitCode: 1 };
     }
   }
@@ -490,7 +496,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     mounted?.attachRecordQueue?.({ enqueue: (job) => void records.sink.record(job) });
     const queues = [...[auditQueue, audit.copyQueue, historyQueue, recordQueue].flatMap((queue) => (queue === undefined ? [] : [queue.counts])), auditStore.counts];
     // the one resolver taken above, so no later member of an extension can stand in for it
-    const seams = { ...community, audit: audit.audit, readAudit: audit.readAudit, privilegedAudit: audit.privilegedAudit, ...(principals === undefined ? {} : { principals }) };
+    const seams = { ...community, audit: audit.audit, readAudit: audit.readAudit, privilegedAudit: audit.privilegedAudit, ...(principals === undefined ? {} : { principals }), ...(policy === undefined ? {} : { policy }) };
     copyQueue = audit.copyQueue;
     const schemaReadTally = createSchemaReadTally();
     sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams, logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) });

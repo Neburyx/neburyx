@@ -1,5 +1,5 @@
 import type { AuditEvent, AuditSinkContext } from '@neburyx/contracts';
-import { createIdentityExtension } from '@neburyx/ee-auth';
+import { createIdentityExtension } from './testing/identity-build.js';
 import { createEvidenceExtension } from '@neburyx/ee-evidence';
 import { authBlockOf, SSO_PROVIDER, SSO_SECRET_ENV } from './testing/sign-in-mapping.js';
 import { composeProfileExtensions } from './profile/compose.js';
@@ -18,7 +18,7 @@ import type { AppStore } from './app-store.js';
 import type { ExecuteCall, ExecuteOutcome } from './gate/executor.js';
 import { assembleGate } from './gate/assemble.js';
 import { DEFAULT_BUDGETS } from './gate/budgets.js';
-import { communitySeams } from './seams/community-seams.js';
+import { communityPolicy, communitySeams } from './seams/community-seams.js';
 import { createNeo4jExecutor } from './sources/executor.js';
 import { TOTP_ENVIRONMENT, USER_BASED } from './testing/totp-key.js';
 import { fakeDrivers } from './testing/fake-source-driver.js';
@@ -214,6 +214,7 @@ describe('a mode in a build with sign-in code', () => {
     ['sign-in code that brings an ordinary route', identityWith({ routeGroups: [{ routes: [] }] }), 'the sign-in code could not be loaded\n'],
     ['no resolver', identityWith({ principalResolver: () => undefined }), 'the sign-in code gave no way to know the person of a request\n'],
     ['no request check', identityWith({ requestGuard: () => undefined }), 'the sign-in code gave no way to check a request\n'],
+    ['no policy', identityWith({ policyProvider: () => undefined }), 'the sign-in code gave no policy to decide what a person may do\n'],
     ['problems of its settings', identityWith({ configure: async () => ({ ok: false, problems: ['SOME_SETTING is missing'] }) }), 'invalid configuration: SOME_SETTING is missing\n'],
   ])('stops the start with %s, writing nothing and listening nowhere', async (_name, loadIdentity, message) => {
     const started = run('sso', loadIdentity);
@@ -221,6 +222,44 @@ describe('a mode in a build with sign-in code', () => {
     expect(started.errors.join('')).toBe(message);
     expect(started.openStore).not.toHaveBeenCalled();
     expect(started.lines.join('')).not.toContain('synthetic');
+  });
+
+  it('does not take the policy from the AI and evidence code when the sign-in code gives none', async () => {
+    const started = run('user_based', identityWith({ policyProvider: () => undefined }));
+    const loader: ExtensionLoader = { load: async () => ({ name: 'ai', routeGroups: [], policyProvider: () => ({ authorizeSource: () => Promise.resolve({ allowed: true }) }) }), loadIdentity: identityWith({ policyProvider: () => undefined }) };
+    expect(await start(started.env, { ...started.io, extensionLoader: loader })).toEqual({ exitCode: 1 });
+    expect(started.errors.join('')).toBe('the sign-in code gave no policy to decide what a person may do\n');
+  });
+
+  it('keeps the Community policy with no mode, and asks no extension for a policy', async () => {
+    const asked = vi.fn();
+    const started = run(undefined, undefined);
+    const loader: ExtensionLoader = { load: async () => ({ name: 'ai', routeGroups: [], policyProvider: () => (asked(), undefined) }) };
+    const seen: unknown[] = [];
+    const openSourceGate = (options: SourceGateOptions): SourceGate => {
+      seen.push(options.seams.policy);
+      return { ...testSourceGate(mappingOf(sourceWith('alpha'))), close: () => Promise.resolve() };
+    };
+    const result = await start(started.env, { ...started.io, extensionLoader: loader, openSourceGate });
+    if (result.exitCode !== 0) throw new Error(started.errors.join(''));
+    expect(seen).toEqual([communityPolicy]);
+    expect(asked).not.toHaveBeenCalled();
+    await result.app.close();
+  });
+
+  it('gives the gate the policy of the sign-in code, taken once', async () => {
+    const policy = { authorizeSource: () => Promise.resolve({ allowed: true as const }) };
+    let takes = 0;
+    const seen: unknown[] = [];
+    const started = run('user_based', identityWith({ policyProvider: () => (takes += 1, policy) }));
+    const openSourceGate = (options: SourceGateOptions): SourceGate => {
+      seen.push(options.seams.policy);
+      return { ...testSourceGate(mappingOf(sourceWith('alpha'))), close: () => Promise.resolve() };
+    };
+    const result = await start(started.env, { ...started.io, openSourceGate });
+    if (result.exitCode !== 0) throw new Error(started.errors.join(''));
+    expect([seen, takes]).toEqual([[policy], 1]);
+    await result.app.close();
   });
 
   it('takes the resolver once, after configuration and before the store is opened, and gives exactly that one to the application', async () => {

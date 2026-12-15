@@ -98,6 +98,7 @@ describe('composeProfileExtensions', () => {
   it('refuses two members that define the same single-valued member differently, naming the second', () => {
     expect(() => composeProfileExtensions([{ name: 'a', routeGroups: [], migrationsDirectory: '/one' }, { name: 'b', routeGroups: [], migrationsDirectory: '/two' }])).toThrow(/'b'.*'migrationsDirectory'.*'a'/);
     expect(() => composeProfileExtensions([{ name: 'a', routeGroups: [], evidencePacks: () => undefined }, { name: 'b', routeGroups: [], evidencePacks: () => undefined }])).toThrow(/evidencePacks/);
+    expect(() => composeProfileExtensions([{ name: 'a', routeGroups: [], policyProvider: () => undefined }, { name: 'b', routeGroups: [], policyProvider: () => undefined }])).toThrow(/policyProvider/);
   });
 
   it('joins the tasks of the members that provide them, in order, and provides none when no member does', () => {
