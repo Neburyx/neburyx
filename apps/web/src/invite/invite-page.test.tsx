@@ -82,6 +82,33 @@ describe('the invite page', () => {
     expect(document.activeElement).toBe(password());
   });
 
+  it('shows no title and no badge until the facts say which organization it is, then names it', async () => {
+    let answer: () => void = () => {};
+    const openSignIn = vi.fn<ApiClient['openSignIn']>(() => new Promise((resolve) => (answer = () => resolve(ok({ ...FACTS, syntheticData: true })))));
+    show({ openSignIn });
+    await waitFor(() => expect(openSignIn).toHaveBeenCalled());
+
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(document.body.textContent).not.toContain('Join');
+    expect(screen.queryByText(/synthetic data/i)).toBeNull();
+
+    answer();
+    await form();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Join Example Bank (synthetic)');
+  });
+
+  it('names the organization when the facts are read and the link then fails, and names nothing when the facts cannot be read', async () => {
+    show({ openLink: vi.fn(async () => refused('INTERNAL_ERROR')) });
+    await waitFor(() => expect(alerts()).toContain(UNAVAILABLE));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Join Example Bank (synthetic)');
+    cleanup();
+
+    show({ openSignIn: vi.fn(async () => refused('INTERNAL_ERROR')) });
+    await waitFor(() => expect(alerts()).toContain(UNAVAILABLE));
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
   it('opens the link once where the page is drawn twice', async () => {
     const { client } = show({}, `/invite#t=${TOKEN}`, true);
     await form();

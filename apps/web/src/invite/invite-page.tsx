@@ -91,7 +91,8 @@ export function InvitePage({ load = (to) => window.location.assign(to) }: { /** 
       </button>
     </>
   );
-  const titled = view.kind === 'opening' || view.kind === 'reopen' || view.kind === 'failed' || view.kind === 'form';
+  // the title names the organization, so it waits for the facts
+  const titled = facts !== undefined && (view.kind === 'opening' || view.kind === 'reopen' || view.kind === 'failed' || view.kind === 'form');
   const synthetic = facts?.syntheticData === true;
 
   return (
