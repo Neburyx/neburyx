@@ -150,7 +150,7 @@ describe('the sign-in guide', () => {
     const test = read('services/api/src/identity/private-ca.keycloak.test.ts');
     for (const word of ['NODE_EXTRA_CA_CERTS', 'identity.provider_failed', 'identity.sign_in_failed', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN', 'Sign-in did not complete', 'chmod 0644 tls/provider-ca.pem', 'Warning: Ignoring extra certs from']) expect(section, word).toContain(word);
     for (const word of ['NODE_EXTRA_CA_CERTS', 'identity.provider_failed', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN', "outcome: 'failed'"]) expect(test, word).toContain(word);
-    expect(read('ee/auth/src/sso/routes.ts')).toContain("stage: 'provider'");
+    expect(read('ee/auth/src/sso/routes.ts')).toContain("await refused('provider', error)");
     expect(read('deploy/docker/Dockerfile')).toContain('USER node');
     for (const list of ['`compose.yaml:compose.tls.yaml:compose.ca.yaml`', '`compose.yaml:compose.ca.yaml`']) expect(section).toContain(list);
     expect(text.indexOf('### A provider whose certificate')).toBeLessThan(text.indexOf('### Start and sign in'));
@@ -211,7 +211,7 @@ describe('the sign-in guide', () => {
     const services = new Set([...Object.keys(compose.services), ...Object.keys(composeOverride.services)]);
     const commands = fencedBlocks().filter((block) => block.info === 'bash').flatMap((block) => block.text.split('\n')).filter((line) => line.startsWith('docker compose '));
     expect(commands.length).toBeGreaterThan(0);
-    const known = [/^docker compose up --wait$/, /^docker compose up --wait --force-recreate (\S+)$/, /^docker compose run --rm --no-deps (\S+) admin .+$/, /^docker compose config --services$/];
+    const known = [/^docker compose up --wait$/, /^docker compose up --wait --force-recreate (\S+)$/, /^docker compose run --rm --no-deps (\S+) admin .+$/, /^docker compose config --services$/, /^docker compose exec (\S+) sh -c '.+'$/];
     for (const command of commands) {
       const match = known.map((pattern) => pattern.exec(command)).find((found) => found !== null);
       expect(match, command).toBeDefined();
