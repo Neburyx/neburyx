@@ -342,6 +342,17 @@ Settle the host and port people will open first, since the addresses you registe
 
 The provider must also put each person's groups in the ID token, as a list of names (a single name may be plain text) in the claim `groups`, or in the claim that `auth.sso.groups_claim` names. Groups are read from nowhere else. Some providers release them only for a further scope, which `auth.sso.scopes` asks for.
 
+### Example: Keycloak
+
+Keycloak is one example of a provider; nothing in Neburyx is specific to it, and any provider that does what the section above asks works the same way. Neburyx's own test signs people in and out against Keycloak 26.8.2 with a realm set up as follows, so these are the settings to make in the realm you use:
+
+- **The client** is confidential (client authentication on), with the standard authorization code flow only: turn off direct access grants and every other flow. Its secret is the value for `NEBURYX_OIDC_CLIENT_SECRET`, and its client ID is `client_id`. Valid redirect addresses: the one address of [the section above](#register-at-the-provider). Valid post-logout redirect addresses: the sign-out return address, the origin of `server.public_url` followed by `/signin`.
+- **The groups** are put in the ID token by a mapper of the type *Group Membership* on the client, with the token claim name `groups` (or the name you give in `auth.sso.groups_claim`), **full group path off**, and added to the ID token only. With the full path on, the names read `/neburyx-investigators` and match nothing in `roles`.
+- **The people** need a verified email address, a first name and a last name, and no required action: a person whom Keycloak stops to complete a profile or change a password is not sent back, so the sign-in does not complete. Put each person in the groups that you list under `roles`, using the same names, letter case included.
+- **The issuer** is the realm's address, `https://<keycloak host>/realms/<realm name>`, written as Keycloak names it in `https://<keycloak host>/realms/<realm name>/.well-known/openid-configuration` under `issuer`. Use that as `auth.sso.issuer`, with `https`.
+
+Neburyx's test used Keycloak started over `http` on the same machine, with the realm read from a file, and checked that each person signs in with the role and teams of their groups, that a person in no listed group gets no role, and that **Sign out** ends the sign-in at Neburyx and then at Keycloak, which sends the browser back to `/signin`. Nobody has yet followed these steps in Keycloak's administration pages, or run Keycloak behind the guide's own reverse proxy with a private certificate authority, so check the names of its settings against your version.
+
 ### Add the settings
 
 Add these blocks to `config/neburyx.yaml`, at the top level, beside `sources`, in place of the user-based blocks above. Use your provider's issuer address and client ID and your own group names. The `server` lines are those of [TLS at a reverse proxy](#tls-at-a-reverse-proxy); for loopback, take the `server` lines of the [loopback block](#loopback-add-the-sign-in-settings).
