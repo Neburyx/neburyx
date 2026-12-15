@@ -277,6 +277,11 @@ describe('the enterprise code in the one image', () => {
     expect(found.code).toBe(0);
   });
 
+  it('holds the role policy that the sign-in code is loaded with', async () => {
+    const found = await insideImage('ls /app/ee/policy/dist/index.js /app/ee/policy/package.json');
+    expect(found.code).toBe(0);
+  });
+
   it('migrates and starts with a sign-in mode and the agent off: every person is refused, and the public facts say the mode and the organization', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'image-mode-'));
     scratch.push(folder);
