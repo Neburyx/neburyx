@@ -4,9 +4,10 @@ import { createLookupApprovalStore, type LookupApprovalStore } from './db/lookup
 import type { IdentityMode, ReadyChecks } from '@neburyx/contracts';
 import { createPool } from './db/pool.js';
 import { createAddressCache, type AddressCache } from './db/lookup.js';
-import { checkMigrations, pingDatabase } from './db/readiness-repository.js';
+import { ensureAuditPartition } from './db/audit-partitions-repository.js';
+import { checkMigrations, pingDatabase, probeAuditStoreState } from './db/readiness-repository.js';
 import { migrationFileNames } from './migrate/provider.js';
-import { probeStepMs, READINESS_LIMIT_MS, runReadiness } from './health/readiness.js';
+import { probeStepMs, READINESS_LIMIT_MS, runReadiness, type ReadinessReport } from './health/readiness.js';
 import { readIdentity, seedFirstStart } from './db/identity-repository.js';
 import { createExportStore, type ExportStore } from './db/exports-repository.js';
 import { changeInvestigationStatus, createInvestigation, deleteInvestigation, purgeExpiredInvestigations, restoreInvestigation, findReusableInvestigation, readInvestigation, readLibrary, renameInvestigation, saveDraft, appendAiNotes, readAiNotes, type InvestigationStore } from './db/investigations-repository.js';
@@ -38,7 +39,9 @@ export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore,
   applyPingState(change: PingStateChange): Promise<boolean>;
   /** Confirms a source that was re-pointed on purpose: its investigations take the identity hash it has now (`neburyx source rebind`). */
   rebindSource(sourceId: string, identityHash: string): Promise<RebindOutcome>;
-  readiness(): Promise<ReadyChecks>;
+  readiness(): Promise<ReadinessReport>;
+  /** Makes the partition of the audit table for a month (`2026-12-01`), or leaves the one it has. */
+  ensureAuditPartition(month: string): Promise<void>;
   /** The deployment's reference key, made by the first copy that asks and the same for every copy. */
   referenceKey(): Promise<Buffer>;
   close(): Promise<void>;
@@ -151,7 +154,8 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
     restoreInvestigation: (change) => restoreInvestigation(pool, change),
     restoreNamedView: (restore) => restoreNamedView(pool, restore),
     readLibrary: (read) => readLibrary(pool, read),
-    readiness: () => runReadiness({ ping: () => pingDatabase(probes), migrations: shippedMigrations }, readinessLimitMs),
+    ensureAuditPartition: (month) => ensureAuditPartition(pool, month),
+    readiness: () => runReadiness({ ping: () => pingDatabase(probes), migrations: shippedMigrations, auditStore: () => probeAuditStoreState(probes) }, readinessLimitMs),
     async close(): Promise<void> {
       await Promise.all([pool.end(), probes.end()]);
     },

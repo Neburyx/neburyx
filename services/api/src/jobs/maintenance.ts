@@ -7,6 +7,7 @@ import { ORPHAN_FILE_AGE_MS, STALE_EXPORT_MS } from '../exports/limits.js';
 import { removeReleasedFile } from '../exports/released-file.js';
 import type { ExportFileStore } from '../exports/store.js';
 import type { AuditSink } from '../seams/seams.js';
+import { auditPartitionsTask, type AuditPartitionStore } from './audit-partitions.js';
 import type { Task } from './tasks.js';
 
 /** What the purge needs of the store: the deletion of what has passed its purge date. */
@@ -16,7 +17,7 @@ interface PurgeStore {
 }
 
 export interface MaintenanceDeps {
-  readonly store: PurgeStore;
+  readonly store: PurgeStore & AuditPartitionStore;
   readonly exports: Pick<ExportStore, 'recordFileCleanup' | 'fileCleanupKeys' | 'fileCleanupAmong' | 'queueFileCleanup' | 'forgetFileCleanup' | 'listExpiredExports' | 'listStalePendingExports' | 'exportFilesKept' | 'expireExport' | 'failExport' | 'deleteStaleIdempotent'>;
   readonly files: ExportFileStore;
   readonly audit: AuditSink;
@@ -147,5 +148,6 @@ export function maintenanceTasks(deps: MaintenanceDeps): readonly Task[] {
     { name: CLEANUP_TASK, schedule: CLEANUP_SCHEDULE, run: async () => void (await removePurgedFiles(deps)) },
     { name: PATTERN_PURGE_TASK, schedule: PATTERN_PURGE_SCHEDULE, run: async () => void (await purgeDeletedPatterns(deps)) },
     { name: EXPIRE_TASK, schedule: EXPIRE_SCHEDULE, run: async () => void (await expireExports(deps)) },
+    auditPartitionsTask({ store: deps.store, logger: deps.logger }),
   ];
 }

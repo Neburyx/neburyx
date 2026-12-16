@@ -29,6 +29,7 @@ const READ_HERE: Readonly<Record<string, readonly string[]>> = {
   'ee/ask/src/agent-run/saved-list-store.ts': ["if (!held.committed((await client.query('COMMIT', [])).command)) throw new SavedListStoreError();"],
   'ee/evidence/src/local-store.ts': ["const { command } = await client.query('COMMIT');", 'if (held.committed(command)) return record;'],
   'ee/evidence/src/purge.ts': ["const ended = await client.query('COMMIT');", "if (ended.command !== 'COMMIT') throw new Error('the evidence pack purge was not committed');"],
+  'services/api/src/jobs/runner.ts': ["const ended = await client.query('COMMIT');", "if (ended.command !== 'COMMIT') throw new Error('the job was not queued');"],
   'services/api/src/patterns/pattern-events.ts': ["const committed = await client.query('COMMIT');", "if (committed.command !== 'COMMIT') throw new AppError('INTERNAL_ERROR');"],
 };
 

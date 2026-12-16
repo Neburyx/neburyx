@@ -9,16 +9,17 @@ import { validateTasks } from './tasks.js';
 function depsWith(purge: MaintenanceDeps['store']['purgeExpiredInvestigations'], audited: AuditEvent[] = [], lines: string[] = []): MaintenanceDeps {
   return {
     ...idleExportDeps(),
-    store: { purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: purge },
+    store: { ensureAuditPartition: () => Promise.resolve(), purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: purge },
     audit: { record: (event) => { audited.push(event); return Promise.resolve(); } },
     logger: createLogger({ write: (line: string) => void lines.push(line) }),
   };
 }
 
 describe('the shipped maintenance tasks', () => {
-  it('hold the two purges, the removal of purged files and the export expiry, once each, with a schedule that is a valid cron expression', () => {
+  it('hold the two purges, the removal of purged files, the export expiry and the audit partitions, once each, with only the last run at start, with a schedule that is a valid cron expression', () => {
     const tasks = maintenanceTasks(depsWith(() => Promise.resolve(0)));
-    expect(tasks.map((task) => [task.name, task.schedule])).toEqual([['purge-deleted-investigations', '17 3 * * *'], ['remove-purged-files', '*/10 * * * *'], ['purge-deleted-patterns', '29 3 * * *'], ['expire-exports', '41 3 * * *']]);
+    expect(tasks.map((task) => [task.name, task.schedule])).toEqual([['purge-deleted-investigations', '17 3 * * *'], ['remove-purged-files', '*/10 * * * *'], ['purge-deleted-patterns', '29 3 * * *'], ['expire-exports', '41 3 * * *'], ['audit-partitions', '23 2 * * *']]);
+    expect(tasks.filter((task) => task.runAtStart === true).map((task) => task.name)).toEqual(['audit-partitions']);
     expect(() => validateTasks(tasks)).not.toThrow();
   });
 
@@ -47,7 +48,7 @@ describe('purgeDeletedInvestigations', () => {
   });
 
   it('raises when the audit sink rejects an event, so the runner retries the task', async () => {
-    const deps: MaintenanceDeps = { ...idleExportDeps(), store: { purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: async (beforeDelete) => { await beforeDelete({ id: 'x', sourceId: 'demo' }, MEMORY_TRANSACTION); return 1; } }, audit: { record: () => Promise.reject(new Error('the sink is down')) }, logger: createLogger({ write: () => undefined }) };
+    const deps: MaintenanceDeps = { ...idleExportDeps(), store: { ensureAuditPartition: () => Promise.resolve(), purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: async (beforeDelete) => { await beforeDelete({ id: 'x', sourceId: 'demo' }, MEMORY_TRANSACTION); return 1; } }, audit: { record: () => Promise.reject(new Error('the sink is down')) }, logger: createLogger({ write: () => undefined }) };
     await expect(purgeDeletedInvestigations(deps)).rejects.toThrow('the sink is down');
   });
 });
@@ -59,6 +60,7 @@ describe('purgeDeletedPatterns', () => {
     const deps: MaintenanceDeps = {
       ...depsWith(() => Promise.resolve(0), audited, lines),
       store: {
+        ensureAuditPartition: () => Promise.resolve(),
         purgeExpiredInvestigations: () => Promise.resolve(0),
         purgeExpiredPatterns: async (beforeDelete) => {
           await beforeDelete({ id: '0192f000-0000-7000-8000-0000000000d1', sourceId: 'demo' }, MEMORY_TRANSACTION);
@@ -78,7 +80,7 @@ describe('purgeDeletedPatterns', () => {
   it('raises when the audit sink rejects an event, so the runner retries the task', async () => {
     const deps: MaintenanceDeps = {
       ...depsWith(() => Promise.resolve(0)),
-      store: { purgeExpiredInvestigations: () => Promise.resolve(0), purgeExpiredPatterns: async (beforeDelete) => (await beforeDelete({ id: 'x', sourceId: 'demo' }, MEMORY_TRANSACTION), 1) },
+      store: { ensureAuditPartition: () => Promise.resolve(), purgeExpiredInvestigations: () => Promise.resolve(0), purgeExpiredPatterns: async (beforeDelete) => (await beforeDelete({ id: 'x', sourceId: 'demo' }, MEMORY_TRANSACTION), 1) },
       audit: { record: () => Promise.reject(new Error('the sink is down')) },
     };
     await expect(purgeDeletedPatterns(deps)).rejects.toThrow('the sink is down');

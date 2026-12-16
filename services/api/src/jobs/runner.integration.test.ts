@@ -11,6 +11,7 @@ import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/
 import { idleExportDeps } from '../testing/export-deps.js';
 import { exportDirectory, startApi, stopApi, webRoot } from '../testing/start-api.js';
 import { maintenanceTasks } from './maintenance.js';
+import { startJobRunner } from './runner.js';
 import type { Task } from './tasks.js';
 
 let postgres: TestPostgres;
@@ -110,7 +111,7 @@ describe('the job runner of the API', () => {
     const logger = createLogger({ write: (chunk: string) => lines.push(chunk) });
     const tasks = maintenanceTasks({
       ...idleExportDeps(),
-      store: { purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: async (beforeDelete) => (await beforeDelete({ id: 'x', sourceId: 'demo' }, MEMORY_TRANSACTION), ++purged) },
+      store: { ensureAuditPartition: () => Promise.resolve(), purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: async (beforeDelete) => (await beforeDelete({ id: 'x', sourceId: 'demo' }, MEMORY_TRANSACTION), ++purged) },
       audit: { record: () => (++sinkCalls === 1 ? Promise.reject(new Error('the sink is down')) : Promise.resolve()) },
       logger,
     });
@@ -289,3 +290,37 @@ function optionsWith(tasks: readonly Task[]): Parameters<typeof serve>[1] {
     tasks,
   };
 }
+
+describe('a task that runs when the process starts', () => {
+  it('runs once at start with no wait for its schedule, and a task without the flag does not', async () => {
+    const database = await migrated();
+    const ran: string[] = [];
+    const tasks: Task[] = [
+      { name: 'at-start', schedule: '0 4 * * *', runAtStart: true, run: () => Promise.resolve(void ran.push('at-start')) },
+      { name: 'later', schedule: '0 4 * * *', run: () => Promise.resolve(void ran.push('later')) },
+    ];
+    const runner = await startJobRunner(database.appUrl, tasks, createLogger({ write: () => undefined }), () => undefined);
+    try {
+      await vi.waitFor(() => expect(ran).toEqual(['at-start']), { timeout: 10_000 });
+      await sleep(500);
+      expect(ran).toEqual(['at-start']);
+    } finally {
+      await runner?.stop();
+    }
+  });
+
+  it('runs it once at start whatever isolation the database defaults to, with no warning', async () => {
+    const database = await migrated();
+    await rows(database.adminUrl, `DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET default_transaction_isolation = ''repeatable read''', current_database()); END $$`);
+    const lines: string[] = [];
+    const ran: string[] = [];
+    const tasks: Task[] = [{ name: 'at-start', schedule: '0 4 * * *', runAtStart: true, run: () => Promise.resolve(void ran.push('at-start')) }];
+    const runner = await startJobRunner(database.appUrl, tasks, createLogger({ write: (line: string) => void lines.push(line) }), () => undefined);
+    try {
+      await vi.waitFor(() => expect(ran).toEqual(['at-start']), { timeout: 10_000 });
+      expect(lines.join('')).not.toContain('job.start_not_queued');
+    } finally {
+      await runner?.stop();
+    }
+  });
+});

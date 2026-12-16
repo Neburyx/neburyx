@@ -24,7 +24,7 @@ const firstKey = (rig: ExportRig) => {
   if (key === undefined) throw new Error('the rig holds a key');
   return key;
 };
-const maintenance = (rig: ExportRig) => ({ store: { purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: rig.store.purgeExpiredInvestigations }, exports: rig.store, files: rig.files, audit: { record: () => Promise.resolve() }, logger: silent });
+const maintenance = (rig: ExportRig) => ({ store: { ensureAuditPartition: () => Promise.resolve(), purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: rig.store.purgeExpiredInvestigations }, exports: rig.store, files: rig.files, audit: { record: () => Promise.resolve() }, logger: silent });
 
 async function ready(rig: ExportRig, format: 'json' | 'csv' = 'json') {
   const investigation = await rig.open();
@@ -426,7 +426,7 @@ describe('the expiry task', () => {
 const purgeOf = (rig: ExportRig, investigationId: string, audit?: MaintenanceDeps['audit']): MaintenanceDeps => ({
   ...maintenance(rig),
   ...(audit === undefined ? {} : { audit }),
-  store: { purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: async (beforeDelete) => (await beforeDelete({ id: investigationId, sourceId: 'demo' }, MEMORY_TRANSACTION), 1) },
+  store: { ensureAuditPartition: () => Promise.resolve(), purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: async (beforeDelete) => (await beforeDelete({ id: investigationId, sourceId: 'demo' }, MEMORY_TRANSACTION), 1) },
 });
 
 describe('the purge of an investigation', () => {

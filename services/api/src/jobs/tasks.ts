@@ -4,6 +4,8 @@ export interface Task {
   readonly name: string;
   readonly run: (payload: unknown) => Promise<void>;
   readonly schedule?: string;
+  /** The task runs once when the process starts, as well as on its schedule. */
+  readonly runAtStart?: boolean;
 }
 
 export class TaskConfigError extends Error {

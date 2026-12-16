@@ -1,4 +1,5 @@
 import type { FastifyBaseLogger } from 'fastify';
+import type pg from 'pg';
 import { Logger, parseCronItems, run, type TaskList } from 'graphile-worker';
 import type { AddressCache } from '../db/lookup.js';
 import { createPool, tolerateDoubleRelease } from '../db/pool.js';
@@ -16,6 +17,28 @@ export interface JobRunner {
 export interface JobRunnerOptions {
   readonly connectionTimeoutMs?: number;
   readonly addresses?: AddressCache;
+}
+
+/** The statement that queues a task once for the start, under one key so that copies starting together queue it once. */
+const QUEUE_AT_START = 'SELECT graphile_worker.add_job($1, $2::json, job_key => $3)';
+
+/**
+ * Queues the run of a task for the start. It is its own transaction at the isolation the database defaults to for no one else: the worker's own writes to the same job rows make a stricter default fail with a serialization error.
+ * A start that cannot queue it goes on: the task still runs on its schedule, and the state of what it keeps is in `GET /readyz`.
+ */
+async function queueAtStart(pool: pg.Pool, task: string, logger: FastifyBaseLogger): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+    await client.query(QUEUE_AT_START, [task, '{}', `${task}:start`]);
+    const ended = await client.query('COMMIT');
+    if (ended.command !== 'COMMIT') throw new Error('the job was not queued');
+  } catch {
+    await client.query('ROLLBACK').catch(() => undefined);
+    logger.warn({ event: 'job.start_not_queued', task }, 'a task could not be queued for the start');
+  } finally {
+    client.release();
+  }
 }
 
 export async function startJobRunner(
@@ -44,6 +67,9 @@ export async function startJobRunner(
       noHandleSignals: true,
       logger: silent,
     });
+    for (const task of tasks) {
+      if (task.runAtStart === true) await queueAtStart(pool, task.name, logger);
+    }
     runner.events.on('job:error', ({ job }) => {
       logger.error({ event: 'job.failed', task: job.task_identifier }, 'job failed');
     });

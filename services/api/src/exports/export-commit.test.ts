@@ -11,7 +11,7 @@ afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
 const DAY = 86_400_000;
 const body = { kind: 'view', format: 'json', entities: [el('widget', 'W-1')] };
-const maintenance = (rig: ExportRig) => ({ store: { purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: rig.store.purgeExpiredInvestigations }, exports: rig.store, files: rig.files, audit: { record: () => Promise.resolve() }, logger: createLogger({ write: () => undefined }) });
+const maintenance = (rig: ExportRig) => ({ store: { ensureAuditPartition: () => Promise.resolve(), purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: rig.store.purgeExpiredInvestigations }, exports: rig.store, files: rig.files, audit: { record: () => Promise.resolve() }, logger: createLogger({ write: () => undefined }) });
 const lost = (): never => {
   throw new Error('the connection was lost');
 };

@@ -93,17 +93,17 @@ describe('the maintenance tasks at start', () => {
     return { seen, startJobRunner };
   };
 
-  it('hands the runner the two purges, the removal of purged files and the export expiry with their schedules when no task list is injected', async () => {
+  it('hands the runner the two purges, the removal of purged files, the export expiry and the audit partitions with their schedules when no task list is injected', async () => {
     const { seen, startJobRunner } = runnerSeen();
     const run = io({ startJobRunner });
     delete (run.io as { tasks?: unknown }).tasks;
     const result = await start(DATABASE_ENV, run.io);
     expect(result.exitCode).toBe(0);
-    expect(seen).toEqual([{ tasks: [{ name: 'purge-deleted-investigations', schedule: '17 3 * * *' }, { name: 'remove-purged-files', schedule: '*/10 * * * *' }, { name: 'purge-deleted-patterns', schedule: '29 3 * * *' }, { name: 'expire-exports', schedule: '41 3 * * *' }] }]);
+    expect(seen).toEqual([{ tasks: [{ name: 'purge-deleted-investigations', schedule: '17 3 * * *' }, { name: 'remove-purged-files', schedule: '*/10 * * * *' }, { name: 'purge-deleted-patterns', schedule: '29 3 * * *' }, { name: 'expire-exports', schedule: '41 3 * * *' }, { name: 'audit-partitions', schedule: '23 2 * * *' }] }]);
     if ('app' in result) await result.app.close();
   });
 
-  it('adds the tasks of the loaded extension after the four shipped tasks, handing them the privileged audit writer', async () => {
+  it('adds the tasks of the loaded extension after the five shipped tasks, handing them the privileged audit writer', async () => {
     const { seen, startJobRunner } = runnerSeen();
     const handed: unknown[] = [];
     const extension: ProfileExtension = { name: 'tasks', routeGroups: [], maintenanceTasks: (context) => (handed.push(Object.keys(context).sort()), [{ name: 'purge-expired-evidence-packs', schedule: '53 3 * * *', run: () => Promise.resolve() }]) };
@@ -111,7 +111,7 @@ describe('the maintenance tasks at start', () => {
     delete (run.io as { tasks?: unknown }).tasks;
     const result = await start({ ...DATABASE_ENV, NEBURYX_EVIDENCE_STORE_DIR: '/var/packs' }, run.io);
     expect(result.exitCode).toBe(0);
-    expect(seen[0]?.tasks.map((task) => task.name)).toEqual(['purge-deleted-investigations', 'remove-purged-files', 'purge-deleted-patterns', 'expire-exports', 'purge-expired-evidence-packs']);
+    expect(seen[0]?.tasks.map((task) => task.name)).toEqual(['purge-deleted-investigations', 'remove-purged-files', 'purge-deleted-patterns', 'expire-exports', 'audit-partitions', 'purge-expired-evidence-packs']);
     expect(seen[0]?.tasks.at(-1)?.schedule).toBe('53 3 * * *');
     expect(handed).toEqual([['audit', 'logger']]);
     if ('app' in result) await result.app.close();

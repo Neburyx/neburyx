@@ -22,7 +22,7 @@ function folder() {
   directories.push(dirname(directory));
   const exports = memoryExports({ investigations: [], isDeleted: () => false });
   const files = createExportFileStore(directory);
-  const deps: MaintenanceDeps = { store: { purgeExpiredInvestigations: () => Promise.resolve(0), purgeExpiredPatterns: () => Promise.resolve(0) }, exports, files, audit: { record: () => Promise.resolve() }, logger: createLogger({ write: () => undefined }) };
+  const deps: MaintenanceDeps = { store: { ensureAuditPartition: () => Promise.resolve(), purgeExpiredInvestigations: () => Promise.resolve(0), purgeExpiredPatterns: () => Promise.resolve(0) }, exports, files, audit: { record: () => Promise.resolve() }, logger: createLogger({ write: () => undefined }) };
   return { directory, exports, files, deps };
 }
 

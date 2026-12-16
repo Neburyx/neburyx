@@ -14,6 +14,7 @@ import { memoryExports, type MemoryExports } from './memory-exports.js';
 import { MEMORY_TRANSACTION } from './memory-transaction.js';
 import { memoryPatterns, type MemoryPatternOptions, type MemoryPatterns } from './memory-patterns.js';
 import { decideSourceState, type StoredCheck } from '../source-state/decide.js';
+import { readinessReport } from './readiness.js';
 
 export const LOCAL_IDENTITY: Identity = {
   principal: { id: '0192f000-0000-7000-8000-000000000001', displayName: 'Local workspace', role: 'administrator' },
@@ -508,7 +509,8 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
         },
       });
     },
-    readiness: () => Promise.resolve({ database: 'ok', migrations: 'ok' }),
+    readiness: () => Promise.resolve(readinessReport({ database: 'ok', migrations: 'ok' })),
+    ensureAuditPartition: () => Promise.resolve(),
     referenceKey: () => Promise.resolve((key ??= randomBytes(32))),
     close: () => Promise.resolve(),
   };

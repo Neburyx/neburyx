@@ -57,7 +57,7 @@ describe('the readiness limit of the store', () => {
     const url = await listen(() => undefined);
     const store = createAppStore(url, () => undefined, { migrationsDirectory: '.', readinessLimitMs: 1500 });
     const started = Date.now();
-    const checks = await store.readiness();
+    const { checks } = await store.readiness();
     const tookMs = Date.now() - started;
     await store.close();
     expect(checks.database).toBe('unreachable');
