@@ -176,7 +176,7 @@ describe('the clearing in the product’s own status change, as the application 
       expect(await count(database, 'assistant_threads')).toBe(1);
       expect(await count(database, 'assistant_investigation_epochs')).toBe(0);
       expect(await rows(database.ownerUrl, `SELECT status FROM investigations WHERE id = '${FIRST}'`)).toEqual([{ status: 'open' }]);
-      const result = await changeInvestigationStatus(pool, change('closed', async (_row, transaction) => void (await transaction.query('INSERT INTO audit_events (id, actor_id, actor_role, action, result, trace_id) VALUES ($1, $2, $3, $4, $5, $6)', [randomUUID(), OWNER, 'investigator', 'investigation.close', 'success', 'tr-1']))));
+      const result = await changeInvestigationStatus(pool, change('closed', async (_row, transaction) => void (await transaction.query('SELECT public.audit_append($1, $2, $3, $4, $5, NULL, NULL, NULL, NULL, $6, NULL)', [randomUUID(), OWNER, 'investigator', 'investigation.close', 'success', 'tr-1']))));
       expect(result).toMatchObject({ outcome: 'changed' });
       expect(await count(database, 'assistant_threads')).toBe(0);
       expect(await count(database, 'assistant_thread_clears')).toBe(1);

@@ -46,7 +46,7 @@ const AUDIT_ROW = (over: Record<string, unknown> = {}): readonly unknown[] => {
   const row = { id: randomUUID(), actor: randomUUID(), role: 'administrator', action: 'graph.expand', result: 'success', trace: 'tr-1', ...over };
   return [row.id, row.actor, row.role, row.action, row.result, row.trace];
 };
-const INSERT_AUDIT = 'INSERT INTO audit_events (id, actor_id, actor_role, action, result, trace_id) VALUES ($1, $2, $3, $4, $5, $6)';
+const INSERT_AUDIT = 'SELECT public.audit_append($1, $2, $3, $4, $5, NULL, NULL, NULL, NULL, $6, NULL)';
 
 describe('the audit_events table of the preview', () => {
   it('has the columns of the data model, with null allowed on the optional ones only, and the primary key (at, id)', async () => {

@@ -339,7 +339,7 @@ await store.close();
   it('stores the closing and the expiry event in the transaction of their marks: once for two copies, never after a failed write, nothing for a stale owner', async () => {
     const database = await seeded();
     const store = (event: string) => async (transaction?: { query(text: string, values?: readonly unknown[]): Promise<unknown> }) => {
-      await transaction?.query("INSERT INTO audit_events (id, actor_id, actor_role, action, result, trace_id) VALUES ($1, $2, 'system', $3, 'success', 't')", [randomUUID(), OWNER, event]);
+      await transaction?.query("SELECT public.audit_append($1, $2, 'system', $3, 'success', NULL, NULL, NULL, NULL, 't', NULL)", [randomUUID(), OWNER, event]);
     };
     const events = async (action: string) => (await rows(database.ownerUrl, `SELECT id FROM audit_events WHERE action = '${action}'`)).length;
     await withStores(database, async (first, second) => {
@@ -475,7 +475,7 @@ await store.close();
   it('writes the events of a run through the real dispatch into audit_events under the run trace, and the Postgres reader and the verifier tell a complete run, a duplicated step event, a restart and a crash taken over apart', async () => {
     const database = await seeded();
     const pool = new pg.Pool({ connectionString: database.appUrl, max: 2 });
-    const insertEvent = 'INSERT INTO audit_events (id, actor_id, actor_role, action, result, source_id, investigation_id, trace_id, detail) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)';
+    const insertEvent = 'SELECT public.audit_append($1, $2, $3, $4, $5, $6, $7, NULL, NULL, $8, $9::jsonb)';
     const sink = {
       record: async (event: AuditEvent, options?: { readonly transaction?: { query(text: string, values?: readonly unknown[]): Promise<unknown> } }) => {
         const target = options?.transaction ?? pool;
@@ -749,7 +749,7 @@ describe('the wait a run is in, on its row', () => {
   it('takes a decision or a refusal on a copy that does not own the run, audited once, and leaves the run to its owner: applied at the owner\'s heartbeat, ended access-lost by it, or settled with Cancel and the reaper by one winner', async () => {
     const database = await seeded();
     const pool = new pg.Pool({ connectionString: database.appUrl, max: 4 });
-    const insertEvent = 'INSERT INTO audit_events (id, actor_id, actor_role, action, result, source_id, investigation_id, trace_id, detail) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)';
+    const insertEvent = 'SELECT public.audit_append($1, $2, $3, $4, $5, $6, $7, NULL, NULL, $8, $9::jsonb)';
     const sink = {
       record: async (event: AuditEvent, options?: { readonly transaction?: { query(text: string, values?: readonly unknown[]): Promise<unknown> } }) => {
         await (options?.transaction ?? pool).query(insertEvent, [randomUUID(), OWNER, event.actorRole, event.action, event.result, 'alpha', FIRST, event.traceId, event.detail === undefined ? null : JSON.stringify(event.detail)]);
