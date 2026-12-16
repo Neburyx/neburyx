@@ -1,4 +1,4 @@
-import { auditTransaction, commitTransaction, type AuditTransaction, type StoreContext } from '@neburyx/contracts';
+import { auditTransaction, commitTransaction, IDLE_IN_TRANSACTION_TIMEOUT_MS, type AuditTransaction, type StoreContext } from '@neburyx/contracts';
 import pg from 'pg';
 
 export function openPool(context: StoreContext): pg.Pool {
@@ -9,6 +9,7 @@ export function openPool(context: StoreContext): pg.Pool {
     connectionTimeoutMillis: context.connectionTimeoutMs,
     statement_timeout: context.statementTimeoutMs,
     query_timeout: context.queryTimeoutMs,
+    idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_TIMEOUT_MS,
   });
   pool.on('error', context.onConnectionError);
   pool.on('connect', (client) => client.on('error', context.onConnectionError));
