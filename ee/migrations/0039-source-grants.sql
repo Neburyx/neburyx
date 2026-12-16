@@ -17,13 +17,15 @@ CREATE INDEX source_grants_source_id ON source_grants (source_id);
 CREATE FUNCTION source_grants_raise_version() RETURNS trigger SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
-    UPDATE users SET grants_version = grants_version + 1 WHERE id = OLD.user_id;
+    UPDATE public.users SET grants_version = grants_version + 1 WHERE id = OLD.user_id;
     RETURN OLD;
   END IF;
-  UPDATE users SET grants_version = grants_version + 1 WHERE id = NEW.user_id;
+  UPDATE public.users SET grants_version = grants_version + 1 WHERE id = NEW.user_id;
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
+
+REVOKE EXECUTE ON FUNCTION source_grants_raise_version() FROM PUBLIC;
 
 CREATE TRIGGER source_grants_insert_delete AFTER INSERT OR DELETE ON source_grants
   FOR EACH ROW EXECUTE FUNCTION source_grants_raise_version();

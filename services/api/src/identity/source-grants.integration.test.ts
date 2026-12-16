@@ -144,6 +144,8 @@ describe('the source grants of a person', () => {
       await client.query('RESET ROLE');
     } finally {
       await client.end();
+      await rows(database.adminUrl, `DROP OWNED BY ${role}`);
+      await rows(database.adminUrl, `DROP ROLE ${role}`);
     }
     expect(await versionOf(database, ALICE)).toBe(3);
   });
