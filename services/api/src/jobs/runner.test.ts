@@ -82,8 +82,18 @@ describe('the tasks that run when the process starts', () => {
     seen.queued = [];
     seen.failing = false;
     const runner = await startJobRunner('postgres://app@127.0.0.1:1/neburyx', tasks, pino({ level: 'silent' }), () => undefined);
-    expect(seen.queued).toEqual([['at-start', '{}', 'at-start:start']]);
+    expect(seen.queued).toEqual([['at-start', '{}', null, null, 'at-start:start']]);
     expect(seen.statements).toEqual(['BEGIN ISOLATION LEVEL READ COMMITTED', expect.stringContaining('add_job'), 'COMMIT']);
+    await runner?.stop();
+  });
+
+  it('queues a task that has a queue, a key and one attempt on that queue under that key', async () => {
+    seen.statements = [];
+    seen.queued = [];
+    seen.failing = false;
+    const sealing = { name: 'audit-seals', runAtStart: true, queue: 'audit-seals', jobKey: 'audit-seals', maxAttempts: 1, run: () => Promise.resolve() };
+    const runner = await startJobRunner('postgres://app@127.0.0.1:1/neburyx', [sealing], pino({ level: 'silent' }), () => undefined);
+    expect(seen.queued).toEqual([['audit-seals', '{}', 'audit-seals', 1, 'audit-seals']]);
     await runner?.stop();
   });
 

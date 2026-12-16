@@ -501,6 +501,8 @@ export interface ExtensionLogger {
   readonly warn: (fields: Readonly<Record<string, unknown>>, message: string) => void;
   /** Says what a task did; the application's logger has it, and an extension must not need it. */
   readonly info?: (fields: Readonly<Record<string, unknown>>, message: string) => void;
+  /** Says that a task failed; the application's logger has it, and an extension must not need it. */
+  readonly error?: (fields: Readonly<Record<string, unknown>>, message: string) => void;
 }
 
 /** One write to a store of the extension. Only its ids are logged when it fails, never what it writes. It is written once or, after a failed try, again, and it can be lost on a stop or a full queue, so it must be safe to write twice. */
@@ -583,6 +585,14 @@ export interface ExtensionTask {
   /** A cron expression, as the job runner reads it. */
   readonly schedule: string;
   readonly run: () => Promise<void>;
+  /** The task also runs once when the application starts. */
+  readonly runAtStart?: boolean;
+  /** The queue its jobs run in, one at a time, so a run at start and a run of the schedule never overlap, in this process or another. */
+  readonly queue?: string;
+  /** The key its jobs are queued under, so that a job waiting under it is replaced instead of added. */
+  readonly jobKey?: string;
+  /** How many times a failed job is tried; with 1 the next run of the schedule is the next try. */
+  readonly maxAttempts?: number;
 }
 
 /** What the application hands an extension to build its tasks: the audit writer for privileged actions (an event inserted through the transaction it is given) and the logger. */

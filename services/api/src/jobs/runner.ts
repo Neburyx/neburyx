@@ -20,22 +20,22 @@ export interface JobRunnerOptions {
 }
 
 /** The statement that queues a task once for the start, under one key so that copies starting together queue it once. */
-const QUEUE_AT_START = 'SELECT graphile_worker.add_job($1, $2::json, job_key => $3)';
+const QUEUE_AT_START = 'SELECT graphile_worker.add_job($1, $2::json, queue_name => $3, max_attempts => $4, job_key => $5)';
 
 /**
  * Queues the run of a task for the start. It is its own transaction at the isolation the database defaults to for no one else: the worker's own writes to the same job rows make a stricter default fail with a serialization error.
  * A start that cannot queue it goes on: the task still runs on its schedule, and the state of what it keeps is in `GET /readyz`.
  */
-async function queueAtStart(pool: pg.Pool, task: string, logger: FastifyBaseLogger): Promise<void> {
+async function queueAtStart(pool: pg.Pool, task: Task, logger: FastifyBaseLogger): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
-    await client.query(QUEUE_AT_START, [task, '{}', `${task}:start`]);
+    await client.query(QUEUE_AT_START, [task.name, '{}', task.queue ?? null, task.maxAttempts ?? null, task.jobKey ?? `${task.name}:start`]);
     const ended = await client.query('COMMIT');
     if (ended.command !== 'COMMIT') throw new Error('the job was not queued');
   } catch {
     await client.query('ROLLBACK').catch(() => undefined);
-    logger.warn({ event: 'job.start_not_queued', task }, 'a task could not be queued for the start');
+    logger.warn({ event: 'job.start_not_queued', task: task.name }, 'a task could not be queued for the start');
   } finally {
     client.release();
   }
@@ -68,7 +68,7 @@ export async function startJobRunner(
       logger: silent,
     });
     for (const task of tasks) {
-      if (task.runAtStart === true) await queueAtStart(pool, task.name, logger);
+      if (task.runAtStart === true) await queueAtStart(pool, task, logger);
     }
     runner.events.on('job:error', ({ job }) => {
       logger.error({ event: 'job.failed', task: job.task_identifier }, 'job failed');
