@@ -117,7 +117,7 @@ describe('a recovery link issued on the host', () => {
     await signedIn(api, 'sam', sam.key);
     await api.sql("UPDATE local_credentials SET failed_attempts = 4");
     const before = await state(api);
-    await api.sql(`REVOKE INSERT ON audit_events FROM "${api.database.appRole}"`);
+    await api.sql(`REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM "${api.database.appRole}"`);
 
     const run = await issue(api, 'sam');
 

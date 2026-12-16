@@ -201,7 +201,7 @@ describe('an account after repeated failures', () => {
     const api = await running(LOCKING);
     await api.account('sam');
     const person = await api.browser();
-    await api.sql(`REVOKE INSERT ON audit_events FROM "${api.database.appRole}"`);
+    await api.sql(`REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM "${api.database.appRole}"`);
 
     for (let tries = 0; tries < 3; tries += 1) await wrongPassword(person);
 

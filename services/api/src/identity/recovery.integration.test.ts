@@ -316,12 +316,12 @@ describe('a password reset', () => {
     const token = await api.link();
     const form = api.passwordForm(token);
     const before = await api.state();
-    await api.sql(`REVOKE INSERT ON audit_events FROM "${api.database.appRole}"`);
+    await api.sql(`REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM "${api.database.appRole}"`);
 
     expect(answerOf(await api.redeem(form))).toEqual([503, 'AUDIT_UNAVAILABLE']);
     expect(await api.state()).toEqual(before);
 
-    await api.sql(`GRANT INSERT ON audit_events TO "${api.database.appRole}"`);
+    await api.sql(`GRANT EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) TO "${api.database.appRole}"`);
     expect((await api.redeem(form)).statusCode).toBe(204);
   });
 });
@@ -423,10 +423,10 @@ describe('an authenticator reset', () => {
     const opened = await api.open(token);
     const form = api.authenticatorForm(token, opened);
     const before = await api.state();
-    await api.sql(`REVOKE INSERT ON audit_events FROM "${api.database.appRole}"`);
+    await api.sql(`REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM "${api.database.appRole}"`);
     expect(answerOf(await api.redeem(form))).toEqual([503, 'AUDIT_UNAVAILABLE']);
     expect(await api.state()).toEqual(before);
-    await api.sql(`GRANT INSERT ON audit_events TO "${api.database.appRole}"`);
+    await api.sql(`GRANT EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) TO "${api.database.appRole}"`);
 
     const answers = await api.inLine(api.sam.id, () => api.redeem(form), () => api.redeem(form));
     expect(answers.map((answer) => answer.statusCode)).toEqual([204, 404]);

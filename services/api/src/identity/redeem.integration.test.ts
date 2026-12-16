@@ -328,14 +328,14 @@ describe('the claim of a link', () => {
     const token = await api.invite('sam');
     const person = await api.browser();
     const opened = openedInviteSchema.parse((await person.post({ token })).json());
-    await rows(api.database.ownerUrl, `REVOKE INSERT ON audit_events FROM "${api.database.appRole}"`);
+    await rows(api.database.ownerUrl, `REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM "${api.database.appRole}"`);
 
     expect(answerOf(await person.post(finishing(token, opened)))).toEqual([503, 'AUDIT_UNAVAILABLE']);
     const { users, credentials, invites } = await api.stored();
     expect([users, credentials, invites[0]?.['used_at']]).toEqual([[], [], null]);
     for (const secret of [token, PASSWORD, opened.authenticator.key, opened.ticket]) expect(api.logged()).not.toContain(secret);
 
-    await rows(api.database.ownerUrl, `GRANT INSERT ON audit_events TO "${api.database.appRole}"`);
+    await rows(api.database.ownerUrl, `GRANT EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) TO "${api.database.appRole}"`);
     expect((await person.post(finishing(token, opened))).statusCode).toBe(204);
     await api.close();
   });

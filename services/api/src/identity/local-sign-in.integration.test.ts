@@ -56,7 +56,7 @@ describe('a sign-in with a name, a password and a code', () => {
     const sam = await api.account('sam');
     const person = await api.browser();
     const challenge = await person.login('sam');
-    await api.sql(`REVOKE INSERT ON audit_events FROM "${api.database.appRole}"`);
+    await api.sql(`REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM "${api.database.appRole}"`);
 
     const answer = await person.mfa(challenge, codeOf(sam.key));
 
@@ -388,7 +388,7 @@ describe('a sign-in that fails', () => {
     const sam = await api.account('sam');
     const person = await api.browser();
     const usual = shapeOf(await person.mfa(await person.login('sam'), wrongCodeOf(sam.key)));
-    await api.sql(`REVOKE INSERT ON audit_events FROM "${api.database.appRole}"`);
+    await api.sql(`REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM "${api.database.appRole}"`);
 
     expect(shapeOf(await person.mfa(await person.login('sam'), wrongCodeOf(sam.key)))).toEqual(usual);
   });

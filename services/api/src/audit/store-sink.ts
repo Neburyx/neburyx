@@ -1,9 +1,9 @@
-import { SYSTEM_ACTOR_ID, auditDetailSchema, isAuditDetailOf, type AuditCounts, type AuditEvent, type AuditSink, type AuditSinkContext, type AuditTransaction } from '@neburyx/contracts';
+import { IDLE_IN_TRANSACTION_TIMEOUT_MS, SYSTEM_ACTOR_ID, auditDetailSchema, isAuditDetailOf, type AuditCounts, type AuditEvent, type AuditSink, type AuditSinkContext, type AuditTransaction } from '@neburyx/contracts';
 import pg from 'pg';
 import { idFieldsOf } from './queue.js';
 
-const INSERT = `INSERT INTO audit_events (id, actor_id, actor_role, action, result, source_id, investigation_id, resource_type, resource_ref, trace_id, detail)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)`;
+/** The only way an event is added: the function sets the time from the database clock and refuses a row behind a seal. */
+const INSERT = `SELECT public.audit_append($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)`;
 const SYSTEM_ACTOR = 'system';
 const PROBE_TRACE = 'audit-store-probe';
 /** The probe's row is rolled back and never stored, so it is not an event of the inventory. */
@@ -33,7 +33,7 @@ function commitUnknownOf(error: unknown): boolean {
 }
 
 /** Why the start-up probe could not write: a fixed cause, never the driver's text. */
-export type StoreProbeFailure = 'missing-table' | 'no-insert-right' | 'unreachable' | 'timeout' | 'commit-not-durable';
+export type StoreProbeFailure = 'missing-table' | 'missing-function' | 'no-execute-right' | 'unreachable' | 'timeout' | 'commit-not-durable';
 
 export class StoreProbeError extends Error {
   readonly cause_: StoreProbeFailure;
@@ -93,7 +93,7 @@ export interface AuditStore {
   counters(): StoreCounters;
   /** From now on a write is refused at once: nothing new starts while the process stops. Writes already in flight end as they would. */
   closeAdmission(): void;
-  /** One transaction on the writer's own pool that inserts a row and rolls it back: proves the table, the application's right to insert and a write within the time limit, and leaves nothing behind. */
+  /** One transaction on the writer's own pool that inserts a row and rolls it back: proves the table, the function and the application's right to run it and a write within the time limit, and leaves nothing behind. */
   probe(): Promise<void>;
   /** Ends the pool; waits for the writes in flight for at most `limitMs`, then lets go of them. */
   close(limitMs?: number): Promise<void>;
@@ -116,10 +116,26 @@ function valuesOf(event: AuditEvent, context: AuditSinkContext, detail: string |
   ];
 }
 
+/** What `audit_append` raises for the state of the store: a time not after the last seal, a lock that was not free in time. */
+const APPEND_REFUSAL_CODES: readonly string[] = ['AU001', '55P03'];
+const CHECK_VIOLATION = '23514';
+
+function propertyOf(error: unknown, name: string): unknown {
+  return typeof error === 'object' && error !== null ? Object.getOwnPropertyDescriptor(error, name)?.value : undefined;
+}
+
+/** A month with no partition raises a check violation that names no constraint; a violation of a constraint of the table names it, and is a broken store, not a state to report. */
+function isAppendRefusal(error: unknown): boolean {
+  const code = propertyOf(error, 'code');
+  if (code === CHECK_VIOLATION) return propertyOf(error, 'constraint') === undefined;
+  return typeof code === 'string' && APPEND_REFUSAL_CODES.includes(code);
+}
+
 function probeFailureOf(error: unknown): StoreProbeFailure {
   const code: unknown = typeof error === 'object' && error !== null ? Object.getOwnPropertyDescriptor(error, 'code')?.value : undefined;
   if (code === '42P01') return 'missing-table';
-  if (code === '42501') return 'no-insert-right';
+  if (code === '42883') return 'missing-function';
+  if (code === '42501') return 'no-execute-right';
   if (code === '57014') return 'timeout';
   const message = error instanceof Error ? error.message : '';
   return /timeout|timed out/i.test(message) ? 'timeout' : 'unreachable';
@@ -131,8 +147,10 @@ const DEFAULT_BATCH_WAIT_MS = 2;
 const DEFAULT_BATCH_MAX_ROWS = 64;
 
 /** One fixed statement that inserts every row of a group, one array for each column: a statement ends in one commit, so the rows of a group are stored together or not at all. */
-const GROUPED_INSERT = `INSERT INTO audit_events (id, actor_id, actor_role, action, result, source_id, investigation_id, resource_type, resource_ref, trace_id, detail)
-  SELECT * FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::uuid[], $8::text[], $9::text[], $10::text[], $11::jsonb[])`;
+const GROUPED_INSERT = `SELECT public.audit_append(id, actor_id, actor_role, action, result, source_id, investigation_id, resource_type, resource_ref, trace_id, detail)
+  FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::uuid[], $8::text[], $9::text[], $10::text[], $11::jsonb[])
+  WITH ORDINALITY AS events (id, actor_id, actor_role, action, result, source_id, investigation_id, resource_type, resource_ref, trace_id, detail, position)
+  ORDER BY position`;
 
 /**
  * Records audit events in `audit_events` through the application's own database login, or through the transaction a caller hands it so the event commits with the caller's change; it reads no source and logs nothing.
@@ -146,6 +164,7 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
     connectionTimeoutMillis: context.connectionTimeoutMs,
     statement_timeout: context.statementTimeoutMs,
     query_timeout: context.queryTimeoutMs,
+    idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_TIMEOUT_MS,
     // every connection of the pool waits for the log before it acknowledges a commit, whatever the login's default says
     options: '-c synchronous_commit=on',
     // the setting is made on the session itself, after any option of the connection string, which would take precedence over the pool's own; the pool waits for it before it hands the session out, and closes a session that cannot be set, so no write is ever sent on one
@@ -387,6 +406,8 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
         if (setting?.rows?.[0]?.['synchronous_commit'] === 'off') throw new StoreProbeError('commit-not-durable');
         await client.query(INSERT, valuesOf({ actorId: SYSTEM_ACTOR, actorRole: SYSTEM_ACTOR, action: PROBE_NAME, result: 'success', traceId: PROBE_TRACE }, context, null));
       } catch (error) {
+        // a store that refuses an append for its own state (the clock behind a seal, the lock, no partition) is reachable: `GET /readyz` reports that state, and a start that refused it could not
+        if (!(error instanceof StoreProbeError) && isAppendRefusal(error)) return;
         broken = true;
         throw error instanceof StoreProbeError ? error : new StoreProbeError(probeFailureOf(error));
       } finally {

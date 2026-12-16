@@ -134,7 +134,7 @@ describe('disabling an account', () => {
 
   it('leaves the account active when its event cannot be written', async () => {
     const id = await account({ loginName: 'sample.person' });
-    await attempt(database.ownerUrl, `REVOKE INSERT ON audit_events FROM ${database.appRole}`);
+    await attempt(database.ownerUrl, `REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM ${database.appRole}`);
 
     await expect(service.disable({ by: 'id', value: id })).rejects.toThrow();
 
@@ -295,7 +295,7 @@ describe('what a disable ends', () => {
     expect(await rows(database.ownerUrl, 'SELECT 1 FROM sessions WHERE user_id = $1', [id])).toEqual([]);
   });
 
-  it.each(['UPDATE ON sessions', 'UPDATE ON local_credentials', 'UPDATE ON user_invites', 'INSERT ON audit_events'])('changes nothing when the database refuses the %s', async (privilege) => {
+  it.each(['UPDATE ON sessions', 'UPDATE ON local_credentials', 'UPDATE ON user_invites', 'EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb)'])('changes nothing when the database refuses the %s', async (privilege) => {
     const id = await signedIn('password_reset');
     await attempt(database.ownerUrl, `REVOKE ${privilege} FROM ${database.appRole}`);
 
@@ -454,7 +454,7 @@ describe('enabling an account', () => {
   it('leaves the account disabled when its event cannot be written', async () => {
     const id = await account({ status: 'disabled' });
     const before = await userOf(id);
-    await attempt(database.ownerUrl, `REVOKE INSERT ON audit_events FROM ${database.appRole}`);
+    await attempt(database.ownerUrl, `REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM ${database.appRole}`);
 
     await expect(service.enable({ by: 'id', value: id })).rejects.toThrow();
 

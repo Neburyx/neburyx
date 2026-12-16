@@ -185,7 +185,7 @@ describe('the audit store', () => {
     // the commit of the caller's transaction waits for the log, whatever the login's default says
     expect(inTransaction).toHaveLength(2);
     expect(inTransaction[0]).toBe('SET LOCAL synchronous_commit = on');
-    expect(inTransaction[1]).toContain('INSERT INTO audit_events');
+    expect(inTransaction[1]).toContain('audit_append');
   });
 
   it('sets synchronous commit on every session before the pool hands it out, and rejects a session that cannot be set', async () => {
@@ -213,11 +213,11 @@ describe('the audit store', () => {
     const cut = { values: 3, limit: VALUE_BYTES_DEFAULT };
     await store.sink.record({ ...EVENT, detail: { cut } });
     await store.sink.record({ ...EVENT, detail: { fileQuery: { intent: 'who-knows', queryHash: 'a'.repeat(64), cut } } });
-    const written = calls.filter((call) => call.text.includes('INSERT INTO audit_events')).map((call) => (call.values ?? []).flat());
+    const written = calls.filter((call) => call.text.includes('audit_append')).map((call) => (call.values ?? []).flat());
     expect(written.map((values) => values.includes(JSON.stringify({ cut })))).toEqual([true, false]);
     expect(written.map((values) => values.includes(JSON.stringify({ fileQuery: { intent: 'who-knows', queryHash: 'a'.repeat(64), cut } })))).toEqual([false, true]);
     await expect(store.sink.record({ ...EVENT, detail: { cut: { values: 3, limit: VALUE_BYTES_DEFAULT, note: 'x' } } as never })).rejects.toMatchObject({ code: 'AUDIT_DETAIL_REFUSED' });
-    expect(calls.filter((call) => call.text.includes('INSERT INTO audit_events'))).toHaveLength(2);
+    expect(calls.filter((call) => call.text.includes('audit_append'))).toHaveLength(2);
   });
 
   it('says only a fixed code when the driver fails, never the driver\'s text, the row or a value', async () => {
@@ -238,7 +238,7 @@ describe('the start-up probe', () => {
   it('inserts a row in a transaction and rolls it back, so nothing stays, and gives the connection back whole', async () => {
     const { store, calls, released } = rig();
     await store.probe();
-    expect(calls.map((call) => [call.via, call.text.split(/\s+/)[0]])).toEqual([['client', 'BEGIN'], ['client', 'SHOW'], ['client', 'INSERT'], ['client', 'ROLLBACK']]);
+    expect(calls.map((call) => [call.via, call.text.split(/\s+/)[0]])).toEqual([['client', 'BEGIN'], ['client', 'SHOW'], ['client', 'SELECT'], ['client', 'ROLLBACK']]);
     expect(released).toEqual([false]);
   });
 
@@ -256,12 +256,32 @@ describe('the start-up probe', () => {
   });
 
   it.each([
+    ['a clock behind the last seal', 'AU001'],
+    ['a lock that was not free in time', '55P03'],
+    ['a month with no partition', '23514'],
+  ])('passes when the store refuses the append for %s, because that state is reported by the readiness check, and still rolls back', async (_name, code) => {
+    const { store, calls, released } = rig({ query: (text) => (text.startsWith('SELECT public.audit_append') ? Promise.reject(driverError(code)) : Promise.resolve()) });
+    await expect(store.probe()).resolves.toBeUndefined();
+    expect(calls.at(-1)?.text).toBe('ROLLBACK');
+    expect(released).toEqual([false]);
+  });
+
+  it('fails when the check violation names a constraint of the table, which is a broken store and not a month with no partition', async () => {
+    const violation = Object.assign(driverError('23514'), { constraint: 'audit_events_result_known' });
+    const { store, calls, released } = rig({ query: (text) => (text.startsWith('SELECT public.audit_append') ? Promise.reject(violation) : Promise.resolve()) });
+    await expect(store.probe()).rejects.toBeInstanceOf(StoreProbeError);
+    expect(calls.at(-1)?.text).toBe('ROLLBACK');
+    expect(released).toEqual([true]);
+  });
+
+  it.each([
     ['a table that is not there', '42P01', 'missing-table'],
-    ['a login that may not insert', '42501', 'no-insert-right'],
+    ['a function that is not there', '42883', 'missing-function'],
+    ['a login that may not run the function', '42501', 'no-execute-right'],
     ['a write that outlives its time limit', '57014', 'timeout'],
     ['a connection that is lost', '08006', 'unreachable'],
   ])('fails for %s with its cause, rolls back and drops the connection', async (_name, code, cause) => {
-    const { store, calls, released } = rig({ query: (text) => (text.startsWith('INSERT') ? Promise.reject(driverError(code)) : Promise.resolve()) });
+    const { store, calls, released } = rig({ query: (text) => (text.startsWith('SELECT public.audit_append') ? Promise.reject(driverError(code)) : Promise.resolve()) });
     const failure = await store.probe().catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(StoreProbeError);
     expect((failure as StoreProbeError).cause_).toBe(cause);

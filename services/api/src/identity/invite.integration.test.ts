@@ -203,7 +203,7 @@ describe('an invite from the host', () => {
 
   it('leaves no invite and prints no link when the audit event cannot be written', async () => {
     const database = await installation();
-    await rows(database.ownerUrl, `REVOKE INSERT ON audit_events FROM "${database.appRole}"`);
+    await rows(database.ownerUrl, `REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM "${database.appRole}"`);
 
     const run = await invite(database, 'sam');
 

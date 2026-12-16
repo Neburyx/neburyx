@@ -188,7 +188,7 @@ export async function runTestSourceCommand(args: readonly string[], env: Readonl
     try {
       await auditStore.probe();
     } catch (error) {
-      throw new CommandFailure(`the audit store cannot take a write${error instanceof StoreProbeError ? ` (${error.cause_})` : ''}: the database must hold the audit_events table (run neburyx migrate) and the login must be allowed to insert into it\n`);
+      throw new CommandFailure(`the audit store cannot take a write${error instanceof StoreProbeError ? ` (${error.cause_})` : ''}: the database must hold the audit_events table and the audit_append function (run neburyx migrate) and the login must be allowed to run it\n`);
     }
     sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams: { ...communitySeams(), audit: auditStore.sink, readAudit: auditStore.sink }, logger, ...(io.clock === undefined ? {} : { clock: io.clock }) });
     const principal = await store.localPrincipal().catch((error: unknown) => {

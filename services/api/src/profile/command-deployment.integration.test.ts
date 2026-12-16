@@ -111,7 +111,7 @@ describe('a command against an installation', () => {
 
   it('rolls the change back when the event cannot be written', async () => {
     const database = await startedAs('none');
-    await rows(database.ownerUrl, `REVOKE INSERT ON audit_events FROM "${database.appRole}"`);
+    await rows(database.ownerUrl, `REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM "${database.appRole}"`);
     const result = await run(database, 'none', changing('COMMIT'));
     expect([result.code, result.err]).toEqual([1, 'the command failed\n']);
     expect(await changes(database)).toEqual({ users: [], events: [] });

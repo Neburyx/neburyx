@@ -196,7 +196,7 @@ describe('the transaction a caller hands the audit sink', () => {
     await mounted.sink.record(EVENT, { transaction: { query: (text, values) => (inside.push({ text, values: values ?? [] }), Promise.resolve()) } });
     expect(calls).toEqual([]);
     expect(inside).toHaveLength(1);
-    expect(inside[0]?.text).toContain('INSERT INTO audit_events');
+    expect(inside[0]?.text).toContain('audit_append');
     expect(inside[0]?.values.slice(0, 5)).toEqual([NEW_ID, EVENT.actorId, 'investigator', 'graph.expand', 'success']);
   });
 

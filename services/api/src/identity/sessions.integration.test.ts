@@ -223,7 +223,7 @@ describe('signing out', () => {
   it('that cannot be recorded still ends the session', async () => {
     const api = await running();
     const token = await api.issued();
-    await rows(api.database.ownerUrl, `REVOKE INSERT ON audit_events FROM ${api.database.appRole}`);
+    await rows(api.database.ownerUrl, `REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM ${api.database.appRole}`);
 
     expect((await signOut(api.app, proved(token))).statusCode).toBe(204);
     expect((await api.app.inject({ url: '/v1/me', headers: session(token) })).statusCode).toBe(401);

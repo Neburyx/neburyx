@@ -73,7 +73,7 @@ function storeFor(database: TestDatabase, url = database.appUrl): AuditStore {
 const auditNames = (url: string) => rows(url, `SELECT name FROM kysely_migration WHERE name LIKE '%audit%' ORDER BY name`);
 const eeNames = (url: string) => rows(url, 'SELECT name FROM kysely_migration_ee ORDER BY name');
 const traceIndexes = async (url: string) => (await rows(url, `SELECT indexname FROM pg_indexes WHERE tablename = 'audit_events' AND indexname = 'audit_events_trace'`)).length;
-const tableCount = async (url: string) => Number((await rows(url, `SELECT count(*) AS n FROM pg_class WHERE relname = 'audit_events' AND relkind = 'r'`))[0]?.['n']);
+const tableCount = async (url: string) => Number((await rows(url, `SELECT count(*) AS n FROM pg_class WHERE relname = 'audit_events' AND relkind IN ('r', 'p')`))[0]?.['n']);
 const eventCount = async (url: string, trace: string) => Number((await rows(url, 'SELECT count(*) AS n FROM audit_events WHERE trace_id = $1', [trace]))[0]?.['n']);
 
 describe('the audit store in a Community install', () => {
@@ -82,8 +82,8 @@ describe('the audit store in a Community install', () => {
     await migrated(environment(database), SHIPPED);
     expect(await tableCount(database.ownerUrl)).toBe(1);
     expect(await traceIndexes(database.ownerUrl)).toBe(1);
-    const insert = 'INSERT INTO audit_events (id, actor_id, actor_role, action, result, trace_id) VALUES ($1, $2, $3, $4, $5, $6)';
-    expect(await attempt(database.appUrl, insert, [randomUUID(), randomUUID(), 'viewer', 'entity.load', 'success', 'tr-community'])).toBe('allowed');
+    const append = 'SELECT public.audit_append($1, $2, $3, $4, $5, NULL, NULL, NULL, NULL, $6, NULL)';
+    expect(await attempt(database.appUrl, append, [randomUUID(), randomUUID(), 'viewer', 'entity.load', 'success', 'tr-community'])).toBe('allowed');
     expect(await attempt(database.appUrl, `UPDATE audit_events SET action = 'x'`)).toContain('permission denied');
     expect(await attempt(database.appUrl, 'DELETE FROM audit_events')).toContain('permission denied');
     expect(await attempt(database.appUrl, 'TRUNCATE audit_events')).toContain('permission denied');
@@ -122,17 +122,17 @@ describe('the audit store in a Community install', () => {
     expect(await eventCount(database.ownerUrl, 'tr-tx')).toBe(1);
   });
 
-  it('fails the probe for a table that is not there, and for a login that may not insert, and writes no row', async () => {
+  it('fails the probe for a function that is not there, and for a login that may not run it, and writes no row', async () => {
     const without = await postgres.newDatabase();
     await migrated(environment(without), communityBeforeAuditStore());
     expect(await tableCount(without.ownerUrl)).toBe(0);
-    await expect(storeFor(without).probe()).rejects.toMatchObject({ cause_: 'missing-table' });
+    await expect(storeFor(without).probe()).rejects.toMatchObject({ cause_: 'missing-function' });
 
     const revoked = await postgres.newDatabase();
     await migrated(environment(revoked), SHIPPED);
-    await rows(revoked.ownerUrl, `REVOKE INSERT ON audit_events FROM ${revoked.appRole}`);
+    await rows(revoked.ownerUrl, `REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM ${revoked.appRole}`);
     const store = storeFor(revoked);
-    await expect(store.probe()).rejects.toMatchObject({ cause_: 'no-insert-right' });
+    await expect(store.probe()).rejects.toMatchObject({ cause_: 'no-execute-right' });
     await expect(store.sink.record({ actorId: randomUUID(), actorRole: 'viewer', action: 'entity.load', result: 'success', traceId: 'tr-refused' })).rejects.toMatchObject({ code: 'AUDIT_WRITE_FAILED' });
     expect(await eventCount(revoked.ownerUrl, 'tr-refused')).toBe(0);
   });
@@ -150,7 +150,7 @@ describe('the audit table with the AI extension', () => {
     await migrated(previewOn(database), SHIPPED, { extensionLoader: loader });
     expect(await tableCount(database.ownerUrl)).toBe(1);
     expect(await traceIndexes(database.ownerUrl)).toBe(1);
-    expect((await auditNames(database.ownerUrl)).map((row) => row['name'])).toEqual([CORE_AUDIT_MIGRATION, '0029-audit-role-optional']);
+    expect((await auditNames(database.ownerUrl)).map((row) => row['name'])).toEqual([CORE_AUDIT_MIGRATION, '0029-audit-role-optional', '0035-audit-partitions', '0036-audit-append', '0037-audit-direct-insert-closed', '0038-audit-create-partition']);
     expect((await eeNames(database.ownerUrl)).map((row) => row['name'])).toEqual(expect.arrayContaining(['0001-audit-events', '0003-ask-plans']));
     expect(await attempt(database.appUrl, `UPDATE audit_events SET action = 'x'`)).toContain('permission denied');
   });
@@ -170,14 +170,14 @@ describe('the audit table with the AI extension', () => {
     const database = await postgres.newDatabase();
     await migrated(previewOn(database), communityBeforeAuditStore(), { extensionLoader: loader });
     expect(await tableCount(database.ownerUrl)).toBe(1);
-    await storeFor(database).sink.record({ actorId: randomUUID(), actorRole: 'viewer', action: 'entity.load', result: 'success', traceId: 'tr-existing-ee' });
+    await rows(database.ownerUrl, `INSERT INTO audit_events (id, actor_id, actor_role, action, result, trace_id) VALUES ($1, $2, 'viewer', 'entity.load', 'success', 'tr-existing-ee')`, [randomUUID(), randomUUID()]);
     const before = await eeNames(database.ownerUrl);
     await migrated(previewOn(database), SHIPPED, { extensionLoader: loader });
     expect(await eventCount(database.ownerUrl, 'tr-existing-ee')).toBe(1);
     expect(await tableCount(database.ownerUrl)).toBe(1);
     expect(await traceIndexes(database.ownerUrl)).toBe(1);
     expect(await eeNames(database.ownerUrl)).toEqual(before);
-    expect((await auditNames(database.ownerUrl)).map((row) => row['name'])).toEqual([CORE_AUDIT_MIGRATION, '0029-audit-role-optional']);
+    expect((await auditNames(database.ownerUrl)).map((row) => row['name'])).toEqual([CORE_AUDIT_MIGRATION, '0029-audit-role-optional', '0035-audit-partitions', '0036-audit-append', '0037-audit-direct-insert-closed', '0038-audit-create-partition']);
     expect(await attempt(database.appUrl, `UPDATE audit_events SET action = 'x'`)).toContain('permission denied');
     await expect(storeFor(database).probe()).resolves.toBeUndefined();
   });
@@ -261,7 +261,7 @@ describe('a read of an entity answered over the real audit store', () => {
     // the event was stored before the answer left, as a second connection sees it
     expect((await entityEvents()).map((row) => row['result'])).toEqual(['success']);
 
-    await rows(database.ownerUrl, `REVOKE INSERT ON audit_events FROM ${database.appRole}`);
+    await rows(database.ownerUrl, `REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM ${database.appRole}`);
     const refused = await app.inject({ method: 'GET', url: '/v1/entities/demo/widget/W-1' });
     expect(refused.statusCode).toBe(503);
     expect(refused.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE', retryable: true } });
@@ -269,7 +269,7 @@ describe('a read of an entity answered over the real audit store', () => {
     expect(refused.body).not.toContain('Widget');
     expect((await entityEvents()).map((row) => row['result'])).toEqual(['success']);
 
-    await rows(database.ownerUrl, `GRANT INSERT ON audit_events TO ${database.appRole}`);
+    await rows(database.ownerUrl, `GRANT EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) TO ${database.appRole}`);
     expect((await app.inject({ method: 'GET', url: '/v1/entities/demo/widget/W-1' })).statusCode).toBe(200);
     expect((await entityEvents()).map((row) => row['result'])).toEqual(['success', 'success']);
     await app.close();
@@ -324,7 +324,7 @@ describe('a read of an entity answered over the real audit store', () => {
     await migrated(environment(database), SHIPPED);
     const store = storeFor(database);
     const app = await appOver(store);
-    await rows(database.ownerUrl, `REVOKE INSERT ON audit_events FROM ${database.appRole}`);
+    await rows(database.ownerUrl, `REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM ${database.appRole}`);
     const responses = await Promise.all(Array.from({ length: 6 }, () => app.inject({ method: 'GET', url: '/v1/entities/demo/widget/W-1' })));
     for (const response of responses) {
       expect(response.statusCode).toBe(503);

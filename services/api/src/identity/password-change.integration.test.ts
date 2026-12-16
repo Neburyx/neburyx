@@ -352,7 +352,7 @@ describe('a person changing their password', () => {
   });
 
   it.each([
-    ['cannot be recorded', (api: Api) => api.sql(`REVOKE INSERT ON audit_events FROM "${api.database.appRole}"`), (api: Api) => api.sql(`GRANT INSERT ON audit_events TO "${api.database.appRole}"`), [503, 'AUDIT_UNAVAILABLE']],
+    ['cannot be recorded', (api: Api) => api.sql(`REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM "${api.database.appRole}"`), (api: Api) => api.sql(`GRANT EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) TO "${api.database.appRole}"`), [503, 'AUDIT_UNAVAILABLE']],
     [
       'fails at the commit, after its event was inserted',
       async (api: Api) => {

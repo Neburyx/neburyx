@@ -52,7 +52,7 @@ describe('the start-up proof of the audit store', () => {
     if (result.exitCode === 0) await result.app.close();
   });
 
-  it.each(['missing-table', 'no-insert-right', 'unreachable', 'timeout'] as const)('refuses to start, names the cause %s and listens on nothing, when the store cannot take a write', async (cause) => {
+  it.each(['missing-table', 'no-execute-right', 'missing-function', 'unreachable', 'timeout'] as const)('refuses to start, names the cause %s and listens on nothing, when the store cannot take a write', async (cause) => {
     const failing: AuditStore = { ...createMemoryAuditStore(), probe: () => Promise.reject(new StoreProbeError(cause)) };
     const { io, errors, closed } = rig(failing);
     const result = await start({ DATABASE_URL, NEBURYX_CONFIG: plainFile }, io);

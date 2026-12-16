@@ -467,7 +467,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     try {
       await auditStore.probe();
     } catch (error) {
-      throw new StartupStop(`the audit store cannot take a write${error instanceof StoreProbeError ? ` (${error.cause_})` : ''}: the database must hold the audit_events table (run neburyx migrate) and the application login must be allowed to insert into it`);
+      throw new StartupStop(`the audit store cannot take a write${error instanceof StoreProbeError ? ` (${error.cause_})` : ''}: the database must hold the audit_events table and the audit_append function (run neburyx migrate) and the application login must be allowed to run it`);
     }
     // the extension's own stores are made with the same login; it builds no audit sink, and its events go through the queue and the durable writer below
     openedStores = mounted?.openStores?.(auditContext);

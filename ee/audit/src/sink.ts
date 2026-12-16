@@ -1,8 +1,7 @@
 import { SYSTEM_ACTOR_ID, auditDetailSchema, isAuditDetailOf, type AuditEvent, type AuditSinkContext, type MountedAuditSink } from '@neburyx/contracts';
 import pg from 'pg';
 
-const INSERT = `INSERT INTO audit_events (id, actor_id, actor_role, action, result, source_id, investigation_id, resource_type, resource_ref, trace_id, detail)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)`;
+const INSERT = `SELECT public.audit_append($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)`;
 const SYSTEM_ACTOR = 'system';
 
 export type AuditSinkErrorCode = 'AUDIT_DETAIL_REFUSED' | 'AUDIT_WRITE_FAILED';
@@ -47,7 +46,7 @@ function valuesOf(event: AuditEvent, context: AuditSinkContext, detail: string |
   ];
 }
 
-/** Records audit events in `audit_events` through the application's own database login, or through the transaction a caller hands it so the event commits with the caller's change; it reads no source and logs nothing. */
+/** Records audit events through `audit_append` with the application's own database login, or through the transaction a caller hands it so the event commits with the caller's change; it reads no source and logs nothing. */
 export function createAuditSink(context: AuditSinkContext, deps: AuditSinkDeps = defaultDeps): MountedAuditSink {
   const pool = deps.createPool({
     connectionString: context.databaseUrl,

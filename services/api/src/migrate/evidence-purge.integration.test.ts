@@ -26,7 +26,7 @@ const NOW = new Date('2026-12-10T12:00:00.000Z');
 const OLD = '2026-01-01T00:00:00.000Z';
 const RECENT = '2026-12-09T00:00:00.000Z';
 const ACTOR = randomUUID();
-const INSERT_EVENT = `INSERT INTO audit_events (id, actor_id, actor_role, action, result, source_id, resource_type, resource_ref, trace_id) VALUES ($1, $2, 'system', $3, $4, $5, $6, $7, 'purge')`;
+const INSERT_EVENT = `SELECT public.audit_append($1, $2, 'system', $3, $4, $5, NULL, $6, $7, 'purge', NULL)`;
 
 let postgres: TestPostgres;
 const folders: string[] = [];
@@ -499,7 +499,8 @@ describe('the audited purge of an evidence pack', () => {
     await rows(database.ownerUrl, `INSERT INTO audit_events (id, actor_id, actor_role, action, result, source_id, resource_type, resource_ref, trace_id) SELECT gen_random_uuid(), $1, 'system', 'evidence.pack.purge', 'success', 'alpha', 'evidence_pack', 'old-' || n, 'purge' FROM generate_series(1, 20000) AS n`, [ACTOR]);
     await rows(database.ownerUrl, 'ANALYZE audit_events');
     const plan = (await rows(database.ownerUrl, `EXPLAIN SELECT 1 FROM public.audit_events AS events WHERE events.action = 'evidence.pack.purge' AND events.result = 'success' AND events.resource_type = 'evidence_pack' AND events.resource_ref = 'old-777' AND events.source_id = 'alpha'`)).map((line) => String(Object.values(line)[0])).join('\n');
-    expect(plan).toContain('audit_events_purge_pack');
+    // the audit table is partitioned by month: the partition that holds the history is read through the index the parent's index made on it (an empty partition is scanned)
+    expect(plan).toMatch(/Index (Only )?Scan using audit_events_y\d{4}m\d{2}_resource_ref_idx/);
   });
 
   it('leaves the function grants to the current application role only when the role changes', async () => {
@@ -550,12 +551,12 @@ describe('the purge task through the job runner', () => {
     await store(database, directory, 'pack-new', new Date(Date.now() - DAY_MS).toISOString());
     const { result, lines } = await launch(database, directory, { retention: 30 });
     try {
-      await rows(database.ownerUrl, `REVOKE INSERT ON audit_events FROM ${database.appRole}`);
+      await rows(database.ownerUrl, `REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM ${database.appRole}`);
       await rows(database.ownerUrl, 'SELECT graphile_worker.add_job($1, $2::json)', ['purge-expired-evidence-packs', '{}']);
       await vi.waitFor(() => expect(lines.join('')).toContain('"event":"job.failed"'), WAIT);
       expect(lines.join('')).not.toMatch(/pack-old|pack-new/);
       expect(await count(database)).toBe(2);
-      await rows(database.ownerUrl, `GRANT INSERT ON audit_events TO ${database.appRole}`);
+      await rows(database.ownerUrl, `GRANT EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) TO ${database.appRole}`);
       await vi.waitFor(async () => expect(await exists(join(directory, 'pack-old.zip'))).toBe(false), WAIT);
       await vi.waitFor(async () => expect(await rows(database.ownerUrl, 'SELECT id FROM graphile_worker.jobs')).toEqual([]), WAIT);
       expect(await count(database)).toBe(1);
@@ -619,7 +620,7 @@ describe('the purge task through the job runner', () => {
       const admin = new pg.Client({ connectionString: database.adminUrl });
       await admin.connect();
       try {
-        await admin.query(`CREATE ROLE ${member} LOGIN PASSWORD 'member'; GRANT ${name} TO ${member}; GRANT INSERT ON audit_events TO ${member}`);
+        await admin.query(`CREATE ROLE ${member} LOGIN PASSWORD 'member'; GRANT ${name} TO ${member}; GRANT EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) TO ${member}`);
       } finally {
         await admin.end();
       }

@@ -280,7 +280,7 @@ describe('creating the break-glass account', () => {
 
   it('saves nothing when its event cannot be stored', async () => {
     const database = await installed();
-    await rows(database.ownerUrl, `REVOKE INSERT ON audit_events FROM ${database.appRole}`);
+    await rows(database.ownerUrl, `REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM ${database.appRole}`);
 
     const run = await breakGlass(database);
 
@@ -482,7 +482,7 @@ describe('signing in with the break-glass account', () => {
 
   it('leaves no session when its event cannot be stored', async () => {
     const api = await served();
-    await rows(api.database.ownerUrl, `REVOKE INSERT ON audit_events FROM ${api.database.appRole}`);
+    await rows(api.database.ownerUrl, `REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM ${api.database.appRole}`);
 
     const answer = await api.signIn();
 
@@ -782,7 +782,7 @@ describe('replacing the factors of the account', () => {
     const before = await held(database);
     expect((await replace(database, { codes: ['no code', 'no code', 'no code'] })).code).toBe(1);
     expect(await held(database)).toEqual(before);
-    await rows(database.ownerUrl, `REVOKE INSERT ON audit_events FROM ${database.appRole}`);
+    await rows(database.ownerUrl, `REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM ${database.appRole}`);
     expect((await replace(database)).code).toBe(1);
     expect(await held(database)).toEqual(before);
   });
@@ -954,7 +954,7 @@ describe('unlocking the account', () => {
     const api = await served();
     const person = await api.browser();
     await person.challengeFor(NAME);
-    await rows(api.database.ownerUrl, `REVOKE INSERT ON audit_events FROM ${api.database.appRole}`);
+    await rows(api.database.ownerUrl, `REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM ${api.database.appRole}`);
 
     expect((await unlock(api.database)).code).toBe(1);
 
