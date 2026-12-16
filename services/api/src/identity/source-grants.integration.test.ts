@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -124,6 +125,40 @@ describe('the source grants of a person', () => {
     expect(await rows(database.ownerUrl, 'SELECT source_id FROM source_grants WHERE user_id = $1', [ALICE])).toEqual([{ source_id: 'alpha' }]);
     await rows(database.ownerUrl, 'DELETE FROM users WHERE id = $1', [ALICE]);
     expect(await rows(database.ownerUrl, 'SELECT user_id FROM source_grants')).toEqual([{ user_id: BEA }]);
+  });
+
+  it('raise the version when they are written by a role that has no right on the table of people', async () => {
+    const database = await withPeopleAndSources();
+    const role = `nbx_grants_only_${randomBytes(4).toString('hex')}`;
+    await rows(database.adminUrl, `CREATE ROLE ${role}`);
+    await rows(database.adminUrl, `GRANT USAGE ON SCHEMA public TO ${role}`);
+    await rows(database.adminUrl, `GRANT SELECT, INSERT, UPDATE, DELETE ON source_grants TO ${role}`);
+    const client = new pg.Client({ connectionString: database.adminUrl });
+    await client.connect();
+    try {
+      await client.query(`SET ROLE ${role}`);
+      await expect(client.query('UPDATE users SET grants_version = 9 WHERE id = $1', [ALICE])).rejects.toThrow(/permission denied/);
+      await client.query('INSERT INTO source_grants (user_id, source_id, granted_by) VALUES ($1, $2, $3)', [ALICE, 'alpha', GRANTOR]);
+      await client.query('UPDATE source_grants SET view_sensitive = true WHERE user_id = $1', [ALICE]);
+      await client.query('DELETE FROM source_grants WHERE user_id = $1', [ALICE]);
+      await client.query('RESET ROLE');
+    } finally {
+      await client.end();
+    }
+    expect(await versionOf(database, ALICE)).toBe(3);
+  });
+
+  it('leave a person who is deleted with no row to raise, and give a person made again a new identity and a version of zero', async () => {
+    const database = await withPeopleAndSources();
+    await grant(database, ALICE, 'alpha');
+    await rows(database.ownerUrl, 'DELETE FROM users WHERE id = $1', [ALICE]);
+    expect(await rows(database.ownerUrl, 'SELECT count(*)::int AS n FROM source_grants WHERE user_id = $1', [ALICE])).toEqual([{ n: 0 }]);
+    const again = '0192f000-0000-7000-8000-000000000003';
+    await rows(database.ownerUrl, "INSERT INTO users (id, issuer, subject, display_name, role) VALUES ($1, 'local', 'alice', 'alice', 'investigator')", [again]);
+    expect(await versionOf(database, again)).toBe(0);
+    await grant(database, again, 'alpha');
+    expect(await versionOf(database, again)).toBe(1);
+    expect(await versionOf(database, BEA)).toBe(0);
   });
 
   it('are readable and writable by the application role', async () => {

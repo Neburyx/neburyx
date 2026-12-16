@@ -10,7 +10,10 @@ export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = 
 };
 
 export interface RolePolicyOptions {
-  /** Whether the person holds the sensitive-properties grant. */
+  /**
+   * Whether the person holds the sensitive-properties grant. The policy version text names the inputs of a decision (the role and the version of the grants), so an answer here may depend on nothing else:
+   * it must be a function of the principal's role and grants, which the session lookup reads. An answer that comes from anywhere else would change a decision without changing its version.
+   */
   readonly sensitiveGrantOf?: (principal: ResolvedPrincipal) => Promise<boolean>;
 }
 
