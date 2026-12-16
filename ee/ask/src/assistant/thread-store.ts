@@ -1,4 +1,4 @@
-import { assistantThreadResponseSchema, assistantThreadTurnWriteSchema, storedAnswerSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type StoreContext, type StoredTurnText, commitTransaction, TransactionNotCommittedError } from '@neburyx/contracts';
+import { IDLE_IN_TRANSACTION_TIMEOUT_MS, assistantThreadResponseSchema, assistantThreadTurnWriteSchema, storedAnswerSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type StoreContext, type StoredTurnText, commitTransaction, TransactionNotCommittedError } from '@neburyx/contracts';
 import pg from 'pg';
 import { READ_EPOCH } from './thread-epoch.js';
 import { randomUUID } from 'node:crypto';
@@ -157,6 +157,7 @@ export function createPgAssistantThreadStore(context: StoreContext, deps: Deps =
     max: THREAD_POOL_SIZE,
     ...(context.connectionStream === undefined ? {} : { stream: context.connectionStream }),
     connectionTimeoutMillis: context.connectionTimeoutMs,
+    idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_TIMEOUT_MS,
     statement_timeout: context.statementTimeoutMs,
     query_timeout: context.queryTimeoutMs,
   });

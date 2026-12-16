@@ -12,6 +12,9 @@ export const SYSTEM_ACTOR_ID = '00000000-0000-4000-8000-000000000000';
 
 export const ANONYMOUS_ACTOR_ID = '00000000-0000-4000-8000-000000000001';
 
+/** How long a connection of the application may sit idle inside a transaction before the database ends it, so an abandoned transaction cannot hold the shared lock of the audit append and stall sealing. Hypothesis, not a decided value. */
+export const IDLE_IN_TRANSACTION_TIMEOUT_MS = 60_000;
+
 export const AUDIT_RESULTS = ['success', 'denied', 'partial', 'refused', 'failed'] as const;
 export type AuditResult = (typeof AUDIT_RESULTS)[number];
 

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { auditTransaction, savedCheckedListDocumentSchema, type AuditTransaction, type SavedCheckedListDocument, type StoreContext } from '@neburyx/contracts';
+import { IDLE_IN_TRANSACTION_TIMEOUT_MS, auditTransaction, savedCheckedListDocumentSchema, type AuditTransaction, type SavedCheckedListDocument, type StoreContext } from '@neburyx/contracts';
 import pg from 'pg';
 import { z } from 'zod';
 import type { ThreadClient, ThreadPool } from '../assistant/thread-store.js';
@@ -164,6 +164,7 @@ export function createPgSavedListStore(context: StoreContext, deps: Deps = defau
     max: SAVED_LIST_POOL_SIZE,
     ...(context.connectionStream === undefined ? {} : { stream: context.connectionStream }),
     connectionTimeoutMillis: context.connectionTimeoutMs,
+    idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_TIMEOUT_MS,
     statement_timeout: context.statementTimeoutMs,
     query_timeout: context.queryTimeoutMs,
   });

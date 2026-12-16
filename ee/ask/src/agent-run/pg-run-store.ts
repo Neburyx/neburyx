@@ -1,4 +1,4 @@
-import { AGENT_RUN_CAUSES, AGENT_RUN_ENDED_STATES, auditTransaction, agentRunEntrySchema, agentRunLeadsSchema, agentRunStepSchema, type StoreContext, commitTransaction } from '@neburyx/contracts';
+import { IDLE_IN_TRANSACTION_TIMEOUT_MS, AGENT_RUN_CAUSES, AGENT_RUN_ENDED_STATES, auditTransaction, agentRunEntrySchema, agentRunLeadsSchema, agentRunStepSchema, type StoreContext, commitTransaction } from '@neburyx/contracts';
 import pg from 'pg';
 import { z } from 'zod';
 import type { ThreadClient, ThreadPool } from '../assistant/thread-store.js';
@@ -140,6 +140,7 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
     max: RUN_POOL_SIZE,
     ...(context.connectionStream === undefined ? {} : { stream: context.connectionStream }),
     connectionTimeoutMillis: context.connectionTimeoutMs,
+    idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_TIMEOUT_MS,
     statement_timeout: context.statementTimeoutMs,
     query_timeout: context.queryTimeoutMs,
   });

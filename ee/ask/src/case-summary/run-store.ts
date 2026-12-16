@@ -1,3 +1,4 @@
+import { IDLE_IN_TRANSACTION_TIMEOUT_MS } from '@neburyx/contracts';
 import type { StoreContext } from '@neburyx/contracts';
 import type { RejectedSentence } from '@neburyx-kit/grounded-answers';
 import pg from 'pg';
@@ -100,6 +101,7 @@ export function createPgSummaryRunStore(context: StoreContext, deps: Deps = defa
     max: RUN_POOL_SIZE,
     ...(context.connectionStream === undefined ? {} : { stream: context.connectionStream }),
     connectionTimeoutMillis: context.connectionTimeoutMs,
+    idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_TIMEOUT_MS,
     statement_timeout: context.statementTimeoutMs,
     query_timeout: context.queryTimeoutMs,
   });

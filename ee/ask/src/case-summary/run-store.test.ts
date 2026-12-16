@@ -1,3 +1,4 @@
+import { IDLE_IN_TRANSACTION_TIMEOUT_MS } from '@neburyx/contracts';
 import type { StoreContext } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createMemorySummaryRunStore, createPgSummaryRunStore, SummaryRunStoreError, type SummaryPool } from './run-store.js';
@@ -34,7 +35,7 @@ function rig(failure?: Error, rowCount = 1) {
 describe('the pg summary run store', () => {
   it('keeps a pool of two with the timeouts of the context, and reports a connection error through it', () => {
     const { configs, errors } = rig();
-    expect(configs).toEqual([{ connectionString: CONTEXT.databaseUrl, max: 2, connectionTimeoutMillis: 1111, statement_timeout: 2222, query_timeout: 3333 }]);
+    expect(configs).toEqual([{ connectionString: CONTEXT.databaseUrl, max: 2, connectionTimeoutMillis: 1111, idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_TIMEOUT_MS, statement_timeout: 2222, query_timeout: 3333 }]);
     expect(errors).toEqual([CONTEXT.onConnectionError]);
   });
 

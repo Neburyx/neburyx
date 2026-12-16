@@ -1,4 +1,4 @@
-import { agentRunAuditDetailSchema, assistantStepAuditDetailSchema, type StoreContext } from '@neburyx/contracts';
+import { IDLE_IN_TRANSACTION_TIMEOUT_MS, agentRunAuditDetailSchema, assistantStepAuditDetailSchema, type StoreContext } from '@neburyx/contracts';
 import { STEP_ACTION } from '@neburyx/ee-assistant-agent';
 import pg from 'pg';
 import type { ThreadClient, ThreadPool } from '../assistant/thread-store.js';
@@ -111,6 +111,7 @@ export function createPgRunAuditReader(context: StoreContext, deps: Deps = defau
     max: READER_POOL_SIZE,
     ...(context.connectionStream === undefined ? {} : { stream: context.connectionStream }),
     connectionTimeoutMillis: context.connectionTimeoutMs,
+    idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_TIMEOUT_MS,
     statement_timeout: context.statementTimeoutMs,
     query_timeout: context.queryTimeoutMs,
   });

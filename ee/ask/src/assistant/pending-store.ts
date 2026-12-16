@@ -1,4 +1,4 @@
-import { commitTransaction } from '@neburyx/contracts';
+import { IDLE_IN_TRANSACTION_TIMEOUT_MS, commitTransaction } from '@neburyx/contracts';
 import { randomUUID } from 'node:crypto';
 import type { StoreContext } from '@neburyx/contracts';
 import pg from 'pg';
@@ -75,6 +75,7 @@ export function createPgAssistantPendingStore(context: StoreContext, deps: Deps 
     max: PENDING_POOL_SIZE,
     ...(context.connectionStream === undefined ? {} : { stream: context.connectionStream }),
     connectionTimeoutMillis: context.connectionTimeoutMs,
+    idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_TIMEOUT_MS,
     statement_timeout: context.statementTimeoutMs,
     query_timeout: context.queryTimeoutMs,
   });

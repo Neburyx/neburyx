@@ -1,3 +1,4 @@
+import { IDLE_IN_TRANSACTION_TIMEOUT_MS } from '@neburyx/contracts';
 import pg from 'pg';
 import { lookupStream, type AddressCache } from './lookup.js';
 
@@ -9,6 +10,8 @@ export interface PoolOptions {
   readonly connectionTimeoutMs?: number;
   readonly statementTimeoutMs?: number;
   readonly queryTimeoutMs?: number;
+  /** How long a connection may stay idle inside a transaction; absent, the product's limit. */
+  readonly idleInTransactionTimeoutMs?: number;
   /** Where the database name is looked up; absent, each connection does its own lookup. */
   readonly addresses?: AddressCache;
 }
@@ -19,6 +22,7 @@ export function createPool(url: string, onConnectionError: () => void, options: 
     max: options.max ?? POOL_SIZE,
     ...(options.addresses === undefined ? {} : { stream: lookupStream(options.addresses) }),
     connectionTimeoutMillis: options.connectionTimeoutMs ?? CONNECTION_TIMEOUT_MS,
+    idle_in_transaction_session_timeout: options.idleInTransactionTimeoutMs ?? IDLE_IN_TRANSACTION_TIMEOUT_MS,
     ...(options.statementTimeoutMs === undefined ? {} : { statement_timeout: options.statementTimeoutMs }),
     ...(options.queryTimeoutMs === undefined ? {} : { query_timeout: options.queryTimeoutMs }),
   });

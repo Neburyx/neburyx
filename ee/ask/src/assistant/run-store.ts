@@ -1,4 +1,4 @@
-import { commitTransaction } from '@neburyx/contracts';
+import { IDLE_IN_TRANSACTION_TIMEOUT_MS, commitTransaction } from '@neburyx/contracts';
 import type { StoreContext } from '@neburyx/contracts';
 import pg from 'pg';
 import { READ_EPOCH } from './thread-epoch.js';
@@ -120,6 +120,7 @@ export function createPgAssistantRunStore(context: StoreContext, deps: Deps = de
     max: RUN_POOL_SIZE,
     ...(context.connectionStream === undefined ? {} : { stream: context.connectionStream }),
     connectionTimeoutMillis: context.connectionTimeoutMs,
+    idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_TIMEOUT_MS,
     statement_timeout: context.statementTimeoutMs,
     query_timeout: context.queryTimeoutMs,
   });

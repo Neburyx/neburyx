@@ -1,3 +1,4 @@
+import { IDLE_IN_TRANSACTION_TIMEOUT_MS } from '@neburyx/contracts';
 import type { StoreContext } from '@neburyx/contracts';
 import pg from 'pg';
 import type { RunRecord, RunStore } from './run-store.js';
@@ -37,6 +38,7 @@ export function createPgRunStore(context: StoreContext, deps: RunStoreDeps = def
     max: RUN_POOL_SIZE,
     ...(context.connectionStream === undefined ? {} : { stream: context.connectionStream }),
     connectionTimeoutMillis: context.connectionTimeoutMs,
+    idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_TIMEOUT_MS,
     statement_timeout: context.statementTimeoutMs,
     query_timeout: context.queryTimeoutMs,
   });

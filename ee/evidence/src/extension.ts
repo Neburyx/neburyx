@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { EvidenceUnavailableError, type AuditSink, type EvidencePackStore, type EvidenceUnavailableReason, type ExtensionLogger, type ProfileExtension } from '@neburyx/contracts';
+import { EvidenceUnavailableError, IDLE_IN_TRANSACTION_TIMEOUT_MS, type AuditSink, type EvidencePackStore, type EvidenceUnavailableReason, type ExtensionLogger, type ProfileExtension } from '@neburyx/contracts';
 import pg from 'pg';
 import { createCaptureRoute } from './capture-route.js';
 import { createPackDownloadRoute, createPackReadRoute, type PackRoutesDeps } from './pack-routes.js';
@@ -100,6 +100,7 @@ export function createEvidenceExtension(): ProfileExtension {
           connectionTimeoutMillis: context.connectionTimeoutMs,
           statement_timeout: context.statementTimeoutMs,
           query_timeout: context.queryTimeoutMs,
+          idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_TIMEOUT_MS,
         });
         created.on('error', context.onConnectionError);
         return created;
