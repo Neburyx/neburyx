@@ -1,0 +1,126 @@
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { attempt, removeFixtureFolders, rows } from '../testing/database.js';
+import { auditRollbackScript } from '../testing/audit-rollback.js';
+import { eventDigest, foldersUpTo, LATEST_BEFORE_PARTITIONS, migratePlain, migrateWithEe, seedEvents } from '../testing/audit-fixtures.js';
+import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
+
+let postgres: TestPostgres;
+
+beforeAll(async () => {
+  postgres = await startPostgres();
+});
+
+afterAll(async () => {
+  await postgres.stop();
+  removeFixtureFolders();
+});
+
+async function rollback(database: TestDatabase): Promise<string> {
+  const client = new pg.Client({ connectionString: database.ownerUrl });
+  await client.connect();
+  try {
+    await client.query(auditRollbackScript());
+    return 'rolled back';
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    return error instanceof Error ? error.message : 'failed';
+  } finally {
+    await client.end();
+  }
+}
+
+const NOW = new Date().toISOString();
+const EVENTS = [{ at: NOW }, { at: NOW, action: 'graph.expand' }, { at: NOW, actorRole: null }];
+
+async function upgraded(over: { ee?: boolean } = {}): Promise<TestDatabase> {
+  const database = await postgres.newDatabase();
+  const migrate = over.ee === true ? migrateWithEe : migratePlain;
+  expect((await migrate(database, foldersUpTo(LATEST_BEFORE_PARTITIONS))).code).toBe(0);
+  await seedEvents(database, EVENTS);
+  expect((await migrate(database)).code).toBe(0);
+  return database;
+}
+
+const relkind = async (database: TestDatabase) => String((await rows(database.ownerUrl, `SELECT relkind FROM pg_class WHERE relname = 'audit_events'`))[0]?.['relkind']);
+const indexNames = async (database: TestDatabase) => (await rows(database.ownerUrl, `SELECT indexname FROM pg_indexes WHERE tablename = 'audit_events' ORDER BY 1`)).map((row) => String(row['indexname']));
+const auditNames = async (database: TestDatabase) => (await rows(database.ownerUrl, `SELECT name FROM kysely_migration WHERE name LIKE '%audit%' ORDER BY name`)).map((row) => String(row['name']));
+
+describe('the rollback script of docs/audit-storage.md', () => {
+  it('gives back a plain table with every event unchanged, its primary key, its indexes and the old rights, and none of the new objects', async () => {
+    const database = await upgraded();
+    const digest = await eventDigest(database);
+    const indexesBefore = (await indexNames(database)).filter((name) => name !== 'audit_events_pkey');
+    expect(await relkind(database)).toBe('p');
+    expect(await rollback(database)).toBe('rolled back');
+    expect(await relkind(database)).toBe('r');
+    expect(await eventDigest(database)).toBe(digest);
+    expect(await indexNames(database)).toEqual(['audit_events_pkey', ...indexesBefore].sort());
+    expect(await rows(database.ownerUrl, `SELECT inhrelid FROM pg_inherits WHERE inhparent = 'audit_events'::regclass`)).toEqual([]);
+    expect(await rows(database.ownerUrl, `SELECT relname FROM pg_class WHERE relname LIKE 'audit_events_y%' OR relname = 'audit_seals' OR relname = 'audit_events_plain'`)).toEqual([]);
+    expect(await rows(database.ownerUrl, `SELECT proname FROM pg_proc WHERE proname IN ('audit_append', 'audit_create_partition', 'audit_partition_ensure', 'audit_lock_key')`)).toEqual([]);
+    expect(await auditNames(database)).toEqual(['0023-audit-events', '0029-audit-role-optional']);
+    const key = await rows(database.ownerUrl, `SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey) WHERE i.indrelid = 'audit_events'::regclass AND i.indisprimary ORDER BY array_position(i.indkey::int2[], a.attnum)`);
+    expect(key.map((row) => row['attname'])).toEqual(['at', 'id']);
+    const insert = `INSERT INTO audit_events (id, actor_id, actor_role, action, result, trace_id) VALUES (gen_random_uuid(), gen_random_uuid(), 'viewer', 'entity.load', 'success', 'tr-after')`;
+    expect(await attempt(database.appUrl, insert)).toBe('allowed');
+    expect(await attempt(database.appUrl, 'SELECT count(*) FROM audit_events')).toBe('allowed');
+    for (const statement of [`UPDATE audit_events SET action = 'x'`, 'DELETE FROM audit_events', 'TRUNCATE audit_events']) expect(await attempt(database.appUrl, statement), statement).toContain('permission denied');
+  });
+
+  it('leaves a database that the migrations of the release before accept as it is, and the next migrate converts it again and keeps every event', async () => {
+    const database = await upgraded();
+    expect(await rollback(database)).toBe('rolled back');
+    expect((await migratePlain(database, foldersUpTo(LATEST_BEFORE_PARTITIONS))).code).toBe(0);
+    expect(await attempt(database.appUrl, `INSERT INTO audit_events (id, actor_id, actor_role, action, result, trace_id) VALUES (gen_random_uuid(), gen_random_uuid(), 'viewer', 'entity.load', 'success', 'tr-between')`)).toBe('allowed');
+    const digest = await eventDigest(database);
+    expect((await migratePlain(database)).code).toBe(0);
+    expect(await relkind(database)).toBe('p');
+    expect(await eventDigest(database)).toBe(digest);
+    expect(await auditNames(database)).toHaveLength(6);
+  });
+
+  it('gives back the right to read to every role that had it, and the right to insert to the application role only', async () => {
+    const database = await upgraded();
+    const reader = `reader_${Math.random().toString(16).slice(2, 10)}`;
+    await rows(database.adminUrl, `CREATE ROLE ${reader}`);
+    try {
+      await rows(database.ownerUrl, `GRANT SELECT ON audit_events TO ${reader}`);
+      expect(await rollback(database)).toBe('rolled back');
+      const rights = await rows(database.ownerUrl, `SELECT has_table_privilege($1, 'audit_events', 'SELECT') AS can_read, has_table_privilege($1, 'audit_events', 'INSERT') AS can_insert`, [reader]);
+      expect(rights).toEqual([{ can_read: true, can_insert: false }]);
+    } finally {
+      await rows(database.ownerUrl, `REVOKE ALL ON audit_events FROM ${reader}`);
+      await rows(database.adminUrl, `DROP ROLE ${reader}`);
+    }
+  });
+
+  it('refuses a second run and changes nothing', async () => {
+    const database = await upgraded();
+    expect(await rollback(database)).toBe('rolled back');
+    const digest = await eventDigest(database);
+    expect(await rollback(database)).toContain('not partitioned');
+    expect(await relkind(database)).toBe('r');
+    expect(await eventDigest(database)).toBe(digest);
+  });
+
+  it('keeps the indexes and the history of the AI extension and the rest of a database that has it', async () => {
+    const database = await upgraded({ ee: true });
+    const eeBefore = await rows(database.ownerUrl, 'SELECT name FROM kysely_migration_ee ORDER BY name');
+    const indexesBefore = (await indexNames(database)).filter((name) => name !== 'audit_events_pkey');
+    expect(indexesBefore).toContain('audit_events_trace');
+    expect(await rollback(database)).toBe('rolled back');
+    expect(await rows(database.ownerUrl, 'SELECT name FROM kysely_migration_ee ORDER BY name')).toEqual(eeBefore);
+    expect(await indexNames(database)).toEqual(['audit_events_pkey', ...indexesBefore].sort());
+    expect((await migrateWithEe(database)).code).toBe(0);
+    expect(await relkind(database)).toBe('p');
+  });
+
+  it('removes the job of the partitions from the queue', async () => {
+    const database = await upgraded();
+    await rows(database.ownerUrl, `SELECT graphile_worker.add_job('audit-partitions', '{}'::json)`);
+    expect(await rows(database.ownerUrl, `SELECT 1 FROM graphile_worker.jobs WHERE task_identifier = 'audit-partitions'`)).toHaveLength(1);
+    expect(await rollback(database)).toBe('rolled back');
+    expect(await rows(database.ownerUrl, `SELECT 1 FROM graphile_worker.jobs WHERE task_identifier = 'audit-partitions'`)).toEqual([]);
+  });
+});

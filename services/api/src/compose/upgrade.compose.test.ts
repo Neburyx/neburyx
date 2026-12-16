@@ -1,7 +1,9 @@
 /**
  * An operator who upgrades changes the image tag in their own compose file and brings the stack up again. This file
  * proves that the build under test does that to a database the previous published image made: the saved work is
- * kept, the migrations the previous image did not have are applied, and the previous image can be put back.
+ * kept, the migrations the previous image did not have are applied, and the previous image can be put back after the
+ * rollback script of `docs/audit-storage.md` has been run (the previous image cannot write audit events to the table the
+ * build under test leaves).
  *
  * It does nothing unless `NEBURYX_UPGRADE_FROM` names the previous image (a full reference with a tag, for example
  * `ghcr.io/neburyx/neburyx:0.1.0`), so a push never pulls an image; it is run once per release. The demo stack runs
@@ -19,6 +21,7 @@ import { docker, dockerOk, dockerStream } from '../image/docker.js';
 import { planImages } from './image-plan.js';
 import { buildDerivedImage, DEMO_WAIT_SECONDS, demoComposeFile, destroyAll, repository, Stack } from './stack.js';
 import { dirtyTreeRefusal, recordFolder, renderRecord, withExpected, writeRecord, type UpgradeCheck } from './upgrade-record.js';
+import { auditRollbackScript, ROLLED_BACK_MIGRATIONS } from '../testing/audit-rollback.js';
 import { compareRestoredView, compareSavedWork, digestOf, splitReference, type Read, type SavedWork } from './upgrade-saved-work.js';
 
 const FROM = process.env['NEBURYX_UPGRADE_FROM'];
@@ -308,12 +311,21 @@ describe.skipIf(FROM === undefined)('an upgrade from the previous published imag
       expect((await stack.compose(['logs', '--no-log-prefix', 'migrate'])).stdout).toContain('nothing to apply');
       expect(await appliedMigrations(stack)).toEqual(appliedAfter);
 
+      const eventsBefore = (await stack.psql('SELECT count(*) FROM audit_events', 'neburyx_migrate')).stdout.trim();
+      expect(Number(eventsBefore), 'the audit table holds events').toBeGreaterThan(0);
+      expect((await stack.compose(['stop', 'api'])).code).toBe(0);
+      const rolledBack = await stack.psql(auditRollbackScript(), 'neburyx_migrate');
+      expect(rolledBack.code, rolledBack.stderr).toBe(0);
+      expect((await stack.psql('SELECT count(*) FROM audit_events', 'neburyx_migrate')).stdout.trim(), 'the rollback keeps every audit event').toBe(eventsBefore);
+      const appliedRolledBack = appliedAfter.filter((name) => !ROLLED_BACK_MIGRATIONS.includes(name));
+      expect(await appliedMigrations(stack)).toEqual(appliedRolledBack);
+
       stack.setTag(TAG_PREVIOUS);
       const returned = await stack.up();
       expect(returned.code, returned.stderr).toBe(0);
       expect(await migrateExitCode(stack)).toBe('0');
       expect((await stack.compose(['logs', '--no-log-prefix', 'migrate'])).stdout).toContain('nothing to apply');
-      expect(await appliedMigrations(stack), 'the previous image removed, reordered and rewrote no applied migration').toEqual(appliedAfter);
+      expect(await appliedMigrations(stack), 'the previous image removed, reordered and rewrote no applied migration').toEqual(appliedRolledBack);
       expect((await fetch(`${stack.url}/readyz`)).status).toBe(200);
       expect(compareSavedWork(restored, await readSavedWork(stack, id))).toEqual([]);
     });

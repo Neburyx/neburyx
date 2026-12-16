@@ -70,6 +70,10 @@ role creates later, and records that it did so in a small `neburyx_setup` table.
 those defaults alone, so if you narrow or remove them (for example `ALTER DEFAULT PRIVILEGES … REVOKE`),
 the change stays. A table that must not be rewritten, such as the preview's `audit_events`, takes the update and delete rights away itself in its own migration (see `ee/migrations/README.md`); if you removed the defaults, grant that table's rights by hand.
 
+## The one migration that cannot only add
+
+Migrations are forward-only, and a release that ships a migration has to leave a database that the release before can still use. `0035-audit-partitions.sql` to `0038-audit-create-partition.sql` are the stated exception: they turn the audit table into a table partitioned by month and take the application role's right to insert into it, so the release before cannot write audit events to it. Going back to that release is done with the script in `docs/audit-storage.md`, which the upgrade test of the compose files runs before the previous image is put back. If you removed the default rights before the first migrate, grant `SELECT` on `audit_events` to the application role by hand before `neburyx migrate` converts it: its partitions take the reading right of the table, and `neburyx migrate` grants the role the audit functions.
+
 ## What the API can see of your migrations
 
 The app role cannot read the migration history. `/readyz` still has to tell whether a migration is
