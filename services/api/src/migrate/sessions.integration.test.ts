@@ -160,7 +160,7 @@ describe('looking a session up', () => {
     later(5 * MINUTE);
     const before = await sessions();
 
-    await expect(store.lookup(token)).resolves.toEqual({ id: BEA, displayName: 'Bea', role: null });
+    await expect(store.lookup(token)).resolves.toEqual({ id: BEA, displayName: 'Bea', role: null, grantsVersion: 0, grants: [] });
     await expect(sessions()).resolves.toEqual(before);
     expect((await person(BEA))?.['last_active_at']).toBeNull();
   });
