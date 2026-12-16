@@ -260,7 +260,7 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
       files: () => [filesUnder(exportFolder), filesUnder(evidenceFolder)],
       /** Every row of every table of every schema of the application's database but the audit events. */
       tables: async (): Promise<string> => {
-        const names = (await running.sql(`SELECT format('%I.%I', table_schema, table_name) AS name FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema') AND table_type = 'BASE TABLE' AND table_name <> 'audit_events' ORDER BY 1`)).map((row) => String(row['name']));
+        const names = (await running.sql(`SELECT format('%I.%I', table_schema, table_name) AS name FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema') AND table_type = 'BASE TABLE' AND table_name !~ '^audit_events(_y[0-9]{4}m[0-9]{2})?$' ORDER BY 1`)).map((row) => String(row['name']));
         const held = await Promise.all(names.map((table) => running.sql(`SELECT * FROM ${table} t ORDER BY t::text`)));
         return JSON.stringify(
           names.map((table, index) => [table, held[index]]),

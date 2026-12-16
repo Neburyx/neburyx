@@ -256,7 +256,7 @@ describe('an earlier release', () => {
     try {
       const checked = [{ id: alpha.id, identityHash: identityHashOf(alpha), configHash: alpha.configHash }];
       expect({ sources: await after.listSources(), checks: await after.latestChecksFor(checked), deployment: await after.deployment(), principal: await after.localPrincipal() }).toEqual(stored);
-      expect((await after.readiness()).migrations).toBe('ok');
+      expect((await after.readiness()).checks.migrations).toBe('ok');
     } finally {
       await after.close();
     }

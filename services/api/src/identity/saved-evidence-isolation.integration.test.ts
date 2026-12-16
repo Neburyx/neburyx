@@ -132,7 +132,7 @@ describe('a safe request under a session cookie with no proof', () => {
     const captured = await as('author').capture(investigation.id);
     expect(captured.statusCode, captured.body).toBe(201);
     const packId = String((captured.json() as { packId: string }).packId);
-    const tables = (await rows(database.ownerUrl, `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name <> 'audit_events' ORDER BY table_name`)).map((row) => String(row['table_name']));
+    const tables = (await rows(database.ownerUrl, `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name !~ '^audit_events(_y[0-9]{4}m[0-9]{2})?$' ORDER BY table_name`)).map((row) => String(row['table_name']));
     const state = async () => JSON.stringify([
       await Promise.all(tables.map((table) => rows(database.ownerUrl, `SELECT * FROM "${table}" t ORDER BY t::text`))),
       await files(),
