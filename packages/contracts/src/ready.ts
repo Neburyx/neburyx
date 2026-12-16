@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 export const databaseCheckSchema = z.enum(['ok', 'unreachable']);
 export const migrationsCheckSchema = z.enum(['ok', 'pending', 'unknown']);
+/** Whether the audit store takes events: `rejecting` when the clock is not after the latest seal or the current month has no partition, `unknown` when the database could not say. */
+export const auditAppendCheckSchema = z.enum(['ok', 'rejecting', 'unknown']);
 
 const count = z.number().int().nonnegative();
 
@@ -11,14 +13,19 @@ export const sourceReachabilitySchema = z.strictObject({ reachable: count, unrea
 /** What this process's audit writers have done since it started: events written, failed after their retries, dropped, and waiting now. They are counters of this process and never decide readiness. */
 export const auditCountsSchema = z.strictObject({ written: count, failed: count, dropped: count, queued: count });
 
+/** How many monthly partitions of the audit table are usable (the current UTC month or later), and `low` when fewer than two are. They are information and never decide readiness; both are `null` and `unknown` when the database could not say. */
+export const auditPartitionsSchema = z.strictObject({ usable: count.nullable(), status: z.enum(['ok', 'low', 'unknown']) });
+
 export const readyResponseSchema = z.strictObject({
   status: z.enum(['ready', 'not_ready']),
-  checks: z.strictObject({ database: databaseCheckSchema, migrations: migrationsCheckSchema }),
+  checks: z.strictObject({ database: databaseCheckSchema, migrations: migrationsCheckSchema, auditAppend: auditAppendCheckSchema }),
   sources: sourceReachabilitySchema,
   audit: auditCountsSchema,
+  auditPartitions: auditPartitionsSchema,
 });
 
 export type ReadyResponse = z.infer<typeof readyResponseSchema>;
 export type ReadyChecks = ReadyResponse['checks'];
 export type SourceReachability = ReadyResponse['sources'];
 export type AuditCounts = ReadyResponse['audit'];
+export type AuditPartitions = ReadyResponse['auditPartitions'];

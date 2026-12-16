@@ -27,7 +27,7 @@
       "get": {
         "operationId": "getReady",
         "summary": "Readiness: the app can serve",
-        "description": "The status is 200 and status is ready exactly when Postgres is reachable and every migration is applied (the checks). The sources member holds counts of the configured sources by what the last ping found: reachable, unreachable or unknown. It names no source, and a source that is down does not change the status; GET /v1/sources has the state of each source.",
+        "description": "The status is 200 and status is ready exactly when Postgres is reachable, every migration is applied and the audit store takes events (the checks; auditAppend is rejecting when the clock is not after the latest seal or the current month has no partition, and unknown when the database could not say). The auditPartitions member counts the usable monthly partitions of the audit table and says low when fewer than two are usable; it is information and never changes the status. The sources member holds counts of the configured sources by what the last ping found: reachable, unreachable or unknown. It names no source, and a source that is down does not change the status; GET /v1/sources has the state of each source.",
         "responses": {
           "200": {
             "description": "Every check is ok",
@@ -44245,11 +44245,20 @@
                   "pending",
                   "unknown"
                 ]
+              },
+              "auditAppend": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "rejecting",
+                  "unknown"
+                ]
               }
             },
             "required": [
               "database",
-              "migrations"
+              "migrations",
+              "auditAppend"
             ],
             "additionalProperties": false
           },
@@ -44310,13 +44319,44 @@
               "queued"
             ],
             "additionalProperties": false
+          },
+          "auditPartitions": {
+            "type": "object",
+            "properties": {
+              "usable": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "low",
+                  "unknown"
+                ]
+              }
+            },
+            "required": [
+              "usable",
+              "status"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "status",
           "checks",
           "sources",
-          "audit"
+          "audit",
+          "auditPartitions"
         ],
         "additionalProperties": false
       },

@@ -85,7 +85,7 @@ export const openCommandDeployment: OpenCommandDeployment = async (env, loader, 
 async function refusalOfDatabase(url: string, migrationsDirectory: string, extensionMigrations: string | undefined, configured: ExtensionCommandDeployment['identityMode']): Promise<string | undefined> {
   const store = createAppStore(url, ignore, { migrationsDirectory, ...(extensionMigrations === undefined ? {} : { previewMigrationsDirectory: extensionMigrations }) });
   try {
-    const checks = await store.readiness();
+    const { checks } = await store.readiness();
     if (checks.database !== 'ok') return 'the database could not be reached';
     if (checks.migrations !== 'ok') return 'the database has not been migrated; run neburyx migrate';
   } finally {

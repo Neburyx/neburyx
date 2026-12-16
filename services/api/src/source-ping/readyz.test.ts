@@ -10,6 +10,7 @@ import { testSourceGate } from '../testing/source-gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
 import { READINESS_LIMIT_MS } from '../health/readiness.js';
 import { createReachabilityCache } from './cache.js';
+import { readinessReport } from '../testing/readiness.js';
 
 const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
@@ -31,9 +32,10 @@ describe('GET /readyz', () => {
     expect(response.statusCode).toBe(200);
     expect(readyResponseSchema.parse(response.json())).toEqual({
       status: 'ready',
-      checks: { database: 'ok', migrations: 'ok' },
+      checks: { database: 'ok', migrations: 'ok', auditAppend: 'ok' },
       sources: { reachable: 1, unreachable: 1, unknown: 1 },
       audit: { written: 0, failed: 0, dropped: 0, queued: 0 },
+      auditPartitions: { usable: 3, status: 'ok' },
     });
     await app.close();
   });
@@ -63,8 +65,8 @@ describe('GET /readyz', () => {
   it('is 503 for the database or the migrations only, with the same sources member', async () => {
     const cache = createReachabilityCache(ids);
     cache.set('alpha', 'reachable');
-    const down = { ...memoryAppStore(), readiness: () => Promise.resolve({ database: 'unreachable' as const, migrations: 'unknown' as const }) };
-    const pending = { ...memoryAppStore(), readiness: () => Promise.resolve({ database: 'ok' as const, migrations: 'pending' as const }) };
+    const down = { ...memoryAppStore(), readiness: () => Promise.resolve(readinessReport({ database: 'unreachable', migrations: 'unknown' }, 'unknown')) };
+    const pending = { ...memoryAppStore(), readiness: () => Promise.resolve(readinessReport({ database: 'ok', migrations: 'pending' }, 'unknown')) };
     for (const store of [down, pending]) {
       const app = await appWith(cache, store);
       const response = await app.inject({ method: 'GET', url: '/readyz' });

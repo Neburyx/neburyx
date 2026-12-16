@@ -16,6 +16,7 @@ import { testSourceGate } from './testing/source-gate.js';
 import { parseMapping } from './mapping/load.js';
 import { baseSource, fileOf } from './testing/mapping.js';
 import { SSO_SECRET_ENV } from './testing/sign-in-mapping.js';
+import { readinessReport } from './testing/readiness.js';
 
 const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
@@ -133,7 +134,7 @@ describe('a probe route at the root', () => {
 
 describe('GET /readyz when it is not ready', () => {
   it('answers 503 with a body that matches the documented ReadyResponse', async () => {
-    const down = { ...memoryAppStore(), readiness: () => Promise.resolve({ database: 'unreachable' as const, migrations: 'unknown' as const }) };
+    const down = { ...memoryAppStore(), readiness: () => Promise.resolve(readinessReport({ database: 'unreachable', migrations: 'unknown' }, 'unknown')) };
     const server = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: down });
     const response = await server.inject({ method: 'GET', url: '/readyz' });
     expect(response.statusCode).toBe(503);
@@ -141,7 +142,7 @@ describe('GET /readyz when it is not ready', () => {
   });
 
   it('is reported when the 503 body no longer matches the document', async () => {
-    const down = { ...memoryAppStore(), readiness: () => Promise.resolve({ database: 'unreachable' as const, migrations: 'unknown' as const }) };
+    const down = { ...memoryAppStore(), readiness: () => Promise.resolve(readinessReport({ database: 'unreachable', migrations: 'unknown' }, 'unknown')) };
     const server = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: down });
     const response = await server.inject({ method: 'GET', url: '/readyz' });
     const changed = { ...committed.components.schemas['ReadyResponse'], required: ['status', 'checks', 'extra'] };

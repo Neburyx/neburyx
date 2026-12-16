@@ -89,7 +89,7 @@ describe('GET /readyz when replies stop on a connection that is already open', (
       await api.forwarder.resume();
       const back = await api.call('/readyz');
       expect(back.status).toBe(200);
-      expect(JSON.parse(back.body).checks).toEqual({ database: 'ok', migrations: 'ok' });
+      expect(JSON.parse(back.body).checks).toEqual({ database: 'ok', migrations: 'ok', auditAppend: 'ok' });
     } finally {
       const closing = Date.now();
       await api.stop();
@@ -119,7 +119,7 @@ describe('GET /readyz against a real Postgres', () => {
     try {
       const ready = await api.call('/readyz');
       expect(ready.status).toBe(200);
-      expect(JSON.parse(ready.body)).toEqual({ status: 'ready', checks: { database: 'ok', migrations: 'ok' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 } });
+      expect(JSON.parse(ready.body)).toEqual({ status: 'ready', checks: { database: 'ok', migrations: 'ok', auditAppend: 'ok' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: 3, status: 'ok' } });
       expectNoSecrets(api.secrets, ready.body, (await api.call('/healthz')).body);
     } finally {
       await api.stop();
@@ -133,7 +133,7 @@ describe('GET /readyz against a real Postgres', () => {
       const down = await api.call('/readyz');
       expect(down.status).toBe(503);
       expect(down.tookMs).toBeLessThan(WITHIN_MS);
-      expect(JSON.parse(down.body)).toEqual({ status: 'not_ready', checks: { database: 'unreachable', migrations: 'unknown' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 } });
+      expect(JSON.parse(down.body)).toEqual({ status: 'not_ready', checks: { database: 'unreachable', migrations: 'unknown', auditAppend: 'unknown' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: null, status: 'unknown' } });
       const alive = await api.call('/healthz');
       expect(alive.status).toBe(200);
       expectNoSecrets(api.secrets, down.body, alive.body);
@@ -141,7 +141,7 @@ describe('GET /readyz against a real Postgres', () => {
       await api.forwarder.resume();
       const back = await api.call('/readyz');
       expect(back.status).toBe(200);
-      expect(JSON.parse(back.body)).toEqual({ status: 'ready', checks: { database: 'ok', migrations: 'ok' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 } });
+      expect(JSON.parse(back.body)).toEqual({ status: 'ready', checks: { database: 'ok', migrations: 'ok', auditAppend: 'ok' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: 3, status: 'ok' } });
     } finally {
       await api.stop();
     }
@@ -155,12 +155,88 @@ describe('GET /readyz against a real Postgres', () => {
         const stalled = await api.call('/readyz');
         expect(stalled.status).toBe(503);
         expect(stalled.tookMs).toBeLessThan(WITHIN_MS);
-        expect(JSON.parse(stalled.body)).toEqual({ status: 'not_ready', checks: { database: 'unreachable', migrations: 'unknown' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 } });
+        expect(JSON.parse(stalled.body)).toEqual({ status: 'not_ready', checks: { database: 'unreachable', migrations: 'unknown', auditAppend: 'unknown' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: null, status: 'unknown' } });
         expectNoSecrets(api.secrets, stalled.body);
       }
       await api.forwarder.resume();
       expect((await api.call('/readyz')).status).toBe(200);
     } finally {
+      await api.stop();
+    }
+  });
+});
+
+const SEAL_AHEAD = `INSERT INTO audit_seals (seq, window_start, window_end, event_count, events_hash, prev_seal_hash, seal_hash, signature, sealed_at) VALUES (1, now(), now() + interval '1 hour', 0, '\\x00', '\\x00', '\\x01', NULL, now())`;
+
+describe('the audit store in /readyz', () => {
+  const readyz = async (api: Running) => {
+    const answer = await api.call('/readyz');
+    return { status: answer.status, body: answer.body, json: JSON.parse(answer.body) as { status: string; checks: Record<string, string>; auditPartitions: { usable: number | null; status: string } } };
+  };
+  const partitionsOf = async (database: TestDatabase) =>
+    (await rows(database.ownerUrl, `SELECT inhrelid::regclass::text AS name FROM pg_inherits WHERE inhparent = 'audit_events'::regclass ORDER BY 1`)).map((row) => String(row['name']));
+
+  it('says the audit store takes events and keeps three usable partitions on a normal installation', async () => {
+    const api = await running();
+    try {
+      const answer = await readyz(api);
+      expect(answer.status).toBe(200);
+      expect(answer.json.checks['auditAppend']).toBe('ok');
+      expect(answer.json.auditPartitions).toEqual({ usable: 3, status: 'ok' });
+      expectNoSecrets([...api.secrets, 'audit_seals', 'audit_events', 'audit_append'], answer.body);
+    } finally {
+      await api.stop();
+    }
+  });
+
+  it('is not ready while a seal is ahead of the clock, and ready again once it is gone', async () => {
+    const api = await running();
+    try {
+      await rows(api.database.ownerUrl, SEAL_AHEAD);
+      const stuck = await readyz(api);
+      expect([stuck.status, stuck.json.status, stuck.json.checks['auditAppend']]).toEqual([503, 'not_ready', 'rejecting']);
+      expect(stuck.json.auditPartitions).toEqual({ usable: 3, status: 'ok' });
+      await rows(api.database.ownerUrl, 'DELETE FROM audit_seals');
+      expect((await readyz(api)).status).toBe(200);
+    } finally {
+      await api.stop();
+    }
+  });
+
+  it('stays ready and says low when one usable partition is left, and is not ready when the current month has none', async () => {
+    const api = await running();
+    try {
+      const [current, ...ahead] = (await partitionsOf(api.database)).filter((name) => name >= `audit_events_y${new Date().getUTCFullYear()}m${String(new Date().getUTCMonth() + 1).padStart(2, '0')}`);
+      expect(ahead).toHaveLength(2);
+      await rows(api.database.ownerUrl, `DROP TABLE ${ahead[1]}`);
+      const low = await readyz(api);
+      expect([low.status, low.json.checks['auditAppend'], low.json.auditPartitions]).toEqual([200, 'ok', { usable: 2, status: 'ok' }]);
+      await rows(api.database.ownerUrl, `DROP TABLE ${ahead[0]}`);
+      const one = await readyz(api);
+      expect([one.status, one.json.checks['auditAppend'], one.json.auditPartitions]).toEqual([200, 'ok', { usable: 1, status: 'low' }]);
+      await rows(api.database.ownerUrl, `DROP TABLE ${current}`);
+      const none = await readyz(api);
+      expect([none.status, none.json.checks['auditAppend'], none.json.auditPartitions]).toEqual([503, 'rejecting', { usable: 0, status: 'low' }]);
+    } finally {
+      await api.stop();
+    }
+  });
+
+  it('answers within the limit with the audit store unknown while the seals table cannot be read, and ready once it can', async () => {
+    const api = await running();
+    const holder = new pg.Client({ connectionString: api.database.ownerUrl });
+    await holder.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('LOCK TABLE audit_seals IN ACCESS EXCLUSIVE MODE');
+      const blocked = await readyz(api);
+      expect(blocked.status).toBe(503);
+      expect(blocked.json.checks['auditAppend']).toBe('unknown');
+      expect(blocked.json.auditPartitions).toEqual({ usable: null, status: 'unknown' });
+      await holder.query('COMMIT');
+      await vi.waitFor(async () => expect((await api.call('/readyz')).status).toBe(200), { timeout: 10_000, interval: 200 });
+    } finally {
+      await holder.end();
       await api.stop();
     }
   });
@@ -182,7 +258,7 @@ describe('the migrations check of /readyz', () => {
     try {
       const ready = await api.call('/readyz');
       expect(ready.status).toBe(200);
-      expect(JSON.parse(ready.body).checks).toEqual({ database: 'ok', migrations: 'ok' });
+      expect(JSON.parse(ready.body).checks).toEqual({ database: 'ok', migrations: 'ok', auditAppend: 'ok' });
       expectNoSecrets([...api.secrets, '0001-baseline', 'kysely'], ready.body);
     } finally {
       await api.stop();
@@ -194,7 +270,7 @@ describe('the migrations check of /readyz', () => {
     try {
       const pending = await api.call('/readyz');
       expect(pending.status).toBe(503);
-      expect(JSON.parse(pending.body)).toEqual({ status: 'not_ready', checks: { database: 'ok', migrations: 'pending' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 } });
+      expect(JSON.parse(pending.body)).toEqual({ status: 'not_ready', checks: { database: 'ok', migrations: 'pending', auditAppend: 'ok' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: 3, status: 'ok' } });
       expect((await api.call('/healthz')).status).toBe(200);
       expectNoSecrets([...api.secrets, '0004-not-applied'], pending.body);
     } finally {
@@ -211,19 +287,25 @@ describe('the migrations check of /readyz', () => {
     // the start reads the deployment's reference key, so the column it lives in is there too; migrate makes both again below
     await rows(database.ownerUrl, readFileSync(join(SHIPPED, '0009-reference-key.sql'), 'utf8'));
     // the start refuses a database that cannot take an audit event, so the table the audit writer needs is there too; the migrations that are pending are the others
-    await rows(database.ownerUrl, readFileSync(join(SHIPPED, '0023-audit-events.sql'), 'utf8'));
+    for (const file of ['0023-audit-events.sql', '0035-audit-partitions.sql', '0036-audit-append.sql']) await rows(database.ownerUrl, readFileSync(join(SHIPPED, file), 'utf8'));
+    await rows(database.ownerUrl, `GRANT EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) TO ${database.appRole}`);
     const api = await running({ database });
     try {
       const before = await api.call('/readyz');
       expect(before.status).toBe(503);
-      expect(JSON.parse(before.body).checks).toEqual({ database: 'ok', migrations: 'pending' });
+      expect(JSON.parse(before.body).checks).toEqual({ database: 'ok', migrations: 'pending', auditAppend: 'ok' });
       await rows(database.ownerUrl, 'DROP TABLE sources');
-      await rows(database.ownerUrl, 'DROP TABLE audit_events');
+      await rows(database.ownerUrl, 'DROP TABLE audit_events; DROP TABLE audit_seals; DROP FUNCTION audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb); DROP FUNCTION audit_lock_key(); DROP FUNCTION audit_partition_ensure(date)');
       await rows(database.ownerUrl, 'DROP TRIGGER deployment_reference_key_once ON deployment; DROP FUNCTION deployment_reference_key_is_set_once(); ALTER TABLE deployment DROP COLUMN reference_key');
+      const without = await api.call('/readyz');
+      expect(without.status).toBe(503);
+      expect(JSON.parse(without.body).checks.auditAppend).toBe('unknown');
+      expect(JSON.parse(without.body).auditPartitions).toEqual({ usable: null, status: 'unknown' });
+      expectNoSecrets(['audit_seals', 'audit_append', 'audit_partition', 'does not exist', 'relation', 'function'], without.body);
       expect((await runCli(['migrate'], env).done).code).toBe(0);
       const after = await api.call('/readyz');
       expect(after.status).toBe(200);
-      expect(JSON.parse(after.body).checks).toEqual({ database: 'ok', migrations: 'ok' });
+      expect(JSON.parse(after.body).checks).toEqual({ database: 'ok', migrations: 'ok', auditAppend: 'ok' });
     } finally {
       await api.stop();
     }
@@ -265,7 +347,7 @@ describe('the migrations check of /readyz', () => {
       await api.forwarder.stop();
       const down = await api.call('/readyz');
       expect(down.status).toBe(503);
-      expect(JSON.parse(down.body).checks).toEqual({ database: 'unreachable', migrations: 'unknown' });
+      expect(JSON.parse(down.body).checks).toEqual({ database: 'unreachable', migrations: 'unknown', auditAppend: 'unknown' });
     } finally {
       await api.stop();
     }

@@ -1,4 +1,5 @@
-import type { AuditCounts, ReadyChecks, ReadyResponse, SourceReachability } from '@neburyx/contracts';
+import type { AuditCounts, AuditPartitions, ReadyChecks, ReadyResponse, SourceReachability } from '@neburyx/contracts';
+import type { AuditStoreState } from '../db/readiness-repository.js';
 
 export const READINESS_LIMIT_KEY = 'NEBURYX_READINESS_LIMIT_MS';
 /** A load balancer needs a dead database reported in seconds, so the default stays short; a database name that takes longer to resolve than this is looked up once at start and not per probe. */
@@ -22,35 +23,52 @@ export function probeStepMs(limitMs: number): number {
   return Math.max(MIN_PROBE_STEP_MS, limitMs - PROBE_QUERY_RESERVE_MS);
 }
 
-/** The status depends on the checks only; the source counts and the audit counts are information beside them. */
-export function readinessResponse(checks: ReadyChecks, sources: SourceReachability, audit: AuditCounts): { readonly statusCode: 200 | 503; readonly body: ReadyResponse } {
-  const ready = Object.values(checks).every((state) => state === 'ok');
-  return { statusCode: ready ? 200 : 503, body: { status: ready ? 'ready' : 'not_ready', checks, sources, audit } };
+/** What a probe finds: the checks, which decide the status, and the audit partitions, which are information beside them. */
+export interface ReadinessReport {
+  readonly checks: ReadyChecks;
+  readonly auditPartitions: AuditPartitions;
+}
+
+/** The status depends on the checks only; the source counts, the audit counts and the partitions are information beside them. */
+export function readinessResponse(report: ReadinessReport, sources: SourceReachability, audit: AuditCounts): { readonly statusCode: 200 | 503; readonly body: ReadyResponse } {
+  const ready = Object.values(report.checks).every((state) => state === 'ok');
+  return { statusCode: ready ? 200 : 503, body: { status: ready ? 'ready' : 'not_ready', checks: report.checks, sources, audit, auditPartitions: report.auditPartitions } };
 }
 
 export interface ReadinessSteps {
   ping(): Promise<void>;
   migrations(): Promise<ReadyChecks['migrations']>;
+  auditStore(): Promise<AuditStoreState>;
 }
 
-export async function runReadiness(steps: ReadinessSteps, limitMs: number): Promise<ReadyChecks> {
-  const progress: ReadyChecks = { database: 'unreachable', migrations: 'unknown' };
-  const work = (async (): Promise<ReadyChecks> => {
+export async function runReadiness(steps: ReadinessSteps, limitMs: number): Promise<ReadinessReport> {
+  const progress: { database: ReadyChecks['database']; migrations: ReadyChecks['migrations']; audit: AuditStoreState } = {
+    database: 'unreachable',
+    migrations: 'unknown',
+    audit: { append: 'unknown', partitions: { usable: null, status: 'unknown' } },
+  };
+  const reported = (): ReadinessReport => ({
+    checks: { database: progress.database, migrations: progress.migrations, auditAppend: progress.audit.append },
+    auditPartitions: progress.audit.partitions,
+  });
+  const work = (async (): Promise<ReadinessReport> => {
     try {
       await steps.ping();
     } catch {
-      return progress;
+      return reported();
     }
     progress.database = 'ok';
     try {
-      return { database: 'ok', migrations: await steps.migrations() };
+      progress.migrations = await steps.migrations();
+      progress.audit = await steps.auditStore();
     } catch {
-      return progress;
+      return reported();
     }
+    return reported();
   })();
   let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<ReadyChecks>((resolve) => {
-    timer = setTimeout(() => resolve({ ...progress }), limitMs);
+  const late = new Promise<ReadinessReport>((resolve) => {
+    timer = setTimeout(() => resolve(reported()), limitMs);
   });
   try {
     return await Promise.race([work, late]);

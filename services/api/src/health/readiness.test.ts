@@ -1,72 +1,104 @@
+import type { ReadyChecks } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
+import type { AuditStoreState } from '../db/readiness-repository.js';
+import { auditStoreStateOf } from '../db/readiness-repository.js';
+import { readinessReport } from '../testing/readiness.js';
 import { parseReadinessLimit, probeStepMs, readinessResponse, runReadiness } from './readiness.js';
 
 const NO_SOURCES = { reachable: 0, unreachable: 0, unknown: 0 };
 const NO_AUDIT = { written: 0, failed: 0, dropped: 0, queued: 0 };
+const PARTITIONS = { usable: 3, status: 'ok' } as const;
+const NO_PARTITIONS = { usable: null, status: 'unknown' } as const;
+const TAKING: AuditStoreState = { append: 'ok', partitions: PARTITIONS };
 
 describe('readinessResponse', () => {
   it('is ready with 200 only when every check is ok', () => {
-    expect(readinessResponse({ database: 'ok', migrations: 'ok' }, NO_SOURCES, NO_AUDIT)).toEqual({ statusCode: 200, body: { status: 'ready', checks: { database: 'ok', migrations: 'ok' }, sources: NO_SOURCES, audit: NO_AUDIT } });
-    expect(readinessResponse({ database: 'ok', migrations: 'pending' }, NO_SOURCES, NO_AUDIT)).toEqual({
-      statusCode: 503,
-      body: { status: 'not_ready', checks: { database: 'ok', migrations: 'pending' }, sources: NO_SOURCES, audit: NO_AUDIT },
+    expect(readinessResponse(readinessReport({ database: 'ok', migrations: 'ok' }), NO_SOURCES, NO_AUDIT)).toEqual({
+      statusCode: 200,
+      body: { status: 'ready', checks: { database: 'ok', migrations: 'ok', auditAppend: 'ok' }, sources: NO_SOURCES, audit: NO_AUDIT, auditPartitions: PARTITIONS },
     });
+    expect(readinessResponse(readinessReport({ database: 'ok', migrations: 'pending' }), NO_SOURCES, NO_AUDIT)).toEqual({
+      statusCode: 503,
+      body: { status: 'not_ready', checks: { database: 'ok', migrations: 'pending', auditAppend: 'ok' }, sources: NO_SOURCES, audit: NO_AUDIT, auditPartitions: PARTITIONS },
+    });
+  });
+
+  it('is not ready when the audit store rejects appends or cannot say, and is ready with few partitions left', () => {
+    expect(readinessResponse(readinessReport({ database: 'ok', migrations: 'ok' }, 'rejecting'), NO_SOURCES, NO_AUDIT).statusCode).toBe(503);
+    expect(readinessResponse(readinessReport({ database: 'ok', migrations: 'ok' }, 'unknown'), NO_SOURCES, NO_AUDIT).statusCode).toBe(503);
+    const low = { checks: { database: 'ok', migrations: 'ok', auditAppend: 'ok' } satisfies ReadyChecks, auditPartitions: { usable: 1, status: 'low' } as const };
+    expect(readinessResponse(low, NO_SOURCES, NO_AUDIT)).toMatchObject({ statusCode: 200, body: { status: 'ready', auditPartitions: { usable: 1, status: 'low' } } });
   });
 
   it('does not let the sources change the status', () => {
     const down = { reachable: 0, unreachable: 3, unknown: 0 };
-    expect(readinessResponse({ database: 'ok', migrations: 'ok' }, down, NO_AUDIT)).toEqual({ statusCode: 200, body: { status: 'ready', checks: { database: 'ok', migrations: 'ok' }, sources: down, audit: NO_AUDIT } });
-    expect(readinessResponse({ database: 'unreachable', migrations: 'unknown' }, down, NO_AUDIT).statusCode).toBe(503);
+    expect(readinessResponse(readinessReport({ database: 'ok', migrations: 'ok' }), down, NO_AUDIT)).toMatchObject({ statusCode: 200, body: { status: 'ready', sources: down } });
+    expect(readinessResponse(readinessReport({ database: 'unreachable', migrations: 'unknown' }, 'unknown'), down, NO_AUDIT).statusCode).toBe(503);
   });
 });
 
 describe('the audit counts of readinessResponse', () => {
   it('report the counters beside the checks and never change the status, however many events failed or were dropped', () => {
     const lossy = { written: 5, failed: 40, dropped: 900, queued: 1000 };
-    expect(readinessResponse({ database: 'ok', migrations: 'ok' }, NO_SOURCES, lossy)).toEqual({ statusCode: 200, body: { status: 'ready', checks: { database: 'ok', migrations: 'ok' }, sources: NO_SOURCES, audit: lossy } });
-    expect(readinessResponse({ database: 'unreachable', migrations: 'unknown' }, NO_SOURCES, lossy).statusCode).toBe(503);
+    expect(readinessResponse(readinessReport({ database: 'ok', migrations: 'ok' }), NO_SOURCES, lossy)).toMatchObject({ statusCode: 200, body: { status: 'ready', audit: lossy } });
+    expect(readinessResponse(readinessReport({ database: 'unreachable', migrations: 'unknown' }, 'unknown'), NO_SOURCES, lossy).statusCode).toBe(503);
   });
 });
 
 describe('runReadiness', () => {
   const never = (): Promise<never> => new Promise(() => undefined);
+  const steps = (over: Partial<Parameters<typeof runReadiness>[0]> = {}): Parameters<typeof runReadiness>[0] => ({ ping: () => Promise.resolve(), migrations: () => Promise.resolve('ok'), auditStore: () => Promise.resolve(TAKING), ...over });
 
   it('reports every check from the steps when they finish in time', async () => {
-    expect(await runReadiness({ ping: () => Promise.resolve(), migrations: () => Promise.resolve('pending') }, 100)).toEqual({
-      database: 'ok',
-      migrations: 'pending',
+    expect(await runReadiness(steps({ migrations: () => Promise.resolve('pending') }), 100)).toEqual({
+      checks: { database: 'ok', migrations: 'pending', auditAppend: 'ok' },
+      auditPartitions: PARTITIONS,
     });
   });
 
-  it('reports the database unreachable and the migrations unknown when the ping fails', async () => {
-    expect(await runReadiness({ ping: () => Promise.reject(new Error('down')), migrations: () => Promise.resolve('ok') }, 100)).toEqual({
-      database: 'unreachable',
-      migrations: 'unknown',
+  it('reports what the audit store said, a rejection and few partitions included', async () => {
+    const rejecting: AuditStoreState = { append: 'rejecting', partitions: { usable: 1, status: 'low' } };
+    expect(await runReadiness(steps({ auditStore: () => Promise.resolve(rejecting) }), 100)).toEqual({
+      checks: { database: 'ok', migrations: 'ok', auditAppend: 'rejecting' },
+      auditPartitions: { usable: 1, status: 'low' },
     });
   });
 
-  it('keeps the database ok and reports the migrations unknown when only the migration step runs out of time', async () => {
+  it('reports the database unreachable and the rest unknown when the ping fails', async () => {
+    expect(await runReadiness(steps({ ping: () => Promise.reject(new Error('down')) }), 100)).toEqual({
+      checks: { database: 'unreachable', migrations: 'unknown', auditAppend: 'unknown' },
+      auditPartitions: NO_PARTITIONS,
+    });
+  });
+
+  it('keeps the database ok and reports the rest unknown when only the migration step runs out of time', async () => {
     const started = Date.now();
-    const checks = await runReadiness({ ping: () => Promise.resolve(), migrations: never }, 50);
-    expect(checks).toEqual({ database: 'ok', migrations: 'unknown' });
+    const report = await runReadiness(steps({ migrations: never }), 50);
+    expect(report).toEqual({ checks: { database: 'ok', migrations: 'unknown', auditAppend: 'unknown' }, auditPartitions: NO_PARTITIONS });
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it('keeps the migrations it found and reports the audit store unknown when only that step runs out of time, inside the limit', async () => {
+    const started = Date.now();
+    const report = await runReadiness(steps({ auditStore: never }), 50);
+    expect(report).toEqual({ checks: { database: 'ok', migrations: 'ok', auditAppend: 'unknown' }, auditPartitions: NO_PARTITIONS });
     expect(Date.now() - started).toBeLessThan(1000);
   });
 
   it('reports the database unreachable when the ping itself runs out of time', async () => {
-    expect(await runReadiness({ ping: never, migrations: () => Promise.resolve('ok') }, 50)).toEqual({
-      database: 'unreachable',
-      migrations: 'unknown',
+    expect(await runReadiness(steps({ ping: never }), 50)).toEqual({
+      checks: { database: 'unreachable', migrations: 'unknown', auditAppend: 'unknown' },
+      auditPartitions: NO_PARTITIONS,
     });
   });
 
   it('keeps the database ok when the migration step fails', async () => {
-    expect(await runReadiness({ ping: () => Promise.resolve(), migrations: () => Promise.reject(new Error('x')) }, 100)).toEqual({
-      database: 'ok',
-      migrations: 'unknown',
+    expect(await runReadiness(steps({ migrations: () => Promise.reject(new Error('x')) }), 100)).toEqual({
+      checks: { database: 'ok', migrations: 'unknown', auditAppend: 'unknown' },
+      auditPartitions: NO_PARTITIONS,
     });
   });
 });
-
 describe('probeStepMs', () => {
   it.each([
     [2000, 1500],
@@ -89,5 +121,18 @@ describe('parseReadinessLimit', () => {
 
   it.each(['499', '60001', '1e3', 'x', ' 2000'])('refuses %j', (value) => {
     expect(parseReadinessLimit(value)).toBeUndefined();
+  });
+});
+
+describe('auditStoreStateOf', () => {
+  it.each([
+    [{ sealed_ahead: false, current_month: 1, usable: 3 }, { append: 'ok', partitions: { usable: 3, status: 'ok' } }],
+    [{ sealed_ahead: false, current_month: 1, usable: 2 }, { append: 'ok', partitions: { usable: 2, status: 'ok' } }],
+    [{ sealed_ahead: false, current_month: 1, usable: 1 }, { append: 'ok', partitions: { usable: 1, status: 'low' } }],
+    [{ sealed_ahead: true, current_month: 1, usable: 3 }, { append: 'rejecting', partitions: { usable: 3, status: 'ok' } }],
+    [{ sealed_ahead: false, current_month: 0, usable: 2 }, { append: 'rejecting', partitions: { usable: 2, status: 'ok' } }],
+    [{ sealed_ahead: false, current_month: 0, usable: 0 }, { append: 'rejecting', partitions: { usable: 0, status: 'low' } }],
+  ])('turns the facts %j into %j', (facts, state) => {
+    expect(auditStoreStateOf(facts)).toEqual(state);
   });
 });

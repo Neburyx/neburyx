@@ -13,6 +13,7 @@ import type { AuditEvent, AuditSink, Coordinator, PolicyProvider, Seams } from '
 import { APP_JS, INDEX_HTML, makeWebRoot, V1_FILE } from './testing/web-root.js';
 import { connect } from 'node:net';
 import { LOCAL_IDENTITY, memoryAppStore } from './testing/app-store.js';
+import { readinessReport } from './testing/readiness.js';
 
 const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
@@ -138,15 +139,15 @@ describe('GET /readyz', () => {
   it('answers 200 ready when every check is ok', async () => {
     const response = await (await app()).inject({ method: 'GET', url: '/readyz' });
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ status: 'ready', checks: { database: 'ok', migrations: 'ok' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 } });
+    expect(response.json()).toEqual({ status: 'ready', checks: { database: 'ok', migrations: 'ok', auditAppend: 'ok' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: 3, status: 'ok' } });
   });
 
   it('answers 503 not_ready when the database check is not ok', async () => {
-    const down = { ...memoryAppStore(), readiness: () => Promise.resolve({ database: 'unreachable' as const, migrations: 'unknown' as const }) };
+    const down = { ...memoryAppStore(), readiness: () => Promise.resolve(readinessReport({ database: 'unreachable', migrations: 'unknown' }, 'unknown')) };
     const server = await buildApp({ webRoot, logger: pino({ level: 'silent' }), store: down });
     const response = await server.inject({ method: 'GET', url: '/readyz' });
     expect(response.statusCode).toBe(503);
-    expect(response.json()).toEqual({ status: 'not_ready', checks: { database: 'unreachable', migrations: 'unknown' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 } });
+    expect(response.json()).toEqual({ status: 'not_ready', checks: { database: 'unreachable', migrations: 'unknown', auditAppend: 'unknown' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: null, status: 'unknown' } });
   });
 
   it('reports the audit counts of this process beside the checks, and counts of a sink that loses every event do not change the status', async () => {
