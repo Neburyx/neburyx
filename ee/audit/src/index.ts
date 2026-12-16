@@ -1,2 +1,12 @@
 export { AuditSinkError, createAuditSink } from './sink.js';
 export type { AuditPool, AuditSinkDeps, AuditSinkErrorCode } from './sink.js';
+export { GENESIS_PREV_SEAL_HASH, SealHashError, createEventsHasher, eventsHash, sealHash, serializeEvent } from './seal-hash.js';
+export type { EventsHasher, SealHashField, SealHashInput, SealableEvent } from './seal-hash.js';
+export { DEFAULT_LOCK_ATTEMPTS, DEFAULT_LOCK_PAUSE_MS, DEFAULT_LOCK_TIMEOUT_MS, MAX_WINDOWS_PER_RUN, SealerError, WINDOWS_PER_WRITE, sealDueWindows } from './sealer.js';
+export type { SealRun, SealedWindow, SealerErrorCode, SealerOptions, SealerPool } from './sealer.js';
+export { DEFAULT_WINDOW_MICROS, firstWindowStart, windowsDue } from './windows-due.js';
+export type { SealWindow, WindowsDueInput } from './windows-due.js';
+export { loadSealSigning } from './seal-signer.js';
+export type { SealSigning } from './seal-signer.js';
+export { SEAL_TASK_NAME, createAuditSealExtension } from './seal-extension.js';
+export type { AuditSealDeps } from './seal-extension.js';

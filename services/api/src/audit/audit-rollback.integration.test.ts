@@ -116,11 +116,12 @@ describe('the rollback script of docs/audit-storage.md', () => {
     expect(await relkind(database)).toBe('p');
   });
 
-  it('removes the job of the partitions from the queue', async () => {
+  it('removes the jobs of the partitions and of the seals from the queue', async () => {
     const database = await upgraded();
     await rows(database.ownerUrl, `SELECT graphile_worker.add_job('audit-partitions', '{}'::json)`);
-    expect(await rows(database.ownerUrl, `SELECT 1 FROM graphile_worker.jobs WHERE task_identifier = 'audit-partitions'`)).toHaveLength(1);
+    await rows(database.ownerUrl, `SELECT graphile_worker.add_job('audit-seals', '{}'::json, queue_name => 'audit-seals')`);
+    expect(await rows(database.ownerUrl, `SELECT 1 FROM graphile_worker.jobs WHERE task_identifier IN ('audit-partitions', 'audit-seals')`)).toHaveLength(2);
     expect(await rollback(database)).toBe('rolled back');
-    expect(await rows(database.ownerUrl, `SELECT 1 FROM graphile_worker.jobs WHERE task_identifier = 'audit-partitions'`)).toEqual([]);
+    expect(await rows(database.ownerUrl, `SELECT 1 FROM graphile_worker.jobs WHERE task_identifier IN ('audit-partitions', 'audit-seals')`)).toEqual([]);
   });
 });

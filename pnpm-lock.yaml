@@ -393,6 +393,9 @@ importers:
       '@neburyx/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@neburyx/ee-evidence':
+        specifier: workspace:*
+        version: link:../evidence
       pg:
         specifier: 8.23.1
         version: 8.23.1

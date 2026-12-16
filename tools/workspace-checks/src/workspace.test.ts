@@ -44,8 +44,8 @@ describe('workspace layout', () => {
     expect(workspaceRuntimeOf('@neburyx/ee-ai-runtime')).toEqual(['@neburyx/contracts']);
   });
 
-  it('includes the ee/audit package, whose only workspace runtime dependency is the contracts', () => {
-    expect(workspaceRuntimeOf('@neburyx/ee-audit')).toEqual(['@neburyx/contracts']);
+  it('includes the ee/audit package, whose workspace runtime dependencies are the contracts and the evidence package that holds the signing key', () => {
+    expect(workspaceRuntimeOf('@neburyx/ee-audit')).toEqual(['@neburyx/contracts', '@neburyx/ee-evidence']);
   });
 
   it('has no Community package that depends on an ee package at run time', () => {

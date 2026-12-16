@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@neburyx/contracts": "workspace:*",
+    "@neburyx/ee-evidence": "workspace:*",
     "pg": "8.23.1"
   },
   "devDependencies": {

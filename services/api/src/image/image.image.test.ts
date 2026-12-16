@@ -282,6 +282,40 @@ describe('the enterprise code in the one image', () => {
     expect(found.code).toBe(0);
   });
 
+  it('holds the audit sealing code that the sign-in code is loaded with', async () => {
+    const found = await insideImage('ls /app/ee/audit/dist/index.js /app/ee/audit/package.json /app/ee/audit/node_modules/@neburyx/ee-evidence/package.json');
+    expect(found.code).toBe(0);
+  });
+
+  it('seals the audit trail of a start with a sign-in mode, and logs each seal with its number and hash and no event', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'image-seals-'));
+    scratch.push(folder);
+    const file = join(folder, 'neburyx.yaml');
+    writeFileSync(file, stringify({ auth: authBlockOf('sso', { organization: 'Example Organization' }), server: { public_url: 'http://localhost:8080' }, sources: [] }));
+    const extra = [...withMapping(file, undefined), '-e', 'NEBURYX_AGENT_ENABLED=off', '-e', `OIDC_CLIENT_SECRET=${SSO_SECRET_ENV.OIDC_CLIENT_SECRET}`];
+    const database = await postgres.newDatabase();
+    await postgresReachableFromContainer();
+    const migrated = await migrateWith(database, extra);
+    expect(migrated.code, migrated.stderr).toBe(0);
+    await rows(database.ownerUrl, `SELECT public.audit_partition_ensure('2026-03-01'::date)`);
+    await rows(
+      database.ownerUrl,
+      `INSERT INTO audit_events (id, at, actor_id, actor_role, action, result, trace_id) VALUES ('0192f000-0000-7000-8000-000000000001', '2026-03-01T10:01:00Z', '0192f000-0000-7000-8000-00000000ffff', 'investigator', 'graph.expand', 'success', 'trace-image-seal')`,
+    );
+    const name = `neburyx-image-${randomBytes(4).toString('hex')}`;
+    containers.push(name);
+    await dockerOk(['run', '-d', '--name', name, '--add-host', `${HOST_ALIAS}:host-gateway`, '-p', '127.0.0.1::8080', '-e', `DATABASE_URL=${viaHost(database.appUrl)}`, ...extra, TAG]);
+    await vi.waitFor(async () => expect(Number((await rows(database.ownerUrl, 'SELECT count(*)::int AS n FROM audit_seals'))[0]?.['n'])).toBeGreaterThanOrEqual(1), { timeout: 90_000, interval: 500 });
+    const first = await rows(database.ownerUrl, `SELECT seq::text AS seq, event_count, signature IS NULL AS unsigned, encode(seal_hash, 'hex') AS seal_hash FROM audit_seals ORDER BY seq LIMIT 1`);
+    expect(first[0]).toMatchObject({ seq: '1', event_count: 1, unsigned: true });
+    const logs = await docker(['logs', name]);
+    const text = logs.stdout + logs.stderr;
+    expect(text).toContain('"event":"audit.seal"');
+    expect(text).toContain(String(first[0]?.['seal_hash']));
+    expect(text).not.toContain('trace-image-seal');
+    expect(text).not.toContain('"event":"audit.seal_failed"');
+  });
+
   it('migrates and starts with a sign-in mode and the agent off: every person is refused, and the public facts say the mode and the organization', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'image-mode-'));
     scratch.push(folder);

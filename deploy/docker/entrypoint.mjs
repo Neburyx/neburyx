@@ -7,11 +7,12 @@ registerProfileExtension({
     const { createEvidenceExtension } = await import('./ee/evidence/dist/index.js');
     return composeProfileExtensions([createEnterpriseExtension(), createEvidenceExtension()]);
   },
-  // apart from the rest: a sign-in mode loads it, with the role policy, whatever the AI and evidence settings, and it turns none of them on
+  // apart from the rest: a sign-in mode loads it, with the role policy and the sealing of the audit trail, whatever the AI and evidence settings, and it turns none of them on
   loadIdentity: async () => {
     const { createIdentityExtension } = await import('./ee/auth/dist/index.js');
     const { createPolicyExtension } = await import('./ee/policy/dist/index.js');
-    return composeProfileExtensions([createIdentityExtension(), createPolicyExtension()]);
+    const { createAuditSealExtension } = await import('./ee/audit/dist/index.js');
+    return composeProfileExtensions([createIdentityExtension(), createPolicyExtension(), createAuditSealExtension()]);
   },
 });
 

@@ -11,6 +11,7 @@ RUN pnpm --filter @neburyx/ee-ask deploy --prod /out/ee-ask
 RUN pnpm --filter @neburyx/ee-evidence deploy --prod /out/ee-evidence
 RUN pnpm --filter @neburyx/ee-auth deploy --prod /out/ee-auth
 RUN pnpm --filter @neburyx/ee-policy deploy --prod /out/ee-policy
+RUN pnpm --filter @neburyx/ee-audit deploy --prod /out/ee-audit
 
 FROM node:24.22.2-bookworm-slim
 ENV NODE_ENV=production \
@@ -37,6 +38,9 @@ COPY --from=builder /out/ee-auth/data ./ee/auth/data
 COPY --from=builder /out/ee-policy/package.json ./ee/policy/package.json
 COPY --from=builder /out/ee-policy/node_modules ./ee/policy/node_modules
 COPY --from=builder /out/ee-policy/dist ./ee/policy/dist
+COPY --from=builder /out/ee-audit/package.json ./ee/audit/package.json
+COPY --from=builder /out/ee-audit/node_modules ./ee/audit/node_modules
+COPY --from=builder /out/ee-audit/dist ./ee/audit/dist
 COPY --from=builder /repo/ee/migrations ./ee/migrations
 COPY --from=builder /repo/ee/LICENSE ./ee/LICENSE
 COPY --from=builder /repo/deploy/docker/entrypoint.mjs ./entrypoint.mjs

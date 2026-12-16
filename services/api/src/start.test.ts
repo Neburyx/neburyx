@@ -35,6 +35,7 @@ import { SHUTDOWN_TIMES } from './serve.js';
 import { createSourceTester } from './source-test/tester.js';
 import { createSigner, deriveSigningKey } from './ask/signing-key.js';
 import { configureBudgets, describeStartFailure, start, type StartIo } from './start.js';
+import type { Task } from './jobs/tasks.js';
 import { registeredRoutesOf } from './app.js';
 import { routesWithoutPermission } from './permissions.js';
 import { clearRegisteredExtension, EXTENSION_CONFIGURE_FAILED_MESSAGE, EXTENSION_LOAD_FAILED_MESSAGE, EXTENSION_LOGGER_FAILED_MESSAGE, NO_EXTENSION_MESSAGE, type ExtensionLoader } from './profile/extension.js';
@@ -309,6 +310,22 @@ describe('a mode in a build with sign-in code', () => {
     expect(started.errors.join('')).toContain('auth.sso.issuer');
     expect(started.errors.join('')).not.toContain('marker.example.test');
     expect(started.openStore).not.toHaveBeenCalled();
+  });
+
+  it('hands the job runner the sealing of the audit trail with its schedule, queue, key and one attempt when a sign-in mode is set', async () => {
+    const seen: Array<readonly Task[]> = [];
+    const startJobRunner: NonNullable<StartIo['startJobRunner']> = (_url, tasks) => {
+      seen.push([...tasks]);
+      return Promise.resolve(undefined);
+    };
+    const started = run('sso', identityWith({}), { OIDC_CLIENT_SECRET: 'synthetic-marker-secret' });
+    delete (started.io as { tasks?: unknown }).tasks;
+    const result = await start(started.env, { ...started.io, startJobRunner });
+    if (result.exitCode !== 0) throw new Error(started.errors.join(''));
+    const sealing = seen[0]?.filter((task) => task.name === 'audit-seals');
+    expect(sealing).toHaveLength(1);
+    expect(sealing?.[0]).toMatchObject({ schedule: '* * * * *', runAtStart: true, queue: 'audit-seals', jobKey: 'audit-seals', maxAttempts: 1 });
+    await result.app.close();
   });
 
   it('starts in sso with a provider that is not there, and says the secret nowhere', async () => {
