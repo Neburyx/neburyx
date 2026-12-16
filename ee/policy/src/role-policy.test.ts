@@ -4,8 +4,13 @@ import { createRolePolicy } from './role-policy.js';
 
 type Role = NonNullable<ResolvedPrincipal['role']>;
 
-function person(role: ResolvedPrincipal['role']): ResolvedPrincipal {
-  return { id: '00000000-0000-4000-8000-000000000001', displayName: 'A', role };
+function person(role: ResolvedPrincipal['role'], grants: ResolvedPrincipal['grants'] = [{ sourceId: 'any-source', viewSensitive: false }], grantsVersion: number | 'unread' = 2): ResolvedPrincipal {
+  return {
+    id: '00000000-0000-4000-8000-000000000001',
+    displayName: 'A',
+    role,
+    ...(grantsVersion === 'unread' ? {} : { grantsVersion, grants }),
+  };
 }
 
 const ROLES = ['administrator', 'investigator', 'viewer'] as const;
@@ -25,6 +30,15 @@ describe('a person with no role', () => {
 
   it('is refused for a source before anything else is read', async () => {
     expect(await policy.authorizeSource({ principal: person(null), sourceId: 's' })).toEqual({ allowed: false, reason: 'no-role' });
+  });
+});
+
+describe('a person whose grants version was not read', () => {
+  it('is refused', async () => {
+    const policy = createRolePolicy();
+    const principal = person('administrator', [], 'unread');
+    expect(await policy.decidePerson?.({ principal })).toEqual({ allowed: false, reason: 'policy-unavailable' });
+    expect(await policy.authorizeSource({ principal, sourceId: 's' })).toEqual({ allowed: false, reason: 'policy-unavailable' });
   });
 });
 
@@ -58,28 +72,53 @@ describe('the sensitive-properties grant of an Investigator', () => {
 });
 
 describe('a source of a person with a role', () => {
-  it('is allowed, whichever source it is', async () => {
-    const policy = createRolePolicy();
-    for (const role of ['administrator', 'investigator', 'viewer'] as const) {
-      expect(await policy.authorizeSource({ principal: person(role), sourceId: 'any-source' })).toEqual({ allowed: true });
+  const policy = createRolePolicy();
+
+  it('is allowed for each role that holds a grant for it', async () => {
+    for (const role of ROLES) expect(await policy.authorizeSource({ principal: person(role), sourceId: 'any-source' })).toEqual({ allowed: true });
+  });
+
+  it('is refused for each role, an Administrator too, that holds no grant for it', async () => {
+    for (const role of ROLES) {
+      expect(await policy.authorizeSource({ principal: person(role), sourceId: 'another-source' })).toEqual({ allowed: false, reason: 'no-grant' });
+      expect(await policy.authorizeSource({ principal: person(role, []), sourceId: 'any-source' })).toEqual({ allowed: false, reason: 'no-grant' });
     }
+  });
+
+  it('is refused the same for a source the policy has never heard of', async () => {
+    expect(await policy.authorizeSource({ principal: person('investigator'), sourceId: 'unheard-of' })).toEqual(await policy.authorizeSource({ principal: person('investigator', []), sourceId: 'any-source' }));
+  });
+
+  it('is not widened for a Viewer by a grant, and the sensitive flag of a grant is ignored', async () => {
+    const principal = person('viewer', [{ sourceId: 'any-source', viewSensitive: true }]);
+    expect(await policy.authorizeSource({ principal, sourceId: 'any-source' })).toEqual({ allowed: true });
+    expect(await policy.decidePerson?.({ principal })).toMatchObject({ allowed: true, sensitiveGrant: false, capabilities: ['explore'] });
+  });
+
+  it('is refused as no role first for a person with no role and a grant', async () => {
+    expect(await policy.authorizeSource({ principal: person(null), sourceId: 'any-source' })).toEqual({ allowed: false, reason: 'no-role' });
   });
 });
 
 describe('the policy version of a decision', () => {
-  it('is the role, so a role that changes changes the version and one that changes back has the version it had', async () => {
-    const policy = createRolePolicy();
-    const versionOf = async (role: Role) => {
-      const decision = await policy.decidePerson?.({ principal: person(role) });
-      return decision?.allowed === true ? decision.policyVersion : undefined;
-    };
+  const policy = createRolePolicy();
+  const versionOf = async (role: Role, grantsVersion = 2) => {
+    const decision = await policy.decidePerson?.({ principal: person(role, [], grantsVersion) });
+    return decision?.allowed === true ? decision.policyVersion : undefined;
+  };
+
+  it('is the role and the grants version, so a role that changes changes the version and one that changes back has the version it had', async () => {
     const before = await versionOf('viewer');
+    expect(before).toBe('viewer.g2');
     expect(await versionOf('investigator')).not.toBe(before);
     expect(await versionOf('viewer')).toBe(before);
   });
 
-  it('names the inputs of the decision: two people of one role decide alike and carry one version', async () => {
-    const policy = createRolePolicy();
+  it('changes with the grants version, whatever the role', async () => {
+    for (const role of ROLES) expect(await versionOf(role, 3)).not.toBe(await versionOf(role, 2));
+  });
+
+  it('names the inputs of the decision: two people of one role and one grants version decide alike', async () => {
     const one = await policy.decidePerson?.({ principal: person('investigator') });
     const other = await policy.decidePerson?.({ principal: { ...person('investigator'), id: '00000000-0000-4000-8000-000000000002', displayName: 'B' } });
     expect(one).toEqual(other);
@@ -90,7 +129,7 @@ describe('the decision of a role', () => {
   it('names no restricted type and a version that is not the Community version', async () => {
     for (const role of ['administrator', 'investigator', 'viewer'] as const) {
       const decision = await createRolePolicy().decidePerson?.({ principal: person(role) });
-      expect(decision).toMatchObject({ allowed: true, restrictedEntityTypes: [], restrictedRelationshipTypes: [], policyVersion: role });
+      expect(decision).toMatchObject({ allowed: true, restrictedEntityTypes: [], restrictedRelationshipTypes: [], policyVersion: `${role}.g2` });
       expect(rolePolicyDecisionSchema.safeParse(decision).success).toBe(true);
     }
   });

@@ -225,7 +225,7 @@ describe('the mapping and the source login', () => {
     });
   });
 
-  it('starts with a sign-in mode and, on the loopback port it publishes, refuses every person and any other name than the one the mapping gives, and invites from the host', async () => {
+  it('starts with a sign-in mode and, on the loopback port it publishes, refuses every person and any other name than the one the mapping gives, and invites and lists grants from the host', async () => {
     const key = randomBytes(32).toString('base64');
     await withSourceEnv(`AUTHENTICATOR_KEY=${key}\n`, async () => {
       const stack = await newStack({ mapping: { text: "auth: { mode: user_based, totp_key_env: AUTHENTICATOR_KEY }\nserver: { public_url: 'http://localhost:8080' }\nsources: []\n" } });
@@ -236,6 +236,15 @@ describe('the mapping and the source login', () => {
       const invited = await stack.compose(['exec', '-T', 'api', 'node', 'entrypoint.mjs', 'admin', 'invite', '--role', 'administrator', 'first.admin']);
       expect(invited.code, invited.stderr).toBe(0);
       expect(invited.stdout).toMatch(/^http:\/\/localhost:8080\/invite#t=[A-Za-z0-9_-]{43}$/m);
+      const run = (...args: string[]) => stack.compose(['exec', '-T', 'api', 'node', 'entrypoint.mjs', ...args]);
+      const listed = await run('grants');
+      expect(listed.code, listed.stderr).toBe(0);
+      const wrong = await run('grant');
+      expect(wrong.code).toBe(2);
+      expect(wrong.stderr).toContain('usage: neburyx grant');
+      const refused = await run('grant', 'first.admin', 'no-such-source');
+      expect(refused.code).toBe(1);
+      expect(refused.stderr.trim().split('\n')).toHaveLength(1);
       const logs = (await stack.compose(['logs', '--no-log-prefix', 'api'])).stdout;
       expect(logs).toContain('identity.cleartext_in_container');
       expect(logs).not.toContain(key);

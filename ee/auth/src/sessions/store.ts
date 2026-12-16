@@ -85,12 +85,14 @@ export function createSessionStore({ pool, limits, now = () => new Date(), rando
 
     async lookup(token) {
       if (!isSessionToken(token)) return undefined;
-      const found = await pool.query<{ id: string; display_name: string; role: SessionPerson['role']; local_account: boolean }>(
-        `SELECT u.id, u.display_name, u.role, EXISTS (SELECT 1 FROM local_credentials c WHERE c.user_id = u.id) AS local_account FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = $1 AND ${LIVE} AND u.status = 'active'`,
+      const found = await pool.query<{ id: string; display_name: string; role: SessionPerson['role']; local_account: boolean; grants_version: number; grants: { sourceId: string; viewSensitive: boolean }[] }>(
+        `SELECT u.id, u.display_name, u.role, u.grants_version,
+           COALESCE((SELECT jsonb_agg(jsonb_build_object('sourceId', g.source_id, 'viewSensitive', g.view_sensitive) ORDER BY g.source_id) FROM source_grants g WHERE g.user_id = u.id), '[]'::jsonb) AS grants,
+           EXISTS (SELECT 1 FROM local_credentials c WHERE c.user_id = u.id) AS local_account FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = $1 AND ${LIVE} AND u.status = 'active'`,
         [hashSessionToken(token), now()],
       );
       const row = found.rows[0];
-      return row === undefined ? undefined : { id: row.id, displayName: row.display_name, role: row.role, ...(row.local_account ? { localAccount: true as const } : {}) };
+      return row === undefined ? undefined : { id: row.id, displayName: row.display_name, role: row.role, grantsVersion: row.grants_version, grants: row.grants, ...(row.local_account ? { localAccount: true as const } : {}) };
     },
 
     async renew(token) {

@@ -162,7 +162,7 @@ describe('the sign-in guide', () => {
   it('states the limitations as the other public pages and the code have them', () => {
     const limits = identityGuide.text.slice(identityGuide.text.indexOf('\n## Limitations'));
     expect(limits.length).toBeGreaterThan(0);
-    expect(limits).toContain('Roles limit no access');
+    expect(limits).toContain('Grants decide which sources a person reads');
     expect(limits).toContain('fresh database');
     expect(limits).toContain('Do not remove the `auth` block');
     expect(read('docs/mapping-guide.md')).toContain('Do not remove the `auth` block');

@@ -8,12 +8,13 @@ export type Capability = z.infer<typeof capabilitySchema>;
 export const COMMUNITY_POLICY_VERSION = 'none';
 
 /**
- * `none` is the version of the policy that decides nothing. The version of a role policy is the inputs of its decision, written out: the person's role. Two decisions with the same version
- * were made from the same inputs, so a role that changes and changes back reads as the version it had and allows exactly what it allowed then.
+ * `none` is the version of the policy that decides nothing. The version of a role policy is the inputs of its decision, written out: the person's role, then the version of their grants
+ * (`viewer.g0`), which counts up from `g0` and never repeats. Two decisions with the same version were made from the same role and the same grants, so a role that changes and changes back
+ * reads as the version it had and allows exactly what it allowed then.
  */
-export const policyVersionSchema = z.string().regex(/^(none|administrator|investigator|viewer)$/);
+export const policyVersionSchema = z.string().regex(/^(none|(administrator|investigator|viewer)\.g(0|[1-9][0-9]*))$/);
 
-export const DENIAL_REASONS = ['no-role'] as const;
+export const DENIAL_REASONS = ['no-role', 'no-grant', 'policy-unavailable'] as const;
 export const denialReasonSchema = z.enum(DENIAL_REASONS);
 export type DenialReason = z.infer<typeof denialReasonSchema>;
 
@@ -52,8 +53,17 @@ export function communityDecision(): Extract<PolicyDecision, { allowed: true }> 
   };
 }
 
-/** The person of a request, as read with their role in one read. Nothing of it beyond the fields of `GET /v1/me` is a field of that answer. */
-export type ResolvedPrincipal = MeResponse['principal'];
+/** A source a person may read, and whether they hold the sensitive-properties grant on it. */
+interface SourceGrant {
+  readonly sourceId: string;
+  readonly viewSensitive: boolean;
+}
+
+/** The person of a request. Their source grants and the version of those grants are read with their role, in one read, and travel with the request; neither is a field of `GET /v1/me`. */
+export type ResolvedPrincipal = MeResponse['principal'] & {
+  readonly grants?: readonly SourceGrant[];
+  readonly grantsVersion?: number;
+};
 
 export interface SourceAuthorizationRequest {
   readonly principal: ResolvedPrincipal;

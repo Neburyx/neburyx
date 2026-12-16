@@ -1,0 +1,273 @@
+import { edgeRefSegmentOf, pathSegmentOf, readyResponseSchema, sourceLinkSegmentOf } from '@neburyx/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import { registeredRoutesOf } from '../app.js';
+import { useInstallations, type Installation, type Sent, type Session } from '../testing/installation.js';
+
+const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
+
+const KNOWN = 'demo';
+const UNKNOWN = 'nowhere';
+const WIDGET = { entityType: 'widget', stableId: 'W-1' };
+const GIZMO = { entityType: 'gizmo', stableId: 'gizmo-one' };
+const NO_SUCH = '01a27c1e-0000-7000-8000-000000000000';
+const DEFINITION = { anchorType: 'widget', steps: [{ relationshipTypes: ['LINKS'], direction: 'out', arrivesAt: 'gizmo' }] };
+let keys = 0;
+/** A new key for each call, so that a call is never taken for a replay or a change of an earlier one. */
+const newKey = (): Readonly<Record<string, string>> => ({ 'idempotency-key': `grant-parity-key-${(keys += 1)}` });
+
+interface Path {
+  readonly label: string;
+  readonly send: (sourceId: string, key?: Readonly<Record<string, string>>) => Sent;
+  /** Set on a route that answers a repeated call under its own rule: the same key again after the grant is gone. */
+  readonly keyed?: true;
+  /** Whether the call of a person with a grant reaches the source. */
+  readonly reads: boolean;
+  /** Set where the request is valid as sent but a later check of what it asks for refuses it, after the access check. */
+  readonly refusedLater?: true;
+}
+
+const post = (url: string, payload: object, headers?: Readonly<Record<string, string>>): Sent => ({ method: 'POST', url, payload, ...(headers === undefined ? {} : { headers }) });
+
+/** Each route of a person that names a source in its path or its body, with a valid request for it. */
+const PATHS: readonly Path[] = [
+  { label: 'POST /v1/search/entities', reads: true, send: (sourceId) => post('/v1/search/entities', { sourceId, text: 'W-1' }) },
+  { label: 'POST /v1/search/entities/more', reads: false, send: (sourceId) => post('/v1/search/entities/more', { sourceId, text: 'W-1', group: 'exact', cursor: 'x' }) },
+  { label: 'POST /v1/graph/expand', reads: true, send: (sourceId) => post('/v1/graph/expand', { sourceId, ref: WIDGET, neighborTypes: ['gizmo'] }) },
+  { label: 'POST /v1/graph/paths', reads: true, send: (sourceId) => post('/v1/graph/paths', { sourceId, from: WIDGET, to: GIZMO, relTypes: ['LINKS'], maxHops: 2, limit: 5 }) },
+  { label: 'POST /v1/graph/coverage', reads: false, send: (sourceId) => post('/v1/graph/coverage', { sourceId, entities: [{ ref: { sourceId, ...WIDGET }, loadedRelationships: 0, loadedQuality: 'exact' }] }) },
+  { label: 'POST /v1/graph/preview-expansion', reads: true, send: (sourceId) => post('/v1/graph/preview-expansion', { sourceId, ref: WIDGET }) },
+  { label: 'POST /v1/graph/derived-neighbors', reads: false, send: (sourceId) => post('/v1/graph/derived-neighbors', { sourceId, ref: WIDGET }) },
+  { label: 'POST /v1/graph/read-refs', reads: true, send: (sourceId) => post('/v1/graph/read-refs', { sourceId, entities: [{ sourceId, ...WIDGET }], edges: [], aggregates: [], derived: [] }) },
+  { label: 'POST /v1/entities/lookup', reads: true, send: (sourceId) => post('/v1/entities/lookup', { sourceId, ref: WIDGET }) },
+  { label: 'GET /v1/entities/:sourceId/:entityType/:stableId', reads: true, send: (sourceId) => ({ method: 'GET', url: `/v1/entities/${sourceId}/widget/${pathSegmentOf('W-1')}` }) },
+  { label: 'GET /v1/edges/:ref', reads: false, refusedLater: true, send: (sourceId) => ({ method: 'GET', url: `/v1/edges/${encodeURIComponent(edgeRefSegmentOf({ sourceId, type: 'LINKS', from: 'widget', to: 'gizmo', stableId: 'L-1' }))}` }) },
+  { label: 'GET /v1/source-links/:ref', reads: true, send: (sourceId) => ({ method: 'GET', url: `/v1/source-links/${encodeURIComponent(sourceLinkSegmentOf({ form: 'entity', ref: { sourceId, ...WIDGET } }))}`, headers: { accept: 'application/json' } }) },
+  { label: 'POST /v1/templates/:id/run', reads: false, refusedLater: true, send: (sourceId, key) => post('/v1/templates/shared-attribute/run', { sourceId, params: {} }, key ?? newKey()) },
+  { label: 'POST /v1/patterns/run', reads: true, keyed: true, send: (sourceId, key) => post('/v1/patterns/run', { sourceId, definition: DEFINITION, anchor: WIDGET }, key ?? newKey()) },
+  { label: 'POST /v1/patterns/preview', reads: true, send: (sourceId) => post('/v1/patterns/preview', { sourceId, definition: DEFINITION }) },
+  { label: 'POST /v1/patterns/validate', reads: false, send: (sourceId) => post('/v1/patterns/validate', { sourceId, definition: DEFINITION }) },
+  { label: 'POST /v1/patterns', reads: false, keyed: true, send: (sourceId, key) => post('/v1/patterns', { sourceId, kind: 'definition', name: 'A pattern', definition: DEFINITION }, key ?? newKey()) },
+  { label: 'POST /v1/investigations', reads: true, send: (sourceId) => post('/v1/investigations', { sourceId, entity: { sourceId, ...WIDGET } }) },
+  { label: 'POST /v1/ask', reads: false, refusedLater: true, send: (sourceId) => post('/v1/ask', { sourceId, question: 'who is W-1' }) },
+  { label: 'POST /v1/sources/:id/test', reads: false, send: (sourceId) => ({ method: 'POST', url: `/v1/sources/${sourceId}/test` }) },
+];
+
+interface InvestigationCase {
+  readonly label: string;
+  readonly send: (investigationId: string, key: Readonly<Record<string, string>>) => Sent;
+}
+
+/** Routes that take a saved investigation and reach its source: the answer for one of a source with no grant is the answer for an investigation that does not exist. */
+const INVESTIGATION_CASES: readonly InvestigationCase[] = [
+  { label: 'POST /v1/investigations/:id/evidence-packs', send: (id, key) => post(`/v1/investigations/${id}/evidence-packs`, {}, key) },
+  { label: 'POST /v1/assistant/turns', send: (id) => post('/v1/assistant/turns', { sourceId: KNOWN, investigationId: id, message: 'hello', viewElementKeys: [] }) },
+  { label: 'POST /v1/investigations/:id/exports', send: (id, key) => post(`/v1/investigations/${id}/exports`, { kind: 'view', format: 'json', entities: [{ sourceId: KNOWN, ...WIDGET }] }, key) },
+];
+
+const OWN_WORK = 'the person’s own saved work: it reads the store and no source; the check of access on reopen is a later feature';
+const REACHES_SOURCE = 'reaches the source through the check of the host (`access.require` or the `sourceReadable` of the extension mount); no case here, so it is not proved end to end';
+
+/** Routes that have a case of their own in the saved-investigation test below. */
+const RUN_BELOW: Readonly<Record<string, string>> = { 'POST /v1/patterns/:id/run': 'a saved pattern of a source with no grant answers as a pattern that does not exist' };
+
+/** Routes that reach a source and have no case in this file, with the reason; each is listed so that a new route cannot go unnoticed. */
+const NOT_RUN_HERE: Readonly<Record<string, string>> = {
+  'POST /v1/ask/continue': REACHES_SOURCE,
+  'POST /v1/summary': 'the case summary is off in this installation, so it answers before it reaches the source',
+  'POST /v1/assistant/threads/lookup': REACHES_SOURCE,
+  'POST /v1/agent/investigations/:id/runs': REACHES_SOURCE,
+  'POST /v1/agent/investigations/:id/runs/:runId/continuation': REACHES_SOURCE,
+  'POST /v1/investigations/:id/checked-lists': REACHES_SOURCE,
+  'POST /v1/investigations/:id/draft/ai-notes': REACHES_SOURCE,
+  'POST /v1/lookup/prepare': REACHES_SOURCE,
+  'POST /v1/lookup/send': REACHES_SOURCE,
+  'POST /v1/lookup/deny': REACHES_SOURCE,
+  'POST /v1/patterns/:id/copy': REACHES_SOURCE,
+  'PUT /v1/patterns/:id': REACHES_SOURCE,
+  'DELETE /v1/patterns/:id': REACHES_SOURCE,
+  'GET /v1/evidence-packs/:id': 'the pack read refuses with its own reason when the grant is gone (`pack-routes.ts`); not run end to end here',
+  'GET /v1/evidence-packs/:id/download': 'the pack download refuses with its own reason when the grant is gone (`pack-routes.ts`); not run end to end here',
+};
+
+/** Routes of a person that name no source and read none, with the reason. */
+const NAMES_NO_SOURCE: Readonly<Record<string, string>> = {
+  'POST /v1/auth/logout': 'ends the session',
+  'GET /v1/me': 'the person and their sources (filtered by grant in a later feature)',
+  'POST /v1/me/password': 'the person’s own password',
+  'GET /v1/me/preferences': 'the person’s own preferences',
+  'PUT /v1/me/preferences': 'the person’s own preferences',
+  'GET /v1/sources': 'the list of sources (filtered by grant in a later feature)',
+  'GET /v1/sources/:id/profile': 'the profile of a source from the mapping (filtered by grant in a later feature, with the list of sources)',
+  'GET /v1/templates': 'the template catalogue',
+  'GET /v1/watchlists': 'the watchlists of the mapping',
+  'GET /v1/agent/plan': 'the plan of the agent',
+  'GET /v1/ai/status': 'whether the AI features are on',
+  'GET /v1/lookup/destinations': 'the destinations of the mapping',
+  'GET /v1/investigations': 'the person’s own list (readable sources only, proved in the other-paths cases)',
+  'GET /v1/patterns': 'the person’s own list',
+  'GET /v1/views': 'the person’s own list',
+  'GET /v1/evidence-packs': 'the person’s own list',
+  'GET /v1/evidence-packs/status': 'whether evidence packs are on',
+  'GET /v1/assistant/threads': 'the person’s own list',
+  'GET /v1/exports/:id/download': 'an export the person made while they held the grant: refused as `access-changed`, proved in the saved-investigation case below',
+  'GET /v1/investigations/:id': OWN_WORK,
+  'PUT /v1/investigations/:id': OWN_WORK,
+  'DELETE /v1/investigations/:id': OWN_WORK,
+  'PUT /v1/investigations/:id/draft': OWN_WORK,
+  'POST /v1/investigations/:id/status': OWN_WORK,
+  'POST /v1/investigations/:id/restore': OWN_WORK,
+  'GET /v1/investigations/:id/views': OWN_WORK,
+  'POST /v1/investigations/:id/views': OWN_WORK,
+  'PUT /v1/investigations/:id/views/:viewId': OWN_WORK,
+  'POST /v1/investigations/:id/views/:viewId/delete': OWN_WORK,
+  'POST /v1/investigations/:id/views/:viewId/restore': OWN_WORK,
+  'GET /v1/investigations/:id/checked-list': OWN_WORK,
+  'GET /v1/investigations/:id/draft/ai-notes': OWN_WORK,
+  'GET /v1/investigations/:id/evidence-packs': OWN_WORK,
+  'GET /v1/investigations/:id/screenings/:screeningId': OWN_WORK,
+  'GET /v1/assistant/investigations/:id/thread': OWN_WORK,
+  'POST /v1/assistant/investigations/:id/thread/clear': OWN_WORK,
+  'GET /v1/agent/investigations/:id/runs/:runId': OWN_WORK,
+  'GET /v1/agent/investigations/:id/runs/:runId/checked-list': OWN_WORK,
+  'GET /v1/agent/investigations/:id/runs/:runId/continuation': OWN_WORK,
+  'GET /v1/agent/investigations/:id/runs/:runId/result': OWN_WORK,
+  'POST /v1/agent/investigations/:id/runs/:runId/cancel': OWN_WORK,
+  'GET /v1/exports/:id': OWN_WORK,
+};
+
+function plain(answer: { readonly statusCode: number; readonly body: string; readonly headers: Readonly<Record<string, unknown>> }) {
+  const body = answer.body.replace(/"traceId":"[^"]*"/g, '"traceId":"-"');
+  return { status: answer.statusCode, body, cache: answer.headers['cache-control'], type: answer.headers['content-type'] };
+}
+
+async function setUp(): Promise<{ installation: Installation; person: Session; grant: () => Promise<unknown>; revoke: () => Promise<unknown> }> {
+  const installation = await install('user_based');
+  const person = await installation.signIn(installation.people.first);
+  const grant = () => installation.sql("INSERT INTO source_grants (user_id, source_id, granted_by) VALUES ($1, 'demo', $1) ON CONFLICT DO NOTHING", [person.userId]);
+  const revoke = () => installation.sql("DELETE FROM source_grants WHERE user_id = $1 AND source_id = 'demo'", [person.userId]);
+  return { installation, person, grant, revoke };
+}
+
+/** The events of denied calls, once the events still queued are written. */
+const deniedEvents = async (installation: Installation, person: Session): Promise<readonly string[]> => {
+  await vi.waitFor(async () => expect(readyResponseSchema.parse((await installation.call(undefined, { method: 'GET', url: '/readyz' })).json()).audit.queued).toBe(0), { timeout: 10_000 });
+  return (await installation.sql("SELECT action, result, source_id FROM audit_events WHERE actor_id = $1 AND result = 'denied' ORDER BY at, id", [person.userId])).map((row) => JSON.stringify([row['action'], row['result'], row['source_id'] ?? null]));
+};
+
+describe('a source with no grant', () => {
+  it('has a case for every route that names a source, and every other route says why it has none', async () => {
+    const { installation } = await setUp();
+    const principal = registeredRoutesOf(installation.app).filter((route) => route.permission === 'principal' && route.method !== 'HEAD');
+    const labels = principal.map((route) => `${route.method} ${route.url}`);
+    const named = new Set([...PATHS.map((path) => path.label), ...INVESTIGATION_CASES.map((each) => each.label), ...Object.keys(NAMES_NO_SOURCE), ...Object.keys(NOT_RUN_HERE), ...Object.keys(RUN_BELOW)]);
+    expect([...named].length).toBe(PATHS.length + INVESTIGATION_CASES.length + Object.keys(NAMES_NO_SOURCE).length + Object.keys(NOT_RUN_HERE).length + Object.keys(RUN_BELOW).length);
+    const stray = labels.filter((label) => !named.has(label));
+    expect(stray).toEqual([]);
+    expect([...named].filter((label) => !labels.includes(label))).toEqual([]);
+  });
+
+  it.each(PATHS)('answers $label as a source that is not configured, and reads nothing', async ({ label, send, refusedLater }) => {
+    const { installation, person, grant, revoke } = await setUp();
+    await grant();
+    const held = plain(await installation.call(person, send(KNOWN)));
+    if (refusedLater !== true) expect(held.status, held.body).not.toBe(400);
+
+    const eventsBefore = (await deniedEvents(installation, person)).length;
+    const unknownReads = installation.executor.calls.length;
+    const unknown = plain(await installation.call(person, send(UNKNOWN)));
+    const unknownEvents = (await deniedEvents(installation, person)).slice(eventsBefore);
+    expect(installation.executor.calls.length).toBe(unknownReads);
+
+    await revoke();
+    const afterUnknown = (await deniedEvents(installation, person)).length;
+    const ungrantedReads = installation.executor.calls.length;
+    const ungranted = plain(await installation.call(person, send(KNOWN)));
+    const ungrantedEvents = (await deniedEvents(installation, person)).slice(afterUnknown);
+    expect(installation.executor.calls.length).toBe(ungrantedReads);
+
+    expect(ungranted).toEqual(unknown);
+    expect(ungrantedEvents.map((event) => JSON.parse(event)[0])).toEqual(unknownEvents.map((event) => JSON.parse(event)[0]));
+    expect(ungrantedEvents).toHaveLength(1);
+    expect(unknownEvents).toHaveLength(1);
+
+    await grant();
+    const deniedBefore = (await deniedEvents(installation, person)).length;
+    await installation.call(person, send(KNOWN));
+    expect(await deniedEvents(installation, person)).toHaveLength(deniedBefore);
+  });
+
+  it.each(PATHS.filter((path) => path.keyed === true))('answers the same key again for $label as it does for a source that is not configured, once the grant is gone', async ({ send }) => {
+    const { installation, person, grant, revoke } = await setUp();
+    await grant();
+    const keyHeld = newKey();
+    const keyUnknown = newKey();
+    expect((await installation.call(person, send(KNOWN, keyHeld))).statusCode).not.toBe(400);
+    await installation.call(person, send(UNKNOWN, keyUnknown));
+    await revoke();
+    const reads = installation.executor.calls.length;
+    const replayed = plain(await installation.call(person, send(KNOWN, keyHeld)));
+    const unknown = plain(await installation.call(person, send(UNKNOWN, keyUnknown)));
+    expect(installation.executor.calls.length).toBe(reads);
+    expect(replayed).toEqual(unknown);
+    expect([403, 404]).toContain(replayed.status);
+  });
+
+  it.each(PATHS.filter((path) => path.reads))('answers $label as a source that is not configured when the grant is on a source that is not in the mapping, and reads nothing', async ({ send }) => {
+    const { installation, person } = await setUp();
+    await installation.sql("INSERT INTO sources (id, alias, connector, uri, database, secret_ref, config_hash, identity_hash) VALUES ('retired', 'retired', 'neo4j', 'bolt://x', 'neo4j', 'a:b', 'h', 'i')");
+    await installation.sql("INSERT INTO source_grants (user_id, source_id, granted_by) VALUES ($1, 'retired', $1)", [person.userId]);
+    const reads = installation.executor.calls.length;
+    const retired = plain(await installation.call(person, send('retired')));
+    const unknown = plain(await installation.call(person, send(UNKNOWN)));
+    expect(installation.executor.calls.length).toBe(reads);
+    expect(retired).toEqual(unknown);
+    expect((await installation.sql("SELECT 1 FROM source_grants WHERE user_id = $1 AND source_id = 'retired'", [person.userId])).length).toBe(1);
+  });
+});
+
+describe('a saved investigation of a source with no grant', () => {
+  it('is left out of the list, cannot be exported, and reads nothing (opening it again is checked in the reopen feature)', async () => {
+    const { installation, person, grant, revoke } = await setUp();
+    await grant();
+    const made = await installation.call(person, post('/v1/investigations', { sourceId: KNOWN, entity: { sourceId: KNOWN, ...WIDGET } }));
+    expect(made.statusCode, made.body).toBe(201);
+    const id = String((made.json() as { investigation: { id: string } }).investigation.id);
+    const listed = async (): Promise<number> => (await installation.call(person, { method: 'GET', url: '/v1/investigations' }).then((answer) => (answer.json() as { items: unknown[] }).items)).length;
+    expect(await listed()).toBe(1);
+    const made2 = await installation.call(person, post(`/v1/investigations/${id}/exports`, { kind: 'view', format: 'json', entities: [{ sourceId: KNOWN, ...WIDGET }] }, newKey()));
+    expect(made2.statusCode, made2.body).toBe(201);
+    for (const { label, send } of INVESTIGATION_CASES) {
+      if (label.endsWith('/exports')) continue;
+      expect((await installation.call(person, send(id, newKey()))).statusCode, `${label} with the grant`).not.toBe(404);
+    }
+    const saved = await installation.call(person, post('/v1/patterns', { sourceId: KNOWN, kind: 'definition', name: 'Saved pattern', definition: DEFINITION }, newKey()));
+    expect(saved.statusCode, saved.body).toBe(201);
+    const patternId = String((saved.json() as { id: string }).id);
+    const run = (patternIdToRun: string, key: Readonly<Record<string, string>>) => post(`/v1/patterns/${patternIdToRun}/run`, { anchor: WIDGET }, key);
+    expect((await installation.call(person, run(patternId, newKey()))).statusCode).not.toBe(404);
+    const exportId = String((made2.json() as { export?: { id: string }; id?: string }).export?.id ?? (made2.json() as { id?: string }).id);
+
+    await revoke();
+    const reads = installation.executor.calls.length;
+    expect(await listed()).toBe(0);
+    for (const { label, send } of INVESTIGATION_CASES) {
+      const ungranted = plain(await installation.call(person, send(id, newKey())));
+      const missing = plain(await installation.call(person, send(NO_SUCH, newKey())));
+      expect({ label, ...ungranted }).toEqual({ label, ...missing });
+      expect(ungranted.status).toBe(404);
+    }
+    const savedRun = plain(await installation.call(person, run(patternId, newKey())));
+    const missingRun = plain(await installation.call(person, run(NO_SUCH, newKey())));
+    expect(savedRun).toEqual(missingRun);
+    const exported = await installation.call(person, post(`/v1/investigations/${id}/exports`, { kind: 'view', format: 'json' }, newKey()));
+    expect(exported.statusCode, exported.body).toBe(404);
+    // an export the person made while they held the grant keeps its own refusal: it is their earlier work, so the source is known to them
+    const download = await installation.call(person, { method: 'GET', url: `/v1/exports/${exportId}/download` });
+    expect(download.statusCode, download.body).toBe(403);
+    expect(download.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
+    expect(installation.executor.calls.length).toBe(reads);
+
+    await grant();
+    expect(await listed()).toBe(1);
+  });
+});

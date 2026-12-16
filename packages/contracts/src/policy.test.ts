@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { roleSchema } from './me.js';
-import { CAPABILITIES, communityDecision, policyDecisionSchema, rolePolicyDecisionSchema } from './policy.js';
+import { CAPABILITIES, communityDecision, policyDecisionSchema, policyVersionSchema, rolePolicyDecisionSchema } from './policy.js';
 
-const allowed = { ...communityDecision(), policyVersion: 'viewer' };
+const allowed = { ...communityDecision(), policyVersion: 'viewer.g0' };
 
 describe('the policy decision', () => {
   it('refuses a refused decision that carries capabilities', () => {
@@ -18,7 +18,7 @@ describe('the policy decision', () => {
   });
 
   it('refuses a version of no known form', () => {
-    for (const version of ['', 'r1', 'root', 'Viewer', 'viewer.g0']) expect(policyDecisionSchema.safeParse({ ...allowed, policyVersion: version }).success, version).toBe(false);
+    for (const version of ['', 'r1', 'r1.g0', 'root.g0', 'Viewer.g0', 'viewer', 'viewer.g']) expect(policyDecisionSchema.safeParse({ ...allowed, policyVersion: version }).success, version).toBe(false);
   });
 
   it('accepts a refusal with a reason from the list', () => {
@@ -30,8 +30,9 @@ describe('the policy decision', () => {
     expect(policyDecisionSchema.safeParse(decision).success).toBe(true);
   });
 
-  it('accepts the version of a role policy, which is the role, and of no other text', () => {
-    for (const role of roleSchema.options) expect(policyDecisionSchema.safeParse({ ...allowed, policyVersion: role }).success, role).toBe(true);
+  it('accepts the version of a role policy, which is the role and the version of the grants, and of no other text', () => {
+    for (const role of roleSchema.options) for (const grants of ['g0', 'g1', 'g20']) expect(policyDecisionSchema.safeParse({ ...allowed, policyVersion: `${role}.${grants}` }).success, `${role}.${grants}`).toBe(true);
+    for (const version of ['viewer.g00', 'viewer.g-1', 'viewer.g01', 'viewer.g1.g1', 'viewer.g1 ']) expect(policyVersionSchema.safeParse(version).success, version).toBe(false);
   });
 
   it('refuses a role policy that answers with the Community version', () => {

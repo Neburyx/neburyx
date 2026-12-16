@@ -71,7 +71,7 @@ describe('the policy version of a person who changes role', () => {
   it('is read with the role, and a change shows at the next request', async () => {
     const database = await withPerson('investigator');
     const request = await lookups(database);
-    expect(await request.person()).toEqual({ id: ALICE, displayName: 'Alice', role: 'investigator' });
+    expect(await request.person()).toEqual({ id: ALICE, displayName: 'Alice', role: 'investigator', grantsVersion: 0, grants: [] });
     await setRole(database, 'viewer');
     expect(await request.person()).toMatchObject({ role: 'viewer' });
     await setRole(database, null);
@@ -89,13 +89,33 @@ describe('the policy version of a person who changes role', () => {
     expect(codec.verify(cursor, await bindingNow())).toEqual({ editedKey: 'k', id: 'i' });
 
     await setRole(database, 'viewer');
-    expect(() => codec.verify(cursor, { ...BINDING, policyVersion: 'viewer' })).toThrow(expect.objectContaining({ code: 'CURSOR_INVALIDATED' }));
-    expect(await request.version()).toBe('viewer');
+    const viewerBinding = await bindingNow();
+    expect(() => codec.verify(cursor, viewerBinding)).toThrow(expect.objectContaining({ code: 'CURSOR_INVALIDATED' }));
+    expect(await request.version()).toBe('viewer.g0');
 
     await setRole(database, 'investigator');
     // the same inputs decide the same: what the cursor was issued under is what the person is decided under now
-    expect(await request.version()).toBe('investigator');
+    expect(await request.version()).toBe('investigator.g0');
     expect(codec.verify(cursor, await bindingNow())).toEqual({ editedKey: 'k', id: 'i' });
+    await request.close();
+  });
+
+  it('refuses a cursor that was issued before a grant was made or taken away, and never admits it again after either', async () => {
+    const database = await withPerson('investigator');
+    await rows(database.ownerUrl, "INSERT INTO sources (id, alias, connector, uri, database, secret_ref, config_hash, identity_hash) VALUES ('s1', 's1', 'neo4j', 'bolt://x', 'neo4j', 'a:b', 'h', 'i')");
+    const request = await lookups(database);
+    const codec = createCursorCodec({ key: new Uint8Array(32).fill(7), clock: () => Date.parse('2026-12-15T12:00:00Z') });
+    const bindingNow = async () => ({ ...BINDING, policyVersion: String(await request.version()) });
+    const cursors = [codec.mint(await bindingNow(), { id: 'a' })];
+
+    await rows(database.ownerUrl, 'INSERT INTO source_grants (user_id, source_id, granted_by) VALUES ($1, $2, $1)', [ALICE, 's1']);
+    expect(await request.version()).toBe('investigator.g1');
+    cursors.push(codec.mint(await bindingNow(), { id: 'b' }));
+    await rows(database.ownerUrl, 'DELETE FROM source_grants WHERE user_id = $1', [ALICE]);
+    expect(await request.version()).toBe('investigator.g2');
+
+    // the grant is gone and the version is not the one of before the grant: no cursor of an earlier state is admitted
+    for (const cursor of cursors) expect(() => codec.verify(cursor, { ...BINDING, policyVersion: 'investigator.g2' })).toThrow(expect.objectContaining({ code: 'CURSOR_INVALIDATED' }));
     await request.close();
   });
 

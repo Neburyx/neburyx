@@ -461,6 +461,16 @@ describe('what waits for the commit of a transaction', () => {
   });
 });
 
+describe('the detail of a change of grants', () => {
+  it('holds what was done and the version of the grants after it, and nothing else', () => {
+    for (const change of ['granted', 'revoked', 'sensitive-on', 'sensitive-off']) {
+      const grantChange = { change, grantsVersion: 3, viewSensitive: change !== 'revoked' };
+      expect(auditDetailSchema.parse({ grantChange })).toEqual({ grantChange });
+    }
+    for (const grantChange of [{ change: 'granted', grantsVersion: 1 }, { change: 'moved', grantsVersion: 1, viewSensitive: false }, { change: 'granted', grantsVersion: -1, viewSensitive: false }, { change: 'granted', grantsVersion: 1, viewSensitive: false, sourceId: 'alpha' }]) expect(auditDetailSchema.safeParse({ grantChange }).success).toBe(false);
+  });
+});
+
 describe('the detail of a role change', () => {
   it('holds the role before and after, each a role or none, and nothing else', () => {
     for (const roleChange of [{ from: null, to: 'viewer' }, { from: 'administrator', to: null }]) expect(auditDetailSchema.parse({ roleChange })).toEqual({ roleChange });

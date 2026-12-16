@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { AGENT_ENABLED_VARIABLE, meResponseSchema, ssoLoginResponseSchema } from '@neburyx/contracts';
+import { AGENT_ENABLED_VARIABLE, meResponseSchema, ssoLoginResponseSchema, SYSTEM_ACTOR_ID } from '@neburyx/contracts';
 import { createEnterpriseExtension } from '@neburyx/ee-ask';
 import { createEvidenceExtension } from '@neburyx/ee-evidence';
 import { CLIENT_ID, CLIENT_SECRET, TEST_GROUPS, startTestIdp, testBrowser, type TestIdp } from '@neburyx/test-idp';
@@ -149,6 +149,8 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
     const live = () => running.app();
 
     const signedIn = async (cookie: string, userId: string): Promise<Session> => {
+      // a person reads a source only with a grant, so each person who signs in holds one for every source
+      await running.sql('INSERT INTO source_grants (user_id, source_id, granted_by) SELECT $1, id, $2 FROM sources ON CONFLICT DO NOTHING', [userId, SYSTEM_ACTOR_ID]);
       const answer = await live().inject({ url: '/v1/me', headers: { ...base, cookie } });
       expect(answer.statusCode, answer.body).toBe(200);
       expect(meResponseSchema.parse(answer.json()).principal.id).toBe(userId);

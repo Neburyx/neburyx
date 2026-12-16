@@ -1,13 +1,21 @@
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { describe, expect, it } from 'vitest';
 import type { AuditEvent } from '../seams/seams.js';
-import { gateRequest, harness, LOCAL_PRINCIPAL, TestExecutor, rowsOf } from '../testing/gate.js';
+import { gateRequest, harness, LOCAL_PRINCIPAL, SOURCE_A, TestExecutor, rowsOf } from '../testing/gate.js';
 
-const person = (role: 'administrator' | 'investigator' | 'viewer' | null) => ({ ...LOCAL_PRINCIPAL, role });
+const person = (role: 'administrator' | 'investigator' | 'viewer' | null, grants: readonly string[] | 'unread' = [SOURCE_A]) => ({
+  ...LOCAL_PRINCIPAL,
+  role,
+  ...(grants === 'unread' ? {} : { grantsVersion: 0, grants: grants.map((sourceId) => ({ sourceId, viewSensitive: false })) }),
+});
 
 describe('the gate under the role policy', () => {
-  it('refuses a person with no role with ACCESS_DENIED before anything is read from the source', async () => {
-    const principal = person(null);
+  it.each([
+    ['a person with no role', person(null)],
+    ['a person whose grants were not read', person('administrator', 'unread')],
+    ['a person with a role and no grant for the source', person('administrator', [])],
+    ['a person with a grant for another source only', person('investigator', ['other'])],
+  ])('refuses %s with ACCESS_DENIED before anything is read from the source', async (_name, principal) => {
     const events: AuditEvent[] = [];
     const executor = new TestExecutor(() => Promise.resolve(rowsOf(1)));
     const { gate } = harness({ executor, seams: { policy: createRolePolicy(), audit: { record: (event) => Promise.resolve(void events.push(event)) } } });

@@ -834,6 +834,7 @@ describe('a role that changes while sessions live', () => {
     const api = await asked('viewer', undefined, {}, { openSourceGate: spied });
     const without = await asked(undefined, api.database);
     const { session } = await signIn(api, 'vik.viewer');
+    await rows(api.database.ownerUrl, "INSERT INTO source_grants (user_id, source_id, granted_by) SELECT u.id, 'anything', u.id FROM users u WHERE u.subject = 'vik.viewer'");
     expect((await ofSource(api, session)).statusCode).not.toBe(403);
     const readWithRole = reads;
     expect(readWithRole).toBeGreaterThan(0);
