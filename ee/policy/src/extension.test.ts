@@ -9,6 +9,6 @@ describe('the policy extension', () => {
     expect(extension.commands).toBeUndefined();
     expect(extension.openStores).toBeUndefined();
     const policy = extension.policyProvider?.();
-    expect(await policy?.authorizeSource({ principal: { id: '00000000-0000-4000-8000-000000000001', displayName: 'A', role: 'viewer', policyVersion: 1 }, sourceId: 's' })).toEqual({ allowed: true });
+    expect(await policy?.authorizeSource({ principal: { id: '00000000-0000-4000-8000-000000000001', displayName: 'A', role: 'viewer' }, sourceId: 's' })).toEqual({ allowed: true });
   });
 });

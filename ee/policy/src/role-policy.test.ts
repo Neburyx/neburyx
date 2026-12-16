@@ -4,8 +4,8 @@ import { createRolePolicy } from './role-policy.js';
 
 type Role = NonNullable<ResolvedPrincipal['role']>;
 
-function person(role: ResolvedPrincipal['role'], policyVersion: number | 'unread' = 3): ResolvedPrincipal {
-  return { id: '00000000-0000-4000-8000-000000000001', displayName: 'A', role, ...(policyVersion === 'unread' ? {} : { policyVersion }) };
+function person(role: ResolvedPrincipal['role']): ResolvedPrincipal {
+  return { id: '00000000-0000-4000-8000-000000000001', displayName: 'A', role };
 }
 
 const ROLES = ['administrator', 'investigator', 'viewer'] as const;
@@ -25,14 +25,6 @@ describe('a person with no role', () => {
 
   it('is refused for a source before anything else is read', async () => {
     expect(await policy.authorizeSource({ principal: person(null), sourceId: 's' })).toEqual({ allowed: false, reason: 'no-role' });
-  });
-});
-
-describe('a person whose policy version was not read', () => {
-  it('is refused', async () => {
-    const policy = createRolePolicy();
-    expect(await policy.decidePerson?.({ principal: person('administrator', 'unread') })).toEqual({ allowed: false, reason: 'policy-unavailable' });
-    expect(await policy.authorizeSource({ principal: person('administrator', 'unread'), sourceId: 's' })).toEqual({ allowed: false, reason: 'policy-unavailable' });
   });
 });
 
@@ -74,11 +66,31 @@ describe('a source of a person with a role', () => {
   });
 });
 
+describe('the policy version of a decision', () => {
+  it('is the role, so a role that changes changes the version and one that changes back has the version it had', async () => {
+    const policy = createRolePolicy();
+    const versionOf = async (role: Role) => {
+      const decision = await policy.decidePerson?.({ principal: person(role) });
+      return decision?.allowed === true ? decision.policyVersion : undefined;
+    };
+    const before = await versionOf('viewer');
+    expect(await versionOf('investigator')).not.toBe(before);
+    expect(await versionOf('viewer')).toBe(before);
+  });
+
+  it('names the inputs of the decision: two people of one role decide alike and carry one version', async () => {
+    const policy = createRolePolicy();
+    const one = await policy.decidePerson?.({ principal: person('investigator') });
+    const other = await policy.decidePerson?.({ principal: { ...person('investigator'), id: '00000000-0000-4000-8000-000000000002', displayName: 'B' } });
+    expect(one).toEqual(other);
+  });
+});
+
 describe('the decision of a role', () => {
   it('names no restricted type and a version that is not the Community version', async () => {
     for (const role of ['administrator', 'investigator', 'viewer'] as const) {
-      const decision = await createRolePolicy().decidePerson?.({ principal: person(role, 7) });
-      expect(decision).toMatchObject({ allowed: true, restrictedEntityTypes: [], restrictedRelationshipTypes: [], policyVersion: 'r7' });
+      const decision = await createRolePolicy().decidePerson?.({ principal: person(role) });
+      expect(decision).toMatchObject({ allowed: true, restrictedEntityTypes: [], restrictedRelationshipTypes: [], policyVersion: role });
       expect(rolePolicyDecisionSchema.safeParse(decision).success).toBe(true);
     }
   });

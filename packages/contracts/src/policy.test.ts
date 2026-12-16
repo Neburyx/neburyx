@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { roleSchema } from './me.js';
 import { CAPABILITIES, communityDecision, policyDecisionSchema, rolePolicyDecisionSchema } from './policy.js';
 
-const allowed = { ...communityDecision(), policyVersion: 'r1' };
+const allowed = { ...communityDecision(), policyVersion: 'viewer' };
 
 describe('the policy decision', () => {
   it('refuses a refused decision that carries capabilities', () => {
@@ -17,8 +18,7 @@ describe('the policy decision', () => {
   });
 
   it('refuses a version of no known form', () => {
-    expect(policyDecisionSchema.safeParse({ ...allowed, policyVersion: 'r0' }).success).toBe(false);
-    expect(policyDecisionSchema.safeParse({ ...allowed, policyVersion: '' }).success).toBe(false);
+    for (const version of ['', 'r1', 'root', 'Viewer', 'viewer.g0']) expect(policyDecisionSchema.safeParse({ ...allowed, policyVersion: version }).success, version).toBe(false);
   });
 
   it('accepts a refusal with a reason from the list', () => {
@@ -30,8 +30,8 @@ describe('the policy decision', () => {
     expect(policyDecisionSchema.safeParse(decision).success).toBe(true);
   });
 
-  it('accepts the version of a role policy that has folded in grants', () => {
-    expect(policyDecisionSchema.safeParse({ ...allowed, policyVersion: 'r4.g2' }).success).toBe(true);
+  it('accepts the version of a role policy, which is the role, and of no other text', () => {
+    for (const role of roleSchema.options) expect(policyDecisionSchema.safeParse({ ...allowed, policyVersion: role }).success, role).toBe(true);
   });
 
   it('refuses a role policy that answers with the Community version', () => {

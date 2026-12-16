@@ -7,10 +7,13 @@ export type Capability = z.infer<typeof capabilitySchema>;
 
 export const COMMUNITY_POLICY_VERSION = 'none';
 
-/** `none` is the version of the policy that decides nothing; a role policy's version counts up from `r1`. */
-export const policyVersionSchema = z.string().regex(/^(none|r[1-9][0-9]*(\.g[1-9][0-9]*)?)$/);
+/**
+ * `none` is the version of the policy that decides nothing. The version of a role policy is the inputs of its decision, written out: the person's role. Two decisions with the same version
+ * were made from the same inputs, so a role that changes and changes back reads as the version it had and allows exactly what it allowed then.
+ */
+export const policyVersionSchema = z.string().regex(/^(none|administrator|investigator|viewer)$/);
 
-export const DENIAL_REASONS = ['no-role', 'policy-unavailable'] as const;
+export const DENIAL_REASONS = ['no-role'] as const;
 export const denialReasonSchema = z.enum(DENIAL_REASONS);
 export type DenialReason = z.infer<typeof denialReasonSchema>;
 
@@ -49,8 +52,8 @@ export function communityDecision(): Extract<PolicyDecision, { allowed: true }> 
   };
 }
 
-/** The person of a request. The policy version of the person is read with their role, in one read, and travels with the request; it is never a field of `GET /v1/me`. */
-export type ResolvedPrincipal = MeResponse['principal'] & { readonly policyVersion?: number };
+/** The person of a request, as read with their role in one read. Nothing of it beyond the fields of `GET /v1/me` is a field of that answer. */
+export type ResolvedPrincipal = MeResponse['principal'];
 
 export interface SourceAuthorizationRequest {
   readonly principal: ResolvedPrincipal;

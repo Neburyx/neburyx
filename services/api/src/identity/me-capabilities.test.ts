@@ -14,7 +14,7 @@ const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
 
 const ID = '0192f000-0000-7000-8000-000000000001';
-const person = (role: ResolvedPrincipal['role'], policyVersion = 4): ResolvedPrincipal => ({ id: ID, displayName: 'A person', role, policyVersion });
+const person = (role: ResolvedPrincipal['role']): ResolvedPrincipal => ({ id: ID, displayName: 'A person', role });
 
 async function meOf(principal: ResolvedPrincipal | undefined) {
   const community = communitySeams();

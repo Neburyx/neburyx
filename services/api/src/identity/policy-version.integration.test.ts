@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createIdentityExtension } from '../testing/identity-build.js';
 import { createSessionStore, parseSessionSettings } from '@neburyx/ee-auth/testing';
-import pg from 'pg';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { stringify } from 'yaml';
+import { createCursorCodec } from '../gate/cursor/codec.js';
 import { rows, runInProcess, testPool } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { USER_BASED } from '../testing/totp-key.js';
@@ -36,7 +37,6 @@ async function migrated(): Promise<TestDatabase> {
   return database;
 }
 
-const versionOf = async (database: TestDatabase): Promise<number> => Number((await rows(database.ownerUrl, 'SELECT policy_version FROM users WHERE id = $1', [ALICE]))[0]?.['policy_version']);
 const setRole = (database: TestDatabase, role: string | null) => rows(database.ownerUrl, 'UPDATE users SET role = $2 WHERE id = $1', [ALICE, role]);
 
 async function withPerson(role: string | null): Promise<TestDatabase> {
@@ -45,52 +45,9 @@ async function withPerson(role: string | null): Promise<TestDatabase> {
   return database;
 }
 
-describe('the policy version of a person', () => {
-  it('starts at one for a person made with a role, and for one made with none', async () => {
-    const database = await withPerson('investigator');
-    expect(await versionOf(database)).toBe(1);
-    await rows(database.ownerUrl, "INSERT INTO users (id, issuer, subject, display_name) VALUES ('0192f000-0000-7000-8000-000000000002', 'local', 'bea', 'Bea')");
-    expect(await rows(database.ownerUrl, "SELECT policy_version FROM users WHERE subject = 'bea'")).toEqual([{ policy_version: '1' }]);
-  });
+const BINDING = { source: null, principal: ALICE, filterHash: '', sort: 'edited', target: 'list', targetVersion: '1' };
 
-  it('rises by one when the role changes, and every version is new when the role goes back', async () => {
-    const database = await withPerson('investigator');
-    const seen = [await versionOf(database)];
-    for (const role of ['viewer', 'investigator', null, 'investigator']) {
-      await setRole(database, role);
-      seen.push(await versionOf(database));
-    }
-    expect(seen).toEqual([1, 2, 3, 4, 5]);
-    expect(new Set(seen).size).toBe(seen.length);
-  });
-
-  it('stays when the role is written as it already is, and when anything else changes', async () => {
-    const database = await withPerson('investigator');
-    await setRole(database, 'investigator');
-    await rows(database.ownerUrl, "UPDATE users SET display_name = 'Alice B', updated_at = now() WHERE id = $1", [ALICE]);
-    expect(await versionOf(database)).toBe(1);
-    await setRole(database, 'viewer');
-    await setRole(database, 'viewer');
-    expect(await versionOf(database)).toBe(2);
-  });
-
-  it('is left as it was by a change of role that is rolled back', async () => {
-    const database = await withPerson('investigator');
-    const client = new pg.Client({ connectionString: database.ownerUrl });
-    await client.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query('UPDATE users SET role = $2 WHERE id = $1', [ALICE, 'viewer']);
-      await client.query('ROLLBACK');
-    } finally {
-      await client.end();
-    }
-    expect(await versionOf(database)).toBe(1);
-    expect(await rows(database.ownerUrl, 'SELECT role FROM users WHERE id = $1', [ALICE])).toEqual([{ role: 'investigator' }]);
-  });
-});
-
-describe('the person of a session', () => {
+describe('the policy version of a person who changes role', () => {
   async function lookups(database: TestDatabase) {
     const parsed = parseSessionSettings({});
     if (!parsed.ok) throw new Error('the default limits are invalid');
@@ -98,17 +55,57 @@ describe('the person of a session', () => {
     const store = createSessionStore({ pool, limits: parsed.limits });
     const token = await store.issue(ALICE);
     if (token === undefined) throw new Error('no session was issued');
-    return { lookup: () => store.lookup(token), close: () => pool.end() };
+    const policy = createRolePolicy();
+    return {
+      person: () => store.lookup(token),
+      /** The version the policy gives the person of the next request. */
+      version: async () => {
+        const principal = await store.lookup(token);
+        const decision = principal === undefined ? undefined : await policy.decidePerson?.({ principal });
+        return decision?.allowed === true ? decision.policyVersion : undefined;
+      },
+      close: () => pool.end(),
+    };
   }
 
-  it('is read with its role and its policy version together, and a change shows both at the next request', async () => {
+  it('is read with the role, and a change shows at the next request', async () => {
     const database = await withPerson('investigator');
-    const person = await lookups(database);
-    expect(await person.lookup()).toMatchObject({ id: ALICE, role: 'investigator', policyVersion: 1 });
+    const request = await lookups(database);
+    expect(await request.person()).toEqual({ id: ALICE, displayName: 'Alice', role: 'investigator' });
     await setRole(database, 'viewer');
-    expect(await person.lookup()).toMatchObject({ id: ALICE, role: 'viewer', policyVersion: 2 });
+    expect(await request.person()).toMatchObject({ role: 'viewer' });
     await setRole(database, null);
-    expect(await person.lookup()).toMatchObject({ role: null, policyVersion: 3 });
-    await person.close();
+    expect(await request.person()).toMatchObject({ role: null });
+    expect(await request.version()).toBeUndefined();
+    await request.close();
+  });
+
+  it('refuses a cursor that was issued before the role changed, and a role that goes back admits it again only for the decision it had', async () => {
+    const database = await withPerson('investigator');
+    const request = await lookups(database);
+    const codec = createCursorCodec({ key: new Uint8Array(32).fill(7), clock: () => Date.parse('2026-12-15T12:00:00Z') });
+    const bindingNow = async () => ({ ...BINDING, policyVersion: String(await request.version()) });
+    const cursor = codec.mint(await bindingNow(), { editedKey: 'k', id: 'i' });
+    expect(codec.verify(cursor, await bindingNow())).toEqual({ editedKey: 'k', id: 'i' });
+
+    await setRole(database, 'viewer');
+    expect(() => codec.verify(cursor, { ...BINDING, policyVersion: 'viewer' })).toThrow(expect.objectContaining({ code: 'CURSOR_INVALIDATED' }));
+    expect(await request.version()).toBe('viewer');
+
+    await setRole(database, 'investigator');
+    // the same inputs decide the same: what the cursor was issued under is what the person is decided under now
+    expect(await request.version()).toBe('investigator');
+    expect(codec.verify(cursor, await bindingNow())).toEqual({ editedKey: 'k', id: 'i' });
+    await request.close();
+  });
+
+  it('keeps the version of a person whose other fields change, and of one whose role is written as it is', async () => {
+    const database = await withPerson('investigator');
+    const request = await lookups(database);
+    const before = await request.version();
+    await setRole(database, 'investigator');
+    await rows(database.ownerUrl, "UPDATE users SET display_name = 'Alice B', updated_at = now() WHERE id = $1", [ALICE]);
+    expect(await request.version()).toBe(before);
+    await request.close();
   });
 });

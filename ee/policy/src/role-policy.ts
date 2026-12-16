@@ -15,7 +15,6 @@ export interface RolePolicyOptions {
 }
 
 const REFUSED_NO_ROLE: PolicyDecision = { allowed: false, reason: 'no-role' };
-const REFUSED_NO_VERSION: PolicyDecision = { allowed: false, reason: 'policy-unavailable' };
 
 export function createRolePolicy(options: RolePolicyOptions = {}): PolicyProvider {
   const sensitiveGrantOf = options.sensitiveGrantOf ?? (() => Promise.resolve(false));
@@ -23,7 +22,6 @@ export function createRolePolicy(options: RolePolicyOptions = {}): PolicyProvide
   async function decide(principal: ResolvedPrincipal): Promise<PolicyDecision> {
     const role = principal.role;
     if (role === null) return REFUSED_NO_ROLE;
-    if (principal.policyVersion === undefined) return REFUSED_NO_VERSION;
     const grant = role === 'administrator' ? true : role === 'investigator' && (await sensitiveGrantOf(principal));
     const held = new Set<Capability>(ROLE_CAPABILITIES[role]);
     if (grant) held.add('viewSensitive');
@@ -33,7 +31,7 @@ export function createRolePolicy(options: RolePolicyOptions = {}): PolicyProvide
       sensitiveGrant: grant,
       restrictedEntityTypes: [],
       restrictedRelationshipTypes: [],
-      policyVersion: `r${principal.policyVersion}`,
+      policyVersion: role,
     };
   }
 

@@ -3,13 +3,11 @@ import { describe, expect, it } from 'vitest';
 import type { AuditEvent } from '../seams/seams.js';
 import { gateRequest, harness, LOCAL_PRINCIPAL, TestExecutor, rowsOf } from '../testing/gate.js';
 
-const person = (role: 'administrator' | 'investigator' | 'viewer' | null, policyVersion?: number) => ({ ...LOCAL_PRINCIPAL, role, ...(policyVersion === undefined ? {} : { policyVersion }) });
+const person = (role: 'administrator' | 'investigator' | 'viewer' | null) => ({ ...LOCAL_PRINCIPAL, role });
 
 describe('the gate under the role policy', () => {
-  it.each([
-    ['a person with no role', person(null, 1)],
-    ['a person whose policy version was not read', person('administrator')],
-  ])('refuses %s with ACCESS_DENIED before anything is read from the source', async (_name, principal) => {
+  it('refuses a person with no role with ACCESS_DENIED before anything is read from the source', async () => {
+    const principal = person(null);
     const events: AuditEvent[] = [];
     const executor = new TestExecutor(() => Promise.resolve(rowsOf(1)));
     const { gate } = harness({ executor, seams: { policy: createRolePolicy(), audit: { record: (event) => Promise.resolve(void events.push(event)) } } });
@@ -21,7 +19,7 @@ describe('the gate under the role policy', () => {
   it.each(['administrator', 'investigator', 'viewer'] as const)('lets %s read a source', async (role) => {
     const executor = new TestExecutor(() => Promise.resolve(rowsOf(1)));
     const { gate } = harness({ executor, seams: { policy: createRolePolicy() } });
-    await gate.run(gateRequest({ principal: person(role, 2) }));
+    await gate.run(gateRequest({ principal: person(role) }));
     expect(executor.calls).toHaveLength(1);
   });
 });

@@ -661,19 +661,16 @@ describe('the role a group gives', () => {
     await api.close();
   });
 
-  it('raises the policy version of the person when the refresh changes the role, and leaves it when it does not', async () => {
+  it('shows the role of the refresh to the next request, with the capabilities of that role, and no policy field in the answer', async () => {
     const api = await mapped();
-    const version = async () => (await rows(api.database.ownerUrl, "SELECT policy_version FROM users WHERE subject = 'vik.viewer'"))[0]?.['policy_version'];
     const { session } = await signIn(api, 'vik.viewer');
-    const afterFirst = await version();
-    await signIn(api, 'vik.viewer');
-    expect(await version()).toBe(afterFirst);
-
     await rows(api.database.ownerUrl, "UPDATE users SET role = 'administrator' WHERE subject = 'vik.viewer'");
-    const raisedByHand = await version();
+    expect(((await me(api, session)).json() as { capabilities: string[] }).capabilities).toContain('manageUsers');
     await signIn(api, 'vik.viewer');
-    expect(Number(await version())).toBe(Number(raisedByHand) + 1);
-    expect(((await me(api, session)).json() as { principal: Record<string, unknown> }).principal).not.toHaveProperty('policyVersion');
+    const answer = (await me(api, session)).json() as { principal: Record<string, unknown>; capabilities: string[] };
+    expect(answer.principal).toMatchObject({ role: 'viewer' });
+    expect(answer.capabilities).not.toContain('manageUsers');
+    expect(answer.principal).not.toHaveProperty('policyVersion');
     await api.close();
   });
 
