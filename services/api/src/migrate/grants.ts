@@ -72,9 +72,9 @@ export async function grantMigrationNames(client: pg.PoolClient, role: string): 
   await client.query(`GRANT EXECUTE ON FUNCTION public.applied_preview_migrations() TO ${client.escapeIdentifier(role)}`);
 }
 
-export async function grantEvidencePurge(client: pg.PoolClient, role: string): Promise<void> {
+async function grantFunctionExecute(client: pg.PoolClient, role: string, signatures: readonly string[]): Promise<void> {
   await inTransaction(client, async () => {
-    for (const signature of ['public.evidence_packs_claim(text, timestamptz)', 'public.evidence_packs_purge(text, timestamptz)']) {
+    for (const signature of signatures) {
       const found = await client.query(`SELECT to_regprocedure($1) IS NOT NULL AS found`, [signature]);
       if (found.rows[0]?.found !== true) continue;
       // only the owner and the current application role keep EXECUTE: a role named by an earlier run loses it
@@ -88,6 +88,17 @@ export async function grantEvidencePurge(client: pg.PoolClient, role: string): P
       await client.query(`GRANT EXECUTE ON FUNCTION ${signature} TO ${client.escapeIdentifier(role)}`);
     }
   });
+}
+
+export async function grantEvidencePurge(client: pg.PoolClient, role: string): Promise<void> {
+  await grantFunctionExecute(client, role, ['public.evidence_packs_claim(text, timestamptz)', 'public.evidence_packs_purge(text, timestamptz)']);
+}
+
+const AUDIT_FUNCTIONS = ['public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb)', 'public.audit_create_partition(date)'];
+
+/** The audit functions exist in every install, so this runs after the application migrations whatever the extension does. */
+export async function grantAuditFunctions(client: pg.PoolClient, role: string): Promise<void> {
+  await grantFunctionExecute(client, role, AUDIT_FUNCTIONS);
 }
 
 export async function grantQueue(client: pg.PoolClient, role: string): Promise<void> {

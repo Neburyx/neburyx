@@ -4,7 +4,7 @@ import { Migrator, NO_MIGRATIONS } from 'kysely/migration';
 import pg from 'pg';
 import { connectionCause, isConnectionError, type ConnectionCause } from '../database-errors.js';
 import { createAddressCache, lookupStream } from '../db/lookup.js';
-import { appliedNames, EE_HISTORY_TABLE, EE_LOCK_TABLE, grantDefaultsOnce, grantEvidencePurge, grantMigrationNames, grantQueue, historyTablesExist, protectHistory, roleExists, tableExists } from './grants.js';
+import { appliedNames, EE_HISTORY_TABLE, EE_LOCK_TABLE, grantAuditFunctions, grantDefaultsOnce, grantEvidencePurge, grantMigrationNames, grantQueue, historyTablesExist, protectHistory, roleExists, tableExists } from './grants.js';
 import { sqlFileProvider } from './provider.js';
 
 export interface MigrateOptions {
@@ -114,6 +114,7 @@ async function runPhases(
     const grant = await pool.connect();
     try {
       await grantMigrationNames(grant, options.appRole);
+      await grantAuditFunctions(grant, options.appRole);
     } finally {
       grant.release();
     }
