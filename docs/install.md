@@ -18,7 +18,7 @@ git clone https://github.com/Neburyx/neburyx neburyx
 cd neburyx
 ```
 
-The image is published as `ghcr.io/neburyx/neburyx`. To use it, skip the build below and, in the next section, set `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.1.1` in `.env` in place of `NEBURYX_TAG=local`. Or build the image from the repository, from its root:
+The image is published as `ghcr.io/neburyx/neburyx`. To use it, skip the build below and, in the next section, set `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.2.0` in `.env` in place of `NEBURYX_TAG=local`. Or build the image from the repository, from its root:
 
 ```bash
 docker build -f deploy/docker/Dockerfile -t neburyx:local .
@@ -225,7 +225,7 @@ Set `NEBURYX_TAG` back to the previous tag and run `docker compose up --wait` ag
 
 - Going back one tag is supported. Going back further is not: the command cannot tell how far back an image is, so it accepts any, but compatibility is promised for the previous tag only.
 - A migration file of the older image that is not applied yet but sorts before one that is applied is refused: the run stops, names the file and applies nothing, because it would run after migrations that on every other database run after it.
-- From 0.1.1 the previous tag is 0.1.0, and going back to it is the case that is tested: a deployment with no AI provider key started on 0.1.0, upgraded to 0.1.1 and put back on 0.1.0 keeps its saved work. The enterprise migrations that apply where the AI code is loaded are not part of that test.
+- From 0.2.0 the previous tag is 0.1.0. Going back to it was run by hand for this release: a stack started on 0.1.0 with its own mapping, upgraded to 0.2.0 and put back on 0.1.0 kept its saved work, and the migrate step printed `nothing to apply`. Exports, saved patterns, evidence packs, sign-in accounts and saved property filters were not tried. The 0.1.0 image refuses a mapping that uses keys added since it (for example `description`, `analysis_role`, `screening` and `property_display`): remove them before going back, as [the mapping guide](mapping-guide.md) says for `property_display`.
 
 ## Stop and remove
 
