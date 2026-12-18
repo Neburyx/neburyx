@@ -1,6 +1,6 @@
 # Using Neburyx
 
-What a person sees and can do in the app, and what each part needs from whoever runs it. To open the demo case and follow one investigation step by step, use the [Quickstart](../README.md#quickstart). To set the app up, see [Install](install.md); to switch the AI features on, see [Switch the AI features on](ai-preview.md).
+What a person sees and can do in the app, and what each part needs from whoever runs it. To follow one investigation step by step on made-up data, use [Try Neburyx on demo data](try-with-demo-data.md). To set the app up, see [Install](install.md); to switch the AI features on, see [Switch the AI features on](ai-preview.md).
 
 This page is background. You do not need it to install or start the app. Read it when you want to know what a screen does.
 
@@ -12,7 +12,7 @@ The app reads one source at a time. Neburyx never writes to the source.
 
 The sidebar lists **Home**, **Investigations**, **Assistant**, **Patterns** and **Sources**. The **Help** menu holds **Take the tour**, **Keyboard shortcuts** and links to the documentation and the Quickstart.
 
-- **Home** starts a search. On a fresh install it shows the first-run page instead, and in the demo environment its **Open demo case** button opens the demo investigation.
+- **Home** starts a search. On a fresh install it shows the first-run page instead, and in the demo environment its **Open demo case** button opens the demo investigation. The first-run page also shows while your only source is marked synthetic and you have no investigation; the search page, at `/search` on the same address, is always there, and it starts an investigation from a result.
 - **Investigations** lists your investigations with the source, the last edit (UTC) and the number of entities and relationships. A row's actions menu offers **Open**, **Rename**, **Close**, **Reopen**, **Archive** and **Delete**, depending on the investigation's status. A deleted investigation can be restored for the number of days the operator set ([retention](configuration.md#retention)).
 - **Sources** shows the health of each configured source and what its last check found, including whether the login could be shown to be read-only (`Privileges inspected`, `Write probe, rolled back` or `Not verified`). It never edits a source. **Two read-only messages.** The evidence panel says **Source is read-only**: that means Neburyx only reads, and it is always shown. **Read-only verified: Not verified** on this page means that no check could prove that the *login* cannot write. That is normal on Neo4j Community, which cannot list privileges. To get a proof, give Neburyx a login that can only read: [A login that can only read](install.md#a-login-that-can-only-read).
 - **Patterns** and **Assistant** are described below.

@@ -4,17 +4,17 @@ This guide puts Neburyx Community on your own machine with Docker Compose and co
 
 ## Which path do I take?
 
-Pick one. The first path needs a clone of the repository; the second does not.
+Pick one. You do not need to clone the repository for the first two.
 
 | Path | Who it is for | What it needs | How long |
 |---|---|---|---|
-| **A. Try the demo** on synthetic data | Anyone who wants to see Neburyx work before connecting a graph of their own | Docker, `git` and `openssl`, and **a clone of the repository**: the demo builds its graph loader from it | The release checks hold the build and start to 15 minutes; a start with everything already downloaded took about 35 seconds in our runs |
-| **B. Install on my own Neo4j**, no clone | An analyst or an administrator who has a Neo4j 5 server and a read-only login for it | Docker, `curl` and `openssl`; a Neo4j 5 server; **no clone** | Under a minute once the two images are on your machine; the download depends on your connection |
-| **C. Build from source** | A developer, or a team that builds its own image | Docker, `git` and `openssl`; the clone | The image build took about 40 seconds in one measured run, then the same start as path B |
+| **A. Install on my own Neo4j** (the default), no clone | An analyst or an administrator who has a Neo4j 5 server and a read-only login for it | Docker, `curl` and `openssl`; a Neo4j 5 server; **no clone** | Under a minute once the two images are on your machine; the download depends on your connection |
+| **B. I have no data yet: try Neburyx on demo data**, no clone | Anyone who wants to see Neburyx on data before pointing it at a graph of their own | The install of path A, and a throwaway Neo4j that the page starts for you with one command; **no clone** | About five minutes on top of path A |
+| **C. Build from source** | A developer, or a team that builds its own image | Docker, `git` and `openssl`; **a clone of the repository** | The image build took about 40 seconds in one measured run, then the same start as path A |
 
-- **Path A:** follow the [Quickstart in the README](../README.md#quickstart), or the [demo README](../deploy/demo/README.md). This guide does not repeat it.
-- **Path B:** go on to [Install without cloning the repository](#install-without-cloning-the-repository).
-- **Path C:** go on to [Build from source](#build-from-source).
+- **Path A:** go on to [Install without cloning the repository](#install-without-cloning-the-repository). It is also the way to start path B.
+- **Path B:** do path A, then follow [Try Neburyx on demo data](try-with-demo-data.md). A bigger demo that starts its own graphs needs a clone: [the demo stack](demo-stack.md).
+- **Path C:** go on to [Build from source](#build-from-source). The one command to get the files is `git clone https://github.com/Neburyx/neburyx neburyx`.
 
 ## Words used in this guide
 
@@ -23,13 +23,13 @@ Pick one. The first path needs a clone of the repository; the second does not.
 - **Gate:** the one checkpoint that every read of your Neo4j goes through. It checks, limits and records the read, and it runs only built-in templates and the read-only queries you write in your own mapping folder.
 - **Domain pack:** a ready-made mapping for one kind of graph (for example banking fraud), kept in [`domain-packs`](../domain-packs/README.md). You can copy one and change it.
 - **Investigation:** one saved piece of work on one source: the entity you started from, what you loaded, your filters and your notes.
-- **Compose folder:** the folder that holds `compose.yaml`. It is `neburyx-install` on path B and `deploy/compose` of the clone on path C. **Every command in this guide runs in the Compose folder** unless its step names another folder.
+- **Compose folder:** the folder that holds `compose.yaml`. It is `neburyx-install` on path A and `deploy/compose` of the clone on path C. **Every command in this guide runs in the Compose folder** unless its step names another folder.
 
 ## What you need
 
 - Docker Engine 28 or later with Docker Compose 2.24 or later. Check with `docker version` and `docker compose version`. With an older Engine, other machines on the same network segment can reach a port published on `127.0.0.1`. The settings files in this guide are optional files, which older Compose versions refuse.
 - `openssl`, to make random passwords. macOS and most Linux systems have it. On Windows, use WSL, or make the values by hand as [the copy-and-paste page](compose-template.md) says.
-- Path B: `curl` (the same systems have it). Without it, use [the copy-and-paste page](compose-template.md). Path C: `git`.
+- Path A: `curl` (the same systems have it). Without it, use [the copy-and-paste page](compose-template.md). Path C: `git`.
 - A Neo4j 5 server and a login for it, for the step [Connect your Neo4j](#connect-your-neo4j). You can install and start Neburyx first with no source and add the source afterwards.
 - Port 8080 free on this machine, or another port that you set as `NEBURYX_PORT`.
 - A mapping file that describes your graph. [The domain packs](../domain-packs/README.md) explain how to write one.
@@ -38,7 +38,7 @@ This guide was checked on macOS with Docker Desktop. It was not tried on Windows
 
 ## Install without cloning the repository
 
-Path B. You download four small files, write one settings file, and Compose pulls the published image `ghcr.io/neburyx/neburyx` at tag `0.2.0`. The files are those of the release `v0.2.0`, so they match that image.
+Path A. You download four small files, write one settings file, and Compose pulls the published image `ghcr.io/neburyx/neburyx` at tag `0.2.0`. The files are those of the release `v0.2.0`, so they match that image.
 
 ### Step 1. Download the files
 
@@ -117,49 +117,7 @@ The first start downloads two images, `ghcr.io/neburyx/neburyx:0.2.0` and `postg
 curl http://127.0.0.1:8080/readyz
 ```
 
-**You should see** `{"status":"ready","checks":{"database":"ok","migrations":"ok"},"sources":{"reachable":0,…` and so on. Then open `http://127.0.0.1:8080` in a browser. With the `sources: []` mapping you downloaded, the page is titled "Investigations", carries the tag "No sign-in", says "No source connected" and "No investigations yet". Nothing is wrong: the next sections add your source. If you set `NEBURYX_PORT`, use that port in both places.
-
-## Build from source
-
-Path C. You clone the repository, build the image yourself and run it with the same compose file.
-
-**Run in:** any folder where you want the clone to live. This makes a folder called `neburyx`:
-
-```bash
-git clone https://github.com/Neburyx/neburyx neburyx
-cd neburyx
-```
-
-**Run in:** `neburyx`, the repository root. This builds the image and names it `neburyx`:
-
-```bash
-docker build -f deploy/docker/Dockerfile -t neburyx .
-docker image ls neburyx
-```
-
-**You should see** build output, then a table with one row whose repository is `neburyx` and whose tag is `latest`. The build took about 40 seconds in one measured run.
-
-**Run in:** `neburyx`. This goes to the Compose folder of the clone, makes the mapping file (git ignores it, so your mapping is never committed) and writes the settings file:
-
-```bash
-cd deploy/compose
-cp config/neburyx.example.yaml config/neburyx.yaml
-[ -e .env ] && echo ".env exists; not overwritten" || ( umask 077; cat > .env <<EOF
-NEBURYX_DB_ADMIN_PASSWORD=$(openssl rand -hex 24)
-NEBURYX_DB_MIGRATION_PASSWORD=$(openssl rand -hex 24)
-NEBURYX_DB_APP_PASSWORD=$(openssl rand -hex 24)
-NEBURYX_CURSOR_KEY=$(openssl rand -base64 32)
-EOF
-)
-```
-
-The settings file names no image: Compose then runs the image `neburyx` at the tag `latest`, which is the one you just built. The same refusal to overwrite a `.env` holds as in path B, for the same reason, and the same cursor-key rule.
-
-To fill `.env` in by hand instead of the command above, run `cp .env.example .env` and `chmod 600 .env` in the Compose folder, then make the values with `openssl rand -hex 24` (run it three times, one for each password; letters and digits only, because the passwords are put into connection strings) and `openssl rand -base64 32` (the cursor key). Leave `NEBURYX_IMAGE` and `NEBURYX_TAG` commented out, as the file has them.
-
-Then run steps 3 and 4 of path B above, in `neburyx/deploy/compose`. Without the build, or with the image under another name, Compose says it cannot find `neburyx:latest`.
-
-To run the published image from a clone instead, skip the build and add `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.2.0` to `.env`.
+**You should see** `{"status":"ready","checks":{"database":"ok","migrations":"ok"},"sources":{"reachable":0,…` and so on. Then open `http://127.0.0.1:8080` in a browser. With the `sources: []` mapping you downloaded, the page is titled "Investigations", carries the tag "No sign-in", says "No source connected" and "No investigations yet". Nothing is wrong: the next sections add your source. If you have no Neo4j of your own yet, go on with [Try Neburyx on demo data](try-with-demo-data.md) instead. If you set `NEBURYX_PORT`, use that port in both places.
 
 ## Loopback only
 
@@ -311,11 +269,57 @@ retention:
 
 The defaults are 30 and 7 days, and each takes 1 to 365. A value that is out of range or of the wrong type stops the API at start and names the key. A change applies to what is deleted after the API restarts. See [configuration.md](configuration.md).
 
+## Try it on demo data (path B)
+
+You have installed Neburyx and have no Neo4j of your own to connect yet. [Try Neburyx on demo data](try-with-demo-data.md) starts a throwaway Neo4j with one command, loads a few hundred synthetic nodes into it with one script, points the install you just made at it and walks you through an investigation. It needs no clone. It changes nothing in your own Neo4j, because it does not touch it.
+
+## Build from source
+
+Path C. You clone the repository, build the image yourself and run it with the same compose file.
+
+**Run in:** any folder where you want the clone to live. This makes a folder called `neburyx`:
+
+```bash
+git clone https://github.com/Neburyx/neburyx neburyx
+cd neburyx
+```
+
+**Run in:** `neburyx`, the repository root. This builds the image and names it `neburyx`:
+
+```bash
+docker build -f deploy/docker/Dockerfile -t neburyx .
+docker image ls neburyx
+```
+
+**You should see** build output, then a table with one row whose repository is `neburyx` and whose tag is `latest`. The build took about 40 seconds in one measured run.
+
+**Run in:** `neburyx`. This goes to the Compose folder of the clone, makes the mapping file (git ignores it, so your mapping is never committed) and writes the settings file:
+
+```bash
+cd deploy/compose
+cp config/neburyx.example.yaml config/neburyx.yaml
+[ -e .env ] && echo ".env exists; not overwritten" || ( umask 077; cat > .env <<EOF
+NEBURYX_DB_ADMIN_PASSWORD=$(openssl rand -hex 24)
+NEBURYX_DB_MIGRATION_PASSWORD=$(openssl rand -hex 24)
+NEBURYX_DB_APP_PASSWORD=$(openssl rand -hex 24)
+NEBURYX_CURSOR_KEY=$(openssl rand -base64 32)
+EOF
+)
+```
+
+The settings file names no image: Compose then runs the image `neburyx` at the tag `latest`, which is the one you just built. The same refusal to overwrite a `.env` holds as in path A, for the same reason, and the same cursor-key rule.
+
+To fill `.env` in by hand instead of the command above, run `cp .env.example .env` and `chmod 600 .env` in the Compose folder, then make the values with `openssl rand -hex 24` (run it three times, one for each password; letters and digits only, because the passwords are put into connection strings) and `openssl rand -base64 32` (the cursor key). Leave `NEBURYX_IMAGE` and `NEBURYX_TAG` commented out, as the file has them.
+
+Then run steps 3 and 4 of path A above, in `neburyx/deploy/compose`. Without the build, or with the image under another name, Compose says it cannot find `neburyx:latest`.
+
+To run the published image from a clone instead, skip the build and add `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.2.0` to `.env`.
+
 ## Upgrade
 
 **Run in:** the Compose folder.
 
-*Path B (published image).* Each release has its own tag. To upgrade to a newer one, download `compose.yaml` of that release again (the same address as in step 1 with the new tag in place of `v0.2.0`; the other files of the folder stay as they are), set `NEBURYX_TAG` in `.env` to the new tag without the `v`, and run:
+*Path A (published image).* Each release has its own tag. To upgrade to a newer one, download `compose.yaml` of that release again (the same address as in step 1 with the new tag in place of `v0.2.0`; the other files of the folder stay as they are), set `NEBURYX_TAG` in `.env` to the new tag without the `v`, and run:
 
 ```bash
 docker compose up --wait
@@ -327,7 +331,7 @@ The database migrations run before the API starts. Where the AI code is loaded (
 
 ## Roll back by one tag
 
-**Run in:** the Compose folder. Set `NEBURYX_TAG` back to the previous tag (on path B, put the `compose.yaml` of that release back too) and run `docker compose up --wait` again. The older image's migrate step accepts a database that has migrations it does not ship: it applies only what is pending, prints `nothing to apply` when nothing is, and never undoes a migration.
+**Run in:** the Compose folder. Set `NEBURYX_TAG` back to the previous tag (on path A, put the `compose.yaml` of that release back too) and run `docker compose up --wait` again. The older image's migrate step accepts a database that has migrations it does not ship: it applies only what is pending, prints `nothing to apply` when nothing is, and never undoes a migration.
 
 - Going back one tag is supported. Going back further is not: the command cannot tell how far back an image is, so it accepts any, but compatibility is promised for the previous tag only.
 - A migration file of the older image that is not applied yet but sorts before one that is applied is refused: the run stops, names the file and applies nothing, because it would run after migrations that on every other database run after it.
@@ -343,7 +347,7 @@ Run each fix in the Compose folder.
 | `up` stops with `set NEBURYX_… in the .env file` | `.env` is missing or a value is empty. Compose reads `.env` from the folder you run it in: change to the Compose folder, and write `.env` as in step 2. |
 | `up` stops and names a service after a setting, such as `NEBURYX_CURSOR_KEY-base64-of-at-least-32-bytes` | That setting breaks its rule. Run `docker compose logs` with the service's name: it says what is wrong and how to make a valid value. |
 | The `db` service keeps restarting (`exited with code 126`), its log says `bad interpreter: Permission denied`, and `migrate` says `the database could not be reached` | The file `initdb/10-roles.sh` is not executable. Run `chmod +x initdb/10-roles.sh`, then `docker compose down -v` (this removes the half-made database, which holds nothing yet) and `docker compose up --wait`. Running `up` again alone does not help: the database was already half made. |
-| `pull access denied` or `manifest unknown` for the image | On path B, check `NEBURYX_IMAGE` and `NEBURYX_TAG` in `.env` against step 2. On path C, the image was not built, or has another name: build it as above. |
+| `pull access denied` or `manifest unknown` for the image | On path A, check `NEBURYX_IMAGE` and `NEBURYX_TAG` in `.env` against step 2. On path C, the image was not built, or has another name: build it as above. |
 | Port 8080 is in use | Set `NEBURYX_PORT` in `.env` to a free port, run `docker compose up --wait` again and open that port. |
 | `up` refuses the optional settings file, or an option it does not know | Your Compose is older than 2.24. Upgrade Docker Compose. |
 | A service did not become healthy | `docker compose ps` shows which one; `docker compose logs api`, with that service's name in place of `api`, says why. |
