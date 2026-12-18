@@ -4,6 +4,10 @@ An analyst can ask for one outside check of a value in an investigation. This is
 
 `NEBURYX_LOOKUP_CONFIG` is an absolute path to a YAML file the API can read. Unset (or empty), no destination is offered. A relative path, a missing or unreadable file, or a fault in the file is refused when the API starts, with one line that names the destination (by its `id`, or by its number in the list) and the problem, never a value, and exit code 1. The file is read once, at start; to change it, restart the API.
 
+## With Docker Compose
+
+The shipped `deploy/compose/compose.yaml` does not pass `NEBURYX_LOOKUP_CONFIG` by name, and the `api` container sees only two folders of the host: the mapping folder `config/` (or the folder `NEBURYX_CONFIG_DIR` names), read-only at `/etc/neburyx`, and the `neburyx-exports` volume at `/data/exports`. So save the file under `config/`, for example as `config/lookup.yaml`, and add the line `NEBURYX_LOOKUP_CONFIG=/etc/neburyx/lookup.yaml` to `source.env` next to `compose.yaml` (mode 0600, never committed; the `api` and `migrate` services read it). The path is the one inside the container. Put the variable each destination's `credentialEnv` names in `source.env` too, as `LOOKUP_ONE_KEY=<the key>`. The API runs as the user `node` (uid 1000) in the container, so the file must be readable by that user: on Linux a file that another user made with mode 0600 cannot be read by uid 1000, so give it to that user (`sudo chown 1000 config/lookup.yaml`) or make it readable to others. Then run `docker compose up --wait --force-recreate api` from `deploy/compose` to recreate the application with the new settings.
+
 ## The file
 
 ```yaml

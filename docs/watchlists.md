@@ -8,6 +8,10 @@ An operator can give the API lists of names and identifiers to screen against. T
 
 The folder holds list files and one approval file, `approved-lists.yaml`.
 
+### With Docker Compose
+
+The shipped `deploy/compose/compose.yaml` does not pass `NEBURYX_WATCHLISTS_FOLDER` by name, and the `api` container sees only two folders of the host: the mapping folder `config/` (or the folder `NEBURYX_CONFIG_DIR` names), read-only at `/etc/neburyx`, and the `neburyx-exports` volume at `/data/exports`. So put the lists in a folder under `config/`, for example `config/watchlists/`, and add the line `NEBURYX_WATCHLISTS_FOLDER=/etc/neburyx/watchlists` to `source.env` next to `compose.yaml` (mode 0600, never committed; the `api` and `migrate` services read it). The path is the one inside the container. The API runs as the user `node` (uid 1000) in the container, so the folder must be readable and searchable by that user, and every file in it readable: on Linux a file that another user made with mode 0600 cannot be read by uid 1000, so give it to that user (`sudo chown 1000 <file>`) or make it readable to others. Then run `docker compose up --wait --force-recreate api` from `deploy/compose` to recreate the application with the new setting.
+
 ## A list file
 
 A list file is one JSON file in the shape of the screening library `@neburyx-kit/screening`: a `listId`, a `version`, a `provenance` (`source` text and an optional `publishedAt` date as `YYYY-MM-DD`) and `entries`, each with an `entryId`, one to 20 `names`, up to 20 `identifiers` (a `kind` and a `value`) and an optional `category`. The library's README is the definition of the shape and its limits: at most 100000 entries in a list, a name or identifier value of at most 256 characters. A list over a limit is refused, never cut short.
@@ -65,6 +69,10 @@ An approved list that is invalid stops the API from starting, with one plain lin
 | `file-missing`, `file-unreadable`, `file-too-large` | The approval file names a file that is not in the folder (a link is not followed), that the API cannot read, or that is over its limit |
 | `duplicate-list-id` | Two approved files hold one list ID |
 | `invalid-approval`, `invalid-file-name`, `duplicate-approval`, `too-many-lists` | The approval file is not valid YAML or has a wrong entry, names a file with a path, repeats a file, or names more lists than the maximum |
+
+## Where the lists are used
+
+The approved lists are what the assistant screens against. In a turn of the assistant (see [AI preview](ai-preview.md#the-assistant)), the model is offered the screening step only where the assistant is on (it needs an AI provider key), the turn is in an investigation, at least one list is approved, and the source's mapping has `screening` roles that say which properties of an entity type carry a name or an identifier ([Screening roles](mapping-guide.md#screening-roles)). The assistant's settings `NEBURYX_ASSISTANT_SCREENING_COMPARISONS` and `NEBURYX_ASSISTANT_SCREENING_MATCHES` bound one screening. A finished screening is answered by `GET /v1/investigations/{id}/screenings/{screeningId}` to the person who ran it ([AI preview](ai-preview.md) describes the answer). Without the assistant no part of the product screens against the lists; `GET /v1/watchlists` below only describes them.
 
 ## What an investigator sees
 

@@ -16,7 +16,7 @@ An expansion is atomic. If any of its reads times out, the answer holds no page 
 
 ## What a person sees
 
-The status banner shows **Timed out**, with the source's name and the limit ("did not answer within 5 s"), the line "Loaded graph and filters preserved; nothing was merged", and **Retry**, which sends the same request again. The loaded graph, the filters, the selection and the draft are as they were. Search shows a timeout in its own results, as before.
+The status banner shows **Timed out**, with the source's name and the limit ("did not answer within 5 s"), the line "Loaded graph and filters preserved; nothing was merged", and **Retry**, which sends the same request again. The loaded graph, the filters, the selection and the draft are as they were. Search shows a timeout in its own results.
 
 If the person cancels a request, the banner shows Cancelled even if a timeout answer arrives afterwards. See [cancellation.md](cancellation.md).
 

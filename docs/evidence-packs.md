@@ -1,6 +1,6 @@
 # Evidence packs
 
-An evidence pack is a signed zip of the evidence behind an investigation: a manifest, the elements, the evidence and the queries that read them, and a checksum list with its signature. This page covers what turns packs on, what the application does with one setting or none, where a stored pack lives and what a refused call answers. The pack format and the `neburyx verify-pack` command are in [technical-architecture.md](technical-architecture.md).
+An evidence pack is a signed zip of the evidence behind an investigation: a manifest, the elements, the evidence and the queries that read them, and a checksum list with its signature. This page covers what turns packs on, what the application does with one setting or none, where a stored pack lives and what a refused call answers. The pack format and the `neburyx verify-pack` command are in [Checking a pack offline](#checking-a-pack-offline), at the end of this page.
 
 ## What turns packs on
 
@@ -10,6 +10,13 @@ Packs are on when both settings are given and good. Neither is part of the mappi
 |---|---|---|
 | `NEBURYX_EVIDENCE_SIGNING_KEY_FILE` | The absolute path of a file that holds an Ed25519 private key in PKCS#8 PEM form. The file must be readable by its owner only: a file mounted as a secret needs mode 0400 or 0600. | Together with the store folder. The key is read when the application starts and its text is never written to a log, a message or a record. |
 | `NEBURYX_EVIDENCE_STORE_DIR` | The absolute path of an existing folder that the application can write. Each pack is kept in it as one file named from the pack's id, written once, never replaced and set read-only for its owner. | Together with the signing key. The application creates no folder and writes nothing at start. |
+
+### With Docker Compose
+
+The shipped `deploy/compose/compose.yaml` does not pass either variable by name. The `api` and `migrate` services read the optional file `source.env` next to `compose.yaml` (mode 0600, never committed), so a line `NAME=value` there reaches both. The `api` container sees only two folders of the host: the mapping folder `config/` (or the folder `NEBURYX_CONFIG_DIR` names), read-only at `/etc/neburyx`, and the `neburyx-exports` volume at `/data/exports`, the folder of the export files.
+
+- **The key** can sit under `config/`, for example as `config/evidence-signing.pem`, named by its path in the container: `NEBURYX_EVIDENCE_SIGNING_KEY_FILE=/etc/neburyx/evidence-signing.pem`. The API runs as the user `node` (uid 1000) in the container, and the key must be readable by that user and by nobody else: mode 0600 or 0400 (the owner is not checked, but the process must be able to read the file). On Linux, a file another user made with mode 0600 cannot be read by uid 1000: give it to that user with `sudo chown 1000 config/evidence-signing.pem`. The same holds for a key mounted as a secret.
+- **The store folder** must exist and be writable by uid 1000. The shipped compose file mounts no writable folder for packs (its one writable mount is the export volume), and the application creates no folder, so **packs cannot be turned on with the shipped compose file alone**. You need a compose override file of your own that mounts a writable folder into the `api` service, with `NEBURYX_EVIDENCE_STORE_DIR` set to its path in the container. No such override ships with the repository.
 
 Each pack's record (id, investigation, source, who made it and when, size, the hash of its checksum list) is kept in the database table `evidence_packs`, created by `neburyx migrate`. The table cannot be changed: a row is written once and no ordinary update, delete or truncate is allowed, for any role, the owner included. The one removal is the retention purge: when `retention.evidence_packs_days` is set (see [configuration](configuration.md#retention)), a daily task removes each pack created longer ago than that, and the database allows the removal only when an `evidence.pack.purge` audit event for the pack was written in the same transaction; the pack's file is removed after the commit. With the setting unset, nothing is ever removed. The purge needs an application database login that is neither the owner of the `evidence_packs` table (the login that ran `neburyx migrate`) nor a member of that owner role. When the period is set and the application login is the owner or a member of it, no pack is removed and, when the evidence feature is loaded, the start logs one warning. These protections cover ordinary statements: a login that owns the database can still drop the trigger or the table.
 
@@ -30,7 +37,7 @@ A call that needs the store and cannot have it answers the error `EVIDENCE_UNAVA
 
 ## Where a pack is read back
 
-A pack read from the store is checked before any byte is returned: its file must be there, have the recorded size, hold a checksum list that hashes to the recorded value, and hold exactly the files that list names, each with its listed hash. The size is checked before the file is read (a file of another size is never read), the read stops one byte past the recorded size, and the whole file, signature and zip container included, must hash to the value kept with the record when the pack was stored, so a change to any byte of the stored file is found. A stored pack that fails the check is refused with an integrity error and returns nothing. An append is refused as invalid when the hash given is not the hash of the pack's checksum list, or the fields do not fit (the time is an ISO 8601 UTC time with milliseconds).
+A pack read from the store is checked before any byte is returned: its file must be there, have the recorded size, hold a checksum list that hashes to the recorded value, and hold exactly the files that list names, each with its listed hash. The size is checked before the file is read (a file of another size is never read), the read stops one byte past the recorded size, and the whole file, signature and zip container included, must hash to the value kept with the record when the pack was stored, so a change to any byte of the stored file is found. A stored pack that fails the check is refused with an integrity error and returns nothing. When a pack is stored, the store refuses its record when the hash given is not the hash of the pack's checksum list or a field does not fit (the time is an ISO 8601 UTC time with milliseconds); the capture then keeps nothing.
 
 ## Capturing a pack
 
@@ -86,6 +93,19 @@ A pack and its audit event are stored in one database transaction: the record an
 
 A pack made before these fields existed has none of them and still verifies; a verifier built before them does not read a pack that has them.
 
+## Listing packs
+
+Two routes list the packs a person made, newest first:
+
+- `GET /v1/evidence-packs`: the caller's own packs.
+- `GET /v1/investigations/{id}/evidence-packs`: the caller's own packs of one investigation. An investigation that is not the caller's, is deleted or whose source changed is `404 NOT_FOUND`.
+
+Only an Administrator or an Investigator sees packs; for a Viewer the list is empty. A pack is listed only while its investigation is the caller's, not deleted, on a source the caller may read and as the investigation left it. Neither route reads a source or a pack file. With packs off the answer is `503 EVIDENCE_UNAVAILABLE` with the reason of the status route.
+
+Paging is as for every list ([API conventions](api-conventions.md)): `limit` is 25 by default and at most 100 (above 100 is `QUERY_BUDGET_EXCEEDED`, a value that is not a whole number of at least 1 is `INVALID_REQUEST`), and `cursor` is the `nextCursor` of the page before. A page may hold fewer items than asked for, even none, while `nextCursor` is not `null`. The first page has a `count` of the packs it holds, `exact` when it reached the end of the person's packs and `lowerBound` otherwise.
+
+Each item has `packId`, `investigationId`, the investigation's `title` and `ref`, `sourceId`, `createdAtUtc`, `createdBy` (the caller's own name), `sizeBytes`, `retentionUntilUtc` (the creation time plus `retention.evidence_packs_days`; absent when that is unset) and `signature`: `signed`, or `stored-copy-changed` once a read or a download found that the stored file no longer matches what was stored. The list never holds anything from inside a pack.
+
 ## Reading and downloading a stored pack
 
 Two routes serve a stored pack to a signed-in Administrator or Investigator. Neither takes a query, and neither reads a source or runs a query.
@@ -95,11 +115,11 @@ Two routes serve a stored pack to a signed-in Administrator or Investigator. Nei
 
 Both answers carry `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. `status` is not a pack id: `/v1/evidence-packs/status` is the availability route above, and `/v1/evidence-packs/status/download` is `400 INVALID_REQUEST`.
 
-**A saved link grants no access.** The address of a pack carries nothing that proves anything, and every call is checked again, whatever happened before. The same address that worked yesterday is refused today if the person lost the grant on the source, is now a Viewer, no longer owns the investigation, or the source or the policy version is no longer what it was when the pack was captured. A pack does not expire on its own; retention is separate.
+**A saved link grants no access.** The address of a pack carries nothing that proves anything, and every call is checked again, whatever happened before. The same address that worked yesterday is refused today if the person may no longer read the source, is now a Viewer, no longer owns the investigation, or the source or the policy version is no longer what it was when the pack was captured. A pack does not expire on its own; retention is separate.
 
 **What a pack is served against.** A pack records, when it is captured, a hash of the identity of the source it was read from (the address and database of the source, the same value an export records; the record keeps the hash, never the address) and the policy version text exactly as the application gave it. A pack is served only while the source still has that identity and the policy version is still that text, so a source that was pointed at another database since is no longer the source the pack describes, even though its name is the same. A pack made before these values were kept is not served.
 
-**The checks, in order.** Packs are on; the application can check access at all; the pack exists; the investigation is the person's and belongs to the pack's source; the person still has the grant on the source and may still read packs; the source and the policy version are those the pack was captured under; then the stored file is read once and checked as described above, together with its signature (when the pack was signed by the key the application holds now), its checksum list, its manifest, and that the manifest names the same pack, investigation and source as the record. Only then is the event of the read or the download stored, and only then is anything sent. A pack signed by a key the application no longer holds is still served when it is otherwise untouched; the offline check below with the old public key is what proves its signature.
+**The checks, in order.** Packs are on; the application can check access at all; the pack exists; the investigation is the person's and belongs to the pack's source; the person may still read the source and may still read packs; the source and the policy version are those the pack was captured under; then the stored file is read once and checked as described above, together with its signature (when the pack was signed by the key the application holds now), its checksum list, its manifest, and that the manifest names the same pack, investigation and source as the record. Only then is the event of the read or the download stored, and only then is anything sent. A pack signed by a key the application no longer holds is still served when it is otherwise untouched; the offline check below with the old public key is what proves its signature.
 
 **Answers.**
 
@@ -107,7 +127,7 @@ Both answers carry `Cache-Control: no-store` and `X-Content-Type-Options: nosnif
 |---|---|
 | `200` | The pack is whole and the person's access holds. The event is stored first. |
 | `400 INVALID_REQUEST` | The id is not a pack id, or a query was sent. |
-| `403 ACCESS_DENIED`, reason `pack-access-changed` | The person's access changed: the grant, the role or the policy version, or the application cannot tell. The answer never says which. |
+| `403 ACCESS_DENIED`, reason `pack-access-changed` | The person's access changed: access to the source, the role or the policy version, or the application cannot tell. The answer never says which. |
 | `403 ACCESS_DENIED`, reason `pack-source-changed` | The source is no longer the one the pack was captured from, was removed, or the pack was made before its source identity was kept. |
 | `404 NOT_FOUND` | No such pack of this person: an unknown id, a pack of another person's investigation and a pack of a deleted investigation are one answer. |
 | `500 EVIDENCE_PACK_DAMAGED` | The stored file no longer matches what was stored. It has no details, is not retryable, and nothing of the file is sent. The stored file is left as it is. |
@@ -120,7 +140,7 @@ Both answers carry `Cache-Control: no-store` and `X-Content-Type-Options: nosnif
 
 ### The picture of the view
 
-A capture may carry the picture of the view as the browser drew it. The request's optional `viewImage` is the base64 text of a PNG: the standard alphabet, `=` padding, no line breaks and no `data:` prefix, at most 11,184,812 characters. The route takes a body of up to 12 MiB (`12582912` bytes); every other route keeps the application's default.
+A capture may carry the picture of the view as the browser drew it. The request's optional `viewImage` is the base64 text of a PNG: the standard alphabet, `=` padding, no line breaks and no `data:` prefix, at most 11,184,812 characters. The capture route takes a body of up to 12 MiB (`12582912` bytes). Other routes keep their own limits: 1 MiB by default, with a few routes that set another (the draft of an investigation, for one; see [API conventions](api-conventions.md)).
 
 The server checks the PNG's structure and bounds, never its content, and never decodes or inflates the image data:
 
@@ -161,6 +181,7 @@ The manifest fields a reviewer reads:
 - `objects`: the files the pack holds besides the manifest, with their media types; `absent` says when the picture was not drawn.
 - `retention`: the retention class and the legal-hold flag.
 - `signingKeyId`: the SHA-256 of the DER form of the public key that signed the pack.
+- `generator`: what made the pack, as `neburyxVersion`. The application writes `unversioned` there; a pack does not record the product version that made it.
 - `notice`: the statement that a pack is not a legal archive.
 
 ### The command

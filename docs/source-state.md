@@ -19,9 +19,9 @@ The rule is applied in two places, and a third write is an observation:
 
 A ping that could not reach the source sets `unavailable` with the sentence of the failure, unless a check was stored after the ping's read began. A change to a source's connection or mapping resets its state to `unknown` until a check for the new one is stored.
 
-## What changed for a single copy
+## A single copy after a restart
 
-After a restart whose start-up check could not reach the source, the last stored state for the same connection and mapping is shown again once a ping reaches the source. Earlier it stayed `unknown` until a new check. A fresh install, a changed mapping or connection, and a source that was never reached still show `unknown`.
+After a restart whose start-up check could not reach the source, the last stored state for the same connection and mapping is shown again once a ping reaches the source; no new check is needed for that. A fresh install, a changed mapping or connection, and a source that was never reached show `unknown`.
 
 ## What is not shared
 
@@ -41,7 +41,8 @@ Each API copy writes the lines below. None holds a password, a server message or
 | `source.ping_outcome` | `warn` | `sourceId`, `outcome: unreachable`, `failure` | The ping did not reach the source. `failure` is `unreachable`, `authentication`, `credentials`, `database`, `refused` or `timeout`, the same kinds as the sentences on the Sources page. |
 | `source.ping_outcome` | `info`, then `warn` once | `sourceId`, `outcome: skipped`, `cause` | The ping said nothing about the source, for example because its read slots were busy (`cause` is the error code and tag, such as `SOURCE_UNAVAILABLE:pool-full`). A skipped ping changes no state. The second skipped tick in a row writes the `warn` line; later ones write nothing. |
 | `source.sign_in_refused` | `warn` | `sourceId`, `serverCode` | Written for every read that is refused at sign-in, so once per ping and once per check while the refusal lasts. A read was refused at sign-in. `Neo.ClientError.Security.AuthenticationRateLimit` means the server is locking the login after failed sign-ins and the lock ends by itself after the server's lock time; `Neo.ClientError.Security.Unauthorized` means the user name or password is wrong; `Neo.ClientError.Security.CredentialsExpired` means the password must be changed on the server. |
-| `source.first_contact_check` | `info` for `pass`, `warn` otherwise | `sourceId`, `outcome`, `failure` when the server did not answer | Written each time that check ends. The full check runs after a ping reached a source with no settled check since the start, on every tick while it keeps being refused. A refused check stores its own state, which the next ping that reaches the source replaces. |
+| `source.first_contact_check` | `info` for `pass`, `warn` otherwise | `sourceId`, `outcome`, `failure` when the server did not answer | Written each time that check ends. The full check runs after a ping reached a source with no check since the start that reached it. A check that ends without reaching the source (refused) stores its own state, which the next ping that reaches the source replaces, and the check runs again on the next tick that reaches the source. |
+| `source.first_contact_failed` | `warn` | `sourceId` | That check did not settle: it failed before a result was stored, and nothing is stored. The next attempt waits twice as many ticks as the one before (the next tick, then 2, 4, 8 and so on), at most 10 minutes apart. |
 | `source.ping_overlap` | `warn` | none | Written once for a ping run that had not ended when the next one was due, however many ticks follow. |
 
 `source.ping_outcome` is written only when the outcome differs from the tick before (a source skipped on several ticks in a row writes two lines), so a source that stays unavailable for an hour shows its first `source.ping_outcome` line and no more of them.

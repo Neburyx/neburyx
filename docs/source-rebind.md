@@ -26,4 +26,10 @@ On a terminal the command asks for the source ID again instead of taking `--conf
 
 Then it sets the stored hash of every investigation of that source to the new one and prints the source ID and how many it changed. It reads nothing from the source, prints no address, login, database name or hash, and writes nothing else. There is no endpoint for it. Running it again changes nothing.
 
+What the command does not restore:
+
+- **Exports** made before the change keep the hash of the old connection. Their download is refused with `ACCESS_DENIED` and the reason `export-source-changed`, and the file is deleted. The person exports again.
+- **Evidence packs** made before the change keep the hash of the old connection too. A read or download is refused with `ACCESS_DENIED` and the reason `pack-source-changed`; the stored pack stays until retention removes it. The person makes a new pack.
+- **A saved checked list** is not refused: while the source is re-pointed it shows only its states, reasons and fixed figures, and after the command it is judged as any saved list is: shown in full when the policy and the mapping it was saved under are still the source's, its references read again through the gate for the reader.
+
 A hash cannot prove that two databases hold the same graph. The command asks the operator to retype the ID and to have tested the new connection; the decision that the new database is the same source stays with the operator.
