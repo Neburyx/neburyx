@@ -293,14 +293,21 @@ describe('the Heavy operation banner', () => {
     const r = rig();
     await start(r, count(1240, 'estimated'));
     expect(within(region()).getByText('Estimated ~1,240 matches · warning threshold 500')).toBeTruthy();
-    expect(within(region()).getByText(/The estimate counts all dates\. This ask reads the last 7 days for relationship types with a date, so fewer may load\./)).toBeTruthy();
+    expect(within(region()).getByText(/The estimate counts all dates\. This ask reads the last 7 days for the relationship types that have an observed time, and the others are not limited by time, so fewer may load\./)).toBeTruthy();
+  });
+
+  it('names an explicit range of UTC dates as the window the ask reads', async () => {
+    const r = rig();
+    r.expand.setWindow(n1, { from: '2026-10-21', to: '2026-10-28' });
+    await start(r);
+    expect(within(region()).getByText(/This ask reads 21 Oct 2026 to 28 Oct 2026 UTC for the relationship types that have an observed time/)).toBeTruthy();
   });
 
   it('names the window the person chose, and says nothing of one for all time', async () => {
     const r = rig();
     r.expand.setWindow(n1, { days: 30 });
     await start(r);
-    expect(within(region()).getByText(/This ask reads the last 30 days for relationship types with a date/)).toBeTruthy();
+    expect(within(region()).getByText(/This ask reads the last 30 days for the relationship types that have an observed time/)).toBeTruthy();
     cleanup();
     const all = rig();
     all.expand.setWindow(n1, 'all');
