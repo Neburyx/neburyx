@@ -7,7 +7,7 @@ This page holds every file the Community install needs, in full, for a reader wh
 **What to do.**
 
 1. Make a folder anywhere, for example `neburyx-install` in your home folder. This page calls it the Compose folder.
-2. Save each of the first three blocks below in it, under the name in its heading, in the sub-folder the heading names. Use a plain-text editor, not a word processor. On macOS or Linux, run `chmod +x initdb/10-roles.sh` in the Compose folder afterwards.
+2. Save each of the first three blocks below in it, under the name in its heading, in the sub-folder the heading names. Use a plain-text editor, not a word processor.
 3. Write the settings file by **one** of two routes. Either follow [Install on your own Neo4j](install.md#step-2-write-the-settings-file) from step 2 on, which writes `.env` with random passwords for you (this needs `openssl`); or, without `openssl`'s help, save the fourth block as `.env` and replace each value that says `REPLACE` as that block says, then start with `docker compose up --wait` and check as [step 4](install.md#step-4-check-that-it-is-ready) says. Do not do both: the command of step 2 leaves an existing `.env` alone.
 
 The blocks are checked against the files of the repository by a test, so they are the files of the release that [Install](install.md#install-without-cloning-the-repository) names.
@@ -185,21 +185,17 @@ volumes:
   neburyx-exports:
 ```
 
-## 2. `initdb/10-roles.sh`
+## 2. `initdb/10-roles.sql`
 
-Save as `10-roles.sh` in a sub-folder called `initdb` of the Compose folder. **Change nothing.** It makes the two database roles the first time the database starts. On macOS or Linux, run `chmod +x initdb/10-roles.sh` in the Compose folder after you save it.
+Save as `10-roles.sql` in a sub-folder called `initdb` of the Compose folder. **Change nothing.** It makes the two database roles the first time the database starts. The file is plain text that the database reads; it need not be made executable.
 
-```sh
-#!/bin/sh
-set -eu
+```sql
+\getenv migration_password NEBURYX_DB_MIGRATION_PASSWORD
+\getenv app_password NEBURYX_DB_APP_PASSWORD
 
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
-  -v migration_password="$NEBURYX_DB_MIGRATION_PASSWORD" \
-  -v app_password="$NEBURYX_DB_APP_PASSWORD" <<'SQL'
 CREATE ROLE neburyx_migrate LOGIN PASSWORD :'migration_password';
 CREATE ROLE neburyx_app LOGIN PASSWORD :'app_password';
 CREATE DATABASE neburyx OWNER neburyx_migrate;
-SQL
 ```
 
 ## 3. `config/neburyx.yaml`

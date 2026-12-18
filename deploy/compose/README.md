@@ -4,7 +4,7 @@ The Community install: the Neburyx image and a Postgres container, reachable onl
 
 ## Install
 
-Both ways use the same three files of this folder: `compose.yaml`, `initdb/10-roles.sh` and `config/neburyx.example.yaml`.
+Both ways use the same three files of this folder: `compose.yaml`, `initdb/10-roles.sql` and `config/neburyx.example.yaml`.
 
 - **Without cloning the repository:** follow [Install without cloning](../../docs/install.md#install-without-cloning-the-repository). It downloads those three files, pinned to a release, and runs the published image. [The page of copies](../../docs/compose-template.md) holds the files in full, to copy and paste instead.
 - **From a clone:** follow [Build from source](../../docs/install.md#build-from-source). It builds the image with `docker build -f deploy/docker/Dockerfile -t neburyx .` from the repository root and runs it from this folder.

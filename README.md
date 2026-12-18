@@ -71,7 +71,7 @@ can read: each of the three roles can read every source.
 
 Path A in short; [the install guide](docs/install.md#install-without-cloning-the-repository) gives each step with the folder to run it in and what you should see. You need Docker, `curl` and `openssl`, a Neo4j 5 server and a read-only login for it. **You do not clone the repository.** The guide has you:
 
-1. download three small files of the release (`compose.yaml`, `initdb/10-roles.sh` and `config/neburyx.yaml`, each from an address pinned to a release tag) into a new folder, with one block of `curl` lines;
+1. download three small files of the release (`compose.yaml`, `initdb/10-roles.sql` and `config/neburyx.yaml`, each from an address pinned to a release tag) into a new folder, with one block of `curl` lines;
 2. write a `.env` file with random passwords and the published image `ghcr.io/neburyx/neburyx`, with one command;
 3. start it with `docker compose up --wait` and check `http://127.0.0.1:8080/readyz`;
 4. add your Neo4j to the mapping and check it with `test-source`.

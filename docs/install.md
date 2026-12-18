@@ -48,9 +48,9 @@ Path A. You download three small files, write one settings file, and Compose pul
 [ -e neburyx-install ] && echo "neburyx-install already exists: nothing was changed" || {
   mkdir -p neburyx-install/initdb neburyx-install/config && cd neburyx-install \
   && curl -fsSLO https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.1/deploy/compose/compose.yaml \
-  && curl -fsSL -o initdb/10-roles.sh https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.1/deploy/compose/initdb/10-roles.sh \
+  && curl -fsSL -o initdb/10-roles.sql https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.1/deploy/compose/initdb/10-roles.sql \
   && curl -fsSL -o config/neburyx.yaml https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.1/deploy/compose/config/neburyx.example.yaml \
-  && chmod +x initdb/10-roles.sh && ls -R
+  && ls -R
 }
 ```
 
@@ -65,10 +65,10 @@ initdb
 neburyx.yaml
 
 ./initdb:
-10-roles.sh
+10-roles.sql
 ```
 
-What each file is: `compose.yaml` starts the database and the app; `initdb/10-roles.sh` makes the database's two roles the first time it starts; `config/neburyx.yaml` is the mapping, here the sample with no source. The `chmod` line is needed: without it the database does not start (see [If something goes wrong](#if-something-goes-wrong)). The reference list of every setting, `.env.example`, is at `https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.1/deploy/compose/.env.example`; you do not need it to start.
+What each file is: `compose.yaml` starts the database and the app; `initdb/10-roles.sql` makes the database's two roles the first time it starts; `config/neburyx.yaml` is the mapping, here the sample with no source. No file needs to be made executable. The reference list of every setting, `.env.example`, is at `https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.1/deploy/compose/.env.example`; you do not need it to start.
 
 **If you cannot use `curl`** (for example on Windows without WSL), open [the copy-and-paste page](compose-template.md) and save its first three blocks as files with the names it gives, then go on to step 2. (Its fourth block is the `.env` file for a reader who fills it in by hand; save it instead of running the command of step 2, never both.)
 
@@ -360,7 +360,7 @@ Run each fix in the Compose folder.
 | `curl: (22) The requested URL returned error: 404` in step 1 | The address is wrong or the tag does not exist. Copy the line again from this page; each address names the tag `v0.2.1`. |
 | `up` stops with `set NEBURYX_… in the .env file` | `.env` is missing or a value is empty. Compose reads `.env` from the folder you run it in: change to the Compose folder, and write `.env` as in step 2. |
 | `up` stops and names a service after a setting, such as `NEBURYX_CURSOR_KEY-base64-of-at-least-32-bytes` | That setting breaks its rule. Run `docker compose logs` with the service's name: it says what is wrong and how to make a valid value. |
-| The `db` service keeps restarting (`exited with code 126`), its log says `bad interpreter: Permission denied`, and `migrate` says `the database could not be reached` | The file `initdb/10-roles.sh` is not executable. Run `chmod +x initdb/10-roles.sh`, then `docker compose down -v` (this removes the half-made database, which holds nothing yet) and `docker compose up --wait`. Running `up` again alone does not help: the database was already half made. |
+| The `db` service keeps restarting (`exited with code 126`), its log says `bad interpreter: Permission denied`, and `migrate` says `the database could not be reached` | You are using the script `initdb/10-roles.sh` of release 0.2.0 or 0.2.1, which has to be executable. Run `chmod +x initdb/10-roles.sh` (or take `initdb/10-roles.sql` of a later release instead and delete the script), then `docker compose down -v` (this removes the half-made database, which holds nothing yet) and `docker compose up --wait`. Running `up` again alone does not help: the database was already half made. |
 | `pull access denied` or `manifest unknown` for the image | On path A, check `NEBURYX_IMAGE` and `NEBURYX_TAG` in `.env` against step 2. On path C, the image was not built, or has another name: build it as above. |
 | Port 8080 is in use | Set `NEBURYX_PORT` in `.env` to a free port, run `docker compose up --wait` again and open that port. |
 | `up` refuses the optional settings file, or an option it does not know | Your Compose is older than 2.24. Upgrade Docker Compose. |

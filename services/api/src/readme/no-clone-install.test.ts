@@ -66,9 +66,9 @@ describe('the addresses of the files that the install downloads', () => {
 
   it('are the files the compose file needs next to it: its compose file, its one script and the sample mapping, and nothing is left out', () => {
     const files = downloads();
-    expect(files.map((file) => file.saveAs)).toEqual(['compose.yaml', 'initdb/10-roles.sh', 'config/neburyx.yaml']);
+    expect(files.map((file) => file.saveAs)).toEqual(['compose.yaml', 'initdb/10-roles.sql', 'config/neburyx.yaml']);
     const sources = files.map((file) => /\/deploy\/compose\/(.+)$/.exec(file.address)?.[1]);
-    expect(sources).toEqual(['compose.yaml', 'initdb/10-roles.sh', 'config/neburyx.example.yaml']);
+    expect(sources).toEqual(['compose.yaml', 'initdb/10-roles.sql', 'config/neburyx.example.yaml']);
 
     const compose = parse(composeText) as { services: Record<string, { volumes?: string[]; env_file?: { path: string; required: boolean }[] }> };
     const mounts = new Set<string>();
@@ -85,12 +85,19 @@ describe('the addresses of the files that the install downloads', () => {
     }
     expect([...mounts].sort(), 'a new mount of the compose file needs a new download in docs/install.md and a new block in docs/compose-template.md').toEqual(['./config', './initdb']);
     expect([...optional]).toEqual(['./source.env']);
-    expect(readdirSync(join(REPOSITORY_ROOT, 'deploy/compose/initdb'))).toEqual(['10-roles.sh']);
+    expect(readdirSync(join(REPOSITORY_ROOT, 'deploy/compose/initdb'))).toEqual(['10-roles.sql']);
     expect(readdirSync(join(REPOSITORY_ROOT, 'deploy/compose/config')).filter((name) => name.endsWith('.example.yaml'))).toEqual(['neburyx.example.yaml']);
   });
 
+  it('hold a role script the database reads without the executable bit, and the guides ask for no chmod of it', () => {
+    const script = join(REPOSITORY_ROOT, 'deploy/compose/initdb/10-roles.sql');
+    expect(statSync(script).mode & 0o111, 'a bind mount on some systems shows a file as executable and then cannot run it: the script must be read, not run').toBe(0);
+    expect(read('deploy/compose/initdb/10-roles.sql')).not.toMatch(/^#!/);
+    for (const text of [install.text, template.text]) expect(text).not.toMatch(/chmod \+x initdb\/10-roles\.sql/);
+  });
+
   const hasCurl = spawnSync('curl', ['--version']).status === 0;
-  it.skipIf(!hasCurl)('work as a block: run with the addresses pointed at this checkout, the block makes the folder and the three files, as they are in the repository, with the script executable', () => {
+  it.skipIf(!hasCurl)('work as a block: run with the addresses pointed at this checkout, the block makes the folder and the three files, as they are in the repository, and none of them is executable: a plain download works', () => {
     const block = install.blocks().find((candidate) => candidate.info === 'bash' && candidate.text.includes('curl -fsSL'))?.text ?? '';
     const local = block.replace(/https:\/\/raw\.githubusercontent\.com\/Neburyx\/neburyx\/v\d+\.\d+\.\d+\//g, `file://${REPOSITORY_ROOT.replace(/\/$/, '')}/`);
     expect(local).not.toBe(block);
@@ -101,10 +108,10 @@ describe('the addresses of the files that the install downloads', () => {
       expect(outcome.status, outcome.stderr).toBe(0);
       const made = join(folder, 'neburyx-install');
       expect(readFileSync(join(made, 'compose.yaml'), 'utf8')).toBe(read('deploy/compose/compose.yaml'));
-      expect(readFileSync(join(made, 'initdb/10-roles.sh'), 'utf8')).toBe(read('deploy/compose/initdb/10-roles.sh'));
+      expect(readFileSync(join(made, 'initdb/10-roles.sql'), 'utf8')).toBe(read('deploy/compose/initdb/10-roles.sql'));
       expect(readFileSync(join(made, 'config/neburyx.yaml'), 'utf8')).toBe(read('deploy/compose/config/neburyx.example.yaml'));
-      expect(statSync(join(made, 'initdb/10-roles.sh')).mode & 0o111).not.toBe(0);
-      expect(outcome.stdout).toContain('10-roles.sh');
+      expect(statSync(join(made, 'initdb/10-roles.sql')).mode & 0o111, 'a plain download is not executable, and the database must start with it').toBe(0);
+      expect(outcome.stdout).toContain('10-roles.sql');
     } finally {
       chmodSync(folder, 0o700);
       rmSync(folder, { recursive: true, force: true });
@@ -117,8 +124,8 @@ describe('the addresses of the files that the install downloads', () => {
     try {
       const broken = block.replace(/https:\/\/raw\.githubusercontent\.com\/Neburyx\/neburyx\/v\d+\.\d+\.\d+\//g, `file://${folder}/missing/`);
       const failed = spawnSync('bash', ['-c', `${broken}\necho "next: $(pwd)"`], { cwd: folder, encoding: 'utf8' });
-      expect(failed.stdout).not.toContain('10-roles.sh');
-      expect(existsSync(join(folder, 'neburyx-install', 'initdb', '10-roles.sh'))).toBe(false);
+      expect(failed.stdout).not.toContain('10-roles.sql');
+      expect(existsSync(join(folder, 'neburyx-install', 'initdb', '10-roles.sql'))).toBe(false);
       const again = spawnSync('bash', ['-c', `${broken}\necho "after: $(ls neburyx-install | wc -l)"`], { cwd: folder, encoding: 'utf8' });
       expect(again.stdout).toContain('neburyx-install already exists: nothing was changed');
     } finally {
@@ -144,7 +151,7 @@ describe('the page of copies', () => {
   const fenced = (section: string): { readonly info: string; readonly body: string }[] => [...section.matchAll(/^```(\w*)\n([\s\S]*?)^```$/gm)].map((match) => ({ info: match[1] ?? '', body: match[2] ?? '' }));
   const FILES: readonly (readonly [string, string])[] = [
     ['1. `compose.yaml`', 'deploy/compose/compose.yaml'],
-    ['2. `initdb/10-roles.sh`', 'deploy/compose/initdb/10-roles.sh'],
+    ['2. `initdb/10-roles.sql`', 'deploy/compose/initdb/10-roles.sql'],
     ['3. `config/neburyx.yaml`', 'deploy/compose/config/neburyx.example.yaml'],
     ['5. Every optional setting (`.env.example`)', 'deploy/compose/.env.example'],
   ];
