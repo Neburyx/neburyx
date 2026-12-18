@@ -59,9 +59,9 @@ The folder is read once at start. A file that changes while the API runs changes
 
 ## What is refused at start
 
-An approved list that is invalid stops the API from starting, with one plain line that names the file and the reason, and never a name or identifier from the list. A list that was silently dropped would read as no match later, so it is refused instead. The line starts `invalid watchlists:` and the reason is one of:
+An approved list that is invalid stops the API from starting, with one plain line that names the file and the reason, and never a name or identifier from the list. A list that was silently dropped would read as no match later, so it is refused instead. The line starts `invalid watchlists:` and then says in a sentence which file is refused and why (for a file the library refuses, the library's reason and the place in the file are in the sentence); a problem with the folder setting itself is reported as `invalid configuration: NEBURYX_WATCHLISTS_FOLDER …`. The causes are:
 
-| Reason | Meaning |
+| Cause | Meaning |
 |---|---|
 | `invalid-shape`, `too-many-entries`, `too-many-values`, `value-too-long` | The library refuses the file (the place in the file follows the reason) |
 | `duplicate-entry`, `empty-normalized-value` | An entry ID is repeated, or a name or identifier has no letter or digit |

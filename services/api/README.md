@@ -1,7 +1,8 @@
 # services/api
 
-Backend API (TypeScript on Node, Fastify). Pre-release: it serves the built web app, answers
-`GET /v1/me` and answers unknown `/v1` paths with 404.
+Backend API (TypeScript on Node, Fastify). It serves the built web app and the `/v1` routes (the
+routes are in `packages/contracts/openapi.json` and described in `docs/api-conventions.md`), and
+answers an unknown `/v1` path with 404.
 
 Configuration comes from the environment:
 
@@ -45,12 +46,12 @@ same time agree on one of each. It exits 1 with `the database could not be reach
 connection.
 
 **`GET /v1/me`** returns the calling principal (`id`, `displayName`, `role`), the `edition`, the
-`identityMode` and the permitted `sources` (an empty list for now). The response schema is in
+`identityMode` and the permitted `sources` (for each, its `sourceId`, `viewSensitive` and `synthetic`; an empty list for a person with no role). The response schema is in
 `packages/contracts/openapi.json`. A database error answers `INTERNAL_ERROR`.
 
-**Commands.** `dist/cli.js` runs `api` (the default) or `migrate`. In the container image these are
-the two ways to start it (`docker run … neburyx api`, `docker run … neburyx migrate`); see
-`deploy/docker/README.md`. The `api` command stops cleanly on `SIGTERM` and `SIGINT`.
+**Commands.** `dist/cli.js` runs `api` (the default), `migrate`, `test-source`, `init` and `source rebind`.
+In the container image `docker run … neburyx api` and `docker run … neburyx migrate` start it, and the image
+has more commands (see `deploy/docker/README.md`). The `api` command stops cleanly on `SIGTERM` and `SIGINT`.
 
 **Probes.** `GET /healthz` answers `{ "status": "ok" }` while the process runs. `GET /readyz` answers
 200 `{ "status": "ready", "checks": { "database": "ok", "migrations": "ok" }, "sources": { "reachable": 1, "unreachable": 0, "unknown": 0 }, "audit": { "written": 0, "failed": 0, "dropped": 0, "queued": 0 } }` when the API can reach
@@ -61,8 +62,9 @@ migrations are applied through a function that `neburyx migrate` creates and gra
 migration history tables stay closed to it.
 
 **Jobs.** Background tasks run inside the API process, on graphile-worker and the same Postgres. The tasks the API
-registers are listed in `src/jobs/tasks.ts` (none yet); each has a name, a handler and an optional cron
-schedule. With no task registered the API opens no queue connection. On shutdown the runner stops taking
+registers are the maintenance tasks of `src/jobs/maintenance.ts` (purging deleted investigations and
+patterns, removing the files of purged exports, expiring exports) and those of a loaded extension; each
+has a name, a handler and an optional cron schedule. On shutdown the runner stops taking
 jobs and waits for the running one within the API's shutdown limit. A failed job is retried by
 graphile-worker's defaults; the API's log names the failed task and never the job's payload or error text.
 Two tasks with the same name, or a schedule that is not a cron expression, stop start-up with a message

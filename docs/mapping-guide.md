@@ -727,7 +727,7 @@ For each entity type that is the start or the end of a relationship type, `test-
 
 `test-source` reads the database's schema, one read after another through the same gate as every other read, and compares it with the mapping. It never creates anything: when a check asks for an index or a constraint, you or your database owner creates it, using the database's own documentation on [indexes](https://neo4j.com/docs/cypher-manual/current/indexes/) and [constraints](https://neo4j.com/docs/cypher-manual/current/constraints/).
 
-A **fail** stops the start of a source the API can reach and shows the source as unavailable with the reason; a **warn** does not. **info** is advice.
+A **fail** of the check the API makes at its start, or of a test, sets the state of a source the API can reach to `unavailable` with the reason (the API itself still starts; see [source state](source-state.md)); a **warn** does not. **info** is advice.
 
 <!-- checks -->
 | Check | Severity | What it means, and what to change |
