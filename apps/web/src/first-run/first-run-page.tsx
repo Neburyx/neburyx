@@ -24,7 +24,7 @@ export function FirstRunPage() {
         {demoCases.map((entry) => (
           <OpenDemoCase key={entry.sourceId} entry={entry} label={FIRST_RUN_COPY.openDemoCase} offered={demoCases.length} className="primary" />
         ))}
-        {searchOnly ? <HomeSearch /> : null}
+        {searchOnly ? <HomeSearch demoOnly /> : null}
         <a className="secondary" href={HELP_LINKS.installGuide} target="_blank" rel="noopener noreferrer">
           {FIRST_RUN_COPY.connect}
         </a>

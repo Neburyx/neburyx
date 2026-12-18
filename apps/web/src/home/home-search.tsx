@@ -57,7 +57,8 @@ function SearchForm({ sources }: { readonly sources: readonly SourceSummary[] })
   );
 }
 
-export function HomeSearch() {
+/** `demoOnly` leaves the sources of your own out of the choice: the first-run page searches the demo source, and no other. */
+export function HomeSearch({ demoOnly = false }: { readonly demoOnly?: boolean } = {}) {
   const shell = useShellData();
   const sources = answeredData(shell.sources);
   const identity = answeredData(shell.me);
@@ -76,5 +77,5 @@ export function HomeSearch() {
       </div>
     );
   }
-  return <SearchForm sources={sources.items} />;
+  return <SearchForm sources={demoOnly ? sources.items.filter((item) => item.synthetic) : sources.items} />;
 }

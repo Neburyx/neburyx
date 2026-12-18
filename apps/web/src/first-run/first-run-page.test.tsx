@@ -164,6 +164,16 @@ describe('the First run page by what the install has', () => {
     expect(view.router.state.location.state).toEqual({ q: 'A-1' });
   });
 
+  it('searches the demo source, never a source of your own that sorts first, when both are configured', async () => {
+    const { view } = show([source('source-a', { synthetic: false, state: 'unavailable', alias: 'Aardvark' }), source('source-b', { synthetic: true, alias: 'Zebra' })]);
+    const user = userEvent.setup();
+    const region = await emptyState();
+    const form = within(region).getByRole('search');
+    expect(within(form).queryByRole('combobox')).toBeNull();
+    await user.type(within(form).getByRole('searchbox'), 'ref 1{Enter}');
+    expect(view.router.state.location.search).toContain('source=source-b');
+  });
+
   it('offers no search while a demo case is offered or when no source is synthetic', async () => {
     const withCase = show([demo('source-a')]);
     await emptyState();
