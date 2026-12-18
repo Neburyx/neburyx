@@ -8,9 +8,9 @@ import { ARCHIVE, CLOSE, CLOSED_HEADLINE, CLOSED_PILL, DELETE, DELETE_INVESTIGAT
 import { NAVIGATION } from '../shell/navigation.js';
 
 const root = (path: string): string => readFileSync(fileURLToPath(new URL(`../../../../${path}`, import.meta.url)), 'utf8');
-const readme = root('README.md').replace(/\s+/g, ' ');
+const readme = root('docs/demo-stack.md').replace(/\s+/g, ' ');
 
-describe('the README part about keeping the work', () => {
+describe('the part of the demo walkthrough (docs/demo-stack.md) about keeping the work', () => {
   it('quotes the sidebar entry, the page columns, the row menu and its items as the web app writes them', () => {
     expect(NAVIGATION.map((item) => item.label)).toContain(PAGE_TITLE);
     for (const phrase of [PAGE_TITLE, COLUMN_TITLE, COLUMN_ENTITY, COLUMN_SOURCE, COLUMN_EDITED, COLUMN_COUNTS, COLUMN_ACTIONS, OPEN, RENAME, CLOSE, REOPEN, ARCHIVE, DELETE]) expect(readme).toContain(`"${phrase}"`);

@@ -5,10 +5,10 @@ import { canvasOf, menuOf } from './support/workspace.ts';
 
 test.use({ baseURL: 'http://127.0.0.1:4175' });
 
-const readme = readFileSync(new URL('../../../README.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+const readme = readFileSync(new URL('../../../docs/demo-stack.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
 const DEMO_CASE = { entityType: 'account', stableId: 'DEMO-1', caseRef: 'REF-DEMO-1' };
 
-/** A phrase the page quotes must be in the README in quotes: the step then proves it exists in the built app. */
+/** A phrase the page quotes must be in the demo walkthrough (docs/demo-stack.md) in quotes: the step then proves it exists in the built app. */
 const quoted = (phrase: string): string => {
   expect(readme, phrase).toContain(`"${phrase}"`);
   return phrase;
@@ -26,7 +26,7 @@ test.afterEach(async ({ page }) => {
   await post(page, '/__support/forget-investigations');
 });
 
-test.describe('the steps of the README Quickstart, in the built app', () => {
+test.describe('the steps of the demo walkthrough (docs/demo-stack.md), in the built app', () => {
   test('first page, the demo case, the expand menu, the evidence panel, the Investigations page, close, export and delete', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: quoted('Investigations'), level: 1 })).toBeVisible();

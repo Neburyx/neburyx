@@ -11,11 +11,11 @@ import { demoCaseLabel, type DemoCaseEntry } from './demo-case.js';
 import { decideStart } from './start-decision.js';
 
 const root = (path: string): string => readFileSync(fileURLToPath(new URL(`../../../../${path}`, import.meta.url)), 'utf8');
-const readme = root('README.md').replace(/\s+/g, ' ');
+const readme = root('docs/demo-stack.md').replace(/\s+/g, ' ');
 const sourceId = (pack: string): string => /^ {2}- id: (\S+)/m.exec(root(`domain-packs/${pack}/neburyx.yaml`))?.[1] ?? '';
 const entry = (id: string): DemoCaseEntry => ({ sourceId: id, alias: id, entityType: 'x', stableId: 'x', caseRef: 'x' });
 
-describe('the first page the README describes', () => {
+describe('the first page the demo walkthrough (docs/demo-stack.md) describes', () => {
   const ids = ['banking-fraud', 'insurance-claims'].map(sourceId);
 
   it('quotes the title, the tag, the empty state and one demo button for each demo graph, as the web app writes them', () => {

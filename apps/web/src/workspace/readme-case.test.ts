@@ -13,9 +13,9 @@ import { SEARCH_PLACEHOLDER } from '../home/copy.js';
 import { DERIVED_RELATIONSHIP, EVIDENCE_PANEL_TITLE, STORED_RELATIONSHIP, TAB_EVIDENCE, TAB_PROPERTIES, TAB_SOURCE, WHY_HERE } from '../evidence/copy.js';
 
 const root = (path: string): string => readFileSync(fileURLToPath(new URL(`../../../../${path}`, import.meta.url)), 'utf8');
-const readme = root('README.md').replace(/\s+/g, ' ');
+const readme = root('docs/demo-stack.md').replace(/\s+/g, ' ');
 
-describe('the in-app steps of the README case', () => {
+describe('the in-app steps of the demo walkthrough case (docs/demo-stack.md)', () => {
   it('name the expand shortcut and menu items as the web app registers them', () => {
     const keys = createKeyBindingRegistry('other');
     const menus = createMenuRegistry();
