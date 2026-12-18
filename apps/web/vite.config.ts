@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { get } from 'node:http';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+import { RELEASE_MARK_NAME, releaseVersionOf } from './src/help/release-version.js';
 
 const api = process.env['NEBURYX_DEV_API_URL'];
 // The host the browser used is kept: where people sign in over http, the API accepts only the name of its own public address.
@@ -46,8 +47,30 @@ const signInMark: Plugin = {
   },
 };
 
+/**
+ * The release this build is, from the build alone: `NEBURYX_VERSION` is set by the image build of a release and by nothing else, and unset for a development server, a test and a build from source.
+ * A value that is not a version stops the build, so a mistake cannot ship as a link to a tag that does not exist.
+ */
+function releaseVersion(): string {
+  const given = process.env['NEBURYX_VERSION'];
+  if (given === undefined || given === '') return '';
+  const version = releaseVersionOf(given);
+  if (version === undefined) throw new Error('NEBURYX_VERSION must look like <major>.<minor>.<patch>, for example 1.2.3, or be unset');
+  return version;
+}
+
+/** The built page names its release, so the image of a release can be checked for it without reading the scripts. */
+const releaseMark: Plugin = {
+  name: 'release-version-mark',
+  apply: 'build',
+  transformIndexHtml() {
+    const version = releaseVersion();
+    return version === '' ? [] : [{ tag: 'meta', attrs: { name: RELEASE_MARK_NAME, content: version }, injectTo: 'head' as const }];
+  },
+};
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), thirdPartyNotices, signInMark],
-  define: { __DEV_TOOLS__: JSON.stringify(mode !== 'production') },
+  plugins: [react(), thirdPartyNotices, signInMark, releaseMark],
+  define: { __DEV_TOOLS__: JSON.stringify(mode !== 'production'), __NEBURYX_VERSION__: JSON.stringify(releaseVersion()) },
   server: { host: '127.0.0.1', proxy },
 }));

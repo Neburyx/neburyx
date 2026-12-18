@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { HELP_LINKS, REPOSITORY_URL, STYLE_RULES_GUIDE } from './links.js';
+import { docsLinksFor, HELP_LINKS, REPOSITORY_URL, STYLE_RULES_GUIDE } from './links.js';
 
 const SAMPLE_REPOSITORY = 'https://repository.example/owner/name';
 const published = (target: string): URL => new URL(target.replace(REPOSITORY_URL, SAMPLE_REPOSITORY));
@@ -59,6 +59,39 @@ describe('the link to the style rules section of the mapping guide', () => {
   it('is built from the repository address and names the guide and its section, with no query string', () => {
     expect(STYLE_RULES_GUIDE).toBe(`${REPOSITORY_URL}/blob/main/docs/mapping-guide.md#style-rules`);
     expect(published(STYLE_RULES_GUIDE).search).toBe('');
+  });
+});
+
+describe('the documentation links of a release build and of a build with no version', () => {
+  const documentationOf = (links: ReturnType<typeof docsLinksFor>) => [links.documentation, links.demoData, links.installGuide, links.styleRulesGuide];
+
+  it('name the tag of the release when the build has a version', () => {
+    expect(docsLinksFor('1.2.3')).toEqual({
+      documentation: `${REPOSITORY_URL}/tree/v1.2.3/docs`,
+      demoData: `${REPOSITORY_URL}/blob/v1.2.3/docs/try-with-demo-data.md`,
+      enterprise: `${REPOSITORY_URL}/discussions`,
+      problem: `${REPOSITORY_URL}/issues`,
+      installGuide: `${REPOSITORY_URL}/blob/v1.2.3/docs/install.md`,
+      styleRulesGuide: `${REPOSITORY_URL}/blob/v1.2.3/docs/mapping-guide.md#style-rules`,
+    });
+  });
+
+  it.each([undefined, '', 'not a version'])('name main when the version is %j', (version) => {
+    const links = docsLinksFor(version);
+    for (const target of documentationOf(links)) expect(target).toContain('/main/');
+    expect(links.installGuide).toBe(`${REPOSITORY_URL}/blob/main/docs/install.md`);
+  });
+
+  it('change nothing but the documentation targets between the two cases', () => {
+    const released = docsLinksFor('1.2.3');
+    const unreleased = docsLinksFor(undefined);
+    expect({ enterprise: released.enterprise, problem: released.problem }).toEqual({ enterprise: unreleased.enterprise, problem: unreleased.problem });
+    expect(documentationOf(released).map((target) => target.replace('/v1.2.3/', '/main/'))).toEqual(documentationOf(unreleased));
+  });
+
+  it('are the ones with no version in a test run, which defines none', () => {
+    expect(HELP_LINKS.installGuide).toBe(docsLinksFor(undefined).installGuide);
+    expect(STYLE_RULES_GUIDE).toBe(docsLinksFor(undefined).styleRulesGuide);
   });
 });
 
