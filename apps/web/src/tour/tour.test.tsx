@@ -349,6 +349,18 @@ describe('the automatic start', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('does not start on the first-run page, even where it holds the search of a demo source with no demo case, and opens no case', async () => {
+    const opened = vi.fn();
+    const base = withPreferences(NO_TOUR, ECHO, { me: me(), sources: [source('a', { synthetic: true, demoCase: null })] });
+    const parts = knowing([], { getSources: async () => ({ ok: true, value: { items: [source('a', { synthetic: true, demoCase: null })], nextCursor: null } }), openInvestigation: async () => (opened(), { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }) });
+    renderApp('/', { ...parts.client, getPreferences: base.client.getPreferences });
+    expect(await screen.findByRole('region', { name: 'No investigations yet' })).toBeTruthy();
+    expect(document.querySelector('.first-run .home-search')).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(opened).not.toHaveBeenCalled();
+  });
+
   it('starts again at the next visit after a skip whose store failed', async () => {
     let stored: 'skipped' | undefined;
     const write = async (body: PreferencesWriteRequest): Promise<ApiResult<PreferencesResponse>> => {

@@ -71,7 +71,7 @@ export function TourHost() {
   }, []);
 
   // the automatic start: once per page load, only when the preferences were read and hold no tour, and only where Home's search box is
-  // (a first-run page has none, so the tour waits for the Home that follows)
+  // (a first-run page may hold the search of a demo source with no demo case; it is not Home's, so the tour waits for the Home that follows)
   useEffect(() => {
     const controller = new AbortController();
     void client.getPreferences(controller.signal).then((answer) => {
@@ -83,7 +83,8 @@ export function TourHost() {
   useEffect(() => {
     if (!offer || started.current || pathname !== HOME) return undefined;
     const begin = (): boolean => {
-      if (started.current || document.querySelector('.home-search') === null) return false;
+      // the search of a first-run page is not Home's: the tour waits for the Home that follows
+      if (started.current || document.querySelector('.home-search') === null || document.querySelector('.first-run .home-search') !== null) return false;
       started.current = true;
       if (tourState.getState().mode === 'off') {
         expected.current = HOME;
