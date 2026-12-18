@@ -473,7 +473,7 @@ test.describe('the Assistant panel', () => {
     await page.keyboard.press('Enter');
     await page.keyboard.press('Space');
     await page.keyboard.press('ContextMenu');
-    await page.getByRole('menu').first().getByRole('menuitem', { name: 'Expand by type', exact: true }).focus();
+    await page.getByRole('menu').first().getByRole('menuitem', { name: 'Expand with filters…', exact: true }).focus();
     await page.keyboard.press('Enter');
     await page.getByRole('complementary', { name: 'Expand relationships' }).getByRole('button', { name: /^Load .* per type$/ }).click();
     await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '8');

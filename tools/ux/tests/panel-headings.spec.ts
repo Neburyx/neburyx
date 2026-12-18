@@ -69,7 +69,7 @@ test('draws the heading row of the Expand relationships panel 20 high with the c
   await page.keyboard.press('Enter');
   await page.keyboard.press('Space');
   await page.keyboard.press('ContextMenu');
-  await menuOf(page).first().getByRole('menuitem', { name: 'Expand by type', exact: true }).focus();
+  await menuOf(page).first().getByRole('menuitem', { name: 'Expand with filters…', exact: true }).focus();
   await page.keyboard.press('Enter');
   const panel = page.getByRole('complementary', { name: 'Expand relationships' });
   await expect(panel).toBeVisible();

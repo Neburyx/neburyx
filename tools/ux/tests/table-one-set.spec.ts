@@ -221,7 +221,7 @@ test.describe('the table and the canvas hold one set under each cause alone', ()
     // opening A2's Expand panel touches it and holds its preview, which counts a relationship not loaded, so the canvas draws a remainder for it
     await selectOnCanvas(page, entity(ended, ended.a, 2));
     await page.keyboard.press('ContextMenu');
-    await menuOf(page).first().getByRole('menuitem', { name: 'Expand by type', exact: true }).click();
+    await menuOf(page).first().getByRole('menuitem', { name: 'Expand with filters…', exact: true }).click();
     await expect(page.getByRole('complementary', { name: 'Expand relationships' })).toBeVisible();
     await expect.poll(async () => (await drawing(page)).remainders.length).toBeGreaterThan(0);
     const remainders = (await drawing(page)).remainders.map((remainder) => remainder.id);

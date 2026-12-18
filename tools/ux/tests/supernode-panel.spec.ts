@@ -37,7 +37,7 @@ test.describe('the Expand relationships panel', () => {
     await page.keyboard.press('Enter');
     await page.keyboard.press('Space');
     await page.keyboard.press('ContextMenu');
-    await menuOf(page).first().getByRole('menuitem', { name: 'Expand by type', exact: true }).focus();
+    await menuOf(page).first().getByRole('menuitem', { name: 'Expand with filters…', exact: true }).focus();
     await page.keyboard.press('Enter');
     await expect(panel(page)).toBeVisible();
   }

@@ -19,7 +19,7 @@ describe('the menu of an item the mapping no longer covers', () => {
     view.rightClick({ target: { kind: 'node', key: elementKey(gone.ref) }, x: 50, y: 60 } satisfies RightClick);
     const menu = screen.getByRole('menu', { name: 'Unmapped item' });
     expect(menu.textContent).not.toContain('SECRET-ID');
-    for (const name of ['Expand neighbors', 'Expand by neighbor type', 'Expand by type']) expect(isOff(within(menu).getByRole('menuitem', { name: new RegExp(name) }))).toBe(true);
+    for (const name of ['Expand neighbors', 'Expand by neighbor type', 'Expand with filters…']) expect(isOff(within(menu).getByRole('menuitem', { name: new RegExp(name) }))).toBe(true);
     expect(isOff(within(menu).getByRole('menuitem', { name: /Pin position/ }))).toBe(false);
     expect(isOff(within(menu).getByRole('menuitem', { name: /Hide from view/ }))).toBe(false);
   });

@@ -42,7 +42,7 @@ export const failedBeforeText = (count: number): string => `${count} selected ${
 export const cannotExpandText = (count: number): string => `${count} ${count === 1 ? 'item cannot' : 'items cannot'} be expanded: no stable ID.`;
 export const PANEL_TITLE = 'Expand relationships';
 export const EXPAND_BY_NEIGHBOR_TYPE = 'Expand by neighbor type';
-export const EXPAND_BY_TYPE = 'Expand by type';
+export const EXPAND_WITH_FILTERS = 'Expand with filters…';
 export const CLOSE_PANEL = 'Close Expand relationships';
 export const RELATIONSHIP_TYPE_LABEL = 'Relationship type';
 export const ALL_SOURCED_TYPES = 'All sourced types';

@@ -6,7 +6,7 @@ import { LayoutList } from './layout-list.js';
 import { isUnmappedNode } from '../draft/unmapped.js';
 import type { ClientState } from '../state/client-state.js';
 import { elementKey, nodeRefOfKey } from '../state/keys.js';
-import { COLLAPSE, EXPAND_BY_NEIGHBOR_TYPE, EXPAND_BY_TYPE } from './expand-copy.js';
+import { COLLAPSE, EXPAND_BY_NEIGHBOR_TYPE, EXPAND_WITH_FILTERS } from './expand-copy.js';
 import { ExpandByTypeSubmenu } from './expand-by-type-submenu.js';
 import { offersEntityLink, openSourceLink, entityLinkHref, OPEN_SOURCE_RECORD } from './source-link.js';
 import { onChangedSource } from './selection-actions.js';
@@ -57,7 +57,7 @@ export function registerBuiltInMenuItems(registry: MenuRegistry): () => void {
     }),
     registry.register('node', {
       id: 'expand-by-type',
-      label: EXPAND_BY_TYPE,
+      label: EXPAND_WITH_FILTERS,
       icon: <span className="icon icon-expand" aria-hidden="true" />,
       group: MENU_GROUP.node.expand,
       order: MENU_ORDER.node.expandByType,

@@ -125,7 +125,7 @@ test.describe('a load of the Expand relationships panel that adds nothing', () =
     await openOneEntity(page);
     await selectAnchor(page);
     await page.keyboard.press('ContextMenu');
-    await menuOf(page).first().getByRole('menuitem', { name: 'Expand by type', exact: true }).focus();
+    await menuOf(page).first().getByRole('menuitem', { name: 'Expand with filters…', exact: true }).focus();
     await page.keyboard.press('Enter');
     const panel = page.getByRole('complementary', { name: 'Expand relationships' });
     await expect(panel).toBeVisible();

@@ -78,7 +78,7 @@ test.describe('collapse', () => {
     await page.keyboard.press('Enter');
     await page.keyboard.press('Space');
     // the panel is opened first, so the node is touched and its preview held: its figures are the same before and after
-    await choose(page, 'Expand by type');
+    await choose(page, 'Expand with filters…');
     const panel = page.getByRole('complementary', { name: 'Expand relationships' });
     await expect(panel).toBeVisible();
     await expect.poll(async () => (await lines(page))[1]).toContain('not yet retrieved (lower bound · 1 entity not yet counted)');
@@ -118,7 +118,7 @@ test.describe('collapse', () => {
     await page.keyboard.press('p');
     await expect.poll(async () => (await drawing(page)).nodes.filter((node) => node.badgeShown).length).toBe(1);
     const before = await positions(page);
-    await choose(page, 'Expand by type');
+    await choose(page, 'Expand with filters…');
     const panel = page.getByRole('complementary', { name: 'Expand relationships' });
     await panel.getByRole('button', { name: /^Load .* per type$/ }).click();
     await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '3');
@@ -131,7 +131,7 @@ test.describe('collapse', () => {
     await canvasOf(page).focus();
     await page.keyboard.press('Enter');
     await page.keyboard.press('Space');
-    await choose(page, 'Expand by type');
+    await choose(page, 'Expand with filters…');
     const panel = page.getByRole('complementary', { name: 'Expand relationships' });
     await panel.getByRole('button', { name: /^Load .* per type$/ }).click();
     await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '3');

@@ -44,7 +44,7 @@ const isOff = (element: HTMLElement): boolean => (element as HTMLButtonElement).
 const collapseItem = () => within(screen.getByRole('menu', { name: 'n1' })).getByRole('menuitem', { name: 'Collapse' });
 
 describe('the Collapse item of the node menu', () => {
-  it('sits in the Expand group after Expand by type', () => {
+  it('sits in the Expand group after Expand with filters…', () => {
     const registry = createMenuRegistry();
     registerBuiltInMenuItems(registry);
     const collapse = (registry.view.getState().get('node') ?? []).find((entry) => entry.id === 'collapse');

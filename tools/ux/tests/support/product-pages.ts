@@ -330,7 +330,7 @@ export const REACH: Readonly<Record<string, (page: Page) => Promise<void>>> = {
     await page.keyboard.press('Enter');
     await page.keyboard.press('Space');
     await page.keyboard.press('ContextMenu');
-    await page.getByRole('menuitem', { name: 'Expand by type', exact: true }).first().click();
+    await page.getByRole('menuitem', { name: 'Expand with filters…', exact: true }).first().click();
     await expect(page.getByRole('complementary', { name: 'Expand relationships' })).toBeVisible();
   },
   'Explore with the Paths panel open': async (page) => {

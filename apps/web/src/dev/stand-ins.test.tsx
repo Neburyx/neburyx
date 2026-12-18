@@ -140,7 +140,7 @@ describe('the menu item stand-ins', () => {
     registerStandInMenuItems(registry);
     expect(labelsOf(registry, 'canvas')).toEqual(['Fit to view', 'Select all', 'Invert selection', '(from the target)', 'Leave focus', 'Group all by type', 'Ungroup all', 'Layout', '(from the target)', 'Export view…']);
     expect(labelsOf(registry, 'node')).toEqual([
-      'Expand neighbors', 'Expand by neighbor type', 'Expand by type', 'Collapse', 'Focus neighborhood', 'Find paths from here…', 'Find paths to…', 'Run pattern', 'Select neighbors', 'Invert selection', 'Group by type', '(from the target)', 'Hide from view', 'Copy ID', 'Copy properties', 'Open source record',
+      'Expand neighbors', 'Expand by neighbor type', 'Expand with filters…', 'Collapse', 'Focus neighborhood', 'Find paths from here…', 'Find paths to…', 'Run pattern', 'Select neighbors', 'Invert selection', 'Group by type', '(from the target)', 'Hide from view', 'Copy ID', 'Copy properties', 'Open source record',
     ]);
     expect(labelsOf(registry, 'relationship')).toEqual([
       'Why is this relationship here?', 'View supporting records', 'Highlight endpoints', 'Select both endpoints', 'Find paths between endpoints', 'Hide this relationship', '(from the target)', '(from the target)', 'Copy relationship ID', 'Copy properties', 'Open source record',

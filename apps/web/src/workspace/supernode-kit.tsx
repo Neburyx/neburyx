@@ -97,7 +97,7 @@ export function panelRig(options: { readonly ids?: readonly string[]; readonly h
   const rightClick = (id: string): void => shown.rightClick({ target: { kind: 'node', key: nodeKey(id) }, x: 50, y: 60 } satisfies RightClick);
   const open = async (id = 'n1'): Promise<void> => {
     rightClick(id);
-    await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Expand by type' }));
+    await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Expand with filters…' }));
     await act(async () => undefined);
   };
   return { state, panels, unbind, menus, previews, expansions, expand, previewStore, banner, rightClick, open, shown };

@@ -59,9 +59,9 @@ describe('the case in the demo stack page', () => {
     expect(flat).toContain('"Estimated 1,000 matches · warning threshold 500"');
     expect(EXPAND_COPY).toContain("export const EXPAND_HEADING = 'Expand by neighbor type';");
     expect(EXPAND_COPY).toContain("export const PANEL_TITLE = 'Expand relationships';");
-    expect(EXPAND_COPY).toContain("export const EXPAND_BY_TYPE = 'Expand by type';");
+    expect(EXPAND_COPY).toContain("export const EXPAND_WITH_FILTERS = 'Expand with filters…';");
     expect(flat).toContain('"Expand by neighbor type" opens a short checklist');
-    expect(flat).toContain('"Expand by type" opens the "Expand relationships" panel');
+    expect(flat).toContain('"Expand with filters…" opens the "Expand relationships" panel');
     expect(flat).toContain('"9 shown · ≥ 992 not yet retrieved"');
   });
 });

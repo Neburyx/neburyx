@@ -10,7 +10,7 @@ import { panel, panelRig } from './supernode-kit.js';
 
 afterEach(() => cleanup());
 
-describe('the entry Expand by type of the node menu', () => {
+describe('the entry Expand with filters… of the node menu', () => {
   it('is disabled for an item with no stable ID, and opens no panel', () => {
     const { menus, state } = panelRig();
     const item = menus.view.getState().get('node')?.find((entry) => entry.id === 'expand-by-type');

@@ -129,7 +129,7 @@ expand outward from the starting account:
 
 1. Select the account `AC-0002000` and press `e`, or right-click it and choose "Expand neighbors". Its
    neighbors are loaded. Two other items of the same menu are easy to mix up: "Expand by neighbor type"
-   opens a short checklist of the neighbor types, and "Expand by type" opens the "Expand relationships"
+   opens a short checklist of the neighbor types, and "Expand with filters…" opens the "Expand relationships"
    panel, which also lets you filter and rank what is loaded.
 2. Expand the device `DV-000010` and the address `ip-00010` the same way.
 
@@ -169,7 +169,7 @@ It does not refuse anything: it asks you to refine or to go on with a bounded li
 Neburyx then loads a first page of at most 25 accounts, **from the last 7 days only**, and not all 1,000. On
 the days we tried it, 8 accounts used this device in that window, so the canvas holds the device and 8
 accounts, and the line above the canvas reads "9 shown · ≥ 992 not yet retrieved" (followed by the quality of the count and the entities not yet counted): the rest are not
-loaded, and the number says it is a lower bound. To page through all time, open "Expand by type" (the
+loaded, and the number says it is a lower bound. To page through all time, open "Expand with filters…" (the
 "Expand relationships" panel), set the window to "All time" and load; each page after the first is loaded
 when you ask.
 
