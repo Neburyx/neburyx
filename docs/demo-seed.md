@@ -18,8 +18,10 @@ docker exec -i "$GRAPH" cypher-shell -u neo4j -p "$NEO4J_PW" < demo-data.cypher 
 4. Write the login and apply the mapping (the commands of step 4 without the download), then go on with step 4's check:
 
 ```bash
-( umask 077; touch source.env && awk '!/^DEMO_NEO4J_/' source.env > .env.new && printf 'DEMO_NEO4J_USER=neo4j\nDEMO_NEO4J_PASSWORD=%s\n' "$NEO4J_PW" >> .env.new && mv .env.new source.env ) \
-  && docker compose up --wait --force-recreate api || rm -f .env.new
+( umask 077; touch source.env && T=$(mktemp ./.env.XXXXXX) \
+    && { awk '!/^DEMO_NEO4J_/' source.env > "$T" && printf 'DEMO_NEO4J_USER=neo4j\nDEMO_NEO4J_PASSWORD=%s\n' "$NEO4J_PW" >> "$T" && mv "$T" source.env; } \
+    || { [ -z "${T:-}" ] || rm -f "$T"; false; } ) \
+  && docker compose up --wait --force-recreate api
 ```
 
 The blocks are checked against the files of the repository by a test, so they are the files of the release that [Install](install.md#install-without-cloning-the-repository) names. The scripts are the output of the repository's generator.

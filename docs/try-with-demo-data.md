@@ -96,11 +96,13 @@ You can run the script again against this throwaway database: it merges every no
 ```bash
 { [ -e neburyx.yaml.before ] || { cp config/neburyx.yaml neburyx.yaml.before.part && mv neburyx.yaml.before.part neburyx.yaml.before; }; } \
   && curl -fsSL -o config/neburyx.yaml https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/domain-packs/$PACK/neburyx.yaml \
-  && ( umask 077; touch source.env && awk '!/^DEMO_NEO4J_/' source.env > .env.new && printf 'DEMO_NEO4J_USER=neo4j\nDEMO_NEO4J_PASSWORD=%s\n' "$NEO4J_PW" >> .env.new && mv .env.new source.env ) \
-  && docker compose up --wait --force-recreate api || rm -f .env.new
+  && ( umask 077; touch source.env && T=$(mktemp ./.env.XXXXXX) \
+    && { awk '!/^DEMO_NEO4J_/' source.env > "$T" && printf 'DEMO_NEO4J_USER=neo4j\nDEMO_NEO4J_PASSWORD=%s\n' "$NEO4J_PW" >> "$T" && mv "$T" source.env; } \
+    || { [ -z "${T:-}" ] || rm -f "$T"; false; } ) \
+  && docker compose up --wait --force-recreate api
 ```
 
-The first line keeps the sample mapping as `neburyx.yaml.before` in the Compose folder, outside `config/` (a copy made earlier is left alone, so you can run the step again; a copy that was cut short never gets that name), and every later line runs only if the one before it worked. The `source.env` line keeps anything already in the file, replaces earlier demo lines, ends the last line it keeps with a line break so the new lines never join it, works in a temporary file `.env.new` and leaves `source.env` as it was if anything fails. The last line recreates the `api` service, because Compose does not notice a change inside the mounted mapping file by itself.
+The first line keeps the sample mapping as `neburyx.yaml.before` in the Compose folder, outside `config/` (a copy made earlier is left alone, so you can run the step again; a copy that was cut short never gets that name), and every later line runs only if the one before it worked. The `source.env` line keeps anything already in the file, replaces earlier demo lines, ends the last line it keeps with a line break so the new lines never join it, works in a private temporary file of its own (`.env.XXXXXX`, made by `mktemp`, which it removes on failure) and leaves `source.env` as it was if anything fails. The last line recreates the `api` service, because Compose does not notice a change inside the mounted mapping file by itself.
 
 **You should see** the `api` service restart and the command return to your prompt. Check the source:
 
@@ -173,13 +175,15 @@ Then put the sample mapping back, remove the demo login from `source.env` (and, 
 
 ```bash
 cp neburyx.yaml.before config/neburyx.yaml \
-  && ( umask 077; awk '!/^(DEMO_NEO4J_|NEBURYX_ASK_|NEBURYX_SUMMARY_TOKEN_KEY_FILE=)/' source.env > .env.new && mv .env.new source.env ) \
+  && ( umask 077; touch source.env && T=$(mktemp ./.env.XXXXXX) \
+    && { awk '!/^(DEMO_NEO4J_|NEBURYX_ASK_|NEBURYX_SUMMARY_TOKEN_KEY_FILE=)/' source.env > "$T" && mv "$T" source.env; } \
+    || { [ -z "${T:-}" ] || rm -f "$T"; false; } ) \
   && docker compose up --wait --force-recreate api \
   && docker rm -fv "$GRAPH" \
-  && rm -f demo-data.cypher neburyx.yaml.before || rm -f .env.new
+  && rm -f demo-data.cypher neburyx.yaml.before
 ```
 
-If the `cp` line says that `neburyx.yaml.before` does not exist, step 4 was not run on this install: put your mapping back by hand (the sample is the third block of [the page of copies](compose-template.md#3-configneburyxyaml)). **You should see** the command return to your prompt; `curl http://127.0.0.1:8080/v1/sources` then answers with an empty list of items. Your saved investigations stay in Neburyx's database; they belong to a source that no longer exists.
+If the `cp` line says that `neburyx.yaml.before` does not exist, step 4 never replaced the mapping, so there is nothing to put back: remove only the throwaway Neo4j and the script, with `docker rm -fv "$GRAPH" && rm -f demo-data.cypher`. If step 4 replaced the mapping and the copy is gone, put your mapping back by hand (the sample is the third block of [the page of copies](compose-template.md#3-configneburyxyaml)). **You should see** the command return to your prompt; `curl http://127.0.0.1:8080/v1/sources` then answers with an empty list of items. Your saved investigations stay in Neburyx's database; they belong to a source that no longer exists.
 
 ## A bigger demo
 

@@ -62,6 +62,8 @@ describe('the committed demo seed scripts, loaded into a real Neo4j', () => {
       });
 
       it('puts the newest date of each dated relationship type inside the last seven days, and none in the future', async () => {
+        await query(server, 'MATCH (n) DETACH DELETE n');
+        await load(seed());
         for (const [type, property] of dated) {
           const rows = await query(server, `MATCH ()-[r:\`${type}\`]->() WHERE r.\`${property}\` IS NOT NULL RETURN max(r.\`${property}\`) AS newest, datetime() AS now`);
           const newest = rows[0]?.['newest'] as { toString(): string } | null | undefined;

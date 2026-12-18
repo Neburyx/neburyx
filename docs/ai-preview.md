@@ -49,11 +49,13 @@ The agent's plan run calls no model. The assistant's own agent turn (see [The ag
    NEBURYX_ASK_API_KEY=<your Anthropic API key>
    ```
 
-   Or without an editor, and without the key appearing on the screen or in the shell history: the first line reads it silently, the second (which does nothing if nothing was entered or the input ended early) replaces any earlier key line in `source.env` with this one, leaves the file as it was if anything fails, and works in a temporary file `.env.new` that it removes on failure, and the third forgets the key:
+   Or without an editor, and without the key appearing on the screen or in the shell history: the first line reads it silently, the second (which does nothing if nothing was entered or the input ended early) replaces any earlier key line in `source.env` with this one, leaves the file as it was if anything fails, and works in a private temporary file of its own (`.env.XXXXXX`, made by `mktemp`) that it removes on failure, and the third forgets the key:
 
    ```bash
    printf 'Paste your Anthropic key, then press Enter (nothing is shown): '; read -rs KEY; read_ok=$?; echo
-   [ "$read_ok" -eq 0 ] && [ -n "$KEY" ] && ( umask 077; touch source.env && awk '!/^NEBURYX_ASK_API_KEY=/' source.env > .env.new && printf 'NEBURYX_ASK_API_KEY=%s\n' "$KEY" >> .env.new && mv .env.new source.env ) || rm -f .env.new
+   [ "$read_ok" -eq 0 ] && [ -n "$KEY" ] && ( umask 077; touch source.env && T=$(mktemp ./.env.XXXXXX) \
+  && { awk '!/^NEBURYX_ASK_API_KEY=/' source.env > "$T" && printf 'NEBURYX_ASK_API_KEY=%s\n' "$KEY" >> "$T" && mv "$T" source.env; } \
+  || { [ -z "${T:-}" ] || rm -f "$T"; false; } )
    unset KEY read_ok
    ```
 
