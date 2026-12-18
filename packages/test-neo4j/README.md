@@ -43,9 +43,9 @@ forms, and reads a `neo4j://` address as the direct address of that one server),
 | | Status |
 |---|---|
 | Neo4j Enterprise 5.26 | Tested, on the one server you point the tests at. |
-| Neo4j Enterprise 2026.x | The series check accepts it. **Not run:** no 2026.x server was reachable (2026-11-08), so the supernode suite and the profile of the first page of the dated read set have not been run on it. |
-| Passing in CI on both versions | **Not met.** The Neo4j tests run against one server you own; there is no Neo4j job in CI, and starting containers is not part of the tests. A CI job with a Neo4j service is a separate decision. |
+| Neo4j Enterprise 2026.x | The series check accepts it. **Not run:** the supernode suite and the profile of the first page of the dated read set have not been run on it. |
+| Passing in CI on both versions | **Not met.** The Neo4j tests run against one server you own; there is no Neo4j job in CI, and starting containers is not part of the tests. |
 | Neo4j Community | **Not met**, for the same reason: the tests need an Enterprise server (databases and logins are created per run). |
 | A server that is read-only through its configuration, or stopped and started again | Not tested; a closed port and a database set to read only stand in for them. |
 
-The tests used to run against containers of Neo4j 5.26 (Community) and 2026 in CI. They now run against the one server you point them at, and not in CI.
+The tests run against the one server you point them at, and not in CI.

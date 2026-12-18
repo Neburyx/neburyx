@@ -14,8 +14,7 @@ runs as the migration role (`DATABASE_MIGRATION_URL`); the API never holds that 
   been released. There is no "down" step; a rollback is the previous image tag running against the
   newer schema (see below), or a database backup.
 - A statement that cannot run inside a transaction (for example `CREATE INDEX CONCURRENTLY`) is not
-  supported yet and fails the batch. When one is needed it will run in a separate, non-transactional
-  step with its own session-level lock.
+  supported: it fails the batch, because `neburyx migrate` has no non-transactional step.
 
 ## Expand, then contract
 
@@ -29,7 +28,7 @@ rolling back the image still works against the new schema. In practice:
 
 Never rename or drop something in the same release that stops using it.
 
-One exception is recorded: the preview migration `ee/migrations/0004-drop-ask-plans.sql` drops the table `ask_plans` and the column `ask_runs.plan_id` in the release that stops using them. The tables belong to the AI preview, which is not released, and Ask is offline in that build, so there is no running old image to keep compatible; the previous image cannot run against the migrated database.
+One exception is recorded: the preview migration `ee/migrations/0004-drop-ask-plans.sql` drops the table `ask_plans` and the column `ask_runs.plan_id` in the release that stops using them. The tables belonged to the AI preview, which no release had shipped when the migration was added (`v0.1.0` has no `ee/` migrations), so there was no running old image to keep compatible; an image from before it cannot run against the migrated database.
 
 ## Running an older image against a newer database
 

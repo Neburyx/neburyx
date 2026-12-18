@@ -1,6 +1,6 @@
 # Renderer spike
 
-A small harness that draws the same synthetic graph with Cytoscape.js and with Sigma.js and measures what the product needs to know before it picks a graph renderer: frame rate during pan and zoom, how far existing nodes move when nodes are added, grouping, keyboard access, licence and bundle size. Nothing in `apps/web` or `services/api` imports it.
+A small harness that draws the same synthetic graph with Cytoscape.js and with Sigma.js and compares the two renderers: frame rate during pan and zoom, how far existing nodes move when nodes are added, grouping, keyboard access, licence and bundle size. Nothing in `apps/web` or `services/api` imports it.
 
 ## The fixture
 
@@ -28,7 +28,7 @@ The report is written once, after everything finished and the browser and server
 
 ## Measure the product's canvas
 
-`--target product` measures the web app's own canvas instead of a spike adapter: pan and zoom at 300 drawn elements (the development fixture: 120 entities and 180 relationships), against the frame-rate target recorded with the renderer decision.
+`--target product` measures the web app's own canvas instead of a spike adapter: pan and zoom at 300 drawn elements (the development fixture: 120 entities and 180 relationships), against a frame-rate target: a median of at least 55 fps and a 5th percentile of at least 30 fps, with the CPU slowed 4x.
 
 ```bash
 pnpm dev                                    # or any development build of apps/web that is already running; use the web address it prints
@@ -40,7 +40,7 @@ pnpm --filter @neburyx/renderer-spike spike --target product --url http://127.0.
 - It then runs the harness's scripted pan and zoom three times for 10 s, sent to the canvas as mouse and wheel events dispatched in the page. The library ignores the wheel while a button is held and throttles pointer moves, so a drag is a press with a first move past its drag threshold, the move that matters 25 ms later and a release, and the zoom follows the script in separate frames, in whole wheel steps calibrated against one step; the pan is read at the start of the next frame and counted only after a drag, so zoom anchoring is never counted as pan, and the zoom is walked back at the end of each run. A run fails if the zoom did not change by at least 1.2 times or the pan the drags made is under 200 px; both figures are in the report.
 - The report records the browser, the OS, the CPU, the viewport (1280 x 720), the throttle, the per-run median and 5th-percentile frame rate, the target (median at least 55 fps and 5th percentile at least 30 fps with the CPU slowed 4x) and a verdict: `met`, `not-met`, or `not-applicable` for a run with less than 4x throttle.
 - A failed check, an unreachable app, a step that does not answer in time or a browser that does not close makes the command exit non-zero, name the cause and write no report. The report file appears all at once or not at all.
-- It is run by hand on the recorded laptop; a run for CI is a separate piece of work.
+- The command is run by hand. The `ux-benchmark` CI job runs the same pan and zoom measurement through `tools/ux/tests/benchmark.spec.ts`, with a 5th-percentile limit of 25 fps on the CI runner.
 
 ### Adding entities
 
@@ -53,7 +53,7 @@ pnpm --filter @neburyx/renderer-spike spike --target product --scenario add --ur
 - It needs the same development build. Each of its three runs opens a page of its own, loads the fixture, opens Explore and checks that the renderer reports 300 drawn elements with no failure notice and ink on the canvas.
 - A run records frame times from just before it presses the development control "Add 25 entities" (a button on the canvas of a development build, which loads 25 more entities, each joined to one that is loaded), after marking where the renderer drew every entity. It waits for the add to be drawn and for 30 frames after it, without navigating or reloading.
 - Before a run's figures are accepted it checks that the drawn entities rose by exactly 25 and the drawn relationships by exactly 25, that the mark held every entity drawn before the add and that none of them, pinned or not, is drawn elsewhere afterwards (a redraw that changes nothing does not hide an earlier move), that no failure notice shows and that the frame times rise strictly with at least 30 frames after the add.
-- The report has, per run, the longest frame from the press to the end of the 30 frames after the add, and the median and 5th-percentile frame rate over those 30 frames. The target (recorded with the renderer decision) is no frame longer than 100 ms and at least 30 fps at the 5th percentile, with the CPU slowed 4x; below 4x the figures are recorded with no verdict.
+- The report has, per run, the longest frame from the press to the end of the 30 frames after the add, and the median and 5th-percentile frame rate over those 30 frames. The target is no frame longer than 100 ms and at least 30 fps at the 5th percentile, with the CPU slowed 4x; below 4x the figures are recorded with no verdict.
 - A failed check, an add that drew nothing or only part, a moved entity, invalid frames, an unreachable app, a step that does not answer in time or a browser that does not close makes the command exit non-zero, name the cause and write no report.
 
 ### Laying the graph out again

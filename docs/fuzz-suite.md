@@ -87,7 +87,7 @@ A cursor is stateless and valid for 30 minutes. Replaying it unchanged in the sa
 
 ## A recorded run
 
-Run on the commit that added the cursor of the pattern run, with `NBX_FUZZ_RECORD` set to a file and the files of `services/api/src/fuzz` run together; the fixed seed is **5017**, 120 runs for a property unless the file says otherwise. The counts include the requests that build the closed set, whose pattern cases are checked by grammar and kept apart from it. The pattern run route adds requests and statements (the run's statement and the count it reads first); the validation and the preview read no source, so they add requests and no statements. The requests of `fuzz/pattern-run.test.ts` are not counted: it does not use the rig.
+Run on commit `bce2a5da1` (the one that added the cursor of the pattern run, before v0.2.0; the fuzz files have changed since, so a run of a later commit can give other counts), with `NBX_FUZZ_RECORD` set to a file and the files of `services/api/src/fuzz` run together; the fixed seed is **5017**, 120 runs for a property unless the file says otherwise. The counts include the requests that build the closed set, whose pattern cases are checked by grammar and kept apart from it. The pattern run route adds requests and statements (the run's statement and the count it reads first); the validation and the preview read no source, so they add requests and no statements. The requests of `fuzz/pattern-run.test.ts` are not counted: it does not use the rig.
 
 | Route | Answers |
 |---|---|

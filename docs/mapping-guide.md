@@ -8,7 +8,7 @@ Every YAML example in this guide is a complete mapping file, and a test loads ea
 
 - A mapping is one YAML file. It holds a list of **sources**. A source is one Neo4j database. A [domain pack](../domain-packs/README.md) holds one source per file; investigations never combine sources.
 - Neburyx reads **only the properties the mapping names**. The mapping is also the projection list: a property that is not mapped is never read and never shown.
-- The file holds names, not queries. It has no query text and never will: Neburyx asks the database only through fixed, parameterized templates.
+- The file holds names, not queries. Neburyx reads the database through its built-in templates and through the read-only, parameterized queries the operator writes in the `intents.json` of the [Ask folder](ai-preview.md#the-ask-folder); both run through the gate, with values only as parameters. No query typed in the app and no query written by a model reaches the database.
 - The path of the file is given by the environment variable `NEBURYX_CONFIG`. The credentials are named by environment variable (`auth`), never written in the file.
 - Give Neburyx a login that can only read. `test-source` (below) checks it. The test needs the application's audit store too: every read of a source is stored in the audit log before it is answered, so `test-source` stops with a failure when the store cannot take a write.
 
@@ -262,10 +262,10 @@ Cookies are not separated by port, so keep the host name of the public address f
 | `search` | no | Properties that search reads. Each needs an index |
 | `reference` | no | Indexed values that appear on other records; used only to list related records |
 | `pii` | no | Critical fields: maskable on demand. A bare name, or `{ property, class }`; see [keyed identifiers](../domain-packs/README.md#an-entity-type-whose-identifier-is-personal-data) |
-| `filterable` | no | Properties the client may filter loaded items by |
+| `filterable` | no | Properties the client may filter loaded items by, and that a filtered expansion may name in a condition (see [filtered expansion](filtered-expansion.md)) |
 | `kinds` | no | The kind of a filterable property, by name: one of `text`, `number`, `boolean`, `date`, `dateTime`, `localDateTime`, `time`, `localTime`. Screens show it beside the property; a property without one is shown as `unknown`. A kind decides how the Filters panel offers the property (a choice of values for `text` and `boolean`, a range for `number` and the date and time kinds) and what a saved property filter means: a saved filter keeps the kind it was made with, and when the mapping later declares another kind the filter is dropped (listed as "the kind of value changed"). A kind never changes what a pattern does. Declaring `kinds` changes the source's configuration hash, so the source is checked again and open investigations on it show that the mapping changed; an older image refuses the key, so remove `kinds` before rolling back |
 | `property_display` | no | How screens name a property and the unit it is measured in, by property name: `{ amount: { label: amount, unit: USD } }`. `label` (at most 80 characters, plain text) replaces the property name in the Filters panel; `unit` (at most 20) is written after the label of a range ("Transaction amount · USD"), while a choice of values keeps "property filter" ("Account status · property filter"); each is optional, one at least is given, and a name must be a property the type names. Values are never relabelled: they show as the source holds them. Declaring it changes the source's configuration hash; an older image refuses the key, so remove it before rolling back |
-| `sortable` | no | Properties a page may be ranked by |
+| `sortable` | no | Properties a page may be ranked by: an expansion ranked by a property on the server (see [filtered expansion](filtered-expansion.md)) |
 | `link` | no | An `https` template that opens the record in your own system; see [links](../domain-packs/README.md#links-to-a-source-record) |
 | `link_carries_value` | no | `true` allows a link on a keyed type to carry the value itself |
 | `display` | no | How the type looks |
@@ -349,10 +349,10 @@ A domain pack ships these as defaults; the mapping file you run is the only sour
 | `stable_id` | no | Recommended: with it each relationship is an item of its own and pages continue without a repeat; without it the type is shown as aggregate relationships. See [a paged relationship type](../domain-packs/README.md#a-relationship-type-that-is-paged) |
 | `observed_at` | no | The temporal property used to order and filter, and the one an expansion's time window follows: a relationship type with no `observed_at` is not filtered by a window |
 | `evidence` | no | Properties that refer to source records. Each needs an index |
-| `filterable` | no | Properties the client may filter loaded relationships by |
+| `filterable` | no | Properties the client may filter loaded relationships by, and that a filtered expansion may name in a condition (see [filtered expansion](filtered-expansion.md)) |
 | `kinds` | no | As for an entity type; a key is a filterable property, or the row's `observed_at` |
 | `property_display` | no | As for an entity type; a key is a property the row names (stable ID, `observed_at`, evidence or filterable) |
-| `sortable` | no | Properties a page may be ranked by |
+| `sortable` | no | Properties a page may be ranked by: an expansion ranked by a property on the server (see [filtered expansion](filtered-expansion.md)) |
 | `evidence_link` | no | An `https` template for opening an evidence record in your own system; see [links](../domain-packs/README.md#links-to-a-source-record) |
 | `analysis` | no | The roles of the relationship type for analysis: its value, time and unit; see below |
 
@@ -496,7 +496,7 @@ A mapping may set a value up to the ceiling, never above it; the keys the table 
 | `max_page` | 1 | 50 | 50 | The largest page a read may return |
 | `default_page` | 10 | 50 | 25 | The page size when none is asked for |
 | `max_hops` | 1 | 4 | 4 | The most hops a read may take: the gate refuses a request for more than the lower of this and the template's own maximum, with `QUERY_BUDGET_EXCEEDED` and `details.maxHops` |
-| `path_results_cap` | 1 | 25 | 25 | The most results a path read returns; no read in this release uses it |
+| `path_results_cap` | 1 | 25 | 25 | The most results a path read (`POST /v1/graph/paths`) may ask for: the gate refuses a larger `limit` with `QUERY_BUDGET_EXCEEDED` |
 | `user_concurrency` | 1 | 8 | 2 | Reads one person may have running on the source |
 | `source_concurrency` | 1 | 256 | 32 | Reads running on the source at once |
 | `queue_wait_ms` | 1 | 5000 | 2000 | How long a read waits for a slot before the answer is `SOURCE_BUSY` |

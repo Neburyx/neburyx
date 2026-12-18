@@ -24,7 +24,7 @@ Each preset gives its parameters a label ("Starting claimant").
 
 To adapt the pack to your own graph, follow [Start from a pack](../README.md#start-from-a-pack).
 
-**Demo cases.** `cases.yaml` holds one scripted case with a known answer for the default seed: four claimants who share one phone, and the phone on the stop list that thirty claimants share. It also holds the preset investigation, which starts at one of those claimants.
+**Demo cases.** `cases.yaml` holds six scripted cases with known answers for the default seed: four claimants who share one phone, and the phone on the stop list that thirty claimants share; four claimants at one address; a claimant at an address nobody else shares; two address nodes with the same street and city and no claimant in common; one claimant who filed three claims; and one claimant who filed no claim. It also holds the preset investigation, which starts at one of those claimants.
 
 ## Ask
 

@@ -6,16 +6,10 @@ check covers.
 
 ## Where the libraries come from
 
-Three ways to fetch them were considered:
-
-| Way | Verdict |
-|---|---|
-| The public npm registry | The right long-term home. Not available until the libraries repository is public. |
-| GitHub Packages | Needs a credential on every build, CI job and image build. Refused: a clean clone must install with no secret. |
-| Checksummed tarballs in this repository | Chosen for now. |
-
-The project owner decided on 2026-12-02: tarballs now, the public npm registry once the libraries
-repository is public. Nothing is published to a registry by this project: the vendored tarballs, each checked against its SHA-256, are the only way the product obtains the libraries. The tarballs live in `vendor/neburyx-kit/`, next to `checksums.txt`, which
+The libraries are developed in their own public repository, `neburyx-kit`, under Apache-2.0. This
+repository vendors them as checksummed tarballs: nothing is fetched from a registry, and a clean
+clone installs with no credential. The vendored tarballs, each checked against its SHA-256, are the
+only way the product obtains the libraries. The tarballs live in `vendor/neburyx-kit/`, next to `checksums.txt`, which
 lists each file, its SHA-256, its package name and version and its licence.
 
 Eight tarballs are vendored: `contracts`, `llm-runtime`, `llm-providers`, `grounded-answers`,
@@ -81,7 +75,7 @@ The allowlist test of the Assistant (`ee/ask/src/assistant/tool-allowlist.test.t
 - The eight public-registry packages that `graph-analysis` brings (the five graphology packages, `mnemonist`, `obliterator` and `pandemonium`) must be in the production tree and in the notices.
 - Each licence is one of MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, BlueOak-1.0.0 or 0BSD.
 - The exceptions are listed in `tools/kit-artifacts/licence-exceptions.txt`, one exact package
-  and version each, bound to every full dependency path that brings it in (one line for each path), with who approved it and why.
+  and version each, bound to every full dependency path that brings it in (one line for each path), with its approval and the reason.
   A new package under another licence still fails, and so does an exception whose package moved to
   another path.
 - Each vendored tarball carries a LICENSE (Apache-2.0) and a NOTICE.
@@ -109,8 +103,9 @@ and the lockfile. The record of the framework versions
 suites passed, and only when every guarded framework package resolves to one version; never edit it by hand. When a
 bump changes a framework resolution, run the update mode (`NBX_UPDATE_TOOL_GUARD=1 pnpm --filter @neburyx/workspace-checks exec vitest run src/tool-guard-versions.test.ts`) and review the record's diff.
 
-## When the registry replaces the folder
+## If the libraries are installed from a registry
 
-Once the libraries are on the public npm registry, the `overrides` and the `vendor/neburyx-kit/`
-folder go, the dependencies become ordinary version ranges, the lockfile integrity covers the
-download, and `check:kit-artifacts` is retired. The licence check stays.
+The `overrides`, the `vendor/neburyx-kit/` folder and `check:kit-artifacts` exist because the
+libraries are installed from tarballs. Installed from a registry instead, the dependencies would be
+ordinary version ranges and the lockfile integrity would cover the download. The licence check
+applies either way.

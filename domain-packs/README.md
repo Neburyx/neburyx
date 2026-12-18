@@ -1,6 +1,6 @@
 # Domain packs
 
-A domain pack is a directory of plain YAML and Markdown (and, for Ask, the two data files of an `ask/` folder) that describes one kind of graph to Neburyx. It holds no code: the same image serves every pack, and adding a pack changes nothing in `services/api`, `apps/web` or `packages/contracts`. To write a mapping step by step, start with the [mapping guide](../docs/mapping-guide.md).
+A domain pack is a directory of plain YAML and Markdown (and, for Ask, the data files of an `ask/` folder) that describes one kind of graph to Neburyx. It holds no code: the same image serves every pack, and adding a pack changes nothing in `services/api`, `apps/web` or `packages/contracts`. To write a mapping step by step, start with the [mapping guide](../docs/mapping-guide.md).
 
 | Pack | Domain |
 |---|---|
@@ -124,5 +124,5 @@ entities:
 ## Rules for a pack
 
 - Names that belong to a domain (entity types, labels, relationship types, property keys) live in the pack and only there. Code and tests read them from the pack.
-- Use synthetic hosts such as `example.test` in link templates. A link template takes one placeholder, the identifier of the record, and never one marked `pii`, unless the type is keyed and the mapping says the link carries the value (see below).
+- Use synthetic hosts such as `example.test` in link templates. A link template takes one placeholder, the identifier of the record, and never one marked `pii`, unless the type is keyed and the mapping says the link carries the value (see [An entity type whose identifier is personal data](#an-entity-type-whose-identifier-is-personal-data)).
 - One source per pack file.

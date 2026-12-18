@@ -85,7 +85,7 @@ These shape code directly. Breaking one is a bug, whatever the tests say.
   counts and sizes. Do not compare floats for equality.
 - **Changing shared things.** Follow the [API conventions](api-conventions.md) for concurrency and retries: an `ETag` and
   `expectedVersion` on updates, an idempotency key on creates that a retry could repeat.
-- **Text.** The product is English-only for now; do not add an i18n layer, but keep user-facing
+- **Text.** The product is English-only; do not add an i18n layer, but keep user-facing
   strings in one place per feature rather than scattered through logic.
 - **Dependencies point inward.** Pure logic does not import I/O. Inject collaborators (adapter,
   clock, config) through parameters or constructors, so tests pass fakes without module patching.
@@ -164,8 +164,8 @@ for a fixture or an odd assertion.
 ## Tests
 
 - **Tests ship with the code.** A change is not done without them.
-- **Two levels.** Unit and contract tests run fast with no containers. Integration tests (Postgres, and Valkey
-  where used, via testcontainers; real Neo4j on a server you own, see `packages/test-neo4j`) cover the gate, adapters, migrations and
+- **Two levels.** Unit and contract tests run fast with no containers. Integration tests (Postgres
+  via testcontainers; real Neo4j on a server you own, see `packages/test-neo4j`) cover the gate, adapters, migrations and
   coordination.
 - **Failure paths first.** Cover bad input, tampered or expired cursors, oversized pages, timeouts,
   cancellation, busy and rate-limited states, and a source that is down, before the happy path.

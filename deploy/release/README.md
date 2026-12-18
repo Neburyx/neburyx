@@ -26,7 +26,7 @@ A run of the commit with `"status": "completed"` and `"conclusion": "success"` i
 
 ## The image target
 
-[`image-target.json`](image-target.json) names the registry host (`registry`) and the image path (`image`). It is the only place either appears. Both are chosen. If either field holds a release placeholder (a name starting `NEBURYX_RELEASE_` and ending `_REGISTRY` or `_IMAGE`) or is empty, `--check-target` and `--push` exit `1` and the workflow stops at step 3, before it logs in.
+[`image-target.json`](image-target.json) names the registry host (`registry`) and the image path (`image`). It is the only place either appears. Both are chosen. If either field contains the release placeholder text `NEBURYX_RELEASE_PLACEHOLDER_` anywhere in its value, or is empty or blank, `--check-target` and `--push` exit `1` and the workflow stops at step 5, before it logs in.
 
 ## The upgrade test
 
@@ -53,7 +53,7 @@ pnpm test:image
 ```
 
 ```bash
-node deploy/release/release-image.mjs --tag v0.1.0 --dry-run
+node deploy/release/release-image.mjs --tag v<major>.<minor>.<patch> --dry-run
 ```
 
-The last command builds one OCI archive for both platforms, runs the platform check and the left-over placeholder search on it, and prints `dry run: nothing was published`. The dry run therefore fails while a release placeholder is still in the app. It makes no push, no login and no `skopeo` call.
+The last command builds one OCI archive for both platforms, runs the platform check and the left-over placeholder search on it, and prints `dry run: nothing was published`. A release placeholder left anywhere in the image makes the dry run fail. It makes no push, no login and no `skopeo` call.

@@ -7,7 +7,7 @@ and reports the file, line and word. The [web client rules](#the-web-client) are
 
 ## No way around the gate
 
-Every source read goes through the gate. Until the adapter exists, the check reads imports: a file in `services/`,
+Every source read goes through the gate. The check reads imports: a file in `services/`,
 `packages/` or `apps/` may import these only where the table says.
 
 | Import | Allowed in |

@@ -1,6 +1,7 @@
 # `@neburyx/ee-ask`
 
-The enterprise extension: the AI route group (Ask, the case summary, the assistant and its threads),
+The enterprise extension: the AI route group (Ask, the case summary, the assistant and its threads,
+and the agent run),
 registered through the interfaces that Community code defines. It builds on `@neburyx/ee-ai-runtime`,
 and `@neburyx/ee-assistant-agent` (which brings the loop), and on the vendored
 `@neburyx-kit/grounded-answers` and `@neburyx-kit/llm-runtime`, pinned as
@@ -17,6 +18,10 @@ tarballs in `package.json` and checked against `vendor/neburyx-kit/checksums.txt
 | `src/assistant/` | the Assistant: its routes, threads, the tool catalogue and registry, the checked `answer` tool and the turn's audit; every read goes through the gate's step |
 | `src/audit-refusal.ts`, `audit-unavailable.ts` | the refusal of an answer whose audit record could not be stored |
 | `src/eval/` | the product evaluation harness (see `tools/ask-eval`) |
+| `src/compose-agent.ts`, `src/agent/` | the agent: its settings and whether it can run, its plan (the analysis steps in order, each under its own step key, and the plan's version) and the ranking of its leads |
+| `src/agent-run/` | the agent run: its lifecycle and limits, the routes under `/v1/agent` (the plan, start, status, the wait for a heavy step and its decision, cancel, the result), the run store in Postgres and the run's record |
+| `src/agent-run/checked-list.ts`, `saved-list.ts`, `saved-list-store.ts` | the checked list of a run, and the saved checked lists: one list for each person and investigation, holding identifiers, states and labelled figures, never a value |
+| `src/patterns/` | the catalogue of the saved patterns offered for one question: each gets a key from the order of its description, so the model sees descriptions and keys only |
 
 The answer check and its worker runner (`createCheckRunner`) are the `grounded-answers` library; the
 loop is `agent-kit` (through `ee/assistant-agent`); the model port is `llm-runtime`. A file that did that work is gone from `ee/`.

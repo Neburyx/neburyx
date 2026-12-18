@@ -1,6 +1,6 @@
 # deploy/docker
 
-The container image: one image that holds the API, the built web app, the `migrate` command, the `test-source` command and the `source rebind` command.
+The container image: one image that holds the API, the built web app and the host commands listed below.
 
 Build it from the repository root:
 
@@ -8,7 +8,7 @@ Build it from the repository root:
 docker build -f deploy/docker/Dockerfile -t neburyx .
 ```
 
-Start it with one of four commands (`api` is the default):
+Start it with one of these commands (`api` is the default):
 
 ```bash
 docker run --rm -e DATABASE_MIGRATION_URL=… -e DATABASE_APP_ROLE=… neburyx migrate
@@ -16,6 +16,23 @@ docker run --rm -p 127.0.0.1:8080:8080 -e DATABASE_URL=… neburyx api
 docker run --rm -e DATABASE_URL=… -e NEBURYX_CONFIG=… -v …:… neburyx test-source --name <source> [--write-probe]
 docker run --rm -e DATABASE_URL=… -e NEBURYX_CONFIG=… -v …:… neburyx source rebind <source> --confirm <source>
 ```
+
+| Command | What it does |
+|---|---|
+| `api` | Runs the API and serves the web app. |
+| `migrate` | Creates or upgrades the application database. |
+| `test-source --name <source> [--write-probe]` | Tests one configured source and its mapping (below). |
+| `source rebind <source> [--confirm <source>]` | Confirms a source that was pointed at another database on purpose (below). |
+| `init --source <source> --uri <uri> [--database <name>] [--username-env <name>] [--password-env <name>] [--connect-wait-ms <ms>] [--out <file>]` | Reads the schema of a Neo4j database through the gate and writes a draft mapping, to standard output or to a new file with `--out`; it never overwrites a file. The credentials come from the variables the two `-env` flags name (`NEO4J_USERNAME` and `NEO4J_PASSWORD` by default); the database is `neo4j` unless `--database` names another. |
+| `admin invite --role <administrator\|investigator\|viewer> [--name <name>] [--email <address>] <sign-in name>` | Prints a one-time invite link for a new person (user-based sign-in). |
+| `admin recovery-link --reset <password\|authenticator> <sign-in name>` | Prints a one-time link that resets a person's password or authenticator (user-based sign-in). |
+| `admin disable <sign-in name> \| --id <account id> \| --email <address>` | Disables an account (any sign-in mode). |
+| `admin enable <sign-in name> \| --id <account id> \| --email <address>` | Enables a disabled account again (any sign-in mode). |
+| `admin break-glass create [--replace]` | Creates the break-glass account of single sign-on, asking for its name, password and authenticator in an interactive terminal (`docker run -it`); `--replace` gives the existing one a new password and authenticator and ends its sessions. |
+| `admin break-glass unlock` | Clears the sign-in limits of the break-glass account (single sign-on). |
+| `verify-pack <pack-file> --public-key <key-file>` | Checks a downloaded evidence pack offline, with the signer's public key: the signature, every checksum and the manifest ([evidence packs](../../docs/evidence-packs.md#checking-a-pack-offline)). |
+
+The `admin` commands work on an installation: they need the same `DATABASE_URL` and `NEBURYX_CONFIG` (with `auth.mode` set) as the API, the mapping file mounted and an API that has started once on the database; see [Set up sign-in](../../docs/identity.md). `verify-pack` opens no database.
 
 - `test-source` tests one configured source as the local identity and prints the server version, whether it is supported, a summary of the mapping, whether the login can write (from its privileges where the server lists them, otherwise "not verified") and whether the mapping fits the source: the labels, relationship types, indexes and stable ids it names must exist, and a failure is exit `1`. It also prints, for each entity type that has a mapped relationship, whether the server counts its neighbors from the degree of the node (cheap), by expanding (not cheap) or in a way it could not tell, and the server version that was found on; these results never change the outcome. When the API starts, a mapping that does not fit a source it can reach stops the start with a message that names the problem; a source that is down at the start is checked when it first answers, and a failing check marks it unavailable with the reason. A finding refuses no read by itself: what it does not name is read as usual, and a missing or unready index refuses only the reads that need it. It exits `0` for pass and warn, `1` for fail and for a configuration or database problem, and `2` for a usage error or a source name that is not configured. It needs the same `DATABASE_URL` and mapping file as the API, the credentials the mapping names, and an API that has started once. With `--write-probe` it also opens a write transaction on the source, runs one statement that creates an empty node, and rolls the transaction back, to confirm that a login cannot write; use it in a test environment, never against a source you cannot afford to touch. It prints a line on stderr before it does.
 - `source rebind` confirms a source that was pointed at another database on purpose, so that its investigations open normally again. It needs a `test-source` run on the new connection first, reads nothing from the source and prints no address or login; see [docs/source-rebind.md](../../docs/source-rebind.md).
