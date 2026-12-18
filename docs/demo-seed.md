@@ -6,7 +6,7 @@ This page holds the files of [Try Neburyx on demo data](try-with-demo-data.md) i
 
 **What to do.** Do steps 1 and 2 of [Try Neburyx on demo data](try-with-demo-data.md) first, in the same terminal. Then, in the Compose folder (`neburyx-install`):
 
-1. Keep the sample mapping, once: `[ -e neburyx.yaml.before ] || cp config/neburyx.yaml neburyx.yaml.before`.
+1. Keep the sample mapping, once: `[ -e neburyx.yaml.before ] || { cp config/neburyx.yaml neburyx.yaml.before.part && mv neburyx.yaml.before.part neburyx.yaml.before; }`.
 2. Choose a pack. Save its script as `demo-data.cypher` in the Compose folder and its mapping as `config/neburyx.yaml`, from the blocks below. Use a plain-text editor, not a word processor.
 3. Load the script and count the nodes (the commands of step 3 without the download). Each line runs only if the one before it worked. You should see `192` for the banking pack and `266` for the insurance pack:
 
@@ -18,8 +18,8 @@ docker exec -i "$GRAPH" cypher-shell -u neo4j -p "$NEO4J_PW" < demo-data.cypher 
 4. Write the login and apply the mapping (the commands of step 4 without the download), then go on with step 4's check:
 
 ```bash
-( umask 077; touch source.env && sed '/^DEMO_NEO4J_/d' source.env > source.env.new && printf 'DEMO_NEO4J_USER=neo4j\nDEMO_NEO4J_PASSWORD=%s\n' "$NEO4J_PW" >> source.env.new && mv source.env.new source.env ) \
-  && docker compose up --wait --force-recreate api
+( umask 077; touch source.env && awk '!/^DEMO_NEO4J_/' source.env > .env.new && printf 'DEMO_NEO4J_USER=neo4j\nDEMO_NEO4J_PASSWORD=%s\n' "$NEO4J_PW" >> .env.new && mv .env.new source.env ) \
+  && docker compose up --wait --force-recreate api || rm -f .env.new
 ```
 
 The blocks are checked against the files of the repository by a test, so they are the files of the release that [Install](install.md#install-without-cloning-the-repository) names. The scripts are the output of the repository's generator.

@@ -74,7 +74,7 @@ What each file is: `compose.yaml` starts the database and the app; `initdb/10-ro
 
 ### Step 2. Write the settings file
 
-**Run in:** the Compose folder, `neburyx-install`. The block above left you there; if you opened a new terminal, run `cd ~/neburyx-install` first (`pwd` prints the folder you are in). `.env` begins with a dot, so Finder and `ls` hide it; `ls -a` shows it.
+**Run in:** the Compose folder, `neburyx-install`. The block above left you there; if you opened a new terminal, or step 1 said that the folder already exists, run `cd ~/neburyx-install` first (`pwd` prints the folder you are in). `.env` begins with a dot, so Finder and `ls` hide it; `ls -a` shows it.
 
 This one command makes `.env` with random passwords and a cursor key, and names the published image:
 

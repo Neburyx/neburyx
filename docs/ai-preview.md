@@ -49,12 +49,12 @@ The agent's plan run calls no model. The assistant's own agent turn (see [The ag
    NEBURYX_ASK_API_KEY=<your Anthropic API key>
    ```
 
-   Or without an editor, and without the key appearing on the screen or in the shell history: the first line reads it silently, the second (which does nothing if nothing was entered) replaces any earlier key line in `source.env` with this one and leaves the file as it was if anything fails, and the third forgets the key:
+   Or without an editor, and without the key appearing on the screen or in the shell history: the first line reads it silently, the second (which does nothing if nothing was entered or the input ended early) replaces any earlier key line in `source.env` with this one, leaves the file as it was if anything fails, and works in a temporary file `.env.new` that it removes on failure, and the third forgets the key:
 
    ```bash
-   printf 'Paste your Anthropic key, then press Enter (nothing is shown): '; read -rs KEY; echo
-   [ -n "$KEY" ] && ( umask 077; sed '/^NEBURYX_ASK_API_KEY=/d' source.env > source.env.new && printf 'NEBURYX_ASK_API_KEY=%s\n' "$KEY" >> source.env.new && mv source.env.new source.env )
-   unset KEY
+   printf 'Paste your Anthropic key, then press Enter (nothing is shown): '; read -rs KEY; read_ok=$?; echo
+   [ "$read_ok" -eq 0 ] && [ -n "$KEY" ] && ( umask 077; touch source.env && awk '!/^NEBURYX_ASK_API_KEY=/' source.env > .env.new && printf 'NEBURYX_ASK_API_KEY=%s\n' "$KEY" >> .env.new && mv .env.new source.env ) || rm -f .env.new
+   unset KEY read_ok
    ```
 
    The key is then in `source.env` only. You can run these lines again with another key: the new line replaces the old one.

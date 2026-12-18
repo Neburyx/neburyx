@@ -53,7 +53,13 @@ fi
 echo "Neo4j ready: $READY"
 ```
 
-**You should see** a long container ID, then, after the first download and about half a minute of start-up, `Neo4j ready: yes`. If `docker run` printed an error (for example that the name is in use), no readiness check runs and the last line says `Neo4j ready: no`: read the error and see [If something goes wrong](#if-something-goes-wrong). If the line says `no` after about two minutes and `docker run` printed no error, run `docker logs "$GRAPH"` to see why, then run the second `for` line again. Do not go on until it says `yes`.
+**You should see** a long container ID, then, after the first download and about half a minute of start-up, `Neo4j ready: yes`. If `docker run` printed an error (for example that the name is in use), no readiness check runs and the last line says `Neo4j ready: no`: read the error and see [If something goes wrong](#if-something-goes-wrong). If the line says `no` after about two minutes and `docker run` printed no error, run `docker logs "$GRAPH"` to see why, then wait and check again with this (it prints the result, like the block above):
+
+```bash
+READY=no; for i in $(seq 1 45); do docker exec "$GRAPH" cypher-shell -u neo4j -p "$NEO4J_PW" "RETURN 1" >/dev/null 2>&1 && READY=yes && break; sleep 2; done; echo "Neo4j ready: $READY"
+```
+
+Do not go on until it says `yes`.
 
 What the lines do:
 
@@ -88,13 +94,13 @@ You can run the script again against this throwaway database: it merges every no
 **Run in:** the Compose folder. The first line replaces the sample mapping with the pack's mapping, the second writes the login of the throwaway Neo4j into `source.env` (the mapping names it as `DEMO_NEO4J_USER` and `DEMO_NEO4J_PASSWORD`, and holds no password), and the third applies both:
 
 ```bash
-{ [ -e neburyx.yaml.before ] || cp config/neburyx.yaml neburyx.yaml.before; } \
+{ [ -e neburyx.yaml.before ] || { cp config/neburyx.yaml neburyx.yaml.before.part && mv neburyx.yaml.before.part neburyx.yaml.before; }; } \
   && curl -fsSL -o config/neburyx.yaml https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/domain-packs/$PACK/neburyx.yaml \
-  && ( umask 077; touch source.env && sed '/^DEMO_NEO4J_/d' source.env > source.env.new && printf 'DEMO_NEO4J_USER=neo4j\nDEMO_NEO4J_PASSWORD=%s\n' "$NEO4J_PW" >> source.env.new && mv source.env.new source.env ) \
-  && docker compose up --wait --force-recreate api
+  && ( umask 077; touch source.env && awk '!/^DEMO_NEO4J_/' source.env > .env.new && printf 'DEMO_NEO4J_USER=neo4j\nDEMO_NEO4J_PASSWORD=%s\n' "$NEO4J_PW" >> .env.new && mv .env.new source.env ) \
+  && docker compose up --wait --force-recreate api || rm -f .env.new
 ```
 
-The first line keeps the sample mapping as `neburyx.yaml.before` in the Compose folder, outside `config/` (an earlier copy is left alone, so you can run the step again), and every later line runs only if the one before it worked. The `source.env` line keeps anything already in the file, replaces earlier demo lines and leaves the file as it was if anything fails. The last line recreates the `api` service, because Compose does not notice a change inside the mounted mapping file by itself.
+The first line keeps the sample mapping as `neburyx.yaml.before` in the Compose folder, outside `config/` (a copy made earlier is left alone, so you can run the step again; a copy that was cut short never gets that name), and every later line runs only if the one before it worked. The `source.env` line keeps anything already in the file, replaces earlier demo lines, ends the last line it keeps with a line break so the new lines never join it, works in a temporary file `.env.new` and leaves `source.env` as it was if anything fails. The last line recreates the `api` service, because Compose does not notice a change inside the mounted mapping file by itself.
 
 **You should see** the `api` service restart and the command return to your prompt. Check the source:
 
@@ -163,15 +169,14 @@ With an Anthropic key, Ask can answer a question such as "Which accounts use the
 rm -rf config/ask/banking-demo config/ask/insurance-demo
 ```
 
-Then put the sample mapping back, remove the demo login from `source.env`, recreate the app and, last, remove the throwaway Neo4j with its data. Each line runs only if the one before it worked:
+Then put the sample mapping back, remove the demo login from `source.env` (and, if you did the optional Ask section, its AI settings, so that the next source you connect does not meet an Ask folder it does not have), recreate the app and, last, remove the throwaway Neo4j with its data and the copies of the demo files. Each line runs only if the one before it worked, and the copy of the sample mapping is the last thing removed, so you can run the block again if a line fails:
 
 ```bash
 cp neburyx.yaml.before config/neburyx.yaml \
-  && rm neburyx.yaml.before \
-  && ( umask 077; sed '/^DEMO_NEO4J_/d' source.env > source.env.new && mv source.env.new source.env ) \
+  && ( umask 077; awk '!/^(DEMO_NEO4J_|NEBURYX_ASK_|NEBURYX_SUMMARY_TOKEN_KEY_FILE=)/' source.env > .env.new && mv .env.new source.env ) \
   && docker compose up --wait --force-recreate api \
   && docker rm -fv "$GRAPH" \
-  && rm -f demo-data.cypher
+  && rm -f demo-data.cypher neburyx.yaml.before || rm -f .env.new
 ```
 
 If the `cp` line says that `neburyx.yaml.before` does not exist, step 4 was not run on this install: put your mapping back by hand (the sample is the third block of [the page of copies](compose-template.md#3-configneburyxyaml)). **You should see** the command return to your prompt; `curl http://127.0.0.1:8080/v1/sources` then answers with an empty list of items. Your saved investigations stay in Neburyx's database; they belong to a source that no longer exists.
