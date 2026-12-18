@@ -3,7 +3,8 @@ import { pathToFileURL } from 'node:url';
 
 const IMAGE_FILES = ['pnpm-lock.yaml', 'package.json', '.nvmrc'];
 const IMAGE_FOLDERS = ['deploy/', '.github/workflows/'];
-const QUICKSTART_FILES = ['README.md', 'services/api/src/compose/readme-quickstart.compose.test.ts', 'services/api/src/compose/stack.ts', 'services/api/vitest.compose.config.ts'];
+// the files the quickstart test reads: the demo walkthrough, and the install guide whose tag it checks
+const QUICKSTART_FILES = ['README.md', 'docs/demo-stack.md', 'docs/install.md', 'services/api/src/compose/readme-quickstart.compose.test.ts', 'services/api/src/compose/stack.ts', 'services/api/vitest.compose.config.ts'];
 // the quickstart exports a file and reads its header, so the code that writes the export is watched too
 const QUICKSTART_FOLDERS = ['deploy/', 'services/api/src/exports/', 'apps/web/src/exports/'];
 const ZERO_REVISION = /^0+$/;

@@ -12,6 +12,8 @@ describe('which slow steps a list of changed files calls for', () => {
     ['.nvmrc', { image: true, quickstart: false }],
     ['.github/workflows/ci.yml', { image: true, quickstart: false }],
     ['README.md', { image: false, quickstart: true }],
+    ['docs/demo-stack.md', { image: false, quickstart: true }],
+    ['docs/install.md', { image: false, quickstart: true }],
     ['services/api/src/compose/readme-quickstart.compose.test.ts', { image: false, quickstart: true }],
     ['services/api/src/compose/stack.ts', { image: false, quickstart: true }],
     ['services/api/vitest.compose.config.ts', { image: false, quickstart: true }],
