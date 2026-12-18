@@ -53,7 +53,7 @@ pnpm test:image
 ```
 
 ```bash
-node deploy/release/release-image.mjs --tag v<major>.<minor>.<patch> --dry-run
+node deploy/release/release-image.mjs --tag v0.1.0 --dry-run
 ```
 
 The last command builds one OCI archive for both platforms, runs the platform check and the left-over placeholder search on it, and prints `dry run: nothing was published`. A release placeholder left anywhere in the image makes the dry run fail. It makes no push, no login and no `skopeo` call.
