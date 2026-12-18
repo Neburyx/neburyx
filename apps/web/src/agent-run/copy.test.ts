@@ -6,6 +6,7 @@ import {
   leadsHeadline,
   CAUSE_WORDS,
   endCountsLine,
+  unfinishedPhasesLine,
   GENERIC_STEP_NAME,
   limitSentence,
   nothingSendableText,
@@ -72,6 +73,20 @@ describe('the words of the run view', () => {
     expect(endCountsLine([...steps, { key: 'x', producesLeads: false, state: 'stopped' }], true)).toBe('1 phase completed, 1 partial, 1 failed, 2 not run. See what was checked.');
     expect(endCountsLine(steps, false)).toBe('1 phase completed, 1 partial, 1 failed, 1 not run.');
     expect(planLine('3c9e1f', 7)).toBe('Plan 3c9e1f · 7 phases');
+  });
+
+  it('name the phases that did not finish, in the plan\'s order and with the reason a phase was not run', () => {
+    const steps = [
+      { key: 'read-selection', producesLeads: false, state: 'done' },
+      { key: 'widen', producesLeads: false, state: 'partial' },
+      { key: 'run-patterns', producesLeads: false, state: 'not run', reason: 'declined' },
+      { key: 'find-cycles', producesLeads: false, state: 'failed' },
+      { key: 'flow-summary', producesLeads: false, state: 'stopped' },
+      { key: 'shared-identifiers', producesLeads: false, state: 'not run' },
+    ] as const;
+    expect(unfinishedPhasesLine(steps)).toBe('Partial: Widen to related elements. Not run: Run the mapped patterns (declined), Summarize flows, Find shared identifiers. Failed: Find cycles.');
+    expect(unfinishedPhasesLine([{ key: 'a-new-key', producesLeads: false, state: 'not run', reason: 'over-allowance' }])).toBe('Not run: An unnamed phase (over limit).');
+    expect(unfinishedPhasesLine([{ key: 'widen', producesLeads: false, state: 'done' }])).toBe('');
   });
 
   it('say phase for one completed phase and phases for none or more', () => {

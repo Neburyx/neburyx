@@ -162,6 +162,19 @@ export function endCountsLine(steps: StepsOfRun, checkedListShown: boolean): str
   return `${[`${count('done')} ${count('done') === 1 ? 'phase' : 'phases'} completed`, `${count('partial')} partial`, ...others, `${count('not run', 'stopped')} not run`].join(', ')}.${checkedListShown ? ' See what was checked.' : ''}`;
 }
 
+const REASON_WORDS: { readonly [R in StepReason]: string } = { declined: 'declined', 'confirmation-expired': 'confirmation expired', 'over-allowance': 'over limit' };
+
+/** Which phases ended partial, did not run, were refused or failed, by name and in the plan's order, with the reason a phase did not run where the server gave one; empty when every phase is done. */
+export function unfinishedPhasesLine(steps: StepsOfRun): string {
+  const named = (states: readonly StepState[]): string =>
+    steps
+      .filter((step) => states.includes(step.state))
+      .map((step) => (step.reason === undefined ? stepNameOf(step.key) : `${stepNameOf(step.key)} (${REASON_WORDS[step.reason]})`))
+      .join(', ');
+  const parts: [string, readonly StepState[]][] = [['Partial', ['partial']], ['Not run', ['not run', 'stopped']], ['Refused', ['refused']], ['Failed', ['failed']]];
+  return parts.flatMap(([label, states]) => (named(states) === '' ? [] : [`${label}: ${named(states)}.`])).join(' ');
+}
+
 /** The name of each phase of the plan by its key, in the server's order. A key the table lacks shows the generic name. */
 const STEP_NAMES: Readonly<Record<string, string>> = {
   'read-selection': 'Read the selection',

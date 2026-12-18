@@ -299,6 +299,11 @@ describe('how a run ended', () => {
     expect(await within(panel()).findByText('2 phases completed, 1 partial, 0 not run. See what was checked.')).toBeTruthy();
   });
 
+  it('names the phase that ended partial on a finished run, so a partial ending says which phase did not finish', async () => {
+    draw({ getAgentRunStatus: async () => ok(ended({ state: 'finished', partial: true })) }, { remembered: RUN_ID });
+    expect(await within(panel()).findByText('Partial: Widen to related elements.')).toBeTruthy();
+  });
+
   it('offers leads only where the run reached its lead step, and moves between tabs with the arrow keys', async () => {
     const { entries } = draw({ getAgentRunStatus: async () => ok(ended({ state: 'finished' })) }, { remembered: RUN_ID });
     entries.register('leads', () => <p>leads body</p>);

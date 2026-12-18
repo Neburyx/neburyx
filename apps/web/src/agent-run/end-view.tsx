@@ -4,7 +4,7 @@ import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { formatNumber } from '../workspace/scope-text.js';
 import { AgentNotice } from './banner.js';
-import { AGENT_COPY, CAUSE_WORDS, CHECKED_LIST_AFTER_STOP, FOUND_NOTHING_WORDS, leadsHeadline, STATE_CHIPS, endCountsLine, limitSentence, stepsRanLine, type EndWords } from './copy.js';
+import { AGENT_COPY, CAUSE_WORDS, CHECKED_LIST_AFTER_STOP, FOUND_NOTHING_WORDS, leadsHeadline, STATE_CHIPS, endCountsLine, limitSentence, stepsRanLine, unfinishedPhasesLine, type EndWords } from './copy.js';
 import { AgentFoot } from './foot.js';
 import { durationText } from './run-elapsed.js';
 import type { LeadsOfRun, RunSession } from './run-session.js';
@@ -285,6 +285,7 @@ export function EndView({
               </>
             )}
             {status.state === 'finished' ? <p className="agent-sentence">{endCountsLine(status.steps, tabs.includes('checked-list'))}</p> : null}
+            {status.state === 'finished' && unfinishedPhasesLine(status.steps) !== '' ? <p className="agent-sentence">{unfinishedPhasesLine(status.steps)}</p> : null}
             <div className="agent-actions">
               {actions.map(({ action, primary }) => (
                 <button key={action} type="button" className={primary ? 'primary' : 'secondary'} onClick={() => press(action)}>
