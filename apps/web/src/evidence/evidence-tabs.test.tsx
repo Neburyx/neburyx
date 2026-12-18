@@ -1,4 +1,5 @@
 import { act, cleanup } from '@testing-library/react';
+import type { SourceSummary } from '@neburyx/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { source } from '../test-utils.js';
 import { answerEdge, detailOf, evidenceRig, inPanel, openOn, OWNS } from './evidence-kit.js';
@@ -61,7 +62,7 @@ describe('the Properties sub-tab, for a time that is not a date-time with or wit
 });
 
 describe('the Source sub-tab', () => {
-  const sources = (lastTest: ReturnType<typeof tested> | null) => ({ getSources: async () => ({ ok: true as const, value: { items: [source('a', { alias: 'Fincrime', lastTest })], nextCursor: null } }) });
+  const sources = (lastTest: SourceSummary['lastTest']) => ({ getSources: async () => ({ ok: true as const, value: { items: [source('a', { alias: 'Fincrime', lastTest })], nextCursor: null } }) });
 
   it('shows the source name, its server product and version and that it is read-only, and nothing else', async () => {
     const rig = await opened(detailOf(OWNS), sources(tested({ product: 'Neo4j', version: '5.26.0' })));
