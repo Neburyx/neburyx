@@ -15,11 +15,11 @@ Pick one. You do not need to clone the repository for the first two.
 
 | Path | Who it is for | What it needs | How long |
 |---|---|---|---|
-| **A. Install on my own Neo4j** (the default), no clone | An analyst or an administrator who has a Neo4j 5 server and a read-only login for it | Docker, `curl` and `openssl`; a Neo4j 5 server; **no clone** | Under a minute once the two images are on your machine; the download depends on your connection |
-| **B. I have no data yet: try Neburyx on demo data**, no clone | Anyone who wants to see Neburyx on data before pointing it at a graph of their own | The install of path A, and a throwaway Neo4j that the page starts for you with one command; **no clone** | About five minutes on top of path A |
+| **A. Install on my own Neo4j** (the default), no clone | An analyst or an administrator who has a Neo4j 5 server and a read-only login for it | Docker, `curl` and `openssl`; a Neo4j 5 server; **no clone** | A few minutes, most of it the download of the two images, which depends on your connection |
+| **B. I have no data yet: try Neburyx on demo data**, no clone | Anyone who wants to see Neburyx on data before pointing it at a graph of their own | The install of path A, and a throwaway Neo4j that the page starts for you with one command; **no clone** | A few minutes on top of path A, most of it the download of the Neo4j image (about 1 GB) |
 | **C. Build from source** | A developer, or a team that builds its own image | Docker, `git` and `openssl`; **a clone of the repository** | The image build took about 40 seconds in one measured run, then the same start as path A |
 
-- **Path A:** go to [Install Neburyx on your own Neo4j](docs/install.md). It is also the way to start path B.
+- **Path A:** go to [Install Neburyx on your own Neo4j](docs/install.md). Path B starts with steps 1 to 4 of the same guide, which need no Neo4j.
 - **Path B:** go to [Try Neburyx on demo data](docs/try-with-demo-data.md). It loads a few hundred synthetic nodes into a throwaway Neo4j with one script, then walks you through them. A bigger demo that starts its own graphs needs a clone: [the demo stack](docs/demo-stack.md).
 - **Path C:** go to [Build from source](docs/install.md#build-from-source). The one command to get the files is `git clone https://github.com/Neburyx/neburyx neburyx`.
 
@@ -76,7 +76,7 @@ Path A in short; [the install guide](docs/install.md#install-without-cloning-the
 3. start it with `docker compose up --wait` and check `http://127.0.0.1:8080/readyz`;
 4. add your Neo4j to the mapping and check it with `test-source`.
 
-Without `curl`, [the page of copies](docs/compose-template.md) holds every file in full, to copy and paste. With no Neo4j of your own yet, go on with [Try Neburyx on demo data](docs/try-with-demo-data.md) after step 3. The app has no sign-in as shipped: see the warning above.
+Without `curl`, [the page of copies](docs/compose-template.md) holds every file in full, to copy and paste. With no Neo4j of your own yet, do steps 1 to 3 of this list and go on with [Try Neburyx on demo data](docs/try-with-demo-data.md) instead of step 4. The app has no sign-in as shipped: see the warning above.
 
 ## Build from source
 

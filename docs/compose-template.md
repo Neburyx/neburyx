@@ -6,9 +6,9 @@ This page holds every file the Community install needs, in full, for a reader wh
 
 **What to do.**
 
-1. Make a folder anywhere, for example `neburyx-install`. This page calls it the Compose folder.
-2. Save each of the first four blocks below in it, under the name in its heading, in the sub-folder the heading names. Use a plain-text editor, not a word processor.
-3. Follow [Install on your own Neo4j](install.md#install-without-cloning-the-repository) from the step that writes `.env` on, or fill in the `.env` block below by hand.
+1. Make a folder anywhere, for example `neburyx-install` in your home folder. This page calls it the Compose folder.
+2. Save each of the first three blocks below in it, under the name in its heading, in the sub-folder the heading names. Use a plain-text editor, not a word processor. On macOS or Linux, run `chmod +x initdb/10-roles.sh` in the Compose folder afterwards.
+3. Write the settings file by **one** of two routes. Either follow [Install on your own Neo4j](install.md#step-2-write-the-settings-file) from step 2 on, which writes `.env` with random passwords for you (this needs `openssl`); or, without `openssl`'s help, save the fourth block as `.env` and replace each value that says `REPLACE` as that block says, then start with `docker compose up --wait` and check as [step 4](install.md#step-4-check-that-it-is-ready) says. Do not do both: the command of step 2 leaves an existing `.env` alone.
 
 The blocks are checked against the files of the repository by a test, so they are the files of the release that [Install](install.md#install-without-cloning-the-repository) names.
 
@@ -222,7 +222,7 @@ sources: []
 
 ## 4. `.env`
 
-Save as `.env` (a file whose name begins with a dot) in the Compose folder. **Change the four values that say `REPLACE`.** Make each password with `openssl rand -hex 24` (letters and digits only, because the passwords are put into connection strings) and the cursor key with `openssl rand -base64 32`. Keep the file private and never share it. The last two lines choose the published image; leave them as they are.
+Save as `.env` (a file whose name begins with a dot) in the Compose folder. **Change the four values that say `REPLACE`.** Make each password with `openssl rand -hex 24` (letters and digits only, because the passwords are put into connection strings) and the cursor key with `openssl rand -base64 32`. Keep the file private and never share it: run `chmod 600 .env` after you save it. The last two lines choose the published image; leave them as they are.
 
 ```dotenv
 NEBURYX_DB_ADMIN_PASSWORD=REPLACE-with-letters-and-digits

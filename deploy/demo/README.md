@@ -8,7 +8,7 @@ A compose setup that runs Neburyx against two synthetic demo graphs, one for eac
 
 **You need** Docker with Compose, `git` and `openssl`, and the repository: this README is a file of it. A clone of the repository is required because the demo builds its graph loader from the repository's files. If you have none yet, run `git clone https://github.com/Neburyx/neburyx neburyx` in any folder, and every step below starts in the new `neburyx` folder, the repository root.
 
-**1. Build the image.** **Run in:** the repository root. To use the published image instead, skip this and set `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.2.0` in `.env` in step 2.
+**1. Build the image.** **Run in:** the repository root. To use the published image instead, skip this; step 2 says what to add to `.env`.
 
 ```bash
 docker build -f deploy/docker/Dockerfile -t neburyx .
@@ -16,7 +16,7 @@ docker build -f deploy/docker/Dockerfile -t neburyx .
 
 **You should see** build output and no error at the end.
 
-**2. Write the settings and start.** **Run in:** the repository root. The first line moves you into `deploy/demo`; if you run the block from another folder, the `.env` is written in the wrong place.
+**2. Write the settings.** **Run in:** the repository root. The first line moves you into `deploy/demo`; if you run the block from another folder, the `.env` is written in the wrong place.
 
 ```bash
 cd deploy/demo
@@ -28,6 +28,17 @@ NEBURYX_CURSOR_KEY=$(openssl rand -base64 32)
 DEMO_NEO4J_PASSWORD=$(openssl rand -hex 24)
 EOF
 )
+```
+
+**You should see** nothing printed, and a new file `.env` in `deploy/demo`. If you skipped step 1 to use the published image, add its two lines now (run in `deploy/demo`):
+
+```bash
+printf 'NEBURYX_IMAGE=ghcr.io/neburyx/neburyx\nNEBURYX_TAG=0.2.0\n' >> .env
+```
+
+**3. Start the demo.** **Run in:** `deploy/demo`.
+
+```bash
 docker compose up --wait
 ```
 
@@ -37,9 +48,9 @@ The command that writes `.env` refuses to touch a `.env` that already exists: Po
 
 If `up` stops with an error that names a service after a setting, for example `service "NEBURYX_CURSOR_KEY-base64-of-at-least-32-bytes" didn't complete successfully`, run `docker compose logs NEBURYX_CURSOR_KEY-base64-of-at-least-32-bytes` with that service's name: it says what is wrong with the setting and how to make a valid one.
 
-To fill in `.env` by hand instead of the command above, run `cp .env.example .env` and give each setting in it a value; the file says how.
+To fill in `.env` by hand instead of the command above, run `cp .env.example .env` and `chmod 600 .env` in `deploy/demo` (the block above already moved you there; from the repository root, run `cd deploy/demo` first) and give each setting in it a value; the file says how.
 
-**3. Open the app.** Open `http://127.0.0.1:8080` in a browser. **You should see** the page "Investigations" with a button "Open demo case" for each of the two sources. In a terminal, `GET /v1/sources` lists the two demo sources, each `connected` and `synthetic`.
+**4. Open the app.** Open `http://127.0.0.1:8080` in a browser. **You should see** the page "Investigations" with a button "Open demo case" for each of the two sources. In a terminal, `curl http://127.0.0.1:8080/v1/sources` lists the two demo sources, each `connected` and `synthetic`.
 
 ## If the demo does not start
 
@@ -49,6 +60,7 @@ To fill in `.env` by hand instead of the command above, run `cp .env.example .en
 | `up` names a service after a setting | `docker compose logs` with that service's name says what is wrong. |
 | Port 8080 is in use | Set `NEBURYX_PORT` in `.env` to a free port and start again. |
 | Compose cannot find the image `neburyx` | Run step 1, or name the published image in `.env`. |
+| `docker compose logs api` shows two warnings (level 40) `source.read_failed` with `UnsupportedAdministrationCommand`, one for each source, at start | Expected, and harmless. The start check asks the server to list the login's privileges, which Neo4j Community refuses; Neburyx then reports `Read-only: not verified` and goes on. |
 | A service is not healthy | `docker compose ps` shows which one; `docker compose logs` with its name says why. |
 | Docker runs out of memory | See **Memory** below and give Docker more. |
 

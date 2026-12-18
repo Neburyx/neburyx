@@ -2,7 +2,9 @@
 
 The demo stack is a Compose file that starts Neburyx **and** two synthetic demo graphs (148,500 nodes in the banking graph) in one go. It builds the loader of those graphs from a clone of the repository, so it needs `git` and takes longer to start than the other paths. It is for evaluating Neburyx at scale and for people who work on it.
 
-**If you only want to see Neburyx on data**, use [Try Neburyx on demo data](try-with-demo-data.md) instead: no clone, a few hundred nodes, about ten minutes, and it runs on a Neo4j of your own (or a throwaway one).
+**If you only want to see Neburyx on data**, use [Try Neburyx on demo data](try-with-demo-data.md) instead: no clone, a few hundred nodes, and a throwaway Neo4j that the page starts for you.
+
+**Warning.** The demo has no sign-in. It publishes the app on `127.0.0.1` only, so only this machine reaches it: do not change the published address. All the data is synthetic.
 
 **Words used here.** A *source* is one Neo4j database that Neburyx reads. The *mapping* is the file that says where it is and what its labels and properties mean. The *gate* is the one checkpoint every read goes through. A *domain pack* is a ready-made mapping for one kind of graph. An *investigation* is one saved piece of work on one source.
 
@@ -77,10 +79,11 @@ The command refuses to touch a `.env` that already exists: Postgres sets its rol
 Or fill it in by hand, instead of the command above:
 
 ```bash
+cd deploy/demo
 cp .env.example .env
 ```
 
-Open `.env` and give each of these a value: `NEBURYX_DB_ADMIN_PASSWORD`,
+In the Compose folder of the clone (`deploy/demo`), make the file private with `chmod 600 .env`, open it and give each of these a value: `NEBURYX_DB_ADMIN_PASSWORD`,
 `NEBURYX_DB_MIGRATION_PASSWORD`, `NEBURYX_DB_APP_PASSWORD`, `DEMO_NEO4J_PASSWORD` and
 `NEBURYX_CURSOR_KEY`. Make the passwords with `openssl rand -hex 24`. Use letters and digits only for
 passwords, because they are put into connection strings. Make the cursor key with
@@ -165,7 +168,7 @@ which is how many accounts the device has in all time and how that count was mad
 It does not refuse anything: it asks you to refine or to go on with a bounded limit. Press "Continue with 25".
 Neburyx then loads a first page of at most 25 accounts, **from the last 7 days only**, and not all 1,000. On
 the days we tried it, 8 accounts used this device in that window, so the canvas holds the device and 8
-accounts, and the line above the canvas reads "9 shown · ≥ 992 not yet retrieved": the rest are not
+accounts, and the line above the canvas reads "9 shown · ≥ 992 not yet retrieved" (followed by the quality of the count and the entities not yet counted): the rest are not
 loaded, and the number says it is a lower bound. To page through all time, open "Expand by type" (the
 "Expand relationships" panel), set the window to "All time" and load; each page after the first is loaded
 when you ask.

@@ -1,4 +1,4 @@
-# A small demo dataset for the insurance pack, for a person who has a Neo4j and wants something to look at: about two hundred and fifty nodes and three hundred relationships. It holds one phone on the stop list that thirty claimants share (more than a page), two phones and three addresses that four claimants each share, and claims with dates in the last weeks.
+# A small demo dataset for the insurance pack, for a person who loads it into an empty, throwaway Neo4j to look at the pack: about two hundred and fifty nodes and three hundred relationships. It holds one phone on the stop list that thirty claimants share (more than a page), two phones and three addresses that four claimants each share, and claims with dates in the last weeks.
 # `demo-graph cypher` turns it into one script for cypher-shell (see docs/try-with-demo-data.md). Every date is written as a distance from the day the script runs.
 seed: 20261201
 # The day the date ranges below were written for. The script puts the end of this day at the moment it runs.

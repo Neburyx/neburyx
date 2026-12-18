@@ -8,12 +8,12 @@ Pick one. You do not need to clone the repository for the first two.
 
 | Path | Who it is for | What it needs | How long |
 |---|---|---|---|
-| **A. Install on my own Neo4j** (the default), no clone | An analyst or an administrator who has a Neo4j 5 server and a read-only login for it | Docker, `curl` and `openssl`; a Neo4j 5 server; **no clone** | Under a minute once the two images are on your machine; the download depends on your connection |
-| **B. I have no data yet: try Neburyx on demo data**, no clone | Anyone who wants to see Neburyx on data before pointing it at a graph of their own | The install of path A, and a throwaway Neo4j that the page starts for you with one command; **no clone** | About five minutes on top of path A |
+| **A. Install on my own Neo4j** (the default), no clone | An analyst or an administrator who has a Neo4j 5 server and a read-only login for it | Docker, `curl` and `openssl`; a Neo4j 5 server; **no clone** | A few minutes, most of it the download of the two images, which depends on your connection |
+| **B. I have no data yet: try Neburyx on demo data**, no clone | Anyone who wants to see Neburyx on data before pointing it at a graph of their own | The install of path A, and a throwaway Neo4j that the page starts for you with one command; **no clone** | A few minutes on top of path A, most of it the download of the Neo4j image (about 1 GB) |
 | **C. Build from source** | A developer, or a team that builds its own image | Docker, `git` and `openssl`; **a clone of the repository** | The image build took about 40 seconds in one measured run, then the same start as path A |
 
 - **Path A:** go on to [Install without cloning the repository](#install-without-cloning-the-repository). It is also the way to start path B.
-- **Path B:** do path A, then follow [Try Neburyx on demo data](try-with-demo-data.md). A bigger demo that starts its own graphs needs a clone: [the demo stack](demo-stack.md).
+- **Path B:** do steps 1 to 4 of path A (they need no Neo4j), then follow [Try Neburyx on demo data](try-with-demo-data.md). A bigger demo that starts its own graphs needs a clone: [the demo stack](demo-stack.md).
 - **Path C:** go on to [Build from source](#build-from-source). The one command to get the files is `git clone https://github.com/Neburyx/neburyx neburyx`.
 
 ## Words used in this guide
@@ -38,11 +38,11 @@ This guide was checked on macOS with Docker Desktop. It was not tried on Windows
 
 ## Install without cloning the repository
 
-Path A. You download four small files, write one settings file, and Compose pulls the published image `ghcr.io/neburyx/neburyx` at tag `0.2.0`. The files are those of the release `v0.2.0`, so they match that image.
+Path A. You download three small files, write one settings file, and Compose pulls the published image `ghcr.io/neburyx/neburyx` at tag `0.2.0`. The files are those of the release `v0.2.0`, so they match that image.
 
 ### Step 1. Download the files
 
-**Run in:** any folder where you want the install to live, for example your home folder. The block makes a folder called `neburyx-install` and leaves you inside it.
+**Run in:** your home folder. Open a terminal (on macOS, the Terminal app; Docker Desktop must be running) and, if it is not in your home folder, run `cd ~` first. Run this block **once**: it makes a folder called `neburyx-install` in your home folder and leaves you inside it. Run again, it would replace the mapping file that the block writes, and any source you added to it. Compose names the project `neburyx`, so a second copy of this folder on the same machine would share the first one's containers and database; keep one install on a machine, or set `COMPOSE_PROJECT_NAME` in each `.env` to a name of its own.
 
 ```bash
 mkdir -p neburyx-install/initdb neburyx-install/config && cd neburyx-install
@@ -69,11 +69,11 @@ neburyx.yaml
 
 What each file is: `compose.yaml` starts the database and the app; `initdb/10-roles.sh` makes the database's two roles the first time it starts; `config/neburyx.yaml` is the mapping, here the sample with no source. The `chmod` line is needed: without it the database does not start (see [If something goes wrong](#if-something-goes-wrong)). The reference list of every setting, `.env.example`, is at `https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/deploy/compose/.env.example`; you do not need it to start.
 
-**If you cannot use `curl`** (for example on Windows without WSL), open [the copy-and-paste page](compose-template.md), save its first four blocks as files with the names it gives, and go on to step 2 or, for the `.env` file, fill in its fourth block by hand.
+**If you cannot use `curl`** (for example on Windows without WSL), open [the copy-and-paste page](compose-template.md) and save its first three blocks as files with the names it gives, then go on to step 2. (Its fourth block is the `.env` file for a reader who fills it in by hand; save it instead of running the command of step 2, never both.)
 
 ### Step 2. Write the settings file
 
-**Run in:** the Compose folder, `neburyx-install`. The block above left you there; if you opened a new terminal, run `cd neburyx-install` first.
+**Run in:** the Compose folder, `neburyx-install`. The block above left you there; if you opened a new terminal, run `cd ~/neburyx-install` first (`pwd` prints the folder you are in). `.env` begins with a dot, so Finder and `ls` hide it; `ls -a` shows it.
 
 This one command makes `.env` with random passwords and a cursor key, and names the published image:
 
@@ -117,7 +117,7 @@ The first start downloads two images, `ghcr.io/neburyx/neburyx:0.2.0` and `postg
 curl http://127.0.0.1:8080/readyz
 ```
 
-**You should see** `{"status":"ready","checks":{"database":"ok","migrations":"ok"},"sources":{"reachable":0,…` and so on. Then open `http://127.0.0.1:8080` in a browser. With the `sources: []` mapping you downloaded, the page is titled "Investigations", carries the tag "No sign-in", says "No source connected" and "No investigations yet". Nothing is wrong: the next sections add your source. If you have no Neo4j of your own yet, go on with [Try Neburyx on demo data](try-with-demo-data.md) instead. If you set `NEBURYX_PORT`, use that port in both places.
+**You should see** `{"status":"ready","checks":{"database":"ok","migrations":"ok"},"sources":{"reachable":0,…` and so on. (Without `curl`, open `http://127.0.0.1:8080/readyz` in a browser.) Then open `http://127.0.0.1:8080` in a browser. With the `sources: []` mapping you downloaded, the page is titled "Investigations", carries the tag "No sign-in", says "No source connected" and "No investigations yet". Nothing is wrong: the next sections add your source. If you have no Neo4j of your own yet, go on with [Try Neburyx on demo data](try-with-demo-data.md) instead. If you set `NEBURYX_PORT`, use that port in both places.
 
 ## Loopback only
 
@@ -151,7 +151,7 @@ sources:
         stable_id: accountId
 ```
 
-- `uri` is read **inside the `api` container**. `localhost` there is the container, not your machine. Give an address that the container can reach, and give an address, not a name that is slow to resolve (see [The readiness limit](#the-readiness-limit)).
+- `uri` is read **inside the `api` container**. `localhost` there is the container, not your machine. Give an address that the container can reach, and give an address, not a name that is slow to resolve (see [The readiness limit](#the-readiness-limit)). For a Neo4j that runs on the same Mac as Docker Desktop, use `bolt://host.docker.internal:7687` (a name Docker Desktop gives to your machine; on Linux it is not set, so give the machine's own address).
 - The login is never in the mapping. `username_env` and `password_env` name two variables, which you set in the next step.
 
 ### The source login
@@ -166,13 +166,13 @@ MY_GRAPH_PASSWORD=replace-with-the-password
 EOF
 ```
 
-Never commit it (git ignores it in a clone). `docker compose config` prints the values of this file once it exists, so never paste or share its output. Apply the change:
+**Open `source.env` in a text editor now and replace both values with the real login** (`replace-with-the-password` is a placeholder, not a password). Write each value as it is. A password that holds a `$`, a space or a `#` needs care: Compose reads a `$` in an env file as the start of a variable. Put such a value between single quotes (`MY_GRAPH_PASSWORD='pass$word'`), which Compose takes literally, or use a password of letters and digits. Never commit the file (git ignores it in a clone). `docker compose config` prints the values of this file once it exists, so never paste or share its output. Apply the change, together with the mapping you edited above (Compose does not notice a change inside the mounted mapping file by itself, so recreate the service):
 
 ```bash
-docker compose up --wait
+docker compose up --wait --force-recreate api
 ```
 
-**You should see** the `api` service restart and the command return to your prompt. `curl http://127.0.0.1:8080/v1/sources` then lists the source. If `source.env` is missing, or a variable it needs is not set, the API still starts, logs `source.credentials_missing` for that source and does not read it.
+**You should see** the `api` service restart and the command return to your prompt. `curl http://127.0.0.1:8080/v1/sources` (or `http://127.0.0.1:8080/v1/sources` in a browser) then lists the source. If `source.env` is missing, or a variable it needs is not set, the API still starts, logs `source.credentials_missing` for that source and does not read it.
 
 ### A login that can only read
 
@@ -198,11 +198,11 @@ Neburyx never writes, but it does not take the login's word for it: `test-source
 docker compose run --rm --no-deps api test-source --name my-graph
 ```
 
-**You should see** the server version, a summary of the mapping, whether the login can write, whether the mapping fits the source, and how the server counts the neighbors of each entity type, then an `Outcome:` line (`pass` or `warn`) and an exit code of 0. Read the `Read-only:` line:
+**You should see** the server version, a summary of the mapping, whether the login can write, whether the mapping fits the source, and how the server counts the neighbors of each entity type, then an `Outcome:` line (`pass` or `warn`) and an exit code of 0. Read the `Read-only:` line **and the `Login can write:` line under it**. You want `Login can write: no`. `Login can write: yes` comes with `Outcome: warn` and exit code 0, so it does not stop anything: do not investigate your data until you have a login that can only read.
 
 | Line | What it means |
 |---|---|
-| `Read-only: privileges inspected` | The server listed the login's privileges and none of them writes. |
+| `Read-only: privileges inspected` | The server listed the login's privileges. The next line, `Login can write: no` or `yes`, says what they allow. |
 | `Read-only: not verified` | The server cannot list privileges, or the list could not be read. Nothing is claimed about the login. |
 | `Read-only: write probe` | You ran `--write-probe`, which tries one write in a transaction that is always rolled back. Use it only in a test environment, never on a source you cannot afford to touch. |
 
@@ -216,9 +216,11 @@ If it does not work:
 | `1` | The check failed, or the configuration or the database could not be read. Read the `Reason:` line: a refused sign-in means the values in `source.env`; an unreachable source means the `uri` (an address the container can reach); a mapping finding names the part of the mapping to fix. |
 | `2` | A usage error, or a source name that is not in the mapping file. Check the name after `--name` against the `id` in `config/neburyx.yaml`. |
 
+When the check passes, refresh the app in your browser, open **Search**, choose the source and search for an ID you know is in your graph (a value of the property you gave as `stable_id`, or of a property you listed as searchable). If nothing is found, the mapping does not yet describe what the graph holds: [the mapping guide](mapping-guide.md) says how to check each key.
+
 ### What the demo does not verify
 
-The Community demo prints `Read-only: not verified` for both of its sources. Neo4j Community cannot list privileges, and the demo's logins are ordinary logins that can write. The product only reads, but the demo does not prove that a login cannot write, and this guide claims nothing more for it. A source on a server that lists privileges reports what it found.
+The Community demo prints `Read-only: not verified` for both of its sources. Neo4j Community cannot list privileges, and the demo's logins are ordinary logins that can write. The product only reads, but the demo does not prove that a login cannot write, and this guide claims nothing more for it. A source on a server that lists privileges reports what it found. On Community the start also logs a warning `source.read_failed` with `UnsupportedAdministrationCommand` for each source (`docker compose logs api` shows it): the start check asks for the login's privileges, the server refuses, and Neburyx goes on with `not verified`. That is expected.
 
 ### The readiness limit
 
@@ -317,7 +319,7 @@ To run the published image from a clone instead, skip the build and add `NEBURYX
 
 ## Upgrade
 
-**Run in:** the Compose folder.
+**Run in:** the Compose folder, except where a block says otherwise.
 
 *Path A (published image).* Each release has its own tag. To upgrade to a newer one, download `compose.yaml` of that release again (the same address as in step 1 with the new tag in place of `v0.2.0`; the other files of the folder stay as they are), set `NEBURYX_TAG` in `.env` to the new tag without the `v`, and run:
 
@@ -325,7 +327,16 @@ To run the published image from a clone instead, skip the build and add `NEBURYX
 docker compose up --wait
 ```
 
-*Path C (your own build).* Build the new image with a tag of your own (`docker build -f deploy/docker/Dockerfile -t neburyx:<tag> .`, so that the earlier one stays), set `NEBURYX_TAG` in `.env` to that tag and run the same command.
+*Path C (your own build).* Build the new image with a tag of your own, so that the earlier one stays: go to the repository root, update the clone, build, and come back (here with the tag `0.3.0` as an example):
+
+```bash
+cd ../..
+git pull
+docker build -f deploy/docker/Dockerfile -t neburyx:0.3.0 .
+cd deploy/compose
+```
+
+Then set `NEBURYX_TAG` in `.env` to that tag and run the same command as above.
 
 The database migrations run before the API starts. Where the AI code is loaded (a provider key is set and Ask or the summary is on, or the older preview switch is on), they include the enterprise migrations, which are applied last and recorded in their own history; the `migrate` service reads the same provider key, on/off settings, mapping and `NEBURYX_PROFILE` as the `api` service, so with only one of the two older switch settings `migrate` stops first and says which is missing (see [the compose README](../deploy/compose/README.md)). If an enterprise migration fails, the others of that run stay applied. [Switch the AI features on](ai-preview.md) says how to set them up.
 
