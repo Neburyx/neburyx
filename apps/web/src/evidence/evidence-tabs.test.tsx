@@ -68,19 +68,22 @@ describe('the Source sub-tab', () => {
     await act(async () => undefined);
     await act(async () => inPanel().getByRole('tab', { name: 'Source' }).click());
     expect([...document.querySelectorAll('.evidence-source .inspector-row')].map((row) => row.textContent)).toEqual(['SourceFincrime', 'ServerNeo4j 5.26.0']);
-    expect(inPanel().getAllByText('Source is read-only')).toHaveLength(2);
+    expect(inPanel().getAllByText('Source is read-only · privileges inspected')).toHaveLength(2);
     rig.unbind();
   });
 
   it.each([
-    ['no test', null],
-    ['a test with no server answer', tested(null)],
-  ])('shows the name and the read-only line only for %s', async (_name, lastTest) => {
+    ['no test', null, 'Source read-only: not verified'],
+    ['a test with no server answer', tested(null), 'Source is read-only · privileges inspected'],
+    ['a test that did not verify read-only access', { ...tested({ product: 'Neo4j', version: '5.26.0' }), readOnlyCheck: 'not-verified' as const, loginCanWrite: null }, 'Source read-only: not verified'],
+    ['a write probe that was rolled back', { ...tested(null), readOnlyCheck: 'write-probe' as const }, 'Source is read-only · write probe, rolled back'],
+    ['a login that can write', { ...tested(null), loginCanWrite: true }, 'Source login can write'],
+  ])('shows the real state of the read-only check for %s', async (_name, lastTest, line) => {
     const rig = await opened(detailOf(OWNS), sources(lastTest));
     await act(async () => undefined);
     await act(async () => inPanel().getByRole('tab', { name: 'Source' }).click());
-    expect([...document.querySelectorAll('.evidence-source .inspector-row')].map((row) => row.textContent)).toEqual(['SourceFincrime']);
-    expect(inPanel().getAllByText('Source is read-only')).toHaveLength(2);
+    expect([...document.querySelectorAll('.evidence-source .inspector-row')].map((row) => row.textContent).slice(0, 1)).toEqual(['SourceFincrime']);
+    expect(inPanel().getAllByText(line)).toHaveLength(2);
     rig.unbind();
   });
 

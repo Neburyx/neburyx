@@ -45,7 +45,7 @@ describe('the relationship evidence panel', () => {
     expect(inPanel().getByText('OWNS →')).toBeTruthy();
     expect(inPanel().getByRole('heading', { name: 'Relationship evidence' })).toBeTruthy();
     expect(inPanel().getByText('Title n1 → Title n2')).toBeTruthy();
-    expect(inPanel().getByText('Selected relationship · source is read-only')).toBeTruthy();
+    expect(inPanel().getByText('Selected relationship · source read-only: not verified')).toBeTruthy();
     expect(inPanel().getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Evidence', 'Properties', 'Source']);
     expect(inPanel().getByRole('heading', { name: 'Why is this relationship here?' })).toBeTruthy();
     expect(inPanel().getByText('The source records this OWNS relationship from Title n1 to Title n2.')).toBeTruthy();
@@ -99,7 +99,7 @@ describe('the relationship evidence panel', () => {
     openOn(rig, OWNS);
     await answerEdge(rig.edgeReads[0], detailOf(OWNS));
     act(() => rig.state.presentation.select([]));
-    expect(inPanel().getByText('Source is read-only')).toBeTruthy();
+    expect(inPanel().getByText('Source read-only: not verified')).toBeTruthy();
     expect(inPanel().getByText('R-e1')).toBeTruthy();
     act(() => rig.state.presentation.select([keyOf('n1'), keyOf('n2')]));
     expect(inPanel().getByText('R-e1')).toBeTruthy();

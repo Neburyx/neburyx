@@ -16,7 +16,7 @@ test.describe('selecting a relationship', () => {
     await clickBetween(page, 'holder', 'led-1');
     await expect(panel(page)).toBeVisible();
     await expect(panel(page).getByText('REC-1')).toBeVisible();
-    await expect(panel(page).getByText('Selected relationship · source is read-only')).toBeVisible();
+    await expect(panel(page).getByText('Selected relationship · source read-only: not verified')).toBeVisible();
     const box = await canvasOf(page).boundingBox();
     if (box === null) throw new Error('NO_BOX');
     await page.mouse.click(box.x + box.width / 2, box.y + box.height - 12);

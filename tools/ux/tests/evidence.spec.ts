@@ -73,7 +73,7 @@ test.describe('the relationship evidence panel', () => {
     await walkToRelationship(page);
     await page.keyboard.press('Space');
     await expect(panel(page)).toBeVisible();
-    await expect(panel(page).getByText('Selected relationship · source is read-only')).toBeVisible();
+    await expect(panel(page).getByText('Selected relationship · source read-only: not verified')).toBeVisible();
     await expect(panel(page).getByText('HAS_LINE', { exact: false }).first()).toBeVisible();
     await expect(canvasOf(page)).toBeFocused();
     await page.keyboard.press('Escape');
@@ -110,7 +110,7 @@ test.describe('the relationship evidence panel', () => {
     await panel(page).getByRole('tab', { name: 'Properties' }).click();
     await expect(panel(page).getByText('21 Oct 2026, 08:15:00 UTC')).toBeVisible();
     await panel(page).getByRole('tab', { name: 'Source' }).click();
-    await expect(panel(page).getByText('Source is read-only').first()).toBeVisible();
+    await expect(panel(page).getByText('Source read-only: not verified').first()).toBeVisible();
   });
 
   test('shows a failed read in the panel, leaves the canvas as it was, and reads again on Try again', async ({ page }) => {

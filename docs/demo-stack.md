@@ -153,7 +153,7 @@ In the demo, the links to source records point to placeholder addresses (`record
 has no record system, so opening one shows a load error: that is expected. With your own source, record links go to the link
 template that your mapping sets.
 
-The "Source" tab and the header of the investigation say that the source is read-only. That is a statement of what Neburyx does: it only reads, and it never writes to a source. It is not a finding about the login the source was given: whether that login could be shown to be unable to write is what `test-source` reports (see "Check the sources" below), and for the demo it says "not verified".
+The header of the investigation says "read-only": that is a statement of what Neburyx does, it only reads and never writes to a source. The evidence panel and its "Source" tab say what the check of the login found, the same as `test-source` reports (see "Check the sources" below): for the demo they say "Source read-only: not verified".
 
 ### A device that holds 1,000 accounts
 

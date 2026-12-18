@@ -1,7 +1,8 @@
 import { useShellData, answeredData } from '../shell/shell-data.js';
-import { READ_ONLY, SERVER_LABEL, SOURCE_LABEL } from './copy.js';
+import { SERVER_LABEL, SOURCE_LABEL } from './copy.js';
+import { readOnlyLine } from './read-only-line.js';
 
-/** Where the evidence came from: the source's name and, when a test of it answered, the server product and version, and that the source is read-only. Nothing else. */
+/** Where the evidence came from: the source's name and, when a test of it answered, the server product and version, and what the last test found of the login being read-only. Nothing else. */
 export function SourceTab({ sourceId }: { readonly sourceId: string }) {
   const sources = answeredData(useShellData().sources)?.items ?? [];
   const source = sources.find((item) => item.id === sourceId);
@@ -20,7 +21,7 @@ export function SourceTab({ sourceId }: { readonly sourceId: string }) {
           </div>
         )}
       </dl>
-      <p>{READ_ONLY}</p>
+      <p>{readOnlyLine(source?.lastTest, false)}</p>
     </div>
   );
 }
