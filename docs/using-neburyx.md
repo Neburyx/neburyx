@@ -10,7 +10,7 @@ The app reads one source at a time. Neburyx never writes to the source.
 
 ## The pages
 
-The sidebar lists **Home**, **Investigations**, **Assistant**, **Patterns** and **Sources**. The **Help** menu holds **Take the tour**, **Keyboard shortcuts** and links to the documentation and the Quickstart.
+The sidebar lists **Home**, **Investigations**, **Assistant**, **Patterns** and **Sources**. The **Help** menu holds **Take the tour**, **Keyboard shortcuts** and links to the documentation and the page that tries Neburyx on demo data.
 
 - **Home** starts a search. On a fresh install it shows the first-run page instead, and in the demo environment its **Open demo case** button opens the demo investigation. The first-run page also shows while your only source is marked synthetic and you have no investigation; the search page, at `/search` on the same address, is always there, and it starts an investigation from a result.
 - **Investigations** lists your investigations with the source, the last edit (UTC) and the number of entities and relationships. A row's actions menu offers **Open**, **Rename**, **Close**, **Reopen**, **Archive** and **Delete**, depending on the investigation's status. A deleted investigation can be restored for the number of days the operator set ([retention](configuration.md#retention)).

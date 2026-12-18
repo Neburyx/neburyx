@@ -346,7 +346,7 @@ describe('the Expand neighbors and Expand by neighbor type entries of the node m
   });
 });
 
-describe('the states of the preview in Expand by type', () => {
+describe('the states of the preview in Expand by neighbor type', () => {
   const zeroOf = (direction: 'out' | 'in', neighbor: string) => ({ relationshipType: 'link-a', direction, count: count(0, 'exact'), neighborTypes: [neighbor] });
 
   it('says the counts are zero when relationships are mapped and the node has none, and keeps the checklist', async () => {

@@ -216,7 +216,7 @@ describe('the three paths', () => {
     expect(install.headings().filter((heading) => heading.level === 2)[0]?.text).toBe('Which path do I take?');
   });
 
-  it('keep the README short and keep the heading the app\'s Help menu links to', () => {
+  it('keep the README short and keep its Quickstart heading', () => {
     const readme = new Doc('README.md');
     expect(readme.headings().some((heading) => heading.level === 2 && heading.text === 'Quickstart')).toBe(true);
     expect(readme.lines.length).toBeLessThan(200);

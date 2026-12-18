@@ -116,7 +116,7 @@ curl http://127.0.0.1:8080/v1/sources
 
 Open `http://127.0.0.1:8080/search` in a browser. If you set `NEBURYX_PORT`, use that port.
 
-**You should see** a page titled "Search results" with a search box, and a line that says `Searches only configured, indexed properties in banking-demo.` (or `insurance-demo`). The first page, `http://127.0.0.1:8080`, still says "No investigations yet" and "No source of your own connected": the app counts a source marked synthetic as not your own, and offers no search there until you have an investigation. Use the search page.
+**You should see** a page titled "Search results" with a search box, and a line that says `Searches only configured, indexed properties in banking-demo.` (or `insurance-demo`). The first page, `http://127.0.0.1:8080`, still says "No investigations yet" and "No source of your own connected": the app counts a source marked synthetic as not your own. That page has a search box for the demo source, which opens the same search page; or open the search page as above.
 
 ## Walk through the banking data
 

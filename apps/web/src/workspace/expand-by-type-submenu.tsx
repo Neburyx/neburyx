@@ -211,7 +211,7 @@ function ChecklistFor({ node, close }: { readonly node: ElementRef; readonly clo
   );
 }
 
-/** The submenu *Expand by type*: a checklist of the neighbor types of the node the menu is about, with the counts the server gave and their quality, and the button that loads the first page of each ticked type. */
+/** The submenu *Expand by neighbor type*: a checklist of the neighbor types of the node the menu is about, with the counts the server gave and their quality, and the button that loads the first page of each ticked type. */
 export function ExpandByTypeSubmenu({ context, close }: SubmenuProps) {
   const node = context.key === undefined ? undefined : nodeRefOfKey(context.key);
   return (
