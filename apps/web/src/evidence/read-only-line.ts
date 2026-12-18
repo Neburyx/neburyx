@@ -9,6 +9,7 @@ import { SELECTED_PREFIX } from './copy.js';
 export function readOnlyText(lastTest: Pick<LastTest, 'readOnlyCheck' | 'loginCanWrite'> | null | undefined): string {
   if (lastTest === null || lastTest === undefined || lastTest.readOnlyCheck === 'not-verified') return 'Source read-only: not verified';
   if (lastTest.loginCanWrite === true) return 'Source login can write';
+  if (lastTest.loginCanWrite !== false) return 'Source read-only: not verified';
   return `Source is read-only · ${READ_ONLY_WORDS[lastTest.readOnlyCheck].toLowerCase()}`;
 }
 

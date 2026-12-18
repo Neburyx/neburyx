@@ -73,17 +73,19 @@ describe('the Source sub-tab', () => {
     rig.unbind();
   });
 
+  const answered = { product: 'Neo4j', version: '5.26.0' };
   it.each([
     ['no test', null, 'Source read-only: not verified'],
-    ['a test with no server answer', tested(null), 'Source is read-only · privileges inspected'],
-    ['a test that did not verify read-only access', { ...tested({ product: 'Neo4j', version: '5.26.0' }), readOnlyCheck: 'not-verified' as const, loginCanWrite: null }, 'Source read-only: not verified'],
-    ['a write probe that was rolled back', { ...tested(null), readOnlyCheck: 'write-probe' as const }, 'Source is read-only · write probe, rolled back'],
-    ['a login that can write', { ...tested(null), loginCanWrite: true }, 'Source login can write'],
+    ['a test whose server did not answer', { ...tested(null), readOnlyCheck: 'not-verified' as const, loginCanWrite: null }, 'Source read-only: not verified'],
+    ['a test that did not verify read-only access', { ...tested(answered), readOnlyCheck: 'not-verified' as const, loginCanWrite: null }, 'Source read-only: not verified'],
+    ['a test that inspected the privileges', tested(answered), 'Source is read-only · privileges inspected'],
+    ['a write probe that was rolled back', { ...tested(answered), readOnlyCheck: 'write-probe' as const }, 'Source is read-only · write probe, rolled back'],
+    ['a login that can write', { ...tested(answered), loginCanWrite: true }, 'Source login can write'],
   ])('shows the real state of the read-only check for %s', async (_name, lastTest, line) => {
     const rig = await opened(detailOf(OWNS), sources(lastTest));
     await act(async () => undefined);
     await act(async () => inPanel().getByRole('tab', { name: 'Source' }).click());
-    expect([...document.querySelectorAll('.evidence-source .inspector-row')].map((row) => row.textContent).slice(0, 1)).toEqual(['SourceFincrime']);
+    expect([...document.querySelectorAll('.evidence-source .inspector-row')].map((row) => row.textContent)[0]).toBe('SourceFincrime');
     expect(inPanel().getAllByText(line)).toHaveLength(2);
     rig.unbind();
   });
