@@ -49,7 +49,8 @@ describe('the start address with no investigation', () => {
     renderApp('/', install(sources).client);
     expect(await screen.findByRole('heading', { name: 'No investigations yet', level: 2 })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Investigations', level: 1 })).toBeTruthy();
-    expect(screen.queryByRole('searchbox')).toBeNull();
+    // the only search on this page is the one of a demo source that has no demo case
+    expect(screen.queryAllByRole('searchbox')).toHaveLength(sources.some((item) => item.synthetic && item.demoCase === null) ? 1 : 0);
     expect(screen.queryByRole('heading', { name: 'Recent' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Source health' })).toBeNull();
   });

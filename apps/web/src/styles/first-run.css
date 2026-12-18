@@ -32,6 +32,11 @@
   gap: var(--space-12);
 }
 
+.empty-state-actions .home-search {
+  flex: 1 1 100%;
+  text-align: left;
+}
+
 .first-run .empty-state {
   align-items: center;
   padding-top: var(--space-40);

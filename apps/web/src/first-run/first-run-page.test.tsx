@@ -142,13 +142,36 @@ describe('the First run page by what the install has', () => {
     const synthetic = show([source('source-a', { synthetic: true })]);
     await emptyState();
     expect(screen.queryByRole('button', { name: /Open demo case/ })).toBeNull();
-    expect(screen.getByText('Connect your own read-only Neo4j.')).toBeTruthy();
+    expect(screen.getByText('Search the synthetic demo graph for an entity, or connect your own read-only Neo4j.')).toBeTruthy();
     expect(header().getByText('No source of your own connected')).toBeTruthy();
     synthetic.view.unmount();
     show([source('source-a', { synthetic: false, state: 'unavailable' })]);
     await emptyState();
+    expect(screen.getByText('Connect your own read-only Neo4j.')).toBeTruthy();
+    expect(screen.queryByRole('search')).toBeNull();
     expect(header().getByText('No source connected')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Open demo case/ })).toBeNull();
+  });
+
+  it('offers a search of the demo source when it has no demo case, and a search goes to the results page for that source', async () => {
+    const { view } = show([source('source-a', { synthetic: true, alias: 'Alpha' })]);
+    const user = userEvent.setup();
+    const region = await emptyState();
+    const form = within(region).getByRole('search');
+    await user.type(within(form).getByRole('searchbox'), 'A-1{Enter}');
+    expect(view.router.state.location.pathname).toBe('/search');
+    expect(view.router.state.location.search).toContain('source=source-a');
+    expect(view.router.state.location.state).toEqual({ q: 'A-1' });
+  });
+
+  it('offers no search while a demo case is offered or when no source is synthetic', async () => {
+    const withCase = show([demo('source-a')]);
+    await emptyState();
+    expect(screen.queryByRole('search')).toBeNull();
+    withCase.view.unmount();
+    show([source('source-a', { synthetic: false, state: 'unavailable' })]);
+    await emptyState();
+    expect(screen.queryByRole('search')).toBeNull();
   });
 
   it('says no source is connected when there is no source at all', async () => {

@@ -5,6 +5,7 @@ export const FIRST_RUN_COPY = {
   subtitleNone: 'No source connected',
   emptyTitle: 'No investigations yet',
   sentenceWithDemo: 'Open the synthetic demo graph, or connect your own read-only Neo4j.',
+  sentenceWithSearch: 'Search the synthetic demo graph for an entity, or connect your own read-only Neo4j.',
   sentenceWithoutDemo: 'Connect your own read-only Neo4j.',
   sentenceHomeWithDemo: 'Open the demo case, search for an entity or open a deep link.',
   sentenceHomeWithoutDemo: 'Search for an entity or open a deep link.',

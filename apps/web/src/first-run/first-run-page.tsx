@@ -1,4 +1,5 @@
 import { HELP_LINKS } from '../help/links.js';
+import { HomeSearch } from '../home/home-search.js';
 import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
 import { FIRST_RUN_COPY } from './copy.js';
@@ -13,14 +14,17 @@ export function FirstRunPage() {
   const sources = answeredData(shell.sources)?.items ?? [];
   const noSignIn = answeredData(shell.me)?.identityMode === 'none';
   const demoCases = demoCasesOf(sources);
+  // a demo source with no demo case has nothing to open by one button: it starts from a search, as any source does
+  const searchOnly = demoCases.length === 0 && sources.some((source) => source.synthetic);
   const subtitle = sources.some((source) => source.synthetic) ? FIRST_RUN_COPY.subtitleWithDemo : FIRST_RUN_COPY.subtitleNone;
   return (
     <section className="first-run">
       <PageHeading title={FIRST_RUN_COPY.title} description={subtitle} source={null} {...(noSignIn ? { tag: FIRST_RUN_COPY.tag } : {})} />
-      <EmptyState title={FIRST_RUN_COPY.emptyTitle} sentence={demoCases.length > 0 ? FIRST_RUN_COPY.sentenceWithDemo : FIRST_RUN_COPY.sentenceWithoutDemo} icon>
+      <EmptyState title={FIRST_RUN_COPY.emptyTitle} sentence={demoCases.length > 0 ? FIRST_RUN_COPY.sentenceWithDemo : searchOnly ? FIRST_RUN_COPY.sentenceWithSearch : FIRST_RUN_COPY.sentenceWithoutDemo} icon>
         {demoCases.map((entry) => (
           <OpenDemoCase key={entry.sourceId} entry={entry} label={FIRST_RUN_COPY.openDemoCase} offered={demoCases.length} className="primary" />
         ))}
+        {searchOnly ? <HomeSearch /> : null}
         <a className="secondary" href={HELP_LINKS.installGuide} target="_blank" rel="noopener noreferrer">
           {FIRST_RUN_COPY.connect}
         </a>
