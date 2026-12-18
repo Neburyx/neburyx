@@ -49,11 +49,9 @@ const REQUIRED_COMMANDS = [
 ];
 
 describe('the Quickstart section', () => {
-  it('is one heading, after the warning, and opens with what you need and says the data is synthetic', () => {
+  it('is one heading, and opens with what you need and says the data is synthetic', () => {
     expect(readme.lines.filter((line) => line === '## Quickstart')).toHaveLength(1);
     expect(readme.anchors().filter((anchor) => anchor === 'quickstart')).toHaveLength(1);
-    const warning = readme.headings().find((heading) => heading.text.startsWith('Warning'));
-    expect(readme.headings().find((heading) => heading.text === 'Quickstart')?.line ?? 0).toBeGreaterThan(warning?.line ?? Number.MAX_SAFE_INTEGER);
     const quickstartLine = readme.headings().find((heading) => heading.text === 'Quickstart')?.line ?? 0;
     const first = readme.headings().find((heading) => heading.level === 3 && heading.line > quickstartLine);
     expect(first?.text).toBe('What you need');

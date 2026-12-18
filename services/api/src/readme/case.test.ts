@@ -5,7 +5,7 @@ import { parse } from 'yaml';
 import { BUDGET_DEFAULTS } from '../mapping/budgets.js';
 import { Doc, REPOSITORY_ROOT } from '../testing/doc.js';
 
-const readme = new Doc('README.md');
+const readme = new Doc('docs/demo-stack.md');
 const flat = readme.text.replace(/\s+/g, ' ');
 
 interface Expectation {
@@ -24,7 +24,7 @@ const WINDOW = readFileSync(join(REPOSITORY_ROOT, 'apps/web/src/api/expand-windo
 const HEAVY = readFileSync(join(REPOSITORY_ROOT, 'apps/web/src/banner/heavy-banner.ts'), 'utf8');
 const EXPAND_COPY = readFileSync(join(REPOSITORY_ROOT, 'apps/web/src/workspace/expand-copy.ts'), 'utf8');
 
-describe('the case in the README', () => {
+describe('the case in the demo stack page', () => {
   it('starts at the preset account with its referral', () => {
     expect(flat).toContain(`starts at the account \`${file.preset.entity.id}\``);
     expect(flat).toContain(`the referral \`${file.preset.case_ref}\``);

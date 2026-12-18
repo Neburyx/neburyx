@@ -129,8 +129,8 @@ describe('the install guide', () => {
   });
 });
 
-const WRITE_ENV_FILES = ['docs/install.md', 'deploy/demo/README.md', 'README.md'] as const;
-const DEMO_FLAVOUR = (file: string): boolean => file.startsWith('deploy/demo') || file === 'README.md';
+const WRITE_ENV_FILES = ['docs/install.md', 'deploy/demo/README.md', 'docs/demo-stack.md'] as const;
+const DEMO_FLAVOUR = (file: string): boolean => file.startsWith('deploy/demo') || file === 'docs/demo-stack.md';
 
 function dedent(block: string): string {
   const lines = block.split('\n');
@@ -202,8 +202,8 @@ describe('the one command that writes .env', () => {
 
   it('is one recipe for the image built from source: the same command, naming the image neburyx, in every document that builds it', () => {
     const BUILD = 'docker build -f deploy/docker/Dockerfile -t neburyx .';
-    for (const file of ['docs/install.md', 'README.md']) expect(read(file), file).toContain(BUILD);
-    for (const file of ['docs/install.md', 'README.md', 'deploy/demo/README.md', 'deploy/compose/README.md']) expect(read(file), file).not.toContain('neburyx:local');
+    for (const file of ['docs/install.md', 'docs/demo-stack.md']) expect(read(file), file).toContain(BUILD);
+    for (const file of ['docs/install.md', 'docs/demo-stack.md', 'deploy/demo/README.md', 'deploy/compose/README.md']) expect(read(file), file).not.toContain('neburyx:local');
     const sourceOnly = writeEnvCommands('docs/install.md').filter((command) => !PUBLISHED(command));
     expect(sourceOnly).toHaveLength(1);
     expect(writeEnvCommands('docs/install.md').filter(PUBLISHED)).toHaveLength(1);
@@ -234,7 +234,7 @@ describe('the one command that writes .env', () => {
     expect(text.slice(text.indexOf('cp .env.example .env', text.indexOf('cat > .env')))).toContain('Leave `NEBURYX_IMAGE` and `NEBURYX_TAG` commented out');
   });
 
-  it.each(['docs/install.md', 'deploy/compose/README.md', 'deploy/demo/README.md', 'README.md'])('in %s, next to up --wait, says to run docker compose logs with the name of the service that failed', (file) => {
+  it.each(['docs/install.md', 'deploy/compose/README.md', 'deploy/demo/README.md', 'docs/demo-stack.md'])('in %s, next to up --wait, says to run docker compose logs with the name of the service that failed', (file) => {
     const text = read(file).replace(/\s+/g, ' ');
     const service = 'NEBURYX_CURSOR_KEY-base64-of-at-least-32-bytes';
     expect(text, file).toContain(`docker compose logs ${service}`);

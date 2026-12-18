@@ -1,6 +1,6 @@
 # deploy/demo
 
-A compose setup that runs Neburyx against two synthetic demo graphs, one for each domain pack (`banking-fraud` and `insurance-claims`), so that you can evaluate the product without a graph of your own. It uses synthetic data only. This is path A of [the install guide](../../docs/install.md#which-path-do-i-take) and the same demo as the [Quickstart](../../README.md#quickstart), which also walks through the demo case.
+A compose setup that runs Neburyx against two synthetic demo graphs, one for each domain pack (`banking-fraud` and `insurance-claims`), so that you can evaluate the product without a graph of your own. It uses synthetic data only. It is the bigger, contributor-and-evaluator route and needs a clone of the repository. [The demo stack page](../../docs/demo-stack.md) walks through it from the first command to the demo case. To see Neburyx on a few hundred synthetic nodes with no clone, use [Try Neburyx on demo data](../../docs/try-with-demo-data.md) (path B of [the install guide](../../docs/install.md#which-path-do-i-take)).
 
 **Words.** A *source* is one Neo4j database that Neburyx reads; the demo has two. The *mapping* is the file that says where each is and what its labels mean; the demo writes it for you from the domain packs. A *domain pack* is a ready-made mapping for one kind of graph. The *gate* is the one checkpoint that every read goes through.
 

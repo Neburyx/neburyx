@@ -1,6 +1,7 @@
 import { Doc } from './doc.js';
 
-export const readme = new Doc('README.md');
+// the walkthrough of the demo stack: its `Quickstart` section is the one the tests read
+export const readme = new Doc('docs/demo-stack.md');
 
 const stripComment = (command: string): string => command.replace(/\s+#.*$/, '').trim();
 

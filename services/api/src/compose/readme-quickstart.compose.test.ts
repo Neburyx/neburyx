@@ -132,7 +132,7 @@ describe('the README Quickstart, run as written on a fresh clone', () => {
     const port = await otherThan8080();
     const project = projectName();
 
-    const commands = quickstartOf(new Doc(join(clone, 'README.md'))).fenced();
+    const commands = quickstartOf(new Doc(join(clone, 'docs/demo-stack.md'))).fenced();
     const unknown = commands.filter((command) => !FORM.some((form) => form.test(command)));
     expect(unknown, 'the Quickstart has a command of another form').toEqual([]);
 
