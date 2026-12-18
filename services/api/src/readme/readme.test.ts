@@ -123,8 +123,10 @@ describe('the README makes no promise it cannot keep', () => {
   const ALLOWED_TIME_SENTENCES: readonly string[] = [];
   const ALLOWED_PLACEHOLDERS: readonly string[] = [];
 
-  it('makes no claim about how long the path takes', () => {
-    const claims = readme.lines.flatMap((line, index) => (/\b\d+(?:\.\d+)?\s*(?:-|\s)?(?:minutes?|mins?|seconds?|secs?|hours?)\b/i.test(line) && !ALLOWED_TIME_SENTENCES.includes(line) ? [`line ${index + 1}`] : []));
+  it('makes no claim about how long a path takes outside the table of the three paths, whose figures the install guide repeats', () => {
+    const table = readme.lines.flatMap((line, index) => (/^\| \*\*[ABC]\. /.test(line) ? [index] : []));
+    expect(table).toHaveLength(3);
+    const claims = readme.lines.flatMap((line, index) => (/\b\d+(?:\.\d+)?\s*(?:-|\s)?(?:minutes?|mins?|seconds?|secs?|hours?)\b/i.test(line) && !ALLOWED_TIME_SENTENCES.includes(line) && !table.includes(index) ? [`line ${index + 1}`] : []));
     expect(claims).toEqual([]);
   });
 

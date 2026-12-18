@@ -26,7 +26,8 @@ const TIMES: string[] = [];
 
 const BUILD = /^docker build -f deploy\/docker\/Dockerfile -t neburyx \.$/;
 const GENERATOR = /^\[ -e \.env \] && echo "\.env exists; not overwritten" \|\| \( umask 077; cat > \.env <<EOF\n[\s\S]*\nEOF\n\)$/;
-const FORM: readonly RegExp[] = [BUILD, /^cd deploy\/demo$/, GENERATOR, /^cp \.env\.example \.env$/, /^docker compose up --wait$/, /^docker compose run --rm --no-deps api test-source --name (banking|insurance)-demo$/, /^docker compose stop$/, /^docker compose down -v$/];
+const CLONE = /^git clone https:\/\/github\.com\/Neburyx\/neburyx neburyx$/;
+const FORM: readonly RegExp[] = [CLONE, /^cd neburyx$/, BUILD, /^cd deploy\/demo$/, GENERATOR, /^cp \.env\.example \.env$/, /^docker compose up --wait$/, /^docker compose run --rm --no-deps api test-source --name (banking|insurance)-demo$/, /^docker compose stop$/, /^docker compose down -v$/];
 
 interface Outcome {
   readonly code: number;
@@ -153,7 +154,11 @@ describe('the README Quickstart, run as written on a fresh clone', () => {
 
     try {
       for (const command of before) {
-        if (command === 'cd deploy/demo') {
+        if (CLONE.test(command)) {
+          TIMES.push('git clone: the test clones this checkout instead of the public address');
+        } else if (command === 'cd neburyx') {
+          cwd = clone;
+        } else if (command === 'cd deploy/demo') {
           cwd = demo;
         } else if (command === 'cp .env.example .env') {
           TIMES.push('cp .env.example .env: the by-hand alternative, not run (the generator wrote .env)');
@@ -368,3 +373,14 @@ async function checks(port: number, answered: () => void): Promise<void> {
   const live = (await call(base, 'GET', '/v1/investigations')).json as { items: { id: string }[] };
   expect(live.items.map((item) => item.id)).toContain(investigation.id);
 }
+
+const RELEASE_TAG = /^v\d+\.\d+\.\d+$/.test(process.env['GITHUB_REF_NAME'] ?? '') ? (process.env['GITHUB_REF_NAME'] ?? '') : undefined;
+
+describe('the tag the install docs name', () => {
+  it.skipIf(RELEASE_TAG === undefined)('is the release being built: a release whose docs name another tag stops before anything is published (the workflow sets GITHUB_REF_NAME to the tag; a run on a branch skips this)', () => {
+    const install = new Doc(join(repository, 'docs/install.md')).text;
+    const tags = new Set([...install.matchAll(/raw\.githubusercontent\.com\/Neburyx\/neburyx\/(v\d+\.\d+\.\d+)\//g)].map((match) => match[1]));
+    expect([...tags], 'docs/install.md names the tag of the release in its download addresses; change it, as deploy/release/README.md says').toEqual([RELEASE_TAG]);
+    expect(install, 'docs/install.md names the version of the published image').toContain(`NEBURYX_TAG=${(RELEASE_TAG ?? '').slice(1)}`);
+  });
+});

@@ -34,7 +34,10 @@ function demoCommands(): Set<string> {
 const SERVICES = Object.keys(compose.services);
 const TROUBLESHOOTING = (command: string): boolean => command === 'docker compose ps' || (/^docker compose logs (\S+)$/.test(command) && SERVICES.includes(command.split(' ')[3] ?? ''));
 
+const GET_THE_FILES = ['git clone https://github.com/Neburyx/neburyx neburyx', 'cd neburyx'];
+
 const REQUIRED_COMMANDS = [
+  ...GET_THE_FILES,
   'docker build -f deploy/docker/Dockerfile -t neburyx .',
   'cd deploy/demo',
   'cp .env.example .env',
@@ -65,7 +68,7 @@ describe('the Quickstart section', () => {
   it('gives only commands the demo README gives, and every one of them', () => {
     const allowed = demoCommands();
     const given = quickstartCommands();
-    const differing = given.filter((command) => !allowed.has(command) && !TROUBLESHOOTING(command));
+    const differing = given.filter((command) => !allowed.has(command) && !GET_THE_FILES.includes(command) && !TROUBLESHOOTING(command));
     expect(differing).toEqual([]);
     for (const required of REQUIRED_COMMANDS) expect(given, required).toContain(required);
   });
