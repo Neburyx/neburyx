@@ -20,13 +20,13 @@ interface Entry {
   readonly body?: string;
 }
 
-function header(name: string, type: string, size: number): Buffer {
+function header(name: string, type: string, size: number | string): Buffer {
   const block = Buffer.alloc(512);
   block.write(name, 0, 100);
   block.write('0000644\0', 100);
   block.write('0000000\0', 108);
   block.write('0000000\0', 116);
-  block.write(`${size.toString(8).padStart(11, '0')}\0`, 124);
+  block.write(typeof size === 'string' ? `${size}\0` : `${size.toString(8).padStart(11, '0')}\0`, 124);
   block.write('00000000000\0', 136);
   block.write('        ', 148);
   block.write(type, 156);
@@ -154,6 +154,19 @@ describe('the release version of the web app in an unpacked image', () => {
   });
 
   it.each([
+    ['a path with a dot segment', 'app/web/./index.html'],
+    ['a path with a double slash', 'app//web/index.html'],
+    ['a path with a leading dot and slash', './app/web/index.html'],
+    ['a path that climbs out and back', 'app/other/../web/index.html'],
+  ])('sees %s as the entry page', (_name, name) => {
+    const unversioned = [{ name, body: PAGE(undefined) }];
+    expect(check.releaseProblems(archive(both({ layers: [entryPage('1.2.3'), unversioned] })), '1.2.3')).toHaveLength(2);
+    expect(check.releaseProblems(archive(both({ layers: [entryPage(undefined), [{ name, body: PAGE('1.2.3') }]] })), '1.2.3')).toEqual([]);
+    const whiteout = [{ name: name.replace('index.html', '.wh.index.html'), body: '' }];
+    expect(check.releaseProblems(archive(both({ layers: [entryPage('1.2.3'), whiteout] })), '1.2.3')).toHaveLength(2);
+  });
+
+  it.each([
     ['an opaque marker at the root', [{ name: '.wh..wh..opq', body: '' }]],
     ['a link where the page was', [{ name: 'app/web/index.html', type: '2' }]],
     ['a link where its folder was', [{ name: 'app/web', type: '2' }]],
@@ -181,10 +194,25 @@ describe('the release version of the web app in an unpacked image', () => {
     for (const problem of problems) expect(problem).toMatch(/^linux\/(?:amd64|arm64): the image cannot be read \(/u);
   });
 
-  it('fails for a size that is not a number', () => {
-    const broken = layer([{ name: 'app/other.txt', body: 'x' }]);
-    broken.write('zzzzzzzzzzz\0', 124);
+  it('fails for a size that is not a number, in a header whose checksum is right', () => {
+    const broken = Buffer.concat([header('app/other.txt', '0', 'zzzzzzzzzzz'), Buffer.alloc(1024)]);
     expect(check.releaseProblems(archive(both({ layers: [entryPage('1.2.3')], raw: [broken] })), '1.2.3')).toHaveLength(2);
+    expect(() => [...check.entriesOf(broken)]).toThrow(/entry size is not a number/u);
+  });
+
+  it.each([
+    ['a length that is too short', '5 path=app/other.txt\n'],
+    ['a length that is too long', '99 path=app/other.txt\n'],
+    ['a record with no equals sign', '15 pathapp/other\n'],
+    ['a record with no newline', '21 path=app/other.txt!'],
+    ['a length that is not a number', 'xx path=app/other.txt\n'],
+    ['a size', '13 size=1000\n'],
+  ])('fails for a PAX header with %s, after a good page', (_name, text) => {
+    const body = Buffer.from(text);
+    const broken = Buffer.concat([header('PaxHeader', 'x', body.length), padded(body), header('app/other.txt', '0', 0), Buffer.alloc(1024)]);
+    const problems = check.releaseProblems(archive(both({ layers: [entryPage('1.2.3')], raw: [broken] })), '1.2.3');
+    expect(problems).toHaveLength(2);
+    expect(() => [...check.entriesOf(broken)]).toThrow(/PAX/u);
   });
 
   it('checks every image of a platform, and fails when one of two names no release', () => {
@@ -192,21 +220,33 @@ describe('the release version of the web app in an unpacked image', () => {
     expect(check.releaseProblems(folder, '1.2.3')).toEqual(['linux/amd64: app/web/index.html does not name the release 1.2.3']);
   });
 
-  it('wants one actual meta element: a comment, a script, another name or a second release does not count, the attribute order and quotes do not matter', () => {
-    const page = (head: string): Entry[] => [{ name: 'app/web/index.html', body: `<html><head>${head}</head></html>` }];
+  it('wants the one meta element of the release in the head: markup in a comment, a script, a textarea or an attribute is not an element, and a second or a stray mark fails', () => {
+    const page = (html: string): Entry[] => [{ name: 'app/web/index.html', body: html }];
     const mark = (version: string) => check.releaseMark(version);
+    const inHead = (head: string, body = '') => `<!doctype html><html><head>${head}</head><body>${body}</body></html>`;
     const failing: [string, string][] = [
-      ['a comment', `<!-- ${mark('1.2.3')} -->`],
-      ['a script', `<script>const text = '${mark('1.2.3')}';</script>`],
-      ['another name', '<meta name="other" content="1.2.3">'],
-      ['two releases', `${mark('1.2.3')}${mark('1.2.4')}`],
-      ['the same release twice', `${mark('1.2.3')}${mark('1.2.3')}`],
-      ['a longer version', mark('1.2.30')],
+      ['a comment', inHead(`<!-- ${mark('1.2.3')} -->`)],
+      ['a script', inHead(`<script>const text = '${mark('1.2.3')}';</script>`)],
+      ['a textarea', inHead('', `<textarea>${mark('1.2.3')}</textarea>`)],
+      ['an attribute value', inHead('', `<div title='${mark('1.2.3')}'></div>`)],
+      ['an element of another name', inHead('<meta-data name="neburyx-release-version" content="1.2.3">')],
+      ['a meta element of another name', inHead('<meta name="other" content="1.2.3">')],
+      ['two releases', inHead(`${mark('1.2.3')}${mark('1.2.4')}`)],
+      ['the same release twice', inHead(`${mark('1.2.3')}${mark('1.2.3')}`)],
+      ['a stray second mark in the body', inHead(mark('1.2.3'), mark('1.2.3'))],
+      ['the mark in the body only', inHead('', mark('1.2.3'))],
+      ['a longer version', inHead(mark('1.2.30'))],
+      ['no content', inHead('<meta name="neburyx-release-version">')],
     ];
-    for (const [, head] of failing) expect(check.releaseProblems(archive(both({ layers: [page(head)] })), '1.2.3')).toHaveLength(2);
-    for (const head of [mark('1.2.3'), '<meta content="1.2.3" name="neburyx-release-version" />', "<META NAME='neburyx-release-version' CONTENT='1.2.3'>", `<!-- x -->${mark('1.2.3')}`]) {
-      expect(check.releaseProblems(archive(both({ layers: [page(head)] })), '1.2.3')).toEqual([]);
-    }
+    for (const [, html] of failing) expect(check.releaseProblems(archive(both({ layers: [page(html)] })), '1.2.3')).toHaveLength(2);
+    const passing = [
+      mark('1.2.3'),
+      '<meta content="1.2.3" name="neburyx-release-version" />',
+      "<META NAME='neburyx-release-version' CONTENT='1.2.3'>",
+      '<meta name=neburyx-release-version content=1.2.3>',
+      `<!-- x -->${mark('1.2.3')}`,
+    ];
+    for (const head of passing) expect(check.releaseProblems(archive(both({ layers: [page(inHead(head))] })), '1.2.3')).toEqual([]);
   });
 
   it('keeps the page when a later layer only lists its folder or changes another file', () => {

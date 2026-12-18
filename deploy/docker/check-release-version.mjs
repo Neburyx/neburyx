@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { gunzipSync, zstdDecompressSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
+import { parse } from 'parse5';
 import { REQUIRED_PLATFORMS } from './check-platforms.mjs';
 
 /** The entry page of the web app in the image, and the folder it is in. */
@@ -37,23 +38,26 @@ function checksumOk(header) {
   return sum === octal(header, 148, 8, 'a header checksum');
 }
 
+/** The records of a PAX header (`<length> <key>=<value>\n`, each exactly as long as it says); anything else throws. */
 function pathsOfPax(body) {
   const found = {};
   let offset = 0;
   while (offset < body.length) {
     const space = body.indexOf(0x20, offset);
-    if (space === -1) break;
-    const length = Number.parseInt(body.toString('utf8', offset, space), 10);
-    if (!Number.isFinite(length) || length <= 0) break;
+    const length = space === -1 ? Number.NaN : Number(body.toString('utf8', offset, space));
+    if (!Number.isInteger(length) || length <= space - offset + 1 || offset + length > body.length || body[offset + length - 1] !== 0x0a) throw new Error('a layer holds a malformed PAX record');
     const record = body.toString('utf8', space + 1, offset + length - 1);
     const equals = record.indexOf('=');
-    if (equals !== -1) found[record.slice(0, equals)] = record.slice(equals + 1);
+    if (equals < 1) throw new Error('a layer holds a malformed PAX record');
+    found[record.slice(0, equals)] = record.slice(equals + 1);
     offset += length;
   }
+  if (found['size'] !== undefined) throw new Error('a layer holds a PAX size, which the check does not read');
   return found;
 }
 
-const normal = (name) => name.replace(/^(?:\.\/)+/u, '').replace(/\/+$/u, '');
+/** The path as a lookup finds it: `a/./b`, `a//b` and a leading `./` are the same path as `a/b`. */
+const normal = (name) => posix.normalize(name).replace(/^\/+/u, '').replace(/\/+$/u, '');
 
 /** The entries of one tar layer: its path, type and, for a file, its content; PAX and GNU long names are read. A layer that is not a tar, or is cut short, throws. */
 export function* entriesOf(tar) {
@@ -118,15 +122,28 @@ export function entryPageOf(layers) {
   return page;
 }
 
-/** The release versions the meta elements of a page name: comments, scripts and styles are not part of the page. */
-export function markedVersions(html) {
-  const text = html.replace(/<!--[\s\S]*?-->/gu, '').replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/giu, '');
-  const found = [];
-  for (const [element] of text.matchAll(/<meta\b[^>]*>/giu)) {
-    const attributes = new Map([...element.matchAll(/([A-Za-z][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/gu)].map((match) => [(match[1] ?? '').toLowerCase(), match[2] ?? match[3] ?? '']));
-    if (attributes.get('name') === MARK_NAME) found.push(attributes.get('content') ?? '');
+const elementsOf = (node) => (node.childNodes ?? []).filter((child) => child.tagName !== undefined);
+
+function* everyElement(node) {
+  for (const child of elementsOf(node)) {
+    yield child;
+    yield* everyElement(child);
   }
-  return found;
+  if (node.content !== undefined) yield* everyElement(node.content);
+}
+
+const attributeOf = (element, name) => element.attrs.find((attribute) => attribute.name === name)?.value;
+
+/**
+ * The release versions the entry page names: the content of each `<meta name="neburyx-release-version">` element the HTML parser finds anywhere in the document, with `inHead` telling whether it is a child of the head.
+ * Comments, text, scripts, and the values of attributes are not elements, so markup in them is not found.
+ */
+export function marksOf(html) {
+  const document = parse(html);
+  const head = [...everyElement(document)].find((element) => element.tagName === 'head');
+  return [...everyElement(document)]
+    .filter((element) => element.tagName === 'meta' && attributeOf(element, 'name') === MARK_NAME)
+    .map((element) => ({ content: attributeOf(element, 'content') ?? '', inHead: head !== undefined && element.parentNode === head }));
 }
 
 /** The manifests of an index that name a platform, every one of them, by `os/architecture`, following an index in an index. */
@@ -162,11 +179,11 @@ export function releaseProblems(folder, version) {
       try {
         const layers = (readJson(descriptor.digest).layers ?? []).map((layer) => decompressed(blob(layer.digest)));
         const page = entryPageOf(layers);
-        const marked = page === undefined ? [] : markedVersions(page.toString('utf8'));
+        const marked = page === undefined ? [] : marksOf(page.toString('utf8'));
         if (page === undefined) problems.push(`${platform}: the image has no ${ENTRY_PAGE}`);
         else if (marked.length === 0) problems.push(`${platform}: ${ENTRY_PAGE} does not name the release ${version}`);
         else if (marked.length > 1) problems.push(`${platform}: ${ENTRY_PAGE} holds more than one release mark`);
-        else if (marked[0] !== version) problems.push(`${platform}: ${ENTRY_PAGE} does not name the release ${version}`);
+        else if (marked[0]?.inHead !== true || marked[0].content !== version) problems.push(`${platform}: ${ENTRY_PAGE} does not name the release ${version}`);
       } catch (error) {
         problems.push(`${platform}: the image cannot be read (${error instanceof Error ? error.message : 'unknown error'})`);
       }
