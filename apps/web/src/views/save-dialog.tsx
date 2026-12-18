@@ -43,7 +43,7 @@ function SaveForm({ title, notes, sourceId, busy, failure, onCancel, onSubmit, r
       <p className="view-scope">{SAVE_DIALOG_SCOPE}</p>
       <div className="view-field">
         <label htmlFor={ids.nameHint + '-name'}>{NAME_LABEL}</label>
-        <input id={ids.nameHint + '-name'} type="text" value={name} onChange={(event) => setName(event.target.value)} aria-invalid={nameProblem !== undefined} aria-describedby={[ids.nameHint, nameProblem === undefined ? undefined : ids.nameError].filter((id) => id !== undefined).join(' ')} />
+        <input id={ids.nameHint + '-name'} type="text" value={name} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setName(event.target.value)} aria-invalid={nameProblem !== undefined} aria-describedby={[ids.nameHint, nameProblem === undefined ? undefined : ids.nameError].filter((id) => id !== undefined).join(' ')} />
         <p id={ids.nameHint} className="view-hint">
           {FREE_TEXT_HINT}
         </p>

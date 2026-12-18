@@ -87,6 +87,17 @@ describe('the Save investigation dialog', () => {
     expect(saves).toEqual([]);
   });
 
+  it('opens with the name selected, so typing replaces it', async () => {
+    const user = userEvent.setup();
+    shown();
+    await open(user);
+    const input = nameInput() as HTMLInputElement;
+    expect(document.activeElement).toBe(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, TITLE.length]);
+    await user.keyboard('Replaced');
+    expect(input.value).toBe('Replaced');
+  });
+
   it('keeps the focus inside while Tab goes round, in both directions', async () => {
     const user = userEvent.setup();
     shown();
