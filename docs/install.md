@@ -322,7 +322,7 @@ To run the published image from a clone instead, skip the build and add `NEBURYX
 
 **Run in:** the Compose folder, except where a block says otherwise.
 
-*Path A (published image).* Each release has its own tag. To upgrade to a newer one, download `compose.yaml` of that release again (the same address as in step 1 with the new tag in place of `v0.2.1`; the other files of the folder stay as they are), set `NEBURYX_TAG` in `.env` to the new tag without the `v`, and run:
+*Path A (published image).* Each release has its own tag. To upgrade to a newer one, download `compose.yaml` of that release again (the same address as in step 1 with the new tag in place of `v0.2.1`; the other files of the folder stay as they are, and the database keeps its data: what is in `initdb` runs only when the database is first made, so an install that has `initdb/10-roles.sh` from an earlier release needs no change there), set `NEBURYX_TAG` in `.env` to the new tag without the `v`, and run:
 
 ```bash
 docker compose up --wait
