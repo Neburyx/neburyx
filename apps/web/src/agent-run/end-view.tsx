@@ -33,6 +33,9 @@ const TAB_LABELS: { readonly [T in EndTab]: string } = { leads: AGENT_COPY.leads
 /** A label with "partial" beside it where the leads come from a run that reached a limit. */
 const partialOf = (label: string, partial: boolean): string => (partial ? `${label} · ${AGENT_COPY.partial}` : label);
 
+/** The endings that can be partial: the page names the phases that did not finish. A run the person stopped, or that failed, has its own words. */
+const NAMES_UNFINISHED: ReadonlySet<Status['state']> = new Set(['finished', 'found-nothing', 'limit-reached']);
+
 /** The headline and the sentence of how the run ended, from the one table; the limits are the record's. */
 function endWordsOf(status: Status, checkedListShown: boolean, leads: LeadsOfRun | undefined): EndWords | undefined {
   const ran = status.steps.filter((step) => isCompleted(step)).length;
@@ -285,7 +288,7 @@ export function EndView({
               </>
             )}
             {status.state === 'finished' ? <p className="agent-sentence">{endCountsLine(status.steps, tabs.includes('checked-list'))}</p> : null}
-            {status.state === 'finished' && unfinishedPhasesLine(status.steps) !== '' ? <p className="agent-sentence">{unfinishedPhasesLine(status.steps)}</p> : null}
+            {NAMES_UNFINISHED.has(status.state) && unfinishedPhasesLine(status.steps) !== '' ? <p className="agent-sentence">{unfinishedPhasesLine(status.steps)}</p> : null}
             <div className="agent-actions">
               {actions.map(({ action, primary }) => (
                 <button key={action} type="button" className={primary ? 'primary' : 'secondary'} onClick={() => press(action)}>

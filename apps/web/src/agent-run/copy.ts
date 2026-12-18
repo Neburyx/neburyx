@@ -164,7 +164,7 @@ export function endCountsLine(steps: StepsOfRun, checkedListShown: boolean): str
 
 const REASON_WORDS: { readonly [R in StepReason]: string } = { declined: 'declined', 'confirmation-expired': 'confirmation expired', 'over-allowance': 'over limit' };
 
-/** Which phases ended partial, did not run, were refused or failed, by name and in the plan's order, with the reason a phase did not run where the server gave one; empty when every phase is done. */
+/** Which phases ended partial, did not run, were refused or failed, by name, grouped in that order of outcome and in the plan's order within each group, with the reason a phase did not run where the server gave one; empty when every phase is done. */
 export function unfinishedPhasesLine(steps: StepsOfRun): string {
   const named = (states: readonly StepState[]): string =>
     steps

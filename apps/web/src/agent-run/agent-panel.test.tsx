@@ -304,6 +304,19 @@ describe('how a run ended', () => {
     expect(await within(panel()).findByText('Partial: Widen to related elements.')).toBeTruthy();
   });
 
+  it('names the phases that did not run on a limit-reached or found-nothing ending, and a refused phase', async () => {
+    draw({ getAgentRunStatus: async () => ok(limitAfterLeads()) }, { remembered: RUN_ID });
+    expect(await within(panel()).findByText('Not run: Widen to related elements.')).toBeTruthy();
+    cleanup();
+    const refused = statusOf({ state: 'found-nothing', partial: true, elapsedMs: 1000 }, [
+      { key: 'read-selection', producesLeads: false, state: 'done' },
+      { key: 'run-patterns', producesLeads: false, state: 'refused' },
+      { key: 'find-cycles', producesLeads: false, state: 'not run', reason: 'over-allowance' },
+    ]);
+    draw({ getAgentRunStatus: async () => ok(refused) }, { remembered: RUN_ID });
+    expect(await within(panel()).findByText('Not run: Find cycles (over limit). Refused: Run the mapped patterns.')).toBeTruthy();
+  });
+
   it('offers leads only where the run reached its lead step, and moves between tabs with the arrow keys', async () => {
     const { entries } = draw({ getAgentRunStatus: async () => ok(ended({ state: 'finished' })) }, { remembered: RUN_ID });
     entries.register('leads', () => <p>leads body</p>);
