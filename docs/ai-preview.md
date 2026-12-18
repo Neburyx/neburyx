@@ -18,6 +18,10 @@ Ask needs its folder of intents (`NEBURYX_ASK_MAPPING_FOLDER`, see [The Ask fold
 
 ## First run with one Anthropic key
 
+**Words used here.** A **source** is one Neo4j database you connect. The **mapping** is the file that tells Neburyx which parts of that database to show. The **gate** is the one checked path every read takes. A **domain pack** is a ready-made mapping, with Ask files, for one kind of data. An **investigation** is a saved view of one network. **Ask** answers a question by choosing one of the question types you listed for the source; it never writes a query.
+
+**Before you start.** You need a running install with at least one source connected ([Install](install.md)) and an Anthropic API key. The steps below take about ten minutes. Each one says which folder to run it in and what you should see. If a step fails, the table at the end of this section lists the usual causes.
+
 A key alone does not switch every feature on. This table says what each feature needs besides the key, and what `GET /v1/ai/status` then says.
 
 | Feature | What it needs besides the key | In `GET /v1/ai/status` |
@@ -31,7 +35,7 @@ The agent's plan run calls no model. The assistant's own agent turn (see [The ag
 
 ### The Community install (`deploy/compose`)
 
-Run these from `deploy/compose`, after the install steps of [Install](install.md#install), including [Connect your Neo4j](install.md#connect-your-neo4j) (adding a source later needs a folder for it in `config/ask`, see step 2).
+**Run in:** the Compose folder: `neburyx-install` if you installed without cloning, or `deploy/compose` in a clone. Do the install steps of [Install](install.md) first, including [Connect your Neo4j](install.md#connect-your-neo4j). Adding a source later needs a folder for it in `config/ask` (see step 2).
 
 1. **The key.** The compose file does not pass the key by name. Put it in `source.env`, next to `.env`, which the `api` and `migrate` services read. Make the file owner-only and add one line with an editor:
 
@@ -43,6 +47,8 @@ Run these from `deploy/compose`, after the install steps of [Install](install.md
    NEBURYX_ASK_API_KEY=<your Anthropic API key, with no quotes>
    ```
 
+   **You should see** no output from the first command. Check with `ls -l source.env`: the line starts `-rw-------`.
+
    Never put the key in `.env`: Compose uses `.env` only to fill in the compose file, so it never reaches the `api` service. The key goes in the environment, so no file ownership or mode needs to be right for it.
 
 2. **The Ask folder.** Make it, even with no source:
@@ -51,7 +57,7 @@ Run these from `deploy/compose`, after the install steps of [Install](install.md
    mkdir -p config/ask
    ```
 
-   The compose file mounts `config/` read-only at `/etc/neburyx` and points Ask at `/etc/neburyx/ask`. Without the folder the `api` service stops at start with `invalid configuration: NEBURYX_ASK_MAPPING_FOLDER: the folder does not exist or cannot be read`. Read it with `docker compose logs api`. With `sources: []` in your mapping the empty folder is enough, and there is nothing to ask. With a source, put its Ask files in `config/ask/<sourceId>/`: `classification.md` and `intents.json` (the packs under `domain-packs/<pack>/ask/` hold working files to copy and change). Anything in the folder that is not the id of a configured source stops the start. The folder and its files must be readable by the container's user (uid 1000): `chmod -R a+rX config/ask`.
+   The compose file mounts `config/` read-only at `/etc/neburyx` and points Ask at `/etc/neburyx/ask`. Without the folder the `api` service stops at start with `invalid configuration: NEBURYX_ASK_MAPPING_FOLDER: the folder does not exist or cannot be read`. Read it with `docker compose logs api`. With `sources: []` in your mapping the empty folder is enough, and there is nothing to ask. With a source, put its Ask files in `config/ask/<sourceId>/`: `classification.md` and `intents.json` (the packs under `domain-packs/<pack>/ask/` hold working files to copy and change; without a clone, open the repository on GitHub, choose the tag that matches your `NEBURYX_TAG`, and copy the files of the pack that fits your data). Anything in the folder that is not the id of a configured source stops the start. The folder and its files must be readable by the container's user (uid 1000): `chmod -R a+rX config/ask`.
 
 3. **The summary's token key (only if you want the summary).** Make a 256-bit key as 64 hexadecimal characters in a file under `config/`, owner-only, and name it by its path inside the container:
 
@@ -77,7 +83,7 @@ Run these from `deploy/compose`, after the install steps of [Install](install.md
    curl http://127.0.0.1:8080/v1/ai/status
    ```
 
-   (With sign-in off; with sign-in on, the route needs a signed-in person, so open it in the signed-in browser.) It answers JSON with an entry for each feature, for example `{"ask":{"available":true},"summary":{"available":true},...}`. In the app, the **Ask** and **Summarize** controls in the workspace header are drawn as available, and the **Assistant** entry opens a chat (see [What you see in the app](#what-you-see-in-the-app)).
+   **You should see** JSON. (With sign-in off; with sign-in on, the route needs a signed-in person, so open it in the signed-in browser.) It answers JSON with an entry for each feature, for example `{"ask":{"available":true},"summary":{"available":true},...}`. In the app, the **Ask** and **Summarize** controls in the workspace header are drawn as available, and the **Assistant** entry opens a chat (see [What you see in the app](#what-you-see-in-the-app)).
 
 ### The demo stack (`deploy/demo`)
 
@@ -97,9 +103,22 @@ The demo takes the key only from a file. Its `api` service does not read `source
    printf 'COMPOSE_FILE=compose.yaml:compose.ask.yaml\nNEBURYX_DEMO_ASK_KEY_FILE=%s\n' "$HOME/neburyx-demo-ask.key" >> .env
    ```
 
-4. Run `docker compose up --wait`. It recreates the services whose settings changed, and the one-shot loaders run again, so the demo graphs are loaded again.
+4. Run `docker compose up --wait`, in `deploy/demo`. It recreates the services whose settings changed, and the one-shot loaders run again, so the demo graphs are loaded again.
 
-Ask and the assistant then work on both demo graphs. **The summary cannot be switched on in the demo with the shipped files:** it needs `NEBURYX_SUMMARY_TOKEN_KEY_FILE`, the demo's `api` service passes no such variable and mounts no token key file, so `summary.available` stays `false` and **Summarize** stays dimmed.
+**You should see** `curl http://127.0.0.1:8080/v1/ai/status` answer with `ask` and `assistant` as `available: true`. Ask and the assistant then work on both demo graphs. **The summary cannot be switched on in the demo with the shipped files:** it needs `NEBURYX_SUMMARY_TOKEN_KEY_FILE`, the demo's `api` service passes no such variable and mounts no token key file, so `summary.available` stays `false` and **Summarize** stays dimmed.
+
+### If it does not work
+
+| What you see | Cause and fix |
+|---|---|
+| `api` stops with `NEBURYX_ASK_MAPPING_FOLDER: the folder does not exist or cannot be read` | Make the folder: `mkdir -p config/ask`, then `chmod -R a+rX config/ask`, then start again. |
+| The start stops and names a folder in `config/ask` | A folder there must be the id of a configured source. Rename or remove it. |
+| `NEBURYX_SUMMARY_TOKEN_KEY_FILE: the file cannot be read` | The container's user (uid 1000) cannot read the key file. See step 3, or leave the summary off. |
+| `NEBURYX_ASK_API_KEY_FILE: the file cannot be read by this process` (demo) | Same cause for the key file: see step 2 of the demo steps. |
+| `ask.available` is `true` but nothing can be asked | No source has a subfolder with `classification.md` and `intents.json` yet. |
+| **Ask did not answer**, `5 · Model failed` | The provider refused the key, or could not be reached. Check the key and the network. |
+| **Ask**, **Summarize** or **Assistant** are dimmed | `GET /v1/ai/status` says which feature is not available. A feature that is off or has no key is dimmed. |
+| `docker compose logs api` is the place to look | Run it in the Compose folder. It names the setting that stopped the start, and never prints a key. |
 
 ### A wrong or missing key
 

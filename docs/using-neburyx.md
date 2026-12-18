@@ -2,7 +2,11 @@
 
 What a person sees and can do in the app, and what each part needs from whoever runs it. To open the demo case and follow one investigation step by step, use the [Quickstart](../README.md#quickstart). To set the app up, see [Install](install.md); to switch the AI features on, see [Switch the AI features on](ai-preview.md).
 
-The app reads one source at a time. A source is one Neo4j database that the operator named in the mapping file; Neburyx never writes to it, and an investigation belongs to one source.
+This page is background. You do not need it to install or start the app. Read it when you want to know what a screen does.
+
+**Words used here.** A **source** is one Neo4j database the operator named. The **mapping** is the file that tells Neburyx which labels, relationship types and properties of that database to show. The **gate** is the one checked path every read takes (it validates, authorizes, bounds, redacts and records the read). A **domain pack** is a ready-made mapping for one kind of data. An **investigation** is a saved view of one network around one entity, and it belongs to one source. The **operator** is whoever runs the install.
+
+The app reads one source at a time. Neburyx never writes to the source.
 
 ## The pages
 
@@ -10,7 +14,7 @@ The sidebar lists **Home**, **Investigations**, **Assistant**, **Patterns** and 
 
 - **Home** starts a search. On a fresh install it shows the first-run page instead, and in the demo environment its **Open demo case** button opens the demo investigation.
 - **Investigations** lists your investigations with the source, the last edit (UTC) and the number of entities and relationships. A row's actions menu offers **Open**, **Rename**, **Close**, **Reopen**, **Archive** and **Delete**, depending on the investigation's status. A deleted investigation can be restored for the number of days the operator set ([retention](configuration.md#retention)).
-- **Sources** shows the health of each configured source and what its last check found, including whether the login could be shown to be read-only (`Privileges inspected`, `Write probe, rolled back` or `Not verified`). It never edits a source.
+- **Sources** shows the health of each configured source and what its last check found, including whether the login could be shown to be read-only (`Privileges inspected`, `Write probe, rolled back` or `Not verified`). It never edits a source. **Two read-only messages.** The evidence panel says **Source is read-only**: that means Neburyx only reads, and it is always shown. **Read-only verified: Not verified** on this page means that no check could prove that the *login* cannot write. That is normal on Neo4j Community, which cannot list privileges. To get a proof, give Neburyx a login that can only read: [A login that can only read](install.md#a-login-that-can-only-read).
 - **Patterns** and **Assistant** are described below.
 
 ## Search and open an investigation
@@ -21,7 +25,12 @@ Choose a source, type an ID or a value and press **Search**. Only the configured
 
 The graph starts with the entity you opened. Nothing else loads until you choose it.
 
-- **Expand.** Select an entity and choose **Expand neighbors** from its right-click menu, or press `e`. **Expand by neighbor type** lets you choose which neighbors to load, and the form can narrow, rank and page the expansion by the properties the mapping declares as filterable and sortable ([filtered expansion](filtered-expansion.md)). A high-degree entity is paged: Neburyx loads a page and says how many neighbors it has and how it counted them (`exact`, `estimated`, `lower bound` or `unknown`); it never loads a full neighborhood.
+- **Expand.** Select an entity and choose **Expand neighbors** from its right-click menu, or press `e`. Two other items in the same menu sound alike:
+  - **Expand by neighbor type** shows a checklist of the neighbor types. Tick the ones you want and press the button, for example **Expand 1 type (up to 25 each)**. It loads the first 25 of each type.
+  - **Expand by type** opens the **Expand relationships** panel. There you can narrow, rank and page the expansion by the properties the mapping declares as filterable and sortable ([filtered expansion](filtered-expansion.md)), and set the time window.
+- **Pages and counts.** A high-degree entity is paged: Neburyx loads a page of at most 25 and says how many neighbors it has and how it counted them (`exact`, `estimated`, `lower bound` or `unknown`); it never loads a full neighborhood.
+- **The 7-day window.** An expansion from the right-click menu reads only the relationships seen in the last 7 days. So an entity with 1,000 neighbors in all may load only a few. The line under the graph says so, for example `9 shown · ≥ 992 not yet retrieved`. To read all time, use **Expand by type** and choose **All time** in the window field.
+- **The Heavy operation bar.** Before it loads a very large page, the app may show a bar named **Heavy operation** with a count such as `Estimated 1,000 matches · warning threshold 500`. It counts all time, even when the window will load fewer. Choose **Continue with 25** to load one page, **Refine filters** to narrow it first, or **Dismiss** to load nothing.
 - **Collapse, focus, pin, hide.** The same menu holds **Collapse**, **Focus neighborhood**, **Pin position**, **Hide from view** and **Open source record** (where the mapping sets a link). The canvas menu holds **Fit to view**, **Select all**, **Invert selection**, **Show hidden entities**, **Layout** and **Show legend**. The tools are Select (`v`), Pan (`h`) and Box select (`b`). The canvas can be walked from the keyboard, and **Keyboard shortcuts** in the Help menu lists every key.
 - **Solid and dashed lines.** A solid line is a relationship stored in the source; a dashed line is derived by a rule in the mapping. **Why is this relationship here?** opens the **Relationship evidence** panel with the source records that support a stored relationship, or the rule and the records behind a derived one. For a relationship the source holds no record of, it says so.
 - **Mask sensitive values.** A switch in the inspector hides the properties the mapping marks `pii`, in the graph and in what the AI features show; changing it clears an open Ask answer or summary draft, and you ask again.
@@ -53,7 +62,7 @@ The **Table** lists the loaded entities and relationships in tabs, synced with t
 
 ## The tour
 
-**Take the tour** in the Help menu shows four short steps over an open investigation: start with an entity, read the network, right-click for actions, and keep your work. **Skip tour** ends it.
+**Take the tour** in the Help menu shows four short steps: start with an entity, read the network, right-click for actions, and keep your work. It starts on **Home** at the search box. It also starts by itself the first time you open Home. Where a demo source exists, it then opens the demo case for you. Without a case it waits and says `The tour continues when you open an investigation.` **Skip tour** ends it.
 
 ## The AI features
 
@@ -62,7 +71,20 @@ Ask, Summarize and the Assistant are off until the operator gives the API an AI 
 - **Ask** opens a panel beside the canvas. Type a question and press **Send**. Ask picks one of the question types the source offers, shows what it understood and the values it took from your question, runs it through the same gate as every other read, and shows the result with a count and its quality. **Add to graph** draws what the result lists. A question Ask cannot answer gets a card with a fixed sentence for the cause, and the manual tools beneath it.
 - **Summarize** drafts short, neutral sentences about the elements in view, each citing the elements it rests on; a sentence without a valid citation is removed. A draft says that it is not a finding. **Copy to notes** stores the sentences as AI notes of the view; **Include AI case summary** is an option in the export dialog. It needs a token key in addition to the provider key.
 - **Assistant** answers in a chat, in a panel beside the canvas or on its own page, about the investigation in view. Every sentence cites the elements it rests on, a table or a list can be the answer, and the chat is kept as a thread of the investigation until you press **Clear chat**. It refuses to give a verdict (guilt, intent, risk) and says what it can and cannot judge.
-- **Look for me** (the agent) runs a fixed set of checks on what is loaded and on the source around it, then ranks what stands out as leads, each of which can be added to the canvas. No model is used for the run, so it needs no provider key; every read is bounded and read-only.
+- **Look for me** (the agent) runs a fixed set of checks on what is loaded and on the source around it, then ranks what stands out as leads, each of which can be added to the canvas. No model is used for the run, so it needs no provider key; every read is bounded and read-only. The run line reads like `6 of 7 phases ran · partial`. **Partial** means the run reached its leads but some phases did not run or did not finish. The **Checked** list under the leads shows which phases ran, so you know what the leads rest on. Run it again to retry.
+
+## If something does not work
+
+| What you see | What to do |
+|---|---|
+| The first-run page says `No source connected` | Connect your Neo4j: [Install](install.md#connect-your-neo4j). |
+| A search finds nothing | Search a value of a property the mapping indexes. Only those are searched. While personal data is masked, text that only starts like a value is not searched. |
+| An expansion loads fewer neighbors than the count says | The 7-day window applies. Use **Expand by type** and choose **All time**. |
+| **Heavy operation** appears | Choose **Continue with 25**, or **Refine filters**. |
+| **Not verified** on Sources | The login could not be proved read-only. Neburyx still only reads. See the note under **The pages**. |
+| **Look for me** ends `partial` | Read the **Checked** list, then run it again. |
+| Ask, Summarize or the Assistant say they are not available | The operator has not set an AI key: [Switch the AI features on](ai-preview.md). |
+| **Create evidence pack** says packs are not available | They need two operator settings: [evidence packs](evidence-packs.md). |
 
 ## What Neburyx does not do
 
