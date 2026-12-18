@@ -48,8 +48,8 @@ describe('the script of an export', () => {
     expect(script).not.toContain('2026-06');
     expect(script).toContain('d: {madeOn: 5}');
     expect(script).toContain('s: {seenAt: 3599}');
-    expect(script).toContain('SET n.madeOn = CASE WHEN row.d.madeOn IS NULL THEN null ELSE date($now) - duration({days: row.d.madeOn}) END');
-    expect(script).toContain('SET r.seenAt = CASE WHEN row.s.seenAt IS NULL THEN null ELSE $now - duration({seconds: row.s.seenAt}) END');
+    expect(script).toContain('SET n.madeOn = CASE WHEN row.d.madeOn IS NULL THEN n.madeOn ELSE date($now) - duration({days: row.d.madeOn}) END');
+    expect(script).toContain('SET r.seenAt = CASE WHEN row.s.seenAt IS NULL THEN r.seenAt ELSE $now - duration({seconds: row.s.seenAt}) END');
   });
 
   it('merges nodes by their stable ID and relationships by theirs, or by their two ends when the mapping has none', () => {
@@ -70,6 +70,32 @@ describe('the script of an export', () => {
     expect(text).toContain('weight: 2.0');
     expect(text).toContain('size: 3');
     expect(text).not.toContain('size: 3.0');
+  });
+
+  it('writes a large or small float as a literal Cypher reads, and refuses one that is not finite', () => {
+    const text = cypherScript(exportOf({ widgets: [{ widgetId: 'W1', big: 1e21, small: 1.5e-7, whole: 4 }], has: [], near: [] }), miniMapping, REFERENCE_DAY);
+    expect(text).toContain('big: 1e+21');
+    expect(text).toContain('small: 1.5e-7');
+    expect(text).toContain('whole: 4.0');
+    expect(text).not.toContain('1e+21.0');
+    expect(() => cypherScript(exportOf({ widgets: [{ widgetId: 'W1', big: Infinity }], has: [], near: [] }), miniMapping, REFERENCE_DAY)).toThrow(CypherError);
+  });
+
+  it('refuses a name that could end a comment or a quoted name: a line break, a control character, a backslash or a backtick', () => {
+    for (const id of ['x\nMATCH (n) DETACH DELETE n //', 'x\ry', 'x\u2028y', 'a`b', 'a\\u0060b']) {
+      expect(() => cypherScript(exportOf({}), { ...miniMapping, id }, REFERENCE_DAY), id).toThrow(CypherError);
+    }
+    const widget = miniMapping.entities.find((entity) => entity.type === 'widget');
+    expect(widget).toBeDefined();
+    const renamed = { ...miniMapping, entities: miniMapping.entities.map((entity) => (entity === widget ? { ...entity, label: 'Wid\\u0060get' } : entity)) };
+    expect(() => cypherScript(exportOf({}), renamed, REFERENCE_DAY)).toThrow(CypherError);
+  });
+
+  it('keeps a plain value of a property that another block of the definition writes as a date', () => {
+    const text = cypherScript(exportOf({ widgets: [{ widgetId: 'W1', madeOn: 'unknown' }, { widgetId: 'W2', madeOn: { $date: '2026-06-25' } }], has: [], near: [] }), miniMapping, REFERENCE_DAY);
+    expect(text).toContain("madeOn: 'unknown'");
+    expect(text).toContain('SET n.madeOn = CASE WHEN row.d.madeOn IS NULL THEN n.madeOn ELSE');
+    expect(text).not.toContain('IS NULL THEN null');
   });
 
   it('puts at most a hundred rows in a statement', () => {

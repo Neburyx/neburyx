@@ -94,7 +94,7 @@ UNWIND [
 ] AS row
 MERGE (n:`Account` {accountId: row.p.accountId})
 SET n += row.p
-SET n.openedOn = CASE WHEN row.d.openedOn IS NULL THEN null ELSE date($now) - duration({days: row.d.openedOn}) END
+SET n.openedOn = CASE WHEN row.d.openedOn IS NULL THEN n.openedOn ELSE date($now) - duration({days: row.d.openedOn}) END
 ;
 
 // 40 of type customer
@@ -161,7 +161,7 @@ UNWIND [
 ] AS row
 MERGE (n:`Device` {fingerprint: row.p.fingerprint})
 SET n += row.p
-SET n.firstSeen = CASE WHEN row.s.firstSeen IS NULL THEN null ELSE $now - duration({seconds: row.s.firstSeen}) END
+SET n.firstSeen = CASE WHEN row.s.firstSeen IS NULL THEN n.firstSeen ELSE $now - duration({seconds: row.s.firstSeen}) END
 ;
 
 // 12 of type ip_address
@@ -409,7 +409,7 @@ MATCH (a:`Account` {accountId: row.f})
 MATCH (b:`Device` {fingerprint: row.t})
 MERGE (a)-[r:`USES_DEVICE` {eventId: row.p.eventId}]->(b)
 SET r += row.p
-SET r.lastSeen = CASE WHEN row.s.lastSeen IS NULL THEN null ELSE $now - duration({seconds: row.s.lastSeen}) END
+SET r.lastSeen = CASE WHEN row.s.lastSeen IS NULL THEN r.lastSeen ELSE $now - duration({seconds: row.s.lastSeen}) END
 ;
 
 // 66 of type CONNECTS_FROM
@@ -485,7 +485,7 @@ MATCH (a:`Account` {accountId: row.f})
 MATCH (b:`IpAddress` {address: row.t})
 MERGE (a)-[r:`CONNECTS_FROM` {eventId: row.p.eventId}]->(b)
 SET r += row.p
-SET r.lastSeen = CASE WHEN row.s.lastSeen IS NULL THEN null ELSE $now - duration({seconds: row.s.lastSeen}) END
+SET r.lastSeen = CASE WHEN row.s.lastSeen IS NULL THEN r.lastSeen ELSE $now - duration({seconds: row.s.lastSeen}) END
 ;
 
 // 60 of type INITIATED
@@ -555,7 +555,7 @@ MATCH (a:`Account` {accountId: row.f})
 MATCH (b:`Transaction` {transactionId: row.t})
 MERGE (a)-[r:`INITIATED` {eventId: row.p.eventId}]->(b)
 SET r += row.p
-SET r.initiatedAt = CASE WHEN row.s.initiatedAt IS NULL THEN null ELSE $now - duration({seconds: row.s.initiatedAt}) END
+SET r.initiatedAt = CASE WHEN row.s.initiatedAt IS NULL THEN r.initiatedAt ELSE $now - duration({seconds: row.s.initiatedAt}) END
 ;
 
 // 60 of type PAID_TO
@@ -653,5 +653,5 @@ MATCH (a:`Account` {accountId: row.f})
 MATCH (b:`Account` {accountId: row.t})
 MERGE (a)-[r:`TRANSFERRED_TO`]->(b)
 SET r += row.p
-SET r.transferredAt = CASE WHEN row.s.transferredAt IS NULL THEN null ELSE $now - duration({seconds: row.s.transferredAt}) END
+SET r.transferredAt = CASE WHEN row.s.transferredAt IS NULL THEN r.transferredAt ELSE $now - duration({seconds: row.s.transferredAt}) END
 ;

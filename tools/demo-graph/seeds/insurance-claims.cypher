@@ -87,7 +87,7 @@ UNWIND [
 ] AS row
 MERGE (n:`Claim` {claimNumber: row.p.claimNumber})
 SET n += row.p
-SET n.filedOn = CASE WHEN row.d.filedOn IS NULL THEN null ELSE date($now) - duration({days: row.d.filedOn}) END
+SET n.filedOn = CASE WHEN row.d.filedOn IS NULL THEN n.filedOn ELSE date($now) - duration({days: row.d.filedOn}) END
 ;
 
 // 40 of type policy
@@ -135,7 +135,7 @@ UNWIND [
 ] AS row
 MERGE (n:`Policy` {policyNumber: row.p.policyNumber})
 SET n += row.p
-SET n.startedOn = CASE WHEN row.d.startedOn IS NULL THEN null ELSE date($now) - duration({days: row.d.startedOn}) END
+SET n.startedOn = CASE WHEN row.d.startedOn IS NULL THEN n.startedOn ELSE date($now) - duration({days: row.d.startedOn}) END
 ;
 
 // 50 of type claimant
@@ -475,7 +475,7 @@ MATCH (a:`Claim` {claimNumber: row.f})
 MATCH (b:`Claimant` {claimantId: row.t})
 MERGE (a)-[r:`FILED_BY` {eventId: row.p.eventId}]->(b)
 SET r += row.p
-SET r.filedAt = CASE WHEN row.s.filedAt IS NULL THEN null ELSE $now - duration({seconds: row.s.filedAt}) END
+SET r.filedAt = CASE WHEN row.s.filedAt IS NULL THEN r.filedAt ELSE $now - duration({seconds: row.s.filedAt}) END
 ;
 
 // 30 of type INVOLVES_VEHICLE
