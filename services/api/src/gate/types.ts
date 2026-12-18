@@ -350,6 +350,8 @@ export interface GateObserver {
 
 export interface GateLogger {
   warn(fields: object, message: string): void;
+  /** Where the logger has the level: a line that is expected and harmless is written here, and at `warn` where the logger has none. */
+  info?(fields: object, message: string): void;
 }
 
 export type Clock = () => number;

@@ -25,10 +25,12 @@ const AUTHENTICATION_CODES: ReadonlySet<string> = new Set([
   'Neo.ClientError.Security.CredentialsExpired',
 ]);
 const DATABASE_CODES: ReadonlySet<string> = new Set(['Neo.ClientError.Database.DatabaseNotFound']);
+/** What a server without administration commands (Neo4j Community) answers to one. */
+export const MISSING_ADMIN_COMMAND = 'Neo.ClientError.Statement.UnsupportedAdministrationCommand';
 const REFUSED_CODES: ReadonlySet<string> = new Set([
   'Neo.ClientError.Security.Forbidden',
   // a Community server answers an administration command this way, and a user database answers it to a statement that belongs to the system database
-  'Neo.ClientError.Statement.UnsupportedAdministrationCommand',
+  MISSING_ADMIN_COMMAND,
   'Neo.ClientError.Statement.NotSystemDatabaseError',
 ]);
 const REFUSED_PREFIX = 'Neo.ClientError.Procedure.';

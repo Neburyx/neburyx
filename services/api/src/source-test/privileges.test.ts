@@ -28,29 +28,39 @@ function rig(behaviour: FakeBehaviour, options: { readonly maxPage?: number; rea
   const mapping = mappingOf(sourceWith('alpha', { uri: 'neo4j+s://MARKER_HOST.example.test:7687', auth: AUTH, ...(options.maxPage === undefined ? {} : { budgets: { max_page: options.maxPage } }) }));
   const fake = fakeDrivers({ rows: [SERVER_ROW], ...behaviour });
   const logs: LoggedLine[] = [];
-  const logger = { warn: (fields: object, message: string) => void logs.push({ fields: { ...fields }, message }) };
+  const infos: LoggedLine[] = [];
+  const logger = { warn: (fields: object, message: string) => void logs.push({ fields: { ...fields }, message }), info: (fields: object, message: string) => void infos.push({ fields: { ...fields }, message }) };
   const executor = createNeo4jExecutor({ sources: mapping.sources, env: ENV, logger, createDriver: fake.factory });
   const defaults = communitySeams();
   const parts = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit, ...options.seams }, executor, logger, ...(options.redact === undefined ? {} : { redact: options.redact }) });
   const store = memoryAppStore();
   const tester = createSourceTester({ gate: parts.gate, mapping, store, logger, clock: () => Date.UTC(2026, 10, 2, 10, 0, 0) });
-  return { tester, fake, logs, executor, store, gate: parts.gate };
+  return { tester, fake, logs, infos, executor, store, gate: parts.gate };
 }
 
 const privilegeQueries = (fake: ReturnType<typeof fakeDrivers>) =>
   fake.drivers.flatMap((driver) => driver.sessions.flatMap((session) => session.queries)).filter((query) => query.cypher.startsWith('SHOW USER PRIVILEGES'));
 
 describe('a server that cannot list the privileges', () => {
-  it.each([
-    ['a Community server', neo4jError(UNSUPPORTED_ADMIN, 'MARKER_MESSAGE')],
-    ['a statement that belongs to the system database', neo4jError('Neo.ClientError.Statement.NotSystemDatabaseError', 'MARKER_MESSAGE')],
-  ])('%s is reported pass with read-only not verified, and the executor writes one read_failed line with the server code', async (_name, error) => {
+  it('a Community server is reported pass with read-only not verified, and the executor writes one info line, no warning, with the server code', async () => {
+    const error = neo4jError(UNSUPPORTED_ADMIN, 'MARKER_MESSAGE');
+    const { tester, logs, infos, store } = rig({ privilegesError: error });
+    const report = sourceTestReportSchema.parse(await tester.run(request));
+    expect(report).toMatchObject({ outcome: 'pass', state: 'connected', stateReason: null, versionSupported: true, readOnlyCheck: 'not-verified', loginCanWrite: null });
+    expect(store.checks).toHaveLength(1);
+    expect(logs.filter((line) => line.fields['event'] === 'source.read_failed')).toEqual([]);
+    expect(infos.map((line) => line.fields)).toEqual([{ event: 'source.read_failed', sourceId: 'alpha', serverCode: UNSUPPORTED_ADMIN }]);
+    expect(JSON.stringify([report, logs, infos])).not.toContain('MARKER_MESSAGE');
+  });
+
+  it('a statement that belongs to the system database is reported pass with read-only not verified, and the executor writes one read_failed warning with the server code', async () => {
+    const error = neo4jError('Neo.ClientError.Statement.NotSystemDatabaseError', 'MARKER_MESSAGE');
     const { tester, logs, store } = rig({ privilegesError: error });
     const report = sourceTestReportSchema.parse(await tester.run(request));
     expect(report).toMatchObject({ outcome: 'pass', state: 'connected', stateReason: null, versionSupported: true, readOnlyCheck: 'not-verified', loginCanWrite: null });
     expect(store.checks).toHaveLength(1);
     const lines = logs.filter((line) => line.fields['event'] === 'source.read_failed');
-    expect(lines).toEqual([{ fields: { event: 'source.read_failed', sourceId: 'alpha', serverCode: (error as { code: string }).code }, message: 'source read failed' }]);
+    expect(lines).toEqual([{ fields: { event: 'source.read_failed', sourceId: 'alpha', serverCode: 'Neo.ClientError.Statement.NotSystemDatabaseError' }, message: 'source read failed' }]);
     expect(JSON.stringify([report, logs])).not.toContain('MARKER_MESSAGE');
   });
 

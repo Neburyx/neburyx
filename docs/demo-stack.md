@@ -101,7 +101,7 @@ The command returns when the stack is healthy: the database, the migration, both
 product. Only the product is published, on `127.0.0.1`: see the warning above.
 
 **You should see** a lot of log lines, then your prompt. The last lines say
-`Container neburyx-demo-api-1 Healthy`. Two log lines of level 40 that say `source.read_failed` with
+`Container neburyx-demo-api-1 Healthy`. Two log lines of level 30 (info) that say `source.read_failed` with
 `UnsupportedAdministrationCommand` are normal: they come from the check of the login's privileges, which
 Neo4j Community cannot answer (see "Check the sources" below). The services that check a setting run once; Docker then lists them, under names such as
 `NEBURYX_CURSOR_KEY-base64-of-at-least-32-bytes`, as `Exited (0)`: that is also normal.

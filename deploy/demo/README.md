@@ -60,7 +60,7 @@ To fill in `.env` by hand instead of the command above, run `cp .env.example .en
 | `up` names a service after a setting | `docker compose logs` with that service's name says what is wrong. |
 | Port 8080 is in use | Set `NEBURYX_PORT` in `.env` to a free port and start again. |
 | Compose cannot find the image `neburyx` | Run step 1, or name the published image in `.env`. |
-| `docker compose logs api` shows two warnings (level 40) `source.read_failed` with `UnsupportedAdministrationCommand`, one for each source, at start | Expected, and harmless. The start check asks the server to list the login's privileges, which Neo4j Community refuses; Neburyx then reports `Read-only: not verified` and goes on. |
+| `docker compose logs api` shows two info lines (level 30) `source.read_failed` with `UnsupportedAdministrationCommand`, one for each source, at start | Expected, and harmless. The start check asks the server to list the login's privileges, which Neo4j Community refuses; Neburyx then reports `Read-only: not verified` and goes on. |
 | A service is not healthy | `docker compose ps` shows which one; `docker compose logs` with its name says why. |
 | Docker runs out of memory | See **Memory** below and give Docker more. |
 

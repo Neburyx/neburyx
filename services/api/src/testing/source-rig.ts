@@ -32,6 +32,8 @@ export interface Rig {
   readonly executor: Neo4jExecutor;
   readonly fake: ReturnType<typeof fakeDrivers>;
   readonly logs: { readonly fields: Record<string, unknown>; readonly message: string }[];
+  /** The lines written at info level: what is expected and harmless. */
+  readonly infos: { readonly fields: Record<string, unknown>; readonly message: string }[];
   env: Record<string, string | undefined>;
 }
 
@@ -39,14 +41,16 @@ const rigs: Rig[] = [];
 export function rig(behaviour: FakeBehaviour = {}, sources: readonly SourceModel[] = [sourceModel()], env: Record<string, string | undefined> = { ...ENV }): Rig {
   const fake = fakeDrivers(behaviour);
   const logs: Rig['logs'] = [];
+  const infos: Rig['infos'] = [];
   const made: Rig = {
     fake,
     logs,
+    infos,
     env,
     executor: createNeo4jExecutor({
       sources,
       env,
-      logger: { warn: (fields, message) => logs.push({ fields: { ...fields }, message }) },
+      logger: { warn: (fields, message) => logs.push({ fields: { ...fields }, message }), info: (fields, message) => infos.push({ fields: { ...fields }, message }) },
       clock: () => Date.now(),
       createDriver: fake.factory,
     }),

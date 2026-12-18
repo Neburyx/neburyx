@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { neo4jError } from '../testing/fake-source-driver.js';
 import { AdapterError } from './errors.js';
-import { callFor, ENV, NOW, rig, useClock } from '../testing/source-rig.js';
+import { callFor, ENV, NOW, rig, sourceModel, useClock } from '../testing/source-rig.js';
+import { createNeo4jExecutor } from './executor.js';
 
 const flush = async (): Promise<void> => {
   await vi.advanceTimersByTimeAsync(0);
@@ -169,8 +170,30 @@ describe('a read whose sign-in the server refuses', () => {
 });
 
 describe('a statement the server refuses because of what it is', () => {
-  it.each(['Neo.ClientError.Statement.UnsupportedAdministrationCommand', 'Neo.ClientError.Statement.NotSystemDatabaseError'])(
-    'answers unavailable with the reason refused for %s, and writes one read_failed line with the server code and no driver text',
+  it('answers unavailable with the reason refused for a server with no administration commands, and writes one info line, no warning, with the server code and no driver text', async () => {
+    useClock();
+    const code = 'Neo.ClientError.Statement.UnsupportedAdministrationCommand';
+    const made = rig({ streamError: neo4jError(code, 'MARKER_MESSAGE') });
+    expect(await made.executor.execute(callFor())).toEqual({ status: 'unavailable', reason: 'refused' });
+    await flush();
+    expect(made.logs).toEqual([]);
+    expect(made.infos.map((line) => line.fields)).toEqual([{ event: 'source.read_failed', sourceId: 'demo', serverCode: code }]);
+    expect(JSON.stringify(made.infos)).not.toContain('MARKER_MESSAGE');
+  });
+
+  it('keeps the warning where the logger has no info level', async () => {
+    useClock();
+    const made = rig({ streamError: neo4jError('Neo.ClientError.Statement.UnsupportedAdministrationCommand') });
+    const lines: { fields: object }[] = [];
+    const bare = createNeo4jExecutor({ sources: [sourceModel()], env: { ...ENV }, logger: { warn: (fields) => void lines.push({ fields }) }, clock: () => Date.now(), createDriver: made.fake.factory });
+    expect(await bare.execute(callFor())).toEqual({ status: 'unavailable', reason: 'refused' });
+    await flush();
+    expect(lines.map((line) => line.fields)).toEqual([{ event: 'source.read_failed', sourceId: 'demo', serverCode: 'Neo.ClientError.Statement.UnsupportedAdministrationCommand' }]);
+    await bare.close();
+  });
+
+  it.each(['Neo.ClientError.Statement.NotSystemDatabaseError'])(
+    'answers unavailable with the reason refused for %s, and writes one read_failed warning with the server code and no driver text',
     async (code) => {
       useClock();
       const made = rig({ streamError: neo4jError(code, 'MARKER_MESSAGE') });

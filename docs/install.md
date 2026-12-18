@@ -221,7 +221,7 @@ When the check passes, refresh the app in your browser, open **Search**, choose 
 
 ### What the demo does not verify
 
-The Community demo prints `Read-only: not verified` for both of its sources. Neo4j Community cannot list privileges, and the demo's logins are ordinary logins that can write. The product only reads, but the demo does not prove that a login cannot write, and this guide claims nothing more for it. A source on a server that lists privileges reports what it found. On Community the start also logs a warning `source.read_failed` with `UnsupportedAdministrationCommand` for each source (`docker compose logs api` shows it): the start check asks for the login's privileges, the server refuses, and Neburyx goes on with `not verified`. That is expected.
+The Community demo prints `Read-only: not verified` for both of its sources. Neo4j Community cannot list privileges, and the demo's logins are ordinary logins that can write. The product only reads, but the demo does not prove that a login cannot write, and this guide claims nothing more for it. A source on a server that lists privileges reports what it found. On Community the start also logs an info line (level 30) `source.read_failed` with `UnsupportedAdministrationCommand` for each source (`docker compose logs api` shows it): the start check asks for the login's privileges, the server refuses, and Neburyx goes on with `not verified`. That is expected.
 
 ### The readiness limit
 
