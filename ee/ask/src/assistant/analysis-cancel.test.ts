@@ -38,6 +38,8 @@ const latchedWorker = (): { readonly url: URL; readonly ready: Promise<void>; re
 };
 const DISPLAY_CUTS = ['groups-cut', 'members-cut'];
 const COOPERATIVE_SIZE = [300, 1500] as const;
+/** The cycles a cooperative run finds before it stops partial in the test of a separate request: about a second on a laptop, long enough to hold the run open while the request is made. */
+const COOPERATIVE_CYCLES = 20000;
 const WORKER_SIZE = [1000, 20000] as const;
 const small = (s: Shape) => {
   const nodes = Array.from({ length: 3 }, (_, index) => node(s.party, `n${index}`));
@@ -172,7 +174,8 @@ describe.each(SHAPES)('a separate request while an analysis is running, $name', 
     const alone = await otherRequest();
     let ready: () => void = () => undefined;
     const started = new Promise<void>((resolve) => (ready = resolve));
-    const rig = analysisRig({ nodes: [], edges: [], preset, roles: rolesOf(s), settings: settingsOf(), afterInput: () => ready() });
+    // the run ends at its own cycle limit, so how long it takes is the work of 20000 cycles and not a wall-clock deadline; the full 100000 took more than the test's own timeout on a runner a few times slower than a laptop
+    const rig = analysisRig({ nodes: [], edges: [], preset, roles: rolesOf(s), settings: settingsOf({ maxCycles: COOPERATIVE_CYCLES }), afterInput: () => ready() });
     let finished = false;
     const running = rig.call('find_cycles', { maxLength: 8 }).then((answer) => ((finished = true), answer));
     await started;

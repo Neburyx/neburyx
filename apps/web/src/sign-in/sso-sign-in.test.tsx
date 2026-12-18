@@ -40,7 +40,9 @@ describe('the sign-in page of single sign-on', () => {
   it('shows the organization and one action with focus on it, and no name or password', async () => {
     show();
     expect(await screen.findByText('Example Bank (synthetic)')).toBeTruthy();
-    expect(document.activeElement).toBe(await button());
+    // the action takes focus in an effect that runs after the page is shown, so focus is waited for and not read at the moment the action is found
+    const action = await button();
+    await waitFor(() => expect(document.activeElement).toBe(action));
     expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeTruthy();
     expect(screen.getByText(/Authentication is managed by your organization/)).toBeTruthy();
     expect(screen.queryByLabelText('Password')).toBeNull();
@@ -89,7 +91,8 @@ describe('the sign-in page of single sign-on', () => {
     expect(screen.getByText(chip)).toBeTruthy();
     expect(screen.getByText('tr-0198c0de-0000-7000-8000-000000000001')).toBeTruthy();
     expect(screen.getByText('Not signed in.')).toBeTruthy();
-    expect(document.activeElement).toBe(await button('Try again'));
+    const retry = await button('Try again');
+    await waitFor(() => expect(document.activeElement).toBe(retry));
     expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
   });
 
