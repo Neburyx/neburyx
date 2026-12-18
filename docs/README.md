@@ -2,8 +2,11 @@
 
 Public technical documentation.
 
+- [using-neburyx.md](using-neburyx.md): what a person sees and can do in the app: search, an investigation, expanding, filters and grouping, the table, compare, paths, saved views, patterns, exports, the tour, Ask, the summary, the assistant, the agent and evidence packs, with the setting each needs and what the app does not do.
 - [install.md](install.md): install Community with Docker Compose on your own machine, keep it loopback-only, connect your Neo4j with a read-only login, rotate a login, set retention, upgrade and roll back.
-- [identity.md](identity.md): turn on user-based sign-in on a fresh install: the authenticator key, loopback or TLS at a reverse proxy, the first invite, joining and signing in, lockout, limits and sessions.
+- [identity.md](identity.md): turn on sign-in on a fresh install, user-based or single sign-on at your identity provider: the authenticator key, loopback or TLS at a reverse proxy, the first invite, joining and signing in, lockout, limits and sessions, the break-glass account and the known limits.
+- [ai-preview.md](ai-preview.md): switch the AI features on with one Anthropic key: what Ask, the case summary, the assistant and the agent each need, the key file, the Ask folder, the summary's token key, every setting, what the app shows and how a wrong key looks.
+- [audit-events.md](audit-events.md): every audit event the product writes, which are written before the answer is released and which are queued, the settings of the audit queue and what an event never holds.
 - [technical-architecture.md](technical-architecture.md): how Neburyx is built: the gate, the schema mapping, the templates, the API, security, deployment and testing, with the decisions behind them.
 - [kit-artifacts.md](kit-artifacts.md): where the vendored Neburyx Kit libraries come from, the checksum and licence checks (`pnpm check:kit-artifacts`, `pnpm check:kit-licences`) and how to move to a new version.
 - [unused-code.md](unused-code.md): find unused files, exports, types and dependencies with knip, and how to add an entry or an ignore.
@@ -13,7 +16,7 @@ Public technical documentation.
 - [architecture-checks.md](architecture-checks.md): the checks that fail the build (nothing outside the gate reaches the adapter; no domain words in code) and what they cannot see.
 - [external-lookup.md](external-lookup.md): the operator's lookup destinations file, the address policy, the limits and the request format a destination receives.
 - [watchlists.md](watchlists.md): the operator's watchlists folder, the approval file and its checksums, the limits, how to update a list and what is refused at start.
-- [configuration.md](configuration.md): the deployment settings of the mapping file: how long deleted investigations and exports are kept, their ranges and what a refused value says.
+- [configuration.md](configuration.md): the deployment settings of the mapping file: sign-in (lockout, limits, the break-glass account, invites, recovery, disabling accounts), the watchlist and lookup pointers, and how long deleted investigations and exports are kept, with their ranges and what a refused value says.
 - [pattern-definition.md](pattern-definition.md): the pattern definition: its fixed forms, the fan, time order and cycle, their limits and refusals, versions and what the checks prove.
 - [aml-typologies.md](aml-typologies.md): the four AML typologies the banking pack ships as built-in definitions, their public basis, how to change them and what is not expressible yet.
 - [api-conventions.md](api-conventions.md): the rules every endpoint follows: pagination, field limits, idempotency keys, concurrency and the permission each route declares.
@@ -24,7 +27,7 @@ Public technical documentation.
 - [circuit-breaker.md](circuit-breaker.md): the rule that stops a source being asked when its reads keep timing out, how it recovers, what a person sees and the three settings.
 - [source-rebind.md](source-rebind.md): what a person sees when a source name is pointed at another database or removed, and how an operator confirms the change with `neburyx source rebind`.
 - [source-state.md](source-state.md): which stored check decides the state a source shows when several API copies run, and what stays different between copies.
-- [evidence-packs.md](evidence-packs.md): the two settings that turn evidence packs on (the signing key file and the store folder), what happens with one or none, the status route and where a pack is kept.
+- [evidence-packs.md](evidence-packs.md): evidence packs: the two settings that turn them on (the signing key file and the store folder), what happens with one or none, the status route, capturing, listing and downloading a pack, where a pack is kept and how `verify-pack` checks one offline.
 - [concurrency.md](concurrency.md): the read-slot, request-rate and breaker limits with their numbers, and what the concurrency suite proves about them.
 - [layouts.md](layouts.md): the layouts, the Physics switch, how a pinned entity is treated, the limits of live physics and what was measured.
-- [benchmarks/](benchmarks/README.md): the supernode benchmark, an optional tool to run by hand (no release requires it): what it measures, how to run it and the last record.
+- [benchmarks/](benchmarks/README.md): the benchmarks and their records: the supernode benchmark and its test suite, the ranked read, the AI runtime and the durable audit of a read; what each measures and how to run it by hand.

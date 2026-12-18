@@ -17,6 +17,12 @@ analysts who investigate fraud, claims and similar networks.
   support it.
 - Stays usable on entities with very many links. Expansion is paged and bounded, and every count says
   whether it is exact, estimated, a lower bound or unknown. A number is never guessed.
+- Can, where you switch them on, answer questions in plain words from a folder of intents you control (Ask),
+  draft a cited summary of what is in view, and answer in a chat in which every sentence cites the elements
+  it rests on. These use your own Anthropic key, are off without one, and never write a query: see
+  [the AI features](docs/ai-preview.md). Evidence packs (a signed zip of what an investigation shows) and
+  sign-in are also off until you set them up ([evidence packs](docs/evidence-packs.md),
+  [sign-in](docs/identity.md)).
 - Runs as one container image, set up by one mapping file. Domain words (what an account or a device is
   called in your graph) live in the mapping and in the ready-made [domain packs](domain-packs/README.md),
   never in code.
@@ -27,8 +33,10 @@ analysts who investigate fraud, claims and similar networks.
   exception is opt-in: `neburyx test-source --write-probe` tries a single write in a transaction that is
   always rolled back, to confirm that a login cannot write. Use it only in a test environment, never
   against a source you cannot afford to touch.
-- **It does not run a query you typed.** No query text reaches your database: every read is a fixed,
-  parameterised template.
+- **It does not run a query you typed.**
+  No query typed in the app, and no query written by a model, reaches your database.
+  Every read is a built-in template or a read-only, parameterised query that you write in the `intents.json` of your Ask
+  folder; both run bounded through one gate, and values reach the database only as parameters.
 - **It does not sign anyone in unless you turn sign-in on.** By default there is no sign-in; [Set up sign-in](docs/identity.md) turns it on for a fresh install.
 
 ## Warning: run it on your own machine only
@@ -38,8 +46,8 @@ which only your own machine can reach, and the app cannot see Docker's port mapp
 you if that changes. **Do not change the published address.** Without a sign-in, do not put the app on a
 network or behind a proxy that others can reach. [Set up sign-in](docs/identity.md) says how to turn it
 on for a fresh install; the app's port stays on `127.0.0.1` there too, and other machines reach an
-isolated test deployment through a TLS proxy only. A role does not yet limit what data a signed-in person
-can read.
+isolated test deployment through a TLS proxy only. A role does not limit what data a signed-in person
+can read: each of the three roles can read every source.
 
 ## Quickstart
 
@@ -54,10 +62,10 @@ Run Neburyx on two synthetic demo graphs, on your own machine, with the demo com
   4,471 MiB at their peak in two measured runs, so allow Docker more than that.
 
 The image is published as `ghcr.io/neburyx/neburyx`. You can build it from this checkout, as below, or
-skip the build and use the published image: after you write `.env` in the next step, add
-`NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.2.0` to it.
+skip the next step, "Build the image", and use the published image: after you write `.env` in the step
+after it, add `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.2.0` to it.
 
-### Build the image
+### Build the image (skip this step with the published image)
 
 From the repository root:
 
@@ -229,6 +237,8 @@ docker compose down -v
 
 ## Where to go next
 
+- [Using Neburyx](docs/using-neburyx.md): what you see and can do in the app.
+- [Install Neburyx Community](docs/install.md) on your own Neo4j, and [switch the AI features on](docs/ai-preview.md) with one Anthropic key.
 - [Run the app locally](docs/run-locally.md) against your own Neo4j and Postgres, without Docker.
 - [Write a mapping](docs/mapping-guide.md) for your own Neo4j, and check it with `test-source`.
 - [Domain packs](domain-packs/README.md): ready-made mappings, one directory per domain.
@@ -244,21 +254,31 @@ docker compose down -v
 
 ## Layout
 
+A selection of the paths, by what they hold. Where a folder has a README, it says what the folder does and how to run it.
+
 | Path | Purpose |
 |---|---|
 | `apps/web` | Web client |
 | `services/api` | Backend API |
+| `ee/` | The sign-in, audit, evidence pack and AI modules (Ask, the case summary, the assistant, the agent), in the same image under the same licence (see its README) |
 | `packages/contracts` | API contract and generated client types |
 | `packages/test-containers` | How tests and tools start a container (retries the port-binding timeout) |
 | `packages/test-neo4j` | How the Neo4j tests reach a Neo4j Enterprise server of their own |
+| `packages/test-idp` | An OpenID Connect provider with synthetic people for trying single sign-on, on the loopback address only |
 | `domain-packs` | Ready-made mapping files, one directory per domain |
+| `vendor/neburyx-kit` | The vendored AI and analysis libraries, as checksummed tarballs (see [Kit artifacts](docs/kit-artifacts.md)) |
 | `deploy/docker` | Container image build |
 | `deploy/compose` | Community install: image and Postgres, loopback only |
 | `deploy/demo` | Demo environment on two synthetic graphs, loopback only |
+| `deploy/release` | The release image: its build script, its target and the workflow that runs on a version tag |
 | `tools/demo-graph` | Synthetic demo graph generator |
 | `tools/dev` | The `pnpm dev` command that runs the app locally |
+| `tools/ux` | Browser tests of the web app on a built copy with a small synthetic API |
 | `tools/ask-eval` | The Ask evaluation: scores the classifier's intents and entities on the demo packs' questions |
 | `tools/ask-safety-suite` | Tests that Ask keeps its safety rules, from the question to the source and every record |
+| `tools/summary-suite`, `tools/evidence-suite`, `tools/save-suite`, `tools/identity-suite`, `tools/cancellation-suite`, `tools/concurrency-suite` | Suites that test one promise of the product end to end: the AI case summary, evidence packs, saved work, sign-in, cancel and timeout, and the read slots and breaker |
+| `tools/release-checks`, `tools/driver-check`, `tools/renderer-spike` | Release checks in one command, a by-hand check of the Neo4j driver, and a harness that compares two graph renderers |
+| `tools/ci`, `tools/workspace-checks`, `tools/dco-check`, `tools/kit-artifacts`, `tools/fonts` | The scripts the build and CI use: which jobs a change needs, the checks of the workspace, the DCO sign-off, the checksums and licences of the vendored libraries, and the fonts |
 | `docs/` | Public technical documentation |
 
 This repository contains no internal or private material, and uses synthetic data only.
