@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { HELP_LINKS, QUICKSTART_ANCHOR, REPOSITORY_URL, STYLE_RULES_GUIDE } from './links.js';
+import { HELP_LINKS, REPOSITORY_URL, STYLE_RULES_GUIDE } from './links.js';
 
 const SAMPLE_REPOSITORY = 'https://repository.example/owner/name';
 const published = (target: string): URL => new URL(target.replace(REPOSITORY_URL, SAMPLE_REPOSITORY));
@@ -39,15 +39,19 @@ describe('the help link targets', () => {
   it('names the places the menu points at and the install guide', () => {
     expect(REPOSITORY_LINKS).toEqual({
       documentation: `${REPOSITORY_URL}/tree/main/docs`,
-      quickstart: `${REPOSITORY_URL}#quickstart`,
+      demoData: `${REPOSITORY_URL}/blob/main/docs/try-with-demo-data.md`,
       problem: `${REPOSITORY_URL}/issues`,
       installGuide: `${REPOSITORY_URL}/blob/main/docs/install.md`,
     });
   });
 
-  it('keeps the only fragment as the fixed Quickstart anchor', () => {
-    expect(QUICKSTART_ANCHOR).toBe('quickstart');
-    expect(Object.values(REPOSITORY_LINKS).filter((target) => published(target).hash !== '')).toEqual([HELP_LINKS.quickstart]);
+  it('holds no fragment: every target is a whole page', () => {
+    expect(Object.values(REPOSITORY_LINKS).filter((target) => published(target).hash !== '')).toEqual([]);
+  });
+
+  it('points the demo-data item at the demo-data page, which exists in the repository', () => {
+    const page = HELP_LINKS.demoData.replace(`${REPOSITORY_URL}/blob/main/`, '');
+    expect(readFileSync(join(fileURLToPath(new URL('../../../../', import.meta.url)), page), 'utf8')).toContain('# Try Neburyx on demo data');
   });
 });
 

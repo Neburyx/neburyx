@@ -1,11 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const ITEMS = ['Take the tour', 'Keyboard shortcuts', 'Documentation', 'Quickstart: the demo case', 'Talk to us about Enterprise', 'Report a problem'];
+const ITEMS = ['Take the tour', 'Keyboard shortcuts', 'Documentation', 'Try with demo data', 'Talk to us about Enterprise', 'Report a problem'];
 const REPOSITORY = 'https://github.com/Neburyx/neburyx';
 /** An address of `undefined` is the Enterprise item: its target is the app's one constant, an https address or a mailto address, read from the menu itself. */
 const EXTERNAL: ReadonlyArray<readonly [string, string | undefined]> = [
   ['Documentation', `${REPOSITORY}/tree/main/docs`],
-  ['Quickstart: the demo case', `${REPOSITORY}#quickstart`],
+  ['Try with demo data', `${REPOSITORY}/blob/main/docs/try-with-demo-data.md`],
   ['Talk to us about Enterprise', undefined],
   ['Report a problem', `${REPOSITORY}/issues`],
 ];

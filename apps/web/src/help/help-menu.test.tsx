@@ -38,7 +38,7 @@ describe('the Help menu', () => {
     renderApp('/', ready());
     await userEvent.click(helpButton());
     const menu = screen.getByRole('menu', { name: 'Help' });
-    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Take the tour', 'Keyboard shortcuts⌘/', 'Documentation↗', 'Quickstart: the demo case↗', 'Talk to us about Enterprise↗', 'Report a problem↗']);
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Take the tour', 'Keyboard shortcuts⌘/', 'Documentation↗', 'Try with demo data↗', 'Talk to us about Enterprise↗', 'Report a problem↗']);
     expect(helpButton().getAttribute('aria-expanded')).toBe('true');
     const separators = within(menu).getAllByRole('separator');
     expect(separators).toHaveLength(1);
@@ -49,7 +49,7 @@ describe('the Help menu', () => {
     renderApp('/', ready());
     const expected: Record<string, string> = {
       Documentation: HELP_LINKS.documentation,
-      'Quickstart: the demo case': HELP_LINKS.quickstart,
+      'Try with demo data': HELP_LINKS.demoData,
       'Talk to us about Enterprise': HELP_LINKS.enterprise,
       'Report a problem': HELP_LINKS.problem,
     };
