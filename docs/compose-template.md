@@ -226,7 +226,7 @@ NEBURYX_DB_MIGRATION_PASSWORD=REPLACE-with-letters-and-digits
 NEBURYX_DB_APP_PASSWORD=REPLACE-with-letters-and-digits
 NEBURYX_CURSOR_KEY=REPLACE-with-base64-of-32-random-bytes
 NEBURYX_IMAGE=ghcr.io/neburyx/neburyx
-NEBURYX_TAG=0.2.1
+NEBURYX_TAG=0.2.2
 ```
 
 Then, in the Compose folder, run `docker compose up --wait`, and check it as [Install](install.md#install-without-cloning-the-repository) says.

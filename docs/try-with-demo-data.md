@@ -73,7 +73,7 @@ What the lines do:
 **Run in:** the Compose folder. This downloads the script, runs it inside the throwaway Neo4j and counts the nodes. Each command runs only if the one before it worked:
 
 ```bash
-curl -fsSL -o demo-data.cypher https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.1/tools/demo-graph/seeds/$PACK.cypher \
+curl -fsSL -o demo-data.cypher https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.2/tools/demo-graph/seeds/$PACK.cypher \
   && docker exec -i "$GRAPH" cypher-shell -u neo4j -p "$NEO4J_PW" < demo-data.cypher \
   && docker exec "$GRAPH" cypher-shell -u neo4j -p "$NEO4J_PW" "MATCH (n) RETURN count(n) AS nodes"
 ```
@@ -95,7 +95,7 @@ You can run the script again against this throwaway database: it merges every no
 
 ```bash
 { [ -e neburyx.yaml.before ] || { cp config/neburyx.yaml neburyx.yaml.before.part && mv neburyx.yaml.before.part neburyx.yaml.before; }; } \
-  && curl -fsSL -o config/neburyx.yaml https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.1/domain-packs/$PACK/neburyx.yaml \
+  && curl -fsSL -o config/neburyx.yaml https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.2/domain-packs/$PACK/neburyx.yaml \
   && ( umask 077; T=; touch source.env && T=$(mktemp ./.env.XXXXXX) \
     && { awk '!/^DEMO_NEO4J_/' source.env > "$T" && printf 'DEMO_NEO4J_USER=neo4j\nDEMO_NEO4J_PASSWORD=%s\n' "$NEO4J_PW" >> "$T" && mv "$T" source.env; } \
     || { [ -z "$T" ] || rm -f "$T"; false; } ) \
@@ -149,7 +149,7 @@ Each example starts a new investigation: open `http://127.0.0.1:8080/search` aga
 | What you see | What it means and what to do |
 |---|---|
 | `docker run` fails with `Conflict. The container name ... is already in use` | The names are `demo-banking-graph` and `demo-insurance-graph`. If an earlier try of this page left the container, remove it with `docker rm -fv "$GRAPH"` and run step 2 again. If you did not start it from this page, do not remove it: it is someone else's. Stop here and use path A with your own Neo4j, or ask whoever owns it. |
-| `curl` fails with `404` or `The requested URL returned error: 404` | The tag in the address (`v0.2.1`) names a release that does not hold the file. Use [the page of copies](demo-seed.md): save its blocks as `demo-data.cypher` and `config/neburyx.yaml`. |
+| `curl` fails with `404` or `The requested URL returned error: 404` | The tag in the address (`v0.2.2`) names a release that does not hold the file. Use [the page of copies](demo-seed.md): save its blocks as `demo-data.cypher` and `config/neburyx.yaml`. |
 | `docker: Error response ... network neburyx_default not found` | The install is not running, or its project has another name. Start it (`docker compose up --wait`), or list the networks with `docker network ls` and use the one that ends `_default` and belongs to your install. |
 | Step 2 waits for more than two minutes | Look at `docker logs "$GRAPH"`. Docker may be out of memory: give it more. |
 | `The client is unauthorized due to authentication failure` | `NEO4J_PW` is not the password of the container: you opened a new terminal. Read it back with `NEO4J_PW=$(grep '^DEMO_NEO4J_PASSWORD=' source.env \| cut -d= -f2)` if step 4 is done, or remove the container and start again from step 2. |

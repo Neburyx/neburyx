@@ -25,7 +25,7 @@ run it in and what you should see.
 
 The image is published as `ghcr.io/neburyx/neburyx`. The steps below build it from the clone, so that
 it matches the files you cloned. To use the published image instead, skip "Build the image"; after you
-write `.env` in the step after it, add `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.2.1`
+write `.env` in the step after it, add `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.2.2`
 to it.
 
 ### Get the files
@@ -242,7 +242,7 @@ docker compose down -v
 | **Port 8080 is in use.** | Set `NEBURYX_PORT` in `.env` to a free port, start again and open that port. |
 | **A setting is empty.** Compose stops and names it, for example "set NEBURYX_CURSOR_KEY in the .env file". | Fill it in and start again. |
 | **A setting breaks its rule.** Compose stops before the database or the product starts, and the error at the end of its output names a service after the setting, for example `NEBURYX_CURSOR_KEY-base64-of-at-least-32-bytes`. | Run `docker compose logs NEBURYX_CURSOR_KEY-base64-of-at-least-32-bytes` with that service's name: it says what is wrong and how to make a valid value. |
-| **The image step was skipped.** Compose cannot find the image called `neburyx`. | Build it as above, or set `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.2.1` in `.env`. |
+| **The image step was skipped.** Compose cannot find the image called `neburyx`. | Build it as above, or set `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.2.2` in `.env`. |
 | **Docker does not have enough memory.** | See the figures under "What you need". |
 | **A service did not become healthy.** | Run `docker compose ps` to see which one, then `docker compose logs api` with that service's name instead of `api`. |
 | **`up` says a setting is empty although you filled it in.** | The `.env` was probably written in the wrong folder, because the settings step was run outside the repository root. Delete the stray `.env` where it landed, change into `neburyx`, and run the settings step again. |

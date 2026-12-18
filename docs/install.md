@@ -38,7 +38,7 @@ This guide was checked on macOS with Docker Desktop. It was not tried on Windows
 
 ## Install without cloning the repository
 
-Path A. You download three small files, write one settings file, and Compose pulls the published image `ghcr.io/neburyx/neburyx` at tag `0.2.1`. The files are those of the release `v0.2.1`, so they match that image.
+Path A. You download three small files, write one settings file, and Compose pulls the published image `ghcr.io/neburyx/neburyx` at tag `0.2.2`. The files are those of the release `v0.2.2`, so they match that image.
 
 ### Step 1. Download the files
 
@@ -47,9 +47,9 @@ Path A. You download three small files, write one settings file, and Compose pul
 ```bash
 [ -e neburyx-install ] && echo "neburyx-install already exists: nothing was changed" || {
   mkdir -p neburyx-install/initdb neburyx-install/config && cd neburyx-install \
-  && curl -fsSLO https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.1/deploy/compose/compose.yaml \
-  && curl -fsSL -o initdb/10-roles.sql https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.1/deploy/compose/initdb/10-roles.sql \
-  && curl -fsSL -o config/neburyx.yaml https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.1/deploy/compose/config/neburyx.example.yaml \
+  && curl -fsSLO https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.2/deploy/compose/compose.yaml \
+  && curl -fsSL -o initdb/10-roles.sql https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.2/deploy/compose/initdb/10-roles.sql \
+  && curl -fsSL -o config/neburyx.yaml https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.2/deploy/compose/config/neburyx.example.yaml \
   && ls -R
 }
 ```
@@ -68,7 +68,7 @@ neburyx.yaml
 10-roles.sql
 ```
 
-What each file is: `compose.yaml` starts the database and the app; `initdb/10-roles.sql` makes the database's two roles the first time it starts; `config/neburyx.yaml` is the mapping, here the sample with no source. No file needs to be made executable. The reference list of every setting, `.env.example`, is at `https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.1/deploy/compose/.env.example`; you do not need it to start.
+What each file is: `compose.yaml` starts the database and the app; `initdb/10-roles.sql` makes the database's two roles the first time it starts; `config/neburyx.yaml` is the mapping, here the sample with no source. No file needs to be made executable. The reference list of every setting, `.env.example`, is at `https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.2/deploy/compose/.env.example`; you do not need it to start.
 
 **If you cannot use `curl`** (for example on Windows without WSL), open [the copy-and-paste page](compose-template.md) and save its first three blocks as files with the names it gives, then go on to step 2. (Its fourth block is the `.env` file for a reader who fills it in by hand; save it instead of running the command of step 2, never both.)
 
@@ -85,7 +85,7 @@ NEBURYX_DB_MIGRATION_PASSWORD=$(openssl rand -hex 24)
 NEBURYX_DB_APP_PASSWORD=$(openssl rand -hex 24)
 NEBURYX_CURSOR_KEY=$(openssl rand -base64 32)
 NEBURYX_IMAGE=ghcr.io/neburyx/neburyx
-NEBURYX_TAG=0.2.1
+NEBURYX_TAG=0.2.2
 EOF
 )
 ```
@@ -104,7 +104,7 @@ The cursor key signs the cursors of paged lists. Keep the same key across restar
 docker compose up --wait
 ```
 
-The first start downloads two images, `ghcr.io/neburyx/neburyx:0.2.1` and `postgres:16.15`, so it takes longer than the next ones.
+The first start downloads two images, `ghcr.io/neburyx/neburyx:0.2.2` and `postgres:16.15`, so it takes longer than the next ones.
 
 **You should see** a lot of log lines, then the command returns to your prompt. The last lines say `Container neburyx-api-1 Healthy`. During a first start the database may print a line that begins `ERROR:  relation "graphile_worker.migrations" does not exist`; it belongs to the first migration and is not a problem. Check that the command succeeded with `echo $?`, which prints `0`.
 
@@ -316,13 +316,13 @@ To fill `.env` in by hand instead of the command above, run `cp .env.example .en
 
 Then run steps 3 and 4 of path A above, in `neburyx/deploy/compose`. Without the build, or with the image under another name, Compose says it cannot find `neburyx:latest`.
 
-To run the published image from a clone instead, skip the build and add `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.2.1` to `.env`.
+To run the published image from a clone instead, skip the build and add `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.2.2` to `.env`.
 
 ## Upgrade
 
 **Run in:** the Compose folder, except where a block says otherwise.
 
-*Path A (published image).* Each release has its own tag. To upgrade to a newer one, download `compose.yaml` of that release again (the same address as in step 1 with the new tag in place of `v0.2.1`; the other files of the folder stay as they are, and the database keeps its data: what is in `initdb` runs only when the database is first made, so an install that has `initdb/10-roles.sh` from an earlier release needs no change there), set `NEBURYX_TAG` in `.env` to the new tag without the `v`, and run:
+*Path A (published image).* Each release has its own tag. To upgrade to a newer one, download `compose.yaml` of that release again (the same address as in step 1 with the new tag in place of `v0.2.2`; the other files of the folder stay as they are, and the database keeps its data: what is in `initdb` runs only when the database is first made, so an install that has `initdb/10-roles.sh` from an earlier release needs no change there), set `NEBURYX_TAG` in `.env` to the new tag without the `v`, and run:
 
 ```bash
 docker compose up --wait
@@ -347,7 +347,8 @@ The database migrations run before the API starts. Where the AI code is loaded (
 
 - Going back one tag is supported. Going back further is not: the command cannot tell how far back an image is, so it accepts any, but compatibility is promised for the previous tag only.
 - A migration file of the older image that is not applied yet but sorts before one that is applied is refused: the run stops, names the file and applies nothing, because it would run after migrations that on every other database run after it.
-- From 0.2.1 the previous tag is 0.2.0. 0.2.1 changes no migration and no behaviour of the product (it changes the documentation, the demo-data scripts and presets), so its database is the one 0.2.0 makes; going back to 0.2.0 was not run by hand for this release.
+- From 0.2.2 the previous tag is 0.2.1. 0.2.2 changes no migration (it changes the web app, two log levels, the role script of a new install and the documentation), so its database is the one 0.2.1 makes; going back to 0.2.1 was not run by hand for this release.
+- From 0.2.1 the previous tag was 0.2.0. 0.2.1 changed no migration and no behaviour of the product, so its database was the one 0.2.0 makes; going back to 0.2.0 was not run by hand for that release.
 - From 0.2.0 the previous tag was 0.1.0. Going back to it was run by hand: a stack started on 0.1.0 with its own mapping, upgraded to 0.2.0 and put back on 0.1.0 kept its saved work, and the migrate step printed `nothing to apply`. Exports, saved patterns, evidence packs, sign-in accounts and saved property filters were not tried. The 0.1.0 image refuses a mapping that uses keys added since it (for example `description`, `analysis_role`, `screening` and `property_display`): remove them before going back, as [the mapping guide](mapping-guide.md) says for `property_display`.
 
 ## If something goes wrong
@@ -357,7 +358,7 @@ Run each fix in the Compose folder.
 | What you see | What it means and what to do |
 |---|---|
 | Step 1 says `neburyx-install already exists: nothing was changed`, but an earlier try stopped at a failed download | The folder is half made and holds nothing of yours yet. Go back to your home folder with `cd ~`, check with `ls -R neburyx-install` that you changed nothing in it, remove it with `rm -rf neburyx-install` and run the block again. |
-| `curl: (22) The requested URL returned error: 404` in step 1 | The address is wrong or the tag does not exist. Copy the line again from this page; each address names the tag `v0.2.1`. |
+| `curl: (22) The requested URL returned error: 404` in step 1 | The address is wrong or the tag does not exist. Copy the line again from this page; each address names the tag `v0.2.2`. |
 | `up` stops with `set NEBURYX_… in the .env file` | `.env` is missing or a value is empty. Compose reads `.env` from the folder you run it in: change to the Compose folder, and write `.env` as in step 2. |
 | `up` stops and names a service after a setting, such as `NEBURYX_CURSOR_KEY-base64-of-at-least-32-bytes` | That setting breaks its rule. Run `docker compose logs` with the service's name: it says what is wrong and how to make a valid value. |
 | The `db` service keeps restarting (`exited with code 126`), its log says `bad interpreter: Permission denied`, and `migrate` says `the database could not be reached` | You are using the script `initdb/10-roles.sh` of release 0.2.0 or 0.2.1, which has to be executable. Run `chmod +x initdb/10-roles.sh` (or take `initdb/10-roles.sql` of a later release instead and delete the script), then `docker compose down -v` (this removes the half-made database, which holds nothing yet) and `docker compose up --wait`. Running `up` again alone does not help: the database was already half made. |
