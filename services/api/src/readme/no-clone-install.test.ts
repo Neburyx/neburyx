@@ -29,9 +29,9 @@ function downloads(): { readonly saveAs: string; readonly address: string }[] {
   const block = install.blocks().find((candidate) => candidate.info === 'bash' && candidate.text.includes('curl -fsSL'));
   expect(block, 'the install guide has a block of curl lines').toBeDefined();
   return (block?.text ?? '').split('\n').flatMap((line) => {
-    const kept = /^curl -fsSLO (\S+)$/.exec(line);
+    const kept = /^\s*(?:&& )?curl -fsSLO (\S+)(?: \\)?$/.exec(line);
     if (kept !== null) return [{ saveAs: (kept[1] ?? '').split('/').at(-1) ?? '', address: kept[1] ?? '' }];
-    const named = /^curl -fsSL -o (\S+) (\S+)$/.exec(line);
+    const named = /^\s*(?:&& )?curl -fsSL -o (\S+) (\S+)(?: \\)?$/.exec(line);
     return named === null ? [] : [{ saveAs: named[1] ?? '', address: named[2] ?? '' }];
   });
 }
@@ -96,7 +96,8 @@ describe('the addresses of the files that the install downloads', () => {
     expect(local).not.toBe(block);
     const folder = mkdtempSync(join(tmpdir(), 'no-clone-'));
     try {
-      const outcome = spawnSync('bash', ['-c', `set -e\n${local}`], { cwd: folder, encoding: 'utf8' });
+      // run as typed, with no `set -e`: the block has to stop by itself when a step fails
+      const outcome = spawnSync('bash', ['-c', local], { cwd: folder, encoding: 'utf8' });
       expect(outcome.status, outcome.stderr).toBe(0);
       const made = join(folder, 'neburyx-install');
       expect(readFileSync(join(made, 'compose.yaml'), 'utf8')).toBe(read('deploy/compose/compose.yaml'));
@@ -110,11 +111,28 @@ describe('the addresses of the files that the install downloads', () => {
     }
   });
 
+  it.skipIf(!hasCurl)('stop at the first failed download, and leave an existing folder as it is', () => {
+    const block = install.blocks().find((candidate) => candidate.info === 'bash' && candidate.text.includes('curl -fsSL'))?.text ?? '';
+    const folder = mkdtempSync(join(tmpdir(), 'no-clone-fail-'));
+    try {
+      const broken = block.replace(/https:\/\/raw\.githubusercontent\.com\/Neburyx\/neburyx\/v\d+\.\d+\.\d+\//g, `file://${folder}/missing/`);
+      const failed = spawnSync('bash', ['-c', `${broken}\necho "next: $(pwd)"`], { cwd: folder, encoding: 'utf8' });
+      expect(failed.stdout).not.toContain('10-roles.sh');
+      expect(existsSync(join(folder, 'neburyx-install', 'initdb', '10-roles.sh'))).toBe(false);
+      const again = spawnSync('bash', ['-c', `${broken}\necho "after: $(ls neburyx-install | wc -l)"`], { cwd: folder, encoding: 'utf8' });
+      expect(again.stdout).toContain('neburyx-install already exists: nothing was changed');
+    } finally {
+      chmodSync(folder, 0o700);
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   it('are said to need a new tag at each release, where a release is described', () => {
     const release = read('deploy/release/README.md');
     expect(release).toContain('docs/install.md');
     expect(release).toContain('docs/compose-template.md');
     expect(release).toContain('docs/try-with-demo-data.md');
+    expect(release).toContain('docs/ai-preview.md');
     expect(release).toContain('NEBURYX_TAG');
     expect(release).toContain('The tag in the install docs');
     expect(release).toContain('Before you push a release tag, change the version in all of these to the new one');
@@ -226,7 +244,9 @@ describe('the demo-data page and its page of copies', () => {
   it('puts the throwaway Neo4j on the network the compose file makes, with the image that the demo uses', () => {
     const project = /^name: (\S+)$/m.exec(composeText)?.[1];
     expect(project).toBe('neburyx');
-    expect(demo.text).toContain(`--network ${project}_default`);
+    expect(demo.text).toContain('--network "$NET"');
+    expect(demo.text).toContain('`network: neburyx_default`');
+    expect(demo.text).toContain('docker compose ps -q api');
     const image = /NEBURYX_DEMO_NEO4J_IMAGE:-(neo4j:[\d.]+)\}/.exec(read('deploy/demo/compose.yaml'))?.[1];
     expect(image).toBeDefined();
     expect(demo.text).toContain(` ${image}\n`);

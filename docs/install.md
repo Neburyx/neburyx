@@ -42,15 +42,16 @@ Path A. You download three small files, write one settings file, and Compose pul
 
 ### Step 1. Download the files
 
-**Run in:** your home folder. Open a terminal (on macOS, the Terminal app; Docker Desktop must be running) and, if it is not in your home folder, run `cd ~` first. Run this block **once**: it makes a folder called `neburyx-install` in your home folder and leaves you inside it. Run again, it would replace the mapping file that the block writes, and any source you added to it. Compose names the project `neburyx`, so a second copy of this folder on the same machine would share the first one's containers and database; keep one install on a machine, or set `COMPOSE_PROJECT_NAME` in each `.env` to a name of its own.
+**Run in:** your home folder. Open a terminal (on macOS, the Terminal app; Docker Desktop must be running) and, if it is not in your home folder, run `cd ~` first. Run this block **once**: it makes a folder called `neburyx-install` in your home folder and leaves you inside it. If that folder already exists it changes nothing and says so, so it cannot replace a mapping you edited; each download runs only if the one before it worked. Compose names the project `neburyx`, so a second copy of this folder on the same machine would share the first one's containers and database; keep one install on a machine, or set `COMPOSE_PROJECT_NAME` in each `.env` to a name of its own.
 
 ```bash
-mkdir -p neburyx-install/initdb neburyx-install/config && cd neburyx-install
-curl -fsSLO https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/deploy/compose/compose.yaml
-curl -fsSL -o initdb/10-roles.sh https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/deploy/compose/initdb/10-roles.sh
-curl -fsSL -o config/neburyx.yaml https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/deploy/compose/config/neburyx.example.yaml
-chmod +x initdb/10-roles.sh
-ls -R
+[ -e neburyx-install ] && echo "neburyx-install already exists: nothing was changed" || {
+  mkdir -p neburyx-install/initdb neburyx-install/config && cd neburyx-install \
+  && curl -fsSLO https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/deploy/compose/compose.yaml \
+  && curl -fsSL -o initdb/10-roles.sh https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/deploy/compose/initdb/10-roles.sh \
+  && curl -fsSL -o config/neburyx.yaml https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/deploy/compose/config/neburyx.example.yaml \
+  && chmod +x initdb/10-roles.sh && ls -R
+}
 ```
 
 **You should see** the three files and nothing else (the layout of `ls` differs between systems):
@@ -228,7 +229,7 @@ The Community demo prints `Read-only: not verified` for both of its sources. Neo
 
 ## Switch the AI features on (optional)
 
-Nothing here needs an AI provider, and the AI features are unavailable until you give one a key. With an Anthropic key, Ask, the assistant and the AI case summary can run; each needs a little more than the key. The steps, in the Compose folder:
+Nothing here is needed to run Neburyx. Ask, the assistant and the AI case summary are unavailable until you give an AI provider a key; the agent's plan run needs no key. With an Anthropic key, Ask, the assistant and the AI case summary can run; each needs a little more than the key. The steps, in the Compose folder:
 
 1. Put `NEBURYX_ASK_API_KEY=<your key>` in `source.env` (mode 0600; not in `.env`, which never reaches the `api` service).
 2. Make the Ask folder (it may be empty): `mkdir -p config/ask`. Without it the `api` service stops at start and `docker compose logs api` names `NEBURYX_ASK_MAPPING_FOLDER`. A source gets its Ask files in `config/ask/<source id>/` (`classification.md` and `intents.json`; the packs under `domain-packs/<pack>/ask/` have working ones to copy), and once the mapping has a source, the folder must hold a subfolder for at least one of them.
@@ -299,7 +300,7 @@ docker image ls neburyx
 
 ```bash
 cd deploy/compose
-cp config/neburyx.example.yaml config/neburyx.yaml
+[ -e config/neburyx.yaml ] || cp config/neburyx.example.yaml config/neburyx.yaml
 [ -e .env ] && echo ".env exists; not overwritten" || ( umask 077; cat > .env <<EOF
 NEBURYX_DB_ADMIN_PASSWORD=$(openssl rand -hex 24)
 NEBURYX_DB_MIGRATION_PASSWORD=$(openssl rand -hex 24)
@@ -354,6 +355,7 @@ Run each fix in the Compose folder.
 
 | What you see | What it means and what to do |
 |---|---|
+| Step 1 says `neburyx-install already exists: nothing was changed`, but an earlier try stopped at a failed download | The folder is half made and holds nothing of yours yet. Remove it with `rm -rf neburyx-install` (check first with `ls -R neburyx-install` that you changed nothing in it) and run the block again. |
 | `curl: (22) The requested URL returned error: 404` in step 1 | The address is wrong or the tag does not exist. Copy the line again from this page; each address names the tag `v0.2.0`. |
 | `up` stops with `set NEBURYX_… in the .env file` | `.env` is missing or a value is empty. Compose reads `.env` from the folder you run it in: change to the Compose folder, and write `.env` as in step 2. |
 | `up` stops and names a service after a setting, such as `NEBURYX_CURSOR_KEY-base64-of-at-least-32-bytes` | That setting breaks its rule. Run `docker compose logs` with the service's name: it says what is wrong and how to make a valid value. |

@@ -49,15 +49,15 @@ The agent's plan run calls no model. The assistant's own agent turn (see [The ag
    NEBURYX_ASK_API_KEY=<your Anthropic API key>
    ```
 
-   Or without an editor and without the key appearing on the screen or in the shell history: read it from the terminal into a file that holds only the key (paste it, press Enter, then Ctrl-D), and add the line from that file:
+   Or without an editor, and without the key appearing on the screen or in the shell history: the first line reads it silently, the second replaces any earlier key line in `source.env` with this one and leaves the file as it was if anything fails, and the third forgets the key:
 
    ```bash
-   ( umask 077; cat > "$HOME/anthropic.key" )
-   printf '\nNEBURYX_ASK_API_KEY=%s\n' "$(cat "$HOME/anthropic.key")" >> source.env
+   printf 'Paste your Anthropic key, then press Enter (nothing is shown): '; read -rs KEY; echo
+   ( umask 077; grep -v '^NEBURYX_ASK_API_KEY=' source.env > source.env.new; [ $? -le 1 ] && printf 'NEBURYX_ASK_API_KEY=%s\n' "$KEY" >> source.env.new && mv source.env.new source.env )
+   unset KEY
    ```
 
-   Run the second line once: a second run adds a second key line, and the start then stops. You can delete `$HOME/anthropic.key` afterwards; `source.env` holds the key now.
-
+   The key is then in `source.env` only. You can run these lines again with another key: the new line replaces the old one.
    Never put the key in `.env`: Compose uses `.env` only to fill in the compose file, so it never reaches the `api` service. The key goes in the environment, so no file ownership or mode needs to be right for it.
 
 2. **The Ask folder.** Make it, even with no source:
@@ -101,9 +101,16 @@ The agent's plan run calls no model. The assistant's own agent turn (see [The ag
 1. Put the key in `source.env` and make the folder as in steps 1 and 2 above (`mkdir -p config/ask` is covered by the next block).
 2. Choose the source and download the two files (the source id is the one the pack's mapping gives it):
 
+   For the banking pack, set the source id as below; for the insurance pack, use `SRC=insurance-demo` instead:
+
    ```bash
-   SRC=banking-demo        # insurance-demo for the insurance pack
-   mkdir -p config/ask/$SRC && chmod -R a+rX config/ask \
+   SRC=banking-demo
+   ```
+
+   Then, in the same terminal:
+
+   ```bash
+   mkdir -p config/ask/$SRC \
      && curl -fsSL -o config/ask/$SRC/classification.md https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/domain-packs/$PACK/ask/classification.md \
      && curl -fsSL -o config/ask/$SRC/intents.json https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/domain-packs/$PACK/ask/intents.json \
      && chmod -R a+rX config/ask
@@ -112,6 +119,8 @@ The agent's plan run calls no model. The assistant's own agent turn (see [The ag
    The banking pack also has an optional `typologies.md`, which only the summary and the assistant use; Ask does not need it. Without `curl`, open the pack's `ask` folder in the repository on GitHub at the tag in the address above and save the two files under the same names.
 3. Start it: `docker compose up --wait --force-recreate migrate api`, then check `curl http://127.0.0.1:8080/v1/ai/status`. **You should see** `ask` as `available: true`.
 4. Open an investigation (search for `AC-0000050`, or `CT-00010` for insurance, and choose **Open in graph**), choose **Ask** and type one of these. They are the wordings the packs were tested with, and a question must name the kind of thing and its ID:
+
+   Press **Send** (or Enter) after typing. These wordings are the packs' tested ones (see `questions.yaml` of the pack), changed to use IDs of this data. A question of these two types names the entity and its ID, as in the table; other question types need other inputs (for example a name).
 
    | Pack | Question | What the data holds |
    |---|---|---|
@@ -148,7 +157,7 @@ The demo takes the key only from a file. Its `api` service does not read `source
 Which accounts use the same device as account AC-0002000?
 ```
 
-In one test this answered **Answer ready**, `7 matches`, `exact`, with **Understood as** `Accounts on the same device` and **Values taken from your question** `Account AC-0002000`. A question has to name the kind of thing and its ID: `Which accounts share a device with this account?` got **Ask did not answer** with `No question type` and the card's own hint, "Try naming the kind of thing you ask about and its ID". The question types of a pack are in its `ask/intents.json`, and its `questions.yaml` lists the wordings the pack was tested with.
+In one test this answered **Answer ready**, `7 matches`, `exact`, with **Understood as** `Accounts on the same device` and **Values taken from your question** `Account AC-0002000`. A question has to match a question type of the source and name what that type needs; the two types here need the kind of thing and its ID. `Which accounts share a device with this account?` got **Ask did not answer** with `No question type` and the card's own hint, "Try naming the kind of thing you ask about and its ID". The question types of a pack are in its `ask/intents.json`, and its `questions.yaml` lists the wordings the pack was tested with.
 
 **Reading the answer.** `7 matches` is the count of the result. The sentence of the **Answer** is drafted from the result and may name only some of the matches (in the test, five accounts); **Sources** lists the elements that the sentence cites (six in the test); **Add 7 to graph** draws every match that the result lists (the line `7 shown`). When the sentence left matches out, a line under **Sources** says so. The wording of the sentence changes from one run to the next; the count and the list come from the read of the source, not from the model. **The summary cannot be switched on in the demo with the shipped files:** it needs `NEBURYX_SUMMARY_TOKEN_KEY_FILE`, the demo's `api` service passes no such variable and mounts no token key file, so `summary.available` stays `false` and **Summarize** stays dimmed.
 
@@ -160,7 +169,7 @@ In one test this answered **Answer ready**, `7 matches`, `exact`, with **Underst
 | The start stops and names a folder in `config/ask` | A folder there must be the id of a configured source. Rename or remove it. |
 | `NEBURYX_SUMMARY_TOKEN_KEY_FILE: the file cannot be read` | The container's user (uid 1000) cannot read the key file. See step 3, or leave the summary off. |
 | `NEBURYX_ASK_API_KEY_FILE: the file cannot be read by this process` (demo) | Same cause for the key file: see step 2 of the demo steps. |
-| `ask.available` is `true` but nothing can be asked | No source has a subfolder with `classification.md` and `intents.json` yet. |
+| `ask.available` is `true` but nothing can be asked | No source has a subfolder with `classification.md` and `intents.json` yet (with no source in the mapping the empty folder is enough, and nothing can be asked; once the mapping has a source, an Ask folder with no subfolder for any source stops the start instead, and the log names the folder). |
 | **Ask did not answer**, `5 · Model failed` | The provider refused the key, or could not be reached. Check the key and the network. |
 | **Ask**, **Summarize** or **Assistant** are dimmed | `GET /v1/ai/status` says which feature is not available. A feature that is off or has no key is dimmed. |
 | `docker compose logs api` is the place to look | Run it in the Compose folder. It names the setting that stopped the start, and never prints a key. |
