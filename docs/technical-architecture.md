@@ -1397,7 +1397,7 @@ A run is bound to the policy version, mapping version, mask, source and the pack
 
 ### Lifecycle and where state lives
 
-Run state is in Postgres; the run outlives the request. One process owns a run and renews a lease (`HEARTBEAT_MS` 5,000, `LEASE_MS` 15,000, by the database clock). When a lease lapses, any API process takes the run over with one compare-and-set: it ends `failed` with cause `restart`, or `cancelled` with `cancelled-by-user` if a cancel was requested, and writes `agent.run.closed` from the durable step events. A graceful shutdown ends owned runs `failed`/`restart`. The reaper runs when a person starts a run, when a status, cancel or checked-list read finds a lapsed run, in every expiry pass (on result reads and after a run ends); there is no timer and no pass at process start-up. A cancel on the owning process ends the run at once; on another it sets `cancel_requested`, which the owner reads at its next heartbeat and before its next step.
+Run state is in Postgres; the run outlives the request. One process owns a run and renews a lease (`HEARTBEAT_MS` 5,000, `LEASE_MS` 15,000, by the database clock). When a lease lapses, any API process takes the run over with one compare-and-set: it ends `failed` with cause `restart`, or `cancelled` with `cancelled-by-user` if a cancel was requested, and writes `agent.run.closed` from the durable step events. A graceful shutdown ends owned runs `failed`/`restart`. The reaper runs when a person starts a run, when a status, cancel or checked-list read finds a lapsed run, in every expiry pass (on a start, on status, result and checked-list reads, and after a run ends); there is no timer and no pass at process start-up. A cancel on the owning process ends the run at once; on another it sets `cancel_requested`, which the owner reads at its next heartbeat and before its next step.
 
 Where `auth.mode` is set the application is run as one API process; without sign-in several copies may run, each with its own read limits ([identity.md](identity.md), [concurrency.md](concurrency.md)). The run store is written so that any process can answer status, continuation and decisions.
 
@@ -1712,7 +1712,7 @@ No tool writes. Limits: `NEBURYX_ASSISTANT_MAX_CALLS` (default 7, at most 10 mod
 
 ### What a model call carries
 
-All text below is the text of the request body. Nothing else is sent: no Cypher, no query text, no result row; in the agent call the tools' names, descriptions and parameter schemas are sent as tools, and the turn's earlier messages with the last reply's thinking blocks.
+All text below is the text of the request body. Nothing else is sent: no Cypher, no query text, no result row; in the agent call the tools' names, descriptions and parameter schemas are sent as tools, and the turn's earlier messages are sent again with the last reply's thinking blocks.
 
 | Feature | Instructions (system) | Values (what varies) | Not sent |
 |---|---|---|---|
