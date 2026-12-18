@@ -6,7 +6,7 @@ This page holds the files of [Try Neburyx on demo data](try-with-demo-data.md) i
 
 **What to do.** Do steps 1 and 2 of [Try Neburyx on demo data](try-with-demo-data.md) first, in the same terminal. Then, in the Compose folder (`neburyx-install`):
 
-1. Keep the sample mapping, once: `[ -e config/neburyx.yaml.before ] || cp config/neburyx.yaml config/neburyx.yaml.before`.
+1. Keep the sample mapping, once: `[ -e neburyx.yaml.before ] || cp config/neburyx.yaml neburyx.yaml.before`.
 2. Choose a pack. Save its script as `demo-data.cypher` in the Compose folder and its mapping as `config/neburyx.yaml`, from the blocks below. Use a plain-text editor, not a word processor.
 3. Load the script and count the nodes (the commands of step 3 without the download). Each line runs only if the one before it worked. You should see `192` for the banking pack and `266` for the insurance pack:
 
