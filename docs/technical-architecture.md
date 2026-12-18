@@ -1,6 +1,6 @@
 # Neburyx: technical architecture
 
-This page is the engineer's reference to how Neburyx 0.2.0 is built. It describes what ships in the release and nothing else: every route, table, setting, number and command on it can be found in the code, the migrations or `packages/contracts/openapi.json`. Things that do not exist are listed once, in [What is not built](#what-is-not-built). For how to install, configure and run it, start from the [documentation index](README.md).
+This page is the engineer's reference to how Neburyx 0.2.1 is built. It describes what ships in the release and nothing else: every route, table, setting, number and command on it can be found in the code, the migrations or `packages/contracts/openapi.json`. Things that do not exist are listed once, in [What is not built](#what-is-not-built). For how to install, configure and run it, start from the [documentation index](README.md).
 
 ## Contents
 

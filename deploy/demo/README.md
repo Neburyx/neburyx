@@ -33,7 +33,7 @@ EOF
 **You should see** nothing printed, and a new file `.env` in `deploy/demo`. If you skipped step 1 to use the published image, add its two lines now (run in `deploy/demo`):
 
 ```bash
-printf 'NEBURYX_IMAGE=ghcr.io/neburyx/neburyx\nNEBURYX_TAG=0.2.0\n' >> .env
+printf 'NEBURYX_IMAGE=ghcr.io/neburyx/neburyx\nNEBURYX_TAG=0.2.1\n' >> .env
 ```
 
 **3. Start the demo.** **Run in:** `deploy/demo`.

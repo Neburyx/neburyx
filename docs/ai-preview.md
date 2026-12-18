@@ -112,8 +112,8 @@ The agent's plan run calls no model. The assistant's own agent turn (see [The ag
 
    ```bash
    mkdir -p config/ask/$SRC \
-     && curl -fsSL -o config/ask/$SRC/classification.md https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/domain-packs/$PACK/ask/classification.md \
-     && curl -fsSL -o config/ask/$SRC/intents.json https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/domain-packs/$PACK/ask/intents.json \
+     && curl -fsSL -o config/ask/$SRC/classification.md https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.1/domain-packs/$PACK/ask/classification.md \
+     && curl -fsSL -o config/ask/$SRC/intents.json https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.1/domain-packs/$PACK/ask/intents.json \
      && chmod -R a+rX config/ask
    ```
 
