@@ -249,7 +249,7 @@ describe('the demo-data page and its page of copies', () => {
     expect(demo.text).toContain('docker compose ps -q api');
     const image = /NEBURYX_DEMO_NEO4J_IMAGE:-(neo4j:[\d.]+)\}/.exec(read('deploy/demo/compose.yaml'))?.[1];
     expect(image).toBeDefined();
-    expect(demo.text).toContain(` ${image}\n`);
+    expect(demo.text).toContain(` ${image}; then\n`);
   });
 
   it('downloads the script and the mapping of the chosen pack, to the names the compose file and the later steps use', () => {

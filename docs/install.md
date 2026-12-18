@@ -355,7 +355,7 @@ Run each fix in the Compose folder.
 
 | What you see | What it means and what to do |
 |---|---|
-| Step 1 says `neburyx-install already exists: nothing was changed`, but an earlier try stopped at a failed download | The folder is half made and holds nothing of yours yet. Remove it with `rm -rf neburyx-install` (check first with `ls -R neburyx-install` that you changed nothing in it) and run the block again. |
+| Step 1 says `neburyx-install already exists: nothing was changed`, but an earlier try stopped at a failed download | The folder is half made and holds nothing of yours yet. Go back to your home folder with `cd ~`, check with `ls -R neburyx-install` that you changed nothing in it, remove it with `rm -rf neburyx-install` and run the block again. |
 | `curl: (22) The requested URL returned error: 404` in step 1 | The address is wrong or the tag does not exist. Copy the line again from this page; each address names the tag `v0.2.0`. |
 | `up` stops with `set NEBURYX_… in the .env file` | `.env` is missing or a value is empty. Compose reads `.env` from the folder you run it in: change to the Compose folder, and write `.env` as in step 2. |
 | `up` stops and names a service after a setting, such as `NEBURYX_CURSOR_KEY-base64-of-at-least-32-bytes` | That setting breaks its rule. Run `docker compose logs` with the service's name: it says what is wrong and how to make a valid value. |

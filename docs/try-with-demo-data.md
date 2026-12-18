@@ -10,7 +10,7 @@ You need no clone of the repository. You do four things: start a throwaway Neo4j
 - As installed, the app has no sign-in and answers on `127.0.0.1` only, so only this machine reaches it ([Loopback only](install.md#loopback-only) shows how to check). Nothing on this page changes that, and all the data is made up.
 - Docker, `curl` and `openssl`, as in the install guide.
 - Room for one more image: the Neo4j image is about 1 GB.
-- Step 4 replaces the mapping file `config/neburyx.yaml`. It first keeps a copy as `config/neburyx.yaml.before`, and the clean-up puts that copy back, so a source of your own that you connected earlier is paused while the demo runs and returns afterwards. This page is easiest on a fresh install.
+- **A fresh install with the standard settings.** Use this page only on the install you made in steps 1 to 4 of path A and have not changed: no source of your own yet, no sign-in, no AI settings and no custom mapping folder. Step 4 replaces the mapping file `config/neburyx.yaml` (it keeps the sample as `config/neburyx.yaml.before`, and the clean-up puts it back). If your install holds anything of yours, do not use it for this page.
 
 **Words used here.** A **throwaway Neo4j** is a database for trying only: it keeps nothing when you remove it. The **script** is a file of statements that `cypher-shell`, the Neo4j command line, runs to create the data. A **pack** is a ready-made mapping for one kind of graph; this page uses one of two, banking fraud or insurance claims. The **mapping** is the file that tells Neburyx what the labels and properties of the graph mean. A **source** is one Neo4j database that Neburyx reads. An **investigation** is one saved piece of work on one source. [The install guide](install.md#words-used-in-this-guide) says more.
 
@@ -47,12 +47,13 @@ echo "network: $NET"
 
 ```bash
 NEO4J_PW=$(openssl rand -hex 16); READY=no
-docker run -d --name "$GRAPH" --network "$NET" -e NEO4J_AUTH="neo4j/$NEO4J_PW" neo4j:5.26
-for i in $(seq 1 45); do docker exec "$GRAPH" cypher-shell -u neo4j -p "$NEO4J_PW" "RETURN 1" >/dev/null 2>&1 && READY=yes && break; sleep 2; done
+if docker run -d --name "$GRAPH" --network "$NET" -e NEO4J_AUTH="neo4j/$NEO4J_PW" neo4j:5.26; then
+  for i in $(seq 1 45); do docker exec "$GRAPH" cypher-shell -u neo4j -p "$NEO4J_PW" "RETURN 1" >/dev/null 2>&1 && READY=yes && break; sleep 2; done
+fi
 echo "Neo4j ready: $READY"
 ```
 
-**You should see** a long container ID, then, after the first download and about half a minute of start-up, `Neo4j ready: yes`. If `docker run` printed an error (for example that the name is in use), the line after it says `Neo4j ready: no`: read the error and see [If something goes wrong](#if-something-goes-wrong). If the line says `no` after about two minutes and `docker run` printed no error, run `docker logs "$GRAPH"` to see why, then run the second `for` line again. Do not go on until it says `yes`.
+**You should see** a long container ID, then, after the first download and about half a minute of start-up, `Neo4j ready: yes`. If `docker run` printed an error (for example that the name is in use), no readiness check runs and the last line says `Neo4j ready: no`: read the error and see [If something goes wrong](#if-something-goes-wrong). If the line says `no` after about two minutes and `docker run` printed no error, run `docker logs "$GRAPH"` to see why, then run the second `for` line again. Do not go on until it says `yes`.
 
 What the lines do:
 
@@ -87,13 +88,13 @@ You can run the script again against this throwaway database: it merges every no
 **Run in:** the Compose folder. The first line replaces the sample mapping with the pack's mapping, the second writes the login of the throwaway Neo4j into `source.env` (the mapping names it as `DEMO_NEO4J_USER` and `DEMO_NEO4J_PASSWORD`, and holds no password), and the third applies both:
 
 ```bash
-cp -n config/neburyx.yaml config/neburyx.yaml.before
-curl -fsSL -o config/neburyx.yaml https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/domain-packs/$PACK/neburyx.yaml \
-  && ( umask 077; touch source.env; grep -v '^DEMO_NEO4J_' source.env > source.env.new; [ $? -le 1 ] && printf 'DEMO_NEO4J_USER=neo4j\nDEMO_NEO4J_PASSWORD=%s\n' "$NEO4J_PW" >> source.env.new && mv source.env.new source.env ) \
+{ [ -e config/neburyx.yaml.before ] || cp config/neburyx.yaml config/neburyx.yaml.before; } \
+  && curl -fsSL -o config/neburyx.yaml https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/domain-packs/$PACK/neburyx.yaml \
+  && ( umask 077; touch source.env && sed '/^DEMO_NEO4J_/d' source.env > source.env.new && printf 'DEMO_NEO4J_USER=neo4j\nDEMO_NEO4J_PASSWORD=%s\n' "$NEO4J_PW" >> source.env.new && mv source.env.new source.env ) \
   && docker compose up --wait --force-recreate api
 ```
 
-The first line keeps the mapping you had as `config/neburyx.yaml.before` (and leaves an earlier copy alone, so you can run the step again). The `source.env` line keeps anything already in the file, replaces earlier demo lines and leaves the file as it was if anything fails. The last line recreates the `api` service, because Compose does not notice a change inside the mounted mapping file by itself.
+The first line keeps the sample mapping as `config/neburyx.yaml.before` (an earlier copy is left alone, so you can run the step again), and every later line runs only if the one before it worked. The `source.env` line keeps anything already in the file, replaces earlier demo lines and leaves the file as it was if anything fails. The last line recreates the `api` service, because Compose does not notice a change inside the mounted mapping file by itself.
 
 **You should see** the `api` service restart and the command return to your prompt. Check the source:
 
@@ -144,7 +145,7 @@ Each example starts a new investigation: open `http://127.0.0.1:8080/search` aga
 | `docker: Error response ... network neburyx_default not found` | The install is not running, or its project has another name. Start it (`docker compose up --wait`), or list the networks with `docker network ls` and use the one that ends `_default` and belongs to your install. |
 | Step 2 waits for more than two minutes | Look at `docker logs "$GRAPH"`. Docker may be out of memory: give it more. |
 | `The client is unauthorized due to authentication failure` | `NEO4J_PW` is not the password of the container: you opened a new terminal. Read it back with `NEO4J_PW=$(grep '^DEMO_NEO4J_PASSWORD=' source.env \| cut -d= -f2)` if step 4 is done, or remove the container and start again from step 2. |
-| `/v1/sources` lists the source with `"state":"unavailable"` | `stateReason` says why. "The source could not be reached.": the app cannot reach the container; check that `docker network inspect neburyx_default` lists it, and that `GRAPH` is the name in the mapping's `uri`. "The source refused the sign-in.": the login in `source.env` is not the container's password; see the row above. "The credentials named in the mapping are not set.": `source.env` lacks the two `DEMO_NEO4J_` lines; run step 4 again. |
+| `/v1/sources` lists the source with `"state":"unavailable"` | `stateReason` says why. "The source could not be reached.": the app cannot reach the container; check that `docker network inspect "$NET"` lists it, and that `GRAPH` is the name in the mapping's `uri`. "The source refused the sign-in.": the login in `source.env` is not the container's password; see the row above. "The credentials named in the mapping are not set.": `source.env` lacks the two `DEMO_NEO4J_` lines; run step 4 again. |
 | `/v1/sources` lists no source | The `api` service did not restart with the new mapping. Run `docker compose up --wait --force-recreate api` in the Compose folder, and read `docker compose logs api`. |
 | `docker compose logs api` shows a warning `source.read_failed` with `UnsupportedAdministrationCommand` | Expected, and harmless: the throwaway Neo4j is a Community server, which refuses the start check's request for the login's privileges, so the source shows `not-verified`. |
 | The search finds nothing for `AC-0000050` | The script did not load: run the count in step 3 again. |
@@ -162,14 +163,15 @@ With an Anthropic key, Ask can answer a question such as "Which accounts use the
 rm -rf config/ask/banking-demo config/ask/insurance-demo
 ```
 
-Then remove the throwaway Neo4j with its data, put your earlier mapping back (the sample, on a fresh install), remove the demo login from `source.env` and recreate the app:
+Then put the sample mapping back, remove the demo login from `source.env`, recreate the app and, last, remove the throwaway Neo4j with its data. Each line runs only if the one before it worked:
 
 ```bash
-docker rm -fv "$GRAPH"
-cp config/neburyx.yaml.before config/neburyx.yaml && rm config/neburyx.yaml.before
-( umask 077; grep -v '^DEMO_NEO4J_' source.env > source.env.new; [ $? -le 1 ] && mv source.env.new source.env )
-rm -f demo-data.cypher
-docker compose up --wait --force-recreate api
+cp config/neburyx.yaml.before config/neburyx.yaml \
+  && rm config/neburyx.yaml.before \
+  && ( umask 077; sed '/^DEMO_NEO4J_/d' source.env > source.env.new && mv source.env.new source.env ) \
+  && docker compose up --wait --force-recreate api \
+  && docker rm -fv "$GRAPH" \
+  && rm -f demo-data.cypher
 ```
 
 If the `cp` line says that `config/neburyx.yaml.before` does not exist, step 4 was not run on this install: put your mapping back by hand (the sample is the third block of [the page of copies](compose-template.md#3-configneburyxyaml)). **You should see** the command return to your prompt; `curl http://127.0.0.1:8080/v1/sources` then answers with an empty list of items. Your saved investigations stay in Neburyx's database; they belong to a source that no longer exists.

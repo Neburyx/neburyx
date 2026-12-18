@@ -49,11 +49,11 @@ The agent's plan run calls no model. The assistant's own agent turn (see [The ag
    NEBURYX_ASK_API_KEY=<your Anthropic API key>
    ```
 
-   Or without an editor, and without the key appearing on the screen or in the shell history: the first line reads it silently, the second replaces any earlier key line in `source.env` with this one and leaves the file as it was if anything fails, and the third forgets the key:
+   Or without an editor, and without the key appearing on the screen or in the shell history: the first line reads it silently, the second (which does nothing if nothing was entered) replaces any earlier key line in `source.env` with this one and leaves the file as it was if anything fails, and the third forgets the key:
 
    ```bash
    printf 'Paste your Anthropic key, then press Enter (nothing is shown): '; read -rs KEY; echo
-   ( umask 077; grep -v '^NEBURYX_ASK_API_KEY=' source.env > source.env.new; [ $? -le 1 ] && printf 'NEBURYX_ASK_API_KEY=%s\n' "$KEY" >> source.env.new && mv source.env.new source.env )
+   [ -n "$KEY" ] && ( umask 077; sed '/^NEBURYX_ASK_API_KEY=/d' source.env > source.env.new && printf 'NEBURYX_ASK_API_KEY=%s\n' "$KEY" >> source.env.new && mv source.env.new source.env )
    unset KEY
    ```
 
@@ -118,7 +118,7 @@ The agent's plan run calls no model. The assistant's own agent turn (see [The ag
 
    The banking pack also has an optional `typologies.md`, which only the summary and the assistant use; Ask does not need it. Without `curl`, open the pack's `ask` folder in the repository on GitHub at the tag in the address above and save the two files under the same names.
 3. Start it: `docker compose up --wait --force-recreate migrate api`, then check `curl http://127.0.0.1:8080/v1/ai/status`. **You should see** `ask` as `available: true`.
-4. Open an investigation (search for `AC-0000050`, or `CT-00010` for insurance, and choose **Open in graph**), choose **Ask** and type one of these. They are the wordings the packs were tested with, and a question must name the kind of thing and its ID:
+4. Open an investigation (search for `AC-0000050`, or `CT-00010` for insurance, and choose **Open in graph**), choose **Ask** and type one of these.:
 
    Press **Send** (or Enter) after typing. These wordings are the packs' tested ones (see `questions.yaml` of the pack), changed to use IDs of this data. A question of these two types names the entity and its ID, as in the table; other question types need other inputs (for example a name).
 
