@@ -47,3 +47,54 @@ describe.each(SHIPPED)('the small dataset of %s', (pack) => {
     expect(await generated(pack)).not.toMatch(/\b20\d\d-\d\d-\d\d/);
   });
 });
+
+// the pages that tell a reader what the data holds: every figure in them is counted from the data the generator makes
+describe('what the demo-data page says the data holds', () => {
+  const page = readFileSync(join(import.meta.dirname, '..', '..', '..', 'docs', 'try-with-demo-data.md'), 'utf8');
+
+  function data(pack: string) {
+    const source = readMappingSource(packFiles(pack).mapping);
+    const definition = readDefinition(smallDefinition(pack), source);
+    const directory = join(scratch(), 'export');
+    writeExport(directory, generate(source, definition, definition.seed, '2026-09-30'));
+    const exported = readExport(directory);
+    const edges = (type: string) => exported.relationships.find((relationship) => relationship.type === type)?.rows ?? [];
+    const idOf = (type: string): string => source.entities.find((entity) => entity.type === type)?.stableId ?? '';
+    const into = (type: string, target: string) => edges(type).filter((row) => row.t === target).map((row) => row.f);
+    return { exported, edges, into, idOf, nodes: exported.entities.reduce((sum, entity) => sum + entity.rows.length, 0) };
+  }
+
+  it('gives the count of nodes that the load check prints, for each pack', () => {
+    expect(data('banking-fraud').nodes).toBe(192);
+    expect(data('insurance-claims').nodes).toBe(266);
+    expect(page).toContain('```text\nnodes\n192\n```');
+    expect(page).toContain('or `266` for the insurance pack');
+  });
+
+  it('describes the banking data as it is: a group of six on one device and one address, a hub of forty, a loop of three, and the relationship ends of the first account', () => {
+    const { edges, into } = data('banking-fraud');
+    const ring = ['AC-0000050', 'AC-0000051', 'AC-0000052', 'AC-0000053', 'AC-0000054', 'AC-0000055'];
+    expect(into('USES_DEVICE', 'DV-000010').sort()).toEqual(ring);
+    expect(into('CONNECTS_FROM', 'ip-00010').sort()).toEqual(ring);
+    expect(into('USES_DEVICE', 'DV-000000')).toHaveLength(40);
+    expect(into('CONNECTS_FROM', 'ip-00000').length).toBeGreaterThan(25);
+    const transfers = edges('TRANSFERRED_TO').map((row) => `${row.f}>${row.t}`);
+    for (const hop of ['AC-0000040>AC-0000041', 'AC-0000041>AC-0000042', 'AC-0000042>AC-0000040']) expect(transfers).toContain(hop);
+    const first = 'AC-0000050';
+    const ends = (type: string): number => edges(type).filter((row) => row.f === first || row.t === first).length;
+    expect([ends('USES_DEVICE'), ends('CONNECTS_FROM'), ends('INITIATED')]).toEqual([2, 2, 11]);
+    for (const text of ['`AC-0000050` to `AC-0000055`', '`DV-000010`', '`ip-00010`', 'Forty accounts use one device, `DV-000000`', '2 devices, 2 addresses and 11 transactions', '`AC-0000040` sends to `AC-0000041`']) expect(page, text).toContain(text);
+  });
+
+  it('describes the insurance data as it is: three groups of four at an address, two groups of four on a phone, and a phone of thirty', () => {
+    const { into } = data('insurance-claims');
+    expect(into('LIVES_AT', 'AD-00020').sort()).toEqual(['CT-00010', 'CT-00011', 'CT-00012', 'CT-00013']);
+    expect(into('LIVES_AT', 'AD-00021').sort()).toEqual(['CT-00014', 'CT-00015', 'CT-00016', 'CT-00017']);
+    expect(into('LIVES_AT', 'AD-00022').sort()).toEqual(['CT-00018', 'CT-00019', 'CT-00020', 'CT-00021']);
+    expect(into('REACHED_AT', '+1-555-000005').sort()).toEqual(['CT-00010', 'CT-00011', 'CT-00012', 'CT-00013']);
+    expect(into('REACHED_AT', '+1-555-000006').sort()).toEqual(['CT-00014', 'CT-00015', 'CT-00016', 'CT-00017']);
+    const hub = into('REACHED_AT', '+1-555-000000').sort();
+    expect([hub.length, hub[0], hub.at(-1)]).toEqual([30, 'CT-00020', 'CT-00049']);
+    for (const text of ['`AD-00020`', '`AD-00021`', '`AD-00022`', '`+1-555-000005`', '`+1-555-000006`', 'thirty claimants, `CT-00020` to `CT-00049`']) expect(page, text).toContain(text);
+  });
+});

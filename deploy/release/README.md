@@ -28,8 +28,8 @@ A run of the commit with `"status": "completed"` and `"conclusion": "success"` i
 
 The install guide downloads the Community compose files from the release tag, and the docs name the tag of the published image. Before you push a release tag, change the version in all of these to the new one, in the commit that you tag:
 
-- the addresses of the form `https://raw.githubusercontent.com/Neburyx/neburyx/v<version>/deploy/compose/…` in `docs/install.md` and `docs/compose-template.md`;
-- every `NEBURYX_TAG=<version>` and `ghcr.io/neburyx/neburyx:<version>` in `README.md`, `docs/install.md`, `docs/compose-template.md`, `deploy/compose/README.md` and `deploy/demo/README.md`.
+- the addresses of the form `https://raw.githubusercontent.com/Neburyx/neburyx/v<version>/deploy/compose/…` in `docs/install.md`, `docs/compose-template.md` and `docs/try-with-demo-data.md` (the last holds addresses of the demo-data script and of the pack mappings, which the release must contain: they are new files of the repository, so a release made before they were added does not hold them);
+- every `NEBURYX_TAG=<version>` and `ghcr.io/neburyx/neburyx:<version>` in `docs/install.md`, `docs/compose-template.md`, `docs/demo-stack.md` and `deploy/demo/README.md`.
 
 The addresses name a tag that exists only after the push, so they are not checked against the network. Two checks catch a forgotten change. The unit tests of the API (`pnpm test:unit:api`, file `services/api/src/readme/no-clone-install.test.ts`) fail when the docs name more than one tag, when a tag shown for the image differs from the one in the addresses, or when an address names a file that is not in the repository. The README quickstart test that this workflow runs (`readme-quickstart.compose.test.ts`) fails the release, before anything is published, when the tag being released is not the tag the install guide names.
 

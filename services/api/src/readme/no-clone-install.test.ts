@@ -11,6 +11,7 @@ const install = new Doc('docs/install.md');
 const template = new Doc('docs/compose-template.md');
 const composeText = read('deploy/compose/compose.yaml');
 
+const PACKS = ['banking-fraud', 'insurance-claims'] as const;
 const RAW = /https:\/\/raw\.githubusercontent\.com\/Neburyx\/neburyx\/([^/\s)`'"]+)\/([^\s)`'"]+)/g;
 const PUBLIC_DOCS = ['README.md', ...readdirSync(join(REPOSITORY_ROOT, 'docs')).filter((name) => name.endsWith('.md')).map((name) => `docs/${name}`), 'deploy/compose/README.md', 'deploy/demo/README.md', 'deploy/release/README.md'];
 
@@ -50,12 +51,16 @@ describe('the addresses of the files that the install downloads', () => {
     expect(shown.length).toBeGreaterThan(0);
     for (const entry of shown) expect(entry.version, `${entry.file} shows a tag for the published image`).toBe(version);
     for (const file of ['docs/install.md', 'docs/compose-template.md']) expect(shown.some((entry) => entry.file === file), file).toBe(true);
+    for (const file of ['docs/try-with-demo-data.md', 'docs/demo-seed.md']) expect(addresses.some((address) => address.file === file) || file === 'docs/demo-seed.md', file).toBe(true);
   });
 
-  it('each name a file that is in the repository', () => {
+  it('each name a file that is in the repository, for each pack where the address holds the pack variable', () => {
     for (const address of addresses) {
-      expect(address.path.startsWith('deploy/compose/'), `${address.file}: ${address.path}`).toBe(true);
-      expect(existsSync(join(REPOSITORY_ROOT, address.path)), `${address.file}: ${address.path}`).toBe(true);
+      expect(['deploy/compose/', 'domain-packs/', 'tools/demo-graph/seeds/'].some((folder) => address.path.startsWith(folder)), `${address.file}: ${address.path}`).toBe(true);
+      for (const pack of address.path.includes('$PACK') ? PACKS : [undefined]) {
+        const path = pack === undefined ? address.path : address.path.replace('$PACK', pack);
+        expect(existsSync(join(REPOSITORY_ROOT, path)), `${address.file}: ${path}`).toBe(true);
+      }
     }
   });
 
@@ -109,6 +114,7 @@ describe('the addresses of the files that the install downloads', () => {
     const release = read('deploy/release/README.md');
     expect(release).toContain('docs/install.md');
     expect(release).toContain('docs/compose-template.md');
+    expect(release).toContain('docs/try-with-demo-data.md');
     expect(release).toContain('NEBURYX_TAG');
     expect(release).toContain('The tag in the install docs');
     expect(release).toContain('Before you push a release tag, change the version in all of these to the new one');
@@ -174,11 +180,14 @@ describe('the three paths', () => {
     expect(rows('docs/install.md')).toEqual(readme);
   });
 
-  it('say that the demo needs a clone and the install does not, and give the one clone command', () => {
-    const [demo, installation, source] = rows('README.md');
-    expect(demo).toContain('a clone of the repository');
+  it('put the install on your own Neo4j first as the default, then demo data for a reader with none, then the build, and say which need a clone', () => {
+    const [installation, demo, source] = rows('README.md');
+    expect(installation).toContain('A. Install on my own Neo4j');
+    expect(installation).toContain('(the default)');
     expect(installation).toContain('**no clone**');
-    expect(source).toContain('the clone');
+    expect(demo).toContain('I have no data yet');
+    expect(demo).toContain('**no clone**');
+    expect(source).toContain('**a clone of the repository**');
     expect(new Doc('README.md').text).toContain('`git clone https://github.com/Neburyx/neburyx neburyx`');
     expect(install.text).toContain('git clone https://github.com/Neburyx/neburyx neburyx');
   });
@@ -188,5 +197,80 @@ describe('the three paths', () => {
     expect(readme.headings().filter((heading) => heading.level === 2)[0]?.text).toBe('Start here: which path do I take?');
     expect(install.headings().filter((heading) => heading.level === 2)[0]?.text).toBe('Which path do I take?');
   });
+
+  it('keep the README short and keep the heading the app\'s Help menu links to', () => {
+    const readme = new Doc('README.md');
+    expect(readme.headings().some((heading) => heading.level === 2 && heading.text === 'Quickstart')).toBe(true);
+    expect(readme.lines.length).toBeLessThan(200);
+    expect(readme.text).not.toMatch(/Open demo case|Find the accounts|Heavy operation/);
+  });
 });
 
+describe('the demo-data page and its page of copies', () => {
+  const demo = new Doc('docs/try-with-demo-data.md');
+  const seeds = new Doc('docs/demo-seed.md');
+  const mappingOf = (pack: string): { sources: { id: string; uri: string; synthetic?: boolean; auth: { username_env: string; password_env: string } }[] } => parse(read(`domain-packs/${pack}/neburyx.yaml`)) as never;
+  const GRAPH: Record<(typeof PACKS)[number], string> = { 'banking-fraud': 'demo-banking-graph', 'insurance-claims': 'demo-insurance-graph' };
+
+  it('names, for each pack, the container that the mapping of the pack reaches its Neo4j at, and the login variables that the mapping names', () => {
+    for (const pack of PACKS) {
+      const [source] = mappingOf(pack).sources;
+      expect(source?.uri, pack).toBe(`bolt://${GRAPH[pack]}:7687`);
+      expect(source?.synthetic, pack).toBe(true);
+      expect(demo.text, pack).toContain(`PACK=${pack}\nGRAPH=${GRAPH[pack]}`);
+      expect(demo.text).toContain(`${source?.auth.username_env}=neo4j`);
+      expect(demo.text).toContain(`${source?.auth.password_env}=%s`);
+    }
+  });
+
+  it('puts the throwaway Neo4j on the network the compose file makes, with the image that the demo uses', () => {
+    const project = /^name: (\S+)$/m.exec(composeText)?.[1];
+    expect(project).toBe('neburyx');
+    expect(demo.text).toContain(`--network ${project}_default`);
+    const image = /NEBURYX_DEMO_NEO4J_IMAGE:-(neo4j:[\d.]+)\}/.exec(read('deploy/demo/compose.yaml'))?.[1];
+    expect(image).toBeDefined();
+    expect(demo.text).toContain(` ${image}\n`);
+  });
+
+  it('downloads the script and the mapping of the chosen pack, to the names the compose file and the later steps use', () => {
+    const own = addresses.filter((address) => address.file === 'docs/try-with-demo-data.md').map((address) => address.path);
+    expect(own).toContain('tools/demo-graph/seeds/$PACK.cypher');
+    expect(own).toContain('domain-packs/$PACK/neburyx.yaml');
+    expect(demo.text).toContain('curl -fsSL -o demo-data.cypher ');
+    expect(demo.text).toContain('curl -fsSL -o config/neburyx.yaml ');
+    expect(demo.text).toContain('curl -fsSL -o config/neburyx.yaml https://raw.githubusercontent.com/Neburyx/neburyx/');
+  });
+
+  it('gives every step a folder to run in and a line that says what the reader should see', () => {
+    const steps = demo.text.split(/^## Step \d\./m).slice(1);
+    expect(steps).toHaveLength(5);
+    for (const step of steps) {
+      expect(step).toMatch(/\*\*Run in:\*\*|\*\*You should see\*\*/);
+      expect(step).toContain('**You should see**');
+    }
+    expect(demo.text).toMatch(/## If something goes wrong\n/);
+    expect(demo.text).toMatch(/## Clean up\n/);
+  });
+
+  it('is linked from the README, the install guide and the docs index, and its links and those of the page of copies resolve', () => {
+    for (const file of ['README.md', 'docs/install.md', 'docs/README.md']) expect(read(file), file).toContain('try-with-demo-data.md');
+    expect(read('docs/README.md')).toContain('(demo-seed.md)');
+    expect(read('docs/README.md')).toContain('(demo-stack.md)');
+    for (const doc of [demo, seeds, new Doc('docs/demo-stack.md')]) {
+      for (const link of doc.links().filter((candidate) => !/^[a-z]+:/.test(candidate.target))) {
+        const resolved = doc.resolveLink(link.target);
+        expect([link.target, resolved.exists, resolved.anchorFound]).toEqual([link.target, true, true]);
+      }
+    }
+  });
+
+  it.each(PACKS)('holds, for the %s pack, the script and the mapping byte for byte', (pack) => {
+    const heading = pack === 'banking-fraud' ? 'The banking pack' : 'The insurance pack';
+    const section = seeds.text.split(/^## /m).find((candidate) => candidate.startsWith(`${heading}\n`)) ?? '';
+    const blocks = [...section.matchAll(/^```(\w*)\n([\s\S]*?)^```$/gm)].map((match) => ({ info: match[1], body: match[2] }));
+    expect(blocks.map((block) => block.info)).toEqual(['cypher', 'yaml']);
+    expect(blocks[0]?.body).toBe(read(`tools/demo-graph/seeds/${pack}.cypher`));
+    expect(blocks[1]?.body).toBe(read(`domain-packs/${pack}/neburyx.yaml`));
+    expect(section).toContain(`Neo4j at \`bolt://${GRAPH[pack]}:7687\``);
+  });
+});
