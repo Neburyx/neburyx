@@ -110,7 +110,7 @@ The settings of Ask are not in the mapping file: set the `NEBURYX_ASK_*` variabl
 ```
 NEBURYX_ASK_API_KEY_FILE=<absolute path of the file that holds the provider key>
 NEBURYX_ASK_MAPPING_FOLDER=<absolute path of the Ask folder>
-NEBURYX_SUMMARY_TOKEN_KEY_FILE=<absolute path of the summary token key>
+NEBURYX_SUMMARY_TOKEN_KEY_FILE=<absolute path of the summary token key: see The case summary in ai-preview.md>
 NEBURYX_DEV=1
 ```
 

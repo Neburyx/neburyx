@@ -1,6 +1,6 @@
 # Switch the AI features on
 
-Ask, the AI case summary and the investigation assistant are on wherever an AI provider is configured. They need no profile and no switch in the mapping file: give the API a provider key (see [The key file](#the-key-file)) and the features that can run start. Each has a setting that turns it off.
+Ask, the AI case summary and the investigation assistant are on wherever an AI provider is configured. They need no profile and no switch in the mapping file: give the API a provider key (see [The key file](#the-key-file)) and the features that can run start. A key alone does not make every feature usable: [First run with one Anthropic key](#first-run-with-one-anthropic-key) says what each one needs besides it. Each has a setting that turns it off.
 
 | Variable | What it does |
 |---|---|
@@ -10,11 +10,102 @@ Ask, the AI case summary and the investigation assistant are on wherever an AI p
 
 These three are read only when a provider key (`NEBURYX_ASK_API_KEY` or `NEBURYX_ASK_API_KEY_FILE`) is set; a value that is neither `on` nor `off` stops the start and names the variable, never the value. With no provider key none of the AI features is available and nothing of them runs. With a key and Ask and the summary both off, the AI code is not loaded.
 
-Ask needs its folder of intents (`NEBURYX_ASK_MAPPING_FOLDER`, see [The Ask folder](#the-ask-folder)): with Ask on and a key set but no folder, the start stops and names the setting. Set `NEBURYX_ASK_ENABLED=off` for a deployment that wants only the summary. With Ask off the assistant uses the folder when it can be loaded and validated; when it cannot (the folder is missing or unreadable, or its contents fail the checks below), the whole folder is left out, the start goes on with a logged warning that names no intent and no query text, and the assistant's `ask` route answers that Ask is not set up for the source. Every statement below that the start stops applies when Ask is on. The summary also needs its token key file before it is available (see [`GET /v1/ai/status`](#checking-it)).
+Ask needs its folder of intents (`NEBURYX_ASK_MAPPING_FOLDER`, see [The Ask folder](#the-ask-folder)): with Ask on and a key set but no folder, the start stops and names the setting. Set `NEBURYX_ASK_ENABLED=off` for a deployment that wants only the summary. With Ask off the assistant uses the folder when it can be loaded and validated; when it cannot (the folder is missing or unreadable, or its contents fail the checks below), the whole folder is left out, the start goes on with a logged warning that names no intent and no query text, and the assistant's `ask` route answers that Ask is not set up for the source. Every statement below that the start stops applies when Ask is on. The summary also needs its token key file before it is available (see [The case summary](#the-case-summary) and [`GET /v1/ai/status`](#checking-it)).
 
-**The agent.** The agent looks around a selection with a fixed plan and calls no model, so it needs no provider key. With no provider key, Ask, the summary and the assistant are off and the agent runs alone: their routes are not there, and `GET /v1/ai/status` reports the three as not available. The agent is available only in a build that includes it and where it can be configured: the mapping has a source and the run's steps setting holds every step of the plan. Where it cannot be configured it is reported as not available and the start goes on. A run reads the selection, then goes through the patterns the source's pack defines, in the pack's order, up to 8 (the plan's limit; the rest are noted as over it); a pattern it could not run is noted with its place in the pack's list, never dropped, and a pack with no pattern is noted too. A run carries the version of its plan, and its record holds only while the pack's list of patterns is the one the run started with. `NEBURYX_AGENT_ENABLED` turns it off (`off`) or requires it (`on`: the start stops when the build has no agent or it cannot be configured); empty or unset leaves it on where it can run. Unlike the three settings above, `NEBURYX_AGENT_ENABLED` is checked with or without a provider key: a value that is neither `on` nor `off` stops the start and names the variable, never the value. The agent's run settings (see the table under [The assistant](#the-assistant)) are checked the same way, whether or not the agent is on. `GET /v1/ai/status` reports the agent as available, or as not available with one reason: `switched off` (its switch is `off`), `not in this build` (the build has no agent code) or `not configured` (it cannot be configured here; this one is also logged once at start-up). Where the agent is available, `GET /v1/agent/plan` answers its plan before any start: the plan's version, its steps in order with the one step that produces the leads, and a run's limits from the settings below; where it is not, the agent's paths are not there. `NEBURYX_AGENT_HEAVY_STEP_PERCENT` is a whole number from 1 to 100 (default 25): a step whose most reads are above that share of the reads a run has left waits for the investigator's decision.
+**The agent.** The agent's plan run looks around a selection with a fixed plan and calls no model, so it needs no provider key. (The assistant's agent turn, described under [The agent turn](#the-agent-turn), is a different thing: it answers through the model and needs the key.) With no provider key, Ask, the summary and the assistant are off and the agent runs alone: their routes are not there, and `GET /v1/ai/status` reports the three as not available. The agent is available only in a build that includes it and where it can be configured: the mapping has a source and the run's steps setting holds every step of the plan. Where it cannot be configured it is reported as not available and the start goes on. A run reads the selection, then goes through the patterns the source's pack defines, in the pack's order, up to 8 (the plan's limit; the rest are noted as over it); a pattern it could not run is noted with its place in the pack's list, never dropped, and a pack with no pattern is noted too. A run carries the version of its plan, and its record holds only while the pack's list of patterns is the one the run started with. `NEBURYX_AGENT_ENABLED` turns it off (`off`) or requires it (`on`: the start stops when the build has no agent or it cannot be configured); empty or unset leaves it on where it can run. Unlike the three settings above, `NEBURYX_AGENT_ENABLED` is checked with or without a provider key: a value that is neither `on` nor `off` stops the start and names the variable, never the value. The agent's run settings (see the table under [The assistant](#the-assistant)) are checked the same way, whether or not the agent is on. `GET /v1/ai/status` reports the agent as available, or as not available with one reason: `switched off` (its switch is `off`), `not in this build` (the build has no agent code) or `not configured` (it cannot be configured here; this one is also logged once at start-up). Where the agent is available, `GET /v1/agent/plan` answers its plan before any start: the plan's version, its steps in order with the one step that produces the leads, and a run's limits from the settings below; where it is not, the agent's paths are not there. `NEBURYX_AGENT_HEAVY_STEP_PERCENT` is a whole number from 1 to 100 (default 25): a step whose most reads are above that share of the reads a run has left waits for the investigator's decision.
 
 **The older switch.** `NEBURYX_PROFILE=enterprise` together with `ai.preview: true` in the mapping file still means what it meant beyond these three features: the edition `GET /v1/me` reports and the enterprise audit events of every read. With only one of the two, the `api` and `migrate` commands stop and say which is missing. It no longer decides whether Ask, the summary or the assistant is available.
+
+## First run with one Anthropic key
+
+A key alone does not switch every feature on. This table says what each feature needs besides the key, and what `GET /v1/ai/status` then says.
+
+| Feature | What it needs besides the key | In `GET /v1/ai/status` |
+|---|---|---|
+| Ask | Its folder, which must exist (`NEBURYX_ASK_MAPPING_FOLDER`, [The Ask folder](#the-ask-folder)). To answer a question it needs a source whose subfolder holds `classification.md` and `intents.json`. With Ask on and a source configured, the start stops unless the folder holds a subfolder for at least one configured source | `ask.available` is `true` once the folder is loaded; with no source with a subfolder, nothing can be asked yet |
+| AI case summary | A token key file (`NEBURYX_SUMMARY_TOKEN_KEY_FILE`, [The case summary](#the-case-summary)), and a source with elements in view to summarize. It also needs the Ask folder loaded while Ask is on | `summary.available` is `false` until the token key file is set |
+| Assistant | The same folder while Ask is on, and a source with elements in view to answer from | `assistant.available` is `true`, with `messageWords` and `model` |
+| Agent | Nothing: no key, no folder; a source in the mapping | `agent.available` is `true` where it can be configured, key or not |
+
+The agent's plan run calls no model. The assistant's own agent turn (see [The agent turn](#the-agent-turn)) does: it answers through the model and needs the key.
+
+### The Community install (`deploy/compose`)
+
+Run these from `deploy/compose`, after the install steps of [Install](install.md#install), including [Connect your Neo4j](install.md#connect-your-neo4j) (adding a source later needs a folder for it in `config/ask`, see step 2).
+
+1. **The key.** The compose file does not pass the key by name. Put it in `source.env`, next to `.env`, which the `api` and `migrate` services read. Make the file owner-only and add one line with an editor:
+
+   ```bash
+   ( umask 077; touch source.env ) && chmod 600 source.env
+   ```
+
+   ```text
+   NEBURYX_ASK_API_KEY=<your Anthropic API key, with no quotes>
+   ```
+
+   Never put the key in `.env`: Compose uses `.env` only to fill in the compose file, so it never reaches the `api` service. The key goes in the environment, so no file ownership or mode needs to be right for it.
+
+2. **The Ask folder.** Make it, even with no source:
+
+   ```bash
+   mkdir -p config/ask
+   ```
+
+   The compose file mounts `config/` read-only at `/etc/neburyx` and points Ask at `/etc/neburyx/ask`. Without the folder the `api` service stops at start with `invalid configuration: NEBURYX_ASK_MAPPING_FOLDER: the folder does not exist or cannot be read`. Read it with `docker compose logs api`. With `sources: []` in your mapping the empty folder is enough, and there is nothing to ask. With a source, put its Ask files in `config/ask/<sourceId>/`: `classification.md` and `intents.json` (the packs under `domain-packs/<pack>/ask/` hold working files to copy and change). Anything in the folder that is not the id of a configured source stops the start. The folder and its files must be readable by the container's user (uid 1000): `chmod -R a+rX config/ask`.
+
+3. **The summary's token key (only if you want the summary).** Make a 256-bit key as 64 hexadecimal characters in a file under `config/`, owner-only, and name it by its path inside the container:
+
+   ```bash
+   ( umask 077; openssl rand -hex 32 > config/summary-token.key )
+   ```
+
+   ```text
+   NEBURYX_SUMMARY_TOKEN_KEY_FILE=/etc/neburyx/summary-token.key
+   ```
+
+   The second line goes into `source.env`. The file is read by the container's user (uid 1000) from a read-only mount, and the check refuses a file that group or others can read, so it must be owner-only and readable by that user. On Linux, a file you made as another user is not readable by uid 1000: `id -u` shows your number, and `sudo chown 1000 config/summary-token.key` fixes it. On macOS with Docker Desktop, whether a file you made is readable by uid 1000 in the container has not been tested for this guide; if the start stops with `NEBURYX_SUMMARY_TOKEN_KEY_FILE: the file cannot be read`, the summary cannot be switched on with the shipped compose file, and removing the variable, or `NEBURYX_SUMMARY_ENABLED=off` in `.env`, lets the rest start. Keep the key: it seals the tokens of drafted summaries, and a token made under a key that has been replaced stops working (see [The case summary](#the-case-summary)).
+
+4. **Start it.** From a first start, `docker compose up --wait`. On a stack that already runs, recreate the two services that read `source.env`:
+
+   ```bash
+   docker compose up --wait --force-recreate migrate api
+   ```
+
+5. **Check it.**
+
+   ```bash
+   curl http://127.0.0.1:8080/v1/ai/status
+   ```
+
+   (With sign-in off; with sign-in on, the route needs a signed-in person, so open it in the signed-in browser.) It answers JSON with an entry for each feature, for example `{"ask":{"available":true},"summary":{"available":true},...}`. In the app, the **Ask** and **Summarize** controls in the workspace header are drawn as available, and the **Assistant** entry opens a chat (see [What you see in the app](#what-you-see-in-the-app)).
+
+### The demo stack (`deploy/demo`)
+
+The demo takes the key only from a file. Its `api` service does not read `source.env`, and `.env` reaches it only through the variables the compose file names, which do not include `NEBURYX_ASK_API_KEY`, so the key cannot be set that way there. The packs' own Ask folders are used, so there is nothing to make. Run these from `deploy/demo`:
+
+1. Put the key in a file outside the repository, owner-only. This reads it from the terminal, so it is not left in the shell history (paste the key, press Enter, then Ctrl-D):
+
+   ```bash
+   ( umask 077; cat > "$HOME/neburyx-demo-ask.key" )
+   ```
+
+2. The container's user (uid 1000) must be able to read the file, and the check refuses a file that group or others can read. On Linux, if `id -u` is not 1000, run `sudo chown 1000 "$HOME/neburyx-demo-ask.key"`; the file stays owner-only. On macOS with Docker Desktop this has not been tested for this guide: if the `api` service stops with `NEBURYX_ASK_API_KEY_FILE: the file cannot be read by this process`, the demo's Ask cannot be switched on from that machine with the shipped files.
+
+3. Add two lines to `.env` (`COMPOSE_FILE` names the extra compose file; the path must be absolute):
+
+   ```bash
+   printf 'COMPOSE_FILE=compose.yaml:compose.ask.yaml\nNEBURYX_DEMO_ASK_KEY_FILE=%s\n' "$HOME/neburyx-demo-ask.key" >> .env
+   ```
+
+4. Run `docker compose up --wait`. It recreates the services whose settings changed, and the one-shot loaders run again, so the demo graphs are loaded again.
+
+Ask and the assistant then work on both demo graphs. **The summary cannot be switched on in the demo with the shipped files:** it needs `NEBURYX_SUMMARY_TOKEN_KEY_FILE`, the demo's `api` service passes no such variable and mounts no token key file, so `summary.available` stays `false` and **Summarize** stays dimmed.
+
+### A wrong or missing key
+
+- **No key** (neither `NEBURYX_ASK_API_KEY` nor `NEBURYX_ASK_API_KEY_FILE`): Ask, the summary and the assistant are not available, and the AI controls are dimmed. The agent still runs.
+- **A key that has the wrong form** (a key file with several lines, an empty file, a file that group or others can read): the start stops with a line that names the variable. Nothing is checked against the provider at start.
+- **A key the provider rejects**: the start succeeds and `GET /v1/ai/status` still says `available: true`, because the status does not call the provider. The first call fails: Ask answers with the card **Ask did not answer**, tagged `5 · Model failed`, with the sentence "The model could not process this question. Nothing was run.", and the API logs one `ai.provider_failure` warning with `code` `rejected` and, for a key the provider refuses, `status` 401 (never the key). The summary and the assistant call the provider with the same key, so their first call fails too; only Ask's calls write that log line.
 
 ## What to set in the mapping file
 
@@ -35,7 +126,7 @@ When a provider key is set, the API reads these variables. An empty value counts
 
 | Variable | What to give |
 |---|---|
-| `NEBURYX_ASK_PROVIDER` | `anthropic`, the default and the only value for now |
+| `NEBURYX_ASK_PROVIDER` | `anthropic`, the default and the only accepted value |
 | `NEBURYX_ASK_CLASSIFICATION_MODEL` | The model that classifies a question, for example `claude-haiku-5-5` (the default). Give the name without a date suffix |
 | `NEBURYX_ASK_API_KEY` | The API key itself. Give this or `NEBURYX_ASK_API_KEY_FILE`, not both; one of the two is required |
 | `NEBURYX_ASK_API_KEY_FILE` | The absolute path of a file that holds the key and that only its owner can read (mode 0600); see [The key file](#the-key-file) |
@@ -49,9 +140,9 @@ When a provider key is set, the API reads these variables. An empty value counts
 | `NEBURYX_ASSISTANT_TRACING` | `on` lets the assistant send traces to the tracing service your own `LANGSMITH_*` variables name; `off`, empty or unset keeps tracing off, whatever the environment holds. See [Traces stay off](#traces-stay-off) |
 | `NEBURYX_AI_MAX_SLOT_SHARE` | When the agent or a provider is enabled, the most of each pool of read slots, a source's and a person's, that AI reads, the agent's among them, may hold together: a number above 0 and up to 1. The default is 0.5, which leaves manual exploration at least half. An AI read over its share waits, and never holds up a manual read |
 
-The defaults are hypotheses that will change with measurement. A value that is set and not accepted stops the start and names the variable, never the value. The variables are checked only when an AI provider key is set, except `NEBURYX_AI_MAX_SLOT_SHARE`, which is also checked when the agent is enabled with no key: the agent's reads are AI reads and take their slots from the same share.
+The defaults are starting points, not tuned to a workload. A value that is set and not accepted stops the start and names the variable, never the value. The variables are checked only when an AI provider key is set, except `NEBURYX_AI_MAX_SLOT_SHARE`, which is also checked when the agent is enabled with no key: the agent's reads are AI reads and take their slots from the same share.
 
-In Docker Compose, put the settings in `.env`: the compose file passes the provider, model, effort and limit variables, and the cache variables, to the `api` service, and sets the folder to `/etc/neburyx/ask`. The key is not in `.env`; see [The key file](#the-key-file). With `pnpm dev`, see [Running it with `pnpm dev`](#running-it-with-pnpm-dev).
+In Docker Compose, put the settings in `.env`: the compose file passes the provider, model, effort and limit variables, and the cache variables, to the `api` service, and sets the folder to `/etc/neburyx/ask`. The key is not in `.env`; see [The key file](#the-key-file). A variable the compose file does not name, such as the summary's and the assistant's settings, goes in `source.env`, which the `api` and `migrate` services read; a file such a variable names must be under `config/`, which is mounted at `/etc/neburyx`, and named by its path there. With `pnpm dev`, see [Running it with `pnpm dev`](#running-it-with-pnpm-dev).
 
 The model client reads only these variables. The other `ANTHROPIC_*` variables of the environment (a token, a profile, a base address, log or tracing switches) are ignored. The one exception is `ANTHROPIC_CUSTOM_HEADERS`, which would add headers to every call, so the server refuses to start while it is set, even when it is empty.
 
@@ -66,7 +157,7 @@ The model clients are the pinned `@neburyx-kit/llm-providers` and `@neburyx-kit/
 - **The label rule.** The action, the actor and the trace ID of a model call must match `^[A-Za-z0-9._:/-]{1,200}$` (ASCII letters A to Z and a to z, digits and `._:/-`, 1 to 200 characters). A call that breaks it is refused before it is made: no request is sent, no event of the call is stored, and the call answers `AUDIT_UNAVAILABLE` (`503`, retryable). Every value the product produces fits. A sign-in subject that does not fit is a defect to report, not a setting an operator can change.
 - **Audit fails closed.** An AI answer, and stored or source-derived data delivered through an `ee/` path (a thread, a note, an answer, a stream part), is refused with `AUDIT_UNAVAILABLE` (`503`, retryable) when its audit record was not durably written. No setting turns this off; see [Audit events](audit-events.md). Two log lines tell an operator why, and neither holds a question, an answer or any other text: `audit.write_refused` (the audit writer refused a write: the event's action, result, trace, actor, source and investigation when set, and a fixed code) and `ai.audit_refused` (once per turn, when an answer was refused and the record of the refusal could not be stored either: the action, the code `AUDIT_UNAVAILABLE`, the event's ID and the token counts when known, and, for a turn of the assistant, the route and the turn ID).
 
-In the demo environment (`deploy/demo`), the packs' own folders are used: add `COMPOSE_FILE=compose.yaml:compose.ask.yaml` and `NEBURYX_DEMO_ASK_KEY_FILE=<absolute path of a key file>` to the demo's `.env`; see its README.
+In the demo environment (`deploy/demo`), the packs' own folders are used: add `COMPOSE_FILE=compose.yaml:compose.ask.yaml` and `NEBURYX_DEMO_ASK_KEY_FILE=<absolute path of a key file>` to the demo's `.env`; see [the demo steps above](#the-demo-stack-deploydemo) and its README.
 
 ## The Ask folder
 
@@ -229,12 +320,47 @@ The key is given to the API in one of two ways: `NEBURYX_ASK_API_KEY` holds the 
 
 1. Put the key in a file, for example `anthropic.key`. The file holds either the bare key, or one assignment line, `ANTHROPIC_API_KEY=value` (the name is capital letters, digits and underscores; `export ` before it and matching quotes around the value are accepted). Blank lines and lines that start with `#` are ignored. A file with more than one assignment, more than one non-blank non-comment line, an assignment with an empty value, or no key at all is refused when the API starts, with a message that names the file and shows nothing from it.
 2. Make it readable by its owner only: `chmod 600 anthropic.key`. A file that group or others can read is refused when the API starts.
-3. In a container the API runs as the `node` user (uid 1000), so that user must own the file: `chown 1000 anthropic.key`. Mount it read-only and give its path inside the container in `NEBURYX_ASK_API_KEY_FILE`.
+3. In a container the API runs as the `node` user (uid 1000), and the check is that this process can read the file; it does not check who owns it. A file that only you can read (mode 0600) is readable by uid 1000 only when you are uid 1000 or the file is owned by it. On Linux, `id -u` shows your number and `sudo chown 1000 anthropic.key` fixes a file of another user (changing a file's owner to another user needs root). Whether Docker Desktop on macOS presents such a file to uid 1000 as readable has not been tested for this guide. Mount it read-only and give its path inside the container in `NEBURYX_ASK_API_KEY_FILE`. Where that does not work, give the key in `NEBURYX_ASK_API_KEY` instead; the Community install does that in `source.env`, and the demo takes only a file.
 4. On Kubernetes, a file from a secret volume is owned by root, so a container that runs as `node` cannot satisfy the owner-only check. Fill `NEBURYX_ASK_API_KEY` from the secret (`env.valueFrom.secretKeyRef`) instead of using a file.
 
 In Docker Compose the key is not passed by name in `compose.yaml`. Put `NEBURYX_ASK_API_KEY=` and the key in `source.env`, next to `.env` (chmod 0600, never committed): it is the optional file the `api` service reads. Do not put it in `.env`: Compose uses `.env` only to fill in variables of the compose file, so a key put there never reaches the `api` service.
 
-The API checks that the file exists, is not empty, can be read by the process and holds one of the two forms. It reads the file at start only to check its form and keeps nothing; the key itself is read again at each call. With `NEBURYX_ASK_API_KEY`, the variable must be set and not empty.
+The API checks that the file exists, is a regular file, is not empty, has no group or other permission bit, can be read by the process and holds one of the two forms. It reads the file at start only to check its form and keeps nothing; the key itself is read again at each call. With `NEBURYX_ASK_API_KEY`, the variable must be set and not empty.
+
+## The case summary
+
+**Summarize** in the workspace header drafts short, neutral sentences about the elements shown, each citing the elements it rests on; a sentence without a valid citation is removed. The draft is not a finding and is not saved until you press **Copy to notes**, which stores the sentences as AI notes of the view. The route is `POST /v1/summary`; it needs an `Idempotency-Key`, a source with elements in view and no more elements than `NEBURYX_SUMMARY_MAX_ELEMENTS`.
+
+The summary needs a provider key (see [The key file](#the-key-file)) and a token key. The token key seals the token that holds a drafted summary between the draft and **Copy to notes**: a token is valid for 30 minutes, and only a server that holds the key can open it. The summary is available only when `NEBURYX_SUMMARY_TOKEN_KEY_FILE` names a readable key file; without it `GET /v1/ai/status` says `summary.available` is `false` and **Summarize** is dimmed.
+
+**Make the token key.** It is 256 bits as 64 lowercase hexadecimal characters, with at most one line break after them, in a regular file that only its owner can read (mode 0600; the path must be absolute and not a link):
+
+```bash
+( umask 077; openssl rand -hex 32 > summary-token.key )
+```
+
+A file that does not fit stops the start with a line that names the variable and says what is wrong, never the path or the content. In a container the API runs as the `node` user (uid 1000), so that user must be able to read the file; see [First run with one Anthropic key](#first-run-with-one-anthropic-key) for the Compose steps.
+
+**Rotate it.** Make a new key, set `NEBURYX_SUMMARY_TOKEN_KEY_FILE` to the new file and `NEBURYX_SUMMARY_TOKEN_KEY_PREVIOUS_FILE` to the old one, and restart: a token sealed under the old key still opens. Remove the previous file's setting once the tokens of the old key have expired (30 minutes). `NEBURYX_SUMMARY_TOKEN_KEY_PREVIOUS_FILE` without `NEBURYX_SUMMARY_TOKEN_KEY_FILE`, or the same key in both, stops the start.
+
+The other settings are read when the summary is on and a provider key is set. An empty value counts as not set; a value that is not accepted stops the start and names the variable, never the value.
+
+| Variable | What it does | Default | Accepted |
+|---|---|---|---|
+| `NEBURYX_SUMMARY_TOKEN_KEY_FILE` | The absolute path of the token key file | none: the summary is unavailable | one file as above |
+| `NEBURYX_SUMMARY_TOKEN_KEY_PREVIOUS_FILE` | The key before a rotation | none | one file as above, a different key |
+| `NEBURYX_SUMMARY_MODEL` | The model that drafts | `claude-sonnet-5-5` | a model name |
+| `NEBURYX_SUMMARY_TIMEOUT_MS` | How long one call to the model may take | 60000 | 1000 to 600000 |
+| `NEBURYX_SUMMARY_TOTAL_TIMEOUT_MS` | How long a whole summary may take | 180000 | 1000 to 600000 |
+| `NEBURYX_SUMMARY_MAX_CALLS` | The most model calls for one summary (a draft whose sentences were removed may be tried again) | 5 | a whole number of 1 or more |
+| `NEBURYX_SUMMARY_MAX_ELEMENTS` | The most elements a view may hold to be summarized; above it the answer is "too large" | 300 | a whole number of 1 or more |
+| `NEBURYX_SUMMARY_MAX_OUTPUT_TOKENS` | The most output tokens of a call, the model's reasoning included | 4000 | 1000 to 32000 |
+| `NEBURYX_SUMMARY_MAX_INPUT_TOKENS` | The size guard on the text sent, in tokens as the summarizer estimates them; above it nothing is sent | 25000 | a whole number of 1 or more |
+| `NEBURYX_SUMMARY_RUN_RETENTION_DAYS` | How long the record of each summary run is kept | 30 | a whole number of 1 or more |
+| `NEBURYX_SUMMARY_PROMPT_FILE` | The absolute path of a file that replaces the shipped instructions of the draft; an empty file is refused | the shipped `summary-prompt.md` | a UTF-8 text file of at most 64 KiB |
+| `NEBURYX_SUMMARY_TYPOLOGY_FILE` | The absolute path of a file that replaces the typology text of every source | the source's own `typologies.md` | a UTF-8 text file of at most 64 KiB |
+
+The Community compose file passes only `NEBURYX_SUMMARY_ENABLED` from `.env`; put the others in `source.env`, and the files they name under `config/`, named by their path under `/etc/neburyx`. The demo's `api` service passes none of them.
 
 ## Prompt caching
 
@@ -472,7 +598,7 @@ A heavy stop carries a token that binds the person, the source, the investigatio
 
 ## Checking it
 
-`GET /v1/ai/status` is always there. It answers `{ "ask": { "available": … }, "summary": { "available": … }, "assistant": { "available": … } }`, with `true` for a feature that can be used now: a provider is configured, the feature is on and what it needs is in place (for Ask, its folder is loaded; for the summary, its token key file is set). With no provider configured, all three are `false`. The assistant's entry also carries, when it is `true`, `messageWords`, the effective limit of a message, and `model`, the name of the model the operator configured for the assistant (no key or other setting).
+`GET /v1/ai/status` is always there. It answers `{ "ask": { "available": … }, "summary": { "available": … }, "assistant": { "available": … } }`, and an `agent` entry (`available`, with a `reason` when it is `false`). An entry is `true` for a feature that can be used now: a provider is configured, the feature is on and what it needs is in place (for Ask, its folder is loaded; for the summary, its token key file is set). With no provider configured, the three provider features are `false`. The status says nothing about whether the provider accepts the key: a key of the right form that the provider refuses shows as available until the first call fails (see [A wrong or missing key](#a-wrong-or-missing-key)). The assistant's entry also carries, when it is `true`, `messageWords`, the effective limit of a message, and `model`, the name of the model the operator configured for the assistant (no key or other setting).
 
 A route of a feature that is switched off answers `ACCESS_DENIED` with the reason `ai-off` and the sentence "This AI feature is not available in this release yet: it is switched off, or no AI provider is configured.", audits the refusal, and reads nothing of the request. With no provider configured the AI routes of Ask and the summary do not exist and answer 404; the assistant's endpoint, `POST /v1/assistant/turns`, is answered by the application itself with `403` and the reason `ai-off`.
 

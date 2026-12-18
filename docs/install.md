@@ -18,13 +18,20 @@ git clone https://github.com/Neburyx/neburyx neburyx
 cd neburyx
 ```
 
-The image is published as `ghcr.io/neburyx/neburyx`. To use it, skip the build below and, in the next section, set `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.2.0` in `.env` in place of `NEBURYX_TAG=local`. Or build the image from the repository, from its root:
+## Get the image
 
-```bash
-docker build -f deploy/docker/Dockerfile -t neburyx:local .
-```
+Use the published image or build your own; do one of the two.
 
-You set the tag `local` as `NEBURYX_TAG` in the next section. Each version you build later gets its own tag.
+- **The published image: no build step.** It is `ghcr.io/neburyx/neburyx`. In the next section, write `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.2.0` in `.env` in place of `NEBURYX_TAG=local`.
+- **Build it from the repository,** from its root:
+
+  ```bash
+  docker build -f deploy/docker/Dockerfile -t neburyx:local .
+  ```
+
+  You set the tag `local` as `NEBURYX_TAG` in the next section. Each version you build later gets its own tag.
+
+Without `NEBURYX_TAG` in `.env`, Compose uses the tag `latest` and looks for an image called `neburyx:latest`, which neither choice above makes.
 
 ## Install
 
@@ -37,7 +44,7 @@ You set the tag `local` as `NEBURYX_TAG` in the next section. Each version you b
 
    Git ignores it, so your mapping is never committed.
 
-2. Write the settings file. This one command makes `.env` with random passwords and a cursor key, and sets the tag `local` that the build step above makes:
+2. Write the settings file. This one command makes `.env` with random passwords and a cursor key, and sets the tag `local` that building the image above makes (with the published image, write its two lines in place of `NEBURYX_TAG=local`):
 
    ```bash
    [ -e .env ] && echo ".env exists; not overwritten" || ( umask 077; cat > .env <<EOF
@@ -52,7 +59,7 @@ You set the tag `local` as `NEBURYX_TAG` in the next section. Each version you b
 
    The command refuses to touch a `.env` that already exists: Postgres sets its role passwords only when its volume is first made, so new passwords written over a running install would lock the app out of its own database, and a new cursor key would make open pages say "Start again". Changing a password after the first start is not done by this command. Never commit `.env`.
 
-   To fill it in by hand instead of the command above, run `cp .env.example .env` and `chmod 600 .env`, then make the values with `openssl rand -hex 24` (run it three times, one for each password; letters and digits only, because the passwords are put into connection strings) and `openssl rand -base64 32` (the cursor key). Set `NEBURYX_TAG=local` as well, if that is the tag you built.
+   To fill it in by hand instead of the command above, run `cp .env.example .env` and `chmod 600 .env`, then make the values with `openssl rand -hex 24` (run it three times, one for each password; letters and digits only, because the passwords are put into connection strings) and `openssl rand -base64 32` (the cursor key). Also add the image line or lines: `NEBURYX_TAG=local` for the image you built, or `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.2.0` for the published one. The line is required: the sample file leaves it commented out, and Compose then looks for `neburyx:latest`.
 
    The cursor key signs the cursors of paged lists. Keep the same key across restarts: with it, a page that a person has open can still load its next page after the API restarts; without it, that page says "Start again", and, with the AI features on, the keyed hashes of the parameters in the audit events of Ask runs differ from one start to the next, so two runs of one question cannot be matched across a restart. Never commit it.
 
@@ -129,7 +136,7 @@ docker compose up --wait
 
 ### A login that can only read
 
-Give Neburyx a login that can read and nothing else. On a Neo4j that has roles, that is a role with access to the database, the right to traverse and read its graph, and the rights to list its indexes and constraints so the index checks can run. A Neo4j administrator makes it with the statements below, run on the Neo4j server in the database `system`. They grant read privileges only (replace `<database>` and the password):
+Give Neburyx a login that can read and nothing else. On a Neo4j that has roles, that is a role with access to the database, the right to traverse and read its graph, and the rights to list its indexes and constraints so the index checks can run. A Neo4j administrator makes it with the statements below, run on the Neo4j server in the database `system`: connect with `cypher-shell -d system`, or type `:use system` first in `cypher-shell` or Neo4j Browser. Neo4j refuses an administration command in a session on any other database. They grant read privileges only (replace `<database>` and the password):
 
 ```
 CREATE ROLE neburyx_read_only;
@@ -174,6 +181,17 @@ The Community demo prints `Read-only: not verified` for both of its sources. Neo
 ### The readiness limit
 
 `/readyz` allows 2 seconds for its check of the database. The API looks the database name up once and keeps the address, so a database name that is slow to resolve (a `.local` name can take about 5 seconds on macOS) costs one lookup at start and `/readyz` stays ready; a start or a `neburyx migrate` that cannot open a connection within 10 seconds stops and says the name lookup or the connection took too long. In this install the database is `db`, so a slow name does not arise. To change them, set `NEBURYX_READINESS_LIMIT_MS` (500 to 60000, for `/readyz`) or `NEBURYX_DATABASE_CONNECT_TIMEOUT_MS` (1000 to 120000, for a connection; the `migrate` service reads it too) in `.env`: the compose file passes both on, and an empty value counts as not set. The [API README](../services/api/README.md) (*Probes*) describes them. A source's `uri` is a different path: give it an address, as above.
+
+## Switch the AI features on (optional)
+
+Nothing here needs an AI provider, and the AI features are unavailable until you give one a key. With an Anthropic key, Ask, the assistant and the AI case summary can run; each needs a little more than the key. The steps, from `deploy/compose`:
+
+1. Put `NEBURYX_ASK_API_KEY=<your key>` in `source.env` (mode 0600; not in `.env`, which never reaches the `api` service).
+2. Make the Ask folder (it may be empty): `mkdir -p config/ask`. Without it the `api` service stops at start and `docker compose logs api` names `NEBURYX_ASK_MAPPING_FOLDER`. A source gets its Ask files in `config/ask/<source id>/` (`classification.md` and `intents.json`; the packs under `domain-packs/<pack>/ask/` have working ones to copy), and once the mapping has a source, the folder must hold a subfolder for at least one of them.
+3. For the summary only: make its token key under `config/` and name it in `source.env`.
+4. Recreate the two services that read `source.env`: `docker compose up --wait --force-recreate migrate api`.
+
+[First run with one Anthropic key](ai-preview.md#first-run-with-one-anthropic-key) gives each step in full, what `GET /v1/ai/status` then says, and what you see when the key is wrong. The agent's plan run needs no key.
 
 ## Rotate a source's login
 
@@ -225,7 +243,7 @@ Set `NEBURYX_TAG` back to the previous tag and run `docker compose up --wait` ag
 
 - Going back one tag is supported. Going back further is not: the command cannot tell how far back an image is, so it accepts any, but compatibility is promised for the previous tag only.
 - A migration file of the older image that is not applied yet but sorts before one that is applied is refused: the run stops, names the file and applies nothing, because it would run after migrations that on every other database run after it.
-- From 0.2.0 the previous tag is 0.1.0. Going back to it was run by hand for this release: a stack started on 0.1.0 with its own mapping, upgraded to 0.2.0 and put back on 0.1.0 kept its saved work, and the migrate step printed `nothing to apply`. Exports, saved patterns, evidence packs, sign-in accounts and saved property filters were not tried. The 0.1.0 image refuses a mapping that uses keys added since it (for example `description`, `analysis_role`, `screening` and `property_display`): remove them before going back, as [the mapping guide](mapping-guide.md) says for `property_display`.
+- From 0.2.0 the previous tag is 0.1.0. Going back to it was run by hand: a stack started on 0.1.0 with its own mapping, upgraded to 0.2.0 and put back on 0.1.0 kept its saved work, and the migrate step printed `nothing to apply`. Exports, saved patterns, evidence packs, sign-in accounts and saved property filters were not tried. The 0.1.0 image refuses a mapping that uses keys added since it (for example `description`, `analysis_role`, `screening` and `property_display`): remove them before going back, as [the mapping guide](mapping-guide.md) says for `property_display`.
 
 ## Stop and remove
 
