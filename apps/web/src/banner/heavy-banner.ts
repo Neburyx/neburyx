@@ -21,6 +21,8 @@ export interface HeavyBannerInput {
   readonly waiting: number;
   /** The limit is the page of each asked type, and the text says so when more than one type is asked. */
   readonly perType: boolean;
+  /** What the estimate does not count: the window the ask reads, when it carries one. */
+  readonly note?: string | undefined;
   readonly refine: () => void;
   readonly proceed: () => void;
 }
@@ -39,7 +41,7 @@ export function heavyBannerState(input: HeavyBannerInput): BannerState {
     tone: 'warning',
     chip: HEAVY_CHIP,
     headline: heavyHeadline(input.estimate, input.threshold),
-    text: `${heavyLine(input.limit, input.perType)}${waitingText}`,
+    text: `${heavyLine(input.limit, input.perType)}${input.note === undefined ? '' : ` ${input.note}`}${waitingText}`,
     sideLabel: HEAVY_SIDE_LABEL,
     actions: [
       { id: 'refine', label: REFINE_FILTERS, run: input.refine },

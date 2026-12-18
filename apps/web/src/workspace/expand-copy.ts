@@ -126,6 +126,9 @@ const dateText = (date: string): string => new Date(Date.parse(`${date}T00:00:00
 /** A window in a sentence: "the last 7 days", or "21 Oct 2026 to 28 Oct 2026 UTC". */
 const windowPhrase = (window: Window): string => ('days' in window ? `the ${windowDaysLabel(window.days).toLowerCase()}` : `${dateText(window.from)} to ${dateText(window.to)} ${WINDOW_UTC}`);
 
+/** The line of the Heavy operation warning when the ask carries a window: the estimate is the degree of all dates, so it says which window the expansion reads and that fewer may load. */
+export const heavyWindowNote = (window: Window): string => `The estimate counts all dates. This ask reads ${windowPhrase(window)} for relationship types with a date, so fewer may load.`;
+
 /** What a count for a window is a count of, beside its quality: never the entity's total. */
 export const windowCountLine = (window: Window, notAppliedTo: readonly string[], countText: string): string =>
   notAppliedTo.length === 0 ? `In ${windowPhrase(window)}: ${countText}` : `In ${windowPhrase(window)} for dated relationships, all time for ${notAppliedTo.join(', ')}: ${countText}`;

@@ -1,7 +1,8 @@
-import type { ElementRef } from '@neburyx/contracts';
+import type { ElementRef, Window } from '@neburyx/contracts';
 import type { BannerController } from '../banner/banner-controller.js';
 import { HEAVY_BANNER_ID, heavyBannerState } from '../banner/heavy-banner.js';
 import type { ClientState } from '../state/client-state.js';
+import { heavyWindowNote } from '../workspace/expand-copy.js';
 import { elementKey } from '../state/keys.js';
 import { heavyDecision, type EstimateAsk, type HeavyDecision } from './heavy-estimate.js';
 import type { PreviewStore } from './preview-store.js';
@@ -16,6 +17,8 @@ export interface HeavyHold {
   /** How many neighbor types the ask names: the limit is the page of each. */
   readonly types: number;
   readonly waiting: number;
+  /** The window the ask reads, which the estimate (the degree over all dates) does not apply; absent for all time. */
+  readonly window?: Window | undefined;
   /** Sends the ask again, bounded; does nothing once the ask belongs to another investigation or masking. */
   readonly proceed: () => void;
 }
@@ -51,6 +54,7 @@ export function createHeavyGuard(previews: PreviewStore, banner: BannerControlle
           limit: held.limit,
           waiting: held.waiting,
           perType: held.types > 1,
+          note: held.window === undefined ? undefined : heavyWindowNote(held.window),
           refine: () => {
             shownFor = undefined;
             banner.dismiss(HEAVY_BANNER_ID);

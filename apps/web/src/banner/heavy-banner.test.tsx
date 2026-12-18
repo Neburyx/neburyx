@@ -93,7 +93,7 @@ describe('the Heavy operation banner', () => {
     const shown = region();
     expect(within(shown).getByText('Heavy operation')).toBeTruthy();
     expect(within(shown).getByText('Estimated 1,240 matches · warning threshold 500')).toBeTruthy();
-    expect(within(shown).getByText('Refine filters or continue with a bounded limit of 25.')).toBeTruthy();
+    expect(within(shown).getByText(/^Refine filters or continue with a bounded limit of 25\. /)).toBeTruthy();
     expect(within(shown).getByText('Estimated matches')).toBeTruthy();
     expect(within(shown).getByRole('button', { name: 'Refine filters' })).toBeTruthy();
     expect(within(shown).getByRole('button', { name: 'Continue with 25' })).toBeTruthy();
@@ -135,7 +135,7 @@ describe('the Heavy operation banner', () => {
     r.expand.setPageSize(n1, 10);
     await start(r);
     expect(screen.getByRole('button', { name: 'Continue with 10' })).toBeTruthy();
-    expect(screen.getByText('Refine filters or continue with a bounded limit of 10.')).toBeTruthy();
+    expect(screen.getByText(/^Refine filters or continue with a bounded limit of 10\. /)).toBeTruthy();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Continue with 10' }));
     expect(r.expansions[0]?.body.limit).toBe(10);
     expect(r.expand.of(n1).chosenPageSize).toBe(10);
@@ -289,11 +289,31 @@ describe('the Heavy operation banner', () => {
     expect(document.querySelector('[aria-live="polite"]')?.textContent).toContain('Heavy operation');
   });
 
+  it('says the estimate counts all dates and which window the ask reads, and keeps the estimate and its label as they are', async () => {
+    const r = rig();
+    await start(r, count(1240, 'estimated'));
+    expect(within(region()).getByText('Estimated ~1,240 matches · warning threshold 500')).toBeTruthy();
+    expect(within(region()).getByText(/The estimate counts all dates\. This ask reads the last 7 days for relationship types with a date, so fewer may load\./)).toBeTruthy();
+  });
+
+  it('names the window the person chose, and says nothing of one for all time', async () => {
+    const r = rig();
+    r.expand.setWindow(n1, { days: 30 });
+    await start(r);
+    expect(within(region()).getByText(/This ask reads the last 30 days for relationship types with a date/)).toBeTruthy();
+    cleanup();
+    const all = rig();
+    all.expand.setWindow(n1, 'all');
+    await start(all);
+    expect(within(region()).getByText('Refine filters or continue with a bounded limit of 25.')).toBeTruthy();
+    expect(region().textContent).not.toContain('counts all dates');
+  });
+
   it('says the limit is per type when the ask names more than one type', async () => {
     const r = rig();
     act(() => void r.expand.expand(n1, ['kind-b', 'kind-c']));
     await r.answerPreview(0, { ...previewOf('n1', count(1240)), byType: [{ relationshipType: 'link-a', direction: 'out', count: count(1240), neighborTypes: ['kind-b'] }, { relationshipType: 'link-c', direction: 'out', count: count(3), neighborTypes: ['kind-c'] }] });
-    expect(screen.getByText('Refine filters or continue with a bounded limit of 25 per type.')).toBeTruthy();
+    expect(screen.getByText(/^Refine filters or continue with a bounded limit of 25 per type\. /)).toBeTruthy();
   });
 
   it('reads the preview once more, quietly, when the menu\'s own request failed earlier', async () => {

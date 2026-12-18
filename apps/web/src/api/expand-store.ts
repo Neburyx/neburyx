@@ -1,4 +1,4 @@
-import type { Count, ElementRef, ExpandFilter, ExpandPageWindow, ExpandRank, ExpandRequest, ExpandResponse, GraphEdge, UnreferencedLink } from '@neburyx/contracts';
+import type { Count, ElementRef, ExpandFilter, ExpandPageWindow, ExpandRank, ExpandRequest, ExpandResponse, GraphEdge, UnreferencedLink, Window } from '@neburyx/contracts';
 import type { ClientState } from '../state/client-state.js';
 import { heldKeysOf, mergeIntoLoaded } from './merge-into-loaded.js';
 import { DEFAULT_FILTER_HASH, DEFAULT_POLICY_VERSION, edgeKey, elementKey, queryKeyText, type QueryKey } from '../state/keys.js';
@@ -116,6 +116,12 @@ const requestKindOf = (action: ExpansionAction): RequestKind => (action.kind ===
 const firstTypesOf = (action: ExpansionAction): readonly string[] => (action.kind === 'first' ? action.types : action.kind === 'restart' ? [action.type] : action.kind === 'pages' ? action.first : []);
 const moreTypesOf = (action: ExpansionAction): readonly string[] => (action.kind === 'more' ? [action.type] : action.kind === 'pages' ? action.more : []);
 const askedTypesOf = (action: ExpansionAction): readonly string[] => [...firstTypesOf(action), ...moreTypesOf(action)];
+
+/** The window a first read carries, for the heavy-operation warning: none for all time, and none for a read that is not a first one. */
+const windowOfAction = (action: ExpansionAction): Window | undefined => {
+  const window = action.kind === 'first' || action.kind === 'pages' ? action.refinement?.window : undefined;
+  return window === undefined || window === 'all' ? undefined : window;
+};
 
 /** The last ask failed because a cursor it sent was refused: it can never succeed again, so the type starts over instead of being retried. */
 export const cursorWasRefused = (expansion: NodeExpansion): boolean => expansion.failure?.code === 'CURSOR_INVALIDATED' && expansion.failedAction !== undefined && moreTypesOf(expansion.failedAction).length > 0;
@@ -386,6 +392,7 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
             decision,
             limit,
             types: askedTypesOf(heldAction).length,
+            window: windowOfAction(heldAction),
             waiting: heldAction.kind === 'first' ? (heldAction.batch?.waiting ?? 1) : 1,
             proceed() {
               if (used) return;
