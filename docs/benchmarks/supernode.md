@@ -8,7 +8,7 @@ The cost of one page of the paged expand (`POST /v1/graph/expand`, template `exp
 
 ## What a page costs the server
 
-Each page still matches every relationship of the anchor for the asked type before it sorts and cuts. The statement matches all of them in each of its branches, orders them, and keeps the page and one row, so the work of a page grows with the number of relationships of the type on the node, whichever page is asked; the keyset cursor only decides which rows survive the cut.
+Each page still matches every relationship of the anchor for the asked type before it sorts and cuts. The statement matches all of them in each of its branches, orders them, and keeps the page and one row, so the work of a page grows with the number of relationships of the type on the node, whichever page is asked; the keyset cursor only decides which rows survive the cut. (TAS §8.2, "What keyset buys, honestly".)
 
 The statement the gate renders has several branches, each of which matches the relationships of its type again (the profile tables give the count and the server's own db hits for each read set, size and position).
 
@@ -38,7 +38,7 @@ Not affected:
 
 ## Result
 
-**Target met.** The worst p95 at 100,000 relationships is 1480 ms (all, first), under 3,000 ms (the interactive-latency target).
+**Target met.** The worst p95 at 100,000 relationships is 1480 ms (all, first), under 3,000 ms (TAS §14, interactive latency).
 
 ### stored, dated (one relationship type with an ID and a time)
 
@@ -135,7 +135,7 @@ Not affected:
 
 - This measurement was taken on the code of commit 293557f with the cancel change on top, before that change was rebased onto the commits that add the heavy-operation warning, the request rate limit and the precomputed degree counts. It was not repeated after the rebase.
 
-A running expand (the first page of the "all four types" read set) is aborted once the server lists its transaction as running, and the server's list of running transactions is then looked at, about every 25 ms, until the transaction is no longer listed. The time is the first look that found it gone, counted from the abort, so it is exact only to within one look and the round trip of that look. These are observed times and not promises: the guaranteed stop of a read is the server's transaction timeout (5 s here).
+A running expand (the first page of the "all four types" read set) is aborted once the server lists its transaction as running, and the server's list of running transactions is then looked at, about every 25 ms, until the transaction is no longer listed. The time is the first look that found it gone, counted from the abort, so it is exact only to within one look and the round trip of that look. These are observed times and not promises: the guaranteed stop of a read is the server's transaction timeout (5 s here, TAS §13).
 
 | Relationships | Aborted while running | Transaction gone: p50 (ms) | p95 (ms) | max (ms) | Finished before the abort | Still listed after the timeout | The same read, not aborted: p50 (ms) |
 |---|---|---|---|---|---|---|---|
