@@ -1,7 +1,8 @@
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CombineError, combinePacks } from './combine.js';
+import { CypherError, cypherScript } from './cypher.js';
 import { DefinitionError, readDefinition } from './definition.js';
 import { ExportExistsError, writeExport } from './export.js';
 import { dayOf, generate } from './generate.js';
@@ -10,12 +11,13 @@ import { MappingError, readMappingSource } from './mapping.js';
 import { packFiles, PackNameError } from './packs.js';
 import { SafetyError } from './safety.js';
 import { SchemaError } from './schema.js';
-import { ExportError } from './validate.js';
+import { ExportError, readExport } from './validate.js';
 
 export const USAGE = `usage:
   demo-graph generate (--pack <name> | --mapping <file> --definition <file>) [--source <id>] [--seed <n>] [--build-date <YYYY-MM-DD>] --out <dir>
   demo-graph load     (--pack <name> | --mapping <file>) [--source <id>] --dir <dir> [--uri <address>] [--reset]
   demo-graph build    (--pack <name> | --mapping <file> --definition <file>) [--source <id>] [--seed <n>] [--build-date <YYYY-MM-DD>] [--out <dir>] [--uri <address>] [--reset]
+  demo-graph cypher   (--pack <name> | --mapping <file> --definition <file>) [--source <id>] [--seed <n>] --out <file>
   demo-graph combine  --packs <name>,<name>... [--addresses <source-id>=<bolt-address>,...] [--ask] --out <file>`;
 
 export interface CliIo {
@@ -29,7 +31,7 @@ export interface CliIo {
 }
 
 interface Arguments {
-  readonly command: 'generate' | 'load' | 'build' | 'combine';
+  readonly command: 'generate' | 'load' | 'build' | 'combine' | 'cypher';
   readonly values: ReadonlyMap<string, string>;
   readonly reset: boolean;
   readonly ask: boolean;
@@ -42,12 +44,13 @@ const ALLOWED: Readonly<Record<Command, ReadonlySet<string>>> = {
   load: new Set(['pack', 'mapping', 'source', 'dir', 'uri', 'reset']),
   build: new Set(['pack', 'mapping', 'definition', 'source', 'seed', 'build-date', 'out', 'uri', 'reset']),
   combine: new Set(['packs', 'addresses', 'out', 'ask']),
+  cypher: new Set(['pack', 'mapping', 'definition', 'source', 'seed', 'out']),
 };
-const REQUIRED: Readonly<Record<Command, readonly string[]>> = { generate: ['out'], load: ['dir'], build: [], combine: ['packs', 'out'] };
+const REQUIRED: Readonly<Record<Command, readonly string[]>> = { generate: ['out'], load: ['dir'], build: [], combine: ['packs', 'out'], cypher: ['out'] };
 
 export function parseArguments(argv: readonly string[]): Arguments | undefined {
   const [command, ...rest] = argv;
-  if (command !== 'generate' && command !== 'load' && command !== 'build' && command !== 'combine') return undefined;
+  if (command !== 'generate' && command !== 'load' && command !== 'build' && command !== 'combine' && command !== 'cypher') return undefined;
   const allowed = ALLOWED[command];
   const values = new Map<string, string>();
   let reset = false;
@@ -127,6 +130,24 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       return 2;
     }
     const source = readMappingSource(files.mapping, parsed.values.get('source'));
+    if (parsed.command === 'cypher') {
+      const definition = readDefinition(files.definition, source);
+      if (definition.referenceDay === undefined) throw new CypherError('the definition has no reference_date, so its dates cannot be written as distances from the day the script runs');
+      const usedSeed = seed ?? definition.seed;
+      const out = parsed.values.get('out') ?? '';
+      if (existsSync(out)) throw new CypherError('the output file already exists; name a new file');
+      const folder = mkdtempSync(join(tmpdir(), 'demo-graph-cypher-'));
+      try {
+        const exported = join(folder, 'export');
+        writeExport(exported, generate(source, definition, usedSeed, new Date(definition.referenceDay * 86_400_000).toISOString().slice(0, 10)));
+        const script = cypherScript(readExport(exported), source, definition.referenceDay);
+        writeFileSync(out, script, { flag: 'wx' });
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
+      io.out(`wrote ${out} for seed ${usedSeed}`);
+      return 0;
+    }
     let directory = parsed.command === 'load' ? parsed.values.get('dir') : parsed.values.get('out');
     if (parsed.command !== 'load') {
       const definition = readDefinition(files.definition, source);
@@ -158,7 +179,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       io.err(`${error.message}\n${USAGE}`);
       return 2;
     }
-    const known = [CombineError, DefinitionError, ExportError, ExportExistsError, LoadError, MappingError, SafetyError, SchemaError].some((type) => error instanceof type);
+    const known = [CombineError, CypherError, DefinitionError, ExportError, ExportExistsError, LoadError, MappingError, SafetyError, SchemaError].some((type) => error instanceof type);
     io.err(known && error instanceof Error ? error.message : 'the command failed');
     return 1;
   }
