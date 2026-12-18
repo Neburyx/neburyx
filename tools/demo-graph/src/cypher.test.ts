@@ -85,6 +85,8 @@ describe('the script of an export', () => {
     for (const id of ['x\nMATCH (n) DETACH DELETE n //', 'x\ry', 'x\u2028y', 'a`b', 'a\\u0060b']) {
       expect(() => cypherScript(exportOf({}), { ...miniMapping, id }, REFERENCE_DAY), id).toThrow(CypherError);
     }
+    const unused = { ...miniMapping, entities: miniMapping.entities.map((entity) => (entity.type === 'widget' ? { ...entity, searchable: [...entity.searchable, 'absent\\u0060'] } : entity)) };
+    expect(() => cypherScript(exportOf({}), unused, REFERENCE_DAY), 'a property that no record carries').toThrow(CypherError);
     const widget = miniMapping.entities.find((entity) => entity.type === 'widget');
     expect(widget).toBeDefined();
     const renamed = { ...miniMapping, entities: miniMapping.entities.map((entity) => (entity === widget ? { ...entity, label: 'Wid\\u0060get' } : entity)) };

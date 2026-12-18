@@ -107,6 +107,9 @@ function chunks<T>(items: readonly T[]): T[][] {
  * as new as the run and a question about the last days finds data. The same export gives the same text.
  */
 export function cypherScript(data: ExportData, source: MappingSource, referenceDay: number): string {
+  // every name of the mapping reaches the script, through the schema statements too, even a property no record carries
+  for (const entity of source.entities) for (const name of [entity.type, entity.label, entity.stableId, ...entity.searchable, ...entity.reference]) checked(name);
+  for (const relationship of source.relationships) for (const name of [relationship.type, ...(relationship.stableId === undefined ? [] : [relationship.stableId]), ...relationship.evidence, ...(relationship.observedAt === undefined ? [] : [relationship.observedAt])]) checked(name);
   const lines: string[] = [
     '// Synthetic demo data for Neburyx. Every name and number in it is made up.',
     `// Source: ${checked(source.id)}. Seed: ${data.manifest.seed}.`,
