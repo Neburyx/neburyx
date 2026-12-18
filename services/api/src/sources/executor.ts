@@ -4,6 +4,7 @@ import type { ExecuteCall, ExecuteOutcome, ReadContext, ReadExecutor } from '../
 import type { SourceModel } from '../mapping/model.js';
 import { credentialsOf, driverSettingsOf } from './credentials.js';
 import { neo4jDriverFactory, type DriverFactory, type SourceDriver, type SourceSession, type SourceTransaction } from './driver.js';
+import { PRIVILEGES_ID } from '../gate/templates/privileges.js';
 import { AdapterError, classify, MISSING_ADMIN_COMMAND, serverCodeOf } from './errors.js';
 import { prepareParameters } from './parameters.js';
 import { OPERATIONS, type CancelResult } from './operations.js';
@@ -151,8 +152,8 @@ export function createNeo4jExecutor(options: Neo4jExecutorOptions): Neo4jExecuto
           } else if (kind === 'database' || kind === 'refused') {
             const serverCode = serverCodeOf(error);
             const fields = { event: 'source.read_failed', sourceId: source.id, serverCode };
-            // a Community server has no administration commands: its refusal of the check of the login's privileges is expected, and is not a warning
-            if (serverCode === MISSING_ADMIN_COMMAND && options.logger.info !== undefined) options.logger.info(fields, 'source read refused: the server has no such administration command');
+            // a Community server has no administration commands: its refusal of the check of the login's privileges (that template only) is expected, and is not a warning
+            if (call.templateId === PRIVILEGES_ID && serverCode === MISSING_ADMIN_COMMAND && options.logger.info !== undefined) options.logger.info(fields, 'source read refused: the server has no such administration command');
             else options.logger.warn(fields, 'source read failed');
             resolve(unavailable(kind));
           } else {

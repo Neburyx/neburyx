@@ -170,15 +170,25 @@ describe('a read whose sign-in the server refuses', () => {
 });
 
 describe('a statement the server refuses because of what it is', () => {
-  it('answers unavailable with the reason refused for a server with no administration commands, and writes one info line, no warning, with the server code and no driver text', async () => {
+  it('answers unavailable with the reason refused for a server with no administration commands, and writes one info line, no warning, with the server code and no driver text, for the privilege check', async () => {
     useClock();
     const code = 'Neo.ClientError.Statement.UnsupportedAdministrationCommand';
     const made = rig({ streamError: neo4jError(code, 'MARKER_MESSAGE') });
-    expect(await made.executor.execute(callFor())).toEqual({ status: 'unavailable', reason: 'refused' });
+    expect(await made.executor.execute(callFor({ templateId: 'privileges' }))).toEqual({ status: 'unavailable', reason: 'refused' });
     await flush();
     expect(made.logs).toEqual([]);
     expect(made.infos.map((line) => line.fields)).toEqual([{ event: 'source.read_failed', sourceId: 'demo', serverCode: code }]);
     expect(JSON.stringify(made.infos)).not.toContain('MARKER_MESSAGE');
+  });
+
+  it('keeps the warning for any other read that a server answers that way', async () => {
+    useClock();
+    const code = 'Neo.ClientError.Statement.UnsupportedAdministrationCommand';
+    const made = rig({ streamError: neo4jError(code) });
+    expect(await made.executor.execute(callFor({ templateId: 'search' }))).toEqual({ status: 'unavailable', reason: 'refused' });
+    await flush();
+    expect(made.infos).toEqual([]);
+    expect(made.logs.map((line) => line.fields)).toEqual([{ event: 'source.read_failed', sourceId: 'demo', serverCode: code }]);
   });
 
   it('keeps the warning where the logger has no info level', async () => {
@@ -186,7 +196,7 @@ describe('a statement the server refuses because of what it is', () => {
     const made = rig({ streamError: neo4jError('Neo.ClientError.Statement.UnsupportedAdministrationCommand') });
     const lines: { fields: object }[] = [];
     const bare = createNeo4jExecutor({ sources: [sourceModel()], env: { ...ENV }, logger: { warn: (fields) => void lines.push({ fields }) }, clock: () => Date.now(), createDriver: made.fake.factory });
-    expect(await bare.execute(callFor())).toEqual({ status: 'unavailable', reason: 'refused' });
+    expect(await bare.execute(callFor({ templateId: 'privileges' }))).toEqual({ status: 'unavailable', reason: 'refused' });
     await flush();
     expect(lines.map((line) => line.fields)).toEqual([{ event: 'source.read_failed', sourceId: 'demo', serverCode: 'Neo.ClientError.Statement.UnsupportedAdministrationCommand' }]);
     await bare.close();
