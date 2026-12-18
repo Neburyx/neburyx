@@ -13,8 +13,8 @@ interface Call {
 }
 interface Script {
   readonly scanStatus?: number;
-  /** What the search of a layer for the release mark answers: 1 found it, 0 did not. */
-  readonly markStatus?: number;
+  /** What the check of the release version in the unpacked image answers: 0 passes. */
+  readonly versionStatus?: number;
   readonly git?: Readonly<Record<string, { status: number; stdout?: string }>>;
   readonly failTool?: string;
   readonly digestFileContent?: string;
@@ -44,9 +44,10 @@ function harness(options: { target?: string; script?: Script; env?: Record<strin
     exec: (tool, args) => {
       calls.push({ tool, args });
       if (tool === script.failTool) return { status: 1, stdout: '' };
+      if (tool === 'node' && args[0]?.endsWith('check-release-version.mjs') === true) return { status: script.versionStatus ?? 0, stdout: '' };
       if (tool === 'git') return { stdout: '', ...(script.git?.[args.join(' ')] ?? { status: 0, stdout: 'abc\n' }) };
       if (tool === 'tar') return { status: 0, stdout: args[0] === '-xOf' ? (script.indexJson ?? INDEX) : '' };
-      if (tool === 'sh') return { status: args[4]?.startsWith('<meta') === true ? (script.markStatus ?? 1) : (script.scanStatus ?? 0), stdout: '' };
+      if (tool === 'sh') return { status: script.scanStatus ?? 0, stdout: '' };
       if (tool === 'skopeo') {
         const digestFile = args[args.indexOf('--digestfile') + 1] ?? '';
         if (script.digestFileContent !== undefined) files.set(digestFile, script.digestFileContent);
@@ -146,7 +147,7 @@ describe('the dry run', () => {
         tool: 'sh',
         args: ['-c', expect.stringContaining('grep -aqE'), 'scan', `/work/archive/blobs/sha256/${blob}`, `${TOKEN}[A-Z0-9]`],
       })),
-      { tool: 'sh', args: ['-c', expect.stringContaining('grep -aqE'), 'scan', '/work/archive/blobs/sha256/blob-a', '<meta name="neburyx-release-version" content="0\\.1\\.0"'] },
+      { tool: 'node', args: ['deploy/docker/check-release-version.mjs', '/work/archive', '0.1.0'] },
     ]);
     expect(out.join('')).toBe('dry run: nothing was published\n');
     expect(removed).toEqual(['/work']);
@@ -237,58 +238,35 @@ describe('the release version in the built image', () => {
     ]);
   });
 
-  it('is looked for in the layers of the archive of a dry run and of a push', () => {
+  it('is checked on the unpacked archive by the version script, with the version of the tag, in a dry run and in a push', () => {
+    expect(release.versionCheckArgs('/work/archive', 'v1.2.3')).toEqual(['deploy/docker/check-release-version.mjs', '/work/archive', '1.2.3']);
     const dry = harness();
     expect(release.run(['--tag', 'v0.1.0', '--dry-run'], dry.deps)).toBe(0);
-    expect(dry.calls.some((call) => call.tool === 'sh' && call.args.some((arg) => arg.startsWith('<meta name="neburyx-release-version"')))).toBe(true);
+    expect(dry.calls).toContainEqual({ tool: 'node', args: ['deploy/docker/check-release-version.mjs', '/work/archive', '0.1.0'] });
     const push = harness({ script: { git: TAGGED_HEAD } });
     expect(release.run(['--tag', 'v0.1.0', '--push'], push.deps)).toBe(0);
-    expect(push.calls.some((call) => call.tool === 'sh' && call.args.some((arg) => arg.startsWith('<meta name="neburyx-release-version"')))).toBe(true);
+    expect(push.calls).toContainEqual({ tool: 'node', args: ['deploy/docker/check-release-version.mjs', '/work/archive', '0.1.0'] });
   });
 
-  it('fails a dry run when no layer names the release, saying so', () => {
-    const { deps, err, out } = harness({ script: { markStatus: 0 } });
+  it('fails a dry run when the check fails, saying so', () => {
+    const { deps, err, out } = harness({ script: { versionStatus: 1 } });
     expect(release.run(['--tag', 'v0.1.0', '--dry-run'], deps)).toBe(1);
-    expect(err.join('')).toContain('does not name the release 0.1.0');
+    expect(err.join('')).toContain('does not name the release 0.1.0 on every platform');
     expect(out.join('')).toBe('');
   });
 
-  it('fails a push, and pushes nothing, when no layer names the release', () => {
-    const { deps, calls, err } = harness({ script: { git: TAGGED_HEAD, markStatus: 0 } });
+  it('fails a push, and pushes nothing, when the check fails', () => {
+    const { deps, calls, err } = harness({ script: { git: TAGGED_HEAD, versionStatus: 1 } });
     expect(release.run(['--tag', 'v0.1.0', '--push'], deps)).toBe(1);
     expect(err.join('')).toContain('does not name the release');
     expect(calls.map((call) => call.tool)).not.toContain('skopeo');
   });
 
-  it('is not looked for when a placeholder was left, which fails first', () => {
+  it('is not checked when a placeholder was left, which fails first', () => {
     const { deps, calls, err } = harness({ script: { scanStatus: 1 } });
     expect(release.run(['--tag', 'v0.1.0', '--dry-run'], deps)).toBe(1);
     expect(err.join('')).toContain('placeholder');
-    expect(calls.some((call) => call.tool === 'sh' && call.args.some((arg) => arg.startsWith('<meta')))).toBe(false);
-  });
-
-  it('is found in a real page of that release, plain or in a gzip layer, and not in a page of another or of none', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'release-mark-'));
-    try {
-      const page = (version: string | undefined) => `<head>${version === undefined ? '' : `<meta name="${release.RELEASE_MARK_NAME}" content="${version}">`}</head>`;
-      const shell = (file: string, tag: string) => spawnSync('sh', ['-c', release.SCAN_BLOB, 'scan', file, release.releaseMarkPattern(tag)]).status;
-      writeFileSync(join(dir, 'release'), page('1.2.3'));
-      writeFileSync(join(dir, 'other'), page('1.2.4'));
-      writeFileSync(join(dir, 'longer'), page('1.2.30'));
-      writeFileSync(join(dir, 'dotless'), page('1x2x3'));
-      writeFileSync(join(dir, 'none'), page(undefined));
-      writeFileSync(join(dir, 'layer.txt'), page('1.2.3'));
-      spawnSync('gzip', ['-k', join(dir, 'layer.txt')]);
-      expect(shell(join(dir, 'release'), 'v1.2.3')).toBe(1);
-      expect(shell(join(dir, 'layer.txt.gz'), 'v1.2.3')).toBe(1);
-      for (const file of ['other', 'longer', 'dotless', 'none']) expect(shell(join(dir, file), 'v1.2.3')).toBe(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('names the same meta tag as the web build puts in the page', () => {
-    expect(readFileSync(join(repoRoot, 'apps/web/src/help/release-version.ts'), 'utf8')).toContain(`RELEASE_MARK_NAME = '${release.RELEASE_MARK_NAME}'`);
+    expect(calls.some((call) => call.args[0]?.endsWith('check-release-version.mjs') === true)).toBe(false);
   });
 
   it('is an argument the Dockerfile declares empty, so a build from source has none', () => {
@@ -438,7 +416,7 @@ describe('the main and tag guards on a throw-away repository', () => {
   function realGit(work: string) {
     const { deps, out, err } = harness();
     return {
-      deps: { ...deps, exec: (tool: string, args: readonly string[]) => (tool === 'git' ? git(work, ...args) : { status: tool === 'sh' && args[4]?.startsWith('<meta') === true ? 1 : 0, stdout: '' }) },
+      deps: { ...deps, exec: (tool: string, args: readonly string[]) => (tool === 'git' ? git(work, ...args) : { status: 0, stdout: '' }) },
       out,
       err,
     };

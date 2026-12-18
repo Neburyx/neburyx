@@ -19,10 +19,9 @@ export const SCAN_BLOB = [
 ].join("\n");
 export const TARGET_FILE = 'deploy/release/image-target.json';
 export const PLATFORMS = 'linux/amd64,linux/arm64';
-/** The meta tag the web build puts in the entry page of a release (`apps/web/src/help/release-version.ts` holds the same name). */
-export const RELEASE_MARK_NAME = 'neburyx-release-version';
 const DOCKERFILE = 'deploy/docker/Dockerfile';
 const PLATFORM_CHECK = 'deploy/docker/check-platforms.mjs';
+const VERSION_CHECK = 'deploy/docker/check-release-version.mjs';
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
 const MODES = { '--dry-run': 'dry-run', '--push': 'push', '--check-target': 'check-target', '--check-ci': 'check-ci' };
 const USAGE = 'usage: release-image.mjs --tag v<major>.<minor>.<patch> [--dry-run | --push | --check-target | --check-ci]';
@@ -83,13 +82,13 @@ export function buildCommand(archive, tag) {
   return ['docker', ['buildx', 'build', '--platform', PLATFORMS, '--build-arg', `NEBURYX_VERSION=${versionOf(tag)}`, '-f', DOCKERFILE, '--output', `type=oci,dest=${archive}`, '.']];
 }
 
-/** The text the entry page of the release's web build holds, as a pattern for `grep -E`. */
-export function releaseMarkPattern(tag) {
-  return `<meta name="${RELEASE_MARK_NAME}" content="${versionOf(tag).replaceAll('.', '\\.')}"`;
-}
-
 export function platformCheckCommand(archive) {
   return ['node', [PLATFORM_CHECK, archive]];
+}
+
+/** Checks, for each platform of the unpacked archive, that the entry page of the web app names the release. */
+export function versionCheckArgs(extracted, tag) {
+  return [VERSION_CHECK, extracted, versionOf(tag)];
 }
 
 export function pushCommand(archive, digestFile, reference) {
@@ -131,22 +130,17 @@ function leftoverToken(deps, extracted) {
   return undefined;
 }
 
-/** The web app in the image names this release: the build argument reached the web build, so its documentation links name the tag. */
-function missingReleaseMark(deps, extracted, tag) {
-  const pattern = releaseMarkPattern(tag);
-  for (const blob of deps.listDir(join(extracted, 'blobs', 'sha256'))) {
-    const { status } = deps.exec('sh', ['-c', SCAN_BLOB, 'scan', join(extracted, 'blobs', 'sha256', blob), pattern], {});
-    if (status === 1) return undefined;
-  }
-  return `the web app in the image does not name the release ${versionOf(tag)}, so its documentation links would not name the tag`;
-}
-
 function checkArchive(deps, archive, workDir, tag) {
   const extracted = join(workDir, 'archive');
   if (!succeeded(deps.exec('mkdir', ['-p', extracted], {})) || !succeeded(deps.exec('tar', ['-xf', archive, '-C', extracted], {}))) {
     return 'the image archive could not be unpacked';
   }
-  return leftoverToken(deps, extracted) ?? missingReleaseMark(deps, extracted, tag);
+  const left = leftoverToken(deps, extracted);
+  if (left !== undefined) return left;
+  if (!succeeded(deps.exec('node', versionCheckArgs(extracted, tag), {}))) {
+    return `the web app of the image does not name the release ${versionOf(tag)} on every platform, so its documentation links would not name the tag`;
+  }
+  return undefined;
 }
 
 function buildAndCheck(deps, archive, workDir, tag) {

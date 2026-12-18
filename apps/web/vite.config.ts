@@ -48,29 +48,31 @@ const signInMark: Plugin = {
 };
 
 /**
- * The release this build is, from the build alone: `NEBURYX_VERSION` is set by the image build of a release and by nothing else, and unset for a development server, a test and a build from source.
- * A value that is not a version stops the build, so a mistake cannot ship as a link to a tag that does not exist.
+ * The release this build is, from the build alone: `NEBURYX_VERSION` is set by the image build of a release and by nothing else, and only a production build reads it; a development server, a test and a build from source (or in another mode) have none.
+ * A value that is not a version stops the production build, so a mistake cannot ship as a link to a tag that does not exist.
  */
-function releaseVersion(): string {
+function releaseVersion(command: 'build' | 'serve', mode: string): string {
   const given = process.env['NEBURYX_VERSION'];
-  if (given === undefined || given === '') return '';
+  if (command !== 'build' || mode !== 'production' || given === undefined || given === '') return '';
   const version = releaseVersionOf(given);
   if (version === undefined) throw new Error('NEBURYX_VERSION must look like <major>.<minor>.<patch>, for example 1.2.3, or be unset');
   return version;
 }
 
 /** The built page names its release, so the image of a release can be checked for it without reading the scripts. */
-const releaseMark: Plugin = {
-  name: 'release-version-mark',
-  apply: 'build',
-  transformIndexHtml() {
-    const version = releaseVersion();
-    return version === '' ? [] : [{ tag: 'meta', attrs: { name: RELEASE_MARK_NAME, content: version }, injectTo: 'head' as const }];
-  },
-};
+function releaseMark(version: string): Plugin {
+  return {
+    name: 'release-version-mark',
+    apply: 'build',
+    transformIndexHtml: () => (version === '' ? [] : [{ tag: 'meta', attrs: { name: RELEASE_MARK_NAME, content: version }, injectTo: 'head' as const }]),
+  };
+}
 
-export default defineConfig(({ mode }) => ({
-  plugins: [react(), thirdPartyNotices, signInMark, releaseMark],
-  define: { __DEV_TOOLS__: JSON.stringify(mode !== 'production'), __NEBURYX_VERSION__: JSON.stringify(releaseVersion()) },
-  server: { host: '127.0.0.1', proxy },
-}));
+export default defineConfig(({ command, mode }) => {
+  const version = releaseVersion(command, mode);
+  return {
+    plugins: [react(), thirdPartyNotices, signInMark, releaseMark(version)],
+    define: { __DEV_TOOLS__: JSON.stringify(mode !== 'production'), __NEBURYX_VERSION__: JSON.stringify(version) },
+    server: { host: '127.0.0.1', proxy },
+  };
+});

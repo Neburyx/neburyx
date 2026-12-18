@@ -95,6 +95,23 @@ describe('the documentation links of a release build and of a build with no vers
   });
 });
 
+describe('the one place that holds the documentation targets', () => {
+  const SOURCE_ROOT = fileURLToPath(new URL('..', import.meta.url));
+  const files = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? files(join(folder, entry.name)) : [join(folder, entry.name)]));
+  const sources = files(SOURCE_ROOT).filter((file) => /\.(?:ts|tsx)$/u.test(file) && !/\.test\.tsx?$/u.test(file));
+
+  it('is help/links.ts: no other source of the web app holds an address of the repository or a ref of it', () => {
+    const holding = sources.filter((file) => file !== join(SOURCE_ROOT, 'help', 'links.ts') && /github\.com\/Neburyx|\/(?:blob|tree)\/(?:main|v\d)/u.test(readFileSync(file, 'utf8')));
+    expect(holding).toEqual([]);
+  });
+
+  it('is read by the first-run page, the Help menu and the legend from the constants, not copied', () => {
+    expect(readFileSync(join(SOURCE_ROOT, 'first-run', 'first-run-page.tsx'), 'utf8')).toContain('HELP_LINKS.installGuide');
+    expect(readFileSync(join(SOURCE_ROOT, 'help', 'help-items.ts'), 'utf8')).toMatch(/HELP_LINKS\.documentation[\s\S]*HELP_LINKS\.demoData/u);
+    expect(readFileSync(join(SOURCE_ROOT, 'workspace', 'legend-panel.tsx'), 'utf8')).toContain('href={STYLE_RULES_GUIDE}');
+  });
+});
+
 describe('the Enterprise-interest target', () => {
   it('is an https address or one plain mailto address', () => {
     expect(isInterestTarget(enterprise)).toBe(true);
