@@ -24,6 +24,15 @@ curl -s -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/<
 
 A run of the commit with `"status": "completed"` and `"conclusion": "success"` is green; anything else, or no run, publishes nothing.
 
+## The tag in the install docs
+
+The install guide downloads the Community compose files from the release tag, and the docs name the tag of the published image. Before you push a release tag, change the version in all of these to the new one, in the commit that you tag:
+
+- the addresses of the form `https://raw.githubusercontent.com/Neburyx/neburyx/v<version>/deploy/compose/…` in `docs/install.md` and `docs/compose-template.md`;
+- every `NEBURYX_TAG=<version>` and `ghcr.io/neburyx/neburyx:<version>` in `README.md`, `docs/install.md`, `docs/compose-template.md`, `deploy/compose/README.md` and `deploy/demo/README.md`.
+
+The addresses name a tag that exists only after the push, so they are not checked against the network. Two checks catch a forgotten change. The unit tests of the API (`pnpm test:unit:api`, file `services/api/src/readme/no-clone-install.test.ts`) fail when the docs name more than one tag, when a tag shown for the image differs from the one in the addresses, or when an address names a file that is not in the repository. The README quickstart test that this workflow runs (`readme-quickstart.compose.test.ts`) fails the release, before anything is published, when the tag being released is not the tag the install guide names.
+
 ## The image target
 
 [`image-target.json`](image-target.json) names the registry host (`registry`) and the image path (`image`). It is the only place either appears. Both are chosen. If either field contains the release placeholder text `NEBURYX_RELEASE_PLACEHOLDER_` anywhere in its value, or is empty or blank, `--check-target` and `--push` exit `1` and the workflow stops at step 5, before it logs in.

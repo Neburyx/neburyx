@@ -3,7 +3,8 @@
 Public technical documentation.
 
 - [using-neburyx.md](using-neburyx.md): what a person sees and can do in the app: search, an investigation, expanding, filters and grouping, the table, compare, paths, saved views, patterns, exports, the tour, Ask, the summary, the assistant, the agent and evidence packs, with the setting each needs and what the app does not do.
-- [install.md](install.md): install Community with Docker Compose on your own machine, keep it loopback-only, connect your Neo4j with a read-only login, rotate a login, set retention, upgrade and roll back.
+- [install.md](install.md): choose a path (demo, install without cloning, build from source), then install Community with Docker Compose on your own machine, keep it loopback-only, connect your Neo4j with a read-only login, rotate a login, set retention, upgrade and roll back.
+- [compose-template.md](compose-template.md): the files of the install without cloning, in full, to copy and paste instead of downloading them: the compose file, the database script, the sample mapping and the settings file.
 - [identity.md](identity.md): turn on sign-in on a fresh install, user-based or single sign-on at your identity provider: the authenticator key, loopback or TLS at a reverse proxy, the first invite, joining and signing in, lockout, limits and sessions, the break-glass account and the known limits.
 - [ai-preview.md](ai-preview.md): switch the AI features on with one Anthropic key: what Ask, the case summary, the assistant and the agent each need, the key file, the Ask folder, the summary's token key, every setting, what the app shows and how a wrong key looks.
 - [audit-events.md](audit-events.md): every audit event the product writes, which are written before the answer is released and which are queued, the settings of the audit queue and what an event never holds.
