@@ -37,12 +37,12 @@ Six invariants hold in every part of the code; the sections below say where each
 3. **Every source read goes through one gate**: resolve context, validate, authorize, execute, normalize, redact, audit. Search, expansion, paths, patterns, Ask, the assistant, agent runs, exports and evidence packs all use it. An architecture check fails the build on a call to the driver from anywhere else ([architecture checks](architecture-checks.md)).
 4. **No arbitrary query text reaches Neo4j.** Statements come from built-in templates, or from parameterised, read-only queries in the operator's own mapping folder, which the gate runs bounded. Values travel only as parameters. A model maps a question to an intent and its inputs and never writes Cypher.
 5. **Never fetch a full neighborhood.** Expansion and search are paged and bounded, supernodes are summarised by counts and facets first, and every count is labelled `exact`, `estimated`, `lowerBound` or `unknown`. A number is never invented.
-6. **Boring to operate.** One image, config-driven, no customer-specific code. Domain words live in `domain-packs/`, never in code; a check fails the build if a pack's entity type, label, relationship type or property key appears as a string literal in `services/api`, `apps/web` or `packages/contracts`.
+6. **Boring to operate.** One image, config-driven, no customer-specific code. Domain words live in `domain-packs/`, never in code; a check fails the build if a pack's entity type, label, relationship type or property key appears as a string literal in `services/api`, `apps/web`, `packages/contracts`, `ee/ask`, `ee/audit`, `ee/auth` or `ee/evidence`.
 
 Two scope statements the rest of the page relies on:
 
 - **One organization per deployment.** There is no tenant column anywhere in the schema.
-- **Roles do not yet limit what a person can read.** Sign-in, roles and the audit exist; the policy that would hide a source, a property or a record from a role does not. Every person with a role reads every configured source ([Identity, roles and access](#identity-roles-and-access)).
+- **Roles do not limit what a person can read.** Sign-in, roles and the audit exist; no policy hides a source, a property or a record from a role. Every person with a role reads every configured source ([Identity, roles and access](#identity-roles-and-access)).
 
 ## The image and its processes
 
@@ -76,7 +76,7 @@ The image's entrypoint is `node entrypoint.mjs`; the default command is `api`. `
 | `test-source --name <source> [--write-probe]` | Tests one configured source as the local identity: server version, mapping summary, whether the login can write, whether the mapping fits the source, and how the server counts neighbors. `--write-probe` opens a write transaction, creates one empty node and always rolls back | `DATABASE_URL`, `NEBURYX_CONFIG`, the source's login variables, and an `api` that has started once | `0` pass or warn; `1` fail or configuration/database problem; `2` usage error or a name that is not configured |
 | `source rebind <source> [--confirm <source>]` | Confirms that a source was pointed at another database on purpose (one transaction; reads nothing from the source). On a terminal it asks for the name again instead of `--confirm`. See [source-rebind.md](source-rebind.md) | `DATABASE_URL`, `NEBURYX_CONFIG`; a `test-source` run on the new connection first | `0` / `1` / `2` |
 | `init --source <id> --uri <uri> [--database <name>] [--username-env <name>] [--password-env <name>] [--connect-wait-ms <ms>] [--out <file>]` | Reads the schema (names only, through the gate's system runner and fixed schema templates) and writes a draft mapping. Refuses to overwrite `--out` | The login in the two named variables; no application database, no mapping file | `0` draft made; `1` could not be made; `2` usage error |
-| `verify-pack <pack-file> --public-key <key-file>` | Checks an evidence pack offline against a reviewer's public key. Opens no source, database or socket | Nothing | `0` pass; `1` fail; `2` unreadable input |
+| `verify-pack <pack-file> --public-key <key-file>` | Checks an evidence pack offline against a reviewer's public key. Opens no source, database or socket | Nothing | `0` pass; `1` fail; `2` unreadable input or usage error |
 | `admin invite --role <administrator\|investigator\|viewer> [--name <name>] [--email <address>] <sign-in name>` | Prints a one-time invite link, valid 24 hours | `auth.mode: user_based` (refused with single sign-on), `DATABASE_URL`, `NEBURYX_CONFIG` | `0` / `1` / `2` |
 | `admin recovery-link --reset <password\|authenticator> <sign-in name>` | Prints a one-time recovery link, valid 72 hours; signs the person out everywhere | as above, and the authenticator key variable | `0` / `1` / `2` |
 | `admin disable\|enable <sign-in name> \| --id <account id> \| --email <address>` | Shuts an account out or lets it back in | `auth.mode` set | `0` / `1` / `2` |
@@ -113,7 +113,7 @@ What each container holds:
 
 | Container | Image | Holds | Network |
 |---|---|---|---|
-| `api` | `ghcr.io/neburyx/neburyx` (or a local build) | The process above. Mounts: `/etc/neburyx` (mapping file, `ask/` folder; read-only), `/data/exports` (volume `neburyx-exports`), optionally a key file | Port 8080, published as `127.0.0.1:${NEBURYX_PORT:-8080}`. Reaches Postgres at `db:5432`, each Neo4j at the `uri` in the mapping, and the AI provider and lookup destinations only if configured |
+| `api` | A local build (`neburyx:latest`) by default; set `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=<version>` for the release image | The process above. Mounts: `/etc/neburyx` (mapping file, `ask/` folder; read-only), `/data/exports` (volume `neburyx-exports`); a key file only if you add one (the demo's `compose.ask.yaml` mounts `/run/ask/key`) | Port 8080, published as `127.0.0.1:${NEBURYX_PORT:-8080}`. Reaches Postgres at `db:5432`, each Neo4j at the `uri` in the mapping, and the AI provider and lookup destinations only if configured |
 | `migrate` | same image, command `migrate` | Runs once with the migration login; `api` starts only after it exits successfully. Gets no app password | Reaches Postgres only |
 | `db` | `postgres:16.15` | Volume `neburyx-db`. First start creates the database `neburyx` owned by `neburyx_migrate`, the login `neburyx_migrate` and the login `neburyx_app` (`deploy/compose/initdb/10-roles.sh`) | Publishes nothing |
 | Neo4j (demo only) | `neo4j:5.26` | A synthetic graph | Publishes nothing (`compose.dev.yaml` adds loopback ports for development) |
@@ -133,7 +133,7 @@ The API listens on `0.0.0.0:8080` inside the container and on `127.0.0.1:8080` w
 
 | Boundary | How it is secured, as implemented |
 |---|---|
-| Browser to API | The API speaks plain HTTP; it serves no TLS. With no `auth.mode`, there is no authentication: one local identity, loopback publish. With `auth.mode` set, `server.public_url` is required and the API accepts a sign-in or a person only over an `https` public address behind a reverse proxy listed in `server.trusted_proxies` that sets `X-Forwarded-Proto: https`, or over `http` on `localhost`, `127.0.0.1` or `[::1]`. The only credential is a session cookie `nbx_session` (`__Host-nbx_session` over https): `HttpOnly`, `SameSite=Strict`, `Secure` over https, path `/`, holding 32 random bytes; the database keeps only its SHA-256. Defaults: 30 minutes idle, 12 hours absolute. Any request that changes something must carry `Origin` equal to the public origin and an `X-Neburyx-Proof` header (an HMAC of the cookie, handed out by `GET /v1/me`); `Sec-Fetch-Site` must be same-origin or none. The API accepts no bearer tokens, API keys or basic auth from a browser, and registers no CORS support. Responses carry `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and `frame-ancestors 'none'`; `/v1` answers are `no-store`; `Strict-Transport-Security` is sent over https. Single sign-on is OpenID Connect authorization code with PKCE (`S256`). Roles (Administrator, Investigator, Viewer) do not yet limit which data a person can read ([identity.md](identity.md#limitations)) |
+| Browser to API | The API speaks plain HTTP; it serves no TLS. With no `auth.mode`, there is no authentication: one local identity, loopback publish. With `auth.mode` set, `server.public_url` is required and the API accepts a sign-in or a person only over an `https` public address behind a reverse proxy listed in `server.trusted_proxies` that sets `X-Forwarded-Proto: https`, or over `http` on `localhost`, `127.0.0.1` or `[::1]`. The only credential is a session cookie `nbx_session` (`__Host-nbx_session` over https): `HttpOnly`, `SameSite=Strict`, `Secure` over https, path `/`, holding 32 random bytes; the database keeps only its SHA-256. Defaults: 30 minutes idle, 12 hours absolute. Any request that changes something must carry `Origin` equal to the public origin and an `X-Neburyx-Proof` header (an HMAC of the cookie, handed out by `GET /v1/me`); `Sec-Fetch-Site` must be same-origin or none. The API accepts no bearer tokens, API keys or basic auth from a browser, and registers no CORS support. Responses carry `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and `frame-ancestors 'none'`; `/v1` answers are `no-store`; `Strict-Transport-Security` is sent over https. Single sign-on is OpenID Connect authorization code with PKCE (`S256`). Roles (Administrator, Investigator, Viewer) do not limit which data a person can read ([identity.md](identity.md#limitations)) |
 | API to Neo4j | The only code that imports the driver is `services/api/src/sources/`; the gate is the only caller (checked by `tools/workspace-checks`, see [architecture-checks.md](architecture-checks.md)). Sessions are opened with access mode `READ`; every read is a read transaction with a timeout. Statements are built-in templates or parameterised read-only file queries from the operator's folder; values go only as parameters. TLS is the scheme of the source's `uri` (`neo4j`, `neo4j+s`, `neo4j+ssc`, `bolt`, `bolt+s`, `bolt+ssc`); the mapping has no other TLS key. The login is basic auth, read from the two environment variables the mapping names, never from the file. `test-source` reports whether the login can write; `--write-probe` is the one place that writes, and it rolls back |
 | API to Postgres | One connection string per login. `DATABASE_URL` is the app role, used by `api` and by `test-source`, `source rebind` and `admin`; `DATABASE_MIGRATION_URL` is the owner role, read only by `migrate`. The strings are handed to the `pg` driver; the code sets no TLS option, and the shipped stacks reach Postgres over the compose network only. The start refuses a database where the audit store cannot take a write or `synchronous_commit` is `off`. Authenticator secrets are stored sealed under the key in the variable `auth.totp_key_env` names |
 | API to AI provider | Only where a provider key is set (`NEBURYX_ASK_API_KEY` or a key file readable by its owner only) and the feature is on. The only provider is Anthropic and its address is fixed in code (`https://api.anthropic.com`); no setting changes it and the other `ANTHROPIC_*` variables are ignored (a set `ANTHROPIC_CUSTOM_HEADERS` stops the start). A redirect is never followed, so the key cannot go to another origin. A model call is refused before it is made unless its audit labels are valid, and an answer is refused with `AUDIT_UNAVAILABLE` when its audit record was not durably written. The model reads and writes no Cypher: it maps a question to an intent and inputs, and the reads go through the gate as AI reads (limited to `NEBURYX_AI_MAX_SLOT_SHARE` of the read slots). Tracing to a third party is off unless `NEBURYX_ASSISTANT_TRACING=on` |
@@ -186,11 +186,11 @@ The repository is a pnpm workspace (`pnpm-workspace.yaml`: `apps/*`, `ee/*`, `se
 
 ### `services/api/src`
 
-Top-level files: `main.ts` (starts the server), `cli.ts` and `commands.ts` (command words and flags), `serve.ts` (signals and shutdown), `start.ts` (the start sequence), `app.ts` (the Fastify app and the core routes), `app-store.ts` (the application database), `config.ts` (environment settings), `permissions.ts` (the permission each route declares), `exposure.ts`, `errors.ts`, `logger.ts`.
+Main top-level files: `main.ts` (starts the server), `cli.ts` and `commands.ts` (command words and flags), `serve.ts` (signals and shutdown), `start.ts` (the start sequence), `app.ts` (the Fastify app and the core routes), `app-store.ts` (the application database), `config.ts` (environment settings), `permissions.ts` (the permission each route declares), `exposure.ts`, `errors.ts`, `logger.ts`.
 
 | Folder | One line |
 |---|---|
-| `gate/` | The one gate every source read passes: validate, authorize, execute, normalize, redact, audit; the template catalog and the cursor codec |
+| `gate/` | The one gate every source read passes: resolve context, validate, authorize, execute, normalize, redact, audit; the template catalog and the cursor codec |
 | `sources/` | The Neo4j adapter, the only code that imports the driver; the write probe |
 | `mapping/` | Loading, checking and projecting the mapping file; link templates; dev reload |
 | `graph/` | Expand, paths, coverage, neighbor counts, degree preview, template runs, derived neighbors |
@@ -215,7 +215,7 @@ Top-level files: `main.ts` (starts the server), `cli.ts` and `commands.ts` (comm
 | Seam | Default (no `ee/` code) | Supplied by |
 |---|---|---|
 | `policy` (`authorizeSource`) | Allows every source | not replaced |
-| `audit`, `privilegedAudit`, `readAudit` | `readAudit` is the durable writer to `audit_events`; the others queue or write in the caller's transaction | the API's own wiring (`audit/wiring.ts`) |
+| `audit`, `privilegedAudit`, `readAudit` | a writer that keeps nothing (`communityAudit`) | the API's own wiring (`audit/wiring.ts`): `readAudit` is the durable writer to `audit_events`; the others queue or write in the caller's transaction |
 | `coordinator` (read slots with the circuit breaker) | In-process slots and breaker | not replaced |
 | `principals` | The one local identity | `ee/auth`, where `auth.mode` is set |
 | `askClassifier`, `caseSummarizer` | Answer "not available" | `ee/ask`, once configured |
@@ -228,14 +228,14 @@ An extension is an object of the `ProfileExtension` contract in `packages/contra
 | `NEBURYX_ASK_API_KEY` or `NEBURYX_ASK_API_KEY_FILE` is set, and Ask, the summary or the assistant is not turned `off` (`NEBURYX_ASK_ENABLED`, `NEBURYX_SUMMARY_ENABLED`, `NEBURYX_ASSISTANT_ENABLED`) | AI and evidence extension. The routes of the features that are on are mounted; `GET /v1/ai/status` says which can run |
 | `NEBURYX_AGENT_ENABLED` is unset, empty or `on` (the image default) | The same extension, with the agent alone: it plans from the pack's patterns and calls no model, so it needs no key |
 | `NEBURYX_EVIDENCE_SIGNING_KEY_FILE` or `NEBURYX_EVIDENCE_STORE_DIR` is set | The same extension; evidence packs are on only when both settings are good ([evidence-packs.md](evidence-packs.md)) |
-| `NEBURYX_PROFILE=enterprise` together with `ai.preview: true` in the mapping (one without the other is refused) | The same extension, and `GET /v1/me` reports `edition: "enterprise"` |
+| `NEBURYX_PROFILE=enterprise` together with `ai.preview: true` in the mapping (one without the other is refused) | The same extension, and `edition` in `GET /v1/me` is `enterprise` |
 | `auth.mode` is set in the mapping | The sign-in extension (`ee/auth`), loaded alone and switching on nothing else |
 
 Setting `NEBURYX_AGENT_ENABLED=off` and giving no key, evidence setting, older switch or `auth.mode` loads no `ee/` code and applies no `ee/` migration. `migrate` makes the same decision from the same environment, which is why it needs the same settings. In a build with no entry script that registers loaders, a setting that asks for `ee/` code stops the start with a message that names it.
 
-There is one image and no licence gate: `GET /v1/me` reports `edition` as `enterprise` only for the older switch pair, and no route or feature branches on that value. The AI features start where a provider key is set; evidence packs start with their own two settings. See [ai-preview.md](ai-preview.md).
+There is one image and no licence gate. `GET /v1/me` reports `edition` as `enterprise` only for the older switch pair (`NEBURYX_PROFILE=enterprise` together with `ai.preview: true`; one without the other is refused at start, `profile/switch.ts`) and as `community` otherwise; no route or feature branches on that value. The other places of this page that mention `edition` mean this switch. The AI features start where a provider key is set; evidence packs start with their own two settings. See [ai-preview.md](ai-preview.md).
 
-The rule that keeps the layers apart is checked at build time ([architecture-checks.md](architecture-checks.md#community-code-never-imports-ee)): a production file outside `ee/` may not import `ee/` or an `@neburyx/ee-*` package, and no package outside `ee/` may list one as a dependency. Only the entry scripts (`deploy/docker/entrypoint.mjs`, `tools/dev/entry/enterprise-entry.mjs` and the two evaluation entry scripts) are exempt. `ee/` code is held to the other rules: it cannot import the Neo4j driver, `sources/`, or the gate's executor, so its reads also go through the gate.
+The rule that keeps the layers apart is checked at build time ([architecture-checks.md](architecture-checks.md#community-code-never-imports-ee)): a production file outside `ee/` may not import `ee/` or an `@neburyx/ee-*` package, and no package outside `ee/` may list one in `dependencies`, `peerDependencies` or `optionalDependencies` (development dependencies for tests are allowed). Only the entry scripts (`deploy/docker/entrypoint.mjs`, `tools/dev/entry/enterprise-entry.mjs` and the two evaluation entry scripts) are exempt. `ee/` code is held to the other rules: it cannot import the Neo4j driver, `sources/`, or the gate's executor, so its reads also go through the gate.
 
 ### `tools/*`
 
@@ -243,14 +243,14 @@ The rule that keeps the layers apart is checked at build time ([architecture-che
 |---|---|
 | Developer entry points | `dev` (`pnpm dev`), `demo-graph` (builds a synthetic graph from a pack and loads it), `renderer-spike`, `driver-check`, `fonts` |
 | Suites that test a property end to end | `cancellation-suite`, `concurrency-suite`, `save-suite`, `evidence-suite`, `identity-suite`, `ask-safety-suite`, `summary-suite`, `ux` (Playwright at 1440 and 1280 widths on the built web app) |
-| Evaluation | `ask-eval` (scores Ask's classifier on recorded replies; no model call), `summary-suite` |
+| Evaluation | `ask-eval` (scores Ask's classifier on recorded replies, with no model call; its `record` mode makes budgeted live calls), `summary-suite` |
 | Build and release checks | `workspace-checks` (the architecture, domain-word and audit-routing checks), `kit-artifacts` (checksum and licence checks of the vendored tarballs), `release-checks`, `ci`, `dco-check` |
 
 ### The web app
 
-`apps/web/src` is organised by feature folder. `api/` is the only place that calls `/v1`; it validates every answer with the `packages/contracts` schemas. Routes (`routes.tsx`): `/` (home), `/investigations`, `/search`, `/patterns`, `/sources`, `/explore/:investigationId`, `/assistant/:investigationId`, a deep-link route, and `/invite` and `/recover` for sign-in links.
+`apps/web/src` is organised by feature folder. `api/` is the only place that calls `/v1`; it validates every answer with the `packages/contracts` schemas. Main routes (`routes.tsx`): `/` (home), `/investigations`, `/search`, `/patterns`, `/sources`, `/explore/:investigationId`, `/assistant/:investigationId`, a deep-link route, and `/invite` and `/recover` for sign-in links.
 
-| Area | Folders |
+| Area | Main folders |
 |---|---|
 | Shell and session | `shell`, `session`, `sign-in`, `account`, `account-link`, `invite`, `recovery`, `banner`, `help`, `tour`, `first-run` |
 | Graph workspace | `workspace`, `canvas` (Cytoscape renderer), `inspector`, `groups`, `compare`, `paths`, `table`, `mask`, `views`, `windows` |
@@ -280,13 +280,7 @@ Numbers are four digits and a name. A gap in the numbers is not an error. Names 
 
 The two histories are separate so that a new core file never sorts before an extension file that is already applied. `ee/migrations/README.md` and `services/api/migrations/README.md` carry the rules for writing a file.
 
-The extension is loaded when any of these holds (the same test in `services/api/src/start.ts` and `services/api/src/migrate/enterprise-directory.ts`):
-
-- a provider key is set and Ask, the summary or the assistant is on;
-- the older switch is on (`NEBURYX_PROFILE=enterprise` with `ai.preview: true` in the mapping);
-- `NEBURYX_AGENT_ENABLED` is not `off` (unset counts, so the default image loads it);
-- `NEBURYX_EVIDENCE_SIGNING_KEY_FILE` or `NEBURYX_EVIDENCE_STORE_DIR` is set;
-- `auth.mode` is set (the identity files, loaded apart from the AI and evidence settings).
+The extension is loaded under the conditions of the table under [The seams](#the-seams-and-how-ee-plugs-in) (the same test in `services/api/src/start.ts` and `services/api/src/migrate/enterprise-directory.ts`), and `auth.mode` loads the identity files apart from the AI and evidence settings.
 
 Everything ships in one image and under Apache-2.0. Loading the extension changes which tables exist, not the licence.
 
@@ -389,7 +383,7 @@ The first start inserts a `local` administrator (issuer `local`, subject `local`
 
 | Table | Purpose | Notable columns and constraints |
 |---|---|---|
-| `summary_runs`, `summary_run_calls`, `summary_run_removals` | record of each case summary and its model calls | `instructions_text`, `values_text`, `reply_text` hold real names and values and the model's text. No route reads them. Removed after the retention time (default 30 days). |
+| `summary_runs`, `summary_run_calls`, `summary_run_removals` | record of each case summary and its model calls | `summary_run_calls.instructions_text`, `values_text` and `reply_text`, and `summary_run_removals.text` (each removed passage, with its `reason`), hold real names and values and the model's text. No route reads them. Removed after the retention time (default 30 days). |
 | `assistant_runs`, `assistant_run_calls` | the same for assistant turns | same text columns; `error_class`, `error_code`, `error_type`; `tools_offered`; `thread_epoch`. Same retention. |
 | `assistant_threads` | one thread per person per investigation | unique (`investigation_id`, `user_id`); cascade on the investigation |
 | `assistant_turns` | the person's questions and the answers | `route` in `ask`, `view`, `refuse`; `outcome` in `answered`, `refused`, `waiting`; `question_hash` (64 hex); `question_text` 1 to 4,000; `mask_on`; `answer jsonb`; `intent`, `template_id`, `model_ref`, `prompt_version`, token counts; `run_id` |
@@ -438,7 +432,7 @@ Tables that do hold values, titles or text:
 
 Outside Postgres: export files under `NEBURYX_EXPORT_DIR` hold what was exported (masked if the person asked for masking). Evidence packs under `NEBURYX_EVIDENCE_STORE_DIR` hold the evidence and its elements.
 
-Roles do not yet limit what data a person can read ([identity](identity.md)): every signed-in person with a role reads every source.
+Roles do not limit what data a person can read ([identity](identity.md)): every signed-in person with a role reads every source.
 
 ### Identifier encoding
 
@@ -463,7 +457,7 @@ A restart empties each of these.
 | Schema read reuse | `gate/schema-read-reuse.ts`: one read of a source's indexes serves the other reads of the same trace for 60 s; at most 256 entries |
 | Database address | looked up once and refreshed in the background every minute |
 | Sign-in in progress | local challenges (5 minutes, at most 10,000 held), single sign-on starts (10 minutes, at most 1,000) |
-| Sign-in limits and break-glass counts | 5 per name, 5 per client address (IPv6 by /64) and 300 altogether in 60 s |
+| Sign-in limits and break-glass counts | by default 5 per name, 5 per client address (IPv6 by /64) and 300 altogether in 60 s (`auth.sign_in_limits`); break-glass one attempt per 10 s per address |
 | The proof that ties an invite or recovery page to a browser | |
 | Finished AI screenings | `createScreeningStore` in `ee/ask` |
 
@@ -552,7 +546,7 @@ sources:
 
 | Key | Rule |
 |---|---|
-| `id` | `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`; not `v1` or another first path segment of the API (`reserved-source-ids.ts`); duplicates refused |
+| `id` | `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`; not `v1`, the first path segment of the API (`reserved-source-ids.ts`); duplicates refused |
 | `uri` | scheme `neo4j`, `neo4j+s`, `neo4j+ssc`, `bolt`, `bolt+s` or `bolt+ssc`; a host is required; credentials in the URI are refused |
 | `database` | required |
 | `auth` | `kind: basic` only; `username_env` and `password_env` are the names of environment variables (`^[A-Za-z_][A-Za-z0-9_]*$`), never the values |
@@ -640,7 +634,7 @@ The command prints these as lines (`Source:`, `Outcome:`, `State:`, `Reason:`, `
 
 ### Domain packs and the no-domain-words rule
 
-- **No domain words in code.** A check (`tools/workspace-checks/src/domain-words/`) fails the build when a string literal in `services/api`, `apps/web` or `packages/contracts` (tests included) has a whole value equal to an identifier named in a shipped pack's mapping: an entity type, label, relationship type, a property key from the mapping's property lists, or a title placeholder. A second scan covers the instruction text sent to a model (`ee/ask`, `ee/assistant-agent`, `ee/ai-runtime`). Only whole-value literals match, so plain English such as "account settings" in UI copy is not flagged. JSX text and comments are not seen by the check; review covers them. Domain-specific copy belongs in a pack's vocabulary. See [architecture-checks](architecture-checks.md#no-domain-words-in-code).
+- **No domain words in code.** A check (`tools/workspace-checks/src/domain-words/`) fails the build when a string literal in `services/api`, `apps/web`, `packages/contracts`, `ee/ask`, `ee/audit`, `ee/auth` or `ee/evidence` (tests included) has a whole value equal to an identifier named in a shipped pack's mapping: an entity type, label, relationship type, a property key from the mapping's property lists, or a title placeholder. A second scan covers the instruction text sent to a model (`ee/ask`, `ee/assistant-agent`, `ee/ai-runtime`, and the prompt files in `ee/ask/prompts`). Only whole-value literals match, so plain English such as "account settings" in UI copy is not flagged. JSX text and comments are not seen by the check; review covers them. Domain-specific copy belongs in a pack's vocabulary. See [architecture-checks](architecture-checks.md#no-domain-words-in-code).
 - **A domain pack** is a directory of YAML and Markdown under `domain-packs/`, with no code: `neburyx.yaml` (the mapping, including display settings, pattern presets and built-in definitions, style rules and vocabulary), `README.md`, `demo.yaml` (the demo data definition that `tools/demo-graph` builds), `cases.yaml`, `questions.yaml`, `assistant-questions.yaml`, and an `ask/` folder (`classification.md`, `intents.json`, optionally `typologies.md`). See `domain-packs/README.md`.
 - **Two packs ship.** `banking-fraud` (accounts, customers, devices, IP addresses, transactions, merchants) and a deliberately small `insurance-claims` (claims, policies, claimants, vehicles, repairers, addresses, phones). The demo environment (`deploy/demo`) loads one synthetic source for each.
 - **Same image for every pack.** `pnpm check:release` (`tools/release-checks`) runs the fuzz suite, domain neutrality on every pack, the supernode suite, the fuzz suite against a real Neo4j test database, and the demo install timing. It is not part of CI.
@@ -660,7 +654,7 @@ Only `type`, `label` and `stable_id` are required for an entity type. Everything
 
 - **`neburyx init --source <source> --uri <uri> [--database <name>] [--username-env <name>] [--password-env <name>] [--connect-wait-ms <ms>] [--out <file>]`** reads the schema of the source and writes a draft mapping with `TODO` markers: to standard output, or to the file `--out` names (it never overwrites an existing file). Defaults: database `neo4j`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`; `--connect-wait-ms` 1000 to 9000, default 8000. It reads labels, relationship types, property keys, indexes and constraints through the gate's system runner with three fixed templates (`schema-draft-tokens`, `schema-draft-indexes`, `schema-draft-constraints`), each list capped at 500 (`SCHEMA_DRAFT_CAP`; a cut list is noted in the draft). It never reads a property value. The draft has one entity type per label and one relationship type per type with `from` and `to` markers set to `TODO`, and comments listing the keyed and indexed properties of each label. The engineer fills in stable IDs, `pii` and search fields, then runs `neburyx test-source --name <source>`. Exit codes: 0 draft made; 1 source unreadable, no labels, or the output file exists; 2 usage error. It writes no audit event; this is the one named exception ([audit-events](audit-events.md)). Guide: [drafting a mapping](mapping-guide.md#drafting-a-mapping-with-neburyx-init).
 - **`neburyx test-source`** validates the result (see above).
-- **Dev mode** (`NEBURYX_DEV=1`; any other non-empty value refuses the start) watches the folder of the mapping file and reloads it on save, with a 300 ms debounce, so the engineer sees each change in the UI. The new file is read and checked as at start, the new gate is built, then swapped in. An invalid file leaves the served mapping unchanged and logs why. Refused until a restart: any change to the `ai`, `auth` or `server` section, and a source's `uri`, `database` or credential variable names. The server logs `mapping.dev_reload_on` as a warning; dev mode is not for production. In production a configuration change is a restart. Guide: [reloading the mapping](mapping-guide.md#reloading-the-mapping-while-you-edit-it); see also [configuration](configuration.md).
+- **Dev mode** (`NEBURYX_DEV=1`; any other non-empty value refuses the start) watches the folder of the mapping file and reloads it on save, with a 300 ms debounce, so the engineer sees each change in the UI. The new file is read and checked as at start, the new gate is built, then swapped in. An invalid file leaves the served mapping unchanged and logs why. Refused until a restart: any change to the `ai`, `auth` or `server` section, and a source's `uri`, `database` or credential variable names; where the `ee/` extension is loaded (the default image) also adding or removing a source and any budget change. The server logs `mapping.dev_reload_on` as a warning; dev mode is not for production. In production a configuration change is a restart. Guide: [reloading the mapping](mapping-guide.md#reloading-the-mapping-while-you-edit-it); see also [configuration](configuration.md).
 - **Saved investigations survive configuration changes.** A source ID re-pointed at a different database is detected, and a removed source is noticed; its investigations open read-only until an operator confirms with `neburyx source rebind <source> --confirm <source>` ([source-rebind](source-rebind.md)).
 
 ## Adapter contract and normalized model
@@ -690,7 +684,7 @@ Node = {
   properties: { key, value?, dataClass, masked, maskedBy?: 'request', truncated?: { limit } }[],
   qualityFlags: string[],        // known: missing-property, title-incomplete, stop-listed
   provenanceRefs: string[],
-  authorization: { canInspect, canExport }   // always true, true at this release
+  authorization: { canInspect, canExport }   // always true
 }
 Edge = {
   ref: { sourceId, type, from, to, stableId }                    // a stored relationship with a stable_id: the relationship type and the entity-type names of its two ends, because a stable ID is unique per relationship type and per mapping row, not across types
@@ -730,7 +724,7 @@ All source reads are **templates**: versioned, parameterised Cypher with a stric
 Query text has two origins, and no others:
 
 1. **Built-in templates** (the table below).
-2. **Parameterised, read-only queries in the operator's Ask folder**, run through the single template `file-query` (`services/api/src/gate/file-query.ts`, `gate/templates/file-query.ts`). A request holds the intent name and the values only. The query text comes from the folder, is re-checked against a clause allowlist (`checkIntentQuery`, `packages/contracts/src/ask-folder.ts`) and its SHA-256, values are the only parameters, and the row cap is the source's `max_page`. With no Ask folder loaded, every file query is refused. A file query that touches a `pii` property is refused while masking. The read transaction is the last defence against a write. See [the Ask folder](ai-preview.md#the-ask-folder).
+2. **Parameterised, read-only queries in the operator's Ask folder**, run through the single template `file-query` (`services/api/src/gate/file-query.ts`, `gate/templates/file-query.ts`). A request holds the intent name and the values only. The query text comes from the folder, is re-checked against a clause allowlist (`checkIntentQuery`, `packages/contracts/src/query-check.ts`) and its SHA-256, values are the only parameters, and the row cap is the source's `max_page`. With no Ask folder loaded, every file query is refused. A file query that touches a `pii` property is refused while masking. The read transaction is the last defence against a write. See [the Ask folder](ai-preview.md#the-ask-folder).
 
 The model never writes Cypher, and no request carries query text.
 
@@ -782,14 +776,14 @@ Limits that the gate enforces on these: `limit` is at most `max_page`; hop param
 | `schema-tokens` | Labels and relationship types that exist | mapping checks |
 | `schema-indexes` | Indexes (type, state, entity, properties, constraint flag) | mapping checks; the index guard before data reads |
 | `stable-id-duplicates` | Streamed duplicate scan of an entity `stable_id` (needs an online RANGE index) | mapping checks |
-| `degree-probe` | The server's plan for counting one (entity type, relationship type) pair, to judge whether counting is cheap; it never counts a node | the degree stage |
+| `degree-probe` | The server's plan for counting one (entity type, relationship type) pair, to judge whether counting is cheap; it runs `PROFILE` over the relationships of one node (`LIMIT 1`) and keeps only the plan, never the count; where counting is not cheap this walks that node's relationships within the transaction timeout | the degree stage |
 | `schema-draft-tokens`, `schema-draft-indexes`, `schema-draft-constraints` | Labels, relationship types and property keys; indexes; constraints; each capped at 500 | `neburyx init` |
 
 ### The gate pipeline
 
 Every read, from a route, the assistant or a command, runs the same seven stages. They are the array `GATE_STAGES` in `services/api/src/gate/types.ts`, run in this order by `runStages` in `gate.ts`, and each is reported to an observer.
 
-| # | Stage | What it does at this release | Code |
+| # | Stage | What it does | Code |
 |---|---|---|---|
 | 1 | Resolve context | Principal, source, the source's budgets and mapping allowlists, mask flag, policy version (always `none`), request deadline (now + 10 s) | `gate/gate.ts` (`resolveContext`), `gate/allowlist.ts` |
 | 2 | Validate | Template exists and is enabled; strict parameter schema; limit, hops and path caps against the budgets; masked requests may not search, filter or sort by `pii`; references name this source and mapped types; cursor verified | `gate/validate.ts`, `gate/catalog.ts`, `gate/cursor/` |
@@ -803,7 +797,7 @@ Every read, from a route, the assistant or a command, runs the same seven stages
 
 **2. Validate** (`validateRequest`). The template exists and is enabled for the source. Parameters pass the strict schema; an invalid shape is `INVALID_REQUEST` with no detail. `limit` is a positive integer at most `max_page` (`QUERY_BUDGET_EXCEEDED` otherwise). Hop parameters are at most the lower of the template's maximum and `max_hops`. While masking, a request that uses a `pii` property to search, filter or sort is `INVALID_REQUEST`. Every reference names this request's source (`SOURCE_MISMATCH` otherwise) and a mapped entity type; keyed-ID tokens are turned back into values. A cursor is verified (signature, source, person, policy version, filter hash, sort, template and version) or refused with `CURSOR_INVALIDATED`; a cursor on an unpaged template is `INVALID_REQUEST`. Label and type allowlists come from the mapping.
 
-**3. Authorize** is a pass-through at this release. A system read may run only a fixed system template, and a user read may not carry the system principal. Then the stage asks the policy seam whether the person may read the source, and the seam allows every signed-in person (`communityPolicy`, `() => ({ allowed: true })`). There is no policy that hides data: no source grant, and no label, property or relationship policy. Roles do not limit which data a person can read ([identity](identity.md)): an Administrator, an Investigator and a Viewer can each read every source. A person with no role (single sign-on, no mapped group) reads nothing, and that is refused before the gate by the route's permission check, not by this stage. The stage exists so that a policy can be added without a change to the other stages. A refusal from it reaches a caller of the run routes as `NOT_FOUND`.
+**3. Authorize** is a pass-through. A system read may run only a fixed system template, and a user read may not carry the system principal. Then the stage asks the policy seam whether the person may read the source, and the seam allows every signed-in person (`communityPolicy`, `() => ({ allowed: true })`). There is no policy that hides data: no source grant, and no label, property or relationship policy. Roles do not limit which data a person can read ([identity](identity.md)): an Administrator, an Investigator and a Viewer can each read every source. A person with no role (single sign-on, no mapped group) reads nothing, and that is refused before the gate by the route's permission check, not by this stage. The one policy (`communityPolicy`) always allows. A refusal from it reaches a caller of the run routes as `NOT_FOUND`.
 
 **4. Execute.** Before the read:
 - The gate checks that the indexes the template needs are online, by reading the schema as the system principal (`index-guard.ts`; shared within a trace); if not, `SOURCE_UNAVAILABLE` names the gap.
@@ -822,7 +816,7 @@ The read runs on a session opened with `defaultAccessMode: 'READ'` and `fetchSiz
 
 Masking is on request. No role policy decides it.
 
-**7. Audit.** The event of every read, user or system, is recorded by `recordAudit` through the built-in durable store (table `audit_events`, `services/api/migrations/0023-audit-events.sql`). Audit is durable for reads: the event is awaited before the data leaves, and if it cannot be stored the read is refused with `AUDIT_UNAVAILABLE` (503, retryable) and returns no data. A read that already failed keeps its own error. An event holds the actor ID and role, the template's audit action, the result (`success`, `failed`, `partial`, and others), the source ID, the trace ID and a small detail (a `reason` of cancelled or timeout, cut counts, a file query's intent and query hash), never a value ([audit-events](audit-events.md)). The one exception is the `connectivity` read (`auditSystemRuns: false`), which is counted in metrics and not audited. Audit is not edition-gated.
+**7. Audit.** The event of every read, user or system, is recorded by `recordAudit` through the built-in durable store (table `audit_events`, `services/api/migrations/0023-audit-events.sql`). Audit is durable for reads: the event is awaited before the data leaves, and if it cannot be stored the read is refused with `AUDIT_UNAVAILABLE` (503, retryable) and returns no data. A read that already failed keeps its own error. An event holds the actor ID and role, the template's audit action, the result (`success`, `failed`, `partial`, and others), the source ID, the trace ID and a small detail (a `reason` of cancelled or timeout, cut counts, a file query's intent and query hash), never a value ([audit-events](audit-events.md)). The one exception is the reachability ping, a system run of `connectivity` (`auditSystemRuns: false`): it is not audited and only feeds the `sources` counts of `/readyz`. Audit is not edition-gated.
 
 **Interpolation.** Every value is a Cypher parameter. Labels, relationship types and property names are never taken from a request. A request names an entity type, relationship type or property of the mapping, and the gate writes the label or name from the validated mapping allowlist (`gate/render.ts`, `gate/allowlist.ts`), backtick-quoted, after checking that it can be quoted (non-empty; no backtick, backslash or control character; otherwise `SourceGateError` when the source gate is built). A name not in the allowlist is `INVALID_REQUEST`. A template's Cypher may hold only fixed markers that the gate fills this way: `@entity(param)`, `@relationship(param)`, `@stableId(param)`, statement markers such as `@searchBranches`, `@expandNeighbors`, `@sharedAttribute`, `@linkedEntities`, `@shortestPaths`, `@pattern`, and branch placeholders such as `@label` and `@property`. Any other `@` fails the catalog. Request text is never part of a statement. See [what a statement may contain](architecture-checks.md#what-a-statement-may-contain).
 
@@ -836,7 +830,7 @@ System reads go through the gate too. A read that the product makes on its own, 
 - **`neburyx init`** uses the three `schema-draft-*` templates through the system runner.
 - **The one write path** is `--write-probe`. It is for test environments, runs in a write transaction that is always rolled back, and is never reachable from the API.
 
-The architecture check ([architecture-checks](architecture-checks.md#no-way-around-the-gate)) has no other exceptions: `neo4j-driver` is imported only under `services/api/src/sources/`, and those modules are imported only from `gate/` and `sources/`, so any call to the executor outside the gate fails the build.
+The architecture check ([architecture-checks](architecture-checks.md#no-way-around-the-gate)) has two exceptions, `source-test/command.ts` (it may import `sources/write-probe`) and the `testing/` folder: `neo4j-driver` is imported only under `services/api/src/sources/`, and those modules are imported only from `gate/` and `sources/`, so any call to the executor outside the gate fails the build.
 
 ### Saved patterns
 
@@ -847,7 +841,7 @@ A pattern is a way to start a read that a person wants to run again. A saved pat
 
 Either kind may hold a starting entity (`anchor`) or ask for one when run. A pattern also has `version` (optimistic concurrency through `expectedVersion`), `last_run_at` and a soft delete (`deletedAt`, `purgeAfter`).
 
-- **Visibility** is `private` or `shared` (`SAVED_PATTERN_VISIBILITIES`). "Shared" means visible to everyone who can read the source: they can list and run it. Sharing is changed alone (`PUT /v1/patterns/{id}` with `visibility`), and a person takes a copy with `POST /v1/patterns/{id}/copy`. At most 200 patterns per source; a name is 1 to 100 code points (`PATTERN_LIMITS`).
+- **Visibility** is `private` or `shared` (`SAVED_PATTERN_VISIBILITIES`). "Shared" means visible to everyone who can read the source: they can list and run it. Sharing is changed alone (`PUT /v1/patterns/{id}` with `visibility`), and a person takes a copy with `POST /v1/patterns/{id}/copy`. At most 200 patterns per person per source; a name is 1 to 100 code points (`PATTERN_LIMITS`).
 - **Running** a saved pattern is `POST /v1/patterns/{id}/run`. It re-checks the pattern against the current mapping and the source's budgets, then runs through the gate. A saved preset answers what `POST /v1/templates/{id}/run` answers; a saved definition answers what `POST /v1/patterns/run` answers. Runs are idempotent by key.
 - **Availability** is judged against the mapping without reading the source. A pattern is `available`, or `unavailable` with reasons from `PATTERN_UNAVAILABLE_CODES`: `unknown-entity-type`, `unknown-relationship-type`, `relationship-does-not-join`, `unknown-property`, `not-filterable`, `bad-definition`, `anchor-changed`, `preset-removed`, `template-changed`, `params-invalid`.
 - **The pattern builder** is `POST /v1/patterns/validate`, `/preview` and `/run`. A definition has no field that accepts query text. The server renders Cypher from fixed fragments using the allowlist rules above (`gate/templates/pattern-statement.ts`), and the validator rejects a definition that is unbounded or names something the mapping does not have. Caps: 4 steps, 6 relationship types per step, 6 conditions per element, 24 per pattern, 20 values per condition (`services/api/src/patterns/validate.ts`). The cost of a run is estimated by a bounded count read (`pattern-count`, stopped at `heavy_op_threshold` + 1); a run above the threshold stops as `heavy` until the person continues ([api-conventions](api-conventions.md)).
@@ -1102,7 +1096,7 @@ A paged template declares none, and the catalog refuses any other declaration (`
 - The fields are `exactUnreferenced`, `related.unreferenced`, `startsWith.unreferenced` and `unreferenced` on a `/more` page; present only when there is one. It is masked as a node is, counted in the group's count and paged in element ID order with the other hits.
 - It carries no reference, no cursor of its own and no element ID, and no reference is ever made from an element ID. It cannot be opened, added to the canvas, previewed or expanded. The web client lists it as a row that is not a button.
 
-**Reasons of `SOURCE_UNAVAILABLE`.** The error is HTTP 503. `details.reason` is one of a closed set (`SOURCE_UNAVAILABLE_REASONS` in `packages/contracts/src/error-codes.ts`; sentences and flags in `SOURCE_UNAVAILABLE_ENTRIES`). The web client offers Retry only when `retryable` is true.
+**Reasons of `SOURCE_UNAVAILABLE`.** The error is HTTP 503. `details.reason` is one of a closed set (`SOURCE_UNAVAILABLE_REASONS` in `packages/contracts/src/error-codes.ts`; sentences and flags in `SOURCE_UNAVAILABLE_ENTRIES`, `packages/contracts/src/error-table.ts`). The web client offers Retry only when `retryable` is true.
 
 | `details.reason` | `message` | `retryable` |
 |---|---|---|
@@ -1161,7 +1155,7 @@ Masking is the `mask: true` flag on a request. No role policy masks or hides any
 
 ### Marking critical fields
 
-`pii:` in the mapping names the critical fields of an entity type. Each is a bare property name or `{ property, class }`, where `class` is `name`, `email`, `phone`, `date` or `text` (`PII_CLASSES`, `mapping/schema.ts`).
+`pii:` in the mapping names the critical fields of an entity type. Each is a bare property name or `{ property, class }`, where `class` is `name`, `email`, `phone`, `date` or `text` (`PII_CLASSES`, `packages/contracts/src/mapping.ts`).
 
 - Whether a field is masked depends only on its being in `pii`. The class only picks the mask shape. A field with no class, or a class that does not fit the value, gets the full mask. A class is never guessed from the value.
 - A `stable_id` may be a `pii` field (see [Keyed references](#keyed-references)).
@@ -1229,7 +1223,7 @@ Masks are fixed-width by data class, so a mask never shows how long a value is (
 While a field is masked, it cannot be used to confirm a hidden value.
 
 - It is not searchable, filterable or sortable. Search leaves a masked `pii` property out, and the gate refuses a `pii` field in a filter, sort or search at validate (`INVALID_REQUEST`). An expansion filter or rank on a `pii` property is refused while masked ([filtered expansion](filtered-expansion.md), Masking). File queries are refused the same way ([AI preview](ai-preview.md)).
-- Style rules run after the redact stage, so they see masked values (`gate/style-rules.ts`).
+- Style rules run inside the Redact stage, after masking, so they see masked values (`gate/style-rules.ts`).
 - Counts and facets over a masked field are not shown.
 - The cursor filter hash includes the masking setting, so a cursor made for one setting is `CURSOR_INVALIDATED` under the other.
 
@@ -1262,7 +1256,7 @@ Purpose: find a named shape in the graph around one start entity, as a bounded, 
 
 A supernode reached as the origin of a fan is skipped, reported as notice `supernodesSkipped`, and the count becomes a lower bound.
 
-Limits (`PATTERN_LIMITS`): 4 steps, 6 relationship types per step, 24 conditions per pattern, 200 saved patterns per person per source, name 1 to 100 characters. `validatePattern` (`services/api/src/patterns/validate.ts`) reads only the mapping and returns up to 100 problems (`MAX_PATTERN_PROBLEMS`). Problem codes: `unknown-key`, `wrong-type`, `missing`, `too-many`, `too-few`, `bad-value`, `bad-shape`, `unknown-entity-type`, `unknown-relationship-type`, `relationship-does-not-join`, `unknown-property`, `not-filterable`, `personal-data-masked`, `too-many-hops`, `time-not-mapped`, `over-ceiling`, `cycle-too-long`. Forms and examples are in [pattern-definition.md](pattern-definition.md).
+Limits (`PATTERN_LIMITS`): 4 steps, 6 relationship types per step, 24 conditions per pattern, 200 saved patterns per person per source, name 1 to 100 code points. `validatePattern` (`services/api/src/patterns/validate.ts`) reads only the mapping and returns up to 100 problems (`MAX_PATTERN_PROBLEMS`). Problem codes: `unknown-key`, `wrong-type`, `missing`, `too-many`, `too-few`, `bad-value`, `bad-shape`, `unknown-entity-type`, `unknown-relationship-type`, `relationship-does-not-join`, `unknown-property`, `not-filterable`, `personal-data-masked`, `too-many-hops`, `time-not-mapped`, `over-ceiling`, `cycle-too-long`. Forms and examples are in [pattern-definition.md](pattern-definition.md).
 
 A saved definition is stored as JSON and re-read with the current schema on every use. There is no migration; a definition that no longer validates is listed as unavailable.
 
@@ -1281,7 +1275,7 @@ Run order (`services/api/src/patterns/run-service.ts`): access, anchor type chec
 
 Budgets (`services/api/src/mapping/budgets.ts`, per source in the mapping): `heavy_op_threshold` 500, `max_hops` 4 (ceiling 4), `max_page` 50, `default_page` 25.
 
-Estimate and `heavy`: the probe counts matches up to the threshold plus one. Above the threshold the answer is `heavy` with an estimate labelled `lowerBound` equal to the threshold, the threshold, `continueLimit` (25) and no rows. The client repeats the request with `continue: true`; that page is at most the smaller of 25, the requested limit and `max_page`, and no estimate is read. The count of a page with a cursor is `lowerBound`. A count is `exact` only when nothing was cut or skipped.
+Estimate and `heavy`: the probe counts matches up to the threshold plus one. Above the threshold the answer is `heavy` with an estimate labelled `lowerBound` equal to the threshold, the threshold, `continueLimit` (the smallest of 25, the limit asked for and `max_page`) and no rows. The client repeats the request with `continue: true`; that page is at most the smaller of 25, the requested limit and `max_page`, and no estimate is read. The count of a page with a cursor is `lowerBound`. A count is `exact` only when nothing was cut or skipped.
 
 An `ok` run returns `templateVersion`, `count` (value and quality), `matches` (each with its path), `nextCursor`, `nodes`, `edges`, `notices` and `warnings`. Notice codes: `stopListSkipped`, `noStopList`, `undatedExcluded`, `readBounded`, `evidenceCut`, `windowNotApplied`, `supernodesSkipped`.
 
@@ -1292,7 +1286,7 @@ Two preset templates exist (`PRESET_TEMPLATES`, `packages/contracts/src/mapping.
 | Preset | Parameters | Gate template |
 |---|---|---|
 | `shared-attribute` | `ref`, `attributeType?`, `via?`, `window?` (at most 3,650 days), `minShared` 1 to 50, `limit` | `shared-attribute` v1, audit `entity.shared_attribute_run` |
-| `linked-entities` | `ref`, `targetType?`, `via[]?`, `direction?`, `maxHops` 1 to 4, `window?`, `limit` | `linked-entities` v1, audit `entity.linked_entities_run` |
+| `linked-entities` | `ref`, `targetType?`, `via[]?`, `direction?`, `maxHops` 1 to 2 (the contract accepts up to 4; the gate refuses more than `min(2, max_hops)` with `QUERY_BUDGET_EXCEEDED`), `window?`, `limit` | `linked-entities` v1, audit `entity.linked_entities_run` |
 
 Both have a count probe (`entity.shared_attribute_count`, `entity.linked_entities_count`) and use the same heavy answer and `continue` as a pattern run.
 
@@ -1335,7 +1329,7 @@ Rules (`services/api/src/patterns/saved-pattern-service.ts`, `saved-run-service.
 - `last_run_at` is set for the owner after an `ok` answer without a cursor. A `preset-run` pattern takes no cursor.
 - Run replays under the same `Idempotency-Key` are audited as `request.replay`.
 
-Audit actions: `pattern.run`, `pattern.count`, `pattern.save`, `pattern.change`, `pattern.share`, `pattern.unshare`, `pattern.copy`, `pattern.delete`, `pattern.purge` (see [audit-events.md](audit-events.md)). The lifecycle events are written after commit through the queued writer, to `pattern_events` and the audit sink.
+Audit actions: `pattern.run`, `pattern.count`, `pattern.list`, `pattern.preview`, `pattern.validate`, `pattern.save`, `pattern.change`, `pattern.share`, `pattern.unshare`, `pattern.copy`, `pattern.delete`, `pattern.purge` (see [audit-events.md](audit-events.md)). The lifecycle events are written after commit through the queued writer, to `pattern_events` and the audit sink.
 
 Roles do not limit what a person can read from a pattern run; access is the source and investigation access of [identity.md](identity.md). Ask can run a person's own saved pattern by id (never a shared one of someone else); see [ai-preview.md](ai-preview.md).
 
@@ -1345,7 +1339,7 @@ Purpose: a fixed, repeatable pass over a selection in an open investigation that
 
 ### Switch and limits
 
-`NEBURYX_AGENT_ENABLED` is `on`, `off` or unset (the default: on where the code is in the image and the agent can be configured). `on` stops the start if the agent cannot be configured; any other value stops the start. `migrate` and `api` must see the same value (`deploy/compose/README.md`). `GET /v1/ai/status` reports the agent as available or not, with the reason `switched off`, `not in this build` or `not configured`. Agent availability does not depend on the `edition` that `GET /v1/me` reports. With no provider key the agent still runs; Ask, the summary and the Assistant are off and their routes are absent.
+`NEBURYX_AGENT_ENABLED` is `on`, `off` or unset (the default: on where the code is in the image and the agent can be configured). `on` stops the start if the agent cannot be configured; any other value stops the start. `migrate` and `api` must see the same value (`deploy/compose/README.md`). `GET /v1/ai/status` reports the agent as available or not, with the reason `switched off`, `not in this build` or `not configured`. Agent availability does not depend on the `edition` that `GET /v1/me` reports. With no provider key the agent still runs; Ask, the summary and the Assistant are off: the three assistant routes answer `403 ACCESS_DENIED` with reason `ai-off`, and the other routes of those features are not mounted.
 
 | Setting | Default | Range |
 |---|---|---|
@@ -1374,15 +1368,15 @@ A value out of range stops the start: `invalid configuration: <variable> must be
 | leads kept | top 10 ranked, 10 shown; at most 50 in a result, 20 references per lead |
 | flow | all dates, at least 3 links, delay at most 86,400 seconds |
 
-The agent's reads are tool calls through the gate: `get_elements`, `expand_neighbours`, `pack_pattern_<n>`, and the four analysis tools `find_cycles`, `rank_and_group`, `flow_summary`, `shared_identifiers` (installed only where the source's mapped roles allow; otherwise the step reports `not-mapped`; `find_cycles` and `rank_and_group` need no mapped role). The analysis tools come from `@neburyx-kit/graph-analysis` (see the kit section below).
+The agent's reads are tool calls through the gate: `get_elements`, `expand` (operation `expand_neighbours`), `pack_pattern_<n>`, and the four analysis tools `find_cycles`, `rank_and_group`, `flow_summary`, `shared_identifiers` (installed only where the source's mapped roles allow; otherwise the step reports `not-mapped`; `find_cycles` and `rank_and_group` need no mapped role). The analysis tools come from `@neburyx-kit/graph-analysis` (see the kit section below).
 
 A call whose declared reads exceed `NEBURYX_AGENT_HEAVY_STEP_PERCENT` of the run's remaining reads, or that answers heavy after its probe, waits for the investigator. The wait expires after `NEBURYX_AGENT_RUN_WAIT_EXPIRY_MS`; the step is then dropped as `confirmation-expired` and the run goes on.
 
-Run states: `running`, `waiting`, `finished`, `found-nothing`, `cancelled`, `failed`, `limit-reached`. Step states: `not run`, `waiting`, `running`, `done`, `partial`, `refused`, `failed`, `stopped`. Causes: `cancelled-by-user`, `access-lost`, `plan-error`, `dispatch-error`, `audit`, `store`, `restart`, `reads`, `time`, `steps`, `rows`, `record-size`. Finding kinds: `pattern-match`, `cycle`, `group`, `flow`, `shared-identifier`. Lead reasons: `repeated-structure`, `shared-connection`, `cycle`, `connecting-path`, `self-loop`.
+Run states: `running`, `waiting`, `finished`, `found-nothing`, `cancelled`, `failed`, `limit-reached`. Step states: `not run`, `waiting`, `running`, `done`, `partial`, `refused`, `failed`, `stopped`. Causes: `cancelled-by-user`, `access-lost`, `plan-error`, `dispatch-error`, `audit`, `store`, `restart`, `reads`, `time`, `steps`, `rows`, `record-size`. Finding kinds: `pattern-match`, `cycle`, `group`, `flow`, `shared-identifier`. Lead reasons: `repeated-structure`, `shared-connection`, `cycle`, `connecting-path`, `self-loop`, `partly-read`.
 
 ### Routes
 
-All `permission: principal`. The agent routes are mounted only where the agent is available; the checked-list routes are mounted wherever the extension code is loaded.
+All `permission: principal`. The agent routes are mounted only where the agent is available; the checked-list read is mounted wherever the extension code is loaded and the save only where the agent is available.
 
 | Route | Does |
 |---|---|
@@ -1405,7 +1399,7 @@ A run is bound to the policy version, mapping version, mask, source and the pack
 
 Run state is in Postgres; the run outlives the request. One process owns a run and renews a lease (`HEARTBEAT_MS` 5,000, `LEASE_MS` 15,000, by the database clock). When a lease lapses, any API process takes the run over with one compare-and-set: it ends `failed` with cause `restart`, or `cancelled` with `cancelled-by-user` if a cancel was requested, and writes `agent.run.closed` from the durable step events. A graceful shutdown ends owned runs `failed`/`restart`. The reaper runs on a start, on a read of a lapsed run, at start-up and in an expiry pass; there is no timer. A cancel on the owning process ends the run at once; on another it sets `cancel_requested`, which the owner reads at its next heartbeat and before its next step.
 
-The application is documented for one API process ([identity.md](identity.md), [concurrency.md](concurrency.md): the read limits live in one process). The run store is written so that any process can answer status, continuation and decisions.
+Where `auth.mode` is set the application is run as one API process; without sign-in several copies may run, each with its own read limits ([identity.md](identity.md), [concurrency.md](concurrency.md)). The run store is written so that any process can answer status, continuation and decisions.
 
 Retention: the record of a run with a result is kept 24 hours (`RETENTION_MS`); the shell of a run that ended without a result 10 minutes. A trigger deletes a run's rows when its investigation is closed, archived or deleted.
 
@@ -1494,7 +1488,7 @@ The answer must be JSON (`application/json` or `+json`), at most `maxResultBytes
 |---|---|
 | `lookup.send` | durable, first record, stored before the request leaves; if it cannot be stored nothing is sent and the answer is `AUDIT_UNAVAILABLE` with `sent: false` |
 | `lookup.outcome` | durable, second record; if it cannot be stored the result is withheld: `AUDIT_UNAVAILABLE` with `sent: true` |
-| `lookup.unconfirmed` | queued; written when no outcome record exists after 90 seconds |
+| `lookup.unconfirmed` | queued at once when the `lookup.outcome` record cannot be stored; a `lookup.send` with neither record after 90 seconds reads as unconfirmed |
 | `lookup.approval` | queued, for a refused approval: declined, expired or used up |
 
 Records hold metadata only: destination id, parameter names, payload hash, sizes, outcome. See [audit-events.md](audit-events.md).
@@ -1544,26 +1538,26 @@ Purpose: the four analysis tools of the agent run and the Assistant come from th
 
 ## AI features: Ask, case summary and the assistant
 
-Three features call a language model: **Ask** (one question becomes one of the operator's questions, run through the gate), the **case summary** (a cited draft about the elements of a view) and the **assistant** (a chat panel per investigation that routes a message to Ask, to the view, or to a refusal, and can read in several steps). The code is in `ee/` (`ee/ask`, `ee/ai-runtime`, `ee/assistant-agent`; see [`ee/README.md`](../ee/README.md)). It is Apache-2.0 and ships in the one image. The directory name is history: no edition gates it. Whether `GET /v1/me` reports `edition: enterprise` depends only on the older switch pair described under "Loading", never on the AI settings.
+Three features call a language model: **Ask** (one question becomes one of the operator's questions, run through the gate), the **case summary** (a cited draft about the elements of a view) and the **assistant** (a chat panel per investigation that routes a message to Ask, to the view, or to a refusal, and can read in several steps). The code is in `ee/` (`ee/ask`, `ee/ai-runtime`, `ee/assistant-agent`; see [`ee/README.md`](../ee/README.md)). It is Apache-2.0 and ships in the one image. No edition gates it; what `edition` means is explained under [The seams](#the-seams-and-how-ee-plugs-in).
 
 Every source read these features make goes through the same gate as a manual read (resolve context, validate, authorize, execute, normalize, redact, audit) with the person's mask. The model never writes Cypher. What it is sent is listed below, per feature.
 
-Roles do not yet limit which data a person can read ([`docs/identity.md`](identity.md)). The AI routes check one thing more: the summary, the view answer and the agent turn refuse a person whose role is not administrator or investigator (`ACCESS_DENIED`).
+Roles do not limit which data a person can read ([`docs/identity.md`](identity.md)). The AI routes check one thing more: the summary and its copy into the AI notes, and the assistant's view answer, meaning answer and agent turn, refuse a person whose role is not administrator or investigator (`ACCESS_DENIED`); a Viewer's verdict refusal carries no overview.
 
 ### Loading and switches
 
-The AI code loads when a provider key is set and at least one feature is on (`services/api/src/profile/ai-enablement.ts`, `start.ts`).
+The `ee/` code loads when a provider key is set and at least one of Ask, the summary or the assistant is on; when `NEBURYX_AGENT_ENABLED` is not `off` (the image default, no key needed); when an evidence setting is given; or when the older switch pair is on (`services/api/src/profile/ai-enablement.ts`, `start.ts`). The conditions are listed once, under [The seams](#the-seams-and-how-ee-plugs-in).
 
 | Setting | Effect |
 |---|---|
-| `NEBURYX_ASK_API_KEY` or `NEBURYX_ASK_API_KEY_FILE` (one of the two) | Names the provider key. Without either, no AI feature loads. |
+| `NEBURYX_ASK_API_KEY` or `NEBURYX_ASK_API_KEY_FILE` (one of the two) | Names the provider key. Without either, Ask, the summary and the assistant do not start; the agent can. |
 | `NEBURYX_ASK_ENABLED`, `NEBURYX_SUMMARY_ENABLED`, `NEBURYX_ASSISTANT_ENABLED` | `on`, `off` or empty (empty is on). Read only when a provider key is set. Any other value stops the start (`<NAME> must be on or off`, never repeating the value). With no provider key the three are ignored, even a bad value. |
 | `NEBURYX_ASK_MAPPING_FOLDER` | Absolute path of the operator's Ask folder. Required when Ask is on. |
 | `NEBURYX_SUMMARY_TOKEN_KEY_FILE` | Needed for the summary to be available (see "Case summary"). A missing key does not stop the start. |
 | `NEBURYX_AI_MAX_SLOT_SHARE` | Share of read slots AI reads may hold, above 0 and up to 1, default 0.5. |
 | `NEBURYX_ASSISTANT_TRACING` | Off by default; see "Tracing export". |
 
-A provider key with no AI code in the build stops the start. The older way to switch the AI routes on is `NEBURYX_PROFILE=enterprise` together with `ai.preview: true` in the mapping file; having only one of the two is refused at start (`services/api/src/profile/switch.ts`). That pair alone sets `edition` to `enterprise` in `GET /v1/me`.
+A provider key with no AI code in the build stops the start. The older way to switch the AI routes on is `NEBURYX_PROFILE=enterprise` together with `ai.preview: true` in the mapping file; having only one of the two is refused at start (`services/api/src/profile/switch.ts`).
 
 At start `ee/ask/src/index.ts` (`configure`) reads each enabled feature's settings and opens its own Postgres pools for the run records. A bad setting names the variable and never the value. The Ask folder is read once; a folder problem stops the start when Ask is on. With Ask off and the assistant on, the assistant runs without a folder and logs `assistant.ask_folder_unavailable`.
 
@@ -1573,11 +1567,12 @@ At start `ee/ask/src/index.ts` (`configure`) reads each enabled feature's settin
 
 | State | Routes of the off feature |
 |---|---|
-| No provider key (no AI code loaded) | `POST /v1/assistant/turns`, `GET /v1/assistant/investigations/{id}/thread` and `POST /v1/assistant/investigations/{id}/thread/clear` answer `403 ACCESS_DENIED` with reason `ai-off`. `POST /v1/ask`, `POST /v1/ask/continue`, `POST /v1/summary`, both `/v1/investigations/{id}/draft/ai-notes` routes, `GET /v1/assistant/threads`, `POST /v1/assistant/threads/lookup` and the screening route are not mounted and answer `404`. |
+| No provider key, or the code loaded for the agent alone (the default image with no key) | `POST /v1/assistant/turns`, `GET /v1/assistant/investigations/{id}/thread` and `POST /v1/assistant/investigations/{id}/thread/clear` answer `403 ACCESS_DENIED` with reason `ai-off`. `POST /v1/ask`, `POST /v1/ask/continue`, `POST /v1/summary`, both `/v1/investigations/{id}/draft/ai-notes` routes, `GET /v1/assistant/threads`, `POST /v1/assistant/threads/lookup` and the screening route are not mounted and answer `404`. |
 | Code loaded, one feature off | Every route of that feature answers `403 ACCESS_DENIED` with reason `ai-off`, before the body is read, and queues the event `ai.route_refused` (reason `ai-off` or `no-provider`; `ee/ask/src/route-guard.ts`). |
-| Code loaded for the agent or for evidence only | No Ask, summary or assistant route is mounted. |
+| Code loaded for the agent alone | No Ask, summary or assistant route is mounted. |
+| Code loaded for evidence only (agent `off`, no key) | No Ask, summary or assistant route is mounted, and the three assistant routes of the row above are not registered either: every one answers `404`. |
 
-The refusal text is "This AI feature is not available in this release yet: it is switched off, or no AI provider is configured." The two rows for the no-provider state come from reading `services/api/src/app.ts` and [`docs/api-conventions.md`](api-conventions.md#a-call-to-an-ai-route-of-a-feature-that-is-off); a test of every route in that state was not run for this page.
+The refusal text is "This AI feature is not available in this release yet: it is switched off, or no AI provider is configured." The rows follow `services/api/src/app.ts` and [`docs/api-conventions.md`](api-conventions.md#a-call-to-an-ai-route-of-a-feature-that-is-off); no test runs every route in each of these states.
 
 ### The provider seam
 
@@ -1599,9 +1594,9 @@ What the client sends, from the library's code: the Messages API with no tools, 
 
 **The key.** A key file must be an absolute path, a regular file, non-empty, with no group or other permission bits, and hold a bare key or one `NAME=value` line. It is validated at start and read again at each call; an unreadable key refuses the call with no request sent.
 
-**Per-call audit** (`ee/ai-runtime/src/audited-text-model.ts`, `audit-adapter.ts`). Each model call stores its audit event on the durable writer before the provider is reached, and again when it ends. With no durable writer the call is refused. The detail holds `modelRef`, `promptId`, `promptVersion`, `promptSha256`, an optional `runId`, token counts (`tokensIn`, `tokensOut`, cache read and write; a number or `unknown`) and, for a failure, the error class, code and type. It holds no prompt, value or reply. A provider failure logs `ai.provider_failure` with code, reason, status and error type, never text. Actions: `ask.classify`, `ai.case-summary`, `assistant.route`, `assistant.view`, `assistant.overview`, `assistant.agent`. Others are in [`docs/audit-events.md`](audit-events.md).
+**Per-call audit** (`ee/ai-runtime/src/audited-text-model.ts`, `audit-adapter.ts`). Each model call writes one audit event on the durable writer when the call ends, before its answer is released. The call is refused before the provider is reached when no durable writer is attached or its action, actor or trace ID cannot be recorded; if the event cannot be stored, the answer is discarded (`AUDIT_UNAVAILABLE`). The detail holds `modelRef`, `promptId`, `promptVersion`, `promptSha256`, an optional `runId`, token counts (`tokensIn`, `tokensOut`, cache read and write; a number or `unknown`) and, for a failure, the error class, code and type. It holds no prompt, value or reply. A provider failure logs `ai.provider_failure` with code, reason, status and error type, never text. Actions: `ask.classify`, `ai.case-summary`, `assistant.route`, `assistant.view`, `assistant.overview`, `assistant.agent`. Others are in [`docs/audit-events.md`](audit-events.md).
 
-**Read slots.** AI reads share the read slots of the gate (2 per person, 32 per source). An AI read holds at most `max(1, floor(share × limit))` slots in each pool, waits when over that, and never blocks a manual read (`services/api/src/seams/ai-share.ts`, `read-slots.ts`).
+**Read slots.** AI reads share the read slots of the gate (2 per person, 32 per source). An AI read holds at most `max(1, floor(share × limit))` slots in each pool, waits when over that; with a share below 1 and a pool of at least 2 slots, manual reads always keep part of each pool (`services/api/src/seams/ai-share.ts`, `read-slots.ts`).
 
 ### Ask
 
@@ -1697,7 +1692,7 @@ Only a message may carry `summaryToken` or `selectionKeys`. A message of more th
 - `ask` route: run as Ask runs (steps 5 to 7 above) and answered as an Ask answer, with up to 3 `followUps`.
 - `view` route: the answer is written from the elements in view (prompt `assistant.view`, version 8) and checked as the summary is, with table rows judged one by one.
 
-Other statuses: `not-answered`, `choice-invalid`, `continue-invalid`, `summary-invalid`, `confirmation`, `confirmation-invalid`, `unavailable`, `too-large`, `limit`.
+Other statuses: `cancelled`, `no-description`, `meaning`, `clarification`, `not-answered`, `choice-invalid`, `continue-invalid`, `summary-invalid`, `confirmation`, `confirmation-invalid`, `unavailable`, `too-large`, `limit`.
 
 **The agent turn** (`ee/ask/src/assistant/agent-turn.ts`, `ee/assistant-agent`). When the router cannot place a message, and for a `view` route when the agent is configured, an agent loop runs on `deepagents`. It may call only the tools of the turn's registry (`tool-registry.ts`, `tool-templates.ts`), each run by the same gated step as the Ask route, and it ends by calling `answer`, which is checked like the view answer:
 
@@ -1732,7 +1727,7 @@ All text below is the text of the request body. Nothing else is sent: no tool sc
 
 ### What is stored
 
-Run records hold what a call sent and received so that an operator can investigate a bad answer. They are read by no route, hold real names and values, and are removed after the retention period. They are the most sensitive tables of these features. Only the tables below hold AI feature data.
+Run records hold what a call sent and received so that an operator can investigate a bad answer. They are read by no route, hold real names and values, and are removed after the retention period. They are the most sensitive tables of these features. Only the tables below hold the data of Ask, the summary and the assistant; the agent's records are described under [Agent runs](#agent-runs).
 
 | Feature | Table (migration) | Holds |
 |---|---|---|
@@ -1781,7 +1776,7 @@ Identity answers one question for every request: who is this person, and what ro
 | `ee/auth/` | The sign-in code (`createIdentityExtension`): sessions, local sign-in, invites, recovery links, lockout, limits, the break-glass account, single sign-on, the host commands. The application loads it wherever `auth.mode` is set in the mapping file, whatever the AI and evidence settings are |
 | `apps/web/src/sign-in/`, `session/`, `account/`, `invite/`, `recovery/` | The pages: `/signin`, `/signin/local`, `/invite`, `/recover`, the **Account** dialog |
 
-Everything is Apache-2.0 and in one image. `GET /v1/me` has an `edition` field; it reports `enterprise` only where the older AI-preview switch is on (`NEBURYX_PROFILE=enterprise` together with `ai.preview: true`), and `community` otherwise. No behaviour described here depends on it.
+Everything is Apache-2.0 and in one image. `GET /v1/me` has an `edition` field ([The seams](#the-seams-and-how-ee-plugs-in)); no behaviour described here depends on it.
 
 Setup steps, the Compose and proxy arrangements and the provider walkthrough are in [Set up sign-in](identity.md); the keys are in [the mapping guide](mapping-guide.md#the-auth-section) and [configuration](configuration.md#sign-in).
 
@@ -1884,7 +1879,7 @@ With `auth.mode: sso`, one local Administrator account can be kept for when the 
 - Routes: `POST /v1/auth/oidc/login` starts a sign-in and returns the provider's address; `GET /v1/auth/oidc/callback` receives the return; `GET /v1/auth/oidc/logout` returns from the provider's sign-out. The redirect address to register is the origin of `server.public_url` followed by `/v1/auth/oidc/callback`; the sign-out return address is the origin followed by `/signin`.
 - Every start carries a fresh `state`, `nonce` and a PKCE challenge (`S256`). The pending sign-in is kept in process memory for 10 minutes. The client secret goes to the token endpoint as `client_secret_basic`, or `client_secret_post` where that is the only method of the two the provider lists. The server does not call the provider at start; it keeps the provider's discovery answer once it has one.
 - The person is the pair `(issuer, subject)` of the validated ID token. The row of `users` is made at the first sign-in and its name and email are refreshed at each one.
-- **Roles**: the groups claim of the ID token, and nowhere else, is read at every sign-in. A name in `auth.sso.roles` (`administrator`, `investigator`, `viewer`, each up to 100 names) matches a group exactly, case and spaces included. A person in groups of several roles gets the highest. A person in none has no role: they can sign in and sign out, see a page marked "Signed in · no role", and nothing else. A change at the provider applies at the next sign-in; a session already made keeps its role until it ends. A claim that the provider left out or cut, or that is not a list of names within bounds (1,000 entries, names of 1 to 255 characters), gives no role and logs `identity.groups_unreadable`. A role change is recorded as `user.role.changed` in the transaction of the sign-in.
+- **Roles**: the groups claim of the ID token, and nowhere else, is read at every sign-in. A name in `auth.sso.roles` (`administrator`, `investigator`, `viewer`, each up to 100 names) matches a group exactly, case and spaces included. A person in groups of several roles gets the highest. A person in none has no role: they can sign in and sign out, see a page marked "Signed in · no role", and nothing else. A change at the provider applies at the person's next sign-in, and from then on to all of their sessions (the role is read at every request). A claim that the provider left out or cut, or that is not a list of names within bounds (1,000 entries, names of 1 to 255 characters), gives no role and logs `identity.groups_unreadable`. A role change is recorded as `user.role.changed` in the transaction of the sign-in.
 - **Teams**: each group the token names makes a row in `teams` and `team_members`, and a person leaves the teams of groups no longer named. Nothing reads these tables: a team gives no access and the application shows none.
 - Local accounts in `sso` mode: only the break-glass account. `disable` and `enable` apply to a person, by `--id` or by `--email`; `invite` and `recovery-link` are refused.
 - Sign-out ends the session here first, then sends the browser to the provider's end-session address where it names one. A session that ends by itself leaves the person signed in at the provider.
@@ -1921,7 +1916,7 @@ Where a role matters, it is a check in code, and these are all of them:
 | Check | Administrator | Investigator | Viewer | No role |
 |---|---|---|---|---|
 | Any route except `GET /v1/me` and `POST /v1/auth/logout` (`request-principal.ts`) | yes | yes | yes | `403 ACCESS_DENIED`, `access.denied` queued |
-| Table CSV export: create (`export-service.ts`, `createTable`) and download of one already made | yes | yes | refused (`ACCESS_DENIED`, reason `export-not-allowed`; recorded as `export.create` or `export.download` refused) | no |
+| Table CSV export: create (`export-service.ts`, `createTable`) and download of one already made | yes | yes | refused (`ACCESS_DENIED`; create is refused with reason `export-not-allowed`, a download with reason `access-changed`; recorded as `export.create` or `export.download` refused) | no |
 | Evidence pack: capture (`ee/evidence/src/capture-route.ts`), read and download (`pack-routes.ts`, cause `role`) | yes | yes | refused | no |
 | Evidence pack list (`list-route.ts`) | yes | yes | an empty page | no |
 | AI case summary (`ee/ask/src/case-summary/summary-route.ts`) and its copy into the AI notes (`copy-route.ts`) | yes | yes | refused | no |
@@ -1956,7 +1951,7 @@ It returns `{ id, displayName, role, localAccount? }` or nothing. Nothing answer
 
 ## Audit
 
-Every read of a source, every privileged action and every refusal of a request leaves an event in `audit_events`, in the application's own Postgres database. The central rule is that a read is answered only after its event is stored: the audit fails closed. The full list of events, the path each takes and the file that writes it is [Audit events](audit-events.md); this section is how the mechanism works.
+Every read of a source (except the reachability ping), every privileged action and every refusal of a request leaves an event in `audit_events`, in the application's own Postgres database. The central rule is that a read is answered only after its event is stored: the audit fails closed. The full list of events, the path each takes and the file that writes it is [Audit events](audit-events.md); this section is how the mechanism works.
 
 ### Event model
 
@@ -2000,7 +1995,7 @@ An event that is queued may be lost: when the process stops with events waiting,
 
 The store refuses at start a database whose `synchronous_commit` is `off`, and the process does not start when the store cannot take a write (the table is missing or the login has no insert right). `neburyx init` is the one named exception: it reads a source's schema before any store is set up, so it keeps no event. `neburyx test-source` opens the store and exits 1 when it takes no write.
 
-The mapping of every event to its path is held by `docs/audit-events.md` and enforced by the architecture check `audit-routing` (`tools/workspace-checks/src/architecture/audit-routing.ts`, run by `pnpm test`): an event written anywhere without a row fails it, a row for an event no longer written fails it, and the gate and the wiring must keep every read on the durable member ([architecture checks](architecture-checks.md)). The inventory lists 120 event names (checked against the file on this release), in these groups:
+The mapping of every event to its path is held by `docs/audit-events.md` and enforced by the architecture check `audit-routing` (`tools/workspace-checks/src/architecture/audit-routing.ts`, run by `pnpm test`): an event written anywhere without a row fails it, a row for an event no longer written fails it, and the gate and the wiring must keep every read on the durable member ([architecture checks](architecture-checks.md)). The inventory lists 120 event names, in these groups:
 
 | Group | Events |
 |---|---|
@@ -2045,7 +2040,7 @@ Three things keep a person's work or hand it on, and they differ in what they pr
 - **A plain export** is a file of what the person is showing, built by the server from a fresh read through the gate. It is a partial view with a header that says so.
 - **An evidence pack** is a signed zip of a capture, with the history of the reads that made it. It is a record of a capture, not a snapshot and not a legal archive.
 
-All three act on the caller's own investigation. Roles do not yet limit what data a person can read ([identity.md](identity.md)); the few role checks below are stated where they exist.
+All three act on the caller's own investigation. Roles do not limit what data a person can read ([identity.md](identity.md)); the few role checks below are stated where they exist.
 
 ### Investigations
 
@@ -2067,7 +2062,7 @@ An investigation belongs to one source and one owner. Only its owner can open, c
 - `retention.deleted_investigations_days` defaults to 30 (range 1 to 365, [configuration.md](configuration.md#retention)). At or after `purge_after` a restore is `NOT_FOUND`, whether or not the clean-up has run.
 - The task `purge-deleted-investigations` runs daily at 03:17. For each investigation past its purge date it deletes the row, its draft and its named views (`ON DELETE CASCADE`) and its export rows, in one transaction with the audit event `investigation.purge` (actor `system`). The same transaction writes the storage keys of its export files to the table `file_cleanup`; the task `remove-purged-files` (every 10 minutes) removes the files and each key only once its file is gone. Audit actions `investigation.delete`, `investigation.restore` and `investigation.purge` are privileged.
 - Evidence packs are not removed with their investigation. `evidence_packs` has no foreign key to `investigations`: a pack is kept on purpose and has its own retention ([Evidence packs](#evidence-packs)).
-- The other maintenance tasks of the application: `purge-deleted-patterns` (03:29), `expire-exports` (03:41), and, when evidence packs are on and a period is set, `purge-expired-evidence-packs` (03:53) (`services/api/src/jobs/maintenance.ts`, `ee/evidence/src/extension.ts`).
+- The other maintenance tasks of the application (the full list is the Maintenance tasks table under [Configuration and operations](#configuration-and-operations)): `purge-deleted-patterns` (03:29), `expire-exports` (03:41), `delete-dead-sessions` (03:23), the hourly removal of AI run records, and, when evidence packs are on and a period is set, `purge-expired-evidence-packs` (03:53) (`services/api/src/jobs/maintenance.ts`, `ee/evidence/src/extension.ts`).
 
 **Versioning.** Investigations use `expectedVersion` in the body (a mismatch is `CONFLICT`). Drafts and named views use `If-Match: "<version>"` (a mismatch is `CONFLICTED_VIEW_VERSION`, 409). A delete has no body, so its guard is `If-Match`. A missing guard is `INVALID_REQUEST`. See [api-conventions.md](api-conventions.md).
 
@@ -2118,9 +2113,9 @@ Saved work is not shared. No route lists or grants access to another person's in
 | `view`, `png` | as above, no `summaryToken` | No file and no `exports` row. The server reads, checks and audits; the browser draws the picture. The answer is `201 { format: "png", filename, header }` (the file name `neburyx-export-<UTC time>.png` and the header lines the picture carries). There is no download and no later policy re-check. |
 | `table-csv`, `csv` | `{ kind, format, tab, columns, rows, supporting?, ends?, mask? }` | One file `neburyx-table-<UTC time>.csv`, `text/csv; charset=utf-8`: the table as listed (columns and row order of the request), with the header lines and one more line `table: <tab> · <n> rows`. |
 
-**Caps.** A view holding more than 300 entities, 300 stored relationships or 100 aggregated and derived relationships together is refused as a whole, never cut: `INVALID_REQUEST`, `details.reason` `export-too-large`, `details.maxEntities`, `maxRelationships`, `maxAggregates` and `exceeded` (`entities`, `relationships` or `aggregates`). Aggregates and derived relationships share the lowest cap because each is read on its own. The constants are in `services/api/src/exports/limits.ts`, with the measurements behind them. The server reads in calls of up to 100 references under one rate unit and the 10-second request deadline. A table export applies the same caps (the ends count against entities, supporting stored relationships against relationships, supporting aggregated or derived ones against aggregates). An item that no longer resolves, or that the person may not export, is left out of a JSON or CSV file with no count, and the file says "Some items may be hidden by your access."; in a picture or a table it refuses the request as `INVALID_REQUEST`, reason `export-view-changed`.
+**Caps.** A view holding more than 300 entities, 300 stored relationships or 100 aggregated and derived relationships together is refused as a whole, never cut: `INVALID_REQUEST`, `details.reason` `export-too-large`, `details.maxEntities`, `maxRelationships`, `maxAggregates` and `exceeded` (`entities`, `relationships` or `aggregates`). Aggregates and derived relationships share the lowest cap because each is read on its own. The constants are in `services/api/src/exports/limits.ts`, with the measurements behind them. The server reads in calls of up to 100 references under one rate unit and the 10-second request deadline. A table export applies the same caps (the ends count against entities, supporting stored relationships against relationships, supporting aggregated or derived ones against aggregates). An item that no longer resolves, is left out of a JSON or CSV file with no count, and the file says "Some items may be hidden by your access."; in a picture or a table it refuses the request as `INVALID_REQUEST`, reason `export-view-changed`.
 
-**Header.** Every file begins with the source, the time (`exported time: 30 Oct 2026, 10:18:24 UTC`), the scope `current view (partial)`, the number of entities shown and the not-yet-retrieved count with its quality label (no number when `unknown`), and the masking state (`off`, or how many fields are masked). A CSV cell that could run as a formula starts with an apostrophe. `mask: true` masks the fields marked `pii` while the file is built, so the stored file is the masked one; a policy can mask more, never less.
+**Header.** Every file begins with the source, the time (`exported time: 30 Oct 2026, 10:18:24 UTC`), the scope `current view (partial)`, the number of entities shown and the not-yet-retrieved count with its quality label (no number when `unknown`), and the masking state (`off`, or how many fields are masked). A CSV cell that could run as a formula starts with an apostrophe. `mask: true` masks the fields marked `pii` while the file is built, so the stored file is the masked one. No other masking applies.
 
 **Storage and retention.** Files are written to `NEBURYX_EXPORT_DIR` (`/data/exports` in the image), mode 0600, named by the export's UUID, and are never served by a path from a request. The row in `exports` has the status `pending`, `ready`, `failed` or `expired`, the policy version, the identity hash of the source, the SHA-256 of the file and `expires_at`. A file is kept `retention.exports_days` (default 7, range 1 to 365). The daily task `expire-exports` (03:41) marks past-expiry exports `expired` and removes their files; fails rows still `pending` after 15 minutes; removes leftover temporary files; removes files that no export keeps once they are a day old (so the directory must belong to one installation and its database alone); and removes idempotency keys older than 24 hours.
 
@@ -2155,7 +2150,7 @@ An evidence pack is a signed zip of the evidence behind a view: a manifest, the 
 
 ### What turns packs on
 
-Packs are on when both settings are given and good. They belong to the environment, not to the mapping file, and they do not depend on the enterprise audit switch: `GET /v1/me` reports `edition: "enterprise"` only when the older preview switch is on (`NEBURYX_PROFILE=enterprise` with `ai.preview: true`), and packs work either way. The code is in the one image (`ee/evidence`); giving either setting loads it.
+Packs are on when both settings are given and good. They belong to the environment, not to the mapping file, and they do not depend on the older AI-preview switch: packs work whatever `GET /v1/me` reports as `edition`. The code is in the one image (`ee/evidence`); giving either setting loads it.
 
 | Setting | Meaning |
 |---|---|
@@ -2197,7 +2192,7 @@ Neither read route takes a query, and neither reads a source. Both answers carry
 1. **Request checks.** The investigation resolves for the caller (else `NOT_FOUND`); the `Idempotency-Key` is valid (the same key and body answers the first answer, and a replay re-checks that the caller may still capture and read the investigation); the body is at most 12 MiB (12,582,912 bytes); the body is `{ mask?, viewImage?, entities, edges, aggregates, derived }`, references only.
 2. **Role.** Not an Administrator or Investigator: `ACCESS_DENIED`. Packs not on: `EVIDENCE_UNAVAILABLE`, `details.reason` as the status route says.
 3. **Picture.** When `viewImage` is given it is checked before any read (see below); a refusal is `INVALID_REQUEST`, reason `view-image-refused`.
-4. **Read through the gate** (`services/api/src/graph/capture-reader.ts`). The investigation must be the caller's and its source as it was left (`source-changed` otherwise). The caller needs access to the source, and the capture counts as one request on the rate limit. The view is refused before any read when it holds more than 300 entities, 300 stored relationships or 100 aggregates (derived relationships count with the aggregates): `INVALID_REQUEST`, reason `pack-too-large`, with the three limits and `exceeded`. Every element is then read again through the gate, for the caller, with the same read path as an export; each read leaves an entry in a read log of at most 1,000 entries (a view that needs more is refused the same way). The audit events of those reads are the gate's own. An item that no longer resolves or may not be exported refuses the capture (`export-view-changed`): a pack never holds less than the view it was asked for. The policy version and the source's identity hash are taken before the reads and after, and every read must have run under the same; if either changed, even if it changed back, the capture ends as `CONFLICT`, reason `pack-binding-changed`, and no pack, file or event is kept.
+4. **Read through the gate** (`services/api/src/graph/capture-reader.ts`). The investigation must be the caller's and its source as it was left (`source-changed` otherwise). The caller needs access to the source, and the capture counts as one request on the rate limit. The view is refused before any read when it holds more than 300 entities, 300 stored relationships or 100 aggregates (derived relationships count with the aggregates): `INVALID_REQUEST`, reason `pack-too-large`, with the three limits and `exceeded`. Every element is then read again through the gate, for the caller, with the same read path as an export; each read leaves an entry in a read log of at most 1,000 entries (a view that needs more is refused the same way). The audit events of those reads are the gate's own. An item that no longer resolves refuses the capture (`export-view-changed`): a pack never holds less than the view it was asked for. The policy version and the source's identity hash are taken before the reads and after, and every read must have run under the same; if either changed, even if it changed back, the capture ends as `CONFLICT`, reason `pack-binding-changed`, and no pack, file or event is kept.
 5. **Build and sign.** The pack is assembled from that read alone (`assemble-pack.ts`, `build-pack.ts`), `SHA256SUMS` is made over every file, and the signer signs it.
 6. **Store with the event.** In one database transaction the store inserts the row, then the audit event `evidence.pack.create` (privileged, with the pack id, hash, node and edge counts and size) is written through the same transaction, then it commits. The pack file was already written to a temporary name in the store folder, flushed, and linked to its final name (a link fails when the name exists, so a file is never replaced). If the event cannot be written, the transaction rolls back and the file is removed: `AUDIT_UNAVAILABLE`. If the connection is lost while the commit is in flight, the outcome is not known: the file is left in place (a record with no file would be worse than a file no record names) and the answer is `INTERNAL_ERROR`. A pack id already taken is `CONFLICT`, reason `pack-id-taken`.
 
@@ -2303,7 +2298,7 @@ Each call is checked again, whatever happened before. A saved link grants nothin
 |---|---|
 | `200` | The pack is whole and the access holds. |
 | `400 INVALID_REQUEST` | Not a pack id, or a query was sent. |
-| `403 ACCESS_DENIED`, reason `pack-access-changed` | The grant, the role, the policy version or the ability to check changed; the answer never says which. |
+| `403 ACCESS_DENIED`, reason `pack-access-changed` | The source access check, the role, the policy version or the ability to check changed; the answer never says which. |
 | `403 ACCESS_DENIED`, reason `pack-source-changed` | The source is not the one the pack was captured from, was removed, or the pack predates its identity record. |
 | `404 NOT_FOUND` | Unknown id, another person's investigation, a deleted investigation: one answer. |
 | `500 EVIDENCE_PACK_DAMAGED` | The stored file no longer matches what was stored. No details, not retryable, nothing of the file is sent, the file is left as it is, and a row in `evidence_pack_findings` marks the pack as changed. |
@@ -2366,18 +2361,18 @@ How the routes are put together:
 | Part | Where | What it does |
 |---|---|---|
 | Core routes | `services/api/src/app.ts` | Registers the health, session, source, search, graph, template, pattern, investigation, view, export, source-link, lookup and watchlist routes. The gate-backed routes (all that read a source) are registered only when a gate is passed; `start.ts` always passes one. The export routes need the export file store. |
-| Extension route groups | `services/api/src/profile/mount.ts`, `profile/extension.ts`, `packages/contracts/src/extension.ts` | The AI code (`ee/ask`), evidence packs (`ee/evidence`) and sign-in (`ee/auth`) hand the application route definitions. The application mounts them with the same checks as its own routes. An extension route must be `principal`, sit under `/v1/`, and be GET or POST; `mount.ts` throws at start otherwise. A route that streams cannot also be idempotent (start refuses). |
-| Sign-in routes | `services/api/src/profile/sign-in-routes.ts` | The only routes that set cookies or redirect. Fixed paths `^/v1/auth(/[a-z0-9][a-z0-9-]*)+$`, plus `POST /v1/me/password`. The answer is validated whole before it is sent, and a sign-in answer carries `Cache-Control: no-store`. |
+| Extension route groups | `services/api/src/profile/mount.ts`, `profile/extension.ts`, `packages/contracts/src/extension.ts` | The AI code (`ee/ask`), evidence packs (`ee/evidence`) and sign-in (`ee/auth`) hand the application route definitions. The application mounts them with the same checks as its own routes. An extension route must be GET or POST, sit under `/v1/` and declare `principal` (checked when the extension is loaded, `profile/extension.ts`, and again in `mount.ts`, which throws at start otherwise). A route that streams cannot also be idempotent (start refuses). |
+| Sign-in routes | `services/api/src/profile/sign-in-routes.ts` | Besides `GET /v1/auth/sign-in` (which sets the `nbx_pre` cookie, in `app.ts`) and `GET /v1/source-links/:ref` (a `302`), the only routes that set cookies or redirect. Fixed paths `^/v1/auth(/[a-z0-9][a-z0-9-]*)+$`, plus `POST /v1/me/password`. The answer is validated whole before it is sent, and a sign-in answer carries `Cache-Control: no-store`. |
 | Stubs | `services/api/src/app.ts` | Where an extension is not loaded or not configured, the application registers the same path itself and answers one fixed refusal: evidence routes answer `503 EVIDENCE_UNAVAILABLE` with a reason; `POST /v1/assistant/turns`, `GET /v1/assistant/investigations/:id/thread` and `POST .../thread/clear` answer `403 ACCESS_DENIED` with reason `ai-off`. |
-| Web files and fallback | `services/api/src/app.ts` | With `NEBURYX_WEB_ROOT` set, `@fastify/static` serves the build; any other GET or HEAD outside `/v1` answers `index.html` (or the sign-in entry page of the sign-in mode) with 200. An unknown path under `/v1` answers `404 NOT_FOUND` as JSON. |
+| Web files and fallback | `services/api/src/app.ts` | `@fastify/static` always serves the build (the root is `NEBURYX_WEB_ROOT`; the start refuses a root with no readable `index.html`); any other GET or HEAD outside `/v1` answers `index.html` (or the sign-in entry page of the sign-in mode) with 200. An unknown path under `/v1` answers `404 NOT_FOUND` as JSON. |
 
 There are 90 operations. `GET /healthz`, `GET /readyz`, `GET /v1/auth/sign-in`, the three `/v1/auth/oidc/*` routes and the three `/v1/auth/local/*` sign-in routes are `public`; every other route is `principal`.
 
 ### Route table
 
-The tables are generated by `routes-script.mjs` (plain Node, no dependencies; it reads `packages/contracts/openapi.json` and scans the route registrations in `services/api/src/app.ts` and every non-test file of `ee/*/src`, then diffs the two lists). The script's output on this commit: 90 operations in `openapi.json`, 90 routes registered in code, none registered in code and missing from `openapi.json`, none in `openapi.json` and not registered in code. The purpose phrases are written from the route code.
+The tables match `packages/contracts/openapi.json` and the route registrations in `services/api/src/app.ts` and `ee/*/src`: 90 operations, none registered and missing from `openapi.json`, none in `openapi.json` and not registered. The purpose phrases are written from the route code.
 
-Columns. **Caller**: the `config: { permission }` the route declares in code. `public` means no signed-in person is needed; `principal` means the request resolves to a person first (see Permissions below). **Guards and notes**: what the code enforces beyond that. `If-Match` and `Idempotency-Key` are required where stated (missing or malformed: `INVALID_REQUEST`). `expectedVersion` is a body field. "Mounted when" says what turns a route on. Roles do not yet limit which data a person can read: the role limits listed here are the only ones in code.
+Columns. **Caller**: the `config: { permission }` the route declares in code. `public` means no signed-in person is needed; `principal` means the request resolves to a person first (see Permissions below). **Guards and notes**: what the code enforces beyond that. `If-Match` and `Idempotency-Key` are required where stated (missing or malformed: `INVALID_REQUEST`). `expectedVersion` is a body field. "Mounted when" says what turns a route on. Roles do not limit which data a person can read: the role limits listed here are the only ones in code.
 
 #### Health and session
 
@@ -2527,7 +2522,7 @@ Columns. **Caller**: the `config: { permission }` the route declares in code. `p
 | GET | `/v1/agent/investigations/:id/runs/:runId/result` | Result of a run that ended with one | `principal` | Mounted when: agent available (`agent.available` in `GET /v1/ai/status`); otherwise 404 |
 | GET | `/v1/agent/plan` | The agent's fixed plan and run limits | `principal` | Mounted when: agent available (`agent.available` in `GET /v1/ai/status`); otherwise 404 |
 | GET | `/v1/investigations/:id/checked-list` | The saved checked list of an investigation | `principal` | Mounted when: wherever the AI code is loaded (a saved list stays readable with the agent off) |
-| POST | `/v1/investigations/:id/checked-lists` | Save a run's checked list to the investigation | `principal` | Mounted when: wherever the AI code is loaded (a saved list stays readable with the agent off) |
+| POST | `/v1/investigations/:id/checked-lists` | Save a run's checked list to the investigation | `principal` | Mounted when: only where the agent is available (the read of a saved list, `GET /v1/investigations/:id/checked-list`, follows the extension code and stays readable with the agent off) |
 
 #### Outside lookup and watchlists
 
@@ -2545,7 +2540,7 @@ The table covers every operation of the contract. These are served by the same p
 
 | What | Where in code | Note |
 |---|---|---|
-| `GET /*` and `HEAD /*` web build files | `services/api/src/app.ts` (`@fastify/static`, only when `NEBURYX_WEB_ROOT` is set) | Public by construction. Not in `openapi.json`. The permission test skips them (it asserts that no registered route url contains `*`). |
+| `GET /*` and `HEAD /*` web build files | `services/api/src/app.ts` (`@fastify/static`) | Public by construction. Not in `openapi.json`. The permission test skips them (it asserts that no registered route url contains `*`). |
 | Single-page fallback | not-found handler in `services/api/src/app.ts` | GET or HEAD outside `/v1` answers `index.html`, or the entry page of the sign-in mode, with 200. Not in `openapi.json`. |
 | `HEAD /healthz`, `HEAD /readyz`, `HEAD /v1/investigations`, `HEAD /v1/patterns` | Fastify | Fastify adds a HEAD route for a GET route unless the route sets `exposeHeadRoute: false`; these four do not set it. Not in `openapi.json`. |
 | `/v1/test/*` | `services/api/src/testing/error-routes.ts` (`registerErrorRoutes`) | Registered only by `errors.test.ts` and `contract.contract.test.ts`. Never registered by the application. |
@@ -2578,7 +2573,7 @@ Framework failures are mapped in `services/api/src/errors.ts`: any other 4xx (ma
 
 The message is chosen from the fixed tables by code and reason; nothing a source, a driver or a thrown error says reaches a response. Three tests hold this:
 
-- `packages/contracts/src/error-table.test.ts` runs `/MATCH|RETURN|WHERE|[A-Z]{2,}-\d+/` over the message of every code and every reason sentence (SOURCE_UNAVAILABLE, CONFLICT and the other reason tables).
+- `packages/contracts/src/error-table.test.ts` runs `/MATCH|RETURN|WHERE|[A-Z]{2,}-\d+/` over the message of every code and every reason sentence (`ERROR_TABLE`, `SOURCE_UNAVAILABLE_ENTRIES` and `CONFLICT_ENTRIES`; the other reason lists are not covered by it).
 - `services/api/src/errors.test.ts` ("sensitive text in a thrown error") mounts test routes that throw Cypher text and identifiers and checks the answer carries only the fixed message.
 - `services/api/src/response-sweep.test.ts` checks that no response holds a Neo4j element id.
 
@@ -2631,15 +2626,15 @@ All are 503 with `details.reason`, and `details.retryAfterMs` when the wait is k
 
 #### Other reasons
 
-| Code | Reasons (each has its own fixed sentence in `error-table.ts`) |
+| Code | Reasons (each has its own fixed sentence in `error-table.ts`, except `RATE_LIMITED` `busy`, `locked` and `throttled`, which answer the generic sentence) |
 |---|---|
 | `CONFLICT` (16) | `status-change-not-allowed`, `investigation-read-only` (adds `details.status`), `source-changed` (adds `details.sourceState`: `repointed` or `removed`), `pattern-name-taken`, `pattern-changed`, `pattern-unavailable`, `lookup-running` (retryable), `lookup-approval-expired` (adds `approvalMinutes`), `lookup-approval-used`, `lookup-changed`, `run-in-progress` (adds `runId`), `record-no-longer-valid`, `run-not-ended` (retryable), `already-saved` (adds `savedListId`, `savedAt`), `pack-id-taken` (retryable), `pack-binding-changed` |
 | `ACCESS_DENIED` (7) | `access-changed`, `export-source-changed`, `ai-off`, `summary-refused`, `export-not-allowed`, `pack-access-changed`, `pack-source-changed` |
 | `QUERY_BUDGET_EXCEEDED` (1) | `ranked-read-too-costly`, with `details.offer`: `narrow-relationship-types` or `unranked-expand`. A page size above a maximum answers this code with `details.maxPage` and no reason. Path reads add `maxHops` and `pathResultsCap`. |
-| `ASK_UNSUPPORTED` (1) | `not-in-this-edition` |
+| `ASK_UNSUPPORTED` (1) | `not-in-this-edition` (the name is historical: it means the extension code is not loaded in this process) |
 | `EVIDENCE_UNAVAILABLE` (4) | `not-in-this-edition`, `not-configured`, `key-not-configured`, `store-not-configured` |
 | `RATE_LIMITED` (3) | `busy`, `locked`, `throttled` (the sign-in routes); the per-source request limit answers with `details.retryAfterMs` and no reason |
-| `INVALID_REQUEST` (24) | `export-too-large`, `export-view-changed`, `pack-too-large`, `pattern-limit`, `pattern-personal-condition`, `file-query-text`, `file-query-intent`, `file-query-values`, `file-query-result`, `file-query-masked`, `continue-invalid`, `ai-notes-full`, `ai-notes-entry-too-large`, `lookup-entity-not-taken`, `lookup-nothing-to-send`, `lookup-approval-invalid`, `agent-source-mismatch`, `view-image-refused`, `password-too-short`, `password-too-long`, `password-too-common`, `code-not-correct`, `password-not-correct`, `enrolment-expired`, `sign-in-failed`. A plain validation failure carries no reason. |
+| `INVALID_REQUEST` (25) | `export-too-large`, `export-view-changed`, `pack-too-large`, `pattern-limit`, `pattern-personal-condition`, `file-query-text`, `file-query-intent`, `file-query-values`, `file-query-result`, `file-query-masked`, `continue-invalid`, `ai-notes-full`, `ai-notes-entry-too-large`, `lookup-entity-not-taken`, `lookup-nothing-to-send`, `lookup-approval-invalid`, `agent-source-mismatch`, `view-image-refused`, `password-too-short`, `password-too-long`, `password-too-common`, `code-not-correct`, `password-not-correct`, `enrolment-expired`, `sign-in-failed`. A plain validation failure carries no reason. |
 
 #### `details` fields
 
@@ -2671,7 +2666,7 @@ A source read is refused, and its result not returned, when its audit event cann
 | A person with no role on a route that does not declare `withoutRole` | `403 ACCESS_DENIED` | same file; only `GET /v1/me` and `POST /v1/auth/logout` declare `withoutRole` |
 | A request refused by the origin, proof or transport checks | `403 ACCESS_DENIED` | `identity/request-checks.ts`; see "Request checks" |
 
-Each refusal queues an `access.denied` audit event. With no `auth.mode` in the settings, the resolver returns the one local person, who has a role (administrator); there is no sign-in and the request checks below are off. Roles do not yet limit which data a person can read ([docs/identity.md](identity.md)): all three roles read every source. With single sign-on, a person with no mapped role has no role and reads nothing.
+Each refusal queues an `access.denied` audit event. With no `auth.mode` in the settings, the resolver returns the one local person, who has a role (administrator); there is no sign-in and the request checks below are off. Roles do not limit which data a person can read ([docs/identity.md](identity.md)): all three roles read every source. With single sign-on, a person with no mapped role has no role and reads nothing.
 
 #### Permission declarations
 
@@ -2765,7 +2760,7 @@ A missing or malformed key answers `INVALID_REQUEST`. An extension idempotent ro
 | Same key, same fingerprint, finished | The stored status and body are replayed with `Idempotent-Replay: true`. First the caller's access to the source is checked again (`ACCESS_DENIED` if lost) and the policy version must match (`CONFLICT` otherwise). A replay of a stored success records a `request.replay` audit event before it is sent. |
 | Same key, different fingerprint | `CONFLICT`. |
 | Same key while the first call is running | `CONFLICT`. A running row older than 15 minutes counts as abandoned and is taken over. |
-| What is stored | Success answers and 4xx application errors. Answers with status 500 or above, and `RATE_LIMITED`, are forgotten, so a retry runs again. |
+| What is stored | Success answers and 4xx application errors. Answers with status 500 or above, and `RATE_LIMITED`, are forgotten, so a retry runs again; the one exception is `POST /v1/investigations/:id/exports`, where a `RATE_LIMITED` answer is stored and replayed (`services/api/src/app.ts`). |
 | Not kept by route | `POST /v1/summary` does not keep a `failed` or `timeLimit` answer; `POST /v1/agent/investigations/:id/runs` forgets the key when its answer could not be stored. |
 
 #### Concurrency
@@ -2783,13 +2778,7 @@ Read limits (two reads per person, 32 per source, the wait for a slot) and the r
 
 #### Role limits in code
 
-These are the only places a role changes an answer (roles do not otherwise limit which data a person reads):
-
-| Role | Refused or reduced |
-|---|---|
-| Viewer (the `viewer` role) | `kind: "table-csv"` export create (`ACCESS_DENIED`, `export-not-allowed`, audited) and its download when the requester is now a Viewer (`access-changed`); `POST /v1/summary`, `POST /v1/investigations/:id/draft/ai-notes`, evidence pack capture, pack read and pack download (`ACCESS_DENIED`); evidence pack lists answer empty; assistant turns that go to a view answer, a meaning answer or the agent |
-
-The checks in `ee/ask` and `ee/evidence` are `principalRole !== 'administrator' && principalRole !== 'investigator'`, which refuses a viewer. The roles are `administrator`, `investigator` and `viewer` (`roleSchema`, `packages/contracts/src/me.ts`).
+The role checks are the table under [Roles](#roles). Nothing else in a route depends on the role; roles do not limit which data a person reads.
 
 #### Streaming
 
@@ -2805,16 +2794,16 @@ The route declares the `step` event and a time limit of 660,000 ms (`ASSISTANT_S
 
 #### Edition and availability
 
-`GET /v1/me` reports `edition` as `enterprise` only when `NEBURYX_PROFILE=enterprise` and the mapping sets `ai.preview: true`, otherwise `community` (`services/api/src/profile/switch.ts`, `start.ts`). Setting only one of the two makes the start refuse. The value gates no route ([docs/ai-preview.md](ai-preview.md)). The AI routes are present where `NEBURYX_ASK_API_KEY` (or `NEBURYX_ASK_API_KEY_FILE`) is set; `NEBURYX_ASK_ENABLED`, `NEBURYX_SUMMARY_ENABLED` and `NEBURYX_ASSISTANT_ENABLED` (`on` or `off`, default `on`) switch each feature, and `NEBURYX_AGENT_ENABLED` the agent. A switched-off feature answers `403 ACCESS_DENIED` with reason `ai-off`. Evidence packs need `NEBURYX_EVIDENCE_SIGNING_KEY_FILE` and `NEBURYX_EVIDENCE_STORE_DIR`; without them their routes answer `503 EVIDENCE_UNAVAILABLE` with a reason. `GET /v1/ai/status` reports what is available now.
+The value of `edition` in `GET /v1/me` gates no route ([The seams](#the-seams-and-how-ee-plugs-in), [docs/ai-preview.md](ai-preview.md)). The Ask, summary and assistant routes are present where `NEBURYX_ASK_API_KEY` (or `NEBURYX_ASK_API_KEY_FILE`) is set; `NEBURYX_ASK_ENABLED`, `NEBURYX_SUMMARY_ENABLED` and `NEBURYX_ASSISTANT_ENABLED` (`on` or `off`, default `on`) switch each feature, and `NEBURYX_AGENT_ENABLED` the agent. A switched-off feature answers `403 ACCESS_DENIED` with reason `ai-off`. Evidence packs need `NEBURYX_EVIDENCE_SIGNING_KEY_FILE` and `NEBURYX_EVIDENCE_STORE_DIR`; without them their routes answer `503 EVIDENCE_UNAVAILABLE` with a reason. `GET /v1/ai/status` reports what is available now.
 
 ## Cancellation and long-running work
 
-Every call that reads a source runs inside its request: there is no job table and no progress stream. A read is bounded by the source's transaction timeout (5 seconds by default, 10 at most; [query timeout](query-timeout.md)), by one request deadline of 10 seconds shared by all the reads of a request, and by the read slots described under [Configuration and operations](#configuration-and-operations).
+Every call that reads a source runs inside its request: there is no job table of the application and no server-sent progress stream; the assistant's turn streams its steps as NDJSON over the one request. A read is bounded by the source's transaction timeout (5 seconds by default, 10 at most; [query timeout](query-timeout.md)), by one request deadline of 10 seconds shared by all the reads of a request, and by the read slots described under [Configuration and operations](#configuration-and-operations).
 
 - **Cancel.** The browser aborts the request; the API sees the connection close before an answer was written. A read waiting for a slot leaves the queue; a running read has its session closed at once, with no rollback first, and ends as cancelled; the pages of a multi-type expansion not yet read are not read. The audit records the read as failed with the reason `cancelled`. The server-side transaction timeout is the guaranteed stop; no time is promised for the source to stop sooner ([Cancelling a request](cancellation.md), which lists what was tested and what was not).
 - **The driver does not retry.** A read runs in an explicit read transaction (`session.beginTransaction({ timeout })` on a session opened with `defaultAccessMode: READ`), not a managed `executeRead` function, because managed functions retry on transient errors and could double the cost of a timed-out query.
 - **Client state survives.** A cancelled or failed read leaves the loaded graph, filters and paging progress as they were; the cancellation suite checks the whole client state before and after ([`tools/cancellation-suite`](../tools/cancellation-suite/README.md)).
-- **Work that outlives a request** is of three kinds: the in-process maintenance tasks (see [Configuration and operations](#configuration-and-operations)), agent runs, which are server-side runs with their own record that the client polls (see [Agent runs](#agent-runs)), and the assistant's streamed turn (NDJSON over the one request). Nothing else is queued.
+- **Work that outlives a request** is of three kinds: the in-process maintenance tasks (see [Configuration and operations](#configuration-and-operations)), agent runs, which are server-side runs with their own record that the client polls (see [Agent runs](#agent-runs)), and the assistant's streamed turn (NDJSON over the one request). No other work outlives its request.
 
 ## Configuration and operations
 
@@ -2827,7 +2816,7 @@ Settings are environment variables, plus one mapping file named by `NEBURYX_CONF
 | `DATABASE_URL` | app role connection string, `postgres://` or `postgresql://` | required | `config.ts` |
 | `NEBURYX_HOST` | listen address | `127.0.0.1` (the image sets `0.0.0.0` and `NEBURYX_CONTAINER=true`) | `config.ts` |
 | `NEBURYX_PORT` | listen port, 1 to 65535 | `8080` | `config.ts` |
-| `NEBURYX_WEB_ROOT` | folder with the built web app; must hold a readable `index.html` | the image's `/app/web` | `config.ts`, `start.ts` |
+| `NEBURYX_WEB_ROOT` | folder with the built web app; must hold a readable `index.html` | `apps/web/dist` (the image sets `/app/web`) | `config.ts`, `start.ts` |
 | `NEBURYX_CONFIG` | the mapping file; unset means no sources | unset | `config.ts` |
 | `NEBURYX_CURSOR_KEY` | base64 of at least 32 bytes, for cursors | a random key per start | `config.ts`, `start.ts` |
 | `NEBURYX_EXPORT_DIR` | absolute folder for export files (made with mode 0700, files 0600) | `/data/exports` | `config.ts` |
@@ -2835,11 +2824,11 @@ Settings are environment variables, plus one mapping file named by `NEBURYX_CONF
 | `NEBURYX_LOOKUP_CONFIG` | file for external lookups | unset | `config.ts` |
 | `NEBURYX_DATABASE_CONNECT_TIMEOUT_MS` | database connect time, 1,000 to 120,000 | `10000` | `db/connect-timeout.ts` |
 | `NEBURYX_READINESS_LIMIT_MS` | time `/readyz` may take to ask Postgres, 500 to 60,000 | `2000` | `health/readiness.ts` |
-| `NEBURYX_CONTAINER` | `true` marks a container for the exposure warning | unset (set in the image) | `start.ts` |
-| `NEBURYX_PROFILE` | `community` or `enterprise`; any other value is refused. `enterprise` needs `ai.preview: true` in the mapping, and the reverse, or the start is refused. | `community` | `config.ts`, `start.ts` |
+| `NEBURYX_CONTAINER` | `true` marks a container for the exposure warning | unset (set in the image); `/.dockerenv` also counts as a container | `exposure.ts` |
+| `NEBURYX_PROFILE` | `community` or `enterprise`; any other value is refused. `enterprise` needs `ai.preview: true` in the mapping, and the reverse, or the start is refused. | `community` | `profile/switch.ts`, `start.ts` |
 | `NEBURYX_DEV` | `1` turns on dev reload; any other non-empty value is refused | unset | `config.ts` |
 | `DATABASE_MIGRATION_URL`, `DATABASE_APP_ROLE` | migration login and the app role to grant; read by `neburyx migrate` only | required there | `migrate/config.ts` |
-| Per-source login variables | the names come from `auth.usernameEnv` and `auth.passwordEnv` of each source in the mapping | none | `sources/credentials.ts` |
+| Per-source login variables | the names come from `auth.username_env` and `auth.password_env` of each source in the mapping | none | `sources/credentials.ts` |
 | Lookup login variable | named by `destination.credentialEnv` | none | lookup config |
 | Authenticator key | the variable named by `auth.totp_key_env` | none | identity extension |
 
@@ -2861,14 +2850,16 @@ Read in `services/api/src/audit/settings.ts`. On shutdown the audit queue gets 1
 
 ### AI and evidence settings
 
-AI features start where a provider key is set. Evidence packs start with their own two settings. Neither depends on `NEBURYX_PROFILE`.
+Ask, the summary and the assistant start where a provider key is set; the agent needs no key. Evidence packs start with their own two settings. None depends on `NEBURYX_PROFILE`.
 
 | Setting | Meaning | Default |
 |---|---|---|
-| `NEBURYX_ASK_API_KEY` or `NEBURYX_ASK_API_KEY_FILE` | provider key; with none, no AI feature starts and a bad on/off value is ignored | unset |
+| `NEBURYX_ASK_API_KEY` or `NEBURYX_ASK_API_KEY_FILE` | provider key; with none, Ask, the summary and the assistant do not start and a bad on/off value is ignored | unset |
 | `NEBURYX_ASK_ENABLED`, `NEBURYX_SUMMARY_ENABLED`, `NEBURYX_ASSISTANT_ENABLED` | `on` or `off`, read only when a key is set | `on` |
 | `NEBURYX_AGENT_ENABLED` | `on`, `off`, or unset; unset loads the extension but leaves the agent to its own checks | unset |
 | `NEBURYX_ASK_PROVIDER` | only `anthropic` | `anthropic` |
+| `NEBURYX_ASK_CLASSIFICATION_MODEL` | model Ask's classifier calls | `claude-haiku-5-5` |
+| `NEBURYX_ASK_MAPPING_FOLDER` | absolute path of the operator's Ask folder; required when Ask is on | unset |
 | `NEBURYX_ASK_TIMEOUT_MS` | 1,000 to 600,000 | `60000` |
 | `NEBURYX_ASK_MAX_RETRIES` | 0 to 5 | `0` |
 | `NEBURYX_ASK_MAX_TOKENS` | 1 to 32,768 | `8192` |
@@ -3006,7 +2997,7 @@ A source whose address, database, login names or mapping changed is marked `unkn
 
 ### Neo4j versions
 
-The gate accepts server product `Neo4j Kernel`, versions `5.26.x` and `2026.x.y` (`gate/templates/capabilities.ts`). Any other version is refused with "The server version is not on the support matrix." The mapping guide names Neo4j 5.26 LTS and 2026 releases.
+The gate accepts server product `Neo4j Kernel`, versions `5.26.x` and `2026.x.y` (`gate/templates/capabilities.ts`). Any other version makes the source check report `warn` and the source `degraded`, with the reason "The server version is not on the support matrix."; the mapping, degree and write-probe checks are then skipped. Reads are not refused by version. The mapping guide names Neo4j 5.26 LTS and 2026 releases.
 
 Tested by hand and in the benchmarks: Neo4j Enterprise 5.26.32 and 5.26.33 with `neo4j-driver` 6.3.0. The Neo4j suites need an Enterprise server you own and are not in CI. [query-timeout](query-timeout.md) lists what was not verified: a proxy or load balancer, AuraDB, a cluster, 2026.x through the product, Community through the product, and load beyond the read limit.
 
@@ -3014,7 +3005,7 @@ Tested by hand and in the benchmarks: Neo4j Enterprise 5.26.32 and 5.26.33 with 
 
 Only these runs exist ([docs/benchmarks](benchmarks/README.md)). Each is one run on one server.
 
-- **Supernode paging** ([supernode](benchmarks/supernode.md)): Neo4j 5.26.32 Enterprise, page size 25, measured before the read slots existed. Worst p95 is 1,480 ms at 100,000 relationships, and the stated target (p95 under 3,000 ms) is met. The first dated page at 100,000 relationships: p50 891 ms, p95 1,096 ms; at 10,000: p50 106 ms, p95 126 ms; at 1,000: p50 44.6 ms, p95 343 ms. The degree preview (labelled `lowerBound`): p50 33.8, 34.5 and 45.1 ms at 1,000, 10,000 and 100,000. A cancel aborted 20 of 20 running reads at each size. Each page matches every relationship of its type before it cuts, so cost grows with size. The cold first request took 1,530 ms.
+- **Supernode paging** ([supernode](benchmarks/supernode.md)): Neo4j 5.26.32 Enterprise, page size 25, measured without read slots (an earlier build). Worst p95 is 1,480 ms at 100,000 relationships, and the stated target (p95 under 3,000 ms) is met. The first dated page at 100,000 relationships: p50 891 ms, p95 1,096 ms; at 10,000: p50 106 ms, p95 126 ms; at 1,000: p50 44.6 ms, p95 343 ms. The degree preview (labelled `lowerBound`): p50 33.8, 34.5 and 45.1 ms at 1,000, 10,000 and 100,000. A cancel aborted 20 of 20 running reads at each size. Each page matches every relationship of its type before it cuts, so cost grows with size. The cold first request took 1,530 ms.
 - **Filtered, ranked and counted reads** (same file, Neo4j 5.26.33), at 100,000 relationships: baseline p50 434 ms, p95 473 ms; ranked by a neighbor property, highest first, p50 560 ms, p95 821 ms; a selective filter p50 196 ms, p95 214 ms; an exact count p50 59 to 67 ms. `ranked_read_max_neighbors` defaults to 100,000 and a ranked read above it is refused before it reads ([ranked-read](benchmarks/ranked-read.md)).
 - **Durable audit on reads** ([audit-durable-read](benchmarks/audit-durable-read.md)): 32 reads at once and no source delay. Grouped durable writes (defaults 2 ms and 64 rows) p50 18.46 ms, p95 22.45 ms, 1,720 requests a second; queued writes p50 1.28 ms, p95 2.62 ms, 19,831 requests a second. With a 5 ms source delay: grouped p50 24.21 ms, p95 63.98 ms, 1,112 requests a second; queued p50 22.62 ms, p95 25.01 ms, 1,404 requests a second.
 - **AI reads next to manual reads** ([ai-runtime](benchmarks/ai-runtime.md)): a manual expand alone has a median of 60 ms and p95 of 100 ms. With 48 AI requests and `NEBURYX_AI_MAX_SLOT_SHARE` at 0.5 it is the same; without the share it is 780 ms and 1,300 ms.
@@ -3029,7 +3020,7 @@ Not measured: Neo4j 2026.x, other editions, concurrent readers beyond these runs
 | Writing to the customer graph | Sessions open with access mode `READ`; the only write is the opt-in write probe, which always rolls back and has no route | `services/api/src/sources/` is the only code that imports the driver; the architecture check on the write probe |
 | A read around the gate | One adapter seam, called only by the gate | Architecture check "No way around the gate" |
 | Prompt injection through a question or graph data | Ask reads the model's reply as one JSON object with an intent of the operator's folder and text entities, refuses anything else with a fixed sentence, and passes the entities to the source only as parameters; the answer is built by the server from the result; no tool executes code | `ee/ask`; `tools/ask-safety-suite` (an instruction typed into a question runs nothing; a reply that does not fit is refused) |
-| Restricted data sent to a model | What each AI feature sends is fixed by its code and listed under [AI features](#ai-features-ask-case-summary-and-the-assistant); property values reach the provider only for the summary and the assistant, masked as the person asked, and no setting withholds them; every call is audited and refused before it is made when its audit record cannot be stored | `ee/ai-runtime`; the safety and summary suites pin the exact input the provider receives |
+| Restricted data sent to a model | What each AI feature sends is fixed by its code and listed under [AI features](#ai-features-ask-case-summary-and-the-assistant); property values reach the provider only for the summary and the assistant, masked as the person asked, and no setting withholds them; every call is audited before its answer is released, and an answer whose record cannot be stored is discarded | `ee/ai-runtime`; the safety and summary suites pin the exact input the provider receives |
 | Cursor tampering or replay | Cursors are HMAC-SHA256 signed, expire after 30 minutes and bind source, person, sort, filters and template version; any mismatch is `CURSOR_INVALIDATED` | `services/api/src/gate/` (cursor codec) |
 | Source overload by supernodes | Degree probes before any expansion, page and hop ceilings, transaction timeouts, per-person and per-source read slots, a request rate limit and a circuit breaker; all per process | `services/api/src/seams/`, `services/api/src/rate/`; `tools/concurrency-suite`, the supernode suite |
 | Personal data in a view or export | `mask: true` masks the mapping's `pii` fields in the gate's redact stage, in properties and titles; a keyed reference never carries its value | `services/api/src/gate/redact/`; masking is the person's choice, not access control ([Masking](#masking)) |
@@ -3093,19 +3084,19 @@ The list below is the whole of it. None of these exists in the code, the migrati
 **Deployment and operation**
 
 - A worker, scheduler or Ask process role: the one server process also runs the job queue, the source checks and Ask.
-- Valkey, Redis or any shared cache or coordination store: read slots, the circuit breaker, request limits, the result caches and sign-ins in progress are per process, in memory. Several API copies do not share them, and the product is documented for one API process.
+- Valkey, Redis or any shared cache or coordination store: read slots, the circuit breaker, request limits, the result caches and sign-ins in progress are per process, in memory. Several API copies do not share them, and one API process is required where sign-in is on.
 - A load balancer, a Helm chart or Kubernetes manifests: the install shapes are Docker Compose files.
 - An object store: exports and evidence packs are files in a local folder.
 - TLS in the API, and TLS settings for Postgres.
 - A metrics endpoint, Prometheus export, OpenTelemetry traces or metrics, or a diagnostics bundle.
-- A job table, progress stream (server-sent events) or schema-drift banner.
+- An application job table, a server-sent-events progress stream or a schema-drift banner.
 - An editor for the mapping in the browser: the mapping is a file the operator changes.
 
 **Identity and access**
 
 - SAML, bearer tokens, API keys and service accounts: single sign-on is OpenID Connect only, and every API call is made under a browser session.
-- Source grants, per-person or per-team access to a source, a sensitive-properties grant, and shares of investigations, views, exports or packs. The oversight exception (an administrator reading another person's investigation) does not exist.
-- An admin console and any `/v1/admin/*` route, alerts and alert routes, and a command that changes a role.
+- Source grants, per-person or per-team access to a source, a sensitive-properties grant, and shares of investigations, views, exports or packs. An administrator cannot read another person's investigation.
+- An admin console and any `/v1/admin/*` route, alert rules and alert routes, and a command that changes a role.
 - Policy-aware masking or counts: no role policy masks or hides anything; the only masking is the request flag.
 - Signed or expiring deep links.
 
@@ -3115,7 +3106,7 @@ The list below is the whole of it. None of these exists in the code, the migrati
 
 **Data and API**
 
-- Tables that do not exist: `source_grants`, `source_limits`, `investigation_shares`, `settings`, `jobs`, `audit_seals`, `template_defs`, `alert_rules`, `alert_runs`, `channel_checks` and `pattern_shares`.
+- A table for grants, shares, settings, jobs, alerts or audit seals.
 - Admin-approved, signed or config-added query templates; any field that accepts query text; natural-language-to-Cypher.
 - A pagination of `GET /v1/sources` and `GET /v1/watchlists`; CORS headers.
 
