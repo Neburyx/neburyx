@@ -96,9 +96,9 @@ You can run the script again against this throwaway database: it merges every no
 ```bash
 { [ -e neburyx.yaml.before ] || { cp config/neburyx.yaml neburyx.yaml.before.part && mv neburyx.yaml.before.part neburyx.yaml.before; }; } \
   && curl -fsSL -o config/neburyx.yaml https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/domain-packs/$PACK/neburyx.yaml \
-  && ( umask 077; touch source.env && T=$(mktemp ./.env.XXXXXX) \
+  && ( umask 077; T=; touch source.env && T=$(mktemp ./.env.XXXXXX) \
     && { awk '!/^DEMO_NEO4J_/' source.env > "$T" && printf 'DEMO_NEO4J_USER=neo4j\nDEMO_NEO4J_PASSWORD=%s\n' "$NEO4J_PW" >> "$T" && mv "$T" source.env; } \
-    || { [ -z "${T:-}" ] || rm -f "$T"; false; } ) \
+    || { [ -z "$T" ] || rm -f "$T"; false; } ) \
   && docker compose up --wait --force-recreate api
 ```
 
@@ -175,9 +175,9 @@ Then put the sample mapping back, remove the demo login from `source.env` (and, 
 
 ```bash
 cp neburyx.yaml.before config/neburyx.yaml \
-  && ( umask 077; touch source.env && T=$(mktemp ./.env.XXXXXX) \
+  && ( umask 077; T=; touch source.env && T=$(mktemp ./.env.XXXXXX) \
     && { awk '!/^(DEMO_NEO4J_|NEBURYX_ASK_|NEBURYX_SUMMARY_TOKEN_KEY_FILE=)/' source.env > "$T" && mv "$T" source.env; } \
-    || { [ -z "${T:-}" ] || rm -f "$T"; false; } ) \
+    || { [ -z "$T" ] || rm -f "$T"; false; } ) \
   && docker compose up --wait --force-recreate api \
   && docker rm -fv "$GRAPH" \
   && rm -f demo-data.cypher neburyx.yaml.before

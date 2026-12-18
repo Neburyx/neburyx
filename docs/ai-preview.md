@@ -49,14 +49,13 @@ The agent's plan run calls no model. The assistant's own agent turn (see [The ag
    NEBURYX_ASK_API_KEY=<your Anthropic API key>
    ```
 
-   Or without an editor, and without the key appearing on the screen or in the shell history: the first line reads it silently, the second (which does nothing if nothing was entered or the input ended early) replaces any earlier key line in `source.env` with this one, leaves the file as it was if anything fails, and works in a private temporary file of its own (`.env.XXXXXX`, made by `mktemp`) that it removes on failure, and the third forgets the key:
+   Or without an editor, and without the key appearing on the screen or in the shell history. The block below runs in a subshell, so the key is forgotten when it ends and a failure shows as the block's exit status. It reads the key silently; it does nothing if nothing was entered or the input ended early; otherwise it replaces any earlier key line in `source.env` with this one, working in a private temporary file of its own (`.env.XXXXXX`, made by `mktemp`) that it removes on failure, and it leaves `source.env` as it was if anything fails:
 
    ```bash
-   printf 'Paste your Anthropic key, then press Enter (nothing is shown): '; read -rs KEY; read_ok=$?; echo
-   [ "$read_ok" -eq 0 ] && [ -n "$KEY" ] && ( umask 077; touch source.env && T=$(mktemp ./.env.XXXXXX) \
-  && { awk '!/^NEBURYX_ASK_API_KEY=/' source.env > "$T" && printf 'NEBURYX_ASK_API_KEY=%s\n' "$KEY" >> "$T" && mv "$T" source.env; } \
-  || { [ -z "${T:-}" ] || rm -f "$T"; false; } )
-   unset KEY read_ok
+   ( printf 'Paste your Anthropic key, then press Enter (nothing is shown): '; read -rs KEY; read_ok=$?; echo
+     [ "$read_ok" -eq 0 ] && [ -n "$KEY" ] && ( umask 077; T=; touch source.env && T=$(mktemp ./.env.XXXXXX) \
+       && { awk '!/^NEBURYX_ASK_API_KEY=/' source.env > "$T" && printf 'NEBURYX_ASK_API_KEY=%s\n' "$KEY" >> "$T" && mv "$T" source.env; } \
+       || { [ -z "$T" ] || rm -f "$T"; false; } ) )
    ```
 
    The key is then in `source.env` only. You can run these lines again with another key: the new line replaces the old one.

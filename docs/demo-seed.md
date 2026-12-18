@@ -18,9 +18,9 @@ docker exec -i "$GRAPH" cypher-shell -u neo4j -p "$NEO4J_PW" < demo-data.cypher 
 4. Write the login and apply the mapping (the commands of step 4 without the download), then go on with step 4's check:
 
 ```bash
-( umask 077; touch source.env && T=$(mktemp ./.env.XXXXXX) \
+( umask 077; T=; touch source.env && T=$(mktemp ./.env.XXXXXX) \
     && { awk '!/^DEMO_NEO4J_/' source.env > "$T" && printf 'DEMO_NEO4J_USER=neo4j\nDEMO_NEO4J_PASSWORD=%s\n' "$NEO4J_PW" >> "$T" && mv "$T" source.env; } \
-    || { [ -z "${T:-}" ] || rm -f "$T"; false; } ) \
+    || { [ -z "$T" ] || rm -f "$T"; false; } ) \
   && docker compose up --wait --force-recreate api
 ```
 
