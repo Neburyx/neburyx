@@ -1,103 +1,185 @@
 # Install Neburyx Community
 
-This guide installs Neburyx Community on your own machine with Docker Compose, connects it to your own Neo4j with a read-only login, and covers the operations that follow: rotating a login, retention, upgrading and rolling back. To try it first with no graph of your own, use the [demo environment](../deploy/demo/README.md).
+This guide puts Neburyx Community on your own machine with Docker Compose and connects it to your own Neo4j with a read-only login. It also covers what comes after: rotating a login, retention, upgrading and rolling back.
 
-Every command runs from `deploy/compose` in the repository unless it says otherwise.
+## Which path do I take?
+
+Pick one. The first path needs a clone of the repository; the second does not.
+
+| Path | Who it is for | What it needs | How long |
+|---|---|---|---|
+| **A. Try the demo** on synthetic data | Anyone who wants to see Neburyx work before connecting a graph of their own | Docker, `git` and `openssl`, and **a clone of the repository**: the demo builds its graph loader from it | The release checks hold the build and start to 15 minutes; a start with everything already downloaded took about 35 seconds in our runs |
+| **B. Install on my own Neo4j**, no clone | An analyst or an administrator who has a Neo4j 5 server and a read-only login for it | Docker, `curl` and `openssl`; a Neo4j 5 server; **no clone** | Under a minute once the two images are on your machine; the download depends on your connection |
+| **C. Build from source** | A developer, or a team that builds its own image | Docker, `git` and `openssl`; the clone | The image build took about 40 seconds in one measured run, then the same start as path B |
+
+- **Path A:** follow the [Quickstart in the README](../README.md#quickstart), or the [demo README](../deploy/demo/README.md). This guide does not repeat it.
+- **Path B:** go on to [Install without cloning the repository](#install-without-cloning-the-repository).
+- **Path C:** go on to [Build from source](#build-from-source).
+
+## Words used in this guide
+
+- **Source:** one Neo4j database that Neburyx reads. It is named in the mapping.
+- **Mapping:** the file `neburyx.yaml` that says where your Neo4j is and what the labels and properties of your graph mean. It holds no password.
+- **Gate:** the one checkpoint that every read of your Neo4j goes through. It checks, limits and records the read, and it runs only built-in templates and the read-only queries you write in your own mapping folder.
+- **Domain pack:** a ready-made mapping for one kind of graph (for example banking fraud), kept in [`domain-packs`](../domain-packs/README.md). You can copy one and change it.
+- **Investigation:** one saved piece of work on one source: the entity you started from, what you loaded, your filters and your notes.
+- **Compose folder:** the folder that holds `compose.yaml`. It is `neburyx-install` on path B and `deploy/compose` of the clone on path C. **Every command in this guide runs in the Compose folder** unless its step names another folder.
 
 ## What you need
 
-- Docker Engine 28 or later with Docker Compose 2.24 or later (`docker version`, `docker compose version`). With an older Engine, other machines on the same network segment can reach a port published on `127.0.0.1`. The settings files in this guide are optional files, which older Compose versions refuse.
-- A Neo4j 5 server and a login for it (see [Connect your Neo4j](#connect-your-neo4j)).
+- Docker Engine 28 or later with Docker Compose 2.24 or later. Check with `docker version` and `docker compose version`. With an older Engine, other machines on the same network segment can reach a port published on `127.0.0.1`. The settings files in this guide are optional files, which older Compose versions refuse.
+- `openssl`, to make random passwords. macOS and most Linux systems have it. On Windows, use WSL, or make the values by hand as [the copy-and-paste page](compose-template.md) says.
+- Path B: `curl` (the same systems have it). Without it, use [the copy-and-paste page](compose-template.md). Path C: `git`.
+- A Neo4j 5 server and a login for it, for the step [Connect your Neo4j](#connect-your-neo4j). You can install and start Neburyx first with no source and add the source afterwards.
 - Port 8080 free on this machine, or another port that you set as `NEBURYX_PORT`.
 - A mapping file that describes your graph. [The domain packs](../domain-packs/README.md) explain how to write one.
 
-Get the repository's files:
+This guide was checked on macOS with Docker Desktop. It was not tried on Windows.
+
+## Install without cloning the repository
+
+Path B. You download four small files, write one settings file, and Compose pulls the published image `ghcr.io/neburyx/neburyx` at tag `0.2.0`. The files are those of the release `v0.2.0`, so they match that image.
+
+### Step 1. Download the files
+
+**Run in:** any folder where you want the install to live, for example your home folder. The block makes a folder called `neburyx-install` and leaves you inside it.
+
+```bash
+mkdir -p neburyx-install/initdb neburyx-install/config && cd neburyx-install
+curl -fsSLO https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/deploy/compose/compose.yaml
+curl -fsSL -o initdb/10-roles.sh https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/deploy/compose/initdb/10-roles.sh
+curl -fsSL -o config/neburyx.yaml https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/deploy/compose/config/neburyx.example.yaml
+chmod +x initdb/10-roles.sh
+ls -R
+```
+
+**You should see** the three files and nothing else (the layout of `ls` differs between systems):
+
+```text
+compose.yaml
+config
+initdb
+
+./config:
+neburyx.yaml
+
+./initdb:
+10-roles.sh
+```
+
+What each file is: `compose.yaml` starts the database and the app; `initdb/10-roles.sh` makes the database's two roles the first time it starts; `config/neburyx.yaml` is the mapping, here the sample with no source. The `chmod` line is needed: without it the database does not start (see [If something goes wrong](#if-something-goes-wrong)). The reference list of every setting, `.env.example`, is at `https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/deploy/compose/.env.example`; you do not need it to start.
+
+**If you cannot use `curl`** (for example on Windows without WSL), open [the copy-and-paste page](compose-template.md), save its first four blocks as files with the names it gives, and go on to step 2 or, for the `.env` file, fill in its fourth block by hand.
+
+### Step 2. Write the settings file
+
+**Run in:** the Compose folder, `neburyx-install`. The block above left you there; if you opened a new terminal, run `cd neburyx-install` first.
+
+This one command makes `.env` with random passwords and a cursor key, and names the published image:
+
+```bash
+[ -e .env ] && echo ".env exists; not overwritten" || ( umask 077; cat > .env <<EOF
+NEBURYX_DB_ADMIN_PASSWORD=$(openssl rand -hex 24)
+NEBURYX_DB_MIGRATION_PASSWORD=$(openssl rand -hex 24)
+NEBURYX_DB_APP_PASSWORD=$(openssl rand -hex 24)
+NEBURYX_CURSOR_KEY=$(openssl rand -base64 32)
+NEBURYX_IMAGE=ghcr.io/neburyx/neburyx
+NEBURYX_TAG=0.2.0
+EOF
+)
+```
+
+**You should see** nothing printed, and a new file `.env` in the folder. If it prints `.env exists; not overwritten`, a `.env` is already there and was left as it is.
+
+The command refuses to touch a `.env` that already exists: Postgres sets its role passwords only when its volume is first made, so new passwords written over a running install would lock the app out of its own database, and a new cursor key would make open pages say "Start again". Changing a password after the first start is not done by this command. Never commit `.env`.
+
+The cursor key signs the cursors of paged lists. Keep the same key across restarts: with it, a page that a person has open can still load its next page after the API restarts; without it, that page says "Start again", and, with the AI features on, the keyed hashes of the parameters in the audit events of Ask runs differ from one start to the next, so two runs of one question cannot be matched across a restart. Never commit it.
+
+### Step 3. Start it
+
+**Run in:** the Compose folder.
+
+```bash
+docker compose up --wait
+```
+
+The first start downloads two images, `ghcr.io/neburyx/neburyx:0.2.0` and `postgres:16.15`, so it takes longer than the next ones.
+
+**You should see** a lot of log lines, then the command returns to your prompt. The last lines say `Container neburyx-api-1 Healthy`. During a first start the database may print a line that begins `ERROR:  relation "graphile_worker.migrations" does not exist`; it belongs to the first migration and is not a problem. Check that the command succeeded with `echo $?`, which prints `0`.
+
+`up` stops before the database or the app starts if a password or the cursor key is missing or breaks its rule: the error at the end of its output names the service that failed. If `up` stops with an error that names a service after a setting, for example `service "NEBURYX_CURSOR_KEY-base64-of-at-least-32-bytes" didn't complete successfully`, run `docker compose logs NEBURYX_CURSOR_KEY-base64-of-at-least-32-bytes` with that service's name: it says what is wrong with the setting and how to make a valid one. Those services run once and then show as `Exited (0)` in `docker ps -a`: that is normal.
+
+### Step 4. Check that it is ready
+
+**Run in:** any folder.
+
+```bash
+curl http://127.0.0.1:8080/readyz
+```
+
+**You should see** `{"status":"ready","checks":{"database":"ok","migrations":"ok"},"sources":{"reachable":0,…` and so on. Then open `http://127.0.0.1:8080` in a browser. With the `sources: []` mapping you downloaded, the page is titled "Investigations", carries the tag "No sign-in", says "No source connected" and "No investigations yet". Nothing is wrong: the next sections add your source. If you set `NEBURYX_PORT`, use that port in both places.
+
+## Build from source
+
+Path C. You clone the repository, build the image yourself and run it with the same compose file.
+
+**Run in:** any folder where you want the clone to live. This makes a folder called `neburyx`:
 
 ```bash
 git clone https://github.com/Neburyx/neburyx neburyx
 cd neburyx
 ```
 
-## Get the image
+**Run in:** `neburyx`, the repository root. This builds the image and names it `neburyx`:
 
-Use the published image or build your own; do one of the two.
+```bash
+docker build -f deploy/docker/Dockerfile -t neburyx .
+docker image ls neburyx
+```
 
-- **The published image: no build step.** It is `ghcr.io/neburyx/neburyx`. In the next section, write `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.2.0` in `.env` in place of `NEBURYX_TAG=local`.
-- **Build it from the repository,** from its root:
+**You should see** build output, then a table with one row whose repository is `neburyx` and whose tag is `latest`. The build took about 40 seconds in one measured run.
 
-  ```bash
-  docker build -f deploy/docker/Dockerfile -t neburyx:local .
-  ```
+**Run in:** `neburyx`. This goes to the Compose folder of the clone, makes the mapping file (git ignores it, so your mapping is never committed) and writes the settings file:
 
-  You set the tag `local` as `NEBURYX_TAG` in the next section. Each version you build later gets its own tag.
+```bash
+cd deploy/compose
+cp config/neburyx.example.yaml config/neburyx.yaml
+[ -e .env ] && echo ".env exists; not overwritten" || ( umask 077; cat > .env <<EOF
+NEBURYX_DB_ADMIN_PASSWORD=$(openssl rand -hex 24)
+NEBURYX_DB_MIGRATION_PASSWORD=$(openssl rand -hex 24)
+NEBURYX_DB_APP_PASSWORD=$(openssl rand -hex 24)
+NEBURYX_CURSOR_KEY=$(openssl rand -base64 32)
+EOF
+)
+```
 
-Without `NEBURYX_TAG` in `.env`, Compose uses the tag `latest` and looks for an image called `neburyx:latest`, which neither choice above makes.
+The settings file names no image: Compose then runs the image `neburyx` at the tag `latest`, which is the one you just built. The same refusal to overwrite a `.env` holds as in path B, for the same reason, and the same cursor-key rule.
 
-## Install
+To fill `.env` in by hand instead of the command above, run `cp .env.example .env` and `chmod 600 .env` in the Compose folder, then make the values with `openssl rand -hex 24` (run it three times, one for each password; letters and digits only, because the passwords are put into connection strings) and `openssl rand -base64 32` (the cursor key). Leave `NEBURYX_IMAGE` and `NEBURYX_TAG` commented out, as the file has them.
 
-1. Make the mapping file:
+Then run steps 3 and 4 of path B above, in `neburyx/deploy/compose`. Without the build, or with the image under another name, Compose says it cannot find `neburyx:latest`.
 
-   ```bash
-   cd deploy/compose
-   cp config/neburyx.example.yaml config/neburyx.yaml
-   ```
-
-   Git ignores it, so your mapping is never committed.
-
-2. Write the settings file. This one command makes `.env` with random passwords and a cursor key, and sets the tag `local` that building the image above makes (with the published image, write its two lines in place of `NEBURYX_TAG=local`):
-
-   ```bash
-   [ -e .env ] && echo ".env exists; not overwritten" || ( umask 077; cat > .env <<EOF
-   NEBURYX_DB_ADMIN_PASSWORD=$(openssl rand -hex 24)
-   NEBURYX_DB_MIGRATION_PASSWORD=$(openssl rand -hex 24)
-   NEBURYX_DB_APP_PASSWORD=$(openssl rand -hex 24)
-   NEBURYX_CURSOR_KEY=$(openssl rand -base64 32)
-   NEBURYX_TAG=local
-   EOF
-   )
-   ```
-
-   The command refuses to touch a `.env` that already exists: Postgres sets its role passwords only when its volume is first made, so new passwords written over a running install would lock the app out of its own database, and a new cursor key would make open pages say "Start again". Changing a password after the first start is not done by this command. Never commit `.env`.
-
-   To fill it in by hand instead of the command above, run `cp .env.example .env` and `chmod 600 .env`, then make the values with `openssl rand -hex 24` (run it three times, one for each password; letters and digits only, because the passwords are put into connection strings) and `openssl rand -base64 32` (the cursor key). Also add the image line or lines: `NEBURYX_TAG=local` for the image you built, or `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.2.0` for the published one. The line is required: the sample file leaves it commented out, and Compose then looks for `neburyx:latest`.
-
-   The cursor key signs the cursors of paged lists. Keep the same key across restarts: with it, a page that a person has open can still load its next page after the API restarts; without it, that page says "Start again", and, with the AI features on, the keyed hashes of the parameters in the audit events of Ask runs differ from one start to the next, so two runs of one question cannot be matched across a restart. Never commit it.
-
-3. Start it:
-
-   ```bash
-   docker compose up --wait
-   ```
-
-   `up` stops before the database or the app starts if a password or the cursor key is missing or breaks its rule: the error at the end of its output names the service that failed. If `up` stops with an error that names a service after a setting, for example `service "NEBURYX_CURSOR_KEY-base64-of-at-least-32-bytes" didn't complete successfully`, run `docker compose logs NEBURYX_CURSOR_KEY-base64-of-at-least-32-bytes` with that service's name: it says what is wrong with the setting and how to make a valid one.
-
-4. Check that it is ready:
-
-   ```bash
-   curl http://127.0.0.1:8080/readyz
-   ```
-
-   It answers `{"status":"ready",…}`. Open `http://127.0.0.1:8080` in a browser. With the `sources: []` mapping you copied there are no sources yet; the next sections add one.
+To run the published image from a clone instead, skip the build and add `NEBURYX_IMAGE=ghcr.io/neburyx/neburyx` and `NEBURYX_TAG=0.2.0` to `.env`.
 
 ## Loopback only
 
 The install publishes the API on `127.0.0.1` only: other machines cannot reach it, and Postgres publishes nothing. As shipped the app has no sign-in, so **do not change the published address**. [Set up sign-in](identity.md) turns sign-in on, on a fresh application database. Neburyx cannot see how Docker publishes its port, so it cannot warn you if you change it.
 
-Confirm it:
+Confirm it. **Run in:** the Compose folder.
 
 ```bash
 docker compose port api 8080
 ```
 
-It prints `127.0.0.1:8080` (or your `NEBURYX_PORT`). Any other address, such as `0.0.0.0`, means the app is open to your network: run `docker compose down`, put the compose file back as shipped and start again.
+**You should see** `127.0.0.1:8080` (or your `NEBURYX_PORT`). Any other address, such as `0.0.0.0`, means the app is open to your network: run `docker compose down`, put the compose file back as shipped and start again.
 
 ## Connect your Neo4j
 
-A source is one Neo4j database, named in the mapping file. Neburyx reads it and never writes to it.
+A source is one Neo4j database, named in the mapping file. Neburyx reads it and never writes to it. Everything in this section runs in the Compose folder. You can do it after the install above has started with no source, and the install stays up while you do it.
 
 ### The mapping file
 
-Edit `config/neburyx.yaml`, or keep your mapping in another folder and set `NEBURYX_CONFIG_DIR` in `.env` to that folder; the file in it must be called `neburyx.yaml`. The folder is mounted read-only. [The domain packs](../domain-packs/README.md) describe how to write the mapping. This is the smallest one that loads:
+Open `config/neburyx.yaml` in the Compose folder with a text editor and replace its `sources: []` line with the block below (change the names to yours), or keep your mapping in another folder and set `NEBURYX_CONFIG_DIR` in `.env` to that folder; the file in it must be called `neburyx.yaml`. The folder is mounted read-only. [The domain packs](../domain-packs/README.md) describe how to write the mapping. This is the smallest one that loads:
 
 ```yaml
 sources:
@@ -116,7 +198,7 @@ sources:
 
 ### The source login
 
-Put the two variables in a file named `source.env` next to `.env`. The command adds to the file, so that nothing already in it is lost; if it already holds these names, edit them instead:
+**Run in:** the Compose folder. Put the two variables in a file named `source.env` next to `.env`. The command adds to the file, so that nothing already in it is lost; if it already holds these names, edit them instead:
 
 ```bash
 ( umask 077; touch source.env ) && chmod 600 source.env && cat >> source.env <<'EOF'
@@ -126,13 +208,13 @@ MY_GRAPH_PASSWORD=replace-with-the-password
 EOF
 ```
 
-Never commit it (git ignores it). `docker compose config` prints the values of this file once it exists, so never paste or share its output. Apply the change:
+Never commit it (git ignores it in a clone). `docker compose config` prints the values of this file once it exists, so never paste or share its output. Apply the change:
 
 ```bash
 docker compose up --wait
 ```
 
-`GET /v1/sources` on the API lists the source. If `source.env` is missing, or a variable it needs is not set, the API still starts, logs `source.credentials_missing` for that source and does not read it.
+**You should see** the `api` service restart and the command return to your prompt. `curl http://127.0.0.1:8080/v1/sources` then lists the source. If `source.env` is missing, or a variable it needs is not set, the API still starts, logs `source.credentials_missing` for that source and does not read it.
 
 ### A login that can only read
 
@@ -152,11 +234,13 @@ Neburyx never writes, but it does not take the login's word for it: `test-source
 
 ### Check the source
 
+**Run in:** the Compose folder.
+
 ```bash
 docker compose run --rm --no-deps api test-source --name my-graph
 ```
 
-It prints the server version, a summary of the mapping, whether the login can write, whether the mapping fits the source, and how the server counts the neighbors of each entity type. Read the `Read-only:` line:
+**You should see** the server version, a summary of the mapping, whether the login can write, whether the mapping fits the source, and how the server counts the neighbors of each entity type, then an `Outcome:` line (`pass` or `warn`) and an exit code of 0. Read the `Read-only:` line:
 
 | Line | What it means |
 |---|---|
@@ -184,7 +268,7 @@ The Community demo prints `Read-only: not verified` for both of its sources. Neo
 
 ## Switch the AI features on (optional)
 
-Nothing here needs an AI provider, and the AI features are unavailable until you give one a key. With an Anthropic key, Ask, the assistant and the AI case summary can run; each needs a little more than the key. The steps, from `deploy/compose`:
+Nothing here needs an AI provider, and the AI features are unavailable until you give one a key. With an Anthropic key, Ask, the assistant and the AI case summary can run; each needs a little more than the key. The steps, in the Compose folder:
 
 1. Put `NEBURYX_ASK_API_KEY=<your key>` in `source.env` (mode 0600; not in `.env`, which never reaches the `api` service).
 2. Make the Ask folder (it may be empty): `mkdir -p config/ask`. Without it the `api` service stops at start and `docker compose logs api` names `NEBURYX_ASK_MAPPING_FOLDER`. A source gets its Ask files in `config/ask/<source id>/` (`classification.md` and `intents.json`; the packs under `domain-packs/<pack>/ask/` have working ones to copy), and once the mapping has a source, the folder must hold a subfolder for at least one of them.
@@ -229,22 +313,43 @@ The defaults are 30 and 7 days, and each takes 1 to 365. A value that is out of 
 
 ## Upgrade
 
-Each version you build has its own tag. To upgrade, build the new tag, keep the previous one, set `NEBURYX_TAG` in `.env` to the new tag and run:
+**Run in:** the Compose folder.
+
+*Path B (published image).* Each release has its own tag. To upgrade to a newer one, download `compose.yaml` of that release again (the same address as in step 1 with the new tag in place of `v0.2.0`; the other files of the folder stay as they are), set `NEBURYX_TAG` in `.env` to the new tag without the `v`, and run:
 
 ```bash
 docker compose up --wait
 ```
 
+*Path C (your own build).* Build the new image with a tag of your own (`docker build -f deploy/docker/Dockerfile -t neburyx:<tag> .`, so that the earlier one stays), set `NEBURYX_TAG` in `.env` to that tag and run the same command.
+
 The database migrations run before the API starts. Where the AI code is loaded (a provider key is set and Ask or the summary is on, or the older preview switch is on), they include the enterprise migrations, which are applied last and recorded in their own history; the `migrate` service reads the same provider key, on/off settings, mapping and `NEBURYX_PROFILE` as the `api` service, so with only one of the two older switch settings `migrate` stops first and says which is missing (see [the compose README](../deploy/compose/README.md)). If an enterprise migration fails, the others of that run stay applied. [Switch the AI features on](ai-preview.md) says how to set them up.
 
 ## Roll back by one tag
 
-Set `NEBURYX_TAG` back to the previous tag and run `docker compose up --wait` again. The older image's migrate step accepts a database that has migrations it does not ship: it applies only what is pending, prints `nothing to apply` when nothing is, and never undoes a migration.
+**Run in:** the Compose folder. Set `NEBURYX_TAG` back to the previous tag (on path B, put the `compose.yaml` of that release back too) and run `docker compose up --wait` again. The older image's migrate step accepts a database that has migrations it does not ship: it applies only what is pending, prints `nothing to apply` when nothing is, and never undoes a migration.
 
 - Going back one tag is supported. Going back further is not: the command cannot tell how far back an image is, so it accepts any, but compatibility is promised for the previous tag only.
 - A migration file of the older image that is not applied yet but sorts before one that is applied is refused: the run stops, names the file and applies nothing, because it would run after migrations that on every other database run after it.
 - From 0.2.0 the previous tag is 0.1.0. Going back to it was run by hand: a stack started on 0.1.0 with its own mapping, upgraded to 0.2.0 and put back on 0.1.0 kept its saved work, and the migrate step printed `nothing to apply`. Exports, saved patterns, evidence packs, sign-in accounts and saved property filters were not tried. The 0.1.0 image refuses a mapping that uses keys added since it (for example `description`, `analysis_role`, `screening` and `property_display`): remove them before going back, as [the mapping guide](mapping-guide.md) says for `property_display`.
 
+## If something goes wrong
+
+Run each fix in the Compose folder.
+
+| What you see | What it means and what to do |
+|---|---|
+| `curl: (22) The requested URL returned error: 404` in step 1 | The address is wrong or the tag does not exist. Copy the line again from this page; each address names the tag `v0.2.0`. |
+| `up` stops with `set NEBURYX_… in the .env file` | `.env` is missing or a value is empty. Compose reads `.env` from the folder you run it in: change to the Compose folder, and write `.env` as in step 2. |
+| `up` stops and names a service after a setting, such as `NEBURYX_CURSOR_KEY-base64-of-at-least-32-bytes` | That setting breaks its rule. Run `docker compose logs` with the service's name: it says what is wrong and how to make a valid value. |
+| The `db` service keeps restarting (`exited with code 126`), its log says `bad interpreter: Permission denied`, and `migrate` says `the database could not be reached` | The file `initdb/10-roles.sh` is not executable. Run `chmod +x initdb/10-roles.sh`, then `docker compose down -v` (this removes the half-made database, which holds nothing yet) and `docker compose up --wait`. Running `up` again alone does not help: the database was already half made. |
+| `pull access denied` or `manifest unknown` for the image | On path B, check `NEBURYX_IMAGE` and `NEBURYX_TAG` in `.env` against step 2. On path C, the image was not built, or has another name: build it as above. |
+| Port 8080 is in use | Set `NEBURYX_PORT` in `.env` to a free port, run `docker compose up --wait` again and open that port. |
+| `up` refuses the optional settings file, or an option it does not know | Your Compose is older than 2.24. Upgrade Docker Compose. |
+| A service did not become healthy | `docker compose ps` shows which one; `docker compose logs api`, with that service's name in place of `api`, says why. |
+| `/readyz` answers but your source is listed as unreachable | Run [`test-source`](#check-the-source) and read its `Reason:` line. |
+| You want to start over | `docker compose down -v` in the Compose folder removes this install's containers and its database. It cannot be undone. |
+
 ## Stop and remove
 
-`docker compose down` stops and removes the containers and keeps the database and the export files. `docker compose down -v` also removes them. Do not use `-v` to upgrade or roll back.
+**Run in:** the Compose folder. `docker compose stop` stops the stack and keeps everything; start it again with `docker compose up --wait`. `docker compose down` stops and removes the containers and keeps the database and the export files. `docker compose down -v` also removes them. Do not use `-v` to upgrade or roll back.

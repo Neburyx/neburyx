@@ -129,7 +129,7 @@ describe('the install guide', () => {
   });
 });
 
-const WRITE_ENV_FILES = ['docs/install.md', 'deploy/compose/README.md', 'deploy/demo/README.md', 'README.md'] as const;
+const WRITE_ENV_FILES = ['docs/install.md', 'deploy/demo/README.md', 'README.md'] as const;
 const DEMO_FLAVOUR = (file: string): boolean => file.startsWith('deploy/demo') || file === 'README.md';
 
 function dedent(block: string): string {
@@ -138,15 +138,20 @@ function dedent(block: string): string {
   return lines.map((line) => line.slice(indent)).join('\n');
 }
 
-function writeEnvCommand(file: string): string {
+/** The commands that write `.env`: one in each file, except the install guide, which has the one of the published image and the one of an image built from source. */
+function writeEnvCommands(file: string): string[] {
   const blocks = [...read(file).matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => dedent(match[1] ?? '')).filter((block) => block.includes('cat > .env'));
-  expect(blocks, file).toHaveLength(1);
-  const lines = (blocks[0] ?? '').split('\n');
-  const start = lines.findIndex((line) => line.startsWith('[ -e .env ]'));
-  const end = lines.findIndex((line, at) => at > start && line === ')');
-  expect([start, end].every((position) => position >= 0), `${file}: the command that writes .env is not closed by a line that is only ")"`).toBe(true);
-  return lines.slice(start, end + 1).join('\n');
+  expect(blocks, file).toHaveLength(file === 'docs/install.md' ? 2 : 1);
+  return blocks.map((block) => {
+    const lines = block.split('\n');
+    const start = lines.findIndex((line) => line.startsWith('[ -e .env ]'));
+    const end = lines.findIndex((line, at) => at > start && line === ')');
+    expect([start, end].every((position) => position >= 0), `${file}: the command that writes .env is not closed by a line that is only ")"`).toBe(true);
+    return lines.slice(start, end + 1).join('\n');
+  });
 }
+
+const PUBLISHED = (command: string): boolean => command.includes('NEBURYX_IMAGE=ghcr.io/neburyx/neburyx');
 
 function parseEnv(text: string): Record<string, string> {
   return Object.fromEntries(text.split('\n').filter((line) => /^[A-Z0-9_]+=/.test(line)).map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
@@ -158,41 +163,57 @@ function requiredBy(composePath: string): string[] {
 
 describe('the one command that writes .env', () => {
   it.each(WRITE_ENV_FILES)('in %s writes every required setting with a value that follows its rule, mode 0600, and never overwrites', (file) => {
-    const command = writeEnvCommand(file);
-    const folder = mkdtempSync(join(tmpdir(), 'write-env-'));
-    try {
-      const first = spawnSync('bash', ['-c', command], { cwd: folder, encoding: 'utf8' });
-      expect(first.status, first.stderr).toBe(0);
-      const written = readFileSync(join(folder, '.env'), 'utf8');
-      expect(statSync(join(folder, '.env')).mode & 0o777).toBe(0o600);
-      const values = parseEnv(written);
-      const required = requiredBy(DEMO_FLAVOUR(file) ? 'deploy/demo/compose.yaml' : 'deploy/compose/compose.yaml');
-      for (const name of required) expect(values, name).toHaveProperty(name);
-      for (const name of ['NEBURYX_DB_ADMIN_PASSWORD', 'NEBURYX_DB_MIGRATION_PASSWORD', 'NEBURYX_DB_APP_PASSWORD']) expect(values[name], name).toMatch(/^[A-Za-z0-9]{48}$/);
-      const key = Buffer.from(values['NEBURYX_CURSOR_KEY'] ?? '', 'base64');
-      expect(key.length).toBeGreaterThanOrEqual(32);
-      expect(key.toString('base64')).toBe(values['NEBURYX_CURSOR_KEY']);
-      if (DEMO_FLAVOUR(file)) expect(values['DEMO_NEO4J_PASSWORD']?.length ?? 0).toBeGreaterThanOrEqual(8);
-      else expect(values['NEBURYX_TAG']).toBe('local');
+    for (const command of writeEnvCommands(file)) {
+      const folder = mkdtempSync(join(tmpdir(), 'write-env-'));
+      try {
+        const first = spawnSync('bash', ['-c', command], { cwd: folder, encoding: 'utf8' });
+        expect(first.status, first.stderr).toBe(0);
+        const written = readFileSync(join(folder, '.env'), 'utf8');
+        expect(statSync(join(folder, '.env')).mode & 0o777).toBe(0o600);
+        const values = parseEnv(written);
+        const required = requiredBy(DEMO_FLAVOUR(file) ? 'deploy/demo/compose.yaml' : 'deploy/compose/compose.yaml');
+        for (const name of required) expect(values, name).toHaveProperty(name);
+        for (const name of ['NEBURYX_DB_ADMIN_PASSWORD', 'NEBURYX_DB_MIGRATION_PASSWORD', 'NEBURYX_DB_APP_PASSWORD']) expect(values[name], name).toMatch(/^[A-Za-z0-9]{48}$/);
+        const key = Buffer.from(values['NEBURYX_CURSOR_KEY'] ?? '', 'base64');
+        expect(key.length).toBeGreaterThanOrEqual(32);
+        expect(key.toString('base64')).toBe(values['NEBURYX_CURSOR_KEY']);
+        if (DEMO_FLAVOUR(file)) expect(values['DEMO_NEO4J_PASSWORD']?.length ?? 0).toBeGreaterThanOrEqual(8);
+        if (PUBLISHED(command)) {
+          expect(values['NEBURYX_IMAGE']).toBe('ghcr.io/neburyx/neburyx');
+          expect(values['NEBURYX_TAG']).toMatch(/^\d+\.\d+\.\d+$/);
+        } else {
+          expect(values, `${file}: an image built from source needs no image setting`).not.toHaveProperty('NEBURYX_TAG');
+          expect(values).not.toHaveProperty('NEBURYX_IMAGE');
+        }
 
-      mkdirSync(join(folder, 'other'));
-      const before = spawnSync('bash', ['-c', 'umask'], { encoding: 'utf8' }).stdout;
-      const after = spawnSync('bash', ['-c', `${command}\numask`], { cwd: join(folder, 'other'), encoding: 'utf8' });
-      expect(after.stdout.trim().split('\n').at(-1)).toBe(before.trim());
+        mkdirSync(join(folder, 'other'));
+        const before = spawnSync('bash', ['-c', 'umask'], { encoding: 'utf8' }).stdout;
+        const after = spawnSync('bash', ['-c', `${command}\numask`], { cwd: join(folder, 'other'), encoding: 'utf8' });
+        expect(after.stdout.trim().split('\n').at(-1)).toBe(before.trim());
 
-      const second = spawnSync('bash', ['-c', command], { cwd: folder, encoding: 'utf8' });
-      expect(second.stdout).toContain('.env exists');
-      expect(readFileSync(join(folder, '.env'), 'utf8')).toBe(written);
-    } finally {
-      rmSync(folder, { recursive: true, force: true });
+        const second = spawnSync('bash', ['-c', command], { cwd: folder, encoding: 'utf8' });
+        expect(second.stdout).toContain('.env exists');
+        expect(readFileSync(join(folder, '.env'), 'utf8')).toBe(written);
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
     }
   });
 
-  it('writes the tag that the guide\'s build command makes', () => {
-    const tag = /-t neburyx:([A-Za-z0-9._-]+)/.exec(guide)?.[1];
+  it('is one recipe for the image built from source: the same command, naming the image neburyx, in every document that builds it', () => {
+    const BUILD = 'docker build -f deploy/docker/Dockerfile -t neburyx .';
+    for (const file of ['docs/install.md', 'README.md']) expect(read(file), file).toContain(BUILD);
+    for (const file of ['docs/install.md', 'README.md', 'deploy/demo/README.md', 'deploy/compose/README.md']) expect(read(file), file).not.toContain('neburyx:local');
+    const sourceOnly = writeEnvCommands('docs/install.md').filter((command) => !PUBLISHED(command));
+    expect(sourceOnly).toHaveLength(1);
+    expect(writeEnvCommands('docs/install.md').filter(PUBLISHED)).toHaveLength(1);
+  });
+
+  it('gives the published image the tag of the release whose files it downloads', () => {
+    const published = writeEnvCommands('docs/install.md').find(PUBLISHED) ?? '';
+    const tag = /NEBURYX_TAG=(\d+\.\d+\.\d+)/.exec(published)?.[1];
     expect(tag).toBeDefined();
-    expect(writeEnvCommand('docs/install.md')).toContain(`NEBURYX_TAG=${tag}`);
-    expect(writeEnvCommand('deploy/compose/README.md')).toContain(`NEBURYX_TAG=${tag}`);
+    expect(guide).toContain(`/v${tag}/deploy/compose/compose.yaml`);
   });
 
   it.each(WRITE_ENV_FILES)('is explained in %s: never overwrites, a changed password later is not its job, never commit, where the failed check\'s message is', (file) => {
@@ -208,9 +229,9 @@ describe('the one command that writes .env', () => {
     expect(text.indexOf('cp .env.example .env'), file).toBeGreaterThan(step);
   });
 
-  it.each(['docs/install.md', 'deploy/compose/README.md'])('names the tag the build makes in the by-hand text of %s', (file) => {
-    const text = read(file);
-    expect(text.slice(text.indexOf('cp .env.example .env', text.indexOf('cat > .env'))), file).toContain('NEBURYX_TAG=local');
+  it('tells the by-hand reader of a source build to leave the image settings out', () => {
+    const text = read('docs/install.md');
+    expect(text.slice(text.indexOf('cp .env.example .env', text.indexOf('cat > .env')))).toContain('Leave `NEBURYX_IMAGE` and `NEBURYX_TAG` commented out');
   });
 
   it.each(['docs/install.md', 'deploy/compose/README.md', 'deploy/demo/README.md', 'README.md'])('in %s, next to up --wait, says to run docker compose logs with the name of the service that failed', (file) => {
