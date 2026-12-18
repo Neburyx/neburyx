@@ -3,6 +3,8 @@ RUN corepack enable
 WORKDIR /repo
 COPY . .
 RUN pnpm install --frozen-lockfile
+# The release the web app names in its documentation links: the release script sets it, and a build from source leaves it empty, so the links name main.
+ARG NEBURYX_VERSION=""
 RUN pnpm build
 RUN pnpm --filter @neburyx/api deploy --prod /out/api
 RUN pnpm --filter @neburyx/ee-ask deploy --prod /out/ee-ask

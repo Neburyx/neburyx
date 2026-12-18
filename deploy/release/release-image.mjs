@@ -19,6 +19,8 @@ export const SCAN_BLOB = [
 ].join("\n");
 export const TARGET_FILE = 'deploy/release/image-target.json';
 export const PLATFORMS = 'linux/amd64,linux/arm64';
+/** The meta tag the web build puts in the entry page of a release (`apps/web/src/help/release-version.ts` holds the same name). */
+export const RELEASE_MARK_NAME = 'neburyx-release-version';
 const DOCKERFILE = 'deploy/docker/Dockerfile';
 const PLATFORM_CHECK = 'deploy/docker/check-platforms.mjs';
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
@@ -77,8 +79,13 @@ export function imageReference(target, tag) {
   return `${target.registry}/${target.image}:${versionOf(tag)}`;
 }
 
-export function buildCommand(archive) {
-  return ['docker', ['buildx', 'build', '--platform', PLATFORMS, '-f', DOCKERFILE, '--output', `type=oci,dest=${archive}`, '.']];
+export function buildCommand(archive, tag) {
+  return ['docker', ['buildx', 'build', '--platform', PLATFORMS, '--build-arg', `NEBURYX_VERSION=${versionOf(tag)}`, '-f', DOCKERFILE, '--output', `type=oci,dest=${archive}`, '.']];
+}
+
+/** The text the entry page of the release's web build holds, as a pattern for `grep -E`. */
+export function releaseMarkPattern(tag) {
+  return `<meta name="${RELEASE_MARK_NAME}" content="${versionOf(tag).replaceAll('.', '\\.')}"`;
 }
 
 export function platformCheckCommand(archive) {
@@ -115,11 +122,7 @@ function guardProblem(exec, tag) {
   return undefined;
 }
 
-function leftoverToken(deps, archive, workDir) {
-  const extracted = join(workDir, 'archive');
-  if (!succeeded(deps.exec('mkdir', ['-p', extracted], {})) || !succeeded(deps.exec('tar', ['-xf', archive, '-C', extracted], {}))) {
-    return 'the image archive could not be unpacked';
-  }
+function leftoverToken(deps, extracted) {
   for (const blob of deps.listDir(join(extracted, 'blobs', 'sha256'))) {
     const { status } = deps.exec('sh', ['-c', SCAN_BLOB, 'scan', join(extracted, 'blobs', 'sha256', blob), TOKEN_PATTERN], {});
     if (status === ZSTD_EXIT) return 'a layer of the image cannot be searched for a left-over placeholder';
@@ -128,12 +131,30 @@ function leftoverToken(deps, archive, workDir) {
   return undefined;
 }
 
-function buildAndCheck(deps, archive, workDir) {
-  const [buildTool, buildArgs] = buildCommand(archive);
+/** The web app in the image names this release: the build argument reached the web build, so its documentation links name the tag. */
+function missingReleaseMark(deps, extracted, tag) {
+  const pattern = releaseMarkPattern(tag);
+  for (const blob of deps.listDir(join(extracted, 'blobs', 'sha256'))) {
+    const { status } = deps.exec('sh', ['-c', SCAN_BLOB, 'scan', join(extracted, 'blobs', 'sha256', blob), pattern], {});
+    if (status === 1) return undefined;
+  }
+  return `the web app in the image does not name the release ${versionOf(tag)}, so its documentation links would not name the tag`;
+}
+
+function checkArchive(deps, archive, workDir, tag) {
+  const extracted = join(workDir, 'archive');
+  if (!succeeded(deps.exec('mkdir', ['-p', extracted], {})) || !succeeded(deps.exec('tar', ['-xf', archive, '-C', extracted], {}))) {
+    return 'the image archive could not be unpacked';
+  }
+  return leftoverToken(deps, extracted) ?? missingReleaseMark(deps, extracted, tag);
+}
+
+function buildAndCheck(deps, archive, workDir, tag) {
+  const [buildTool, buildArgs] = buildCommand(archive, tag);
   if (!succeeded(deps.exec(buildTool, buildArgs, {}))) return 'the image build failed';
   const [checkTool, checkArgs] = platformCheckCommand(archive);
   if (!succeeded(deps.exec(checkTool, checkArgs, {}))) return 'the platform check failed';
-  return leftoverToken(deps, archive, workDir);
+  return checkArchive(deps, archive, workDir, tag);
 }
 
 function readDigest(deps, digestFile) {
@@ -163,7 +184,7 @@ function runPush(deps, tag) {
   const workDir = deps.makeTempDir();
   try {
     const archive = join(workDir, 'neburyx.oci.tar');
-    const built = buildAndCheck(deps, archive, workDir);
+    const built = buildAndCheck(deps, archive, workDir, tag);
     if (built !== undefined) return fail(deps, built);
     const reference = imageReference(target, tag);
     const pushed = pushChecked(deps, archive, reference, workDir);
@@ -175,10 +196,10 @@ function runPush(deps, tag) {
   }
 }
 
-function runDry(deps) {
+function runDry(deps, tag) {
   const workDir = deps.makeTempDir();
   try {
-    const built = buildAndCheck(deps, join(workDir, 'neburyx.oci.tar'), workDir);
+    const built = buildAndCheck(deps, join(workDir, 'neburyx.oci.tar'), workDir, tag);
     if (built !== undefined) return fail(deps, built);
     deps.stdout('dry run: nothing was published\n');
     return 0;
@@ -210,7 +231,7 @@ export function run(argv, deps) {
     return 0;
   }
   if (parsed.mode === 'check-ci') return fail(deps, '--check-ci is asynchronous: call main() or checkCi(), not run()');
-  return parsed.mode === 'push' ? runPush(deps, parsed.tag) : runDry(deps);
+  return parsed.mode === 'push' ? runPush(deps, parsed.tag) : runDry(deps, parsed.tag);
 }
 
 function describeRuns(runs) {

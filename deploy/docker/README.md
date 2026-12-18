@@ -8,6 +8,8 @@ Build it from the repository root:
 docker build -f deploy/docker/Dockerfile -t neburyx .
 ```
 
+A build from a clone gives the web app no release version, so its documentation links name `main`. A release is built with `--build-arg NEBURYX_VERSION=<major>.<minor>.<patch>`, which makes the links name the tag `v<version>` (the release script does this; see [the release README](../release/README.md#the-version-in-the-app)). Any other value stops the build.
+
 Start it with one of these commands (`api` is the default):
 
 ```bash

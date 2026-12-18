@@ -24,6 +24,8 @@ const MIGRATIONS_DIRECTORY = join(repository, 'services/api/migrations');
 const TAG = `neburyx-image-test:${randomBytes(4).toString('hex')}`;
 const HOST_ALIAS = 'host.docker.internal';
 const STOP_WITHIN_MS = 5000;
+/** The release the test image is built as: a made-up one, so the test can tell what reached the web build. */
+const TEST_VERSION = '9.8.7';
 const SENTINEL = `sentinel-${randomBytes(8).toString('hex')}`;
 const SENTINEL_FOLDER = join(repository, '.image-test-sentinel');
 const SENTINEL_FILES = ['.env', 'neburyx.yaml'].map((name) => join(SENTINEL_FOLDER, name));
@@ -39,7 +41,7 @@ beforeAll(async () => {
   try {
     mkdirSync(SENTINEL_FOLDER);
     for (const file of SENTINEL_FILES) writeFileSync(file, `SECRET=${SENTINEL}\n`);
-    await dockerStream(['build', '-f', dockerfile, '-t', TAG, '.'], repository);
+    await dockerStream(['build', '--build-arg', `NEBURYX_VERSION=${TEST_VERSION}`, '-f', dockerfile, '-t', TAG, '.'], repository);
   } finally {
     rmSync(SENTINEL_FOLDER, { recursive: true, force: true });
   }
@@ -126,6 +128,13 @@ describe('the image as built', () => {
   it('holds the compiled API, the built web app and the SQL migrations', async () => {
     const found = await insideImage('ls /app/dist/main.js /app/dist/cli.js /app/web/index.html /app/migrations/0001-baseline.sql');
     expect(found.code).toBe(0);
+  });
+
+  it('names the release it was built as in the entry page and in the web bundle, from the build argument', async () => {
+    const page = await insideImage('cat /app/web/index.html');
+    expect(page.stdout).toContain(`<meta name="neburyx-release-version" content="${TEST_VERSION}">`);
+    const bundle = await insideImage(`grep -rlF '${TEST_VERSION}' /app/web/assets | head -1`);
+    expect(bundle.stdout).toMatch(/\.js/u);
   });
 
   it('is a Node 24 runtime without the web sources, the TypeScript compiler or the build tool', async () => {

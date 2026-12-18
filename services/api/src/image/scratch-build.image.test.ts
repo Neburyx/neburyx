@@ -43,6 +43,14 @@ describe('a build from a clean context', () => {
     const step = stepOf(result.log, 'pnpm install --frozen-lockfile');
     expect(step).toEqual({ found: true, cached: false, done: true });
   });
+
+  it('names no release in the web app when no version was given, so its documentation links name main', async () => {
+    expect(result.code, result.log.slice(-3000)).toBe(0);
+    const page = await docker(['run', '--rm', '--entrypoint', 'cat', tag, '/app/web/index.html']);
+    expect(page.code).toBe(0);
+    expect(page.stdout).toContain('<div id="root">');
+    expect(page.stdout).not.toContain('neburyx-release-version');
+  });
 });
 
 const outdated = (mutate: (manifest: { dependencies: Record<string, string> }) => void) => (context: string): void => {
