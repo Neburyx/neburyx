@@ -349,15 +349,33 @@ describe('the automatic start', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('does not start on the first-run page, even where it holds the search of a demo source with no demo case, and opens no case', async () => {
+  it('does not start on the first-run page, even where it holds the search of a demo source with no demo case, and opens no case; it starts when Home takes its place', async () => {
     const opened = vi.fn();
-    const base = withPreferences(NO_TOUR, ECHO, { me: me(), sources: [source('a', { synthetic: true, demoCase: null })] });
+    let release: (() => void) | undefined;
+    const settled = new Promise<void>((resolve) => void (release = resolve));
     const parts = knowing([], { getSources: async () => ({ ok: true, value: { items: [source('a', { synthetic: true, demoCase: null })], nextCursor: null } }), openInvestigation: async () => (opened(), { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }) });
-    renderApp('/', { ...parts.client, getPreferences: base.client.getPreferences });
+    // the preferences answer when the test lets them, so the check below is made after the offer is known
+    const getPreferences = async (): Promise<ApiResult<PreferencesResponse>> => {
+      await settled;
+      return { ok: true, value: { preferences: {} } };
+    };
+    renderApp('/', { ...parts.client, getPreferences });
     expect(await screen.findByRole('region', { name: 'No investigations yet' })).toBeTruthy();
     expect(document.querySelector('.first-run .home-search')).not.toBeNull();
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await act(async () => {
+      release?.();
+      await settled;
+    });
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(opened).not.toHaveBeenCalled();
+    // Home takes the place of the first-run page: the page the person is on changes under the tour, which then starts
+    await act(async () => {
+      const page = document.querySelector('.first-run');
+      page?.classList.remove('first-run');
+      page?.classList.add('home-page');
+      page?.appendChild(document.createElement('span'));
+    });
+    expect(await dialog(1)).toBeTruthy();
     expect(opened).not.toHaveBeenCalled();
   });
 
