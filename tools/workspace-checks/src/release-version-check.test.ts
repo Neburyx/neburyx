@@ -41,7 +41,7 @@ function padded(body: Buffer): Buffer {
 }
 
 /** A tar layer; a name over 100 bytes goes in a PAX record, as the image builder writes it. */
-function layer(entries: readonly Entry[]): Buffer {
+function layer(entries: readonly Entry[], trailer = true): Buffer {
   const parts: Buffer[] = [];
   for (const entry of entries) {
     const body = Buffer.from(entry.body ?? '');
@@ -56,7 +56,7 @@ function layer(entries: readonly Entry[]): Buffer {
     }
     parts.push(header(short, type, type === '0' ? body.length : 0), type === '0' ? padded(body) : Buffer.alloc(0));
   }
-  parts.push(Buffer.alloc(1024));
+  if (trailer) parts.push(Buffer.alloc(1024));
   return Buffer.concat(parts);
 }
 
@@ -67,6 +67,8 @@ type Compression = 'none' | 'gzip' | 'zstd';
 interface Image {
   readonly layers: readonly (readonly Entry[])[];
   readonly compression?: Compression;
+  /** Bytes put in the image as layers after the ones above, as they are. */
+  readonly raw?: readonly Buffer[];
 }
 
 function digestOf(bytes: Buffer): string {
@@ -74,7 +76,7 @@ function digestOf(bytes: Buffer): string {
 }
 
 /** An unpacked OCI archive of one index with the given images by platform, and an attestation manifest that names none. */
-function archive(images: Readonly<Record<string, Image>>): string {
+function archive(images: Readonly<Record<string, Image | readonly Image[]>>): string {
   const folder = mkdtempSync(join(tmpdir(), 'release-version-'));
   made.push(folder);
   mkdirSync(join(folder, 'blobs/sha256'), { recursive: true });
@@ -83,16 +85,18 @@ function archive(images: Readonly<Record<string, Image>>): string {
     writeFileSync(join(folder, 'blobs', digest.replace(':', '/')), bytes);
     return digest;
   };
-  const manifests = Object.entries(images).map(([platform, image]) => {
+  const manifests = Object.entries(images).flatMap(([platform, given]) => (Array.isArray(given) ? given : [given]).map((image: Image) => {
     const [os, architecture] = platform.split('/');
-    const layers = image.layers.map((entries) => {
-      const tar = layer(entries);
-      const bytes = image.compression === 'gzip' ? gzipSync(tar) : image.compression === 'zstd' ? zstdCompressSync(tar) : tar;
-      return { mediaType: 'application/vnd.oci.image.layer.v1.tar', digest: put(bytes), size: bytes.length };
-    });
+    const layers = [
+      ...image.layers.map((entries) => {
+        const tar = layer(entries);
+        return image.compression === 'gzip' ? gzipSync(tar) : image.compression === 'zstd' ? zstdCompressSync(tar) : tar;
+      }),
+      ...(image.raw ?? []),
+    ].map((bytes) => ({ mediaType: 'application/vnd.oci.image.layer.v1.tar', digest: put(bytes), size: bytes.length }));
     const manifest = Buffer.from(JSON.stringify({ schemaVersion: 2, layers }));
     return { mediaType: 'application/vnd.oci.image.manifest.v1+json', digest: put(manifest), size: manifest.length, platform: { os, architecture } };
-  });
+  }));
   const attestation = Buffer.from(JSON.stringify({ schemaVersion: 2, layers: [] }));
   manifests.push({ mediaType: 'application/vnd.oci.image.manifest.v1+json', digest: put(attestation), size: attestation.length, platform: { os: 'unknown', architecture: 'unknown' } });
   const index = Buffer.from(JSON.stringify({ schemaVersion: 2, manifests }));
@@ -147,6 +151,62 @@ describe('the release version of the web app in an unpacked image', () => {
   ])('fails when a later layer removes %s', (_name, removal) => {
     const folder = archive(both({ layers: [entryPage('1.2.3'), removal] }));
     expect(check.releaseProblems(folder, '1.2.3')).toEqual(['linux/amd64: the image has no app/web/index.html', 'linux/arm64: the image has no app/web/index.html']);
+  });
+
+  it.each([
+    ['an opaque marker at the root', [{ name: '.wh..wh..opq', body: '' }]],
+    ['a link where the page was', [{ name: 'app/web/index.html', type: '2' }]],
+    ['a link where its folder was', [{ name: 'app/web', type: '2' }]],
+    ['a link where the app was', [{ name: 'app', type: '2' }]],
+    ['a file where its folder was', [{ name: 'app/web', body: 'x' }]],
+    ['a folder where the page was', [{ name: 'app/web/index.html', type: '5' }]],
+  ])('fails when a later layer puts %s', (_name, replacement) => {
+    const folder = archive(both({ layers: [entryPage('1.2.3'), replacement] }));
+    expect(check.releaseProblems(folder, '1.2.3')).toEqual(['linux/amd64: the image has no app/web/index.html', 'linux/arm64: the image has no app/web/index.html']);
+  });
+
+  it('keeps the page when a later layer lists its folders and adds no other thing there', () => {
+    expect(check.releaseProblems(archive(both({ layers: [entryPage('1.2.3'), [{ name: 'app/', type: '5' }, { name: 'app/web/', type: '5' }]] })), '1.2.3')).toEqual([]);
+  });
+
+  it.each<[string, Buffer]>([
+    ['text that is not a tar', Buffer.from('not a tar'.repeat(100))],
+    ['a layer of zero bytes', Buffer.alloc(0)],
+    ['a layer cut inside an entry', layer([{ name: 'app/other.txt', body: 'x'.repeat(2000) }], false).subarray(0, 900)],
+    ['a layer with no end marker', layer([{ name: 'app/other.txt', body: 'x' }], false)],
+    ['a layer cut inside a header', layer([{ name: 'app/other.txt', body: 'x' }]).subarray(0, 700)],
+  ])('fails for %s after a good page, and does not skip it', (_name, raw) => {
+    const problems = check.releaseProblems(archive(both({ layers: [entryPage('1.2.3')], raw: [raw] })), '1.2.3');
+    expect(problems).toHaveLength(2);
+    for (const problem of problems) expect(problem).toMatch(/^linux\/(?:amd64|arm64): the image cannot be read \(/u);
+  });
+
+  it('fails for a size that is not a number', () => {
+    const broken = layer([{ name: 'app/other.txt', body: 'x' }]);
+    broken.write('zzzzzzzzzzz\0', 124);
+    expect(check.releaseProblems(archive(both({ layers: [entryPage('1.2.3')], raw: [broken] })), '1.2.3')).toHaveLength(2);
+  });
+
+  it('checks every image of a platform, and fails when one of two names no release', () => {
+    const folder = archive({ 'linux/amd64': [{ layers: [entryPage(undefined)] }, { layers: [entryPage('1.2.3')] }], 'linux/arm64': { layers: [entryPage('1.2.3')] } });
+    expect(check.releaseProblems(folder, '1.2.3')).toEqual(['linux/amd64: app/web/index.html does not name the release 1.2.3']);
+  });
+
+  it('wants one actual meta element: a comment, a script, another name or a second release does not count, the attribute order and quotes do not matter', () => {
+    const page = (head: string): Entry[] => [{ name: 'app/web/index.html', body: `<html><head>${head}</head></html>` }];
+    const mark = (version: string) => check.releaseMark(version);
+    const failing: [string, string][] = [
+      ['a comment', `<!-- ${mark('1.2.3')} -->`],
+      ['a script', `<script>const text = '${mark('1.2.3')}';</script>`],
+      ['another name', '<meta name="other" content="1.2.3">'],
+      ['two releases', `${mark('1.2.3')}${mark('1.2.4')}`],
+      ['the same release twice', `${mark('1.2.3')}${mark('1.2.3')}`],
+      ['a longer version', mark('1.2.30')],
+    ];
+    for (const [, head] of failing) expect(check.releaseProblems(archive(both({ layers: [page(head)] })), '1.2.3')).toHaveLength(2);
+    for (const head of [mark('1.2.3'), '<meta content="1.2.3" name="neburyx-release-version" />', "<META NAME='neburyx-release-version' CONTENT='1.2.3'>", `<!-- x -->${mark('1.2.3')}`]) {
+      expect(check.releaseProblems(archive(both({ layers: [page(head)] })), '1.2.3')).toEqual([]);
+    }
   });
 
   it('keeps the page when a later layer only lists its folder or changes another file', () => {
