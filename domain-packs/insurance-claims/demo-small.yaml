@@ -1,0 +1,119 @@
+# A small demo dataset for the insurance pack, for a person who has a Neo4j and wants something to look at: about two hundred and fifty nodes and three hundred relationships. It holds one phone on the stop list that thirty claimants share (more than a page), two phones and three addresses that four claimants each share, and claims with dates in the last weeks.
+# `demo-graph cypher` turns it into one script for cypher-shell (see docs/try-with-demo-data.md). Every date is written as a distance from the day the script runs.
+seed: 20261201
+# The day the date ranges below were written for. The script puts the end of this day at the moment it runs.
+reference_date: "2026-09-30"
+
+entities:
+  claim:
+    count: 60
+    properties:
+      claimNumber: { sequence: { prefix: "CL-", width: 6 } }
+      status: { choice: [open, review, settled, denied], weights: [3, 2, 4, 1] }
+      lossType: { choice: [collision, theft, glass, fire, water] }
+      filedOn: { date: { from: "2026-08-01", to: "2026-09-30" } }
+  policy:
+    count: 40
+    properties:
+      policyNumber: { sequence: { prefix: "PO-", width: 6 } }
+      cover: { choice: [basic, standard, premium] }
+      startedOn: { date: { from: "2019-01-01", to: "2026-06-30" } }
+  claimant:
+    count: 50
+    properties:
+      claimantId: { sequence: { prefix: "CT-", width: 5 } }
+      fullName: { join: [{ choice: [Ada, Bram, Cleo, Dara, Eli, Faye, Gus, Hana, Ivo, Jun, Kira, Leo, Mara, Nico, Orla, Pia] }, " ", { choice: [Alder, Birch, Cedar, Dunn, Elm, Fenn, Gale, Hale, Ives, Jett, Knox, Lowe, Marsh, Nash, Orr, Park] }] }
+  vehicle:
+    count: 30
+    properties:
+      vin: { sequence: { prefix: "VIN-", width: 8 } }
+      make: { choice: [Acme, Borealis, Corvid, Dyno] }
+      model: { choice: [Sedan, Hatch, Van, Truck] }
+      year: { int: { min: 2005, max: 2025 } }
+  repairer:
+    count: 6
+    properties:
+      repairerId: { sequence: { prefix: "RP-", width: 3 } }
+      name: { join: ["Repairer ", { sequence: { width: 3 } }] }
+  address:
+    count: 40
+    properties:
+      addressId: { sequence: { prefix: "AD-", width: 5 } }
+      line1: { join: [{ sequence: { width: 0, start: 1000 } }, " Example Lane"] }
+      city: { choice: [Northvale, Eastmere, Southford, Westbury] }
+  phone:
+    count: 40
+    properties:
+      number: { sequence: { prefix: "+1-555-", width: 6 } }
+      owner: { join: [{ choice: [Ada, Bram, Cleo, Dara, Eli, Faye, Gus, Hana, Ivo, Jun, Kira, Leo, Mara, Nico, Orla, Pia] }, " ", { choice: [Alder, Birch, Cedar, Dunn, Elm, Fenn, Gale, Hale, Ives, Jett, Knox, Lowe, Marsh, Nash, Orr, Park] }] }
+      isShared: { byIndex: { default: false, ranges: [{ from: 0, to: 1, rule: true }] } }
+
+relationships:
+  - type: UNDER_POLICY
+    from: claim
+    to: policy
+    pattern: random
+    perFrom: { min: 1, max: 1 }
+  - type: FILED_BY
+    from: claim
+    to: claimant
+    pattern: random
+    perFrom: { min: 1, max: 1 }
+    properties:
+      eventId: { sequence: { prefix: "FB-", width: 6 } }
+      filedAt: { datetime: { from: "2026-08-01T00:00:00Z", to: "2026-09-29T23:59:59Z" } }
+      sourceRecordId: { join: ["SRC-FB-", { sequence: { width: 6 } }] }
+      channel: { cycle: { values: [phone, online, agent], every: 1 } }
+  - type: INVOLVES_VEHICLE
+    from: claim
+    to: vehicle
+    pattern: random
+    perFrom: { min: 0, max: 1 }
+  - type: REPAIRED_BY
+    from: claim
+    to: repairer
+    pattern: random
+    perFrom: { min: 1, max: 1 }
+
+  # Addresses: claimants 10 to 21 live in three groups of four, each group at an address of its own (AD-00020 to AD-00022); the others live at addresses 30 to 39.
+  - type: LIVES_AT
+    from: claimant
+    to: address
+    pattern: random
+    perFrom: { min: 1, max: 1 }
+    fromRange: { start: 22, count: 28 }
+    toRange: { start: 30, count: 10 }
+  - type: LIVES_AT
+    from: claimant
+    to: address
+    pattern: ring
+    groups: 3
+    size: 4
+    fromStart: 10
+    toStart: 20
+  - type: LIVES_AT
+    from: claimant
+    to: address
+    pattern: random
+    perFrom: { min: 1, max: 1 }
+    fromRange: { start: 0, count: 10 }
+    toRange: { start: 30, count: 10 }
+
+  # Phones: claimants 20 to 49 share the phone on the stop list (+1-555-000000); claimants 10 to 17 also share two phones, four each (+1-555-000005 and +1-555-000006); every claimant below 20 also reaches one phone from 10 to 39 at random.
+  - type: REACHED_AT
+    from: claimant
+    to: phone
+    pattern: random
+    perFrom: { min: 1, max: 1 }
+    fromRange: { start: 0, count: 50 }
+    toRange: { start: 10, count: 30 }
+    supernodes:
+      - { to: 0, from: { start: 20, count: 30 } }
+  - type: REACHED_AT
+    from: claimant
+    to: phone
+    pattern: ring
+    groups: 2
+    size: 4
+    fromStart: 10
+    toStart: 5

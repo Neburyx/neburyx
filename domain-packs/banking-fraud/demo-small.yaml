@@ -1,0 +1,171 @@
+# A small demo dataset for the banking pack, for a person who has a Neo4j and wants something to look at: about two hundred nodes and four hundred relationships. It holds one device and one address that sixty accounts of the first forty use (more than a page), six accounts on one device and one address of their own, a cycle of three transfers, and a merchant that forty payments go to.
+# `demo-graph cypher` turns it into one script for cypher-shell (see docs/try-with-demo-data.md). Every date is written as a distance from the day the script runs.
+seed: 20261201
+# The day the date ranges below were written for. The script puts the end of this day at the moment it runs.
+reference_date: "2026-09-30"
+
+entities:
+  customer:
+    count: 40
+    properties:
+      customerId: { sequence: { prefix: "CU-", width: 7 } }
+      fullName: { join: [{ choice: [Ada, Bram, Cleo, Dara, Eli, Faye, Gus, Hana, Ivo, Jun, Kira, Leo, Mara, Nico, Orla, Pia] }, " ", { choice: [Alder, Birch, Cedar, Dunn, Elm, Fenn, Gale, Hale, Ives, Jett, Knox, Lowe, Marsh, Nash, Orr, Park] }] }
+      authId: { sequence: { prefix: "AUTH-", width: 7 } }
+      segment: { choice: [retail, premier, small-business], weights: [6, 2, 2] }
+  account:
+    count: 60
+    properties:
+      accountId: { sequence: { prefix: "AC-", width: 7 } }
+      holderName: { join: [{ choice: [Ada, Bram, Cleo, Dara, Eli, Faye, Gus, Hana, Ivo, Jun, Kira, Leo, Mara, Nico, Orla, Pia] }, " ", { choice: [Alder, Birch, Cedar, Dunn, Elm, Fenn, Gale, Hale, Ives, Jett, Knox, Lowe, Marsh, Nash, Orr, Park] }] }
+      status: { choice: [active, dormant, frozen], weights: [8, 2, 1] }
+      accountKind: { choice: [checking, savings, business] }
+      openedOn: { date: { from: "2015-01-01", to: "2026-09-30" } }
+  device:
+    count: 12
+    properties:
+      fingerprint: { sequence: { prefix: "DV-", width: 6 } }
+      platform: { choice: [ios, android, windows, macos, linux, browser] }
+      firstSeen: { datetime: { from: "2020-01-01T00:00:00Z", to: "2026-09-30T23:59:59Z" } }
+      isShared: { byIndex: { default: false, ranges: [{ from: 0, to: 1, rule: true }] } }
+  ip_address:
+    count: 12
+    properties:
+      address: { sequence: { prefix: "ip-", width: 5 } }
+      network: { choice: [mobile, residential, corporate, hosting], weights: [4, 6, 2, 1] }
+      isShared: { byIndex: { default: false, ranges: [{ from: 0, to: 1, rule: true }] } }
+  transaction:
+    count: 60
+    properties:
+      transactionId: { sequence: { prefix: "TX-", width: 7 } }
+      status: { choice: [settled, pending, reversed], weights: [8, 2, 1] }
+      channel: { choice: [card, transfer, wallet] }
+      amount: { decimal: { min: 1.0, max: 5000.0, places: 2 } }
+  merchant:
+    count: 8
+    properties:
+      merchantId: { sequence: { prefix: "MR-", width: 4 } }
+      name: { join: ["Merchant ", { sequence: { width: 4 } }] }
+      category: { choice: [grocery, travel, fuel, electronics, dining, services] }
+
+relationships:
+  - type: HOLDS_ACCOUNT
+    from: customer
+    to: account
+    pattern: random
+    perFrom: { min: 1, max: 2 }
+
+  # Devices: the first forty accounts use device DV-000000, which is on the stop list; the other twenty are spread over devices 2 to 9; accounts 50 to 55 share device DV-000010.
+  - type: USES_DEVICE
+    from: account
+    to: device
+    pattern: random
+    perFrom: { min: 1, max: 1 }
+    fromRange: { start: 0, count: 40 }
+    supernodes:
+      - { to: 0, from: { start: 0, count: 40 } }
+    properties:
+      eventId: { sequence: { prefix: "UD-", width: 7 } }
+      lastSeen: { datetime: { from: "2026-09-26T00:00:00Z", to: "2026-09-29T23:59:59Z" } }
+      sourceRecordId: { join: ["SRC-UD-", { sequence: { width: 7 } }] }
+  - type: USES_DEVICE
+    from: account
+    to: device
+    pattern: random
+    perFrom: { min: 1, max: 1 }
+    fromRange: { start: 40, count: 20 }
+    toRange: { start: 2, count: 8 }
+    properties:
+      eventId: { sequence: { prefix: "UD-", width: 7 } }
+      lastSeen: { datetime: { from: "2026-09-01T00:00:00Z", to: "2026-09-29T23:59:59Z" }, missing: 0.1 }
+      sourceRecordId: { join: ["SRC-UD-", { sequence: { width: 7 } }] }
+  - type: USES_DEVICE
+    from: account
+    to: device
+    pattern: ring
+    groups: 1
+    size: 6
+    fromStart: 50
+    toStart: 10
+    properties:
+      eventId: { sequence: { prefix: "UD-", width: 7 } }
+      lastSeen: { datetime: { from: "2026-09-27T00:00:00Z", to: "2026-09-29T23:59:59Z" } }
+      sourceRecordId: { join: ["SRC-UD-", { sequence: { width: 7 } }] }
+
+  # Addresses: the same shape. The first forty accounts connect from ip-00000, accounts 50 to 55 share ip-00010.
+  - type: CONNECTS_FROM
+    from: account
+    to: ip_address
+    pattern: random
+    perFrom: { min: 1, max: 1 }
+    fromRange: { start: 0, count: 40 }
+    supernodes:
+      - { to: 0, from: { start: 0, count: 40 } }
+    properties:
+      eventId: { sequence: { prefix: "CF-", width: 7 } }
+      lastSeen: { datetime: { from: "2026-09-26T00:00:00Z", to: "2026-09-29T23:59:59Z" } }
+      sourceRecordId: { join: ["SRC-CF-", { sequence: { width: 7 } }] }
+  - type: CONNECTS_FROM
+    from: account
+    to: ip_address
+    pattern: random
+    perFrom: { min: 1, max: 1 }
+    fromRange: { start: 40, count: 20 }
+    toRange: { start: 2, count: 8 }
+    properties:
+      eventId: { sequence: { prefix: "CF-", width: 7 } }
+      lastSeen: { datetime: { from: "2026-09-01T00:00:00Z", to: "2026-09-29T23:59:59Z" }, missing: 0.1 }
+      sourceRecordId: { join: ["SRC-CF-", { sequence: { width: 7 } }] }
+  - type: CONNECTS_FROM
+    from: account
+    to: ip_address
+    pattern: ring
+    groups: 1
+    size: 6
+    fromStart: 50
+    toStart: 10
+    properties:
+      eventId: { sequence: { prefix: "CF-", width: 7 } }
+      lastSeen: { datetime: { from: "2026-09-27T00:00:00Z", to: "2026-09-29T23:59:59Z" } }
+      sourceRecordId: { join: ["SRC-CF-", { sequence: { width: 7 } }] }
+
+  # Transactions: each has one initiating account. The last ten are initiated by account AC-0000050, in the last two days.
+  - type: INITIATED
+    from: account
+    to: transaction
+    pattern: random
+    perTo: { min: 1, max: 1 }
+    toRange: { start: 0, count: 50 }
+    properties:
+      eventId: { sequence: { prefix: "IN-", width: 7 } }
+      initiatedAt: { datetime: { from: "2026-09-01T00:00:00Z", to: "2026-09-29T23:59:59Z" } }
+  - type: INITIATED
+    from: account
+    to: transaction
+    pattern: random
+    perTo: { min: 1, max: 1 }
+    fromRange: { start: 50, count: 1 }
+    toRange: { start: 50, count: 10 }
+    properties:
+      eventId: { sequence: { prefix: "IN-", width: 7 } }
+      initiatedAt: { datetime: { from: "2026-09-28T00:00:00Z", to: "2026-09-29T23:59:59Z" } }
+  # One merchant receives forty of the sixty payments.
+  - type: PAID_TO
+    from: transaction
+    to: merchant
+    pattern: random
+    perFrom: { min: 1, max: 1 }
+    toRange: { start: 1, count: 7 }
+    supernodes:
+      - { to: 0, from: { start: 0, count: 40 } }
+  - type: TRANSFERRED_TO
+    from: account
+    to: account
+    pattern: random
+    fromRange: { start: 0, count: 40 }
+    perFrom: { min: 0, max: 1 }
+    properties:
+      transferredAt: { datetime: { from: "2026-09-01T00:00:00Z", to: "2026-09-29T23:59:59Z" } }
+  # A cycle of three: AC-0000040 to AC-0000041 to AC-0000042 and back, within one hour.
+  - { type: TRANSFERRED_TO, from: account, to: account, pattern: random, fromRange: { start: 40, count: 1 }, toRange: { start: 41, count: 1 }, perFrom: { min: 1, max: 1 }, properties: { transferredAt: { datetime: { from: "2026-09-29T08:00:00Z", to: "2026-09-29T08:19:59Z" } } } }
+  - { type: TRANSFERRED_TO, from: account, to: account, pattern: random, fromRange: { start: 41, count: 1 }, toRange: { start: 42, count: 1 }, perFrom: { min: 1, max: 1 }, properties: { transferredAt: { datetime: { from: "2026-09-29T08:20:00Z", to: "2026-09-29T08:39:59Z" } } } }
+  - { type: TRANSFERRED_TO, from: account, to: account, pattern: random, fromRange: { start: 42, count: 1 }, toRange: { start: 40, count: 1 }, perFrom: { min: 1, max: 1 }, properties: { transferredAt: { datetime: { from: "2026-09-29T08:40:00Z", to: "2026-09-29T08:59:59Z" } } } }
