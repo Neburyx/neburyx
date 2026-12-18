@@ -37,17 +37,26 @@ The agent's plan run calls no model. The assistant's own agent turn (see [The ag
 
 **Run in:** the Compose folder: `neburyx-install` if you installed without cloning, or `deploy/compose` in a clone. Do the install steps of [Install](install.md) first, including [Connect your Neo4j](install.md#connect-your-neo4j). Adding a source later needs a folder for it in `config/ask` (see step 2).
 
-1. **The key.** The compose file does not pass the key by name. Put it in `source.env`, next to `.env`, which the `api` and `migrate` services read. Make the file owner-only and add one line with an editor:
+1. **The key.** The compose file does not pass the key by name. Put it in `source.env`, next to `.env`, which the `api` and `migrate` services read. Make the file owner-only:
 
    ```bash
    ( umask 077; touch source.env ) && chmod 600 source.env
    ```
 
+   **You should see** no output. Check with `ls -l source.env`: the line starts `-rw-------`. Then add the key, by **one** of two ways. With an editor, add this line (the key with no quotes):
+
    ```text
-   NEBURYX_ASK_API_KEY=<your Anthropic API key, with no quotes>
+   NEBURYX_ASK_API_KEY=<your Anthropic API key>
    ```
 
-   **You should see** no output from the first command. Check with `ls -l source.env`: the line starts `-rw-------`.
+   Or without an editor and without the key appearing on the screen or in the shell history: read it from the terminal into a file that holds only the key (paste it, press Enter, then Ctrl-D), and add the line from that file:
+
+   ```bash
+   ( umask 077; cat > "$HOME/anthropic.key" )
+   printf '\nNEBURYX_ASK_API_KEY=%s\n' "$(cat "$HOME/anthropic.key")" >> source.env
+   ```
+
+   Run the second line once: a second run adds a second key line, and the start then stops. You can delete `$HOME/anthropic.key` afterwards; `source.env` holds the key now.
 
    Never put the key in `.env`: Compose uses `.env` only to fill in the compose file, so it never reaches the `api` service. The key goes in the environment, so no file ownership or mode needs to be right for it.
 
@@ -69,7 +78,7 @@ The agent's plan run calls no model. The assistant's own agent turn (see [The ag
    NEBURYX_SUMMARY_TOKEN_KEY_FILE=/etc/neburyx/summary-token.key
    ```
 
-   The second line goes into `source.env`. The file is read by the container's user (uid 1000) from a read-only mount, and the check refuses a file that group or others can read, so it must be owner-only and readable by that user. On Linux, a file you made as another user is not readable by uid 1000: `id -u` shows your number, and `sudo chown 1000 config/summary-token.key` fixes it. On macOS with Docker Desktop, whether a file you made is readable by uid 1000 in the container has not been tested for this guide; if the start stops with `NEBURYX_SUMMARY_TOKEN_KEY_FILE: the file cannot be read`, the summary cannot be switched on with the shipped compose file, and removing the variable, or `NEBURYX_SUMMARY_ENABLED=off` in `.env`, lets the rest start. Keep the key: it seals the tokens of drafted summaries, and a token made under a key that has been replaced stops working (see [The case summary](#the-case-summary)).
+   The second line goes into `source.env`. The file is read by the container's user (uid 1000) from a read-only mount, and the check refuses a file that group or others can read, so it must be owner-only and readable by that user. On Linux, a file you made as another user is not readable by uid 1000: `id -u` shows your number, and `sudo chown 1000 config/summary-token.key` fixes it. On macOS with Docker Desktop it worked without a `chown` in one test: with Docker 29.10.2, a token key file owned by the person (uid 501, mode 600) was read by the container and the summary showed as available. That was one machine and one Docker version; other systems were not tried. If the start stops with `NEBURYX_SUMMARY_TOKEN_KEY_FILE: the file cannot be read`, the summary cannot be switched on with the shipped compose file, and removing the variable, or `NEBURYX_SUMMARY_ENABLED=off` in `.env`, lets the rest start. Keep the key: it seals the tokens of drafted summaries, and a token made under a key that has been replaced stops working (see [The case summary](#the-case-summary)).
 
 4. **Start it.** From a first start, `docker compose up --wait`. On a stack that already runs, recreate the two services that read `source.env`:
 
@@ -83,7 +92,33 @@ The agent's plan run calls no model. The assistant's own agent turn (see [The ag
    curl http://127.0.0.1:8080/v1/ai/status
    ```
 
-   **You should see** JSON. (With sign-in off; with sign-in on, the route needs a signed-in person, so open it in the signed-in browser.) It answers JSON with an entry for each feature, for example `{"ask":{"available":true},"summary":{"available":true},...}`. In the app, the **Ask** and **Summarize** controls in the workspace header are drawn as available, and the **Assistant** entry opens a chat (see [What you see in the app](#what-you-see-in-the-app)).
+   **You should see** JSON. (With sign-in off; with sign-in on, the route needs a signed-in person, so open it in the signed-in browser.) It answers JSON with an entry for each feature, for example `{"ask":{"available":true},"summary":{"available":true},...}`. `available: true` means that the key and the folders are in place. It does **not** mean that a question can be asked: asking needs a source, and that source needs its question files in `config/ask/<source id>/`. With `sources: []` every provider feature can show `true` and nothing can be asked; the agent then shows `available: false` with the reason `not configured`, because it needs a source. In the app, the **Ask** and **Summarize** controls in the workspace header are drawn as available, and the **Assistant** entry opens a chat (see [What you see in the app](#what-you-see-in-the-app)).
+
+### Ask on the demo data of path B (no clone)
+
+[Try Neburyx on demo data](try-with-demo-data.md) connects a source named `banking-demo` or `insurance-demo`. To ask questions of it, give Ask the question files of the pack. **Run in:** the Compose folder, with the install, the throwaway Neo4j and the source of that page in place, and `PACK` set as in its step 1.
+
+1. Put the key in `source.env` and make the folder as in steps 1 and 2 above (`mkdir -p config/ask` is covered by the next block).
+2. Choose the source and download the two files (the source id is the one the pack's mapping gives it):
+
+   ```bash
+   SRC=banking-demo        # insurance-demo for the insurance pack
+   mkdir -p config/ask/$SRC && chmod -R a+rX config/ask \
+     && curl -fsSL -o config/ask/$SRC/classification.md https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/domain-packs/$PACK/ask/classification.md \
+     && curl -fsSL -o config/ask/$SRC/intents.json https://raw.githubusercontent.com/Neburyx/neburyx/v0.2.0/domain-packs/$PACK/ask/intents.json \
+     && chmod -R a+rX config/ask
+   ```
+
+   The banking pack also has an optional `typologies.md`, which only the summary and the assistant use; Ask does not need it. Without `curl`, open the pack's `ask` folder in the repository on GitHub at the tag in the address above and save the two files under the same names.
+3. Start it: `docker compose up --wait --force-recreate migrate api`, then check `curl http://127.0.0.1:8080/v1/ai/status`. **You should see** `ask` as `available: true`.
+4. Open an investigation (search for `AC-0000050`, or `CT-00010` for insurance, and choose **Open in graph**), choose **Ask** and type one of these. They are the wordings the packs were tested with, and a question must name the kind of thing and its ID:
+
+   | Pack | Question | What the data holds |
+   |---|---|---|
+   | Banking | `Which accounts use the same device as account AC-0000050?` | Seven other accounts share a device with it: `AC-0000051` to `AC-0000055` (the device `DV-000010`) and `AC-0000041` and `AC-0000044`. |
+   | Insurance | `Which claimants share a phone with CT-00010?` | Three other claimants reach the same phone, `+1-555-000005`: `CT-00011` to `CT-00013`. |
+
+   Those expected answers come from counting the data with a query. This guide's test had no provider key for this data, so these two questions were not run; the question that was run, on the demo graph, is shown under [The demo stack](#the-demo-stack-deploydemo) with how to read its lines.
 
 ### The demo stack (`deploy/demo`)
 
@@ -95,7 +130,7 @@ The demo takes the key only from a file. Its `api` service does not read `source
    ( umask 077; cat > "$HOME/neburyx-demo-ask.key" )
    ```
 
-2. The container's user (uid 1000) must be able to read the file, and the check refuses a file that group or others can read. On Linux, if `id -u` is not 1000, run `sudo chown 1000 "$HOME/neburyx-demo-ask.key"`; the file stays owner-only. On macOS with Docker Desktop this has not been tested for this guide: if the `api` service stops with `NEBURYX_ASK_API_KEY_FILE: the file cannot be read by this process`, the demo's Ask cannot be switched on from that machine with the shipped files.
+2. The container's user (uid 1000) must be able to read the file, and the check refuses a file that group or others can read. On Linux, if `id -u` is not 1000, run `sudo chown 1000 "$HOME/neburyx-demo-ask.key"`; the file stays owner-only. On macOS with Docker Desktop no `chown` was needed in one test: with Docker 29.10.2, a key file owned by the person (uid 501, mode 600) was read by the container and `ask` and `assistant` showed as available. That was one machine and one Docker version; other systems were not tried. If the `api` service stops with `NEBURYX_ASK_API_KEY_FILE: the file cannot be read by this process`, the demo's Ask cannot be switched on from that machine with the shipped files.
 
 3. Add two lines to `.env` (`COMPOSE_FILE` names the extra compose file; the path must be absolute):
 
@@ -105,7 +140,17 @@ The demo takes the key only from a file. Its `api` service does not read `source
 
 4. Run `docker compose up --wait`, in `deploy/demo`. It recreates the services whose settings changed, and the one-shot loaders run again, so the demo graphs are loaded again.
 
-**You should see** `curl http://127.0.0.1:8080/v1/ai/status` answer with `ask` and `assistant` as `available: true`. Ask and the assistant then work on both demo graphs. **The summary cannot be switched on in the demo with the shipped files:** it needs `NEBURYX_SUMMARY_TOKEN_KEY_FILE`, the demo's `api` service passes no such variable and mounts no token key file, so `summary.available` stays `false` and **Summarize** stays dimmed.
+**You should see** `curl http://127.0.0.1:8080/v1/ai/status` answer with `ask` and `assistant` as `available: true`. Ask and the assistant then work on both demo graphs.
+
+**Try a question.** Choose **Open demo case** on the first page, then **Ask** in the header, and type, for the banking demo:
+
+```text
+Which accounts use the same device as account AC-0002000?
+```
+
+In one test this answered **Answer ready**, `7 matches`, `exact`, with **Understood as** `Accounts on the same device` and **Values taken from your question** `Account AC-0002000`. A question has to name the kind of thing and its ID: `Which accounts share a device with this account?` got **Ask did not answer** with `No question type` and the card's own hint, "Try naming the kind of thing you ask about and its ID". The question types of a pack are in its `ask/intents.json`, and its `questions.yaml` lists the wordings the pack was tested with.
+
+**Reading the answer.** `7 matches` is the count of the result. The sentence of the **Answer** is drafted from the result and may name only some of the matches (in the test, five accounts); **Sources** lists the elements that the sentence cites (six in the test); **Add 7 to graph** draws every match that the result lists (the line `7 shown`). When the sentence left matches out, a line under **Sources** says so. The wording of the sentence changes from one run to the next; the count and the list come from the read of the source, not from the model. **The summary cannot be switched on in the demo with the shipped files:** it needs `NEBURYX_SUMMARY_TOKEN_KEY_FILE`, the demo's `api` service passes no such variable and mounts no token key file, so `summary.available` stays `false` and **Summarize** stays dimmed.
 
 ### If it does not work
 
@@ -339,7 +384,7 @@ The key is given to the API in one of two ways: `NEBURYX_ASK_API_KEY` holds the 
 
 1. Put the key in a file, for example `anthropic.key`. The file holds either the bare key, or one assignment line, `ANTHROPIC_API_KEY=value` (the name is capital letters, digits and underscores; `export ` before it and matching quotes around the value are accepted). Blank lines and lines that start with `#` are ignored. A file with more than one assignment, more than one non-blank non-comment line, an assignment with an empty value, or no key at all is refused when the API starts, with a message that names the file and shows nothing from it.
 2. Make it readable by its owner only: `chmod 600 anthropic.key`. A file that group or others can read is refused when the API starts.
-3. In a container the API runs as the `node` user (uid 1000), and the check is that this process can read the file; it does not check who owns it. A file that only you can read (mode 0600) is readable by uid 1000 only when you are uid 1000 or the file is owned by it. On Linux, `id -u` shows your number and `sudo chown 1000 anthropic.key` fixes a file of another user (changing a file's owner to another user needs root). Whether Docker Desktop on macOS presents such a file to uid 1000 as readable has not been tested for this guide. Mount it read-only and give its path inside the container in `NEBURYX_ASK_API_KEY_FILE`. Where that does not work, give the key in `NEBURYX_ASK_API_KEY` instead; the Community install does that in `source.env`, and the demo takes only a file.
+3. In a container the API runs as the `node` user (uid 1000), and the check is that this process can read the file; it does not check who owns it. A file that only you can read (mode 0600) is readable by uid 1000 only when you are uid 1000 or the file is owned by it. On Linux, `id -u` shows your number and `sudo chown 1000 anthropic.key` fixes a file of another user (changing a file's owner to another user needs root). On Docker Desktop for macOS (Docker 29.10.2, one test), a file owned by the person (uid 501, mode 600) was readable by the container without a `chown`; other systems were not tried. Mount it read-only and give its path inside the container in `NEBURYX_ASK_API_KEY_FILE`. Where that does not work, give the key in `NEBURYX_ASK_API_KEY` instead; the Community install does that in `source.env`, and the demo takes only a file.
 4. On Kubernetes, a file from a secret volume is owned by root, so a container that runs as `node` cannot satisfy the owner-only check. Fill `NEBURYX_ASK_API_KEY` from the secret (`env.valueFrom.secretKeyRef`) instead of using a file.
 
 In Docker Compose the key is not passed by name in `compose.yaml`. Put `NEBURYX_ASK_API_KEY=` and the key in `source.env`, next to `.env` (chmod 0600, never committed): it is the optional file the `api` service reads. Do not put it in `.env`: Compose uses `.env` only to fill in variables of the compose file, so a key put there never reaches the `api` service.
