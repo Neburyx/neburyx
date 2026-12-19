@@ -14,7 +14,7 @@ The shipped `deploy/compose/compose.yaml` does not pass `NEBURYX_WATCHLISTS_FOLD
 
 ## A list file
 
-A list file is one JSON file in the shape of the screening library `@neburyx-kit/screening`: a `listId`, a `version`, a `provenance` (`source` text and an optional `publishedAt` date as `YYYY-MM-DD`) and `entries`, each with an `entryId`, one to 20 `names`, up to 20 `identifiers` (a `kind` and a `value`) and an optional `category`. The library's README is the definition of the shape and its limits: at most 100000 entries in a list, a name or identifier value of at most 256 characters. A list over a limit is refused, never cut short.
+A list file is one JSON file in the shape of the screening library `@neburyx-kit/screening` of the [Neburyx Kit](https://github.com/Neburyx/neburyx-kit): a `listId`, a `version`, a `provenance` (`source` text and an optional `publishedAt` date as `YYYY-MM-DD`) and `entries`, each with an `entryId`, one to 20 `names`, up to 20 `identifiers` (a `kind` and a `value`) and an optional `category`. The library's README is the definition of the shape and its limits: at most 100000 entries in a list, a name or identifier value of at most 256 characters. A list over a limit is refused, never cut short.
 
 An invented example:
 

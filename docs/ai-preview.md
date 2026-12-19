@@ -224,7 +224,7 @@ If you name a model that the service has announced as retired, the client librar
 
 ### What a failed or refused call looks like
 
-The model clients are the pinned `@neburyx-kit/llm-providers` and `@neburyx-kit/llm-runtime` libraries (see [Kit artifacts](kit-artifacts.md)). What an operator can see:
+The model clients are the pinned `@neburyx-kit/llm-providers` and `@neburyx-kit/llm-runtime` libraries of the [Neburyx Kit](https://github.com/Neburyx/neburyx-kit) (see [Kit artifacts](kit-artifacts.md)). What an operator can see:
 
 - **A redirect is refused.** If the provider's address answers with a redirect, the redirect is not followed: the credential is never sent to the new origin. The failure line `ai.provider_failure` (a warning with the fields `code`, `reason`, `status` and `errorType`, never text) then reads `unreachable` with the reason `redirect-refused`, and never the address redirected to.
 - **A credential is never recorded.** An error type that a provider sends is recorded only when it is a short word of letters and underscores; anything else, and any error type that holds the configured key, is recorded as `unrecognized`. A model name in a reply that holds the configured key is recorded as the configured model, and the assistant's chat models always record the configured model, never the one in the reply.

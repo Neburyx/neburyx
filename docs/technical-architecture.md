@@ -172,7 +172,7 @@ The repository is a pnpm workspace (`pnpm-workspace.yaml`: `apps/*`, `ee/*`, `se
 
 ### The vendored libraries
 
-`vendor/neburyx-kit/` holds eight tarballs of the Apache-2.0 `@neburyx-kit/*` libraries, each pinned by SHA-256 in `checksums.txt` and mapped by `overrides` in `pnpm-workspace.yaml`; nothing is fetched from a registry ([kit-artifacts.md](kit-artifacts.md)).
+`vendor/neburyx-kit/` holds eight tarballs of the Apache-2.0 `@neburyx-kit/*` libraries of the [Neburyx Kit](https://github.com/Neburyx/neburyx-kit), each pinned by SHA-256 in `checksums.txt` and mapped by `overrides` in `pnpm-workspace.yaml`; nothing is fetched from a registry ([kit-artifacts.md](kit-artifacts.md)).
 
 | Tarball | Used by |
 |---|---|

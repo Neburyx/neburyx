@@ -114,7 +114,7 @@ A selection of the paths, by what they hold. Where a folder has a README, it say
 | `packages/test-neo4j` | How the Neo4j tests reach a Neo4j Enterprise server of their own |
 | `packages/test-idp` | An OpenID Connect provider with synthetic people for trying single sign-on, on the loopback address only |
 | `domain-packs` | Ready-made mapping files, one directory per domain |
-| `vendor/neburyx-kit` | The vendored AI and analysis libraries, as checksummed tarballs (see [Kit artifacts](docs/kit-artifacts.md)) |
+| `vendor/neburyx-kit` | The vendored AI and analysis libraries of the [Neburyx Kit](https://github.com/Neburyx/neburyx-kit), as checksummed tarballs (see [Kit artifacts](docs/kit-artifacts.md)) |
 | `deploy/docker` | Container image build |
 | `deploy/compose` | Community install: image and Postgres, loopback only |
 | `deploy/demo` | Demo environment on two synthetic graphs, loopback only |

@@ -6,7 +6,8 @@ check covers.
 
 ## Where the libraries come from
 
-The libraries are developed in their own public repository, `neburyx-kit`, under Apache-2.0. This
+The libraries are developed in their own public repository, [`neburyx-kit`](https://github.com/Neburyx/neburyx-kit), under Apache-2.0. The source,
+the tags and the licence of each library are in that repository, and its tags are named `<package>-v<version>`. This
 repository vendors them as checksummed tarballs: nothing is fetched from a registry, and a clean
 clone installs with no credential. The vendored tarballs, each checked against its SHA-256, are the
 only way the product obtains the libraries. The tarballs live in `vendor/neburyx-kit/`, next to `checksums.txt`, which
