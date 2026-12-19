@@ -2,6 +2,7 @@
 
 Public technical documentation.
 
+- [guide/index.md](guide/index.md): the user guide for an analyst: first run and tour, finding a starting point, reading the canvas, expanding safely, evidence, finding connections, saving and exporting, the optional AI features, with pictures from the synthetic demo data.
 - [using-neburyx.md](using-neburyx.md): what a person sees and can do in the app: search, an investigation, expanding, filters and grouping, the table, compare, paths, saved views, patterns, exports, the tour, Ask, the summary, the assistant, the agent and evidence packs, with the setting each needs and what the app does not do.
 - [install.md](install.md): choose a path (install on your own Neo4j without cloning, demo data, build from source), then install Community with Docker Compose on your own machine, keep it loopback-only, connect your Neo4j with a read-only login, rotate a login, set retention, upgrade and roll back.
 - [try-with-demo-data.md](try-with-demo-data.md): no data of your own yet: start a throwaway Neo4j, load a few hundred synthetic nodes with one script, point your install at it and walk through the data. [demo-seed.md](demo-seed.md) holds the scripts and mappings in full to copy; [demo-stack.md](demo-stack.md) is the bigger demo that needs a clone.

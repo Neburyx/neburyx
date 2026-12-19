@@ -84,6 +84,7 @@ Path C. You clone the repository, build the image with `docker build -f deploy/d
 
 ## Where to go next
 
+- [The user guide](docs/guide/index.md): a task-by-task walk through the app for an analyst, with pictures from the synthetic demo data.
 - [Using Neburyx](docs/using-neburyx.md): what you see and can do in the app.
 - [Install Neburyx Community](docs/install.md) on your own Neo4j, with or without a clone ([the files to copy](docs/compose-template.md)), and [switch the AI features on](docs/ai-preview.md) with one Anthropic key.
 - [Try Neburyx on demo data](docs/try-with-demo-data.md): a few hundred synthetic nodes in a throwaway Neo4j, and a walk through them. [The demo stack](docs/demo-stack.md) is the bigger demo that needs a clone.

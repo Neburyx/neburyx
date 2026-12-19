@@ -1,6 +1,6 @@
 # Using Neburyx
 
-What a person sees and can do in the app, and what each part needs from whoever runs it. To follow one investigation step by step on made-up data, use [Try Neburyx on demo data](try-with-demo-data.md). To set the app up, see [Install](install.md); to switch the AI features on, see [Switch the AI features on](ai-preview.md).
+What a person sees and can do in the app, and what each part needs from whoever runs it. To follow one investigation step by step on made-up data, use [Try Neburyx on demo data](try-with-demo-data.md). For a task-by-task walk through the app, with pictures, read [the user guide](guide/index.md). To set the app up, see [Install](install.md); to switch the AI features on, see [Switch the AI features on](ai-preview.md).
 
 This page is background. You do not need it to install or start the app. Read it when you want to know what a screen does.
 

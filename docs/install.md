@@ -276,6 +276,8 @@ The defaults are 30 and 7 days, and each takes 1 to 365. A value that is out of 
 
 You have installed Neburyx and have no Neo4j of your own to connect yet. [Try Neburyx on demo data](try-with-demo-data.md) starts a throwaway Neo4j with one command, loads a few hundred synthetic nodes into it with one script, points the install you just made at it and walks you through an investigation. It needs no clone. It changes nothing in your own Neo4j, because it does not touch it.
 
+Once an investigation opens, [the user guide](guide/index.md) shows how to read it, task by task.
+
 ## Build from source
 
 Path C. You clone the repository, build the image yourself and run it with the same compose file.
