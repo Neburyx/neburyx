@@ -33,3 +33,4 @@ Public technical documentation.
 - [concurrency.md](concurrency.md): the read-slot, request-rate and breaker limits with their numbers, and what the concurrency suite proves about them.
 - [layouts.md](layouts.md): the layouts, the Physics switch, how a pinned entity is treated, the limits of live physics and what was measured.
 - [benchmarks/](benchmarks/README.md): the benchmarks and their records: the supernode benchmark and its test suite, the ranked read, the AI runtime and the durable audit of a read; what each measures and how to run it by hand.
+- [contributing-docs.md](contributing-docs.md): the documentation website at <https://neburyx.github.io/neburyx/>: what it holds, how to preview it and run its strict build on your machine, and how it is deployed.

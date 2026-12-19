@@ -1,0 +1,113 @@
+# The documentation website: the public pages of docs/, built with MkDocs and the Material theme.
+# Built by .github/workflows/pages.yml and published at https://neburyx.github.io/neburyx/.
+# Nothing here is part of the product: its tools are pinned in requirements.txt and are not in the pnpm workspace.
+# To preview it on your machine, see docs/contributing-docs.md.
+
+site_name: Neburyx documentation
+site_description: Documentation of Neburyx, a graph investigation workbench that runs on top of an existing Neo4j database.
+site_url: https://neburyx.github.io/neburyx/
+repo_url: https://github.com/Neburyx/neburyx
+repo_name: Neburyx/neburyx
+edit_uri: edit/main/docs/
+copyright: >-
+  Apache-2.0 &middot;
+  <a href="https://github.com/Neburyx/neburyx">Source on GitHub</a> &middot;
+  <a href="https://github.com/Neburyx/neburyx/releases/latest">Latest release</a>
+
+docs_dir: ../docs
+site_dir: build
+strict: true
+
+# docs/README.md is the page list on GitHub; hooks.py publishes it as all-pages.md
+exclude_docs: |
+  /README.md
+
+# Pages of the user guide (docs/guide/) are reached from its index; a new page there does not have to be listed in the nav.
+not_in_nav: |
+  /guide/*
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+theme:
+  name: material
+  # no web font, so no request goes to a font service; the repository link in the header asks GitHub for the
+  # repository's facts (latest release, stars) when a page opens
+  font: false
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - content.code.copy
+    - search.highlight
+
+hooks:
+  - hooks.py
+
+extra:
+  # The ref that links from a page to a file outside docs/ (source, deploy files, tools) point at. See hooks.py.
+  source_ref: main
+  generator: false
+
+markdown_extensions:
+  - toc:
+      permalink: true
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - tables
+  - fenced_code
+  - sane_lists
+
+nav:
+  - Home: index.md
+  - Get started:
+      - Install Neburyx: install.md
+      - Try with demo data: try-with-demo-data.md
+      - Install without cloning, the files to copy: compose-template.md
+      - Demo data, the files to copy: demo-seed.md
+      - The demo stack: demo-stack.md
+      - Run it locally: run-locally.md
+  - User guide:
+      - guide/index.md
+  - Use it:
+      - Using Neburyx: using-neburyx.md
+      - Mapping guide: mapping-guide.md
+      - Filtered expansion: filtered-expansion.md
+      - Layouts and physics: layouts.md
+      - The pattern definition: pattern-definition.md
+      - AML typologies: aml-typologies.md
+      - Evidence packs: evidence-packs.md
+      - Switch the AI features on: ai-preview.md
+  - Operate:
+      - Configuration: configuration.md
+      - Set up sign-in: identity.md
+      - Watchlists: watchlists.md
+      - External lookup: external-lookup.md
+      - Audit events: audit-events.md
+      - A source pointed at another database: source-rebind.md
+      - Source state with several API copies: source-state.md
+  - Reference:
+      - API conventions: api-conventions.md
+      - Query timeout: query-timeout.md
+      - Cancelling a request: cancellation.md
+      - Circuit breaker: circuit-breaker.md
+      - Concurrency limits: concurrency.md
+      - Input fuzz suite: fuzz-suite.md
+      - Benchmarks:
+          - benchmarks/README.md
+          - Supernode benchmark: benchmarks/supernode.md
+          - Ranking the neighbors of a supernode: benchmarks/ranked-read.md
+          - AI runtime: benchmarks/ai-runtime.md
+          - Durable audit of a read: benchmarks/audit-durable-read.md
+  - Architecture:
+      - Technical architecture: technical-architecture.md
+      - Kit artifacts: kit-artifacts.md
+      - Architecture checks: architecture-checks.md
+      - Coding guidelines: coding-guidelines.md
+      - Finding unused code: unused-code.md
+      - Working on the documentation: contributing-docs.md
+      - All pages, with a line on each: all-pages.md
