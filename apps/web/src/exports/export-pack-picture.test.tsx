@@ -1,5 +1,5 @@
 import { crc32 } from 'node:zlib';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { EvidencePackCaptureRequest, EvidencePackCreated, GraphEdge, GraphNode } from '@neburyx/contracts';
@@ -128,5 +128,36 @@ describe('the picture of the view in the pack the dialog makes', () => {
     expect((within(dialog()).getByRole('button', { name: 'Creating…' }) as HTMLButtonElement).disabled).toBe(true);
     release(CANVAS);
     await waitFor(() => expect(within(dialog()).getByText('Evidence pack created.')).toBeTruthy());
+  });
+});
+
+describe('the picture of a pack when the masking policy is learned late', () => {
+  it('sends no picture when the floor arrives while the canvas is drawn', async () => {
+    const requests: EvidencePackCaptureRequest[] = [];
+    let arrive: () => void = () => undefined;
+    const { user, state } = await opened({
+      snapshot: () => (arrive(), Promise.resolve(CANVAS)),
+      overrides: { createEvidencePack: (_id: string, body: EvidencePackCaptureRequest) => (requests.push(body), ok(CREATED)) },
+    });
+    arrive = () => (state.setMask(true), state.lockMask());
+    await make(user);
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0]).not.toHaveProperty('viewImage');
+  });
+
+  it('draws the picture again, under a new key, for a retry made after the floor arrived', async () => {
+    const keys: string[] = [];
+    const createEvidencePack = vi.fn((_id: string, _body: EvidencePackCaptureRequest, key: string) => (keys.push(key), keys.length === 1 ? fail({ code: 'NETWORK_UNAVAILABLE' } as ApiFailure) : ok(CREATED)));
+    const { user, state, snapshot } = await opened({ overrides: { createEvidencePack } });
+    await make(user);
+    await waitFor(() => expect(within(dialog()).getByRole('button', { name: 'Try again' })).toBeTruthy());
+    act(() => {
+      state.setMask(true);
+      state.lockMask();
+    });
+    await make(user);
+    await waitFor(() => expect(createEvidencePack).toHaveBeenCalledTimes(2));
+    expect(snapshot).toHaveBeenCalledTimes(2);
+    expect(keys[1]).not.toBe(keys[0]);
   });
 });

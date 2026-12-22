@@ -156,6 +156,19 @@ describe('a follow-up that names no entity, resolved from the thread', () => {
     expect(ranFor(t.rig)).toHaveLength(1);
   });
 
+  it('keeps a turn made without the mask out of the context of a question the policy masks, and gives the one made with it', async () => {
+    const t = await follow(() => routeAsk('shared', { id: 'A-9' }), { readNodes: (refs) => refs.entities.map((ref) => nodeOf(ref.stableId)) });
+    const matched = (stableId: string) => [{ role: 'id', ref: { sourceId: 'demo', entityType: 'widget', stableId } }];
+    const turn = (stableId: string, maskOn: boolean): AssistantThreadTurnWrite => ({ id: randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date(1_800_000_000_000), route: 'ask', outcome: 'answered', intent: maskOn ? 'masked-match' : 'raw-match', questionHash: 'a'.repeat(64), entities: matched(stableId), citationRefs: [], steps: 1, maskOn });
+    await t.threads.append(turn('A-1', false), 0);
+    await t.threads.append(turn('A-2', true), 0);
+    await t.send(FOLLOW_UP, { policyMasks: async () => true });
+    const values = routerValues(t.rig, 0);
+    expect(values).toContain('1. ask "masked-match"; ran for id = c1');
+    expect(values).not.toContain('raw-match');
+    expect(JSON.stringify(t.rig.elementReads)).not.toContain('"A-1"');
+  });
+
   it('gives the router no context when the thread of this person holds no turn', async () => {
     const t = await follow(() => ASKED_A1);
     await t.send(FIRST);

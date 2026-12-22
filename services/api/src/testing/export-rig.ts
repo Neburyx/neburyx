@@ -189,7 +189,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
   const queued = queuedAudit(stored);
   const defaults = communitySeams();
   const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'privilegedAudit' | 'readAudit'> = {
-    policy: options.policy ?? { authorizeSource: () => Promise.resolve(options.deny?.() === true ? { allowed: false, reason: 'no' } : { allowed: true }) },
+    policy: options.policy ?? { ...defaults.policy, authorizeSource: () => Promise.resolve(options.deny?.() === true ? { allowed: false, reason: 'no' } : { allowed: true }) },
     coordinator: defaults.coordinator,
     audit: options.auditMember ?? (options.directAudit === true ? stored : queued.audit),
     privilegedAudit: stored,

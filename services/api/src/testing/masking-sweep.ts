@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { edgeRefSegmentOf, sourceLinkSegmentOf } from '@neburyx/contracts';
+import { z } from 'zod';
+import type { ExecuteOutcome } from '../gate/executor.js';
 import { FUZZ_SOURCE, FUZZ_TEXT } from './fuzz-rig.js';
 
 /** The values that stand for personal data in the sweep, one for each property the mapping of the sweep marks `pii`, by its class. */
@@ -13,20 +15,23 @@ const SENTINELS = {
 
 export const SENTINEL_VALUES: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(SENTINELS).map(([property, sentinel]) => [property, sentinel.value]));
 export const SENTINEL_PII = Object.entries(SENTINELS).map(([property, sentinel]) => ({ property, class: sentinel.class }));
+/** The same values by the class a mapping gives a `pii` field, for a mapping the sweep did not write. */
+export const SENTINEL_BY_CLASS: Readonly<Record<string, string>> = Object.fromEntries(Object.values(SENTINELS).map((sentinel) => [sentinel.class, sentinel.value]));
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** A source answer with the sentinel values on every node of the label, whatever read returned it. */
-export function withSentinels<T>(answer: T, label = 'Widget'): T {
+export function withSentinels(answer: ExecuteOutcome, label = 'Widget'): ExecuteOutcome {
   const visit = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(visit);
     if (!isObject(value)) return value;
-    const copy = Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, visit(entry)]));
+    const copy = visitEntries(value);
     const labels = copy['labels'];
     if (Array.isArray(labels) && labels.includes(label) && isObject(copy['properties'])) copy['properties'] = { ...copy['properties'], ...SENTINEL_VALUES };
     return copy;
   };
-  return visit(answer) as T;
+  const visitEntries = (value: Readonly<Record<string, unknown>>): Record<string, unknown> => Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, visit(entry)]));
+  return answer.status === 'rows' ? { ...answer, rows: answer.rows.map(visitEntries) } : answer;
 }
 
 /** The text and what its base64 runs decode to, which is how a cursor or a token holds what it holds. */
@@ -40,9 +45,11 @@ export function sentinelsIn(where: string, text: string): string[] {
     .map(({ value }) => `${where} holds ${value}`);
 }
 
+const API_DOCUMENT = z.object({ paths: z.record(z.string(), z.record(z.string(), z.unknown())) });
+
 /** Every operation of the API document, as `METHOD /v1/path/:parameter`. */
 export function documentedOperations(): readonly string[] {
-  const document = JSON.parse(readFileSync(new URL('../../../../packages/contracts/openapi.json', import.meta.url), 'utf8')) as { readonly paths: Readonly<Record<string, Readonly<Record<string, unknown>>>> };
+  const document = API_DOCUMENT.parse(JSON.parse(readFileSync(new URL('../../../../packages/contracts/openapi.json', import.meta.url), 'utf8')));
   return Object.entries(document.paths).flatMap(([path, methods]) => Object.keys(methods).map((method) => `${method.toUpperCase()} ${path.replace(/\{(\w+)\}/g, ':$1')}`));
 }
 

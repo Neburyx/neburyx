@@ -320,3 +320,27 @@ describe('a picture exported with the session switch on or the button off', () =
     expect(capture).not.toHaveBeenCalled();
   });
 });
+
+describe('a picture whose file the server masked while the canvas was not', () => {
+  it('is drawn again from the masked read, and the drawing of the canvas is never saved', async () => {
+    const readRefs = vi.fn((_request: unknown) => readOf([maskedNode('A')]));
+    const draw = vi.fn<PictureCapture['draw']>(() => Promise.resolve(APART));
+    const state = shownState('open');
+    const snapshot = vi.fn<Snapshot>(() => Promise.resolve(DRAWING));
+    renderExport(state, { createExport: () => ok(maskedHeader(1)), readRefs }, snapshot, undefined, undefined, () => ({ graph: state.loadedGraph(), draw }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Export' }));
+    await user.click(within(dialog()).getByRole('radio', { name: 'PNG' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Download PNG' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(readRefs.mock.calls[0]?.[0]).toMatchObject({ mask: true });
+    expect(composed.compose.mock.calls.map((call) => call[0])).toEqual([APART]);
+  });
+
+  it('is not saved at all when it cannot be drawn again', async () => {
+    const { user } = await openPng({ createExport: () => ok(maskedHeader(1)) }, () => Promise.resolve(DRAWING));
+    await user.click(within(dialog()).getByRole('button', { name: 'Download PNG' }));
+    await waitFor(() => expect(within(dialog()).getByRole('status').textContent).toBe('The export could not be made. Try again.'));
+    expect(composed.compose).not.toHaveBeenCalled();
+  });
+});

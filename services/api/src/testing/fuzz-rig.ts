@@ -18,6 +18,7 @@ import { memoryAppStore } from './app-store.js';
 import { fakeClock, TEST_CURSOR_KEY, TEST_REFERENCE_KEYS, TestExecutor } from './gate.js';
 import { baseSource, fileOf } from './mapping.js';
 import { plainNode, plainRelationship } from './normalize-fixtures.js';
+import type { DegreeVerdicts } from '../source-test/usability.js';
 import { searchModelOf, withOnlineIndexes, type StoredNode } from './search-fixtures.js';
 import { makeWebRoot } from './web-root.js';
 
@@ -277,6 +278,8 @@ export interface FuzzRigOptions {
   /** Seams in place of the Community ones, for the application and, but for `gatePolicy`, for the gate. */
   readonly seams?: Partial<Seams>;
   readonly gatePolicy?: PolicyProvider;
+  /** Turns on the degree cache of previews, as a server with a source check does. */
+  readonly degreeVerdicts?: DegreeVerdicts;
   readonly store?: AppStore;
   readonly logLines?: string[];
 }
@@ -298,7 +301,7 @@ export async function startFuzzRig(options: FuzzRigOptions = {}) {
   const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: clock.now, cursors, referenceKeys: TEST_REFERENCE_KEYS, policyVersion: () => policy.version });
   const webRoot = makeWebRoot();
   const summaryExtension: ProfileExtension = { name: 'summary', routeGroups: [guardAiRouteGroup({ routes: [createSummaryRoute(), createCopyToNotesRoute({ tokenKeys: () => FUZZ_TOKEN_KEYS, durable: () => STORED_EVENTS }), createReadAiNotesRoute({ maxRefs: () => 300, durable: () => STORED_EVENTS })] })] };
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void options.logLines?.push(line) }), store: options.store ?? memoryAppStore(), mapping, extension: summaryExtension, previewOn: true, seams: { ...seams, ...defaults, caseSummarizer: FUZZ_SUMMARIZER }, gate: parts.gate, indexes: parts.indexes, referenceKeys: TEST_REFERENCE_KEYS, limiter: neverRefuses, templateRunClock: () => new Date(clock.now()) });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void options.logLines?.push(line) }), store: options.store ?? memoryAppStore(), mapping, extension: summaryExtension, previewOn: true, seams: { ...seams, ...defaults, caseSummarizer: FUZZ_SUMMARIZER }, gate: parts.gate, indexes: parts.indexes, referenceKeys: TEST_REFERENCE_KEYS, limiter: neverRefuses, templateRunClock: () => new Date(clock.now()), degreeVerdicts: options.degreeVerdicts });
   const tally = { answers: new Map<string, number>(), statements: 0, distinct: new Set<string>() };
   const fold = (): void => {
     for (const call of executor.calls) {

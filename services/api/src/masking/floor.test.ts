@@ -1,7 +1,9 @@
 import { rmSync } from 'node:fs';
 import { createRolePolicy } from '@neburyx/ee-policy';
+import Fastify from 'fastify';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
+import { resolvePrincipals } from '../identity/request-principal.js';
 import { createLogger } from '../logger.js';
 import { makeToken } from '../reference/token.js';
 import { parseMapping } from '../mapping/load.js';
@@ -19,6 +21,7 @@ import { SHARED_PRESET, sharedMappingOf, sharedRow } from '../testing/shared-att
 import { testSourceGate } from '../testing/source-gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
 import { SHARED_ATTRIBUTE_COUNT_ID } from '../gate/templates/shared-attribute-count.js';
+import { MASKED_ROUTES, raiseMaskFloor } from './floor.js';
 
 const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
@@ -143,6 +146,25 @@ describe('a raw value of a type keyed as personal data', () => {
 
   it('is accepted unmasked with no policy', async () => {
     expect(await lookup(communitySeams().policy, VALUE, false)).toMatchObject({ status: 200 });
+  });
+});
+
+describe('every route that takes mask, for a person the policy masks', () => {
+  it.each(Object.entries(MASKED_ROUTES))('reaches the handler of %s with the mask on, whether it was sent off, on or not at all', async (route, where) => {
+    const app = Fastify();
+    resolvePrincipals(app, { resolve: () => Promise.resolve(viewer) }, { record: () => Promise.resolve() });
+    raiseMaskFloor(app, switchable(() => true));
+    const [method, path = ''] = route.split(' ');
+    app.route({ method: method === 'GET' ? 'GET' : 'POST', url: path, config: { permission: 'principal' }, handler: (request) => Promise.resolve({ body: request.body ?? null, query: request.query }) });
+    const url = path.replace(/:[A-Za-z]+/g, 'x');
+    for (const mask of [undefined, false, true]) {
+      const response =
+        where === 'body'
+          ? await app.inject({ method: 'POST', url, payload: { kept: 1, ...(mask === undefined ? {} : { mask }) } })
+          : await app.inject({ method: 'GET', url: `${url}?kept=1${mask === undefined ? '' : `&mask=${String(mask)}`}` });
+      expect(response.json(), `mask ${String(mask)}`).toMatchObject(where === 'body' ? { body: { kept: 1, mask: true } } : { query: { kept: '1', mask: 'true' } });
+    }
+    await app.close();
   });
 });
 

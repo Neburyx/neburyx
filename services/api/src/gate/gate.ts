@@ -3,7 +3,7 @@ import { makeToken } from '../reference/token.js';
 import { mapPositionReferences } from './cursor/references.js';
 import { AdapterError } from '../sources/errors.js';
 import type { AuditDetail } from '@neburyx/contracts';
-import { masksByPolicy, readAuditOf, type AuditEvent, type ReadRole } from '../seams/seams.js';
+import { personDecisionOf, readAuditOf, type AuditEvent, type ReadRole } from '../seams/seams.js';
 import { auditResultFor, FALLBACK_AUDIT_ACTION } from './audit.js';
 import { authorizeRequest } from './authorize.js';
 import { acquireLease, executeRead, releaseWhenClosed, type ExecuteResult, type SharedLease } from './execute.js';
@@ -51,7 +51,9 @@ async function inStage<T>(deps: GateDeps, progress: Progress, stage: GateStage, 
 async function resolveContext(deps: GateDeps, request: GateRequest, system: boolean, role: ReadRole): Promise<GateContext> {
   const budgets = deps.budgetsFor(request.sourceId);
   // decided before the validate stage, which refuses a request that could use a masked property as an oracle
-  const policyMasks = !system && (await masksByPolicy(deps.seams.policy, request.principal));
+  const person = system ? undefined : await personDecisionOf(deps.seams.policy, { principal: request.principal });
+  // a refused decision of the person refuses the read at authorize; until then it is masked
+  const policyMasks = person !== undefined && (!person.allowed || person.maskSensitive);
   return {
     traceId: request.traceId,
     principal: request.principal,
@@ -64,6 +66,7 @@ async function resolveContext(deps: GateDeps, request: GateRequest, system: bool
     ...(deps.sourceIdentityHash === undefined ? {} : { sourceIdentityHash: deps.sourceIdentityHash(request.sourceId) }),
     mask: policyMasks || (!system && request.mask === true),
     maskedBy: policyMasks ? 'policy' : 'request',
+    ...(person?.allowed === false ? { personRefused: true as const } : {}),
     model: deps.modelFor(request.sourceId),
     deadlineAt: deps.clock() + budgets.requestTimeoutMs,
     ...(request.signal === undefined ? {} : { signal: request.signal }),

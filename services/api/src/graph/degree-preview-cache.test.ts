@@ -31,7 +31,7 @@ async function started(options: { readonly storeDown?: () => boolean; readonly d
   const defaults = communitySeams();
   let admissions = 0;
   const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
-    policy: { authorizeSource: (request) => (options.deny?.() === true ? Promise.resolve({ allowed: false, reason: 'no' }) : defaults.policy.authorizeSource(request)) },
+    policy: { ...defaults.policy, authorizeSource: (request) => (options.deny?.() === true ? Promise.resolve({ allowed: false, reason: 'no' }) : defaults.policy.authorizeSource(request)) },
     coordinator: { acquireRead: (request) => ((admissions += 1), defaults.coordinator.acquireRead(request)) },
     audit: { record: (event) => (events.push(event), Promise.resolve()) },
     readAudit: { record: (event) => (options.storeDown?.() === true ? Promise.reject(new Error('down')) : (events.push(event), Promise.resolve())) },

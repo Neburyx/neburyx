@@ -76,7 +76,7 @@ async function pass(w: World, ms: number): Promise<void> {
   }
 }
 const routeOf = (w: World, agent: ReturnType<typeof copy>) => createAgentRunCancelRoute({ store: w.store, cancel: (runId) => agent.cancel(runId), reap: (userId) => agent.reap(userId) });
-const cancelRequest = (runId: string, over: { principalId?: string; investigationId?: string } = {}) => ({ principalId: over.principalId ?? PERSON, params: { id: over.investigationId ?? INVESTIGATION, runId }, investigation: { id: over.investigationId ?? INVESTIGATION } }) as never;
+const cancelRequest = (runId: string, over: { principalId?: string; investigationId?: string } = {}) => ({ principalId: over.principalId ?? PERSON, policyMasks: async () => false, params: { id: over.investigationId ?? INVESTIGATION, runId }, investigation: { id: over.investigationId ?? INVESTIGATION } }) as never;
 async function refusalOf(promise: Promise<unknown>): Promise<ExtensionRefusal> {
   try {
     await promise;
@@ -122,6 +122,22 @@ describe('Cancel, for the person who started the run and no other', () => {
     });
     expect(await routeOf(w, a).handler(cancelRequest(id))).toEqual({ runId: id, outcome: 'already-ended', state: 'finished' });
     expect(rowOf(w, id).state).toBe('finished');
+  });
+
+  it('does not tell a person the policy masks how a run made without the mask ended, and still stops one that is going', async () => {
+    const w = world();
+    const a = copy(w, 'owner-a');
+    const ended = await startOn(a, async () => 'found-nothing');
+    const floored = (id: string) => ({ ...(cancelRequest(id) as object), policyMasks: async () => true }) as never;
+    expect((await refusalOf(Promise.resolve(routeOf(w, a).handler(floored(ended))))).code).toBe('NOT_FOUND');
+    const going = await startOn(a, async (run) => {
+      await run.step('look', call);
+      return hold;
+    });
+    await expect(routeOf(w, a).handler(floored(going))).resolves.toMatchObject({ runId: going });
+    await pass(w, 1);
+    expect(['cancelled', 'running']).toContain(rowOf(w, going).state);
+    expect(w.store.rows.get(going)?.cancelRequested === true || rowOf(w, going).state === 'cancelled').toBe(true);
   });
 });
 

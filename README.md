@@ -65,8 +65,10 @@ you if that changes. **Do not change the published address.** Without a sign-in,
 network or behind a proxy that others can reach. [Set up sign-in](docs/identity.md) says how to turn it
 on for a fresh install; the app's port stays on `127.0.0.1` there too, and other machines reach an
 isolated test deployment through a TLS proxy only. A signed-in person reads a source only with a grant
-for it ([Give people access to sources](docs/grants.md)). A role does not limit what data a source holds: a
-person who may read a source reads all of it.
+for it ([Give people access to sources](docs/grants.md)). With sign-in on, every person sees the values of the properties the
+mapping marks as personal data (`pii`) masked, whatever their role. Beyond that a role does not limit
+what data a person reads: a person who may read a source reads every entity, relationship and other
+property in it.
 
 ## Quickstart
 

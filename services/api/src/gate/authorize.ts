@@ -8,7 +8,7 @@ export async function authorizeRequest(policy: PolicyProvider, context: GateCont
     if (template.scope !== 'system') throw new AppError('ACCESS_DENIED');
     return;
   }
-  if (isSystemId(context.principal.id)) throw new AppError('ACCESS_DENIED');
+  if (isSystemId(context.principal.id) || context.personRefused === true) throw new AppError('ACCESS_DENIED');
   const decision = await policy.authorizeSource({ principal: context.principal, sourceId: context.sourceId });
   if (!decision.allowed) throw new AppError('ACCESS_DENIED');
 }

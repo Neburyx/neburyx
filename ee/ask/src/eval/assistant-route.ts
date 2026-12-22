@@ -59,7 +59,7 @@ function contextTurnOf(source: LoadedSource, turn: LabelledTurn): AssistantConte
     const entityType = intent === undefined ? undefined : roleEntityType(intent, role);
     return entityType === undefined ? [] : [{ role, ref: { sourceId: source.sourceId, entityType, stableId } }];
   });
-  return { route: turn.route, outcome: turn.route === 'refuse' ? 'refused' : 'answered', ...(turn.cause === undefined ? {} : { cause: turn.cause }), ...(turn.intent === undefined ? {} : { intent: turn.intent }), entities, citationRefs: (turn.cited ?? []).map((element) => ({ sourceId: source.sourceId, entityType: element.entityType, stableId: element.stableId })) };
+  return { route: turn.route, outcome: turn.route === 'refuse' ? 'refused' : 'answered', ...(turn.cause === undefined ? {} : { cause: turn.cause }), ...(turn.intent === undefined ? {} : { intent: turn.intent }), entities, citationRefs: (turn.cited ?? []).map((element) => ({ sourceId: source.sourceId, entityType: element.entityType, stableId: element.stableId })), masked: false };
 }
 
 /** The context the product's own builder makes from the labelled earlier turns: at most the last turns the setting names, never the model's replies. */

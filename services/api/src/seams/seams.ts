@@ -6,8 +6,9 @@ export type Decision = SourceDecision;
 
 export type { PolicyProvider };
 
+/** What the policy decides for a person. One that says nothing of persons is read as the Community policy, except that it masks: only the Community policy, which says so itself, leaves values unmasked. */
 export function personDecisionOf(policy: PolicyProvider, request: PersonAuthorizationRequest): Promise<PolicyDecision> {
-  return policy.decidePerson === undefined ? Promise.resolve(communityDecision()) : policy.decidePerson(request);
+  return policy.decidePerson === undefined ? Promise.resolve({ ...communityDecision(), maskSensitive: true }) : policy.decidePerson(request);
 }
 
 /** Whether the policy masks the `pii` properties this person reads. A refused decision masks: it is never read as the Community answer. */

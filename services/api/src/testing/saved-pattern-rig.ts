@@ -6,7 +6,7 @@ import { buildApp } from '../app.js';
 import { createLogger } from '../logger.js';
 import type { Identity } from '../identity/identity.js';
 import type { CursorCodec } from '../gate/cursor/codec.js';
-import type { Seams } from '../seams/seams.js';
+import type { PolicyProvider, Seams } from '../seams/seams.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { memoryStoreWith, type MemoryAppStore, type MemoryAppStoreOptions } from './app-store.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
@@ -73,6 +73,8 @@ export interface PatternAppOptions extends MemoryAppStoreOptions {
   readonly cursors?: CursorCodec;
   /** The policy refuses every source. */
   readonly deny?: boolean;
+  /** A policy in place of the Community one. */
+  readonly policy?: PolicyProvider;
   /** Another mapping than the shared one (a mapping that changed), and what the source answers to a read: with it the executor answers instead of failing the test. */
   readonly mapping?: MappingModel;
   readonly answer?: (call: ExecuteCall) => Promise<ExecuteOutcome>;
@@ -103,7 +105,7 @@ export async function patternApp(options: PatternAppOptions = {}) {
         }
       : withSchema(() => schemaAnswer(onlineIndexesOf(first)), (call) => Promise.resolve(lookupAnswer(call, mapping, options.answer)) as Promise<ExecuteOutcome>),
   );
-  const seams: Seams = { ...communitySeams(), audit: audit.sink, ...(options.deny === true ? { policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } } : {}) };
+  const seams: Seams = { ...communitySeams(), audit: audit.sink, ...(options.policy === undefined ? {} : { policy: options.policy }), ...(options.deny === true ? { policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } } : {}) };
   const parts = testSourceGate(mapping, { executor });
   const app = await buildApp({ webRoot, logger: createLogger({ write: (line: string) => void options.logLines?.push(line) }), store, mapping, gate: parts.gate, indexes: parts.indexes, seams, catalog: parts.catalog, ...(options.patternHistory === undefined ? {} : { patternHistory: options.patternHistory }), ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }), referenceKeys: TEST_KEYS, ...(options.extension === undefined ? {} : { extension: options.extension, previewOn: options.previewOn ?? true }), ...(options.cursors === undefined ? {} : { cursors: options.cursors }), ...(options.probes === undefined ? {} : { templateProbes: options.probes }), ...(options.now === undefined ? {} : { templateRunClock: options.now }), ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }) });
   return { app, store, audit, executor };

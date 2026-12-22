@@ -42,7 +42,7 @@ Six invariants hold in every part of the code; the sections below say where each
 Two scope statements the rest of the page relies on:
 
 - **One organization per deployment.** There is no tenant column anywhere in the schema.
-- **Roles do not limit what a person can read.** Sign-in, roles and the audit exist; no policy hides a source, a property or a record from a role. Every person with a role reads every configured source ([Identity, roles and access](#identity-roles-and-access)).
+- **Access is per source, and marked values are masked.** A signed-in person reads a source only with a grant for it, and sees the values of its `pii` properties masked, whatever their role. No policy hides an entity type or a relationship inside a source ([Identity, roles and access](#identity-roles-and-access)).
 
 ## The image and its processes
 
@@ -134,7 +134,7 @@ The API listens on `0.0.0.0:8080` inside the container and on `127.0.0.1:8080` w
 
 | Boundary | How it is secured, as implemented |
 |---|---|
-| Browser to API | The API speaks plain HTTP; it serves no TLS. With no `auth.mode`, there is no authentication: one local identity, loopback publish. With `auth.mode` set, `server.public_url` is required and the API accepts a sign-in or a person only over an `https` public address behind a reverse proxy listed in `server.trusted_proxies` that sets `X-Forwarded-Proto: https`, or over `http` on `localhost`, `127.0.0.1` or `[::1]`. The only credential is a session cookie `nbx_session` (`__Host-nbx_session` over https): `HttpOnly`, `SameSite=Strict`, `Secure` over https, path `/`, holding 32 random bytes; the database keeps only its SHA-256. Defaults: 30 minutes idle, 12 hours absolute. Any request that changes something must carry `Origin` equal to the public origin and an `X-Neburyx-Proof` header (an HMAC of the cookie, handed out by `GET /v1/me`); `Sec-Fetch-Site` must be same-origin or none. The API accepts no bearer tokens, API keys or basic auth from a browser, and registers no CORS support. Responses carry `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and `frame-ancestors 'none'`; `/v1` answers are `no-store`; `Strict-Transport-Security` is sent over https. Single sign-on is OpenID Connect authorization code with PKCE (`S256`). Roles (Administrator, Investigator, Viewer) do not limit which data a person can read ([identity.md](identity.md#limitations)) |
+| Browser to API | The API speaks plain HTTP; it serves no TLS. With no `auth.mode`, there is no authentication: one local identity, loopback publish. With `auth.mode` set, `server.public_url` is required and the API accepts a sign-in or a person only over an `https` public address behind a reverse proxy listed in `server.trusted_proxies` that sets `X-Forwarded-Proto: https`, or over `http` on `localhost`, `127.0.0.1` or `[::1]`. The only credential is a session cookie `nbx_session` (`__Host-nbx_session` over https): `HttpOnly`, `SameSite=Strict`, `Secure` over https, path `/`, holding 32 random bytes; the database keeps only its SHA-256. Defaults: 30 minutes idle, 12 hours absolute. Any request that changes something must carry `Origin` equal to the public origin and an `X-Neburyx-Proof` header (an HMAC of the cookie, handed out by `GET /v1/me`); `Sec-Fetch-Site` must be same-origin or none. The API accepts no bearer tokens, API keys or basic auth from a browser, and registers no CORS support. Responses carry `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and `frame-ancestors 'none'`; `/v1` answers are `no-store`; `Strict-Transport-Security` is sent over https. Single sign-on is OpenID Connect authorization code with PKCE (`S256`). With `auth.mode` set, every role (Administrator, Investigator, Viewer) sees the `pii` properties of a source masked; roles limit no other data ([masking](#masking), [identity.md](identity.md#limitations)) |
 | API to Neo4j | The only code that imports the driver is `services/api/src/sources/`; the gate is the only caller (checked by `tools/workspace-checks`, see [architecture-checks.md](architecture-checks.md)). Sessions are opened with access mode `READ`; every read is a read transaction with a timeout. Statements are built-in templates or parameterised read-only file queries from the operator's folder; values go only as parameters. TLS is the scheme of the source's `uri` (`neo4j`, `neo4j+s`, `neo4j+ssc`, `bolt`, `bolt+s`, `bolt+ssc`); the mapping has no other TLS key. The login is basic auth, read from the two environment variables the mapping names, never from the file. `test-source` reports whether the login can write; `--write-probe` is the one place that writes, and it rolls back |
 | API to Postgres | One connection string per login. `DATABASE_URL` is the app role, used by `api` and by `test-source`, `source rebind` and `admin`; `DATABASE_MIGRATION_URL` is the owner role, read only by `migrate`. The strings are handed to the `pg` driver; the code sets no TLS option, and the shipped stacks reach Postgres over the compose network only. The start refuses a database where the audit store cannot take a write or `synchronous_commit` is `off`. Authenticator secrets are stored sealed under the key in the variable `auth.totp_key_env` names |
 | API to AI provider | Only where a provider key is set (`NEBURYX_ASK_API_KEY` or a key file readable by its owner only) and the feature is on. The only provider is Anthropic and its address is fixed in code (`https://api.anthropic.com`); no setting changes it and the other `ANTHROPIC_*` variables are ignored (a set `ANTHROPIC_CUSTOM_HEADERS` stops the start). A redirect is never followed, so the key cannot go to another origin. A model call is refused before it is made unless its audit labels are valid, and an answer is refused with `AUDIT_UNAVAILABLE` when its audit record was not durably written. The model reads and writes no Cypher: it maps a question to an intent and inputs, and the reads go through the gate as AI reads (limited to `NEBURYX_AI_MAX_SLOT_SHARE` of the read slots). Tracing to a third party is off unless `NEBURYX_ASSISTANT_TRACING=on` |
@@ -433,7 +433,7 @@ Tables that do hold values, titles or text:
 
 Outside Postgres: export files under `NEBURYX_EXPORT_DIR` hold what was exported (masked if the person asked for masking). Evidence packs under `NEBURYX_EVIDENCE_STORE_DIR` hold the evidence and its elements.
 
-Where an identity mode is configured, a person reads a source only with a grant for it ([grants](grants.md)); roles do not limit what a source holds. With no mode there is one local person, who reads every source.
+Where an identity mode is configured, a person reads a source only with a grant for it ([grants](grants.md)); inside a source a role hides nothing but what [masking](#masking) covers. With no mode there is one local person, who reads every source.
 
 ### Identifier encoding
 
@@ -682,7 +682,7 @@ The only driver code outside the executor is the write probe of `test-source --w
 Node = {
   ref: { sourceId, entityType, stableId },
   display: { title, type, styleRules?: string[], truncated?: { limit }, masked?: true },
-  properties: { key, value?, dataClass, masked, maskedBy?: 'request', truncated?: { limit } }[],
+  properties: { key, value?, dataClass, masked, maskedBy?: 'request' | 'policy', truncated?: { limit } }[],
   qualityFlags: string[],        // known: missing-property, title-incomplete, stop-listed
   provenanceRefs: string[],
   authorization: { canInspect, canExport }   // always true
@@ -703,7 +703,7 @@ Count = { value?: number, quality: "exact" | "estimated" | "lowerBound" | "unkno
           scope: string, observedAt? }
 ```
 
-- `dataClass` is one of `text number boolean date dateTime localDateTime time localTime duration point list other unknown name email phone`; the last three come from a `pii` class. `value` is absent when a value over `max_value_bytes` was left out. An element ID is never part of a reference. `maskedBy: 'policy'` exists in the contract enum, but nothing sets it: only `'request'` is produced.
+- `dataClass` is one of `text number boolean date dateTime localDateTime time localTime duration point list other unknown name email phone`; the last three come from a `pii` class. `value` is absent when a value over `max_value_bytes` was left out. An element ID is never part of a reference. `maskedBy` is `'policy'` where the policy masks the person, whatever the request asked, and `'request'` where only the request asked ([masking](#masking)).
 - `Count.scope` is required and non-empty. `value` is present exactly when `quality` is not `unknown`. `observedAt` appears only on `estimated` (the date a customer-maintained degree property was computed).
 - `direction` is `from-to` except for expansions, which use `out` and `in`.
 
@@ -786,19 +786,19 @@ Every read, from a route, the assistant or a command, runs the same seven stages
 
 | # | Stage | What it does | Code |
 |---|---|---|---|
-| 1 | Resolve context | Principal, source, the source's budgets and mapping allowlists, mask flag, policy version (`none` with no identity mode; with one, the role and the version of the person's grants, such as `investigator.g2`), request deadline (now + 10 s) | `gate/gate.ts` (`resolveContext`), `gate/allowlist.ts` |
+| 1 | Resolve context | Principal, source, the source's budgets and mapping allowlists, mask flag and whether the policy masks the person, policy version (`none` with no identity mode; with one, the role and the version of the person's grants, such as `investigator.g2`), request deadline (now + 10 s) | `gate/gate.ts` (`resolveContext`), `gate/allowlist.ts` |
 | 2 | Validate | Template exists and is enabled; strict parameter schema; limit, hops and path caps against the budgets; masked requests may not search, filter or sort by `pii`; references name this source and mapped types; cursor verified | `gate/validate.ts`, `gate/catalog.ts`, `gate/cursor/` |
 | 3 | Authorize | A system read may run only system templates; a user read may not carry the system principal; then the policy seam: with no identity mode it allows the one local person; with one, the role policy allows a source only with a grant for it | `gate/authorize.ts`, `seams/community-seams.ts`, `ee/policy/src/role-policy.ts` |
 | 4 | Execute | Index guard, read slot, circuit breaker, deadline; read-only session and explicit transaction with the source's timeout; `LIMIT $limit + 1` | `gate/execute.ts`, `gate/index-guard.ts`, `sources/executor.ts`, `seams/read-slots.ts`, `seams/breaker.ts` |
 | 5 | Normalize | Plain rows to nodes and edges by the mapping; unmapped, ambiguous or id-less rows left out and counted by reason; counts labelled | `gate/normalize/` |
-| 6 | Redact | Drop derived edges whose parts are not all shown; mask `pii` when asked; style rules; value bound; sign the cursor | `gate/redact/`, `gate/style-rules.ts`, `gate/bound.ts`, `gate/gate.ts` (`finishPage`) |
+| 6 | Redact | Drop derived edges whose parts are not all shown; mask `pii` when asked or when the policy masks the person; style rules; value bound; sign the cursor | `gate/redact/`, `gate/style-rules.ts`, `gate/bound.ts`, `gate/gate.ts` (`finishPage`) |
 | 7 | Audit | The event is stored durably before the answer is released; a read whose event cannot be stored is refused with `AUDIT_UNAVAILABLE` | `gate/gate.ts` (`recordAudit`), `audit/store-sink.ts` |
 
 **1. Resolve context.** The context holds a trace ID, the principal (a signed-in person, or the local identity in a command run), a `system` flag, the source ID, the source's budgets, the allowlists built from the mapping, the policy version, the source identity hash, `mask` (never set for a system read), the normalize model and the request deadline. The policy version is the constant `none`.
 
 **2. Validate** (`validateRequest`). The template exists and is enabled for the source. Parameters pass the strict schema; an invalid shape is `INVALID_REQUEST` with no detail. `limit` is a positive integer at most `max_page` (`QUERY_BUDGET_EXCEEDED` otherwise). Hop parameters are at most the lower of the template's maximum and `max_hops`. While masking, a request that uses a `pii` property to search, filter or sort is `INVALID_REQUEST`. Every reference names this request's source (`SOURCE_MISMATCH` otherwise) and a mapped entity type; keyed-ID tokens are turned back into values. A cursor is verified (signature, source, person, policy version, filter hash, sort, template and version) or refused with `CURSOR_INVALIDATED`; a cursor on an unpaged template is `INVALID_REQUEST`. Label and type allowlists come from the mapping.
 
-**3. Authorize** is a pass-through. A system read may run only a fixed system template, and a user read may not carry the system principal. Then the stage asks the policy seam whether the person may read the source, and with no identity mode the seam allows the one local person (`communityPolicy`, `() => ({ allowed: true })`). With an identity mode the role policy (`ee/policy`) allows a source only when the person holds a grant for it ([grants](grants.md)), an Administrator too, and refuses a person with no role. A source with no grant answers as a source that is not configured: a refusal from the policy reaches a caller of the run routes as `NOT_FOUND`. There is still no policy on labels, properties or relationships, and roles do not limit what a source holds ([identity](identity.md)).
+**3. Authorize** is a pass-through. A system read may run only a fixed system template, and a user read may not carry the system principal. Then the stage asks the policy seam whether the person may read the source, and with no identity mode the seam allows the one local person (`communityPolicy`, `() => ({ allowed: true })`). With an identity mode the role policy (`ee/policy`) allows a source only when the person holds a grant for it ([grants](grants.md)), an Administrator too, and refuses a person with no role. A source with no grant answers as a source that is not configured: a refusal from the policy reaches a caller of the run routes as `NOT_FOUND`. There is no policy on labels or relationships; the one policy on properties is the mask of `pii` values for every role (stage 6). A decision about the person that is refused refuses the read too, so a refusal is never read as "not masked".
 
 **4. Execute.** Before the read:
 - The gate checks that the indexes the template needs are online, by reading the schema as the system principal (`index-guard.ts`; shared within a trace); if not, `SOURCE_UNAVAILABLE` names the gap.
@@ -810,12 +810,12 @@ The read runs on a session opened with `defaultAccessMode: 'READ'` and `fetchSiz
 **5. Normalize** (`gate/normalize/`). Rows are mapped to `Node` and `Edge` by the mapping: identity is the entity type of a label and the stable ID, under the request's `sourceId`. A record the mapping does not describe, or that has no usable stable ID, is left out and counted by reason: `not-mapped`, `ambiguous-type`, `no-stable-id`, and also `end-not-shown`, `end-missing`, `no-mapping-row` and `stable-id-over-bound`. Each reason gives one fixed sentence in the page's `warnings` ("N rows were left out because ..."), with no value or ID in it. A search lists a `no-stable-id` record as an unreferenced hit and resolves a record of several mapped labels as the type it asked for. Only mapped properties are shown. A stored relationship with a `stable_id` is an edge; the rest are aggregate edges with a member count. A derived edge is built only from a rule of the mapping and supports that follow it. Duplicates are removed here (`dedupe.ts`).
 
 **6. Redact.** In order (`finishPage` in `gate.ts`):
-1. Drop derived edges unless both ends, every supporting edge and the ends of those are in the result. Each one dropped is dropped without a word: no count, no warning, nothing a hidden element would reveal. When the request asks for masking (`mask: true` in the route body or query; never for a system read), replace each `pii` property value with its class mask and set `{ masked: true, maskedBy: 'request', dataClass: <class> }`, and rebuild a title that uses a `pii` field from the masks (`display.masked: true`). Mask shapes (`gate/redact/mask.ts`): `name` is an initial plus `•••` per word; `email` is an initial plus `•••@•••`; `phone` is `+<country code> ••••••<last 2 digits>`; `date`, `text`, no class, a class that does not fit, or a non-text value gets the full mask `••••••` (18 bytes). A masked value is never cut, and a mask longer than the bound becomes the full mask.
+1. Drop derived edges unless both ends, every supporting edge and the ends of those are in the result. Each one dropped is dropped without a word: no count, no warning, nothing a hidden element would reveal. When the request asks for masking (`mask: true` in the route body or query) or the policy masks the person (never for a system read), replace each `pii` property value with its class mask and set `{ masked: true, maskedBy, dataClass: <class> }` (`maskedBy` is `'policy'` for a person the policy masks, else `'request'`), and rebuild a title that uses a `pii` field from the masks (`display.masked: true`). Mask shapes (`gate/redact/mask.ts`): `name` is an initial plus `•••` per word; `email` is an initial plus `•••@•••`; `phone` is `+<country code> ••••••<last 2 digits>`; `date`, `text`, no class, a class that does not fit, or a non-text value gets the full mask `••••••` (18 bytes). A masked value is never cut, and a mask longer than the bound becomes the full mask.
 2. Style rules (`style-rules.ts`).
 3. The value bound (`bound.ts`): a value or title over `max_value_bytes` is cut (text, at a code point boundary) or left out (any other value) and labelled `truncated: { limit }`. Not applied to system reads, which return no value. An identifier is never cut and does not follow `max_value_bytes`: an ID a read returns on its own is held to the fixed cap of 400 bytes. Normalize gives no reference to a record whose stable ID is over the cap (unless its type is keyed), takes a relationship stable ID over it as none, and leaves out an evidence reference over it ([the most one read returns](mapping-guide.md#the-most-one-read-returns)).
 4. The cursor is signed, unless the position of the next page holds a value over the bound or a stable ID over 400 bytes; the page then has no cursor and says so (`readBounded` notice for a pattern run, `nextPageWithheld` for an expansion).
 
-Masking is on request. No role policy decides it.
+With no identity mode, masking is on request only. With one, the role policy masks every person ([masking](#masking)).
 
 **7. Audit.** The event of every read, user or system, is recorded by `recordAudit` through the built-in durable store (table `audit_events`, `services/api/migrations/0023-audit-events.sql`). Audit is durable for reads: the event is awaited before the data leaves, and if it cannot be stored the read is refused with `AUDIT_UNAVAILABLE` (503, retryable) and returns no data. A read that already failed keeps its own error. An event holds the actor ID and role, the template's audit action, the result (`success`, `failed`, `partial`, and others), the source ID, the trace ID and a small detail (a `reason` of cancelled or timeout, cut counts, a file query's intent and query hash), never a value ([audit-events](audit-events.md)). The one exception is the reachability ping, a system run of `connectivity` (`auditSystemRuns: false`): it is not audited and only feeds the `sources` counts of `/readyz`. Audit is not edition-gated.
 
@@ -852,7 +852,7 @@ Either kind may hold a starting entity (`anchor`) or ask for one when run. A pat
 
 The product never reads a neighborhood to learn its size, never pages with `SKIP`, and never lets a read pass its bound silently. Every read below goes through the gate (resolve context, validate, authorize, execute, normalize, redact, audit) and is one of the built-in templates in `services/api/src/gate/templates/` or a parameterised file query from the operator's own mapping folder. Counts carry a quality label: `exact`, `estimated`, `lowerBound` or `unknown`.
 
-Roles do not limit what a person can read ([identity](identity.md)), so every count includes every neighbor the mapping describes.
+No policy hides an entity or a relationship from a role ([identity](identity.md)), so every count includes every neighbor the mapping describes.
 
 ### Degree probe and counts
 
@@ -1152,7 +1152,13 @@ The mapping may set a `link` template per entity type and an `evidence_link` per
 
 ## Masking
 
-Masking is the `mask: true` flag on a request. No role policy masks or hides anything inside a source ([identity](identity.md)), and masking is not access control. Which sources a person reads is decided by their grants ([grants](grants.md)).
+Masking replaces the value of a `pii` property with its class mask. It is on when a request sends `mask: true`, or when the policy masks the person: the role policy does so for every role (`maskSensitive`, `ee/policy/src/role-policy.ts`), and with no `auth.mode` only the request decides. No grant or setting shows the values to a person the policy masks. For such a person:
+
+- every route that takes `mask` reads its request as one with it on (`services/api/src/masking/floor.ts`), and the gate masks on its own as well;
+- what was made without the mask is not shown or used: an agent run with its result and checked list, a saved checked list, an evidence pack, an export file, an assistant turn and a case summary drafted without it;
+- `GET /v1/me` reports `maskedByPolicy: true` for each source, and the client holds its mask switch on.
+
+Masking hides values, not access: which sources a person reads is decided by their grants ([grants](grants.md)), and roles hide no type, relationship or property that is not marked `pii`.
 
 ### Marking critical fields
 
@@ -1202,8 +1208,8 @@ A read or export request may carry `mask: true`: the body field `mask`, or `?mas
 
 - The gate masks the `pii` fields, in properties and in titles built from them, in its redact stage (`gate/redact/index.ts`): after normalize, before the page bound and before the cursor is signed.
 - The setting also enters the cursor filter hash and the degree-preview cache key, and it refuses `pii` fields in search, filter and sort at validate (`gate/validate.ts`).
-- The web client has a switch, "Mask sensitive values" (per session, off by default, not saved with a view). The export dialog has "Mask critical fields" (off by default). Turning the switch on re-reads the loaded view with `mask: true` and drops results read without it.
-- Masking is a convenience for screen sharing and file hygiene. It is not access control: a client can always send `mask: false`.
+- The web client has a switch, "Mask sensitive values" (per session, off by default, not saved with a view). The export dialog has "Mask critical fields" (off by default). Turning the switch on re-reads the loaded view with `mask: true` and drops results read without it. For a person the policy masks, both are on and locked.
+- Masking on request is a convenience for screen sharing and file hygiene. It is not access control: with no identity mode a client can always send `mask: false`. A person the policy masks cannot turn it off.
 
 ### Mask shapes
 
@@ -1324,6 +1330,7 @@ Rules (`services/api/src/patterns/saved-pattern-service.ts`, `saved-run-service.
 - Only the owner changes or deletes. Another person's shared pattern answers `ACCESS_DENIED`. A stale version answers `CONFLICT`.
 - A duplicate name answers `CONFLICT` with `pattern-name-taken`; a person's 201st pattern on a source is refused with `pattern-limit`.
 - A definition with a condition on a personal-data (`pii`) property cannot be saved, shared or copied (`pattern-personal-condition`). A shared pattern that holds one is left out of other people's lists.
+- A pattern saved before the mapping marked its property personal stays its owner's. For a person the policy masks, the list and a change answer it with the mask in place of each value typed into that condition, and a run refuses it. The stored pattern is not changed.
 - A copy is named "name (copy)", then "(copy 2)", and so on.
 - Delete sets `deleted_at` and `purge_after` to the deleted-investigations retention (`retention.deleted_investigations_days`, default 30). The maintenance task `purge-deleted-patterns` removes rows past `purge_after` and records `pattern.purge` (system actor, source only).
 - A saved run checks access, then availability, then the anchor, then runs. An unavailable pattern answers without a read. Unavailable codes: `unknown-entity-type`, `unknown-relationship-type`, `relationship-does-not-join`, `unknown-property`, `not-filterable`, `bad-definition`, `anchor-changed`, `preset-removed`, `template-changed`, `params-invalid`.
@@ -1332,7 +1339,7 @@ Rules (`services/api/src/patterns/saved-pattern-service.ts`, `saved-run-service.
 
 Audit actions: `pattern.run`, `pattern.count`, `pattern.list`, `pattern.preview`, `pattern.validate`, `pattern.save`, `pattern.change`, `pattern.share`, `pattern.unshare`, `pattern.copy`, `pattern.delete`, `pattern.purge` (see [audit-events.md](audit-events.md)). The lifecycle events are written after commit through the queued writer, to `pattern_events` and the audit sink.
 
-Roles do not limit what a person can read from a pattern run; access is the source and investigation access of [identity.md](identity.md). Ask can run a person's own saved pattern by id (never a shared one of someone else); see [ai-preview.md](ai-preview.md).
+Roles hide no entity or relationship from a pattern run, and `pii` values are masked as in any read; access is the source and investigation access of [identity.md](identity.md). Ask can run a person's own saved pattern by id (never a shared one of someone else); see [ai-preview.md](ai-preview.md).
 
 ## Agent runs
 
@@ -1543,7 +1550,7 @@ Three features call a language model: **Ask** (one question becomes one of the o
 
 Every source read these features make goes through the same gate as a manual read (resolve context, validate, authorize, execute, normalize, redact, audit) with the person's mask. The model never writes Cypher. What it is sent is listed below, per feature.
 
-Roles do not limit which data a person can read ([`docs/identity.md`](identity.md)), but they do decide who may use these features: every route of Ask, the case summary, the assistant and the agent needs the capability `ai`, which a Viewer does not have. Such a person is refused before the request is judged against its schema and before anything of the feature runs, whether or not the feature is on (`ACCESS_DENIED`, reason `role-not-allowed`), nothing is sent to the provider or read from the source, and the refusal is recorded (`ai.route_refused`, result `denied`). The web client draws the AI controls dimmed with the reason, and the Assistant's page says why.
+Roles hide no entity type or relationship ([`docs/identity.md`](identity.md)), and for a person the policy masks the case summary and the assistant send the model the masked values the gate returned ([masking](#masking)). Roles do decide who may use these features: every route of Ask, the case summary, the assistant and the agent needs the capability `ai`, which a Viewer does not have. Such a person is refused before the request is judged against its schema and before anything of the feature runs, whether or not the feature is on (`ACCESS_DENIED`, reason `role-not-allowed`), nothing is sent to the provider or read from the source, and the refusal is recorded (`ai.route_refused`, result `denied`). The web client draws the AI controls dimmed with the reason, and the Assistant's page says why.
 
 ### Loading and switches
 
@@ -1905,11 +1912,12 @@ No page and no HTTP request of an administrator invites, disables or changes an 
 
 The three roles are `administrator`, `investigator` and `viewer` (`packages/contracts/src/me.ts`), shown as Administrator, Investigator and Viewer. A person with no role (`sso` only) is `null`.
 
-**Roles do not limit which data a person can read.** Every role, in every mode, reads every configured source:
+**Which data a person can read** is decided by the policy seam, which the gate (`gate.ts`), the source access check and the exports call:
 
-- The one policy implementation, `communityPolicy` in `services/api/src/seams/community-seams.ts`, answers `allowed: true` for every person and source. The gate (`gate.ts`), the source access check and the exports call it; nothing replaces it.
-- `GET /v1/me` reports `viewSensitive: true` for every source; the value is written in `services/api/src/app.ts` and nothing reads it.
-- There are no source grants, no per-person or per-team grants and no admin console.
+- With no `auth.mode`, `communityPolicy` (`services/api/src/seams/community-seams.ts`) allows the one local person every configured source and masks nothing.
+- With one, the role policy (`ee/policy`) allows a source only with a grant for it ([grants](grants.md)) and masks the `pii` values of it for every role ([masking](#masking)). Roles limit no other data.
+- `GET /v1/me` reports `viewSensitive: true` for every source; the value is written in `services/api/src/app.ts` and nothing reads it. `maskedByPolicy` is what says whether the person's values are masked.
+- Grants are given by the host command: there is no admin console and no per-team grant.
 
 Where a role matters, it is a check in code, and these are all of them:
 
@@ -2038,7 +2046,7 @@ Three things keep a person's work or hand it on, and they differ in what they pr
 - **A plain export** is a file of what the person is showing, built by the server from a fresh read through the gate. It is a partial view with a header that says so.
 - **An evidence pack** is a signed zip of a capture, with the history of the reads that made it. It is a record of a capture, not a snapshot and not a legal archive.
 
-All three act on the caller's own investigation. Roles do not limit what data a person can read ([identity.md](identity.md)); the few role checks below are stated where they exist.
+All three act on the caller's own investigation. Roles hide no entity type or relationship ([identity.md](identity.md)); the few role checks below are stated where they exist.
 
 ### Investigations
 
@@ -2776,7 +2784,7 @@ Read limits (two reads per person, 32 per source, the wait for a slot) and the r
 
 #### Role limits in code
 
-The role checks are the table under [Roles](#roles). Nothing else in a route depends on the role; roles do not limit which data a person reads.
+The role checks are the table under [Roles](#roles). Nothing else in a route depends on the role; beyond the mask of `pii` values ([masking](#masking)), roles do not limit which data a person reads.
 
 #### Streaming
 
@@ -3021,7 +3029,7 @@ Not measured: Neo4j 2026.x, other editions, concurrent readers beyond these runs
 | Restricted data sent to a model | What each AI feature sends is fixed by its code and listed under [AI features](#ai-features-ask-case-summary-and-the-assistant); property values reach the provider only for the summary and the assistant, masked as the person asked, and no setting withholds them; every call is audited before its answer is released, and an answer whose record cannot be stored is discarded | `ee/ai-runtime`; the safety and summary suites pin the exact input the provider receives |
 | Cursor tampering or replay | Cursors are HMAC-SHA256 signed, expire after 30 minutes and bind source, person, sort, filters and template version; any mismatch is `CURSOR_INVALIDATED` | `services/api/src/gate/` (cursor codec) |
 | Source overload by supernodes | Degree probes before any expansion, page and hop ceilings, transaction timeouts, per-person and per-source read slots, a request rate limit and a circuit breaker; all per process | `services/api/src/seams/`, `services/api/src/rate/`; `tools/concurrency-suite`, the supernode suite |
-| Personal data in a view or export | `mask: true` masks the mapping's `pii` fields in the gate's redact stage, in properties and titles; a keyed reference never carries its value | `services/api/src/gate/redact/`; masking is the person's choice, not access control ([Masking](#masking)) |
+| Personal data in a view or export | `mask: true` masks the mapping's `pii` fields in the gate's redact stage, in properties and titles; a keyed reference never carries its value | `services/api/src/gate/redact/`; masking on request is the person's choice, and a signed-in person is masked whatever is asked ([Masking](#masking)) |
 | Evidence-pack tampering | `SHA256SUMS` plus a manifest hash; `verify-pack`; append-only storage | `ee/evidence`; `tools/evidence-suite` maps each of the three to named tests. What each does and does not do is under [Tamper protections](#tamper-protections) |
 | Audit-log tampering | The application's database login reads `audit_events` and adds events only through `audit_append`, which sets the time; it can read and insert `audit_seals` but not update, delete or truncate it, so a seal it adds is told from a genuine one by the signatures and the log lines that `neburyx verify-audit` checks | The migrations revoke the other rights; chained seals, written when a sign-in mode is set; tests that alter, delete and insert events and expect a mismatch. The table owner can still change the table: a check with the public key or the log lines finds it, within the limits in [Checking the trail](audit-storage.md#checking-the-trail) |
 | A read answered without its audit record | A read is answered only after its event is stored; otherwise `AUDIT_UNAVAILABLE` and no data | `services/api/src/audit/`; the `audit-routing` architecture check |
@@ -3093,9 +3101,9 @@ The list below is the whole of it. None of these exists in the code, the migrati
 **Identity and access**
 
 - SAML, bearer tokens, API keys and service accounts: single sign-on is OpenID Connect only, and every API call is made under a browser session.
-- Source grants, per-person or per-team access to a source, a sensitive-properties grant, and shares of investigations, views, exports or packs. An administrator cannot read another person's investigation.
+- Per-team access to a source, a way to show masked values (the sensitive-properties grant is stored and has no effect), and shares of investigations, views, exports or packs. An administrator cannot read another person's investigation.
 - An admin console and any `/v1/admin/*` route, alert rules and alert routes, and a command that changes a role.
-- Policy-aware masking or counts: no role policy masks or hides anything; the only masking is the request flag.
+- Policy-aware counts, and policies that hide types, relationships or single properties: the one policy masks every `pii` value.
 - Signed or expiring deep links.
 
 **Audit**
@@ -3110,7 +3118,7 @@ The list below is the whole of it. None of these exists in the code, the migrati
 
 **AI**
 
-- A choice of model provider or endpoint: one provider at its fixed address. No role-based limit on what reaches a model, and no setting that withholds mapped property values from it.
+- A choice of model provider or endpoint: one provider at its fixed address. No role-based limit on which entity types or relationships reach a model, and no setting that withholds unmarked property values from it.
 - A tool that writes: the assistant cannot change a note, a view, a source or a setting.
 
 **Evidence and exports**

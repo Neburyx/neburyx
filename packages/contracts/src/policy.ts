@@ -82,6 +82,6 @@ export type SourceDecision = { readonly allowed: true } | { readonly allowed: fa
 
 export interface PolicyProvider {
   authorizeSource(request: SourceAuthorizationRequest): Promise<SourceDecision>;
-  /** What the person may do, with no source in question: their capabilities, the sensitive-properties grant, the restricted types and the policy version. A provider without it is read as the Community policy. */
+  /** What the person may do, with no source in question: their capabilities, the sensitive-properties grant, the restricted types and the policy version. A provider without it is read as the Community policy, except that the person's `pii` values are masked. */
   decidePerson?(request: PersonAuthorizationRequest): Promise<PolicyDecision>;
 }

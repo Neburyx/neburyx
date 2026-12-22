@@ -81,7 +81,9 @@ export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionReq
     refused: (step) => failed(step),
     async context(limit) {
       try {
-        return await store.readContext(started.investigationId, request.principalId, limit);
+        const turns = await store.readContext(started.investigationId, request.principalId, limit);
+        // what an earlier turn matched or cited without the mask stays out of what a masked person's question is read against
+        return (await withheldByPolicy(request, false)) ? turns.filter((turn) => turn.masked) : turns;
       } catch {
         failed('context');
         return [];

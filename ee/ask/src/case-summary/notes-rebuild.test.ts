@@ -150,15 +150,20 @@ describe('value and tally slots for a viewer', () => {
 
   it('rebuilds a value from the viewer\'s own reading, showing the masked value they are given and never a stored one', () => {
     expect(texts(rebuildEntry(valueEntry(), reading([withTier(W1, 'Ana Silva', 'gold'), withTier(W2, 'Bo Chen', 'gold')], [])))).toEqual(['Ana Silva is gold.']);
+    expect(texts(rebuildEntry(valueEntry(), reading([withTier(W1, 'Ana Silva', 'g•••', true), withTier(W2, 'Bo Chen', 'g•••', true)], [])))).toEqual(['Ana Silva is g•••.']);
     expect(JSON.stringify(valueEntry())).not.toContain('gold');
   });
 
-  it('shows a masked value of one element, and never takes two equal masks for two equal values', () => {
-    const masked = [withTier(W1, 'Ana Silva', 'g•••', true), withTier(W2, 'Bo Chen', 'g•••', true)];
-    const [sentence] = valueEntry().sentences;
-    const single = { ...valueEntry(), sentences: [{ ...sentence, placeholders: sentence?.placeholders.map((held) => (held.descriptor.kind === 'value' ? { ...held, descriptor: { ...held.descriptor, of: [{ kind: 'entity' as const, ref: W1 }] } } : held)) }] } as StoredEntry;
-    expect(texts(rebuildEntry(single, reading(masked, [])))).toEqual(['Ana Silva is g•••.']);
-    expect(texts(rebuildEntry(valueEntry(), reading(masked, [])))).toEqual([]);
+  it('shows a masked value of one element, and never confirms a comparison from values the policy masked, named together or apart', () => {
+    const byPolicy = (owner: ReturnType<typeof ref>, title: string): GraphNode => ({ ...node(owner, title), properties: [{ key: 'tier', value: 'g•••', dataClass: 'text', masked: true, maskedBy: 'policy' }] });
+    const masked = [byPolicy(W1, 'Ana Silva'), byPolicy(W2, 'Bo Chen')];
+    const value = (name: string, ...owners: readonly ReturnType<typeof ref>[]) => ({ name, descriptor: { kind: 'value' as const, of: owners.map((owner) => ({ kind: 'entity' as const, ref: owner })), key: 'tier' } });
+    const sentence = (text: string, ...placeholders: ReturnType<typeof value>[]): StoredEntry => ({ ...entry(), sentences: [{ text, placeholders, cites: [{ key: 'n1', kind: 'entity', ref: W1 }] }] });
+    expect(texts(rebuildEntry(sentence('The tier is ‹value#1›.', value('‹value#1›', W1)), reading(masked, [])))).toEqual(['The tier is g•••.']);
+    expect(texts(rebuildEntry(sentence('Both are ‹value#1›.', value('‹value#1›', W1, W2)), reading(masked, [])))).toEqual([]);
+    const apart = sentence('‹value#1› differs from ‹value#2›.', value('‹value#1›', W1), value('‹value#2›', W2));
+    expect(texts(rebuildEntry(apart, reading(masked, [])))).toEqual([]);
+    expect(texts(rebuildEntry(apart, reading([withTier(W1, 'Ana Silva', 'gold'), withTier(W2, 'Bo Chen', 'silver')], [])))).toEqual(['gold differs from silver.']);
   });
 
   it('drops the sentence when an owner is hidden from the viewer, the property is absent, the owners now differ or the value is not a scalar', () => {

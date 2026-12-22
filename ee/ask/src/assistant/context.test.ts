@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildContext, withView } from './context.js';
 import type { AssistantContextTurn } from './thread-store.js';
 
-const turn = (over: Partial<AssistantContextTurn>): AssistantContextTurn => ({ route: 'ask', outcome: 'answered', intent: 'shared', entities: [], citationRefs: [], ...over });
+const turn = (over: Partial<AssistantContextTurn>): AssistantContextTurn => ({ route: 'ask', outcome: 'answered', intent: 'shared', entities: [], citationRefs: [], masked: false, ...over });
 const read = () => Promise.resolve({ nodes: [], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 });
 
 describe('the context of the router', () => {

@@ -99,7 +99,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const [sending, setSending] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>({ kind: 'none' });
   const key = useRef(newExportKey());
-  const picture = useRef<{ readonly key: string; readonly image: string | undefined } | undefined>(undefined);
+  const picture = useRef<{ readonly key: string; readonly mask: boolean; readonly image: string | undefined } | undefined>(undefined);
   const dialog = useRef<HTMLDivElement>(null);
   const headingId = useId();
   const previewId = useId();
@@ -161,6 +161,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   /** The picture of the canvas as it is, when it shows the values the file is to show; with the mask added by the button it is drawn from masked data instead, after the server has agreed to the export. */
   const sendPicture = async (refs: ReturnType<typeof exportRequestOf>, id: string, apart: PictureCapture | undefined): Promise<void> => {
     let drawing: Blob | undefined;
+    const canvasMasked = state.mask.getState();
     if (apart === undefined) {
       try {
         if (commands === undefined) throw new Error('nothing is drawn');
@@ -178,10 +179,14 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     }
     try {
       if (!('header' in created.value)) throw new Error('not a picture');
-      if (apart !== undefined) {
+      // the server masked a file whose drawing was taken before masking was on: it is drawn again from masked data, or not at all
+      const late = apart === undefined && !canvasMasked && created.value.header.masking !== 'off';
+      if (late) drawing = undefined;
+      const redraw = late ? commands?.capture() : apart;
+      if (redraw !== undefined) {
         const read = await readMaskedView(client, sourceId, refs, created.value.header);
         if (!read.ok) throw new Error('the masked items cannot be drawn');
-        drawing = await apart.draw({ nodes: read.nodes, edges: read.edges }, drawingBoundsFor());
+        drawing = await redraw.draw({ nodes: read.nodes, edges: read.edges }, drawingBoundsFor());
       }
       if (drawing === undefined) throw new Error('nothing is drawn');
       const picture = await composePicture(drawing, created.value.header.lines);
@@ -207,7 +212,12 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   };
 
   const pictureOf = async (refs: Parameters<typeof readMaskedView>[2]): Promise<string | undefined> => {
-    if (picture.current?.key === key.current) return picture.current.image;
+    const drawn = picture.current;
+    if (drawn?.key === key.current) {
+      if (drawn.mask === maskOn) return drawn.image;
+      // the request changes with the setting, so it is sent under a key of its own
+      key.current = newExportKey();
+    }
     const given = key.current;
     const apart = apartOf();
     const bytes = await pictureForPack({
@@ -221,7 +231,9 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       readMasked: () => readMaskedView(client, sourceId, refs, undefined),
     });
     const image = bytes === undefined ? undefined : base64Of(bytes);
-    picture.current = { key: given, image };
+    // the floor arrived while it was drawn: the drawing may show what the pack must not
+    if (!maskOn && state.maskLocked.getState()) return undefined;
+    picture.current = { key: given, mask: maskOn, image };
     return image;
   };
 

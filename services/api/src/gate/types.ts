@@ -324,6 +324,8 @@ export interface GateContext {
   readonly mask: boolean;
   /** Which of the two made `mask` true; the policy wins when both do. */
   readonly maskedBy: 'request' | 'policy';
+  /** The policy refused to decide what the person may do, so the read is refused. */
+  readonly personRefused?: boolean;
   /** What the normalize stage needs of the source's mapping. */
   readonly model: NormalizeModel;
   readonly deadlineAt: number;

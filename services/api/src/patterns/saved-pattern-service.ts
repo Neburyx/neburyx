@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { retentionOf } from '../mapping/retention.js';
-import { DEFAULT_PATTERN_LIST_LIMIT, MAX_PATTERN_LIST_LIMIT, PATTERN_LIMITS, patternDefinitionSchema, type AuditSink, type ChangePatternRequest, type DeletePatternResponse, type ListedPattern, type PatternAvailability, type PatternDefinition, type PatternListResponse, type SavedPattern, type SavePatternRequest } from '@neburyx/contracts';
+import { DEFAULT_PATTERN_LIST_LIMIT, MAX_PATTERN_LIST_LIMIT, PATTERN_LIMITS, patternDefinitionSchema, type AuditSink, type ChangePatternRequest, type DeletePatternResponse, type ListedPattern, type ExpandFilter, type FilterValue, type PatternAvailability, type PatternDefinition, type PatternListResponse, type SavedPattern, type SavePatternRequest } from '@neburyx/contracts';
 import type { ListedPatternRow, NewPattern, PatternChange, PatternRow, PatternStore } from '../db/patterns-repository.js';
 import type { PatternHistory } from './pattern-events.js';
 import { AppError } from '../errors.js';
@@ -9,7 +9,8 @@ import { COMMUNITY_POLICY_VERSION } from '../investigations/draft.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { StoredReferences } from '../investigations/stored-references.js';
 import type { MappingModel, PresetModel, SourceModel } from '../mapping/model.js';
-import type { Principal } from '../seams/seams.js';
+import { FULL_MASK } from '../gate/redact/mask.js';
+import { masksByPolicy, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { validatePattern } from './validate.js';
 import { availabilityOf } from './availability.js';
 import { presetTemplateOf } from './preset-template.js';
@@ -119,7 +120,32 @@ function storedHoldsPersonalCondition(row: PatternRow, source: SourceModel): boo
   return !parsed.success || holdsPersonalCondition(parsed.data, source);
 }
 
-export function createSavedPatternService(deps: { readonly store: PatternStore; readonly mapping: MappingModel; readonly access: SourceAccess; readonly references: StoredReferences; readonly audit: AuditSink; readonly history: PatternHistory; readonly cursors: CursorCodec }): SavedPatternService {
+const HIDDEN: FilterValue = { kind: 'text', value: FULL_MASK };
+
+/** A condition with a mask where each value was typed, of the same operator. */
+function hidden(condition: ExpandFilter): ExpandFilter {
+  if (condition.op === 'eq') return { ...condition, value: HIDDEN };
+  if (condition.op === 'in') return { ...condition, values: condition.values.map(() => HIDDEN) };
+  return { ...condition, ...(condition.from === undefined ? {} : { from: HIDDEN }), ...(condition.to === undefined ? {} : { to: HIDDEN }) };
+}
+
+/**
+ * A stored pattern as a person the policy masks is shown it: no value typed into a condition on personal data, which only a pattern saved before the mapping marked the property can hold. The property and the operator stay, so the
+ * pattern can still be renamed or deleted, and a run refuses it. A condition of a type the mapping no longer names, and a definition that no longer reads as one, show no value either. What is stored is not changed.
+ */
+function withoutPersonalValues<Row extends PatternRow>(row: Row, source: SourceModel): Row {
+  if (row.kind !== 'definition') return row;
+  const parsed = patternDefinitionSchema.safeParse(row.definition);
+  if (!parsed.success) return { ...row, definition: {} };
+  const entities = new Map(source.entities.map((entity) => [entity.type, entity]));
+  const steps = parsed.data.steps.map((step) => {
+    const personal = (condition: ExpandFilter): boolean => condition.on === 'neighbor' && (entities.get(step.arrivesAt)?.pii.includes(condition.property) ?? true);
+    return step.conditions === undefined ? step : { ...step, conditions: step.conditions.map((condition) => (personal(condition) ? hidden(condition) : condition)) };
+  });
+  return { ...row, definition: { ...parsed.data, steps } };
+}
+
+export function createSavedPatternService(deps: { readonly store: PatternStore; readonly mapping: MappingModel; readonly access: SourceAccess; readonly references: StoredReferences; readonly audit: AuditSink; readonly history: PatternHistory; readonly cursors: CursorCodec; readonly policy: PolicyProvider }): SavedPatternService {
   function sourceOf(sourceId: string): SourceModel {
     const source = deps.mapping.sources.find((candidate) => candidate.id === sourceId);
     if (source === undefined) throw new AppError('NOT_FOUND');
@@ -233,7 +259,7 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
       if (result.outcome === 'name-taken') throw new AppError('CONFLICT', { reason: 'pattern-name-taken' });
-      return shownPattern(deps.references, result.row);
+      return shownPattern(deps.references, (await masksByPolicy(deps.policy, principal)) ? withoutPersonalValues(result.row, source) : result.row);
     },
     async delete({ traceId, principal, id, expectedVersion }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
@@ -258,7 +284,9 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       const found = await deps.store.listPatterns({ ownerId: principal.id, sourceId, limit: page, after: position?.data });
       // another person's shared pattern that now holds a condition on personal data is left out; the next position is still the last row read, so no row is read twice or skipped
       const shown = found.rows.filter((row) => row.ownerId === principal.id || !storedHoldsPersonalCondition(row, source));
-      return { items: shown.map((row) => shownListedPattern(deps.references, row, principal.id, availabilityOf(row, source))), nextCursor: found.next === undefined ? null : deps.cursors.mint(binding, { updatedKey: found.next.updatedKey, id: found.next.id }) };
+      const masked = await masksByPolicy(deps.policy, principal);
+      // availability is judged from what is stored, and only then are the values taken out of what is shown
+      return { items: shown.map((row) => shownListedPattern(deps.references, masked ? withoutPersonalValues(row, source) : row, principal.id, availabilityOf(row, source))), nextCursor: found.next === undefined ? null : deps.cursors.mint(binding, { updatedKey: found.next.updatedKey, id: found.next.id }) };
     },
     async copy({ traceId, principal, id }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');

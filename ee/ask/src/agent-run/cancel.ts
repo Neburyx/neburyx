@@ -1,4 +1,5 @@
-import { ExtensionRefusal, agentRunCancelRequestSchema, agentRunCancelResponseSchema, agentRunStatusParamsSchema, type AgentRunCancelResponse, type AgentRunStatusParams, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import { ExtensionRefusal, agentRunCancelRequestSchema, agentRunCancelResponseSchema, agentRunStatusParamsSchema, type AgentRunCancelResponse, type AgentRunStatusParams, type ExtensionRequest, type ExtensionRoute, withheldByPolicy } from '@neburyx/contracts';
+import type { RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
 import { answerable } from './status.js';
 
@@ -14,6 +15,7 @@ const IN_PROGRESS = new Set(['running', 'waiting']);
 
 /**
  * `POST /v1/agent/investigations/{id}/runs/{runId}/cancel`: stops a run of the person who started it. Every way the run is not theirs to stop is one identical NOT_FOUND and nothing is aborted; a run that has ended answers its own state, which stands.
+ * A run made without the mask is still stopped for a person the policy masks, and how it ended is not told: it reads as not found, as its status does.
  */
 export function createAgentRunCancelRoute(options: AgentRunCancelOptions): ExtensionRoute {
   return {
@@ -41,16 +43,18 @@ export function createAgentRunCancelRoute(options: AgentRunCancelOptions): Exten
         await options.reap(row.userId);
         row = await read();
       }
-      if (!IN_PROGRESS.has(row.state)) return { runId, outcome: 'already-ended', state: row.state };
+      const withheld = await withheldByPolicy(request, row.mask);
+      const ended = (state: RunRow['state']): AgentRunCancelResponse => {
+        if (withheld) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+        return { runId, outcome: 'already-ended', state };
+      };
+      if (!IN_PROGRESS.has(row.state)) return ended(row.state);
       const result = await options.cancel(runId);
-      if (result === 'not-in-progress') {
-        const ended = await read();
-        return { runId, outcome: 'already-ended', state: ended.state };
-      }
+      if (result === 'not-in-progress') return ended((await read()).state);
       // The lifecycle's answer decides the outcome; the reread only names the state, and when it fails the answer stands on its own.
       const after = await read().catch(() => undefined);
       if (result === 'cancelling') return { runId, outcome: 'cancelling', state: after !== undefined && IN_PROGRESS.has(after.state) ? after.state : 'running' };
-      return { runId, outcome: 'cancelled', state: after === undefined || IN_PROGRESS.has(after.state) ? 'cancelled' : after.state };
+      return { runId, outcome: 'cancelled', state: withheld || after === undefined || IN_PROGRESS.has(after.state) ? 'cancelled' : after.state };
     },
   };
 }

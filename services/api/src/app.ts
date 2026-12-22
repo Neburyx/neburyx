@@ -1063,7 +1063,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     });
 
     const patternHistory: PatternHistory = options.patternHistory ?? { record: (event) => options.store.insertPatternEvent(event).catch(() => undefined) };
-    const savedPatterns = createSavedPatternService({ store: options.store, mapping, access, references: storedReferences, audit: (options.seams ?? communitySeams()).audit, history: patternHistory, cursors: listCursors });
+    const savedPatterns = createSavedPatternService({ store: options.store, mapping, access, references: storedReferences, audit: (options.seams ?? communitySeams()).audit, history: patternHistory, cursors: listCursors, policy: (options.seams ?? communitySeams()).policy });
     app.get('/v1/patterns', { config: { permission: 'principal' } }, async (request) => {
       const query = patternListQuerySchema.safeParse(request.query);
       if (!query.success || (request.body !== undefined && request.body !== null)) throw new AppError('INVALID_REQUEST');

@@ -333,9 +333,9 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
   }
 }
 
-/** Whether the person may read a source now, by the rule a replay is checked by: the source is configured and the policy allows it. */
 const policyMasksOf = (policy: PolicyProvider, principal: Principal) => (): Promise<boolean> => masksByPolicy(policy, principal);
 
+/** Whether the person may read a source now, by the rule a replay is checked by: the source is configured and the policy allows it. */
 function sourceReadableOf(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<boolean> {
   return async (sourceId) => (await idempotency.stillReadable(sourceId)) && (await idempotency.policy.authorizeSource({ principal, sourceId })).allowed;
 }

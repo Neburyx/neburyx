@@ -33,7 +33,7 @@ export function auditing(): { readonly seams: Pick<Seams, 'policy' | 'coordinato
     events,
     asked,
     seams: {
-      policy: { authorizeSource: (request) => (asked.push(1), defaults.policy.authorizeSource(request)) },
+      policy: { ...defaults.policy, authorizeSource: (request) => (asked.push(1), defaults.policy.authorizeSource(request)) },
       coordinator: defaults.coordinator,
       audit: { record: (event) => (events.push(event), Promise.resolve()) },
     readAudit: { record: (event) => (events.push(event), Promise.resolve()) },

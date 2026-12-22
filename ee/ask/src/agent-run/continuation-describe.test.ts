@@ -1,6 +1,7 @@
 import { AGENT_PATTERN_LABEL_MAX, ExtensionRefusal, agentRunContinuationResponseSchema, type AuditEvent, type AuditSink, type ExtensionRequest, type PackPatternList } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAgentRunContinuationRoute } from './continuation.js';
+import { resolveRecordScope } from '../compose-agent.js';
+import { createAgentRunContinuationRoute, createAgentRunDecisionRoute } from './continuation.js';
 import { createAgentRuns, type AgentRunDeps, type ScopeResolution, type StartRequest } from './lifecycle.js';
 import { DEFAULT_RUN_LIMITS, HEARTBEAT_MS, LEASE_MS, type PlanDescriptor, type RunRow } from './model.js';
 import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
@@ -147,6 +148,24 @@ describe('the waiting step of a run, described to its owner (failure cases first
     r.scope = { status: 'ok', scope: { ...SCOPE, mask: true } };
     expect(rowOf(r, run.runId).mask).toBe(true);
     expect(agentRunContinuationResponseSchema.parse(await describeOn(r, run.runId))).toMatchObject({ waitId: rowOf(r, run.runId).wait?.id, stepKey: 'run-patterns' });
+    await run.agent.cancel(run.runId);
+  });
+
+  it.each([
+    ['refuses both for a run made without the mask', false, false],
+    ['answers both for a run made with it', true, true],
+  ])('for a person the policy masks, the description and the decision of a waiting call: %s', async (_case, mask, answered) => {
+    const r = rig(FIRST_DATA, mask);
+    const run = await startWaiting(r);
+    const floored = { ...readRequest(run.runId), policyMasks: async () => true, investigation: { id: INVESTIGATION, sourceId: SCOPE.sourceId }, investigationReadable: async () => undefined, sourceReadable: async () => true, policyVersion: () => SCOPE.policyVersion, mappingVersion: () => SCOPE.mappingVersion } as unknown as ExtensionRequest;
+    const options = { store: r.store, resolveScope: resolveRecordScope };
+    const decision = createAgentRunDecisionRoute({ ...options, decide: async () => ({ won: true }) as never, accessLost: async () => false, durable: r.deps.durable });
+    const answers = [
+      createAgentRunContinuationRoute(options).handler(floored) as Promise<unknown>,
+      decision.handler({ ...floored, body: { waitId: rowOf(r, run.runId).wait?.id, decision: 'confirm' } } as ExtensionRequest) as Promise<unknown>,
+    ];
+    const outcomes = await Promise.all(answers.map((answer) => answer.then(() => 'answered', (error: unknown) => (error instanceof ExtensionRefusal ? error.code : 'failed'))));
+    expect(outcomes).toEqual(answered ? ['answered', 'answered'] : ['CONTINUATION_UNAVAILABLE', 'CONTINUATION_UNAVAILABLE']);
     await run.agent.cancel(run.runId);
   });
 

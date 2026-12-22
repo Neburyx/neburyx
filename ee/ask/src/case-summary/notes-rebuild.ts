@@ -101,6 +101,13 @@ export function rebuildEntry(entry: StoredEntry, reading: SummaryReading): Rebui
   const edges = new Map(reading.edges.map((edge) => [canonicalText(edge.ref), edge]));
   const node = (ref: ElementRef): GraphNode | undefined => nodes.get(canonicalText(ref));
   const edge = (ref: EdgeRef): GraphEdge | undefined => edges.get(canonicalText(ref));
+  const propertiesOf = (descriptor: Extract<Descriptor, { readonly kind: 'value' }>) =>
+    descriptor.of.map((owner) => (owner.kind === 'entity' ? node(owner.ref)?.properties : edge(owner.ref)?.properties)?.find((property) => property.key === descriptor.key));
+  // A sentence about several values can say they are equal or differ, and a mask the policy put on one of them neither confirms nor denies that
+  const comparesPolicyMasked = (placeholders: StoredEntry['sentences'][number]['placeholders']): boolean => {
+    const values = placeholders.flatMap(({ descriptor }) => (descriptor.kind === 'value' ? propertiesOf(descriptor) : []));
+    return values.length > 1 && values.some((property) => property?.maskedBy === 'policy');
+  };
   const resolve = (descriptor: Descriptor): string | undefined => {
     switch (descriptor.kind) {
       case 'entity': {
@@ -115,9 +122,7 @@ export function rebuildEntry(entry: StoredEntry, reading: SummaryReading): Rebui
         return count === undefined || count.value === undefined || count.quality === 'unknown' ? undefined : countPhrase(count);
       }
       case 'value': {
-        const shown = descriptor.of.map((owner) => (owner.kind === 'entity' ? node(owner.ref)?.properties : edge(owner.ref)?.properties)?.find((property) => property.key === descriptor.key));
-        // two equal masks do not say that the values are equal, so a masked value confirms no sentence about several elements
-        if (shown.length > 1 && shown.some((property) => property?.masked === true)) return undefined;
+        const shown = propertiesOf(descriptor);
         // a value the gate cut is only the start of the value: it is not redrawn as the value
         const texts = shown.map((property) => (property === undefined || property.truncated !== undefined || (typeof property.value !== 'string' && typeof property.value !== 'number') ? undefined : String(property.value)));
         const [first] = texts;
@@ -138,8 +143,8 @@ export function rebuildEntry(entry: StoredEntry, reading: SummaryReading): Rebui
   const sentences: RebuiltSentence[] = [];
   for (const sentence of entry.sentences) {
     let rebuilt = sentence.text;
-    let whole = true;
-    for (const placeholder of sentence.placeholders) {
+    let whole = !comparesPolicyMasked(sentence.placeholders);
+    for (const placeholder of whole ? sentence.placeholders : []) {
       const value = resolve(placeholder.descriptor);
       if (value === undefined) {
         whole = false;

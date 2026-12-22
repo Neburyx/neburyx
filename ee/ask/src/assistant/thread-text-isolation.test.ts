@@ -41,7 +41,7 @@ const LIST_READERS = new Set(['ee/ask/src/assistant/thread-store.ts', 'ee/ask/sr
 const forbiddenListReaders = (files: readonly { readonly path: string; readonly text: string }[]): string[] => files.filter((file) => /\blistOwn\b/u.test(file.text) && !LIST_READERS.has(file.path)).map((file) => file.path);
 
 /** Whether the statement that gives the router its context selects any text of a stored turn. */
-const contextSelectsText = (statement: string): boolean => /question_text|\banswer\b|mask_on|sensitivity_version/u.test(statement);
+const contextSelectsText = (statement: string): boolean => /question_text|\banswer\b|sensitivity_version/u.test(statement);
 
 describe('the text a thread keeps', () => {
   const sources = FOLDERS.flatMap((folder) => filesUnder(join(ROOT, folder)))

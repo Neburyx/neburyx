@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createRolePolicy } from '@neburyx/ee-policy';
-import type { AskFolder, AskIntent, GraphNode } from '@neburyx/contracts';
+import { masksByPolicy } from '../seams/seams.js';
+import { MAX_STABLE_ID_BYTES, type AskFolder, type AskIntent, type GraphNode } from '@neburyx/contracts';
 import { rmSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createFileQueryRunner } from '../ask/file-query-run.js';
@@ -29,6 +30,7 @@ import { normalizeModelOf } from './normalize/model.js';
 import { FULL_MASK, maskValue } from './redact/mask.js';
 import { connectivityTemplate } from './templates/connectivity.js';
 import { ENTITY_LOAD_ID, entityLoadTemplate } from './templates/entity-load.js';
+import { SEARCH_EXACT_ID, searchExactTemplate } from './templates/search-exact.js';
 import { SEARCH_FACETS_ID, searchFacetsTemplate } from './templates/search-facets.js';
 
 const SOURCE = 'demo';
@@ -72,10 +74,10 @@ function rig(pack: Pack, policy: PolicyProvider, options: RigOptions = {}) {
   return { ...parts, executor, events, request };
 }
 
-function nodeOf(items: readonly unknown[]): GraphNode {
+function nodeOf(items: readonly Parameters<typeof isNormalizedItem>[0][]): GraphNode {
   const [item] = items;
-  if (item === undefined || !isNormalizedItem(item as never)) throw new Error('the read returned no result');
-  const [node] = (item as { nodes: readonly GraphNode[] }).nodes;
+  if (item === undefined || !isNormalizedItem(item)) throw new Error('the read returned no result');
+  const [node] = item.nodes;
   if (node === undefined) throw new Error('no node');
   return node;
 }
@@ -124,6 +126,28 @@ describe.each(PACKS)('values the policy floor meets on $type', (pack) => {
     expect(JSON.stringify(node)).not.toContain('Ana');
   });
 
+  it('masks by policy a hit that no reference could be made for, with its title', async () => {
+    const entity = { type: pack.type, label: pack.label, stable_id: pack.key, title: `{${pack.secret}} {${pack.plain}}`, search: [pack.key], pii: [{ property: pack.secret, class: 'name' }] };
+    const [source] = parseMapping(fileOf(baseSource({ id: SOURCE, entities: [entity], relationships: [] })), 'neburyx.yaml').sources;
+    if (source === undefined) throw new Error('no source');
+    const found = plainNode([pack.label], { [pack.key]: 'x'.repeat(MAX_STABLE_ID_BYTES + 1), [pack.secret]: 'Ana Bea', [pack.plain]: 'one' });
+    const { gate } = harness({
+      catalog: createTemplateCatalog({ templates: [searchExactTemplate] }),
+      executor: new TestExecutor(() => Promise.resolve(entityRows(found))),
+      modelFor: () => normalizeModelOf(source),
+      allowlistFor: () => allowlistFromMapping(source),
+      seams: { policy: createRolePolicy() },
+    });
+    const indexes = { sourceId: SOURCE, entries: onlineIndexesOf(source).map((row) => ({ ...row })) };
+    const params = { text: 'A-1', targets: [{ entityType: pack.type, property: pack.key, match: 'value' }] };
+    const [item] = (await gate.run(gateRequest({ principal: viewer, sourceId: SOURCE, templateId: SEARCH_EXACT_ID, params, limit: 25, indexes, mask: false }))).items;
+    if (item === undefined || !isNormalizedItem(item)) throw new Error('the read returned no result');
+    const [hit] = item.unreferenced;
+    expect(hit).toMatchObject({ reason: 'stable-id-over-bound', masked: true, title: `${maskValue('Ana Bea', 'name')} one` });
+    expect(hit?.properties.find((property) => property.key === pack.secret)).toMatchObject({ value: maskValue('Ana Bea', 'name'), masked: true, maskedBy: 'policy' });
+    expect(JSON.stringify(item)).not.toContain('Ana');
+  });
+
   it('leaves a missing property missing', async () => {
     const { gate, request } = rig(pack, createRolePolicy(), { properties: { [pack.plain]: 'one' } });
     const node = nodeOf((await gate.run(request(viewer))).items);
@@ -143,7 +167,7 @@ describe('a style rule on a personal-data property', () => {
 
 describe('a file query under the policy floor', () => {
   const sha = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
-  const mapping = mappingOf(sourceWith('alpha', { entities: [{ type: 'person', label: 'Person', stable_id: 'id', pii: [{ property: 'name', class: 'name' }] }, { type: 'order_line', label: 'Order Line', stable_id: 'id' }] }));
+  const mapping = mappingOf(sourceWith('alpha', { entities: [{ type: 'person', label: 'Person', stable_id: 'id', title: '{name}', pii: [{ property: 'name', class: 'name' }] }, { type: 'contact', label: 'Contact', stable_id: 'email', title: '{nickname}', pii: [{ property: 'email', class: 'email' }] }, { type: 'order_line', label: 'Order Line', stable_id: 'id' }] }));
   const intent = (name: string, text: string): AskIntent => ({ name, parameters: [], kind: 'query', query: { text, sha256: sha(text) } });
   const NAMED = intent('by-name', "MATCH (p:Person) WHERE p.name = 'x' RETURN p");
   const PLAIN = intent('all', 'MATCH (p:Person) RETURN p');
@@ -154,8 +178,8 @@ describe('a file query under the policy floor', () => {
     intent: (id, name) => (id === 'alpha' ? intents.find((each) => each.name === name) : undefined),
   };
 
-  function files() {
-    const executor = new TestExecutor(() => Promise.resolve({ status: 'rows', rows: [] }));
+  function files(returned: readonly Record<string, unknown>[] = []) {
+    const executor = new TestExecutor(() => Promise.resolve({ status: 'rows', rows: returned.map((node) => ({ p: node })) }));
     const record = auditing();
     const { gate } = testSourceGate(mapping, { executor, seams: { ...record.seams, policy: createRolePolicy() }, fileQueries: fileQueryDepsOf(() => folder) });
     const runner = createFileQueryRunner({ gate });
@@ -170,10 +194,19 @@ describe('a file query under the policy floor', () => {
     expect(record.events).toHaveLength(1);
   });
 
-  it('runs one that uses none', async () => {
-    const { run, executor } = files();
-    await run(PLAIN);
+  it('runs one that uses none, and masks by policy every result form it returns, though the request asked for no mask', async () => {
+    const { run, executor } = files([
+      plainNode(['Person'], { id: 'p-1', name: 'Ana Bea' }, '4:fixture:1'),
+      plainNode(['Contact'], { email: 'ana.bea@example.test' }, '4:fixture:3'),
+    ]);
+    const answer = await run(PLAIN);
     expect(executor.calls).toHaveLength(1);
+    const [person, contact] = answer.nodes;
+    const byPolicy = (value: string, piiClass: 'name' | 'email') => ({ value: maskValue(value, piiClass), masked: true, maskedBy: 'policy' });
+    expect(person?.properties.find((property) => property.key === 'name')).toMatchObject(byPolicy('Ana Bea', 'name'));
+    // a keyed node with no title of its own falls back to its type and its ID, which is the personal value itself
+    expect(contact?.display.masked).toBe(true);
+    expect(JSON.stringify(answer)).not.toMatch(/Ana Bea|ana\.bea@/);
   });
 });
 
@@ -215,11 +248,26 @@ describe('the policy masking floor when the policy does not allow', () => {
     expect(executor.calls).toEqual([]);
   });
 
-  it('does not read a refused decision of the person as not masked', async () => {
+  it('reads nothing when the decision of the person is refused, though the source is allowed', async () => {
     const policy: PolicyProvider = { authorizeSource: () => Promise.resolve({ allowed: true }), decidePerson: () => Promise.resolve({ allowed: false, reason: 'policy-unavailable' }) };
-    const { gate, request } = rig(pack, policy);
-    const node = nodeOf((await gate.run(request(personOf('viewer'), false))).items);
+    const { gate, request, executor, events } = rig(pack, policy);
+    await expect(gate.run(request(personOf('viewer'), false))).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    await expect(gate.runMany([request(personOf('viewer'))])).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    expect(executor.calls).toEqual([]);
+    expect(events.map((event) => event.result)).toEqual(['denied', 'denied']);
+  });
+});
+
+describe('a configured policy that says nothing of the person', () => {
+  const [pack] = PACKS;
+
+  it('masks, whatever the request asked, as it cannot be read as the Community policy', async () => {
+    const silent: PolicyProvider = { authorizeSource: () => Promise.resolve({ allowed: true }) };
+    const { gate, request } = rig(pack, silent);
+    const node = nodeOf((await gate.run(request(LOCAL_PRINCIPAL, false))).items);
     expect(node.properties.find((property) => property.key === pack.secret)).toMatchObject({ masked: true, maskedBy: 'policy' });
+    expect(JSON.stringify(node)).not.toContain('Ana');
+    expect(await masksByPolicy(silent, LOCAL_PRINCIPAL)).toBe(true);
   });
 });
 
@@ -227,8 +275,7 @@ describe('a gate with no policy', () => {
   const [pack] = PACKS;
 
   it('returns values to an unmasked request and marks a masked one as asked by the request', async () => {
-    const community: PolicyProvider = { authorizeSource: () => Promise.resolve({ allowed: true }) };
-    const { gate, request } = rig(pack, community);
+    const { gate, request } = rig(pack, communitySeams().policy);
     const plain = nodeOf((await gate.run(request(LOCAL_PRINCIPAL))).items);
     expect(plain.properties.find((property) => property.key === pack.secret)).toMatchObject({ value: 'Ana Bea', masked: false });
     const masked = nodeOf((await gate.run(request(LOCAL_PRINCIPAL, true))).items);

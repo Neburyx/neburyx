@@ -60,7 +60,7 @@ async function started(options: Options = {}) {
   let admissions = 0;
   const sink: Seams['audit'] = { record: (event) => (events.push(event), options.auditFails === true && event.action === AUDIT_ACTION && event.traceId !== undefined && events.filter((seen) => seen.action === AUDIT_ACTION).length > 1 ? Promise.reject(new Error('down')) : Promise.resolve()) };
   const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
-    policy: { authorizeSource: (request) => (options.deny?.() === true ? Promise.resolve({ allowed: false, reason: 'no' }) : defaults.policy.authorizeSource(request)) },
+    policy: { ...defaults.policy, authorizeSource: (request) => (options.deny?.() === true ? Promise.resolve({ allowed: false, reason: 'no' }) : defaults.policy.authorizeSource(request)) },
     coordinator: { acquireRead: (request) => ((admissions += 1), defaults.coordinator.acquireRead(request)) },
     audit: sink,
     readAudit: sink,

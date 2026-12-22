@@ -5,6 +5,7 @@ import { App } from './app.js';
 import { bindBannerToInvestigation } from './banner/bind-investigation.js';
 import { createBuiltInBannerController } from './banner/built-in-causes.js';
 import { createApiClient } from './api/client.js';
+import { applyMaskFloor } from './mask/mask-floor.js';
 import { appRoutes } from './routes.js';
 import { createClientState } from './state/client-state.js';
 import { bindSearchPanel } from './search/search-panel-binder.js';
@@ -138,7 +139,8 @@ const keyBindings = createKeyBindingRegistry();
 registerBuiltInKeyBindings(keyBindings);
 bindPathsActions(state, menus, selectionActions, keyBindings);
 // the server writes the tag into the page of a deployment where people sign in
-const client = createApiClient(undefined, { signInRequired: document.querySelector('meta[name="neburyx-identity"]') !== null });
+// an answer that holds a property the policy masked puts the screens under the floor, wherever it is shown
+const client = createApiClient(undefined, { signInRequired: document.querySelector('meta[name="neburyx-identity"]') !== null, onPolicyMark: () => applyMaskFloor(state, client) });
 registerInvestigationMenu(slots, client);
 registerExport(slots, client);
 registerAiControls(slots);

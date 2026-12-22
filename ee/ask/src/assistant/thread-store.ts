@@ -30,6 +30,8 @@ export interface AssistantContextTurn {
   readonly intent?: string;
   readonly entities: AssistantThreadTurnWrite['entities'];
   readonly citationRefs: AssistantThreadTurnWrite['citationRefs'];
+  /** Whether the turn was made with the mask on. */
+  readonly masked: boolean;
 }
 
 /** A read of the thread as the store gives it: each turn as the panel is told of it, and beside it the text it kept, before the mask and the sensitivity version decide what is sent. */
@@ -107,7 +109,7 @@ const TURN_OWNER = 'SELECT h.investigation_id, h.user_id FROM assistant_turns t 
 const READ_TURNS =
   'SELECT t.id, t.seq, t.at, t.route, t.outcome, t.cause, t.intent, t.steps, jsonb_array_length(t.citation_refs) AS cited, t.question_text, t.mask_on, t.answer, t.sensitivity_version, h.id AS thread_id FROM assistant_turns t JOIN assistant_threads h ON h.id = t.thread_id WHERE h.investigation_id = $1 AND h.user_id = $2 ORDER BY t.seq DESC LIMIT $3';
 const READ_CONTEXT =
-  'SELECT t.route, t.outcome, t.cause, t.intent, t.entities, t.citation_refs FROM assistant_turns t JOIN assistant_threads h ON h.id = t.thread_id WHERE h.investigation_id = $1 AND h.user_id = $2 ORDER BY t.seq DESC LIMIT $3';
+  'SELECT t.route, t.outcome, t.cause, t.intent, t.entities, t.citation_refs, t.mask_on FROM assistant_turns t JOIN assistant_threads h ON h.id = t.thread_id WHERE h.investigation_id = $1 AND h.user_id = $2 ORDER BY t.seq DESC LIMIT $3';
 const COUNT_TURNS = 'SELECT count(*)::int AS n FROM assistant_turns t JOIN assistant_threads h ON h.id = t.thread_id WHERE h.investigation_id = $1 AND h.user_id = $2';
 const READ_CLEARED = 'SELECT cleared_at FROM assistant_thread_clears WHERE investigation_id = $1 AND user_id = $2';
 const DELETE_OWN_THREAD = 'DELETE FROM assistant_threads WHERE investigation_id = $1 AND user_id = $2';
@@ -263,6 +265,7 @@ export function createPgAssistantThreadStore(context: StoreContext, deps: Deps =
           ...(row['intent'] === null || row['intent'] === undefined ? {} : { intent: String(row['intent']) }),
           entities: assistantThreadTurnWriteSchema.shape.entities.parse(row['entities']),
           citationRefs: assistantThreadTurnWriteSchema.shape.citationRefs.parse(row['citation_refs']),
+          masked: row['mask_on'] === true,
         }));
       }),
     clearOwn: (investigationId, userId) =>
@@ -424,6 +427,7 @@ export function createMemoryAssistantThreadStore(options: { readonly failOn?: 'e
         ...(turn.intent === undefined ? {} : { intent: turn.intent }),
         entities: turn.entities,
         citationRefs: turn.citationRefs,
+        masked: turn.maskOn === true,
       }));
     },
     async clearOwn(investigationId, userId) {
