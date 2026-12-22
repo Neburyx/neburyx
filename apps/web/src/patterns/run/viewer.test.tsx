@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { savedPatternSchema, type ListedPattern, type PatternListResponse, type SavedPattern } from '@neburyx/contracts';
+import { savedPatternSchema, type ListedPattern, type MeResponse, type PatternListResponse, type SavedPattern } from '@neburyx/contracts';
 import type { ApiResult } from '../../api/client.js';
 import { me } from '../../test-utils.js';
 import { definitionHeavy, definitionOk, failure, listed, listOf, okRun, openBuiltIn, openPatterns, patternsWorkspace, settle, type KitOptions, type PatternsKit } from '../patterns-kit.js';
@@ -405,6 +405,26 @@ describe('a save refused because the person’s role changed', () => {
     expect(document.activeElement).toBe(run);
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('keeps the keys of the menu of an unavailable pattern, which is empty until the late answer says the person is a Viewer', async () => {
+    let reads = 0;
+    let decide: (answer: ApiResult<MeResponse>) => void = () => undefined;
+    const investigator = me({ capabilities: ['explore', 'save', 'export', 'ai'] });
+    const { copy, refuseCopy } = await copying(async () => (++reads === 1 ? { ok: true, value: investigator } : new Promise((resolve) => (decide = resolve))));
+    await copy();
+    await press('More: Old');
+    await refuseCopy();
+    await act(async () => decide({ ok: true, value: viewer }));
+    await settle();
+    const items = within(screen.getByRole('menu', { name: 'Old' })).getAllByRole('menuitem');
+    expect(items.length).toBeGreaterThan(1);
+    expect(document.activeElement).toBe(items[0]);
+    await userEvent.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(items[1]);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More: Old' }));
   });
 
   /** A Copy of a shared pattern that stays on its way until it is answered, with a list that also holds the person's own and one only Copy and change can open. */

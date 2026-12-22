@@ -41,10 +41,12 @@ export function RowMenu({ name, items }: Props) {
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
-  useMenuPlacement(open, list, trigger);
+  // while there is nothing to hold, no menu is drawn, so what listens on it is set up again when there is
+  const shown = items.some((entry) => 'label' in entry);
+  useMenuPlacement(open && shown, list, trigger);
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open || !shown) return undefined;
     const menu = list.current;
     focusFirst(menu);
     const away = (event: MouseEvent): void => {
@@ -73,14 +75,14 @@ export function RowMenu({ name, items }: Props) {
       document.removeEventListener('mousedown', away);
       menu?.removeEventListener('keydown', onKeyDown);
     };
-  }, [open]);
+  }, [open, shown]);
 
   useEffect(() => {
     // an entry that leaves while it holds the focus drops it to the page, where the menu's keys are not heard
     if (open && document.activeElement === document.body) focusFirst(list.current);
   });
 
-  if (items.filter((entry) => 'label' in entry).length === 0) return null;
+  if (!shown) return null;
 
   return (
     <span className="pattern-row-menu">
