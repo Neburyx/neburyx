@@ -120,13 +120,11 @@ describe('a listing the function cannot settle', () => {
   });
 });
 
-const fixtureSchema = z.object({
-  server: z.object({ product: z.string(), version: z.string(), edition: z.string() }),
-  logins: z.record(z.string(), z.object({ roles: z.array(z.string()), rows: z.array(privilegeRowSchema.extend({ role: z.string(), immutable: z.boolean() }).strict()) })),
+const fixtureSchema = z.strictObject({
+  note: z.string(),
+  server: z.strictObject({ product: z.string(), version: z.string(), edition: z.string() }),
+  logins: z.record(z.string(), z.strictObject({ roles: z.array(z.string()), rows: z.array(privilegeRowSchema.extend({ role: z.string(), immutable: z.boolean() })) })),
 });
-const fixture = fixtureSchema.parse(JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'enterprise-privileges-5.26.32.json'), 'utf8')));
-const fiveColumns = (login: string): PrivilegeRow[] =>
-  (fixture.logins[login]?.rows ?? []).map((captured) => privilegeRowSchema.parse({ access: captured.access, action: captured.action, resource: captured.resource, graph: captured.graph, segment: captured.segment }));
 
 /** The rows the privileges template would return: the Cypher of the template drops the actions it names in its WHERE. */
 function templateRows(rows: readonly PrivilegeRow[]): PrivilegeRow[] {
@@ -135,9 +133,14 @@ function templateRows(rows: readonly PrivilegeRow[]): PrivilegeRow[] {
   return rows.filter((candidate) => !excluded.has(candidate.action));
 }
 
-describe('the rows captured from an Enterprise server', () => {
-  it('come from the 5.26 Enterprise edition and hold a login for each built-in role and two custom roles', () => {
-    expect(fixture.server).toEqual({ product: 'Neo4j Kernel', version: '5.26.32', edition: 'enterprise' });
+describe.each(['5.26.32', '2026.11.0'])('the rows captured from an Enterprise server %s', (version) => {
+  const fixture = fixtureSchema.parse(JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', `enterprise-privileges-${version}.json`), 'utf8')));
+  const fiveColumns = (login: string): PrivilegeRow[] =>
+    (fixture.logins[login]?.rows ?? []).map((captured) => privilegeRowSchema.parse({ access: captured.access, action: captured.action, resource: captured.resource, graph: captured.graph, segment: captured.segment }));
+  const beyondReading = [...new Set(Object.keys(fixture.logins).flatMap((login) => templateRows(fiveColumns(login)).map((captured) => captured.action)))].sort();
+
+  it('come from the Enterprise edition and hold a login for each built-in role and two custom roles', () => {
+    expect(fixture.server).toEqual({ product: 'Neo4j Kernel', version, edition: 'enterprise' });
     expect(Object.keys(fixture.logins).sort()).toEqual(['admin', 'architect', 'editor', 'publisher', 'reader', 'readonly', 'sneaky']);
   });
 
@@ -166,5 +169,14 @@ describe('the rows captured from an Enterprise server', () => {
 
   it('leave the login with a single SET PROPERTY right with that one row', () => {
     expect(templateRows(fiveColumns('sneaky'))).toEqual([{ access: 'GRANTED', action: 'set_property', resource: 'property(note)', graph: 'nbxprivcheck', segment: 'NODE(*)' }]);
+  });
+
+  it('hold no action beyond reading that the verdict does not know: each alone, on every graph, proves a write', () => {
+    expect(beyondReading.filter((action) => loginCanWrite([row(action)], 'neo4j') !== true)).toEqual([]);
+    expect(beyondReading.length).toBeGreaterThan(0);
+  });
+
+  it('give null when a right the verdict does not know is added to what the reader holds', () => {
+    expect(loginCanWrite([...fiveColumns('reader'), row('an_action_of_a_newer_server')], 'neo4j')).toBeNull();
   });
 });
