@@ -1,10 +1,11 @@
 import { mkdtemp, rm } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { ENV_NAMES, ENV_PASSWORD, ENV_URI, ENV_USER } from '@neburyx/test-neo4j';
 import { z } from 'zod';
 import { diskSuiteFiles } from './ask-safety.js';
 import { describeCommand, execFailure } from './command-check.js';
-import { longEnough } from './redact.js';
+import { longEnough, redact, secretValues } from './redact.js';
 import { runPackage, type SuiteFiles, type SuiteRun } from './suite-run.js';
 import type { Check, CheckContext, CheckOutcome, ExecRequest } from './types.js';
 
@@ -67,16 +68,32 @@ function refusedSettings(env: CheckContext['env']): string | undefined {
   return short.length > 0 ? `too short to keep out of the record: ${short.join(', ')}` : undefined;
 }
 
-/** A driver names the host and port it could not reach, which masking the address as it was written would miss. */
-function withoutAddresses(text: string, uri: string): string {
+const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function withoutIpv6(text: string): string {
+  return text.replace(/(?<![\w:.])[0-9A-Fa-f:.]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*(?:%[\w-]+)?(?![\w:])/g, (found) => {
+    // a full stop that ends the sentence is matched with the address and is not part of it
+    const stop = /\.*$/.exec(found)?.[0] ?? '';
+    const address = found.slice(0, found.length - stop.length).replace(/%[\w-]+$/, '');
+    return isIP(address) === 6 || isIP(address.replace(/:\d+$/, '')) === 6 ? `***${stop}` : found;
+  });
+}
+
+/**
+ * A driver names the host and port it could not reach, which masking the address as it was written would miss. The values as written are masked first:
+ * masking a host inside a password would leave the rest of the password to be read.
+ */
+function withoutAddresses(text: string, env: CheckContext['env']): string {
   let host = '';
   try {
-    host = new URL(uri).hostname;
+    host = new URL(env[ENV_URI] ?? '').hostname.replace(/^\[|\]$/g, '');
   } catch {
-    // an address that does not parse is masked as it was written, by the runner
+    // an address that does not parse is masked as it was written
   }
-  const named = longEnough([host]).reduce((masked, name) => masked.split(name).join('***'), text);
-  return named.replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '***').replace(/\*\*\*:\d+/g, '***');
+  // whole names only, however short: a host called db must go, and the db of another word can stay
+  const names = [...new Set([host, host.toLowerCase()])].filter((name) => name !== '');
+  const named = names.reduce((masked, name) => masked.replace(new RegExp(`(?<![A-Za-z0-9-])${literal(name)}(?![A-Za-z0-9-])`, 'g'), '***'), redact(text, secretValues(env)));
+  return withoutIpv6(named.replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '***')).replace(/\*\*\*:\d+/g, '***');
 }
 
 /** The version of the server, read before any test connects, so that nothing is written to a server of another series. */
@@ -92,9 +109,9 @@ async function versionOf(context: CheckContext): Promise<{ readonly version: str
     const reason = output === '' ? failure : `${failure} (${describeCommand(request)}): ${output}`;
     return { refused: `the server version could not be read: ${reason}`, output, exitCode: result.exitCode };
   }
-  const lines = output.split('\n');
-  const version = lines.find((line) => RELEASE_2026.test(line));
-  return version === undefined ? { refused: `the server is Neo4j ${lines.at(-1) ?? ''}; this check is for the 2026 series`, output, exitCode: result.exitCode } : { version };
+  // the program prints the version and nothing else, so anything more leaves in doubt which server this is
+  if (output.includes('\n')) return { refused: `the version read is not one answer: ${output.split('\n').join(' / ')}`, output, exitCode: result.exitCode };
+  return RELEASE_2026.test(output) ? { version: output } : { refused: `the server is Neo4j ${output}; this check is for the 2026 series`, output, exitCode: result.exitCode };
 }
 
 function notPassed(test: LiveTest, run: SuiteRun): readonly string[] {
@@ -145,8 +162,7 @@ function liveCheck(test: LiveTest, files: SuiteFiles): Check {
     command,
     run: async (context) => {
       const outcome = await run(context);
-      const uri = context.env[ENV_URI] ?? '';
-      return { ...outcome, detail: withoutAddresses(outcome.detail, uri), output: withoutAddresses(outcome.output, uri) };
+      return { ...outcome, detail: withoutAddresses(outcome.detail, context.env), output: withoutAddresses(outcome.output, context.env) };
     },
   };
 }

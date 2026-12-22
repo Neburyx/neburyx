@@ -69,10 +69,11 @@ describe('runRelease usage errors', () => {
   });
 
   it('gives each of two runs that start in the same second a record and logs of its own', async () => {
-    const { deps, recordDir, records } = setup([fakeCheck('a', { output: 'ran' })]);
+    const { deps: ticking, recordDir, records } = setup([fakeCheck('a', { output: 'ran' })]);
+    const deps = { ...ticking, clock: () => new Date(Date.UTC(2026, 10, 11, 8, 0, 0)) };
     const codes = await Promise.all([runRelease(['--record-dir', recordDir], deps), runRelease(['--record-dir', recordDir], deps)]);
     expect(codes).toEqual([EXIT_PASSED, EXIT_PASSED]);
-    expect(records()).toHaveLength(2);
+    expect(records().sort()).toEqual(['20261111T080000Z-abcdef0-2.json', '20261111T080000Z-abcdef0.json']);
     for (const name of records()) expect(readFileSync(join(recordDir, name.replace('.json', '.logs'), 'a.log'), 'utf8')).toBe('ran');
   });
 

@@ -98,6 +98,8 @@ describe('the Enterprise checks before any test runs', () => {
   it.each([
     ['a 5.26 server', { output: '5.26.32\n' }, 'the server is Neo4j 5.26.32; this check is for the 2026 series'],
     ['a version that only starts like one of the series', { output: '2026.11.0 and more\n' }, 'the server is Neo4j 2026.11.0 and more; this check is for the 2026 series'],
+    ['two answers that disagree', { output: '5.26.32\n2026.11.0\n' }, 'the version read is not one answer: 5.26.32 / 2026.11.0'],
+    ['the same answer with something said besides', { output: '2026.11.0\nwarning: something else\n' }, 'the version read is not one answer: 2026.11.0 / warning: something else'],
     ['a server that is not Enterprise', { exitCode: 1, output: 'the server is not an Enterprise edition\n' }, `${notRead}exited with code 1 ${program}the server is not an Enterprise edition`],
     ['a server that never answers', { exitCode: null, timedOut: true, output: '' }, `${notRead}timed out after 30000 ms`],
     ['an interrupt while it is read', { exitCode: null, interrupted: true, output: '' }, `${notRead}interrupted`],
@@ -122,6 +124,21 @@ describe('the Enterprise checks before any test runs', () => {
       expect(JSON.stringify(results)).toContain('could not connect to ***: connect ECONNREFUSED ***');
       for (const address of ['secret-host.example', '10.20.30.40']) expect(JSON.stringify(results)).not.toContain(address);
     }
+  });
+
+  const detailsFor = async (env: Readonly<Record<string, string>>, said: string) => {
+    const results = await outcomes(enterpriseCatalogue(), context(suite({ version: { exitCode: 1, output: said } }).exec, { ...ENV, ...env }));
+    return results[0]?.detail.split('dist/check.js): ')[1];
+  };
+
+  it.each([
+    ['a host of two letters, as a whole word only', { NBX_EE_URI: 'bolt://db:7687' }, 'getaddrinfo ENOTFOUND db, at db:7687, after 4 dbhits', 'getaddrinfo ENOTFOUND ***, at ***, after 4 dbhits'],
+    ['a host written with capitals', { NBX_EE_URI: 'bolt://Graph.Example:7687' }, 'no route to graph.example:7687', 'no route to ***'],
+    ['IPv6 addresses, with and without a port', { NBX_EE_URI: 'bolt://[fd00::1]:7687' }, 'ECONNREFUSED fd00::1:7687, ::1 and 2001:db8:0:0:0:0:2:1.', 'ECONNREFUSED ***, *** and ***.'],
+    ['neither a time of day nor a double colon in a name', {}, 'at 12:57:11 in std::vector', 'at 12:57:11 in std::vector'],
+    ['a password that holds the host, whole', { NBX_EE_URI: 'bolt://graphhost:7687', NBX_EE_PASSWORD: 'pw graphhost 10.0.0.1 end' }, 'refused pw graphhost 10.0.0.1 end', 'refused ***'],
+  ])('mask %s', async (_name, env, said, kept) => {
+    expect(await detailsFor(env, said)).toBe(kept);
   });
 });
 
