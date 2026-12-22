@@ -61,7 +61,7 @@ function me(sourceIds: readonly string[]): unknown {
     capabilities: ['explore', 'save', 'export', 'ai', 'viewSensitive', 'manageUsers'],
     edition: 'community',
     identityMode: 'none',
-    sources: sourceIds.map((sourceId) => ({ sourceId, viewSensitive: false, synthetic: true })),
+    sources: sourceIds.map((sourceId) => ({ sourceId, viewSensitive: false, maskedByPolicy: false, synthetic: true })),
   };
 }
 
@@ -329,13 +329,13 @@ function countsOf(stored: StoredInvestigation): { nodeCount: number; edgeCount: 
 /** The synthetic stand-in for the entity and investigation endpoints: it holds the investigations opened since it started, and an entity named `missing` does not exist. */
 /** The named fixture each source answers from, set by `POST /__support/fixture` and put back by `POST /__support/reset`: while one holds, its entities and relationships are read from it and, for T6, its profile is served. */
 function createFixtureState() {
-  const active = new Map<string, { readonly name: FixtureName; readonly maskedByPolicy: boolean; readonly personalAmount: boolean }>();
+  const active = new Map<string, { readonly name: FixtureName; readonly maskedByPolicy: boolean; readonly personalAmount: boolean; readonly maskedRow: boolean }>();
   // the API's coverage reads only totals its degree cache holds, which a preview fills
   const previewed = new Map<string, Set<string>>();
   const previewKey = (mask: boolean, ref: Pick<ElementRef, 'entityType' | 'stableId'>): string => JSON.stringify([mask, ref.entityType, ref.stableId]);
   return {
-    set: (sourceId: string, name: FixtureName, maskedByPolicy: boolean, personalAmount: boolean): void => {
-      active.set(sourceId, { name, maskedByPolicy, personalAmount });
+    set: (sourceId: string, name: FixtureName, maskedByPolicy: boolean, personalAmount: boolean, maskedRow: boolean): void => {
+      active.set(sourceId, { name, maskedByPolicy, personalAmount, maskedRow });
       previewed.delete(sourceId);
     },
     clear: (): void => {
@@ -352,7 +352,7 @@ function createFixtureState() {
     /** The fixture a source answers from now, made under the mask asked for. */
     of: (sourceId: string, profile: unknown, mask: boolean): Fixture | undefined => {
       const held = active.get(sourceId);
-      return held === undefined ? undefined : makeFixture(held.name, sourceId, profile, mask, held.maskedByPolicy, held.personalAmount);
+      return held === undefined ? undefined : makeFixture(held.name, sourceId, profile, mask, held.maskedByPolicy, held.personalAmount, held.maskedRow);
     },
   };
 }
@@ -696,13 +696,14 @@ function createInvestigations(options: SupportServerOptions, served: Served, fix
       const sourceId = given?.['sourceId'] ?? options.profile.sourceId;
       const maskedByPolicy = given?.['maskedByPolicy'] ?? false;
       const personalAmount = given?.['personalAmount'] ?? false;
+      const maskedRow = given?.['maskedRow'] ?? false;
       // a fixture opened as one whose source changed reads back, with its whole saved layout, as the case references below make it
       const sourceState = given?.['sourceState'] ?? 'available';
-      if (!isFixtureName(name) || typeof sourceId !== 'string' || !readable(sourceId) || typeof maskedByPolicy !== 'boolean' || typeof personalAmount !== 'boolean' || (sourceState !== 'available' && sourceState !== REPOINTED_CASE_REF && sourceState !== REMOVED_CASE_REF)) return json(response, 400, INVALID);
+      if (!isFixtureName(name) || typeof sourceId !== 'string' || !readable(sourceId) || typeof maskedByPolicy !== 'boolean' || typeof personalAmount !== 'boolean' || typeof maskedRow !== 'boolean' || (sourceState !== 'available' && sourceState !== REPOINTED_CASE_REF && sourceState !== REMOVED_CASE_REF)) return json(response, 400, INVALID);
       const fixture = makeFixture(name, sourceId, profileOf(sourceId), false, false, personalAmount);
       const [start] = fixture.loadedNodes;
       if (start === undefined) return json(response, 400, INVALID);
-      fixtures.set(sourceId, name, maskedByPolicy, personalAmount);
+      fixtures.set(sourceId, name, maskedByPolicy, personalAmount, maskedRow);
       served.clear();
       const at = new Date(Date.UTC(2026, 10, 5, 12)).toISOString();
       const draft = fixtureDraft(fixture);

@@ -41741,6 +41741,9 @@
                 "viewSensitive": {
                   "type": "boolean"
                 },
+                "maskedByPolicy": {
+                  "type": "boolean"
+                },
                 "synthetic": {
                   "type": "boolean"
                 }
@@ -41748,6 +41751,7 @@
               "required": [
                 "sourceId",
                 "viewSensitive",
+                "maskedByPolicy",
                 "synthetic"
               ],
               "additionalProperties": false

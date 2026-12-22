@@ -14,7 +14,7 @@ import { testProfile } from '../dev/test-profile.js';
 import { createClientState, type ClientState } from '../state/client-state.js';
 import { elementKey } from '../state/keys.js';
 import { node, ref } from '../state/test-data.js';
-import { staticProfile } from '../test-utils.js';
+import { me, staticProfile } from '../test-utils.js';
 import { loadGraph, show, withBuiltIns } from '../workspace/context-menu-kit.js';
 import { DockColumn, FloatingPanels } from '../workspace/panel-host.js';
 import { createPanelRegistryFor, PanelsProvider } from '../workspace/panel-registry.js';
@@ -78,6 +78,7 @@ export function inspectorRig(options: RigOptions = {}) {
   const edgeReads: Ask<EdgeDetail>[] = [];
   const edgeCalls: Array<{ readonly id: string; readonly mask: boolean; readonly signal: AbortSignal | undefined }> = [];
   const client: ApiClient = fakeClient({
+    getMe: async () => ({ ok: true, value: me() }),
     getEdge: (reference, opts, signal) => {
       edgeCalls.push({ id: 'stableId' in reference ? reference.stableId : 'derived' in reference ? reference.derived.ruleId : reference.aggregate.type, mask: opts?.mask === true, signal });
       return new Promise((resolve) => void edgeReads.push({ answer: resolve }));

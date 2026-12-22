@@ -96,8 +96,8 @@ export async function expectOneSet(page: Page, expected: { readonly entities: re
   await expect(scope(page).filter({ hasText: / shown/ }).first()).toHaveText(countPattern(expected.entities.length, 'shown'));
 }
 
-export async function opened(page: Page, fixture: FixtureName = 'T1', origin = '', sourceId = 'banking-demo', maskedByPolicy = false, sourceState?: 'repointed' | 'removed'): Promise<Shape> {
-  await openFixture(page, fixture, { origin, sourceId, maskedByPolicy, ...(sourceState === undefined ? {} : { sourceState }) });
+export async function opened(page: Page, fixture: FixtureName = 'T1', origin = '', sourceId = 'banking-demo', masked: boolean | 'one-row' = false, sourceState?: 'repointed' | 'removed'): Promise<Shape> {
+  await openFixture(page, fixture, { origin, sourceId, maskedByPolicy: masked === true, maskedRow: masked === 'one-row', ...(sourceState === undefined ? {} : { sourceState }) });
   await page.locator('.table-toggle').click();
   return shapeOf(page, origin, sourceId, fixture);
 }

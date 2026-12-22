@@ -138,8 +138,8 @@ describe('GET /v1/me sources', () => {
     const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping: mappingOf('alpha', 'beta') });
     const body = (await app.inject({ method: 'GET', url: '/v1/me' })).json();
     expect(body.sources).toEqual([
-      { sourceId: 'alpha', viewSensitive: true, synthetic: false },
-      { sourceId: 'beta', viewSensitive: true, synthetic: true },
+      { sourceId: 'alpha', viewSensitive: true, maskedByPolicy: false, synthetic: false },
+      { sourceId: 'beta', viewSensitive: true, maskedByPolicy: false, synthetic: true },
     ]);
     expect(meResponseSchema.safeParse(body).success).toBe(true);
     await app.close();

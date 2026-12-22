@@ -135,7 +135,7 @@ function createMaskSwitch(state: ClientState, client: ApiClient, sync: DraftSync
   return {
     status: readable(status),
     turn(mask) {
-      if (state.mask.getState() === mask) return;
+      if (state.mask.getState() === mask || (!mask && state.maskLocked.getState())) return;
       if (!state.rereading.getState()) {
         const graph = state.loadedGraph();
         carried = { nodes: graph.nodes.filter(isUnmappedNode), edges: graph.edges.filter(isUnmappedEdge) };

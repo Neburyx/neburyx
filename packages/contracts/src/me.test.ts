@@ -12,7 +12,7 @@ const valid = {
 describe('meResponseSchema', () => {
   it('accepts the local principal with no sources and one permitted source', () => {
     expect(meResponseSchema.safeParse(valid).success).toBe(true);
-    expect(meResponseSchema.safeParse({ ...valid, sources: [{ sourceId: 'fincrime', viewSensitive: false, synthetic: true }] }).success).toBe(true);
+    expect(meResponseSchema.safeParse({ ...valid, sources: [{ sourceId: 'fincrime', viewSensitive: false, maskedByPolicy: false, synthetic: true }] }).success).toBe(true);
   });
 
   it('accepts a person with no capability', () => {

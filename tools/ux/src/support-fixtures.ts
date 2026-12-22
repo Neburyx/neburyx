@@ -75,16 +75,17 @@ function kindsOf(keysByType: readonly { readonly type: string; readonly keys: re
   );
 }
 
-function properties(keys: readonly string[], kinds: ReadonlyMap<string, Kind> | undefined, personal: readonly string[], index: number, mask: boolean, byPolicy = false): GraphProperty[] {
+function properties(keys: readonly string[], kinds: ReadonlyMap<string, Kind> | undefined, personal: readonly string[], index: number, mask: boolean, byPolicy = false, oneRow = false): GraphProperty[] {
+  // the third entity can be masked while the others are not: by a policy, which puts the whole view under the mask, or without that mark, which leaves the others as they are
+  const rowMask = byPolicy ? 'policy' : oneRow ? 'request' : undefined;
   return keys.flatMap((key): GraphProperty[] => {
     if (key === PERSONAL_AMOUNT.key) {
-      if (byPolicy && index === ENTITIES_PER_TYPE - 1) return [{ key, value: MASK, dataClass: 'number', masked: true, maskedBy: 'policy' }];
+      if (rowMask !== undefined && index === ENTITIES_PER_TYPE - 1) return [{ key, value: MASK, dataClass: 'number', masked: true, maskedBy: rowMask }];
       return [mask ? { key, value: MASK, dataClass: 'number', masked: true, maskedBy: 'request' } : { key, value: PERSONAL_AMOUNT.values[index] ?? 0, dataClass: 'number', masked: false }];
     }
     if (personal.includes(key)) {
       const name = PERSONAL_NAMES[index] ?? 'Ana Silva';
-      // asked for, the third entity's personal data is masked by policy, so a masked value stands while the switch is off (and the switch holds on)
-      if (byPolicy && index === ENTITIES_PER_TYPE - 1) return [{ key, value: MASK, dataClass: 'name', masked: true, maskedBy: 'policy' }];
+      if (rowMask !== undefined && index === ENTITIES_PER_TYPE - 1) return [{ key, value: MASK, dataClass: 'name', masked: true, maskedBy: rowMask }];
       return [mask ? { key, value: MASK, dataClass: 'name', masked: true, maskedBy: 'request' } : { key, value: name, dataClass: 'name', masked: false }];
     }
     const kind = kinds?.get(key) ?? 'text';
@@ -109,7 +110,7 @@ type Row = SourceProfile['relationshipTypes'][number];
 const storedRows = (profile: SourceProfile): readonly Row[] => profile.relationshipTypes.filter((row) => !row.aggregate && row.stableIdProperty !== null && row.from !== row.to);
 
 /** The fixture of a name for a source's profile, its entities read under the mask or not. */
-export function makeFixture(name: FixtureName, sourceId: string, given: unknown, mask: boolean, maskedByPolicy = false, personalAmount = false): Fixture {
+export function makeFixture(name: FixtureName, sourceId: string, given: unknown, mask: boolean, maskedByPolicy = false, personalAmount = false, maskedRow = false): Fixture {
   const base = sourceProfileSchema.parse(given);
   // a second stored type where the pack maps one, else an aggregated one, so the set holds two relationship types
   const [first, storedSecond] = storedRows(base);
@@ -123,7 +124,7 @@ export function makeFixture(name: FixtureName, sourceId: string, given: unknown,
     Array.from({ length: ENTITIES_PER_TYPE }, (_, index): GraphNode => {
       const entry = typeOf.get(type);
       const stableId = `${name.toLowerCase()}-${index + 1}`;
-      const held = properties(entry?.properties ?? [], kinds.get(type), entry?.pii ?? [], index, mask, maskedByPolicy);
+      const held = properties(entry?.properties ?? [], kinds.get(type), entry?.pii ?? [], index, mask, maskedByPolicy, maskedRow);
       return {
         ref: { sourceId, entityType: type, stableId },
         display: { title: (entry?.titleUsesPii === true ? personalTitle(entry.title, held) : undefined) ?? `${entry?.displayName ?? type} ${stableId}`, type },

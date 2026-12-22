@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { MASK_BUTTON, maskHint, MASK_LOCKED_BY_POLICY, MASK_LOCKED_BY_SWITCH, MASK_OFF_STATE, maskOnState, PACK_MASK_HINT, PACK_MASK_OFF_STATE } from './copy.js';
+import { MASK_BUTTON, maskHint, MASK_LOCKED_BY_POLICY, MASK_LOCKED_BY_SWITCH, MASK_OFF_STATE, maskOnState, maskPolicyState, PACK_MASK_HINT, PACK_MASK_OFF_STATE } from './copy.js';
 
 export type MaskLock = 'switch' | 'policy';
 
@@ -17,20 +17,21 @@ export function MaskButton({ on, lock, fields, names, disabled, forPack = false,
   const stateId = useId();
   const hintId = useId();
   const reasonId = useId();
-  const reason = lock === 'switch' ? MASK_LOCKED_BY_SWITCH : lock === 'policy' ? MASK_LOCKED_BY_POLICY : undefined;
+  const byPolicy = lock === 'policy';
+  const reason = lock === 'switch' ? MASK_LOCKED_BY_SWITCH : undefined;
   return (
     <div className="export-mask">
       <div className="export-mask-row">
-      <button type="button" className="export-mask-toggle" aria-pressed={on} disabled={disabled || lock !== undefined} aria-describedby={`${stateId} ${hintId}${reason === undefined ? '' : ` ${reasonId}`}`} onClick={onToggle}>
-        {on ? <span aria-hidden="true">✓ </span> : null}
+      <button type="button" className="export-mask-toggle" data-policy={byPolicy ? 'true' : undefined} aria-pressed={on} disabled={disabled || lock !== undefined} aria-describedby={`${stateId} ${hintId}${reason === undefined ? '' : ` ${reasonId}`}`} onClick={onToggle}>
+        {byPolicy ? <span className="icon icon-lock" aria-hidden="true" /> : on ? <span aria-hidden="true">✓ </span> : null}
         {MASK_BUTTON}
       </button>
       <p id={stateId} className="export-mask-state">
-        {on ? maskOnState(fields) : forPack ? PACK_MASK_OFF_STATE : MASK_OFF_STATE}
+        {byPolicy ? maskPolicyState(fields) : on ? maskOnState(fields) : forPack ? PACK_MASK_OFF_STATE : MASK_OFF_STATE}
       </p>
       </div>
       <p id={hintId} className="export-mask-hint">
-        {forPack ? PACK_MASK_HINT : maskHint(names)}
+        {byPolicy ? MASK_LOCKED_BY_POLICY : forPack ? PACK_MASK_HINT : maskHint(names)}
       </p>
       {reason === undefined ? null : (
         <p id={reasonId} className="export-mask-hint">

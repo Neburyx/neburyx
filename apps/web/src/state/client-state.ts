@@ -24,6 +24,10 @@ export interface ClientState {
   readonly mask: ReadableStore<boolean>;
   /** Changes the setting. Everything read with the other setting is dropped at once: the results, and the investigations set aside; the investigation shown keeps its references and holds no result until `finishMaskRead`. */
   setMask(mask: boolean): void;
+  /** Whether a policy holds masking on: once it does, the setting cannot be turned off. */
+  readonly maskLocked: ReadableStore<boolean>;
+  /** Holds masking on; the caller turns it on first. */
+  lockMask(): void;
   /** Whether a change of the masking setting dropped the results of the investigation shown and they are not read again yet; its draft is not written meanwhile. */
   readonly rereading: ReadableStore<boolean>;
   /** Stores the items read again with the current setting as the results of the investigation shown, keeping its positions, pins and selection, and ends `rereading`. Refused with `MASK_CHANGED` for a result read with the other setting. */
@@ -75,6 +79,7 @@ interface SetAside {
 export function createClientState(): ClientState {
   const server = createServerStore();
   const mask = createStore(false);
+  const maskLocked = createStore(false);
   const rereading = createStore(false);
   const refuseOtherMask = (keys: readonly QueryKey[]): void => {
     if (!readFor(keys, mask.getState())) throw new StateError('MASK_CHANGED');
@@ -107,8 +112,12 @@ export function createClientState(): ClientState {
     jobs: createJobStore(),
     mask: readable(mask),
     rereading: readable(rereading),
+    maskLocked: readable(maskLocked),
+    lockMask() {
+      maskLocked.setState(true);
+    },
     setMask(next) {
-      if (mask.getState() === next) return;
+      if (mask.getState() === next || (!next && maskLocked.getState())) return;
       const shown = investigation.view.getState();
       rereading.setState(shown.nodeRefs.length > 0 || shown.edgeRefs.length > 0);
       server.dropOtherMask(next);

@@ -55,7 +55,9 @@ export const MASK_BUTTON = 'Mask critical fields';
 export const maskHint = (names: readonly string[] | undefined): string => `Hides fields marked pii in neburyx.yaml${names === undefined || names.length === 0 ? '' : ` (${names.join(', ')})`}. Enterprise: fields your policy masks stay masked.`;
 export const MASK_OFF_STATE = 'Off · exports include all values';
 export const MASK_LOCKED_BY_SWITCH = 'Locked on while the view is masked';
-export const MASK_LOCKED_BY_POLICY = 'Locked on by your policy';
+export const MASK_LOCKED_BY_POLICY = "Your organization’s policy masks these fields in every export. You cannot turn this off.";
+export const maskPolicyState = (fields: number | undefined): string => (fields === undefined ? 'On · Locked by policy' : `On · Locked by policy · ${fields} ${fields === 1 ? 'field' : 'fields'} masked in the file`);
+export const policyMaskedLine = (fields: number): string => `masking: ${fields} critical fields masked`;
 export const maskOnState = (fields: number | undefined): string => (fields === undefined ? 'On' : `On · ${fields} ${fields === 1 ? 'field' : 'fields'} marked pii in this view`);
 
 export interface ExportLimits {

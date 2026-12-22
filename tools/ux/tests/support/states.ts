@@ -12,10 +12,10 @@ export type FixtureName = 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6';
  * `maskedByPolicy` masks the third entity's personal data by policy, as a source's policy does: a masked value stands while the switch is off, and the switch holds on.
  * `personalAmount` gives the first type a personal number with a unit, which a group row summarises.
  */
-export async function openFixture(page: Page, name: FixtureName, options: { readonly origin?: string; readonly sourceId?: string; readonly maskedByPolicy?: boolean; readonly personalAmount?: boolean; readonly sourceState?: 'repointed' | 'removed' } = {}): Promise<string> {
+export async function openFixture(page: Page, name: FixtureName, options: { readonly origin?: string; readonly sourceId?: string; readonly maskedByPolicy?: boolean; readonly maskedRow?: boolean; readonly personalAmount?: boolean; readonly sourceState?: 'repointed' | 'removed' } = {}): Promise<string> {
   const origin = options.origin ?? '';
   await page.request.post(`${origin}/__support/reset`);
-  const opened = await page.request.post(`${origin}/__support/fixture`, { data: { name, ...(options.sourceId === undefined ? {} : { sourceId: options.sourceId }), ...(options.maskedByPolicy === true ? { maskedByPolicy: true } : {}), ...(options.personalAmount === true ? { personalAmount: true } : {}), ...(options.sourceState === undefined ? {} : { sourceState: options.sourceState }) } });
+  const opened = await page.request.post(`${origin}/__support/fixture`, { data: { name, ...(options.sourceId === undefined ? {} : { sourceId: options.sourceId }), ...(options.maskedByPolicy === true ? { maskedByPolicy: true } : {}), ...(options.maskedRow === true ? { maskedRow: true } : {}), ...(options.personalAmount === true ? { personalAmount: true } : {}), ...(options.sourceState === undefined ? {} : { sourceState: options.sourceState }) } });
   expect(opened.status()).toBe(200);
   const body: unknown = await opened.json();
   const investigationId: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'investigationId') : undefined;

@@ -50,8 +50,8 @@ async function offered(page: Page): Promise<string[]> {
 }
 
 /** T1 again with the personal amount on the first type: the same keys, and a personal number with a unit that a group row summarises. */
-async function withPersonalAmount(page: Page, maskedByPolicy = false): Promise<void> {
-  await openFixture(page, 'T1', { personalAmount: true, maskedByPolicy });
+async function withPersonalAmount(page: Page, masked?: 'one-row'): Promise<void> {
+  await openFixture(page, 'T1', { personalAmount: true, maskedRow: masked === 'one-row' });
   await page.locator('.table-toggle').click();
 }
 
@@ -222,8 +222,19 @@ test.describe('the mask under every table control', () => {
     await page.request.post(`${INSURANCE_ORIGIN}/__support/reset`);
   });
 
-  test('with masked values listed while the switch is off, offers no sort or grouping over them, and the masked row matches no search', async ({ page }) => {
+  test('a row masked by policy puts every row under the mask: no sort is offered over the personal column and no search finds a name', async ({ page }) => {
     const shape = await opened(page, 'T1', '', 'banking-demo', true);
+    const personal = await personalOf(page, shape);
+    await showColumn(page, personal);
+    await expect(heading(page, personal)).toContainText('masked');
+    expect(await heading(page, personal).locator('.table-sort, .table-funnel').count()).toBe(0);
+    await expect(drawer(page)).not.toContainText('Ana Silva');
+    await drawer(page).getByRole('textbox', { name: 'Search rows' }).fill('Silva');
+    expectSameKeys((await tableSets(page)).listed, [], 'a search for a name another row held');
+  });
+
+  test('with masked values listed while the switch is off, offers no sort or grouping over them, and the masked row matches no search', async ({ page }) => {
+    const shape = await opened(page, 'T1', '', 'banking-demo', 'one-row');
     const personal = await personalOf(page, shape);
     await showColumn(page, personal);
     await expect(heading(page, personal)).toContainText('masked');
@@ -234,8 +245,8 @@ test.describe('the mask under every table control', () => {
     expectSameKeys((await tableSets(page)).listed, [], 'the search for the mask');
   });
 
-  test('with a title masked by policy while the switch is off, the masked title stands last in a sort both ways and matches neither its old name, the mask nor the title filter', async ({ page }) => {
-    const shape = await opened(page, 'T1', INSURANCE_ORIGIN, INSURANCE_SOURCE, true);
+  test('with a masked title listed while the switch is off, the masked title stands last in a sort both ways and matches neither its old name, the mask nor the title filter', async ({ page }) => {
+    const shape = await opened(page, 'T1', INSURANCE_ORIGIN, INSURANCE_SOURCE, 'one-row');
     const masked = entity(shape, shape.b, 3);
     await expect(drawer(page).locator(`[role="row"][data-item="${masked.replaceAll('"', '\\"')}"] [role="rowheader"]`)).toHaveText(/•••/);
     for (const direction of ['ascending', 'descending'] as const) {
@@ -256,7 +267,7 @@ test.describe('the mask under every table control', () => {
   });
 
   test('drops a grouping when clearing the search lets a masked row back into the listing, says why, and lists the row with its mask', async ({ page }) => {
-    const shape = await opened(page, 'T1', '', 'banking-demo', true);
+    const shape = await opened(page, 'T1', '', 'banking-demo', 'one-row');
     const personal = await personalOf(page, shape);
     await showColumn(page, personal);
     await drawer(page).getByRole('textbox', { name: 'Search rows' }).fill(`${shape.fixture.toLowerCase()}-1`);
@@ -269,7 +280,7 @@ test.describe('the mask under every table control', () => {
   });
 
   test('drops a sort by personal data when showing a hidden entity lets a masked row back in, says why, and offers no filter or count over the column', async ({ page }) => {
-    const shape = await opened(page, 'T1', '', 'banking-demo', true);
+    const shape = await opened(page, 'T1', '', 'banking-demo', 'one-row');
     const personal = await personalOf(page, shape);
     await showColumn(page, personal);
     // a sort over personal data is judged on the shown rows, so the masked row is hidden rather than searched away
@@ -316,13 +327,13 @@ test.describe('the mask under every table control', () => {
     await expect.poll(() => linesOf(page, group)).toContainEqual(`${AMOUNT_LINE}: sum 1,380.75 · min 30 · max 1,250.5 · 3 of 3 rows have a value`);
   });
 
-  test('with a personal number masked by policy in a listed row, no group row summarises it; with that row searched away the others are summarised by hand, and the line drops when the row returns', async ({ page }) => {
+  test('with a masked personal number in a listed row, no group row summarises it; with that row searched away the others are summarised by hand, and the line drops when the row returns', async ({ page }) => {
     const shape = await opened(page);
-    await withPersonalAmount(page, true);
+    await withPersonalAmount(page, 'one-row');
     await showColumn(page, PERSONAL_AMOUNT.label);
     await groupBy(page, 'Type');
     const group = shape.labelOf.get(shape.a) ?? shape.a;
-    // A3's amount is masked by policy and listed: the column is summarised nowhere
+    // A3's amount is masked and listed: the column is summarised nowhere
     await expect(drawer(page).locator('[data-group]').first()).toBeVisible();
     expect((await drawer(page).locator('.table-group-line').allTextContents()).filter((line) => line.includes(PERSONAL_AMOUNT.label))).toEqual([]);
     const search = drawer(page).getByRole('textbox', { name: 'Search rows' });

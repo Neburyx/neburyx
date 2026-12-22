@@ -1,4 +1,4 @@
-import { EXPORT_SCOPE, exportedTimeLine } from '@neburyx/contracts';
+import { EXPORT_SCOPE, exportedTimeLine, maskedFieldCountOf } from '@neburyx/contracts';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
@@ -16,7 +16,7 @@ import { remainderLine } from '../workspace/scope-text.js';
 import { useCanvasCommands } from '../canvas/canvas-commands.js';
 import { COULD_NOT_DOWNLOAD_PACK, EVIDENCE_ABSENT_INTRO, EVIDENCE_CANNOT_DOWNLOAD, EVIDENCE_CANNOT_DOWNLOAD_WHY, EVIDENCE_NOTHING_ABSENT, EVIDENCE_REASON_SENTENCES } from '../investigations-page/copy.js';
 import { INVESTIGATIONS_PATH } from '../shell/navigation.js';
-import { CANCEL, CLOSE, PACK_DOWNLOAD, PACK_DOWNLOAD_BUSY, PACK_OPEN, PACK_UNAVAILABLE_KEY, packFiguresLine, packSignatureLine, PACK_CAPTURED_LINE, PACK_FOOTNOTE, PACK_PREVIEW_HEADING, PACK_SIGNATURE_LINE, CREATE_PACK, CREATING, EXPORT_BUSY, PACK_CREATED, PACK_FORMAT, FILE_MASKED_LINE, INCLUDE_SUMMARY, SUMMARY_REFUSED, EXPORT_TITLE, FOOTNOTE, FORMAT_LABEL, FORMAT_NAMES, NETWORK_FAILURE, PICTURE_FAILURE, PICTURE_MASKED_LINE, PREPARING, PREVIEW_HEADING, SCHEMA_FAILURE, TRY_AGAIN, downloadLabel, tooLargeText, type PictureFormat } from './copy.js';
+import { CANCEL, CLOSE, PACK_DOWNLOAD, PACK_DOWNLOAD_BUSY, PACK_OPEN, PACK_UNAVAILABLE_KEY, packFiguresLine, packSignatureLine, PACK_CAPTURED_LINE, PACK_FOOTNOTE, PACK_PREVIEW_HEADING, PACK_SIGNATURE_LINE, CREATE_PACK, CREATING, EXPORT_BUSY, PACK_CREATED, PACK_FORMAT, FILE_MASKED_LINE, INCLUDE_SUMMARY, SUMMARY_REFUSED, EXPORT_TITLE, FOOTNOTE, FORMAT_LABEL, FORMAT_NAMES, NETWORK_FAILURE, PICTURE_FAILURE, PICTURE_MASKED_LINE, PREPARING, PREVIEW_HEADING, SCHEMA_FAILURE, TRY_AGAIN, downloadLabel, policyMaskedLine, tooLargeText, type PictureFormat } from './copy.js';
 import { exportRequestOf, keyAfter, newExportKey, packRequestOf, viewCountsOf } from './export-attempt.js';
 import { packFailureNotice } from './pack-failure.js';
 import { CREATING_NOTICE, PackNotice, type PackNoticeContent } from './pack-notice.js';
@@ -110,7 +110,8 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const [include, setInclude] = useState(false);
   const summaryToken = option.kind === 'offered' && include ? option.token : undefined;
   const view = state.visibleGraph();
-  const lock: MaskLock | undefined = sessionMask ? 'switch' : isLockedByPolicy(view) ? 'policy' : undefined;
+  const policyHolds = useStoreSelector(state.maskLocked, (held) => held);
+  const lock: MaskLock | undefined = policyHolds || isLockedByPolicy(view) ? 'policy' : sessionMask ? 'switch' : undefined;
   const maskOn = lock !== undefined || chosen;
 
   useEffect(() => {
@@ -350,7 +351,9 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const failed = outcome.kind !== 'none';
   const notice: PackNoticeContent | undefined = !isPack ? undefined : sending ? CREATING_NOTICE : outcome.kind === 'pack-created' ? { tone: 'done', title: PACK_CREATED, ...(stored?.figures === undefined ? {} : { body: stored.figures }) } : outcome.kind === 'pack-failed' ? packFailureNotice(outcome.failure, viewCountsOf(view)) : undefined;
   const created = outcome.kind === 'pack-created';
-  const maskLine = maskOn ? (format === 'png' ? PICTURE_MASKED_LINE : FILE_MASKED_LINE) : 'masking: off';
+  // counted as the file counts them: the masked properties of what is exported
+  const masked = lock === 'policy' ? maskedFieldCountOf(view.nodes, view.edges) : undefined;
+  const maskLine = !maskOn ? 'masking: off' : format === 'png' ? PICTURE_MASKED_LINE : masked !== undefined && masked > 0 ? policyMaskedLine(masked) : FILE_MASKED_LINE;
   const scopeLines = [`scope: ${EXPORT_SCOPE}`, `coverage: ${remainderLine(shown, notRetrieved)}`, maskLine];
   const lines = isPack ? [`source: ${sourceId}`, PACK_CAPTURED_LINE, ...scopeLines, availability.kind === 'available' && availability.keyId !== undefined ? packSignatureLine(availability.keyId) : PACK_SIGNATURE_LINE] : [`source: ${sourceId}`, exportedTimeLine(new Date(opened)), ...scopeLines];
 
@@ -408,7 +411,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
               ) : null}
             </div>
           )}
-          <MaskButton on={maskOn} lock={lock} fields={sensitiveFieldCount(profile, view)} names={sensitiveFieldNames(profile, view)} disabled={sending} forPack={isPack} onToggle={toggleMask} />
+          <MaskButton on={maskOn} lock={lock} fields={masked ?? sensitiveFieldCount(profile, view)} names={sensitiveFieldNames(profile, view)} disabled={sending} forPack={isPack} onToggle={toggleMask} />
           <p className={isPack ? 'export-footnote export-footnote-pack' : 'export-footnote'}>{isPack ? PACK_FOOTNOTE : FOOTNOTE}</p>
           <p role="status" className={isPack ? 'export-problem export-problem-pack' : 'export-problem'}>
             {problem}

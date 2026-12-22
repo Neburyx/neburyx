@@ -10,6 +10,7 @@ import { renderExport, shownState } from './harness.js';
 import { profileOf } from '../inspector/inspector-kit.js';
 import type { SourceProfile } from '@neburyx/contracts';
 import { property } from '../inspector/inspector-kit.js';
+import { node } from '../state/test-data.js';
 
 const RECORD: ExportRecord = { id: '0192f000-0000-7000-8000-0000000000e1', status: 'ready', format: 'json', filename: 'neburyx-export-20261110T101500Z.json', sizeBytes: 12, createdAt: '2026-11-10T10:15:00.000Z', expiresAt: '2026-11-17T10:15:00.000Z' };
 const FILE: DownloadedFile = { blob: new Blob(['{}']), filename: RECORD.filename ?? '' };
@@ -289,6 +290,22 @@ describe('the Mask critical fields button', () => {
     await waitFor(() => expect(requests[0]).toMatchObject({ mask: true }));
   });
 
+  it('says in the policy lock how many fields are masked, in the choice and in the file preview, once the policy holds masking on', async () => {
+    const state = shownState('open');
+    state.setMask(true);
+    state.lockMask();
+    const masked = (key: string) => ({ ...property(key, '•••', 'name', true), maskedBy: 'policy' as const });
+    vi.spyOn(state, 'visibleGraph').mockReturnValue({ ...state.visibleGraph(), nodes: [{ ...node('a', 'n1'), properties: [masked('holder'), masked('phone'), property('status', 'open')] }] });
+    await openedWith({ state, profile: piiProfile(['holder', 'phone', 'address']) });
+    const box = within(dialog());
+    expect(box.getByText('On · Locked by policy · 2 fields masked in the file')).toBeTruthy();
+    expect(box.getByText('masking: 2 critical fields masked')).toBeTruthy();
+    expect(box.getByText("Your organization’s policy masks these fields in every export. You cannot turn this off.")).toBeTruthy();
+    expect(box.queryByText('Locked on while the view is masked')).toBeNull();
+    expect(toggle()).toHaveProperty('disabled', true);
+    expect(box.getByRole('button', { name: 'Download JSON (masked)' })).toBeTruthy();
+  });
+
   it('is on and locked by a policy with the session switch off, and sends mask true', async () => {
     const requests: ExportRequest[] = [];
     const state = shownState('open');
@@ -300,7 +317,8 @@ describe('the Mask critical fields button', () => {
     expect(state.mask.getState()).toBe(false);
     expect(toggle().getAttribute('aria-pressed')).toBe('true');
     expect(toggle()).toHaveProperty('disabled', true);
-    expect(within(dialog()).getByText('Locked on by your policy')).toBeTruthy();
+    expect(within(dialog()).getByText('On · Locked by policy · 1 field masked in the file')).toBeTruthy();
+    expect(within(dialog()).getByText("Your organization’s policy masks these fields in every export. You cannot turn this off.")).toBeTruthy();
     expect(within(dialog()).queryByText('Off · exports include all values')).toBeNull();
     await user.click(within(dialog()).getByRole('button', { name: 'Download JSON (masked)' }));
     await waitFor(() => expect(requests[0]).toMatchObject({ mask: true }));

@@ -147,6 +147,16 @@
   opacity: 0.7;
 }
 
+.export-mask-toggle[data-policy='true'] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  border-color: var(--color-border);
+  background: var(--color-neutral-surface);
+  color: var(--color-neutral-text);
+  opacity: 1;
+}
+
 .export-mask-state,
 .export-mask-hint {
   margin: 0;

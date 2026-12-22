@@ -2,9 +2,11 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { COPY_ANSWER_MS } from '../workspace/copy-button.js';
-import type { ReadRefsRequest, ReadRefsResponse } from '@neburyx/contracts';
+import type { MeResponse, ReadRefsRequest, ReadRefsResponse } from '@neburyx/contracts';
 import type { ApiResult } from '../api/client.js';
 import { answerEntity, entity, failure, inInspector, inspector, inspectorRig, profileOf, property, select } from './inspector-kit.js';
+import { createClientState } from '../state/client-state.js';
+import { me } from '../test-utils.js';
 
 const written: string[] = [];
 
@@ -250,29 +252,61 @@ describe('the masking switch in the Properties tab', () => {
     await waitFor(() => expect(lines()).toContain('holder|J••• L•••'));
   });
 
-  it('is not locked by a property masked by the request, and is locked and on, with its note, by one masked by a policy', async () => {
-    const policy = { ...property('phone', '+1 ••••••45', 'phone', true), maskedBy: 'policy' as const };
-    const request = { ...property('phone', '+1 ••••••45', 'phone', true), maskedBy: 'request' as const };
-    const open = (properties: ReturnType<typeof property>[]) => {
-      const reads: Read[] = [];
-      const rig = inspectorRig({ nodes: [entity('n1', properties)], client: { readRefs: (asked) => new Promise((resolve) => void reads.push({ request: asked, answer: resolve })) } });
-      select(rig.state, 'n1');
-      fireEvent.click(screen.getByRole('tab', { name: 'Properties' }));
-      return { rig, reads };
-    };
-    const first = open([request]);
-    expect(screen.getByRole('switch', { name: 'Mask sensitive values' }).getAttribute('aria-disabled')).toBeNull();
-    cleanup();
-    const second = open([policy]);
-    const locked = screen.getByRole('switch', { name: 'Mask sensitive values' });
-    expect(locked).toHaveProperty('checked', true);
-    expect(locked.getAttribute('aria-disabled')).toBe('true');
-    expect(inInspector().getByText('Locked by policy')).toBeTruthy();
+  const openWith = async (properties: ReturnType<typeof property>[], person: MeResponse = me()) => {
+    const reads: Read[] = [];
+    const rig = inspectorRig({ nodes: [entity('n1', properties)], client: { getMe: async () => ({ ok: true, value: person }), readRefs: (asked) => new Promise((resolve) => void reads.push({ request: asked, answer: resolve })) } });
+    await act(async () => select(rig.state, 'n1'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Properties' }));
+    return { rig, reads };
+  };
+  const theSwitch = () => screen.getByRole('switch', { name: 'Mask sensitive values' });
+  const viewer = me({ principal: { ...me().principal, role: 'viewer' }, capabilities: ['explore'] });
+
+  it('is not locked by a property masked by the request', async () => {
+    const { rig, reads } = await openWith([{ ...property('phone', '+1 ••••••45', 'phone', true), maskedBy: 'request' as const }]);
+    expect(theSwitch().getAttribute('aria-disabled')).toBeNull();
+    expect(rig.state.maskLocked.getState()).toBe(false);
+    expect(reads).toEqual([]);
+  });
+
+  it('is locked and on for a property masked by a policy, reads the view again as masked and cannot be turned off', async () => {
+    const { rig, reads } = await openWith([{ ...property('phone', '+1 ••••••45', 'phone', true), maskedBy: 'policy' as const }], viewer);
+    await waitFor(() => expect(reads).toHaveLength(1));
+    expect(reads[0]?.request.mask).toBe(true);
+    expect([rig.state.mask.getState(), rig.state.maskLocked.getState()]).toEqual([true, true]);
+    await answerRead(reads[0], [maskedNode('n1')]);
+    await waitFor(() => expect(theSwitch()).toHaveProperty('disabled', false));
+    expect(theSwitch()).toHaveProperty('checked', true);
+    expect(theSwitch().getAttribute('aria-disabled')).toBe('true');
+    expect(inInspector().getByText('Locked by policy · Viewer role')).toBeTruthy();
     expect(inInspector().getByText(/Your role cannot view sensitive properties/)).toBeTruthy();
-    await userEvent.setup().click(locked);
-    expect(second.reads).toEqual([]);
-    expect(second.rig.state.mask.getState()).toBe(false);
-    expect(first.reads).toEqual([]);
+    theSwitch().focus();
+    expect(document.activeElement).toBe(theSwitch());
+    await userEvent.setup().keyboard(' ');
+    await userEvent.setup().click(theSwitch());
+    expect(reads).toHaveLength(1);
+    expect(rig.state.mask.getState()).toBe(true);
+  });
+
+  it('keeps the grant note, and names no role, for a person who may see sensitive values', async () => {
+    const { reads } = await openWith([{ ...property('phone', '+1 ••••••45', 'phone', true), maskedBy: 'policy' as const }]);
+    await waitFor(() => expect(reads).toHaveLength(1));
+    await answerRead(reads[0], [maskedNode('n1')]);
+    expect(inInspector().getByText('Locked by policy')).toBeTruthy();
+    expect(inInspector().queryByText(/Your role cannot view sensitive properties/)).toBeNull();
+  });
+
+  it('does not offer to turn masking off before the person has been answered for', async () => {
+    const reads: Read[] = [];
+    const state = createClientState();
+    state.setMask(true);
+    const rig = inspectorRig({ state, nodes: [entity('n1', [property('holder', 'J••• L•••', 'name', true)])], client: { getMe: () => new Promise(() => undefined), readRefs: (asked) => new Promise((resolve) => void reads.push({ request: asked, answer: resolve })) } });
+    await act(async () => select(rig.state, 'n1'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Properties' }));
+    expect(theSwitch().getAttribute('aria-disabled')).toBe('true');
+    await userEvent.setup().click(theSwitch());
+    expect(rig.state.mask.getState()).toBe(true);
+    expect(reads).toEqual([]);
   });
 
   it('stays locked when the read after a turn of the switch returns a property masked by a policy', async () => {
