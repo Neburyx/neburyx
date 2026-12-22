@@ -5985,7 +5985,7 @@
             }
           },
           "500": {
-            "description": "INTERNAL_ERROR: the stored file no longer matches its hash",
+            "description": "INTERNAL_ERROR: the stored file no longer matches its hash, or what the person may do could not be read",
             "content": {
               "application/json": {
                 "schema": {

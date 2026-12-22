@@ -1225,7 +1225,7 @@ export function buildOpenApiDocument(
             '200': { description: 'The file: application/json, application/zip, or text/csv for a table export', content: { 'application/json': { schema: { $ref: '#/components/schemas/ExportFile' } }, 'application/zip': { schema: { type: 'string', description: 'The bytes of a zip holding entities.csv and relationships.csv' } }, 'text/csv': { schema: { type: 'string', description: 'The one CSV file of a table export: the header lines, the shown headings, then the listed rows in order' } } } },
             '403': { description: 'ACCESS_DENIED with details.reason access-changed, export-source-changed or export-not-allowed', content: jsonBody('ErrorResponse') },
             '404': { description: 'No such export of this caller, or it has expired', content: jsonBody('ErrorResponse') },
-            '500': { description: 'INTERNAL_ERROR: the stored file no longer matches its hash', content: jsonBody('ErrorResponse') },
+            '500': { description: 'INTERNAL_ERROR: the stored file no longer matches its hash, or what the person may do could not be read', content: jsonBody('ErrorResponse') },
             '503': { description: 'AUDIT_UNAVAILABLE: the event of the download could not be stored, so no byte of the file is handed out and the file stays for a retry', content: jsonBody('ErrorResponse'), headers: RETRY_AFTER_HEADER },
           },
         },
