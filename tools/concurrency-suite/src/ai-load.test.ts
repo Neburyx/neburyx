@@ -1,14 +1,14 @@
 import { writeFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { DEFAULT_OFFLOAD_THRESHOLD_MS, judgeSentences, type CheckedText } from '@neburyx-kit/grounded-answers';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, onTestFailed } from 'vitest';
 import { DEFAULT_AI_SLOT_SHARE } from '../../../services/api/src/seams/ai-share.js';
 import { removeAskFolders } from '../../../services/api/src/testing/ask-folder.js';
 import { stopWorkerWatches, tickingClock, watchWorkers } from '../../../ee/ask/src/testing/worker-runner.js';
 import { startModelStub } from '../../ask-safety-suite/src/stub.js';
 import { startAssistantModel } from './assistant-model.js';
 import { aiLoadOptions, assistantLoadOptions } from './testing/ai-stand-ins.js';
-import { assistantTurnProblems, timeManualExpand } from './ai-load.js';
+import { assistantTurnProblems, timeManualExpand, whereTheLastRunWas } from './ai-load.js';
 import { RECORD_PATH, percentile, readRecord, statisticsOf, type AiRuntimeRecord, type Statistics } from './ai-load.record.js';
 import { finishAll, startRig, type RigOptions } from './rig.js';
 
@@ -243,6 +243,7 @@ describe.skipIf(CALIBRATING)('a manual expand beside real assistant turns', () =
   const KINDS = ['ask', 'summary', 'assistant'] as const;
 
   async function measured(aiShare: number | undefined, checks: 'inline' | 'packaged' = 'inline'): Promise<{ record: AiRuntimeRecord; alone: Statistics; withAi: Statistics; steps: number; problems: string[] }> {
+    onTestFailed(() => void process.stderr.write(`the manual expand was at: ${whereTheLastRunWas()}\n`));
     const record = readRecord();
     const model = await startAssistantModel();
     try {

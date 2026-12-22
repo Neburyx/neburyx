@@ -49,35 +49,51 @@ function outcomeOf(body: HttpAnswer['body']): string {
   return 'error' in body && typeof body.error === 'object' && body.error !== null && 'code' in body.error && typeof body.error.code === 'string' ? body.error.code : 'none';
 }
 
+let lastRun = (): string => 'no manual expand was started';
+
+/** The step the latest timed manual expand reached and what its rig holds: a case that ends on its time limit says nothing else of where it was. */
+export const whereTheLastRunWas = (): string => lastRun();
+
 /** Times one manual expand of the person's own while `aiRequests` AI requests of the same person are running. `base` gives the rig the extension, the summarizer and the classifier. */
 export async function timeManualExpand(base: RigOptions, scenario: LoadScenario): Promise<ExpandTiming> {
+  let step = 'starting the rig';
+  let state = (): string => '';
+  lastRun = () => `${scenario.aiRequests} AI requests, read time ${scenario.readMs}: ${step}${state()}`;
   const rig = await startRig({ ...base, summary: true, ...(scenario.aiShare === undefined ? {} : { aiShare: scenario.aiShare }) });
   try {
     const kinds = scenario.kinds ?? DEFAULT_KINDS;
     let sent = 0;
     let done = 0;
     const unanswered = (): number => sent - done;
+    state = () => `; ${unanswered()} unanswered, ${rig.held.length} reads held at the source, slots ${JSON.stringify(rig.personHolds())}`;
     const send = (route: Route): Promise<HttpAnswer> => {
       sent += 1;
       return rig.http(undefined, route).then((answer) => ((done += 1), answer));
     };
     const ai = Array.from({ length: scenario.aiRequests }, (_, index) => send(kinds[index % kinds.length] ?? 'ask'));
+    step = 'waiting for the AI requests to reach the slots';
     await atRest(rig, unanswered);
     const person = rig.personHolds();
     const aiInFlight = person.held + person.waiting;
     const startedAt = rig.now();
     let answered = false;
     const expand = send('expand').then((answer) => ((answered = true), answer));
-    for (let turn = 0; turn < 400 && !answered; turn += 1) await pass(rig, scenario.readMs, unanswered);
+    for (let turn = 0; turn < 400 && !answered; turn += 1) {
+      step = `answering reads for the manual expand, pass ${turn}`;
+      await pass(rig, scenario.readMs, unanswered);
+    }
     if (!answered) throw new Error('the manual expand was not answered');
     const expandMs = rig.now() - startedAt;
     const answer = await expand;
     if (answer.status !== 200) throw new Error(`the manual expand was answered ${answer.status}`);
+    step = 'ending the AI requests';
     await finishAll(rig, ai);
     const aiAnswers = (await Promise.all(ai)).map((each, index) => ({ kind: kinds[index % kinds.length] ?? 'ask', status: each.status, outcome: outcomeOf(each.body), body: each.body }));
     return { expandMs, aiInFlight, aiAnswers };
   } finally {
+    step = `closing the rig, after ${step}`;
     await rig.close();
+    step = 'closed';
   }
 }
 
