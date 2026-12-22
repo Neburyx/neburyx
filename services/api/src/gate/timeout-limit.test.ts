@@ -17,7 +17,7 @@ const SOURCE_MS = 5000;
 const REQUEST_MS = 10_000;
 const budgets = { ...DEFAULT_BUDGETS, timeoutMs: SOURCE_MS, requestTimeoutMs: REQUEST_MS };
 
-const contextOf = (): GateContext => ({ traceId: 'tr-limit', principal: LOCAL_PRINCIPAL, system: false, role: 'data', sourceId: 'alpha', budgets, allowlist: EMPTY_ALLOWLIST, policyVersion: 'none', mask: false, model: EMPTY_MODEL, deadlineAt: 0 });
+const contextOf = (): GateContext => ({ traceId: 'tr-limit', principal: LOCAL_PRINCIPAL, system: false, role: 'data', sourceId: 'alpha', budgets, allowlist: EMPTY_ALLOWLIST, policyVersion: 'none', mask: false, maskedBy: 'request', model: EMPTY_MODEL, deadlineAt: 0 });
 
 async function limitOf(promise: Promise<unknown>): Promise<unknown> {
   const error: unknown = await promise.then(

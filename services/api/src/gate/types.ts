@@ -320,8 +320,10 @@ export interface GateContext {
   readonly policyVersion: string;
   /** The identity of the source as the application holds it now; absent where the gate was not given a way to tell. */
   readonly sourceIdentityHash?: string;
-  /** True when the request asks for the `pii` fields to be masked; the system runner never asks. */
+  /** True when the request asks for the `pii` fields to be masked or the policy masks them; never for the system runner. */
   readonly mask: boolean;
+  /** Which of the two made `mask` true; the policy wins when both do. */
+  readonly maskedBy: 'request' | 'policy';
   /** What the normalize stage needs of the source's mapping. */
   readonly model: NormalizeModel;
   readonly deadlineAt: number;

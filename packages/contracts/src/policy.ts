@@ -25,6 +25,8 @@ const allowedDecisionSchema = z.strictObject({
   allowed: z.literal(true),
   capabilities: z.array(capabilitySchema),
   sensitiveGrant: z.boolean(),
+  /** Whether the policy masks the `pii` properties of everything this person reads, whatever a request asks. */
+  maskSensitive: z.boolean(),
   restrictedEntityTypes: typeNames,
   restrictedRelationshipTypes: typeNames,
   policyVersion: policyVersionSchema,
@@ -48,6 +50,7 @@ export function communityDecision(): Extract<PolicyDecision, { allowed: true }> 
     allowed: true,
     capabilities: [...CAPABILITIES],
     sensitiveGrant: true,
+    maskSensitive: false,
     restrictedEntityTypes: [],
     restrictedRelationshipTypes: [],
     policyVersion: COMMUNITY_POLICY_VERSION,

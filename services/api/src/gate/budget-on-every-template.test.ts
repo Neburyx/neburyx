@@ -19,6 +19,7 @@ const context = (system: boolean): GateContext => ({
   allowlist: EMPTY_ALLOWLIST,
   policyVersion: 'none',
   mask: false,
+  maskedBy: 'request',
   model: EMPTY_MODEL,
   deadlineAt: Date.now() + 60_000,
 });

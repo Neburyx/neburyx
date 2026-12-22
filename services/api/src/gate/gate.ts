@@ -3,7 +3,7 @@ import { makeToken } from '../reference/token.js';
 import { mapPositionReferences } from './cursor/references.js';
 import { AdapterError } from '../sources/errors.js';
 import type { AuditDetail } from '@neburyx/contracts';
-import { readAuditOf, type AuditEvent, type ReadRole } from '../seams/seams.js';
+import { masksByPolicy, readAuditOf, type AuditEvent, type ReadRole } from '../seams/seams.js';
 import { auditResultFor, FALLBACK_AUDIT_ACTION } from './audit.js';
 import { authorizeRequest } from './authorize.js';
 import { acquireLease, executeRead, releaseWhenClosed, type ExecuteResult, type SharedLease } from './execute.js';
@@ -48,8 +48,10 @@ async function inStage<T>(deps: GateDeps, progress: Progress, stage: GateStage, 
   }
 }
 
-function resolveContext(deps: GateDeps, request: GateRequest, system: boolean, role: ReadRole): GateContext {
+async function resolveContext(deps: GateDeps, request: GateRequest, system: boolean, role: ReadRole): Promise<GateContext> {
   const budgets = deps.budgetsFor(request.sourceId);
+  // decided before the validate stage, which refuses a request that could use a masked property as an oracle
+  const policyMasks = !system && (await masksByPolicy(deps.seams.policy, request.principal));
   return {
     traceId: request.traceId,
     principal: request.principal,
@@ -60,7 +62,8 @@ function resolveContext(deps: GateDeps, request: GateRequest, system: boolean, r
     allowlist: deps.allowlistFor(request.sourceId),
     policyVersion: deps.policyVersion(request.sourceId),
     ...(deps.sourceIdentityHash === undefined ? {} : { sourceIdentityHash: deps.sourceIdentityHash(request.sourceId) }),
-    mask: !system && request.mask === true,
+    mask: policyMasks || (!system && request.mask === true),
+    maskedBy: policyMasks ? 'policy' : 'request',
     model: deps.modelFor(request.sourceId),
     deadlineAt: deps.clock() + budgets.requestTimeoutMs,
     ...(request.signal === undefined ? {} : { signal: request.signal }),

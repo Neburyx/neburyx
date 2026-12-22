@@ -129,7 +129,7 @@ describe('the decision of a role', () => {
   it('names no restricted type and a version that is not the Community version', async () => {
     for (const role of ['administrator', 'investigator', 'viewer'] as const) {
       const decision = await createRolePolicy().decidePerson?.({ principal: person(role) });
-      expect(decision).toMatchObject({ allowed: true, restrictedEntityTypes: [], restrictedRelationshipTypes: [], policyVersion: `${role}.g2` });
+      expect(decision).toMatchObject({ allowed: true, maskSensitive: true, restrictedEntityTypes: [], restrictedRelationshipTypes: [], policyVersion: `${role}.g2` });
       expect(rolePolicyDecisionSchema.safeParse(decision).success).toBe(true);
     }
   });

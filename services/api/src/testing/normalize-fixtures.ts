@@ -72,6 +72,7 @@ export const redactContext = (model: NormalizeModel, mask: boolean): GateContext
   allowlist: EMPTY_ALLOWLIST,
   policyVersion: 'none',
   mask,
+  maskedBy: 'request',
   model,
   deadlineAt: 0,
 });

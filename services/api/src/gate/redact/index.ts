@@ -41,14 +41,14 @@ const classOf = (entity: EntityNormalizer, key: string): PiiClass | undefined =>
 /** The mask of a property's value: in the shape of its class when the value is text, and the full mask for any other kind of value (a number, a date, a list). */
 const maskOf = (property: GraphProperty, piiClass: PiiClass | undefined): string => (property.dataClass === 'text' ? maskValue(property.value, piiClass) : FULL_MASK);
 
-function maskProperties(properties: readonly GraphProperty[], entity: EntityNormalizer): GraphProperty[] {
+function maskProperties(properties: readonly GraphProperty[], entity: EntityNormalizer, maskedBy: GateContext['maskedBy']): GraphProperty[] {
   return properties.map((property) => {
     if (!entity.pii.includes(property.key)) return property;
     // a value an earlier step left out over the bound still tells that it was long, so it takes the full mask and no label, as the same value masked first does
-    if (property.value === undefined) return property.truncated === undefined ? property : { key: property.key, value: FULL_MASK, dataClass: classOf(entity, property.key) ?? property.dataClass, masked: true, maskedBy: 'request' as const };
+    if (property.value === undefined) return property.truncated === undefined ? property : { key: property.key, value: FULL_MASK, dataClass: classOf(entity, property.key) ?? property.dataClass, masked: true, maskedBy };
     const piiClass = classOf(entity, property.key);
     const { truncated: _cut, ...whole } = property;
-    return { ...whole, value: maskOf(property, piiClass), dataClass: piiClass ?? property.dataClass, masked: true, maskedBy: 'request' as const };
+    return { ...whole, value: maskOf(property, piiClass), dataClass: piiClass ?? property.dataClass, masked: true, maskedBy };
   });
 }
 
@@ -60,19 +60,19 @@ function fitMasked(title: string, built: boolean, limit: number): string {
   return built && Buffer.byteLength(title, 'utf8') > limit ? FULL_MASK : title;
 }
 
-function maskNode(node: GraphNode, entity: EntityNormalizer, limit: number): GraphNode {
+function maskNode(node: GraphNode, entity: EntityNormalizer, limit: number, maskedBy: GateContext['maskedBy']): GraphNode {
   const built = maskedTitle(node, entity);
   const title = fitMasked(built.title, built.built, limit);
   // a title the mask built carries no cut label, whatever an earlier step did to the title it was built from: a label would tell how long the hidden value is
   const { truncated: _cut, ...display } = node.display;
-  return { ...node, display: { ...(built.built ? { ...display, masked: true as const } : node.display), title }, properties: maskProperties(node.properties, entity) };
+  return { ...node, display: { ...(built.built ? { ...display, masked: true as const } : node.display), title }, properties: maskProperties(node.properties, entity, maskedBy) };
 }
 
 /**
  * An unreferenced hit with its `pii` fields masked as a node's are. Its title is built again from its unmasked properties, with the mask of each `pii` field; one with a placeholder that has no value
  * is the entity type alone, as the normalizer made it, which holds no value.
  */
-function maskUnreferenced(hit: UnreferencedHit, entity: EntityNormalizer, limit: number): UnreferencedHit {
+function maskUnreferenced(hit: UnreferencedHit, entity: EntityNormalizer, limit: number, maskedBy: GateContext['maskedBy']): UnreferencedHit {
   let incomplete = false;
   const title = entity.title.replace(PLACEHOLDER, (_whole, key: string) => {
     const property = hit.properties.find((candidate) => candidate.key === key);
@@ -82,7 +82,7 @@ function maskUnreferenced(hit: UnreferencedHit, entity: EntityNormalizer, limit:
   });
   // the mask built the title when the template holds a `pii` field and every placeholder had a value; a missing value makes the title the entity type, which the mask did not build
   const built = !incomplete && entity.titleProperties.some((key) => entity.pii.includes(key));
-  const properties = maskProperties(hit.properties, entity);
+  const properties = maskProperties(hit.properties, entity, maskedBy);
   // every shown property masked tells the same: nothing the hit shows is the source's own
   const masked = built || (properties.length > 0 && properties.every((property) => property.masked));
   // a masked hit carries no cut fact, so a title over the bound (the type name of an incomplete title included) is the full mask and never cut and labelled later
@@ -110,7 +110,7 @@ function withoutHiddenDerived(result: Normalized): Normalized {
   return edges.length === result.edges.length ? result : { ...result, edges };
 }
 
-/** Redacts a normalized result: the derived-edge rule always, and the masking when the request asks. */
+/** Redacts a normalized result: the derived-edge rule always, and the masking when the request or the policy asks. */
 export function redactResult(visible: Normalized, context: GateContext): Normalized {
   const result = withoutHiddenDerived(visible);
   // with no masking a hit is not masked: the answer says so, so a reader can tell it from an answer that never carried the field
@@ -118,17 +118,17 @@ export function redactResult(visible: Normalized, context: GateContext): Normali
   const limit = context.budgets.maxValueBytes;
   const nodes = result.nodes.map((node) => {
     const entity = context.model.entitiesByType.get(node.ref.entityType);
-    return entity === undefined ? node : maskNode(node, entity, limit);
+    return entity === undefined ? node : maskNode(node, entity, limit, context.maskedBy);
   });
   const unreferenced = result.unreferenced.map((hit) => {
     const entity = context.model.entitiesByType.get(hit.entityType);
-    return entity === undefined ? { ...hit, masked: false } : maskUnreferenced(hit, entity, limit);
+    return entity === undefined ? { ...hit, masked: false } : maskUnreferenced(hit, entity, limit, context.maskedBy);
   });
   return { ...result, nodes, unreferenced };
 }
 
 /**
- * The redact stage: when the request asks for masking, the `pii` fields of the nodes and the unreferenced hits of a normalized result are replaced by their masks before anything leaves the gate.
+ * The redact stage: when the request or the policy asks for masking, the `pii` fields of the nodes and the unreferenced hits of a normalized result are replaced by their masks before anything leaves the gate.
  * An item that is not a normalized result passes through.
  */
 export function redactItems(items: readonly Item[], context: GateContext): readonly Item[] {

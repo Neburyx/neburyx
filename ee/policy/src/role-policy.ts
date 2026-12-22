@@ -35,6 +35,8 @@ export function createRolePolicy(options: RolePolicyOptions = {}): PolicyProvide
       allowed: true,
       capabilities: CAPABILITIES.filter((capability) => held.has(capability)),
       sensitiveGrant: grant,
+      // masked by default for every role; the grant does not yet let a person turn it off
+      maskSensitive: true,
       restrictedEntityTypes: [],
       restrictedRelationshipTypes: [],
       policyVersion: `${role}.g${principal.grantsVersion}`,

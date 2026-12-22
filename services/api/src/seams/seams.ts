@@ -10,6 +10,12 @@ export function personDecisionOf(policy: PolicyProvider, request: PersonAuthoriz
   return policy.decidePerson === undefined ? Promise.resolve(communityDecision()) : policy.decidePerson(request);
 }
 
+/** Whether the policy masks the `pii` properties this person reads. A refused decision masks: it is never read as the Community answer. */
+export async function masksByPolicy(policy: PolicyProvider, principal: Principal): Promise<boolean> {
+  const decision = await personDecisionOf(policy, { principal });
+  return decision.allowed ? decision.maskSensitive : true;
+}
+
 export type { AuditEvent, AuditResult, AuditSink } from '@neburyx/contracts';
 
 /** The slot limits of one source, as the gate resolved them for the read. */
