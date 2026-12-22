@@ -2109,3 +2109,49 @@
   color: var(--color-text-muted);
   font-size: var(--font-size-small);
 }
+
+/* the Assistant's page for a person whose role may not use AI features (frame N4) */
+.assistant-locked {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-20);
+}
+
+.assistant-locked .page-title .page-tag {
+  margin-left: 0;
+  padding: var(--space-2) var(--space-8);
+  border: 0;
+  border-radius: var(--radius-badge);
+  background: var(--color-badge-surface);
+  color: var(--color-badge-text);
+}
+
+.assistant-locked-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-12);
+  max-width: var(--assistant-locked-width);
+  padding: var(--space-24);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-muted);
+}
+
+.assistant-locked-card h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  font-size: var(--font-size-dialog-title);
+}
+
+.assistant-locked-card h2 svg {
+  flex: none;
+  width: var(--space-16);
+  height: var(--space-16);
+}
+
+.assistant-locked-card p {
+  margin: 0;
+  color: var(--color-text-muted);
+}

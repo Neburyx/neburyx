@@ -16,6 +16,7 @@ import { ChatListColumn } from './chat-list/chat-list-column.js';
 import { NewChatPicker } from './new-chat/new-chat-picker.js';
 import { assistantSessionOf, AssistantSessionProvider } from './assistant-session.js';
 import { ASSISTANT_COPY } from './copy.js';
+import { AssistantLockedPage } from './assistant-locked.js';
 import { useAssistantPageWindow } from '../windows/assistant-window.js';
 import { SourceSelectionProvider } from './source-selection-context.js';
 import { ScreeningHostContext } from './screening-notes.js';
@@ -34,8 +35,51 @@ function Message({ title, text, children }: { readonly title: string; readonly t
   );
 }
 
-/** `/assistant`: with an investigation held in this window the page of that investigation; with none, the way to open one. */
+/** Draws a page of the Assistant only for a person known to be allowed AI features: until then nothing of it is mounted, so nothing of it is read. */
+function ForAiPeople({ children }: { readonly children: React.ReactNode }) {
+  const shell = useShellData();
+  const me = answeredData(shell.me);
+  if (me !== undefined) return me.capabilities.includes('ai') ? children : <AssistantLockedPage />;
+  const failure = retainedFailure(shell.me);
+  if (failure === undefined) {
+    return (
+      <PageFrame>
+        <p role="status">{ASSISTANT_COPY.pageOpening}</p>
+      </PageFrame>
+    );
+  }
+  return (
+    <Message title={ASSISTANT_COPY.title}>
+      <div role="group" aria-label="Opening failed">
+        <FailureNotice failure={failure} />
+        {offersRetry(failure) ? (
+          <button type="button" className="secondary" onClick={shell.reload}>
+            {TRY_AGAIN}
+          </button>
+        ) : null}
+      </div>
+    </Message>
+  );
+}
+
 export function AssistantEntry() {
+  return (
+    <ForAiPeople>
+      <HeldAssistantEntry />
+    </ForAiPeople>
+  );
+}
+
+export function AssistantPage({ client }: { readonly client: ApiClient }) {
+  return (
+    <ForAiPeople>
+      <OpenAssistantPage client={client} />
+    </ForAiPeople>
+  );
+}
+
+/** `/assistant`: with an investigation held in this window the page of that investigation; with none, the way to open one. */
+function HeldAssistantEntry() {
   const state = useClientState();
   const held = useStoreSelector(state.investigation, (investigation) => investigation.id);
   if (held !== null) return <Navigate to={`${ASSISTANT_PATH}/${encodeURIComponent(held)}`} replace />;
@@ -52,13 +96,12 @@ export function AssistantEntry() {
 }
 
 /** `/assistant/{investigationId}`: the Assistant on a full page, over the one thread the panel shows. */
-export function AssistantPage({ client }: { readonly client: ApiClient }) {
+function OpenAssistantPage({ client }: { readonly client: ApiClient }) {
   const { investigationId } = useParams();
   const navigate = useNavigate();
   const state = useClientState();
   const shell = useShellData();
   const principalId = answeredData(shell.me)?.principal.id;
-  const principalFailure = principalId === undefined ? retainedFailure(shell.me) : undefined;
   const { status, again } = useOpenInvestigation(client, investigationId, principalId, (shownId) => (shownId === null ? '/' : `${ASSISTANT_PATH}/${encodeURIComponent(shownId)}`));
   const shownId = useStoreSelector(state.investigation, (investigation) => investigation.id);
   const session = assistantSessionOf(state);
@@ -79,19 +122,15 @@ export function AssistantPage({ client }: { readonly client: ApiClient }) {
   });
   useAssistantPageWindow();
   if (status.kind === 'not-found') return <Message title={NOT_FOUND_TITLE} text={NOT_FOUND_TEXT}>{status.sourceId === undefined ? null : <AttemptedSource sourceId={status.sourceId} />}</Message>;
-  const failure = status.kind === 'failed' ? status.failure : status.kind === 'loading' ? principalFailure : undefined;
-  if (failure !== undefined) {
-    const retry = (): void => {
-      if (principalId === undefined) shell.reload();
-      again();
-    };
+  if (status.kind === 'failed') {
+    const { failure } = status;
     return (
       <Message title={ASSISTANT_COPY.title}>
         <div role="group" aria-label="Opening failed">
           <FailureNotice failure={failure} />
-          {status.kind === 'failed' && status.sourceId !== undefined ? <AttemptedSource sourceId={status.sourceId} /> : null}
+          {status.sourceId !== undefined ? <AttemptedSource sourceId={status.sourceId} /> : null}
           {offersRetry(failure) ? (
-            <button type="button" className="secondary" onClick={retry}>
+            <button type="button" className="secondary" onClick={again}>
               {TRY_AGAIN}
             </button>
           ) : null}

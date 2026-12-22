@@ -313,6 +313,7 @@
   --assistant-page-muted: var(--chat-list-muted);
   --assistant-page-compose-border: var(--color-tooltip-border);
   --assistant-page-send-surface: var(--color-surface-muted);
+  --assistant-locked-width: 560px;
   --assistant-page-send-border: var(--chat-list-rule);
   --new-chat-width: 400px;
   --new-chat-gap: 12px;
