@@ -89,6 +89,7 @@ nav:
       - Watchlists: watchlists.md
       - External lookup: external-lookup.md
       - Audit events: audit-events.md
+      - How the audit record is stored: audit-storage.md
       - A source pointed at another database: source-rebind.md
       - Source state with several API copies: source-state.md
   - Reference:
