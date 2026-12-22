@@ -14,6 +14,7 @@ import Fastify, {
 import { setMaxListeners } from 'node:events';
 import { AppError, RequestCancelled, codeForFailure, detailsOf, errorResponse, errorStatus } from './errors.js';
 import { localPrincipalResolver, principalOf, resolvePrincipals } from './identity/request-principal.js';
+import { enforceRouteCapabilities } from './identity/route-capabilities.js';
 import { createRequestIdentity, PROOF_HEADER, type RequestIdentity } from './identity/request-checks.js';
 import type { ServerSettings } from './identity/server-settings.js';
 import type { AppStore } from './app-store.js';
@@ -359,7 +360,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       route.config = { ...route.config, permission: 'public' };
       return;
     }
-    for (const method of [route.method].flat()) registered.push({ method, url: route.url, permission: route.config?.permission });
+    for (const method of [route.method].flat()) registered.push({ method, url: route.url, permission: route.config?.permission, ...(route.config?.capability === undefined ? {} : { capability: route.config.capability }) });
     if (!route.url.startsWith(API_PREFIX) && !PROBE_PATHS.has(route.url)) return;
     const headIsGenerated = getRoutesWithHead.has(route.url);
     for (const method of [route.method].flat()) {
@@ -406,6 +407,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     });
   }
   resolvePrincipals(app, options.seams?.principals ?? options.extension?.principalResolver?.() ?? localPrincipalResolver(options.store), (options.seams ?? communitySeams()).audit, identity);
+  enforceRouteCapabilities(app, (options.seams ?? communitySeams()).policy, (options.seams ?? communitySeams()).audit);
 
   app.addHook('onResponse', async (request, reply) => {
     logCompleted(request, reply, false);

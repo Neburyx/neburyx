@@ -1,3 +1,4 @@
+import type { AccessDeniedReason, AuditDetail, Capability } from '@neburyx/contracts';
 import type { FastifyRequest } from 'fastify';
 
 const ROUTE_PERMISSIONS = ['public', 'principal'] as const;
@@ -8,11 +9,25 @@ export interface RegisteredRoute {
   readonly method: string;
   readonly url: string;
   readonly permission: unknown;
+  readonly capability?: RouteCapability;
+}
+
+/** What a person needs beyond being signed in to call a route, and what a refusal of it says. */
+export interface RouteCapability {
+  readonly needs: Capability;
+  /** The action of the audit event of a refusal; absent, `access.denied`. */
+  readonly auditAction?: string;
+  /** The reason the answer of a refusal gives; absent, none. */
+  readonly refusal?: AccessDeniedReason;
+  /** What the audit event of a refusal says of the request; when it fails the refusal stands and the event goes without it. */
+  readonly about?: (request: FastifyRequest) => Promise<{ readonly sourceId?: string; readonly detail?: AuditDetail }>;
 }
 
 declare module 'fastify' {
   interface FastifyContextConfig {
     readonly permission?: RoutePermission;
+    /** A person without it is refused before the handler runs. */
+    readonly capability?: RouteCapability;
     /** A person with no role may call the route. */
     readonly withoutRole?: true;
     /** A `GET` that can change stored data or files. */
