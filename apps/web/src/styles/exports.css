@@ -317,8 +317,9 @@
   border-top: 0;
 }
 
-.export-problem-pack:empty {
-  margin-block: calc(-1 * var(--space-20));
+/* the status line stays in the page while empty, so what it says later is announced; it then takes no gap of its own */
+.export-problem:empty {
+  margin-top: calc(-1 * var(--space-20));
 }
 
 .export-format-locked {

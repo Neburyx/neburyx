@@ -427,7 +427,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
           )}
           <MaskButton on={maskOn} lock={lock} fields={masked ?? sensitiveFieldCount(profile, view)} names={sensitiveFieldNames(profile, view)} disabled={sending} forPack={isPack} onToggle={toggleMask} />
           <p className={isPack ? 'export-footnote export-footnote-pack' : 'export-footnote'}>{isPack ? PACK_FOOTNOTE : FOOTNOTE}</p>
-          <p role="status" className={isPack ? 'export-problem export-problem-pack' : 'export-problem'}>
+          <p role="status" className="export-problem">
             {problem}
           </p>
           </>

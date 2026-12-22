@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectFootnoteGap } from './support/export-dialog.ts';
 import { styleOf } from './support/regions.ts';
 
 async function openInvestigation(page: Page): Promise<void> {
@@ -31,6 +32,7 @@ test.describe('exporting the current view', () => {
     await expect(dialog(page).getByText(/^coverage: 1 shown · /)).toBeVisible();
     await expect(dialog(page).getByText('masking: off')).toBeVisible();
     await expect(dialog(page).getByText('Exports are partial views, not signed evidence.')).toBeVisible();
+    await expectFootnoteGap(dialog(page), 'Exports are partial views, not signed evidence.');
     await expect(dialog(page).getByRole('button', { name: 'Mask critical fields' })).toHaveAttribute('aria-pressed', 'false');
     await expect(dialog(page).getByText('Off · exports include all values')).toBeVisible();
     await expect(dialog(page)).not.toContainText(/configured store/i);

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectFootnoteGap } from './support/export-dialog.ts';
 
 async function openInvestigation(page: Page): Promise<void> {
   await page.goto('/dev/open-entity');
@@ -55,6 +56,7 @@ test.describe('making an evidence pack from the export dialog', () => {
     await expect(dialog(page).getByText('A pack is a signed, point-in-time record. It is not a legal archive.')).toBeVisible();
     await expect(dialog(page).getByRole('button', { name: 'Cancel' })).toBeVisible();
     await expect(make(page)).toBeVisible();
+    await expectFootnoteGap(dialog(page), 'A pack is a signed, point-in-time record. It is not a legal archive.');
     await expectInside(page);
   });
 
