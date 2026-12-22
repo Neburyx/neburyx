@@ -43,7 +43,7 @@ forms, and reads a `neo4j://` address as the direct address of that one server),
 | | Status |
 |---|---|
 | Neo4j Enterprise 5.26 | Tested, on the one server you point the tests at. |
-| Neo4j Enterprise 2026.x | The series check accepts it. **Not run:** the supernode suite and the profile of the first page of the dated read set have not been run on it. |
+| Neo4j Enterprise 2026.x | The series check accepts it. On 2026.11.0 the two live tests of the Enterprise read path passed (`pnpm check:enterprise`, see [tools/release-checks](../../tools/release-checks/README.md)). **Not run:** the Neo4j suites, the supernode suite and the profile of the first page of the dated read set have not been run on it. |
 | Passing in CI on both versions | **Not met.** The Neo4j tests run against one server you own; there is no Neo4j job in CI, and starting containers is not part of the tests. |
 | Neo4j Community | **Not met**, for the same reason: the tests need an Enterprise server (databases and logins are created per run). |
 | A server that is read-only through its configuration, or stopped and started again | Not tested; a closed port and a database set to read only stand in for them. |
