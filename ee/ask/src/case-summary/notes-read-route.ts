@@ -61,6 +61,7 @@ export function createReadAiNotesRoute(options: { readonly maxRefs: () => number
     method: 'GET',
     url: READ_URL,
     permission: 'principal',
+    capability: 'ai',
     params: copyToNotesParamsSchema,
     query: aiNotesQuerySchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },

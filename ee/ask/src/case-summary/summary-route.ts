@@ -34,6 +34,7 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
     method: 'POST',
     url: SUMMARY_URL,
     permission: 'principal',
+    capability: 'ai',
     requestSchema: summaryRequestSchema,
     responseSchema: summaryResponseSchema,
     idempotent: {

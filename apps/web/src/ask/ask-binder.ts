@@ -1,5 +1,6 @@
 import { createElement } from 'react';
 import { registerAiAction } from '../ai/ai-actions.js';
+import { AiPanelGate } from '../ai/ai-panel-gate.js';
 import type { ClientState } from '../state/client-state.js';
 import { INSPECTOR_PANEL_TOP } from '../inspector/inspector-layout.js';
 import type { PanelRegistry } from '../workspace/panel-registry.js';
@@ -7,7 +8,6 @@ import { AskPanel } from './ask-panel.js';
 import { AskSessionProvider, askSessionAfterMaskChange, createAskSession } from './ask-session.js';
 import { ASK_PANEL_ID, ASK_PANEL_WIDTH } from './panel-layout.js';
 import { ASK_COPY } from './copy.js';
-import { AiPanelGate } from '../ai/ai-panel-gate.js';
 
 /** Lives outside React: the panel is registered while Ask is open, and the question and answer outlive the panel. */
 export function bindAskPanel(state: ClientState, panels: PanelRegistry): () => void {

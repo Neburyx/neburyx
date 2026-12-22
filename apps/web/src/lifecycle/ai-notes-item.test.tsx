@@ -16,7 +16,7 @@ import { registerInvestigationMenu } from './register-menu.js';
 
 afterEach(cleanup);
 
-function drawMenu(available: { ask?: boolean; summary?: boolean }, notes: () => void) {
+function drawMenu(available: { ask?: boolean; summary?: boolean }, notes: () => void, person = me({ edition: 'community' })) {
   const slots = createSlotRegistry();
   registerInvestigationMenu(slots, fakeClient());
   const actions = createAiActions();
@@ -24,7 +24,7 @@ function drawMenu(available: { ask?: boolean; summary?: boolean }, notes: () => 
   render(
     <MemoryRouter>
       <ClientStateProvider state={shownState('open')}>
-        <ShellDataProvider store={createShellData(clientWith({ me: me({ edition: 'community' }), sources: [], aiStatus: aiStatus(available) }))}>
+        <ShellDataProvider store={createShellData(clientWith({ me: person, sources: [], aiStatus: aiStatus(available) }))}>
           <AiActionsProvider value={actions}>
             <BannerProvider controller={createBannerController()}>
               <SlotsProvider registry={slots}>
@@ -49,6 +49,12 @@ describe('the AI notes item of the investigation menu', () => {
     expect(itemNames().some((name) => name.startsWith('AI notes'))).toBe(true);
     await user.click(screen.getByRole('menuitem', { name: /AI notes/ }));
     expect(notes).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not offered to a person whose role may not use AI features', async () => {
+    drawMenu({ summary: true }, vi.fn(), me({ capabilities: ['explore'] }));
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Investigation menu' }));
+    expect(itemNames().some((name) => name.startsWith('AI notes'))).toBe(false);
   });
 
   it('is not offered when the summary is not available, even when Ask is', async () => {

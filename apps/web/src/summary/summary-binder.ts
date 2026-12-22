@@ -1,5 +1,6 @@
 import { createElement } from 'react';
 import { registerAiAction } from '../ai/ai-actions.js';
+import { AiPanelGate } from '../ai/ai-panel-gate.js';
 import { INSPECTOR_PANEL_TOP } from '../inspector/inspector-layout.js';
 import type { ClientState } from '../state/client-state.js';
 import type { PanelRegistry } from '../workspace/panel-registry.js';
@@ -17,7 +18,7 @@ export function bindSummaryPanel(state: ClientState, panels: PanelRegistry): () 
     close();
     document.querySelector<HTMLElement>('.graph-canvas')?.focus();
   };
-  const content = () => createElement(SummarySessionProvider, { value: session }, createElement(SummaryPanel, { onClose: close, returnToGraph }));
+  const content = () => createElement(AiPanelGate, { feature: 'summary', close, children: createElement(SummarySessionProvider, { value: session }, createElement(SummaryPanel, { onClose: close, returnToGraph })) });
   let remove: (() => void) | undefined;
   const sync = (): void => {
     const open = state.presentation.view.getState().summaryOpen;

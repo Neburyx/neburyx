@@ -3428,7 +3428,7 @@
                 }
               }
             },
-            "description": "The feature of the route group is switched off (ACCESS_DENIED with the reason ai-off), the person is a viewer, or a replay is no longer authorized (ACCESS_DENIED); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The feature of the route group is switched off (ACCESS_DENIED with the reason ai-off), the person is a viewer, or a replay is no longer authorized (ACCESS_DENIED); or the person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The source or the investigation is not configured or not the caller's: NOT_FOUND",
@@ -3716,7 +3716,7 @@
                 }
               }
             },
-            "description": "The feature is switched off, the token is not valid for this person, investigation and moment, or the caller may not write the investigation: ACCESS_DENIED; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The feature is switched off, the token is not valid for this person, investigation and moment, or the caller may not write the investigation: ACCESS_DENIED; or the person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The route is not mounted in this build: NOT_FOUND",
@@ -3835,7 +3835,7 @@
                 }
               }
             },
-            "description": "The feature is switched off: ACCESS_DENIED with the reason ai-off; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The feature is switched off: ACCESS_DENIED with the reason ai-off; or the person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The investigation is not the caller's, the source is not configured or not readable by the caller, or the route is not mounted in this build: NOT_FOUND",

@@ -217,7 +217,8 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     turn: (message: string, over: Record<string, unknown> = {}, stream = false) =>
       post('/v1/assistant/turns', { sourceId: 'demo', investigationId: investigation.id, message, viewElementKeys: [], ...over }, stream ? { accept: 'application/x-ndjson' } : {}),
     ask: (question: string) => post('/v1/ask', { sourceId: 'demo', question }),
-    summary: () => post('/v1/summary', { investigationId: investigation.id, sourceId: 'demo', entities: [el('widget', 'W-1'), el('widget', 'W-2')], mask: false }, { 'idempotency-key': `delivery-key-${String(++key).padStart(16, '0')}` }),
+    /** A draft of the case summary, under a new replay key unless the test gives the one of an earlier call. */
+    summary: (replayKey = `delivery-key-${String(++key).padStart(16, '0')}`) => post('/v1/summary', { investigationId: investigation.id, sourceId: 'demo', entities: [el('widget', 'W-1'), el('widget', 'W-2')], mask: false }, { 'idempotency-key': replayKey }),
     threadUrl: `/v1/assistant/investigations/${investigation.id}/thread`,
     notesUrl: `/v1/investigations/${investigation.id}/draft/ai-notes?mask=false`,
     copy: (summaryToken: string, version: number) => post(`/v1/investigations/${investigation.id}/draft/ai-notes`, { summaryToken, version }),

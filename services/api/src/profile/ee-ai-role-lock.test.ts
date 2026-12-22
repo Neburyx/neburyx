@@ -6,10 +6,10 @@ import { startDeliveryRig, type DeliveryRig } from '../testing/ai-delivery-rig.j
 
 type Role = NonNullable<Principal['role']>;
 
-const person = { id: randomUUID(), role: 'investigator' as Role };
+const person = { id: randomUUID(), role: 'investigator' as Role, granted: true };
 let unreadablePolicy = false;
 
-const principal = (): Principal => ({ id: person.id, displayName: 'Synthetic Person', role: person.role, grants: [{ sourceId: 'demo', viewSensitive: false }], grantsVersion: 0 });
+const principal = (): Principal => ({ id: person.id, displayName: 'Synthetic Person', role: person.role, grants: person.granted ? [{ sourceId: 'demo', viewSensitive: false }] : [], grantsVersion: 0 });
 
 let rig: DeliveryRig;
 beforeAll(async () => {
@@ -27,6 +27,7 @@ afterAll(async () => {
 });
 beforeEach(() => {
   person.role = 'investigator';
+  person.granted = true;
   unreadablePolicy = false;
 });
 
@@ -84,5 +85,39 @@ describe('Ask and a role that may not use AI features', () => {
     const response = await rig.ask('Which widget is W-1?');
     expect(response.statusCode).toBe(500);
     expect(since()).toMatchObject({ model: 0, reads: 0, runs: 0 });
+  });
+});
+
+describe('the AI case summary and a role that may not use AI features', () => {
+  it('writes the draft for an Investigator, so the refusals below are the role and nothing else', async () => {
+    rig.stub.script('{"sentences":[{"text":"The view holds one widget.","cites":["e1"]}]}');
+    const since = marks();
+    expect((await rig.summary()).statusCode).toBe(200);
+    expect(since().model).toBeGreaterThan(0);
+    expect((await rig.get(rig.notesUrl)).statusCode).toBe(200);
+  });
+
+  it('refuses a Viewer a draft, the copy to the notes and the notes, whatever the request holds', async () => {
+    person.role = 'viewer';
+    await expectRefused(() => rig.summary());
+    await expectRefused(() => rig.copy('a-token', 1));
+    await expectRefused(() => rig.post(rig.notesUrl, { nothing: 'that fits' }));
+    await expectRefused(() => rig.get(rig.notesUrl));
+    await expectRefused(() => rig.get(`/v1/investigations/${randomUUID()}/draft/ai-notes`));
+  });
+
+  it('refuses a Viewer without a grant for the source the same way', async () => {
+    person.role = 'viewer';
+    person.granted = false;
+    await expectRefused(() => rig.summary());
+    await expectRefused(() => rig.get(rig.notesUrl));
+  });
+
+  it('does not replay a stored draft to a person whose role changed', async () => {
+    const replayKey = 'a-key-used-before-the-role-changed';
+    rig.stub.script('{"sentences":[{"text":"The view holds one widget.","cites":["e1"]}]}');
+    expect((await rig.summary(replayKey)).statusCode).toBe(200);
+    person.role = 'viewer';
+    await expectRefused(() => rig.summary(replayKey));
   });
 });
