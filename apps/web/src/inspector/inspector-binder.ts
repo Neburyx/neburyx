@@ -9,6 +9,7 @@ import { ASSISTANT_PANEL_ID } from '../assistant/panel-layout.js';
 import { SUMMARY_PANEL_ID, SUMMARY_PANEL_WIDTH } from '../summary/panel-layout.js';
 import { SCREENING_PANEL_ID, SCREENING_PANEL_WIDTH } from '../screening/panel-layout.js';
 import { PANEL_GAP, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH } from '../workspace/panel-limits.js';
+import { workspaceOf } from '../state/investigation-state.js';
 
 /** While the Ask panel or the summary panel is open the inspector hangs beside it, on its left, never over it: the distance from the right edge is that panel's width between two gaps. With neither open the inset is the gap alone. The Assistant panel can be as wide as 60% of the window, so the host measures its drawn width (`beside`) and no inset is computed here. */
 function insetOf(state: ClientState): number {
@@ -18,7 +19,7 @@ function insetOf(state: ClientState): number {
   return beside === undefined ? PANEL_GAP : PANEL_GAP + Math.min(PANEL_MAX_WIDTH, Math.max(PANEL_MIN_WIDTH, view.panelSizes.get(beside.id) ?? beside.width)) + PANEL_GAP;
 }
 
-const epochOf = (state: ClientState): string => JSON.stringify([state.investigation.getState().id]);
+const epochOf = (state: ClientState): string => JSON.stringify([workspaceOf(state.investigation.getState())]);
 
 /**
  * Keeps the inspector's panel registered exactly while one drawn entity is selected (or one of its drawn relationships, once it was shown) and the person has not closed its inspector. It lives outside React, so leaving the page keeps nothing behind. A change of investigation

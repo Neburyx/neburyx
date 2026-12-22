@@ -6,6 +6,7 @@ import type { RequestState } from '../api/use-request.js';
 import type { ClientState } from '../state/client-state.js';
 import { createStore, readable, useStoreSelector, type ReadableStore } from '../state/store.js';
 import { AGGREGATE_EVIDENCE_WAIT_MS, boundedRead, READ_WAIT_MS } from '../api/read-wait.js';
+import { workspaceOf } from '../state/investigation-state.js';
 
 export interface EdgeReadStore {
   /** The read of a stored edge under a masking setting in the investigation that asked: made once and kept; ask again with its `reload`. */
@@ -72,7 +73,7 @@ export function createEdgeReadStore(client: ApiClient, person: () => string, inv
 
 /** Drops the held reads when the investigation shown or the masking changes, and only then: a load, an expansion or a hide changes the investigation's graph and leaves a read of an edge valid. */
 export function dropReadsOnNewEpoch(state: ClientState, reads: EdgeReadStore): () => void {
-  const epochOf = (): string => JSON.stringify([state.investigation.getState().id, state.mask.getState()]);
+  const epochOf = (): string => JSON.stringify([workspaceOf(state.investigation.getState()), state.mask.getState()]);
   let epoch = epochOf();
   const check = (): void => {
     const now = epochOf();

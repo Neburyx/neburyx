@@ -9,10 +9,11 @@ import type { PanelRegistry } from '../workspace/panel-registry.js';
 import { EVIDENCE_PANEL_TITLE } from './copy.js';
 import type { Evidence } from './evidence.js';
 import { EvidencePanelView } from './evidence-panel.js';
+import { workspaceOf } from '../state/investigation-state.js';
 
 const EVIDENCE_PANEL_ID = 'evidence';
 
-const epochOf = (state: ClientState): string => JSON.stringify([state.investigation.getState().id, state.mask.getState()]);
+const epochOf = (state: ClientState): string => JSON.stringify([workspaceOf(state.investigation.getState()), state.mask.getState()]);
 
 /** The one drawn relationship the selection holds, when it is the only selected element. */
 function selectedEdgeOf(state: ClientState): EdgeRef | undefined {

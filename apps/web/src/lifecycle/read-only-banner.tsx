@@ -43,12 +43,12 @@ function sourceChangedBannerOf(sourceState: 'repointed' | 'removed', canDelete: 
  * Keeps the banner of an investigation that cannot be changed up as long as it cannot, under any banner of a request; draws only the confirm that Delete asks. A changed source is the cause shown first, since an operator must act on it,
  * and the closed or archived banner returns once the source is as it was.
  */
-export function ReadOnlyBannerSync({ client }: { readonly client: ApiClient }) {
+export function ReadOnlyBannerSync({ client, viewOnlyWorkspace = false }: { readonly client: ApiClient; /** The person can save nothing and the workspace shows a source with no investigation. */ readonly viewOnlyWorkspace?: boolean }) {
   const state = useClientState();
   const banner = useBanner();
   const status = useStoreSelector(state.investigation, (held) => held.record?.status);
   const sourceState = useStoreSelector(state.investigation, (held) => held.record?.sourceState);
-  const viewOnly = useStoreSelector(state.investigation, (held) => held.record?.viewOnly === true);
+  const viewOnly = useStoreSelector(state.investigation, (held) => held.record?.viewOnly === true) || viewOnlyWorkspace;
   const canDelete = useStoreSelector(state.investigation, (held) => held.record?.canDelete !== false);
   const notSaved = useStoreSelector(state.investigation, (held) => held.record?.writeRefused === true);
   const unsavedChanges = useStoreSelector(unsavedChangesOf(state), (value) => value);

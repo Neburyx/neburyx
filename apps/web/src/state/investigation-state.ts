@@ -38,6 +38,9 @@ export const isSourceChanged = (sourceState: InvestigationSourceState | undefine
 /** What makes an investigation refuse changes: it is closed or archived, or its source changed. */
 export const readOnlyOf = (status: InvestigationStatus, sourceState?: InvestigationSourceState): boolean => isReadOnlyStatus(status) || isSourceChanged(sourceState);
 
+/** Which workspace is shown: the investigation's ID, or, for a graph that belongs to none, which opening of it this is. */
+export const workspaceOf = (held: Pick<InvestigationState, 'id' | 'opened'>): string | number => held.id ?? held.opened;
+
 /** Whether an export of the investigation is dimmed: an export reads the source, so a changed source blocks it, while a closed or archived investigation still exports. */
 export const exportBlockedOf = (record: Pick<InvestigationRecord, 'sourceState'> | null): boolean => record !== null && isSourceChanged(record.sourceState);
 

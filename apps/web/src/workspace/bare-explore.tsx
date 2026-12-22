@@ -1,7 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { useApiClient } from '../api/client-context.js';
 import { ReadOnlyBannerSync } from '../lifecycle/read-only-banner.js';
+import { isViewOnly } from '../shell/person.js';
+import { answeredData, useShellData } from '../shell/shell-data.js';
 import { useClientState } from '../state/context.js';
+import { useStoreSelector } from '../state/store.js';
 import { WorkspaceShell } from './workspace-shell.js';
 
 /**
@@ -11,6 +14,8 @@ import { WorkspaceShell } from './workspace-shell.js';
 export function BareExplore() {
   const state = useClientState();
   const client = useApiClient();
+  const viewOnly = isViewOnly(answeredData(useShellData().me));
+  const sourceBound = useStoreSelector(state.investigation, (held) => held.sourceId !== null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     if (timer.current !== undefined) clearTimeout(timer.current);
@@ -22,7 +27,7 @@ export function BareExplore() {
   return (
     <>
       <WorkspaceShell />
-      <ReadOnlyBannerSync client={client} />
+      <ReadOnlyBannerSync client={client} viewOnlyWorkspace={viewOnly && sourceBound} />
     </>
   );
 }

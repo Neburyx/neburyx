@@ -3,12 +3,13 @@ import { SEARCH_PANEL_ID, SEARCH_PANEL_INSET, SEARCH_PANEL_WIDTH } from '../sear
 import { SupernodePanel } from './supernode-panel.js';
 import { PANEL_GAP, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH } from './panel-limits.js';
 import type { PanelRegistry } from './panel-registry.js';
+import { workspaceOf } from '../state/investigation-state.js';
 
 const SUPERNODE_PANEL_ID = 'supernode';
 const SUPERNODE_PANEL_TOP = 64;
 const SUPERNODE_PANEL_WIDTH = 320;
 
-const epochOf = (state: ClientState): string => JSON.stringify([state.investigation.getState().id, state.mask.getState()]);
+const epochOf = (state: ClientState): string => JSON.stringify([workspaceOf(state.investigation.getState()), state.mask.getState()]);
 
 /** The distance from the left of the canvas: beside the tool strip, and past the Search panel at the width it has now while that is open. */
 function insetOf(state: ClientState): number {
