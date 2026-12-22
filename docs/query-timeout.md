@@ -34,6 +34,6 @@ The suite in [`tools/cancellation-suite`](../tools/cancellation-suite/README.md)
 
 - Behind a proxy or a load balancer.
 - Neo4j AuraDB, and a cluster.
-- Neo4j 2026.x through the product (the driver check looked at it for one query shape).
+- Timeouts and cancellation on Neo4j 2026.x through the product (the driver check looked at them for one query shape).
 - Neo4j Community through the product.
 - Load beyond the source's read limit.

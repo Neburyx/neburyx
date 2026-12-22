@@ -65,7 +65,7 @@ The two live tests of the Enterprise read path, run by hand against a Neo4j **En
 
 The connection is `NBX_EE_URI`, `NBX_EE_USER` and `NBX_EE_PASSWORD`, from the environment only (the settings file of the Neo4j tests is not read), and both opt-ins have to be set to exactly `yes`: `NBX_EE_ALLOW_LIVE` and `NBX_EE_ALLOW_WRITES`. The login needs what the login of the Neo4j tests needs (it creates and drops databases, logins and roles).
 
-**The run writes to the server.** Each test makes a database of its own with a login or two, writes a small synthetic graph, and drops what it made. As `packages/test-neo4j` does at each start, it also drops leftovers under that package's own names that are more than three hours old. Use a test server, never one that holds data you care about. `NBX_EE_DATABASE` (default `neo4j`) names the database the one reading case checks.
+**The run writes to the server.** Each test makes a database of its own and drops what it made: the privileges test makes two logins and writes no graph; the degree test makes a reading login and writes a small synthetic graph. As `packages/test-neo4j` does at each start, it also drops leftovers under that package's own names that are more than three hours old. Use a test server, never one that holds data you care about. `NBX_EE_DATABASE` (default `neo4j`) names the database the one reading case checks.
 
 | Id | What it runs | Passes when |
 |---|---|---|
