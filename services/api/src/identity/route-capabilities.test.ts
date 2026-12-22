@@ -70,12 +70,23 @@ describe('the capability a route needs', () => {
     expect(ran).toEqual([]);
   });
 
-  it.each([
+  const failures = [
     ['an ordinary error', new Error('lookup failed')],
     ['an error of the application, which would choose its own answer', new AppError('ACCESS_DENIED', { reason: 'role-not-allowed' })],
     ['an error that carries a status', Object.assign(new Error('lookup failed'), { statusCode: 404 })],
-  ])('runs nothing and answers one fault when the policy fails with %s', async (_label, failure) => {
-    const { call, ran, events } = await server({ needs: 'ai' }, () => Promise.reject(failure));
+  ] as const;
+  const ways: ReadonlyArray<readonly [string, (failure: Error) => Promise<PolicyDecision>]> = [
+    ['rejects with', (failure) => Promise.reject(failure)],
+    [
+      'throws',
+      (failure) => {
+        throw failure;
+      },
+    ],
+  ];
+
+  it.each(ways.flatMap(([way, fail]) => failures.map(([label, failure]) => [way, label, () => fail(failure)] as const)))('runs nothing and answers one fault when the policy %s %s', async (_way, _label, decide) => {
+    const { call, ran, events } = await server({ needs: 'ai' }, decide);
     const response = await call();
     expect(response.statusCode).toBe(500);
     expect(response.json().error).toMatchObject({ code: 'INTERNAL_ERROR' });
