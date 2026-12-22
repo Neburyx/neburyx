@@ -31,8 +31,8 @@ export interface SuiteRun {
   readonly tests: readonly ReportedTest[];
 }
 
-export async function runPackage(context: CheckContext, files: SuiteFiles, spec: { readonly label: string; readonly package: string; readonly args: readonly string[]; readonly env?: Readonly<Record<string, string>> }): Promise<SuiteRun> {
-  const built = await builtOnce(context);
+export async function runPackage(context: CheckContext, files: SuiteFiles, spec: { readonly label: string; readonly package: string; readonly args: readonly string[]; readonly env?: Readonly<Record<string, string>>; readonly builds?: readonly ExecRequest[] }): Promise<SuiteRun> {
+  const built = await builtOnce(context, spec.builds);
   if (!built.ok) return { ok: false, detail: built.detail, command: built.command, exitCode: built.exitCode, output: built.output, tests: [] };
   const reportFile = join(context.workDir, `${spec.label}.json`);
   const request: ExecRequest = { command: 'pnpm', args: ['--filter', spec.package, 'exec', 'vitest', 'run', ...spec.args, '--reporter=default', '--reporter=json', `--outputFile.json=${reportFile}`], cwd: context.repoRoot, ...(spec.env === undefined ? {} : { env: spec.env }) };

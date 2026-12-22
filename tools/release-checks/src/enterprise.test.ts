@@ -1,10 +1,11 @@
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parseArgs } from './args.js';
 import { catalogueFor } from './catalogue.js';
-import { ENTERPRISE_CHECK_IDS, enterpriseCatalogue, type ReadVersion } from './enterprise.js';
+import { ENTERPRISE_CHECK_IDS, enterpriseCatalogue, LIVE_TESTS, type ReadVersion } from './enterprise.js';
 import { EXIT_FAILED, EXIT_PASSED, runRelease } from './run.js';
 import { execResult, fakeExec } from './testing.js';
 import type { Check, CheckContext, ExecRequest, ExecResult } from './types.js';
@@ -18,10 +19,18 @@ const privileges = { server, readingLogin: { readOnlyCheck: 'privileges-inspecte
 const degrees = { server, foundOn: `Neo4j ${VERSION}`, adminTypes: types, readingTypes: types };
 
 const fileOf = (request: ExecRequest): string => request.args.find((arg) => arg.endsWith('.live.test.ts')) ?? '';
-const passedReport = (statuses: readonly string[]) => JSON.stringify({ testResults: [{ name: 'live', assertionResults: statuses.map((status, at) => ({ title: `t${at}`, fullName: `t${at}`, status })) }] });
+const requiredTitles = (file: string): readonly string[] => LIVE_TESTS.find((test) => test.file === file)?.tests ?? [];
+/** The report of the runner for one test file: its required tests by their own titles, then as many more as the statuses name. */
+function reportOf(file: string, statuses: readonly string[] | undefined, titles: readonly string[] = requiredTitles(file)): string {
+  const results = (statuses ?? titles.map(() => 'passed')).map((status, at) => ({ title: titles[at] ?? `t${at}`, fullName: titles[at] ?? `t${at}`, status }));
+  return JSON.stringify({ testResults: [{ name: `/repo/services/api/${file}`, assertionResults: results }] });
+}
 
 interface Behaviour {
   readonly statuses?: readonly string[];
+  /** The titles the report names instead of the required ones. */
+  readonly titles?: readonly string[];
+  readonly writesNoReport?: boolean;
   /** What the test writes as its result; `undefined` writes nothing. */
   readonly found?: (file: string) => string | undefined;
   readonly exitCode?: number;
@@ -35,7 +44,7 @@ function suite(behaviour: Behaviour = {}) {
   return fakeExec((request): ExecResult => {
     const report = request.args.find((arg) => arg.startsWith('--outputFile.json='));
     if (report === undefined) return execResult();
-    writeFileSync(report.slice('--outputFile.json='.length), passedReport(behaviour.statuses ?? ['passed']));
+    if (behaviour.writesNoReport !== true) writeFileSync(report.slice('--outputFile.json='.length), reportOf(fileOf(request), behaviour.statuses, behaviour.titles));
     const found = (behaviour.found ?? writesTheExpected)(fileOf(request));
     const resultFile = request.env?.['NBX_EE_LIVE_RECORD'];
     if (found !== undefined && resultFile !== undefined) writeFileSync(resultFile, found);
@@ -74,13 +83,40 @@ describe('the Enterprise checks before any test runs', () => {
     expect(JSON.stringify(results)).not.toContain('secret-');
   });
 
+  it.each(['NBX_EE_USER', 'NBX_EE_PASSWORD'])('fail for a %s of two characters, which the record could not mask', async (name) => {
+    const fake = suite();
+    const results = await outcomes(enterpriseCatalogue(readsVersion()), context(fake.exec, { ...ENV, [name]: 'ab' }));
+    expect(results.map((result) => result.detail)).toEqual(ENTERPRISE_CHECK_IDS.map(() => `too short to keep out of the record: ${name}`));
+    expect(fake.requests).toEqual([]);
+  });
+
   it.each([
     ['a 5.26 server', readsVersion('5.26.32'), 'the server is Neo4j 5.26.32; this check is for the 2026 series'],
+    ['a version that only starts like one of the series', readsVersion('2026.11.0 and more'), 'the server is Neo4j 2026.11.0 and more; this check is for the 2026 series'],
+    ['a server that is not Enterprise', () => Promise.reject(new Error('The development server is not Neo4j Enterprise; these tests need it.')), 'the server version could not be read: The development server is not Neo4j Enterprise; these tests need it.'],
     ['a version that cannot be read', () => Promise.reject(new Error('could not connect')), 'the server version could not be read: could not connect'],
   ])('fail for %s and run no test', async (_name, readVersion, detail) => {
     const fake = suite();
     const results = await outcomes(enterpriseCatalogue(readVersion), context(fake.exec));
     expect(results.map((result) => [result.status, result.detail])).toEqual(ENTERPRISE_CHECK_IDS.map(() => ['failed', detail]));
+    expect(fake.requests).toEqual([]);
+  });
+
+  const silent: ReadVersion = () => new Promise(() => undefined);
+
+  it('give up on a server that never answers after the time limit', async () => {
+    const fake = suite();
+    const [first] = await outcomes(enterpriseCatalogue(silent, undefined, 20), context(fake.exec));
+    expect(first?.detail).toBe('the server version could not be read: no answer within 20 ms');
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('stop waiting for a server when the run is interrupted', async () => {
+    const fake = suite();
+    const controller = new AbortController();
+    const running = outcomes(enterpriseCatalogue(silent), { ...context(fake.exec), signal: controller.signal });
+    setTimeout(() => controller.abort(), 10);
+    expect((await running).map((result) => result.detail)).toEqual(ENTERPRISE_CHECK_IDS.map(() => 'the server version could not be read: interrupted'));
     expect(fake.requests).toEqual([]);
   });
 });
@@ -91,10 +127,11 @@ describe('the Enterprise checks after a test ran', () => {
   it.each([
     ['failed', { statuses: ['failed'], exitCode: 1 }, 'exited with code 1'],
     ['skipped every test', { statuses: ['skipped'] }, 'no tests ran in @neburyx/api'],
-    ['skipped one test', { statuses: ['passed', 'skipped'] }, '1 tests were skipped'],
+    ['skipped one test', { statuses: ['passed', 'passed', 'skipped'] }, '1 tests were skipped'],
     ['wrote no result', { found: () => undefined }, 'the test wrote no result'],
     ['wrote a result that is not JSON', { found: () => '{' }, 'the result of the test is malformed or incomplete'],
     ['wrote an incomplete result', { found: () => JSON.stringify({ server }) }, 'the result of the test is malformed or incomplete'],
+    ['wrote no report', { writesNoReport: true }, 'no test report'],
     [
       'found on another version than the one read',
       { found: (file: string) => writesTheExpected(file)?.replaceAll(VERSION, '2026.10.1') },
@@ -105,11 +142,60 @@ describe('the Enterprise checks after a test ran', () => {
     expect(results.map((result) => [result.status, result.detail])).toEqual(ENTERPRISE_CHECK_IDS.map(() => ['failed', detail]));
   });
 
-  it('never read a result an earlier run left in the folder', async () => {
-    const ctx = context(suite({ found: () => undefined }).exec);
-    for (const id of ENTERPRISE_CHECK_IDS) writeFileSync(join(ctx.workDir, `${id}-found.json`), id.includes('privileges') ? JSON.stringify(privileges) : JSON.stringify(degrees));
+  it('fail when a required test is not among those that passed, however many others did', async () => {
+    const results = await run({ titles: ['something else'], statuses: ['passed'] });
+    expect(results.map((result) => result.status)).toEqual(['failed', 'failed']);
+    for (const result of results) expect(result.detail).toContain('a required test did not run: ');
+  });
+
+  it.each([
+    ['leaves a type out', types.slice(0, 2)],
+    ['names one type twice in place of another', [types[0], types[1], types[1]]],
+    ['names a type the test does not declare', [types[0], types[1], { ...types[2], entityType: 'other' }]],
+  ])('fail a degree check whose report %s', async (_name, broken) => {
+    for (const field of ['adminTypes', 'readingTypes']) {
+      const results = await run({ found: (file) => JSON.stringify(file.includes('privileges') ? privileges : { ...degrees, [field]: broken }) });
+      expect(results.map((result) => [result.status, result.detail])).toEqual([
+        ['passed', expect.any(String)],
+        ['failed', 'the result of the test is malformed or incomplete'],
+      ]);
+    }
+  });
+
+  it('never read a result or a report that an earlier run left in the folder', async () => {
+    const ctx = context(suite({ found: () => undefined, writesNoReport: true }).exec);
+    for (const test of LIVE_TESTS) {
+      writeFileSync(join(ctx.workDir, `${test.id}-found.json`), test.id.includes('privileges') ? JSON.stringify(privileges) : JSON.stringify(degrees));
+      writeFileSync(join(ctx.workDir, `${test.id}.json`), reportOf(test.file, undefined));
+    }
     const results = await outcomes(enterpriseCatalogue(readsVersion()), ctx);
-    expect(results.map((result) => result.detail)).toEqual(ENTERPRISE_CHECK_IDS.map(() => 'the test wrote no result'));
+    expect(results.map((result) => result.detail)).toEqual(ENTERPRISE_CHECK_IDS.map(() => 'no test report'));
+  });
+
+  it('give each of two runs that share a folder its own files, and leave none behind after a pass or a failure', async () => {
+    const fake = suite();
+    const ctx = context(fake.exec);
+    const [first, second] = await Promise.all([outcomes(enterpriseCatalogue(readsVersion()), ctx), outcomes(enterpriseCatalogue(readsVersion()), ctx)]);
+    expect([...first, ...second].map((result) => result.status)).toEqual(['passed', 'passed', 'passed', 'passed']);
+    const resultFiles = liveRequests(fake.requests).map((request) => request.env?.['NBX_EE_LIVE_RECORD'] ?? '');
+    expect(new Set(resultFiles.map((file) => dirname(file))).size).toBe(4);
+    for (const file of resultFiles) expect(existsSync(dirname(file))).toBe(false);
+    await outcomes(enterpriseCatalogue(readsVersion()), { ...ctx, exec: suite({ statuses: ['failed'], exitCode: 1 }).exec });
+    expect(readdirSync(ctx.workDir)).toEqual([]);
+  });
+
+  it('builds only what the API package imports, once for the run', async () => {
+    const fake = suite();
+    await outcomes(enterpriseCatalogue(readsVersion()), context(fake.exec));
+    expect(fake.requests.filter((request) => fileOf(request) === '').map((request) => request.args.join(' '))).toEqual(['--filter @neburyx/api^... build']);
+  });
+
+  it('requires titles that the test files really declare', () => {
+    const api = fileURLToPath(new URL('../../../services/api/', import.meta.url));
+    for (const test of LIVE_TESTS) {
+      const source = readFileSync(join(api, test.file), 'utf8');
+      for (const title of test.tests) expect(source).toContain(`it('${title}'`);
+    }
   });
 
   it('fails a degree check whose found-on text does not name the version of its server', async () => {
@@ -144,7 +230,7 @@ describe('the Enterprise gate', () => {
       err: () => undefined,
       catalogue: () => enterpriseCatalogue(readVersion),
     });
-    const names = readdirSync(recordDir, { recursive: true, encoding: 'utf8' }).filter((name) => /\.(json|md|log)$/.test(name) && !name.includes('work'));
+    const names = readdirSync(recordDir, { recursive: true, encoding: 'utf8' }).filter((name) => statSync(join(recordDir, name)).isFile());
     return { code, text: names.map((name) => readFileSync(join(recordDir, name), 'utf8')).join('\n') };
   }
 

@@ -1,5 +1,5 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { mkdir, realpath, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parseArgs, USAGE, type Feature, type Gate, type RunOptions } from './args.js';
 import { logsFolderName, recordBaseName, writeRecord } from './record.js';
 import { DATA_SECRET_ENV_NAMES, longEnough, SECRET_ENV_NAMES, secretValues } from './redact.js';
@@ -42,9 +42,19 @@ async function readEnvironment(exec: Exec, cwd: string): Promise<RunEnvironment>
   };
 }
 
-function isInside(folder: string, root: string): boolean {
-  const path = relative(root, folder);
-  return path === '' || (!path.startsWith('..') && !isAbsolute(path));
+/** The folder as the file system has it: links followed in the part that exists, the rest as written. */
+async function realFolder(folder: string): Promise<string> {
+  try {
+    return await realpath(folder);
+  } catch {
+    const parent = dirname(folder);
+    return parent === folder ? folder : join(await realFolder(parent), basename(folder));
+  }
+}
+
+async function isInside(folder: string, root: string): Promise<boolean> {
+  const path = relative(await realFolder(root), await realFolder(folder));
+  return path === '' || (path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path));
 }
 
 /** Returns the process exit code: 0 every check passed, 1 a check failed, 2 a usage error. */
@@ -56,7 +66,7 @@ export async function runRelease(argv: readonly string[], deps: RunDeps): Promis
   }
   const { dryRun } = parsed.options;
   const recordDir = resolve(deps.env['INIT_CWD'] ?? process.cwd(), parsed.options.recordDir);
-  if (isInside(recordDir, deps.repoRoot)) {
+  if (await isInside(recordDir, deps.repoRoot)) {
     deps.err(`--record-dir must be a folder outside this repository\n${USAGE}\n`);
     return EXIT_USAGE;
   }

@@ -15,24 +15,26 @@ export interface BuildOutcome {
   readonly output: string;
 }
 
-const done = new WeakMap<Exec, Promise<BuildOutcome>>();
+const done = new WeakMap<Exec, Map<readonly ExecRequest[], Promise<BuildOutcome>>>();
 
-async function build(context: CheckContext): Promise<BuildOutcome> {
+async function build(context: CheckContext, builds: readonly ExecRequest[]): Promise<BuildOutcome> {
   const outputs: string[] = [];
-  for (const request of BUILDS) {
+  for (const request of builds) {
     const result = await context.exec({ ...request, cwd: context.repoRoot });
     outputs.push(result.output);
     const failure = execFailure(result, undefined);
     if (failure !== undefined) return { ok: false, detail: `build failed: ${failure} (${describeCommand(request)})`, command: describeCommand(request), exitCode: result.exitCode, output: outputs.join('') };
   }
-  return { ok: true, detail: 'built', command: BUILDS.map(describeCommand).join(' && '), exitCode: 0, output: outputs.join('') };
+  return { ok: true, detail: 'built', command: builds.map(describeCommand).join(' && '), exitCode: 0, output: outputs.join('') };
 }
 
-/** Builds once for the whole run, whichever check asks first; a failed build is the answer every later asker gets. */
-export function builtOnce(context: CheckContext): Promise<BuildOutcome> {
-  const known = done.get(context.exec);
+/** Builds once for the whole run, whichever check asks first; a failed build is the answer every later asker of the same build gets. */
+export function builtOnce(context: CheckContext, builds: readonly ExecRequest[] = BUILDS): Promise<BuildOutcome> {
+  const forRun = done.get(context.exec) ?? new Map<readonly ExecRequest[], Promise<BuildOutcome>>();
+  done.set(context.exec, forRun);
+  const known = forRun.get(builds);
   if (known !== undefined) return known;
-  const started = build(context);
-  done.set(context.exec, started);
+  const started = build(context, builds);
+  forRun.set(builds, started);
   return started;
 }

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -50,6 +50,22 @@ describe('runRelease usage errors', () => {
     const { deps, err } = setup([fakeCheck('a')]);
     expect(await runRelease(['--record-dir', '/tmp/x', '--quick'], deps)).toBe(EXIT_USAGE);
     expect(err.join('')).toContain('unknown option --quick');
+  });
+
+  it.each([
+    ['a folder of it whose name starts with two dots', (root: string) => join(root, '..results')],
+    ['a folder reached through a link that points into it', (root: string, outside: string) => {
+      symlinkSync(root, join(outside, 'link'));
+      return join(outside, 'link', 'results');
+    }],
+  ])('exits 2 for %s and writes nothing', async (_name, folderOf) => {
+    const root = mkdtempSync(join(tmpdir(), 'release-checkout-'));
+    const outside = mkdtempSync(join(tmpdir(), 'release-outside-'));
+    const { deps, err } = setup([fakeCheck('a')]);
+    const folder = folderOf(root, outside);
+    expect(await runRelease(['--record-dir', folder], { ...deps, repoRoot: root })).toBe(EXIT_USAGE);
+    expect(err.join('')).toContain('outside this repository');
+    expect(readdirSync(root)).toEqual([]);
   });
 
   it('exits 2 for a record folder inside the checkout and writes nothing', async () => {
