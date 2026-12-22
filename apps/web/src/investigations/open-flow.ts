@@ -13,7 +13,6 @@ import { draftSyncOf } from '../draft/draft-sync.js';
 import { carriedOf, type CarriedContext, type KeptItems } from '../draft/draft-document.js';
 import { isOpeningDraft, readDraftItems } from '../draft/restore.js';
 import { isUnmappedStart, notReadEdge, notReadNode } from '../draft/unmapped.js';
-import { shownTitle } from '../cut/cut-label.js';
 import { mappingNoticesOf } from '../draft/mapping-notice.js';
 import { savedListPresenceOf } from './saved-list-presence.js';
 
@@ -144,7 +143,6 @@ export type OpenEntityRequest = Omit<ReferenceOpenRequest, 'mask'> | Omit<ValueO
 
 export type OpenEntityOutcome = OpenOutcome & { readonly created?: boolean };
 
-/** Shows an entity read on its own, in a workspace that belongs to no investigation: nothing is made or written. */
 async function openUnsaved(client: ApiClient, state: ClientState, request: OpenEntityRequest, context: OpenContext, signal: AbortSignal | undefined): Promise<OpenEntityOutcome> {
   const { sourceId, entity, caseRef } = request;
   if (entity.sourceId !== sourceId) return mismatchIn(sourceId);
@@ -156,7 +154,7 @@ async function openUnsaved(client: ApiClient, state: ClientState, request: OpenE
   const key = openedKey(sourceId, context.principalId, 'unsaved', context.mask);
   try {
     state.showUnsaved(
-      { sourceId, record: { title: shownTitle(node.display) || node.ref.stableId, caseRef: caseRef ?? null, status: 'open', readOnly: true, viewOnly: true, canDelete: false, sourceState: 'available', startingEntity: { entityType: node.ref.entityType, stableId: node.ref.stableId }, version: 0, save: { kind: 'unsaved' } }, resultKeys: [key], nodeRefs: [node.ref], edgeRefs: [] },
+      { sourceId, record: { title: '', caseRef: caseRef ?? null, status: 'open', readOnly: true, viewOnly: true, canDelete: false, sourceState: 'available', startingEntity: { entityType: node.ref.entityType, stableId: node.ref.stableId }, version: 0, save: { kind: 'unsaved' } }, resultKeys: [key], nodeRefs: [node.ref], edgeRefs: [] },
       [{ key, result: { sourceId, nodes: [node], edges: [] } }],
     );
     return { kind: 'shown', id: null, activation: 'fresh' };

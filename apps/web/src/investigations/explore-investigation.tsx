@@ -9,7 +9,7 @@ import { useClientState, useLoadedGraph, useVisibleGraph } from '../state/contex
 import { drawnKeys } from '../state/loaded-graph.js';
 import { GraphWindowLink } from '../windows/graph-window-link.js';
 import { ASSISTANT_COPY } from '../assistant/copy.js';
-import { maskSwitchOf } from '../mask/mask-switch.js';
+import { useMaskFailureNotice } from '../workspace/mask-failure-notice.js';
 import { WorkspaceShell } from '../workspace/workspace-shell.js';
 import { AttemptedSource } from './attempted-source.js';
 import { useStoreSelector } from '../state/store.js';
@@ -76,7 +76,7 @@ export function ExploreInvestigation({ client }: { readonly client: ApiClient })
     void navigate(location.pathname, { replace: true, state: Object.keys(rest).length === 0 ? undefined : rest });
   }, [arrivalKey, arrivalGraph, graphReady, status.kind, onScreen.id, investigationId]);
   const sync = draftSyncOf(state, client);
-  const maskRead = useStoreSelector(maskSwitchOf(state, client).status, (current) => current);
+  const maskNotice = useMaskFailureNotice(client);
   const draftKind = useStoreSelector(sync.status, (current) => current.kind);
   const restoredMissing = useStoreSelector(restoreNoticeOf(state).missing, (missing) => missing);
   const previousTitle = onScreen.id !== null && onScreen.id !== investigationId ? (onScreen.record?.title ?? null) : null;
@@ -107,14 +107,7 @@ export function ExploreInvestigation({ client }: { readonly client: ApiClient })
               </button>
             ) : null}
           </div>
-        ) : maskRead.kind === 'failed' ? (
-          <div role="group" aria-label="Masking change failed">
-            <FailureNotice failure={maskRead.failure} />
-            <button type="button" className="secondary" onClick={maskSwitchOf(state, client).retry}>
-              {TRY_AGAIN}
-            </button>
-          </div>
-        ) : undefined
+        ) : maskNotice
       }
       busy={status.kind === 'loading' && failure === undefined}
       status={missingShown ? <>{notLoaded === undefined ? visible : <>{visible}<p role="status">{notLoaded}</p></>}<p role="status">{ASSISTANT_COPY.selectionNotOnCanvas}</p></> : notLoaded === undefined ? visible : <>{visible}<p role="status">{notLoaded}</p></>}

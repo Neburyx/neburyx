@@ -1,5 +1,8 @@
 import { Link } from 'react-router';
-import { useClientState } from '../state/context.js';
+import { useProfileWhenProvided } from '../canvas/profile-context.js';
+import { shownTitle } from '../cut/cut-label.js';
+import { useViewOnlyWhenProvided } from '../shell/shell-data.js';
+import { useClientState, useLoadedGraph } from '../state/context.js';
 import type { InvestigationState } from '../state/investigation-state.js';
 import { useStoreSelector } from '../state/store.js';
 import { saveStateText } from './save-state-text.js';
@@ -9,6 +12,14 @@ import { unsavedChangesOf } from '../draft/draft-sync.js';
 import { Slot } from './slots.js';
 
 const NO_INVESTIGATION_OPEN = 'No investigation open';
+
+/** The title of a workspace that belongs to no investigation: the entity's own, as it was read under the masking now set, and its kind while it is not held. */
+function EntityTitle({ entity }: { readonly entity: NonNullable<NonNullable<InvestigationState['record']>['startingEntity']> }) {
+  const node = useLoadedGraph().nodes.find((held) => held.ref.entityType === entity.entityType && held.ref.stableId === entity.stableId);
+  const profile = useProfileWhenProvided();
+  if (node !== undefined) return shownTitle(node.display) || node.ref.stableId;
+  return profile?.entityTypes.find((entry) => entry.type === entity.entityType)?.displayName ?? entity.entityType;
+}
 
 // the state, which the pill always shows whole, and the note that may follow it, which gives way in a narrow header
 function pillTextOf(record: NonNullable<InvestigationState['record']>, unsavedChanges: boolean): { readonly state: string; readonly note: string } {
@@ -23,6 +34,8 @@ export function InvestigationIdentity() {
   const state = useClientState();
   const record = useStoreSelector(state.investigation, (held) => held.record);
   const sourceBound = useStoreSelector(state.investigation, (held) => held.sourceId !== null);
+  const unsaved = useStoreSelector(state.investigation, (held) => held.id === null);
+  const viewOnly = useViewOnlyWhenProvided();
   const unsavedChanges = useStoreSelector(unsavedChangesOf(state), (value) => value);
   const pill = record === null ? { state: '', note: '' } : pillTextOf(record, unsavedChanges);
   return (
@@ -33,12 +46,21 @@ export function InvestigationIdentity() {
       </nav>
       {record === null ? (
         sourceBound ? (
-          <h1 className="header-title header-title-empty">{NO_INVESTIGATION_OPEN}</h1>
+          <>
+            <h1 className="header-title header-title-empty">{NO_INVESTIGATION_OPEN}</h1>
+            {viewOnly ? (
+              <span className="header-pill" title={VIEW_ONLY_PILL}>
+                <span role="status" className="pill pill-neutral">
+                  <span className="header-pill-state">{VIEW_ONLY_PILL}</span>
+                </span>
+              </span>
+            ) : null}
+          </>
         ) : null
       ) : (
         <>
           <h1 className="header-title">
-            <span className="header-title-text">{record.title}</span>
+            <span className="header-title-text">{unsaved && record.startingEntity != null ? <EntityTitle entity={record.startingEntity} /> : record.title}</span>
           </h1>
           {record.caseRef === null ? null : (
             <span className="header-reference" title={record.caseRef}>

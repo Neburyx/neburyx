@@ -5,6 +5,8 @@ import { isViewOnly } from '../shell/person.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
+import { TableCsvAnnouncer } from '../table/table-csv-section.js';
+import { useMaskFailureNotice } from './mask-failure-notice.js';
 import { WorkspaceShell } from './workspace-shell.js';
 
 /**
@@ -16,6 +18,7 @@ export function BareExplore() {
   const client = useApiClient();
   const viewOnly = isViewOnly(answeredData(useShellData().me));
   const sourceBound = useStoreSelector(state.investigation, (held) => held.sourceId !== null);
+  const maskNotice = useMaskFailureNotice(client);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     if (timer.current !== undefined) clearTimeout(timer.current);
@@ -26,7 +29,8 @@ export function BareExplore() {
   }, [state]);
   return (
     <>
-      <WorkspaceShell />
+      <WorkspaceShell notice={maskNotice} />
+      {viewOnly ? <TableCsvAnnouncer /> : null}
       <ReadOnlyBannerSync client={client} viewOnlyWorkspace={viewOnly && sourceBound} />
     </>
   );
