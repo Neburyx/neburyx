@@ -144,6 +144,10 @@ test.describe('saved patterns as a Viewer', () => {
     expect(afterOne).toBeGreaterThan(before);
     await press(page, panel.getByRole('button', { name: /^Add (all|these)/ }));
     await expect.poll(() => drawn(page)).toBeGreaterThan(afterOne);
+
+    await panel.getByRole('button', { name: 'Back to patterns' }).click();
+    await panel.getByRole('button', { name: 'Run Shared by Pat' }).click();
+    await runFromPreview(page, 'pointer');
     expect(writes).toEqual([]);
   });
 
@@ -165,7 +169,7 @@ test.describe('saved patterns as a Viewer', () => {
 
     await rowOf(page, 'Shared by Pat').getByRole('button', { name: 'Run Shared by Pat' }).click();
     await expect(page).toHaveURL(/\/explore$/);
-    await runFromPreview(page, 'pointer');
+    await expect(patternsPanel(page).getByRole('heading', { name: 'Preview pattern' })).toBeVisible();
     expect(writes).toEqual([]);
   });
 });
