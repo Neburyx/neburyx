@@ -1,4 +1,4 @@
-const GATES = ['v0.1', 'ask-preview'] as const;
+const GATES = ['v0.1', 'ask-preview', 'enterprise'] as const;
 export type Gate = (typeof GATES)[number];
 
 const FEATURES = ['summary', 'assistant'] as const;
@@ -15,7 +15,7 @@ export interface RunOptions {
 
 export type ParsedArgs = { readonly kind: 'run'; readonly options: RunOptions } | { readonly kind: 'usage-error'; readonly message: string };
 
-export const USAGE = 'usage: pnpm check:release --record-dir <folder outside this repository> [--dry-run] [--image <name>] [--gate v0.1|ask-preview] [--cut summary|assistant]';
+export const USAGE = 'usage: pnpm check:release --record-dir <folder outside this repository> [--dry-run] [--image <name>] [--gate v0.1|ask-preview|enterprise] [--cut summary|assistant]';
 
 export function parseArgs(argv: readonly string[]): ParsedArgs {
   let recordDir: string | undefined;

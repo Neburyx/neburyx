@@ -4,6 +4,7 @@ import { neutralityCheck } from './neutrality.js';
 import { demoInstallCheck } from './demo-install.js';
 import { fuzzRealServerCheck, supernodeSuiteCheck } from './supernode.js';
 import { askPreviewCatalogue } from './ask-preview.js';
+import { enterpriseCatalogue } from './enterprise.js';
 import type { Feature, Gate } from './args.js';
 import type { Check } from './types.js';
 
@@ -26,5 +27,12 @@ export function releaseCatalogue(repoRoot: string, image?: string): readonly Che
 }
 
 export function catalogueFor(gate: Gate, repoRoot: string, image?: string, cut: readonly Feature[] = []): readonly Check[] {
-  return gate === 'ask-preview' ? askPreviewCatalogue(undefined, undefined, cut) : releaseCatalogue(repoRoot, image);
+  switch (gate) {
+    case 'v0.1':
+      return releaseCatalogue(repoRoot, image);
+    case 'ask-preview':
+      return askPreviewCatalogue(undefined, undefined, cut);
+    case 'enterprise':
+      return enterpriseCatalogue();
+  }
 }

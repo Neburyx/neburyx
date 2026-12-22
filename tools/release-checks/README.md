@@ -55,6 +55,25 @@ The suite checks build first (`pnpm build:deps` and the summary suite's own buil
 
 `--cut summary` and `--cut assistant` drop the criteria that rest only on a feature that is cut: the summary's part of C4 for the first, C5 and the assistant's part of C4 for the second. A dropped criterion shows `dropped: the feature is cut`, is never counted as passed, and the `Result:` line is judged on what remains; C1, C2, C3 and C6 are never dropped.
 
+## The Enterprise gate
+
+```bash
+pnpm check:enterprise --record-dir <folder outside this repository> [--dry-run]
+```
+
+The two live tests of the Enterprise read path, run by hand against a Neo4j **Enterprise 2026** server that you own, with the same runner and record as above. No CI job runs a Neo4j Enterprise server (one needs a licence); the privilege rows captured from such a server are fixtures the unit tests read.
+
+The connection is `NBX_EE_URI`, `NBX_EE_USER` and `NBX_EE_PASSWORD`, from the environment only (the settings file of the Neo4j tests is not read), and both opt-ins have to be set to exactly `yes`: `NBX_EE_ALLOW_LIVE` and `NBX_EE_ALLOW_WRITES`. The login needs what the login of the Neo4j tests needs (it creates and drops databases, logins and roles).
+
+**The run writes to the server.** Each test makes a database of its own with a login or two, writes a small synthetic graph, and drops what it made. As `packages/test-neo4j` does at each start, it also drops leftovers under that package's own names that are more than three hours old. Use a test server, never one that holds data you care about. `NBX_EE_DATABASE` (default `neo4j`) names the database the one reading case checks.
+
+| Id | What it runs | Passes when |
+|---|---|---|
+| `enterprise-privileges` | `privileges.live.test.ts`: the login's privileges are inspected; a login that can only read is reported unable to write, and one that can write is reported able | every test ran and passed, and the result it wrote names the server's version |
+| `enterprise-degree-probe` | `degree-probe.live.test.ts`: the plan and db hits of the degree probe on a node with 30,000 relationships and one with 10, and the source check's degree section with its `foundOn` | the same |
+
+A check fails, and no test runs, when a variable or an opt-in is missing or the server is not of the 2026 series. A skipped test fails the check. The record holds the server's version and edition, `foundOn` and the verdicts, and never an address, a password or a login.
+
 ## How the install time is measured
 
 The clock starts immediately before the `docker build` of the product image, on a machine with no containers, volumes or networks of the demo project and with the product image tag and the demo loader image removed, so that both builds happen inside the clock. The check names its own image tags (`neburyx-release-check` and `neburyx-release-check-loader`) and removes only those, never an image it was given with `--image`. The base images (Neo4j, Postgres, the Node base) are those on the machine before the run; the record says whether each was there. The clock stops when `docker compose up --wait` has returned 0, `GET /readyz` answers ready and `GET /v1/sources` lists every demo source as `connected`. A step that is still running at 900,000 ms is stopped and the check fails, naming the step. Passwords and the cursor key for the run are made fresh in a temporary file outside the repository and deleted afterwards; the stack is taken down at the end whatever the result.
