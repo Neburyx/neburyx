@@ -24,6 +24,11 @@ export const SAVE_DISABLED = 'Reopen to save.';
 export const SAVE_DISABLED_SOURCE = 'Not available while the source has changed.';
 
 export const STANDING_BANNER_ID = 'investigation-read-only';
+
+export const VIEW_ONLY_PILL = 'Not saved · Viewer';
+export const VIEW_ONLY_CHIP = 'Viewer';
+export const VIEW_ONLY_HEADLINE = 'Your changes are not saved.';
+export const VIEW_ONLY_TEXT = 'Viewers can explore, but cannot save, export or use AI features.';
 export const FAILURE_BANNER_ID = 'investigation-lifecycle-failure';
 export const FAILURE_CHIP = 'Not changed';
 export const FAILURE_TEXT = 'Nothing was changed.';

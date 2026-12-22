@@ -26,6 +26,8 @@ export interface InvestigationRecord {
   readonly writeRefused?: boolean;
   /** False when the person may not delete the investigation (it is not theirs); a record with none is read as allowed. */
   readonly canDelete?: boolean;
+  /** True for a person who may explore and save nothing: what is shown is not kept and no draft is written. */
+  readonly viewOnly?: boolean;
 }
 
 export const isReadOnlyStatus = (status: InvestigationStatus): boolean => status !== 'open';
@@ -64,7 +66,7 @@ export interface InvestigationStore {
   readonly view: ReadableStore<InvestigationState>;
   bind(sourceId: string): void;
   /** Replaces the whole state in one update with an investigation that is already read: its record and what it holds. Refused when anything named belongs to another source. */
-  load(state: LoadedInvestigation): void;
+  load(state: Omit<LoadedInvestigation, 'id'> & { readonly id: string | null }): void;
   restore(state: Omit<InvestigationState, 'opened'>): void;
   describe(record: InvestigationRecord | null): void;
   setLoaded(resultKeys: readonly QueryKey[], nodeRefs: readonly ElementRef[], edgeRefs: readonly EdgeRef[]): void;

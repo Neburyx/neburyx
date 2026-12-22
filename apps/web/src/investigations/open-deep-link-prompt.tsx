@@ -4,7 +4,7 @@ import { MAX_CASE_REF_LENGTH, MAX_REFERENCE_VALUE_CHARACTERS, MAX_STABLE_ID_LENG
 import { useApiClient } from '../api/client-context.js';
 import { failureText } from '../failure-notice.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
-import { EXPLORE_PATH } from '../shell/navigation.js';
+import { exploreAddressOf } from '../shell/navigation.js';
 import { useClientState, useSessionMask } from '../state/context.js';
 import { characters, deepLinkPath, readDeepLink, SOURCE_ID } from './deep-link.js';
 import { openEntity } from './open-flow.js';
@@ -80,7 +80,7 @@ export function OpenDeepLinkPrompt() {
     void openEntity(client, state, request, { principalId, mask }, controller.signal).then((answer) => {
       if (controller.signal.aborted) return;
       if (answer.kind === 'held') return;
-      if (answer.kind === 'shown') navigate(`${EXPLORE_PATH}/${answer.id}`, { state: { resumed: answer.created === false } });
+      if (answer.kind === 'shown') navigate(exploreAddressOf(answer.id), { state: { resumed: answer.created === false } });
       else if (answer.failure.code === 'INVALID_REQUEST' && mask) setPartsProblem(PROMPT_MASKED_VALUE);
       else if (answer.failure.code === 'NOT_FOUND') setPartsProblem(PROMPT_NOT_FOUND);
       else setPartsProblem(`The entity could not be opened. ${failureText(answer.failure)}`);

@@ -3,7 +3,9 @@ import { useNavigate } from 'react-router';
 import type { GraphNode } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure } from '../api/client.js';
 import { openEntity } from '../investigations/open-flow.js';
-import { EXPLORE_PATH } from '../shell/navigation.js';
+import { isViewOnly } from '../shell/person.js';
+import { answeredData, useShellData } from '../shell/shell-data.js';
+import { exploreAddressOf } from '../shell/navigation.js';
 import { useClientState, useSessionMask } from '../state/context.js';
 
 type OpenRefusal = { readonly kind: 'failure'; readonly failure: ApiFailure };
@@ -22,6 +24,7 @@ export interface OpenResult {
 export function useOpenResult(client: ApiClient, principalId: string): OpenResult {
   const state = useClientState();
   const mask = useSessionMask();
+  const viewOnly = isViewOnly(answeredData(useShellData().me));
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<OpenRefusal | undefined>(undefined);
@@ -37,11 +40,11 @@ export function useOpenResult(client: ApiClient, principalId: string): OpenResul
       setBusy(true);
       setRefusal(undefined);
       const request = { sourceId: node.ref.sourceId, entity: node.ref };
-      void openEntity(client, state, request, { principalId, mask }, controller.signal)
+      void openEntity(client, state, request, { principalId, mask, viewOnly }, controller.signal)
         .then((outcome) => {
           if (controller.signal.aborted) return;
           if (outcome.kind === 'held') return;
-          if (outcome.kind === 'shown') navigate(`${EXPLORE_PATH}/${outcome.id}`, { state: { resumed: outcome.created === false } });
+          if (outcome.kind === 'shown') navigate(exploreAddressOf(outcome.id), { state: { resumed: outcome.created === false } });
           else setRefusal({ kind: 'failure', failure: outcome.failure });
         })
         .finally(() => {
@@ -50,7 +53,7 @@ export function useOpenResult(client: ApiClient, principalId: string): OpenResul
           setBusy(false);
         });
     },
-    [client, state, principalId, mask, navigate],
+    [client, state, principalId, mask, viewOnly, navigate],
   );
 
   return { open, busy, refusal };

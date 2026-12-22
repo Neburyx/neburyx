@@ -4,7 +4,7 @@ import { useApiClient } from '../api/client-context.js';
 import { linkFor } from '../investigations/deep-link.js';
 import { LINK_CANNOT_CARRY_ID } from '../investigations/messages.js';
 import { openEntity } from '../investigations/open-flow.js';
-import { EXPLORE_PATH } from '../shell/navigation.js';
+import { exploreAddressOf } from '../shell/navigation.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
 import { useClientState, useSessionMask } from '../state/context.js';
 import { demoCaseLabel, type DemoCaseEntry } from './demo-case.js';
@@ -39,7 +39,7 @@ export function OpenDemoCase({ entry, label, offered, className }: { readonly en
     void openEntity(client, state, request, { principalId, mask }, controller.signal).then((answer) => {
       if (controller.signal.aborted) return;
       if (answer.kind === 'held') return;
-      if (answer.kind === 'shown') navigate(`${EXPLORE_PATH}/${answer.id}`, { state: { resumed: answer.created === false } });
+      if (answer.kind === 'shown') navigate(exploreAddressOf(answer.id), { state: { resumed: answer.created === false } });
       else setProblem(LINK_CANNOT_CARRY_ID);
     });
   };

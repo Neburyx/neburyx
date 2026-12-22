@@ -1,9 +1,11 @@
 import { rmSync } from 'node:fs';
-import { layoutDocumentSchema, openInvestigationResponseSchema, queryContextDocumentSchema } from '@neburyx/contracts';
+import { layoutDocumentSchema, openInvestigationResponseSchema, queryContextDocumentSchema, type AuditEvent, type PolicyProvider, type ResolvedPrincipal } from '@neburyx/contracts';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
+import { communitySeams } from '../seams/community-seams.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { memoryAppStore, memoryStoreWith, LOCAL_IDENTITY, type MemoryAppStore } from '../testing/app-store.js';
 import { entityCalls, entityRows, plainNode } from '../testing/entity-fixtures.js';
@@ -241,5 +243,75 @@ describe('the draft on write', () => {
     const store = memoryAppStore();
     await expect(store.createInvestigation(investigation(valid))).resolves.toMatchObject({ created: true });
     expect(store.drafts).toHaveLength(1);
+  });
+});
+
+describe('POST /v1/investigations for a person who cannot save', () => {
+  const person = (role: ResolvedPrincipal['role']): ResolvedPrincipal => ({ id: '0192f000-0000-7000-8000-000000000009', displayName: 'A person', role, grantsVersion: 0, grants: [{ sourceId: 'demo', viewSensitive: false }] });
+
+  async function refused(options: { readonly role?: ResolvedPrincipal['role']; readonly policy?: PolicyProvider; readonly auditFails?: boolean } = {}) {
+    const events: AuditEvent[] = [];
+    const store = memoryAppStore();
+    const executor = new TestExecutor(withOnlineIndexes(demo, () => Promise.resolve(entityRows(WIDGET))));
+    const seams = {
+      ...communitySeams(),
+      policy: options.policy ?? createRolePolicy(),
+      principals: { resolve: async () => person(options.role === undefined ? 'viewer' : options.role) },
+      audit: { record: async (event: AuditEvent) => { events.push(event); if (options.auditFails === true) throw new Error('the store is down'); } },
+    };
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { executor }).gate, seams });
+    const response = await app.inject({ method: 'POST', url: '/v1/investigations', payload: body({ caseRef: 'CASE-1' }) });
+    await app.close();
+    return { response, store, executor, events };
+  }
+
+  const nothingDone = ({ store, executor }: Awaited<ReturnType<typeof refused>>) => {
+    expect(store.investigations).toEqual([]);
+    expect(store.drafts).toEqual([]);
+    expect(executor.calls).toEqual([]);
+  };
+
+  it('refuses a Viewer before the source is read and writes nothing', async () => {
+    const outcome = await refused();
+    expect(outcome.response.statusCode).toBe(403);
+    expect(outcome.response.json()).toMatchObject({ error: { code: 'ACCESS_DENIED' } });
+    nothingDone(outcome);
+    expect(outcome.events).toEqual([{ actorId: person('viewer').id, actorRole: 'viewer', action: 'access.denied', result: 'denied', sourceId: 'demo', traceId: outcome.response.headers['x-trace-id'] }]);
+  });
+
+  it('refuses in the same way when the event cannot be written', async () => {
+    const outcome = await refused({ auditFails: true });
+    expect(outcome.response.statusCode).toBe(403);
+    nothingDone(outcome);
+  });
+
+  it('refuses a person with no role', async () => {
+    const outcome = await refused({ role: null });
+    expect(outcome.response.statusCode).toBe(403);
+    nothingDone(outcome);
+  });
+
+  it('writes nothing when the policy cannot answer', async () => {
+    const policy: PolicyProvider = { ...createRolePolicy(), decidePerson: () => Promise.reject(new Error('lookup failed')) };
+    const outcome = await refused({ policy, role: 'investigator' });
+    expect(outcome.response.statusCode).toBe(500);
+    nothingDone(outcome);
+  });
+
+  it('names no source in the event when the body names one that is not configured', async () => {
+    const events: AuditEvent[] = [];
+    const seams = { ...communitySeams(), policy: createRolePolicy(), principals: { resolve: async () => person('viewer') }, audit: { record: async (event: AuditEvent) => void events.push(event) } };
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: testSourceGate(mapping).gate, seams });
+    const response = await app.inject({ method: 'POST', url: '/v1/investigations', payload: body({ sourceId: 'some words a person typed' }) });
+    await app.close();
+    expect(response.statusCode).toBe(403);
+    expect(events).toHaveLength(1);
+    expect(events[0]).not.toHaveProperty('sourceId');
+  });
+
+  it('lets an Investigator create', async () => {
+    const outcome = await refused({ role: 'investigator' });
+    expect(outcome.response.statusCode).toBe(201);
+    expect(outcome.store.investigations).toHaveLength(1);
   });
 });

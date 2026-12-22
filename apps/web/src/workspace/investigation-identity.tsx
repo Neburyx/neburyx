@@ -3,7 +3,7 @@ import { useClientState } from '../state/context.js';
 import type { InvestigationState } from '../state/investigation-state.js';
 import { useStoreSelector } from '../state/store.js';
 import { saveStateText } from './save-state-text.js';
-import { ARCHIVED_PILL, CHANGES_NOT_SAVED_SUFFIX, CLOSED_PILL, SOURCE_CHANGED_PILL } from '../lifecycle/copy.js';
+import { ARCHIVED_PILL, CHANGES_NOT_SAVED_SUFFIX, CLOSED_PILL, SOURCE_CHANGED_PILL, VIEW_ONLY_PILL } from '../lifecycle/copy.js';
 import { isSourceChanged } from '../state/investigation-state.js';
 import { unsavedChangesOf } from '../draft/draft-sync.js';
 import { Slot } from './slots.js';
@@ -12,6 +12,7 @@ const NO_INVESTIGATION_OPEN = 'No investigation open';
 
 // the state, which the pill always shows whole, and the note that may follow it, which gives way in a narrow header
 function pillTextOf(record: NonNullable<InvestigationState['record']>, unsavedChanges: boolean): { readonly state: string; readonly note: string } {
+  if (record.viewOnly === true && !isSourceChanged(record.sourceState)) return { state: VIEW_ONLY_PILL, note: '' };
   if (!record.readOnly) return { state: saveStateText(record.save), note: '' };
   // a changed source is the cause an operator must act on, so its pill is the one shown; nothing is saved, so there are no unsaved changes to name
   if (isSourceChanged(record.sourceState)) return { state: SOURCE_CHANGED_PILL, note: '' };

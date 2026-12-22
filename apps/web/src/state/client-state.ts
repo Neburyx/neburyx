@@ -41,6 +41,8 @@ export interface ClientState {
   resume(id: string, mask: boolean): Exclude<Activation, 'fresh'> | undefined;
   /** Shows an investigation that is already read, all at once: the one shown is set aside, the result is stored under its key, and the investigation, its source and its graph change together. An investigation the session holds that was read for the same mask is shown as it was left and `loaded` is ignored; one read for the other mask is replaced. */
   show(loaded: LoadedInvestigation, results: readonly { readonly key: QueryKey; readonly result: GraphResult }[]): Activation;
+  /** Shows a graph that is already read and belongs to no investigation: the one shown is set aside, and this one is dropped when another takes its place. */
+  showUnsaved(loaded: Omit<LoadedInvestigation, 'id'>, results: readonly { readonly key: QueryKey; readonly result: GraphResult }[]): void;
   /** Replaces the graph and the presentation of the investigation shown with an investigation of the same ID that is already read, all at once: nothing of the old graph or of its positions, pins, hidden items and filters is kept. Refused when anything named belongs to another source. */
   replace(loaded: LoadedInvestigation, results: readonly { readonly key: QueryKey; readonly result: GraphResult }[]): void;
   /** Drops an investigation the session holds, the one shown as well, so that opening it again reads it anew; when it is the one shown, nothing is shown afterwards. */
@@ -211,6 +213,20 @@ export function createClientState(): ClientState {
       presentation.reset();
       if (keepTableOpen) presentation.setTableOpen(true);
       return 'fresh';
+    },
+    showUnsaved(loaded, results) {
+      const shown = investigation.view.getState();
+      refuseOtherMask(results.map(({ key }) => key));
+      for (const { key, result } of results) {
+        if (key.sourceId !== loaded.sourceId || result.sourceId !== loaded.sourceId) throw new StateError('SOURCE_MISMATCH');
+      }
+      // checks the sources named by what is shown before anything is stored or set aside
+      createInvestigationStore().load({ ...loaded, id: null });
+      for (const { key, result } of results) server.put(key, result);
+      if (shown.id !== null && !rereading.getState()) setAside.set(shown.id, { investigation: shown, presentation: presentation.snapshot() });
+      investigation.load({ ...loaded, id: null });
+      rereading.setState(false);
+      presentation.reset();
     },
     replace(loaded, results) {
       if (investigation.view.getState().id !== loaded.id) throw new StateError('SOURCE_MISMATCH');

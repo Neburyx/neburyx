@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react';
+import { useApiClient } from '../api/client-context.js';
+import { ReadOnlyBannerSync } from '../lifecycle/read-only-banner.js';
 import { useClientState } from '../state/context.js';
 import { WorkspaceShell } from './workspace-shell.js';
 
@@ -8,6 +10,7 @@ import { WorkspaceShell } from './workspace-shell.js';
  */
 export function BareExplore() {
   const state = useClientState();
+  const client = useApiClient();
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     if (timer.current !== undefined) clearTimeout(timer.current);
@@ -16,5 +19,10 @@ export function BareExplore() {
       timer.current = setTimeout(() => state.unbindSource(), 0);
     };
   }, [state]);
-  return <WorkspaceShell />;
+  return (
+    <>
+      <WorkspaceShell />
+      <ReadOnlyBannerSync client={client} />
+    </>
+  );
 }

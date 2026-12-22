@@ -21,3 +21,6 @@ export const NAVIGATION: readonly NavigationItem[] = [
   { to: PATTERNS_PATH, label: 'Patterns', icon: 'icon-patterns', end: false, inRail: false },
   { to: SOURCES_PATH, label: 'Sources', icon: 'icon-sources', end: false },
 ];
+
+/** The workspace of an investigation; with no id, the workspace that belongs to none. */
+export const exploreAddressOf = (id: string | null): string => (id === null ? EXPLORE_PATH : `${EXPLORE_PATH}/${id}`);

@@ -94,7 +94,7 @@ import { mountSignInRoutes, serialized } from './profile/sign-in-routes.js';
 import { IDENTITY_NO_CHECK_MESSAGE } from './profile/extension.js';
 import { personDecisionOf, privilegedAuditOf, readAuditOf, type AuditSink, type Principal, type Seams } from './seams/seams.js';
 import { identityModeOf, signInFactsOf } from './identity/mode.js';
-import type { RegisteredRoute } from './permissions.js';
+import type { RegisteredRoute, RouteCapability } from './permissions.js';
 import { allUnknown, type ReachabilityView } from './source-ping/cache.js';
 import type { SourceTester } from './source-test/tester.js';
 
@@ -1021,7 +1021,18 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       canWrite: (investigationId) => investigations.checkAiNotesWrite({ id: investigationId, principal }),
       read: (investigationId) => investigations.readAiNotes({ id: investigationId, principal }),
     });
-    app.post('/v1/investigations', { config: { permission: 'principal' } }, async (request, reply) => {
+    const saving = (sourceOf: (request: FastifyRequest) => Promise<string | undefined>): RouteCapability => ({
+      needs: 'save',
+      about: async (request) => {
+        const sourceId = await sourceOf(request);
+        return sourceId === undefined ? {} : { sourceId };
+      },
+    });
+    const bodySource = async (request: FastifyRequest) => {
+      const sourceId = openInvestigationRequestSchema.safeParse(request.body).data?.sourceId;
+      return mapping.sources.find((source) => source.id === sourceId)?.id;
+    };
+    app.post('/v1/investigations', { config: { permission: 'principal', capability: saving(bodySource) } }, async (request, reply) => {
       const body = openInvestigationRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);

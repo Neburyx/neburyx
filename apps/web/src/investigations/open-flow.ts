@@ -13,11 +13,13 @@ import { draftSyncOf } from '../draft/draft-sync.js';
 import { carriedOf, type CarriedContext, type KeptItems } from '../draft/draft-document.js';
 import { isOpeningDraft, readDraftItems } from '../draft/restore.js';
 import { isUnmappedStart, notReadEdge, notReadNode } from '../draft/unmapped.js';
+import { shownTitle } from '../cut/cut-label.js';
 import { mappingNoticesOf } from '../draft/mapping-notice.js';
 import { savedListPresenceOf } from './saved-list-presence.js';
 
 export type OpenOutcome =
-  | { readonly kind: 'shown'; readonly id: string; readonly activation: Activation; readonly someMissing?: true }
+  /** `id` is null for what is shown unsaved, which belongs to no investigation. */
+  | { readonly kind: 'shown'; readonly id: string | null; readonly activation: Activation; readonly someMissing?: true }
   /** The investigation shown has changes that could not be saved and the person did not go on without them (or the open was cancelled meanwhile): nothing was opened. */
   | { readonly kind: 'held' }
   | { readonly kind: 'failed'; readonly failure: ApiFailure; readonly sourceId?: string };
@@ -25,6 +27,8 @@ export type OpenOutcome =
 export interface OpenContext {
   readonly principalId: string;
   readonly mask: boolean;
+  /** The person may explore and save nothing, so an entity is opened unsaved. */
+  readonly viewOnly?: boolean;
 }
 
 const failedIn = (sourceId: string, failure: ApiFailure): OpenOutcome => ({ kind: 'failed', failure, sourceId });
@@ -140,9 +144,32 @@ export type OpenEntityRequest = Omit<ReferenceOpenRequest, 'mask'> | Omit<ValueO
 
 export type OpenEntityOutcome = OpenOutcome & { readonly created?: boolean };
 
-/** Opens an entity as an investigation: the entity the answer carries is shown, so the page that follows reads nothing. */
+/** Shows an entity read on its own, in a workspace that belongs to no investigation: nothing is made or written. */
+async function openUnsaved(client: ApiClient, state: ClientState, request: OpenEntityRequest, context: OpenContext, signal: AbortSignal | undefined): Promise<OpenEntityOutcome> {
+  const { sourceId, entity, caseRef } = request;
+  if (entity.sourceId !== sourceId) return mismatchIn(sourceId);
+  const asked = { sourceId, mask: context.mask };
+  const read = await client.lookupEntity('value' in entity ? { ...asked, value: { entityType: entity.entityType, value: entity.value } } : { ...asked, ref: { entityType: entity.entityType, stableId: entity.stableId } }, signal);
+  if (!read.ok) return failedIn(sourceId, read.failure);
+  if (signal?.aborted === true) return { kind: 'failed', failure: { code: 'ABORTED' } };
+  const node = read.value;
+  const key = openedKey(sourceId, context.principalId, 'unsaved', context.mask);
+  try {
+    state.showUnsaved(
+      { sourceId, record: { title: shownTitle(node.display) || node.ref.stableId, caseRef: caseRef ?? null, status: 'open', readOnly: true, viewOnly: true, canDelete: false, sourceState: 'available', startingEntity: { entityType: node.ref.entityType, stableId: node.ref.stableId }, version: 0, save: { kind: 'unsaved' } }, resultKeys: [key], nodeRefs: [node.ref], edgeRefs: [] },
+      [{ key, result: { sourceId, nodes: [node], edges: [] } }],
+    );
+    return { kind: 'shown', id: null, activation: 'fresh' };
+  } catch (error) {
+    if (error instanceof StateError) return error.code === 'MASK_CHANGED' ? { kind: 'failed', failure: { code: 'ABORTED' } } : mismatchIn(sourceId);
+    throw error;
+  }
+}
+
+/** Opens an entity as an investigation: the entity the answer carries is shown, so the page that follows reads nothing. A person who can save nothing is shown the entity unsaved. */
 export async function openEntity(client: ApiClient, state: ClientState, request: OpenEntityRequest, context: OpenContext, signal?: AbortSignal): Promise<OpenEntityOutcome> {
   if (!(await draftSyncOf(state, client).settle(signal))) return { kind: 'held' };
+  if (context.viewOnly === true) return openUnsaved(client, state, request, context, signal);
   const started = savedListPresenceOf(state).readStarted();
   const answer = await client.openInvestigation({ ...request, mask: context.mask }, signal);
   if (!answer.ok) return failedIn(request.sourceId, answer.failure);

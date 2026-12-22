@@ -5,7 +5,7 @@ import type { ApiClient, ApiFailure } from '../api/client.js';
 import { FailureNotice } from '../failure-notice.js';
 import { openEntity } from '../investigations/open-flow.js';
 import { AttemptedSource } from '../investigations/attempted-source.js';
-import { EXPLORE_PATH } from '../shell/navigation.js';
+import { exploreAddressOf } from '../shell/navigation.js';
 import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
 import { useClientState, useSessionMask } from '../state/context.js';
@@ -48,7 +48,7 @@ function OpenEntityForm({ client, profile }: { readonly client: ApiClient; reado
       .then((outcome) => {
         if (controller.signal.aborted) return;
         if (outcome.kind === 'held') return;
-        if (outcome.kind === 'shown') navigate(`${EXPLORE_PATH}/${outcome.id}`, { state: { resumed: outcome.created === false } });
+        if (outcome.kind === 'shown') navigate(exploreAddressOf(outcome.id), { state: { resumed: outcome.created === false } });
         else setRefusal({ kind: 'failure', failure: outcome.failure });
       })
       .finally(() => {
