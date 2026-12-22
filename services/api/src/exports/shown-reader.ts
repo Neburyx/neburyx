@@ -177,7 +177,7 @@ export function createShownReader(deps: Deps): ShownReader {
         const wanted = loadedCounts(exportable, relationships);
         const answers: Count[] = [];
         for (const chunk of chunks(wanted, limits.coverageChunk)) {
-          const answered = await guarded(() => deps.coverage.coverage({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, mask: false, entities: chunk, countRate: false }));
+          const answered = await guarded(() => deps.coverage.coverage({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, mask: call.mask === true, entities: chunk, countRate: false }));
           answers.push(answered.notRetrieved);
           uncounted += answered.uncounted;
         }

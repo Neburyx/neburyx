@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { buildApp, registeredRoutesOf } from './app.js';
 import { createLogger } from './logger.js';
 import { parseMapping } from './mapping/load.js';
+import { MASKED_ROUTES } from './masking/floor.js';
 import { memoryAppStore } from './testing/app-store.js';
 import { loadCommittedDocument, type OpenApiDocument } from './testing/document.js';
 import { entityRows, plainNode } from './testing/entity-fixtures.js';
@@ -150,6 +151,21 @@ const returns = (schema: unknown, extra: Record<string, unknown> = {}) => ({ res
 describe('the routes that return properties', () => {
   it('each take mask or are named exceptions, and every route of the application is described', async () => {
     expect(findings(committed, await registeredRoutes(), EXCEPTIONS, UNDOCUMENTED)).toEqual([]);
+  });
+
+  it('raise the mask under the policy on every route of the document that takes one, and on no other', () => {
+    const declared: Record<string, string> = {};
+    for (const [path, item] of Object.entries(committed.paths)) {
+      for (const method of METHODS) {
+        const raw = item[method];
+        if (raw === undefined) continue;
+        const operation = operationSchema.parse(raw);
+        if (!takesMask(operation, committed.components.schemas)) continue;
+        const where = operation.parameters.some((parameter) => parameter.name === 'mask' && parameter.in === 'query') ? 'query' : 'body';
+        declared[`${method.toUpperCase()} ${path.replace(/\{([A-Za-z]+)\}/g, ':$1')}`] = where;
+      }
+    }
+    expect(MASKED_ROUTES).toEqual(declared);
   });
 
   it('finds a route registered outside /v1 that the document does not describe', async () => {

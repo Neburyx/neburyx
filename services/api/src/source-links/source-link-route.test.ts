@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { storedEdgeDetailSchema, edgeRefSegmentOf, errorResponseSchema, MAX_STABLE_ID_BYTES, sourceLinkSegmentOf, type StoredEdgeRef } from '@neburyx/contracts';
+import { communityDecision, storedEdgeDetailSchema, edgeRefSegmentOf, errorResponseSchema, MAX_STABLE_ID_BYTES, sourceLinkSegmentOf, type StoredEdgeRef } from '@neburyx/contracts';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
@@ -12,7 +12,7 @@ import { createSourceAccess } from '../investigations/source-access.js';
 import { createSourceLinkService } from './source-link-service.js';
 import { makeToken } from '../reference/token.js';
 import { communitySeams } from '../seams/community-seams.js';
-import type { AuditEvent } from '../seams/seams.js';
+import type { AuditEvent, PolicyProvider } from '../seams/seams.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
 import { TestExecutor } from '../testing/gate.js';
@@ -50,13 +50,13 @@ const edgeRow = (type: string, properties: Record<string, unknown>) => ({ r: pla
 
 type Answer = ExecuteOutcome | ((call: ExecuteCall) => ExecuteOutcome);
 
-async function started(answer: Answer, options: { readonly auditFails?: boolean } = {}) {
+async function started(answer: Answer, options: { readonly auditFails?: boolean; readonly policy?: PolicyProvider } = {}) {
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), (call) => Promise.resolve(typeof answer === 'function' ? answer(call) : answer)));
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
   const sink = { record: (event: AuditEvent) => (options.auditFails === true && event.action === 'source.link' && event.result === 'success' ? Promise.reject(new Error('sink down')) : Promise.resolve(void events.push(event))) };
   const audit = sink;
-  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit, readAudit: sink };
+  const seams = { policy: options.policy ?? defaults.policy, coordinator: defaults.coordinator, audit, readAudit: sink };
   const parts = testSourceGate(mapping, { executor, referenceKeys: keys, seams });
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, referenceKeys: keys, seams });
   const linkEvents = () => events.filter((event) => event.action === 'source.link');
@@ -107,6 +107,19 @@ describe('GET /v1/source-links/{ref} for an entity', () => {
     expect(response.statusCode).toBe(302);
     expect(response.headers['location']).toBe(`https://${MARKER_HOST}/p?id=ID%2012%2F3`);
     await app.close();
+  });
+
+  it('refuses the address of a keyed type to a person the policy masks, whatever the link asks', async () => {
+    const policy: PolicyProvider = { authorizeSource: () => Promise.resolve({ allowed: true }), decidePerson: () => Promise.resolve({ ...communityDecision(), maskSensitive: true }) };
+    const token = makeToken(keys, { sourceId: 'demo', entityType: 'person' }, 'ID 12/3');
+    for (const query of ['', '?mask=false']) {
+      const { app, linkEvents } = await started(personAnswer, { policy });
+      const response = await get(app, entityUrl('person', token, query));
+      expect(response.statusCode).toBe(404);
+      expect(response.headers['location']).toBeUndefined();
+      expect(linkEvents().filter((event) => event.result === 'success')).toEqual([]);
+      await app.close();
+    }
   });
 
   it('answers one NOT_FOUND, with the same body and headers, for every refusal, and writes no success event', async () => {

@@ -127,6 +127,13 @@ describe('reading the shown elements for an export', () => {
     expect(byId.get('W-2')).toMatchObject({ loadedRelationships: 4, loadedQuality: 'estimated' });
   });
 
+  it('asks for coverage with the mask of the export, so a masked export is counted as a masked view', async () => {
+    const { run, asked } = rig();
+    await run(['W-1'], { mask: true });
+    await run(['W-2'], {});
+    expect(asked.map((call) => call.mask)).toEqual([true, false]);
+  });
+
   it('splits the coverage call in chunks of at most 500 entities and joins the answers', async () => {
     const { run, asked } = rig({ limits: { maxEntities: 2000, maxRelationships: 2000 }, coverage: (call) => ({ value: call.entities.length, quality: 'exact', scope }) });
     const result = await run(ids(1200));

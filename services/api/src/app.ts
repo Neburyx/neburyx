@@ -34,6 +34,7 @@ import { EMPTY_LOOKUP, type LookupRegistry } from './lookup/registry.js';
 import { recordDelivery, replayDelivery } from './audit/delivery.js';
 import { dispositionOf, PERSISTED_PAYLOADS, type PersistedPayload } from './audit/persisted-payloads.js';
 import { fingerprintOf, IDEMPOTENT_REPLAY_HEADER, idempotencyKeyOf, runOnce } from './exports/idempotency.js';
+import { raiseMaskFloor, replayedBodyOf } from './masking/floor.js';
 import { DEFAULT_SHOWN_LIMITS, createShownReader } from './exports/shown-reader.js';
 import type { ExportFileStore } from './exports/store.js';
 import { createDegreePreviewService } from './graph/degree-preview-service.js';
@@ -418,6 +419,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return undefined;
     }
   };
+  raiseMaskFloor(app, (options.seams ?? communitySeams()).policy);
 
   app.addHook('onResponse', async (request, reply) => {
     logCompleted(request, reply, false);
@@ -820,7 +822,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const sourceId = body.data.sourceId;
       const answer = await runOnce(
         { store: options.store, policy: runSeams.policy, policyVersion: runPolicyVersion },
-        { principal, sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: request.body }), stillReadable: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'template.run', traceId: request.id, principal, sourceId }) },
+        { principal, sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), stillReadable: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'template.run', traceId: request.id, principal, sourceId }) },
         async () => {
           const made = await templateRuns.run({ traceId: request.id, principal, sourceId, id: params.data.id, params: body.data.params, mask: body.data.mask === true, continue: body.data.continue === true, signal: signalOf(request) });
           return { statusCode: 200, body: templateRunResponseSchema.parse(made), replayed: false };
@@ -840,7 +842,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const sourceId = body.data.sourceId;
       const answer = await runOnce(
         { store: options.store, policy: runSeams.policy, policyVersion: runPolicyVersion },
-        { principal, sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: request.body }), stillReadable: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.run', traceId: request.id, principal, sourceId }) },
+        { principal, sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), stillReadable: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.run', traceId: request.id, principal, sourceId }) },
         async () => {
           const made = await patternRuns.run({ traceId: request.id, principal, sourceId, definition: body.data.definition, anchor: body.data.anchor, limit: body.data.limit, mask: body.data.mask === true, continue: body.data.continue === true, cursor: body.data.cursor, signal: signalOf(request) });
           return { statusCode: 200, body: patternRunResponseSchema.parse(made), replayed: false };
@@ -919,7 +921,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         if (stored === undefined) throw new AppError('NOT_FOUND');
         const answer = await runOnce(
           { store: options.store, policy: seams.policy, policyVersion },
-          { principal, sourceId: stored.investigation.sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: request.body }), stillReadable: async () => (await options.store.readInvestigation(params.data.id, principal.id)) !== undefined, onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'export.create', traceId: request.id, principal, sourceId: stored.investigation.sourceId }) },
+          { principal, sourceId: stored.investigation.sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), stillReadable: async () => (await options.store.readInvestigation(params.data.id, principal.id)) !== undefined, onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'export.create', traceId: request.id, principal, sourceId: stored.investigation.sourceId }) },
           async () => {
             const made = await exportService.create({ traceId: request.id, principal, investigationId: params.data.id, request: body.data, signal: signalOf(request) });
             return { statusCode: 201, body: createExportResponseSchema.parse(made), replayed: false };
@@ -1109,7 +1111,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const sourceId = pattern.sourceId;
       const answer = await runOnce(
         { store: options.store, policy: runSeams.policy, policyVersion: runPolicyVersion },
-        { principal, sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: request.body }), stillReadable: () => savedRuns.stillRunnable({ principal, id: pattern.id, sourceId }), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.saved_run', traceId: request.id, principal, sourceId }) },
+        { principal, sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), stillReadable: () => savedRuns.stillRunnable({ principal, id: pattern.id, sourceId }), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.saved_run', traceId: request.id, principal, sourceId }) },
         async () => {
           const made = await savedRuns.run({ traceId: request.id, principal, pattern, anchor: body.data.anchor, limit: body.data.limit, mask: body.data.mask === true, continue: body.data.continue === true, cursor: body.data.cursor, signal: signalOf(request) });
           return { statusCode: 200, body: savedPatternRunResponseSchema.parse(made), replayed: false };

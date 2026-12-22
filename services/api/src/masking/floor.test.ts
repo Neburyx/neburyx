@@ -1,0 +1,198 @@
+import { rmSync } from 'node:fs';
+import { communityDecision } from '@neburyx/contracts';
+import { createRolePolicy } from '@neburyx/ee-policy';
+import { afterAll, describe, expect, it } from 'vitest';
+import { buildApp } from '../app.js';
+import { createLogger } from '../logger.js';
+import { makeToken } from '../reference/token.js';
+import { parseMapping } from '../mapping/load.js';
+import type { MappingModel } from '../mapping/model.js';
+import { communitySeams } from '../seams/community-seams.js';
+import type { PolicyProvider, Principal, Seams } from '../seams/seams.js';
+import { memoryAppStore } from '../testing/app-store.js';
+import { entityRows, plainNode } from '../testing/entity-fixtures.js';
+import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
+import { baseSource, fileOf } from '../testing/mapping.js';
+import { schemaAnswer, onlineIndexesOf, withSchema } from '../testing/search-fixtures.js';
+import { postSearch, startSearchApp, widget } from '../testing/search-app.js';
+import { SHARED_PRESET, sharedMappingOf, sharedRow } from '../testing/shared-attribute-fixtures.js';
+import { testSourceGate } from '../testing/source-gate.js';
+import { makeWebRoot } from '../testing/web-root.js';
+import { SHARED_ATTRIBUTE_COUNT_ID } from '../gate/templates/shared-attribute-count.js';
+
+const webRoot = makeWebRoot();
+afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
+
+const viewer: Principal = { ...LOCAL_PRINCIPAL, role: 'viewer', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
+
+/** A policy that can be changed between two requests: the role policy while `on` answers true, else the Community one. */
+function switchable(on: () => boolean): PolicyProvider {
+  const roles = createRolePolicy();
+  const community = communitySeams().policy;
+  const current = (): PolicyProvider => (on() ? roles : community);
+  return {
+    authorizeSource: (request) => current().authorizeSource(request),
+    decidePerson: (request) => current().decidePerson?.(request) ?? Promise.reject(new Error('the policy decides for a person')),
+  };
+}
+
+async function appOf(mapping: MappingModel, policy: PolicyProvider, executor: TestExecutor) {
+  const seams: Seams = { ...communitySeams(), policy, principals: { resolve: () => Promise.resolve(viewer) } };
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, seams, gate: testSourceGate(mapping, { executor, seams, referenceKeys: TEST_REFERENCE_KEYS }).gate, referenceKeys: TEST_REFERENCE_KEYS });
+  return app;
+}
+
+const onlyTheFirstSource = (mapping: MappingModel) => {
+  const [source] = mapping.sources;
+  if (source === undefined) throw new Error('the mapping has no source');
+  return source;
+};
+
+describe('a run that is replayed under a key', () => {
+  const mapping = sharedMappingOf();
+  const source = onlyTheFirstSource(mapping);
+  const executor = () =>
+    new TestExecutor(
+      withSchema(
+        () => schemaAnswer(onlineIndexesOf(source)),
+        (call) => Promise.resolve(call.templateId === SHARED_ATTRIBUTE_COUNT_ID ? { status: 'rows' as const, rows: [{ matches: 0, anchorBounded: false, skipped: false }] } : { status: 'rows' as const, rows: [sharedRow({ match: 'O-1', tools: ['D-1'] })] }),
+      ),
+    );
+  const body = (mask?: boolean) => ({ sourceId: 'demo', params: { ref: { entityType: 'maker', stableId: 'A-1' } }, ...(mask === undefined ? {} : { mask }) });
+  const KEY = 'a-key-of-sixteen-characters';
+
+  async function started() {
+    const floor = { on: false };
+    const reads = executor();
+    const app = await appOf(mapping, switchable(() => floor.on), reads);
+    const run = async (mask?: boolean) => {
+      const response = await app.inject({ method: 'POST', url: `/v1/templates/${SHARED_PRESET.id}/run`, payload: body(mask), headers: { 'idempotency-key': KEY } });
+      return { status: response.statusCode, replayed: response.headers['idempotent-replay'] === 'true', body: response.body };
+    };
+    return { app, floor, run, reads };
+  }
+
+  it('hands a person under the policy an answer made under it', async () => {
+    const { app, floor, run } = await started();
+    floor.on = true;
+    expect(await run(false)).toMatchObject({ status: 200, replayed: false });
+    expect(await run(false)).toMatchObject({ status: 200, replayed: true });
+    expect(await run(true)).toMatchObject({ status: 409, replayed: false });
+    expect(await run()).toMatchObject({ status: 409 });
+    await app.close();
+  });
+
+  it('never hands them an answer stored without it, and reads nothing for the refusal', async () => {
+    const { app, floor, run, reads } = await started();
+    expect(await run()).toMatchObject({ status: 200 });
+    const made = reads.calls.length;
+    floor.on = true;
+    expect(await run()).toMatchObject({ status: 409, replayed: false });
+    expect(reads.calls).toHaveLength(made);
+    await app.close();
+  });
+
+  it('is unchanged with no policy', async () => {
+    const { app, run } = await started();
+    expect(await run(false)).toMatchObject({ status: 200, replayed: false });
+    expect(await run(false)).toMatchObject({ status: 200, replayed: true });
+    expect(await run(true)).toMatchObject({ status: 409 });
+    await app.close();
+  });
+});
+
+describe('a raw value of a type keyed as personal data', () => {
+  const VALUE = '+1-212-555-0100';
+  const mapping = parseMapping(
+    fileOf(baseSource({ id: 'demo', entities: [{ type: 'phone', label: 'Handle', stable_id: 'phoneNumber', pii: [{ property: 'phoneNumber', class: 'phone' }] }], relationships: [] })),
+    'neburyx.yaml',
+  );
+  const source = onlyTheFirstSource(mapping);
+  const reads = () => new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), () => Promise.resolve(entityRows(plainNode(['Handle'], { phoneNumber: VALUE })))));
+
+  async function lookup(policy: PolicyProvider, stableId: string, mask: boolean) {
+    const executor = reads();
+    const app = await appOf(mapping, policy, executor);
+    const response = await app.inject({ method: 'POST', url: '/v1/entities/lookup', payload: { sourceId: 'demo', value: { entityType: 'phone', value: stableId }, mask } });
+    await app.close();
+    const { error } = response.json<{ error?: { code: string; message: string; details?: unknown } }>();
+    return { status: response.statusCode, code: error?.code, message: error?.message, details: error?.details, reads: executor.calls.length };
+  }
+
+  it('is refused the same for a value that exists and one that does not, with no read, whatever mask was sent', async () => {
+    const floored = switchable(() => true);
+    const asked = await lookup(communitySeams().policy, VALUE, true);
+    const existing = await lookup(floored, VALUE, false);
+    const absent = await lookup(floored, '+1-212-555-0199', false);
+    expect(existing).toEqual(absent);
+    expect(existing).toEqual(asked);
+    expect(existing.status).toBeGreaterThanOrEqual(400);
+    expect(existing.reads).toBe(0);
+  });
+
+  it('reads a token to the masked entity', async () => {
+    const executor = reads();
+    const app = await appOf(mapping, switchable(() => true), executor);
+    const token = makeToken(TEST_REFERENCE_KEYS, { sourceId: 'demo', entityType: 'phone' }, VALUE);
+    const response = await app.inject({ method: 'POST', url: '/v1/entities/lookup', payload: { sourceId: 'demo', ref: { entityType: 'phone', stableId: token }, mask: false } });
+    await app.close();
+    expect(response.statusCode).toBe(200);
+    expect(response.body).not.toContain('555-0100');
+    expect(response.body).toContain('"maskedBy":"policy"');
+  });
+
+  it('is accepted unmasked with no policy', async () => {
+    expect(await lookup(communitySeams().policy, VALUE, false)).toMatchObject({ status: 200 });
+  });
+});
+
+describe('a request the mask cannot raise', () => {
+  const mapping = parseMapping(fileOf(baseSource({ id: 'demo', entities: [{ type: 'widget', label: 'Widget', stable_id: 'widgetId' }], relationships: [] })), 'neburyx.yaml');
+  const executor = () => new TestExecutor(() => Promise.resolve({ status: 'rows' as const, rows: [] }));
+
+  it.each([
+    ['a mask that is not a boolean', { method: 'POST' as const, url: '/v1/entities/lookup', payload: { sourceId: 'demo', ref: { entityType: 'widget', stableId: 'W-1' }, mask: 'yes' } }],
+    ['a repeated query parameter', { method: 'GET' as const, url: '/v1/entities/demo/widget/W-1?mask=true&mask=false' }],
+    ['a query mask that is neither', { method: 'GET' as const, url: '/v1/entities/demo/widget/W-1?mask=yes' }],
+  ])('is refused for %s as before', async (_name, request) => {
+    const reads = executor();
+    const app = await appOf(mapping, switchable(() => true), reads);
+    const response = await app.inject(request);
+    await app.close();
+    expect(response.statusCode).toBe(400);
+    expect(reads.calls).toEqual([]);
+  });
+
+  it('answers nothing when the policy cannot answer', async () => {
+    const down: PolicyProvider = { authorizeSource: () => Promise.resolve({ allowed: true }), decidePerson: () => Promise.reject(new Error('the policy store is down')) };
+    const reads = executor();
+    const app = await appOf(mapping, down, reads);
+    const response = await app.inject({ url: '/v1/entities/demo/widget/W-1' });
+    await app.close();
+    expect(response.statusCode).toBe(500);
+    expect(reads.calls).toEqual([]);
+  });
+});
+
+describe('a search of a person the policy masks', () => {
+  const floored: PolicyProvider = { authorizeSource: () => Promise.resolve({ allowed: true }), decidePerson: () => Promise.resolve({ ...communityDecision(), maskSensitive: true }) };
+  const rows = [widget(1, { ownerName: 'Ivo Lowe' })];
+
+  async function searched(body: Record<string, unknown>, policy?: PolicyProvider) {
+    const { app, executor } = await startSearchApp({ rows, ...(policy === undefined ? {} : { policy }) });
+    const response = await postSearch(app, { sourceId: 'demo', ...body });
+    await app.close();
+    return { status: response.statusCode, body: response.json<Record<string, unknown>>(), statements: executor.calls.map((call) => call.cypher) };
+  }
+
+  it.each([['a name', { text: 'Ivo Lowe' }], ['an identifier', { text: 'W-001' }], ['the typeahead', { text: 'Ivo', typeahead: true }]])('answers a search of %s as a masked one, whatever it asked', async (_name, body) => {
+    const asked = await searched({ ...body, mask: true });
+    const sent = await searched({ ...body, mask: false }, floored);
+    expect(sent.status).toBe(asked.status);
+    expect(sent.statements).toEqual(asked.statements);
+    // the one difference: the answer says the policy masked the values
+    const comparable = (answer: Record<string, unknown>): unknown => JSON.parse(JSON.stringify({ ...answer, elapsedMs: 0 }).replaceAll('"maskedBy":"policy"', '"maskedBy":"request"'));
+    expect(comparable(sent.body)).toEqual(comparable(asked.body));
+    expect(JSON.stringify(sent.body)).not.toContain('Ivo Lowe');
+  });
+});
