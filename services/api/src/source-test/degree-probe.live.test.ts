@@ -32,11 +32,14 @@ const cheap = (entityType: string) => ({ entityType, result: 'cheap', basis: 'de
 
 describe.skipIf(!live)('the degree probe against an Enterprise server', () => {
   const closes: (() => Promise<void>)[] = [];
+  // the gate reports a read or a driver that did not close through its logger only, so what it warns is kept
+  const warnings: object[] = [];
   // the hook also runs when a test ran out of time, and reports every clean-up that failed
   afterAll(async () => {
     const closed = await Promise.allSettled(closes.map((close) => close()));
     const stopped = await Promise.allSettled([stopAllStarted()]);
     const failures = [...closed, ...stopped].flatMap((result) => (result.status === 'rejected' ? [result.reason as unknown] : []));
+    if (warnings.length > 0) failures.push(new Error(`the gate warned: ${JSON.stringify(warnings)}`));
     if (failures.length > 0) throw new AggregateError(failures, 'a cleanup step failed');
   }, 300_000);
 
@@ -46,7 +49,7 @@ describe.skipIf(!live)('the degree probe against an Enterprise server', () => {
       mappingOf(sourceWith('live', { uri: dev.boltUri, database: dev.database, budgets: { timeout_ms: 10000, queue_wait_ms: 5000 }, entities, relationships, auth: { kind: 'basic', username_env: 'NBX_EE_U', password_env: 'NBX_EE_P' } }));
     const gateFor = (user: string, password: string) => {
       const mapping = mappingFor();
-      const parts = createSourceGate({ mapping, env: { NBX_EE_U: user, NBX_EE_P: password }, seams: communitySeams(), logger: { warn: () => undefined } });
+      const parts = createSourceGate({ mapping, env: { NBX_EE_U: user, NBX_EE_P: password }, seams: communitySeams(), logger: { warn: (fields) => void warnings.push(fields) } });
       closes.push(() => parts.close());
       return { mapping, parts };
     };
