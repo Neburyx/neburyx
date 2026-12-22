@@ -70,7 +70,7 @@ const FULL_REF = { sourceId: FUZZ_SOURCE, ...REF };
 const DEFINITION = { anchorType: 'widget', steps: [{ relationshipTypes: ['USES'], direction: 'out', arrivesAt: 'phone', fan: { atLeast: 3 } }] };
 const DERIVED_REF = { sourceId: FUZZ_SOURCE, derived: { ruleId: 'shared-gadget', from: FULL_REF, to: { ...FULL_REF, stableId: 'W-2' } } };
 
-/** The reads of the source a person of either role may make, each sent with `mask` absent, false and true. A case added here joins every sweep of reads. */
+/** The reads of the source, each sent with `mask` absent, false and true; a Viewer is refused the one that opens an investigation. A case added here joins every sweep of reads. */
 export const READ_CASES: readonly { readonly name: string; readonly method: 'GET' | 'POST'; readonly url: string; readonly body?: Readonly<Record<string, unknown>>; readonly shows: boolean }[] = [
   { name: 'entity by path', method: 'GET', url: `/v1/entities/${FUZZ_SOURCE}/widget/W-1`, shows: true },
   { name: 'entity by reference', method: 'POST', url: '/v1/entities/lookup', body: { sourceId: FUZZ_SOURCE, ref: REF }, shows: true },

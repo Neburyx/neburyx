@@ -114,12 +114,13 @@ async function fuzzApp(role: 'investigator' | 'viewer', policy: PolicyProvider) 
   const recorded = recording();
   const sink: AuditSink = { record: (event) => (recorded.events.push(event), Promise.resolve()) };
   const defaults = communitySeams();
-  const person = personOf(role);
+  let person = personOf(role);
   const seams: Partial<Seams> = { policy, principals: { resolve: () => Promise.resolve(person) }, coordinator: watched(defaults.coordinator, recorded.kept), audit: sink, readAudit: sink, privilegedAudit: sink };
   const options: FuzzRigOptions = { mapping: MAPPING, seams, degreeVerdicts: NO_DEGREE_VERDICTS, store: watched(memoryAppStore(), recorded.kept), logLines: recorded.logs, respond: async (call) => (call.templateId.startsWith('degree-preview') ? { status: 'rows', rows: [{ c0: 3, c1: 2 }] } : withSentinels(await respond(call))) };
   const rig = await startFuzzRig(options);
   watchAnswers(rig.app, recorded.answers);
-  return { rig, recorded };
+  const become = (next: 'investigator' | 'viewer'): void => void (person = personOf(next));
+  return { rig, recorded, become };
 }
 
 /** The reads of what the application keeps of an investigation that was opened. */
@@ -159,8 +160,12 @@ const investigatorDrive = once(async () => {
   return { rig, recorded };
 });
 
+/** A Viewer opens no investigation, so the one they read back is one they made before their role changed: the first answer recorded. */
 const viewerDrive = once(async () => {
-  const { rig, recorded } = await fuzzApp('viewer', ROLES);
+  const { rig, recorded, become } = await fuzzApp('investigator', ROLES);
+  const open = READ_CASES.find((read) => read.url === '/v1/investigations');
+  await rig.app.inject({ method: 'POST', url: '/v1/investigations', payload: JSON.stringify(open?.body), headers: { 'content-type': 'application/json' } });
+  become('viewer');
   await sendReadCases(rig.app);
   await sendKeptCases(rig.app, recorded.answers);
   return recorded;
@@ -230,9 +235,10 @@ describe('no output shows a marked value to a person the policy masks', () => {
   it('every read a viewer can make', async () => {
     const recorded = await viewerDrive();
     expect(leaksOf(recorded)).toEqual([]);
-    // every case is served to a viewer, and each that returns properties returns them masked
-    expect(recorded.answers.filter((answer) => answer.status >= 400).map((answer) => `${answer.route} ${answer.status}`)).toEqual([]);
-    for (const read of READ_CASES.filter((entry) => entry.shows)) expect(shownBy(recorded.answers, read.method === 'GET' ? 'GET /v1/entities/:sourceId/:entityType/:stableId' : `${read.method} ${read.url}`), read.name).toBe(true);
+    // every read is served to a viewer, and each that returns properties returns them masked; opening an investigation, which saves one, is refused
+    const asViewer = recorded.answers.slice(1);
+    expect(asViewer.filter((answer) => answer.status >= 400).map((answer) => `${answer.route} ${answer.status}`)).toEqual(Array(3).fill('POST /v1/investigations 403'));
+    for (const read of READ_CASES.filter((entry) => entry.shows && entry.url !== '/v1/investigations')) expect(shownBy(asViewer, read.method === 'GET' ? 'GET /v1/entities/:sourceId/:entityType/:stableId' : `${read.method} ${read.url}`), read.name).toBe(true);
   });
 
   it('every file an export writes, and every answer about it', async () => {
