@@ -59,6 +59,16 @@ async function runFromPreview(page: Page, by: 'keys' | 'pointer'): Promise<void>
   await expect(panel.getByRole('heading', { name: 'Pattern result' })).toBeVisible();
 }
 
+/** Each greyed item outside the first line ends with its reason at the far side of the menu. */
+async function expectReasonsAtTheEnd(menu: Locator): Promise<void> {
+  const items = menu.getByRole('group').getByRole('menuitem');
+  expect(await items.count()).toBeGreaterThan(0);
+  for (const item of await items.all()) {
+    const gap = await item.evaluate((node) => node.getBoundingClientRect().right - (node.lastElementChild?.getBoundingClientRect().right ?? 0));
+    expect(gap).toBeLessThanOrEqual(12);
+  }
+}
+
 /** Each greyed item is reached with the arrow keys, and neither a key nor the pointer makes it do anything. */
 async function tryGreyedItems(page: Page, menu: Locator): Promise<void> {
   const greyed = menu.locator('[role="menuitem"][aria-disabled="true"]');
@@ -101,6 +111,7 @@ test.describe('saved patterns as a Viewer', () => {
     await expect(menu.getByText(NOTE)).toBeVisible();
     await expectInsideViewport(page, { menu }, { bottom: true });
     await expectNoScroll('the menu', menu);
+    await expectReasonsAtTheEnd(menu);
     for (const item of await menu.getByRole('menuitem').all()) await expectContained('a menu item', item, menu);
     await tryGreyedItems(page, menu);
     await page.keyboard.press('Escape');
@@ -164,6 +175,7 @@ test.describe('saved patterns as a Viewer', () => {
     await expect(menu.getByRole('menuitem')).toHaveText(['Run', 'Editnot for Viewers', 'Sharenot for Viewers', 'Deletenot for Viewers']);
     await expectInsideViewport(page, { menu }, { bottom: true });
     await expectNoScroll('the menu', menu);
+    await expectReasonsAtTheEnd(menu);
     await tryGreyedItems(page, menu);
     await page.keyboard.press('Escape');
 

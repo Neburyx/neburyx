@@ -326,6 +326,11 @@
   width: var(--menu-width-row-refused);
 }
 
+.pattern-menu:has(.pattern-menu-muted) > [role='group'] {
+  display: flex;
+  flex-direction: column;
+}
+
 .pattern-menu-muted,
 .pattern-menu-muted .pattern-menu-tag {
   color: var(--color-menu-disabled);
