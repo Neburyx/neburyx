@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openInvestigationResponseSchema, type AuditCounts, type CaseSummarizer, type ProfileExtension, type PrincipalResolver } from '@neburyx/contracts';
+import { openInvestigationResponseSchema, type AuditCounts, type CaseSummarizer, type PolicyProvider, type ProfileExtension, type PrincipalResolver } from '@neburyx/contracts';
 import { stringify } from 'yaml';
 import { buildApp } from '../app.js';
 import { createExportFileStore } from '../exports/store.js';
@@ -132,6 +132,8 @@ export interface ExportRigOptions {
   readonly caseSummarizer?: CaseSummarizer;
   /** Who each request is made by, in place of the one local person. */
   readonly principals?: PrincipalResolver;
+  /** The policy of the application under test, in place of the one that only allows or denies a source. */
+  readonly policy?: PolicyProvider;
   /** The person the application answers for; a role or an id other than the local one. */
   readonly principal?: () => { readonly role?: 'administrator' | 'investigator' | 'viewer'; readonly id?: string };
 }
@@ -183,7 +185,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
   const queued = queuedAudit(stored);
   const defaults = communitySeams();
   const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'privilegedAudit' | 'readAudit'> = {
-    policy: { authorizeSource: () => Promise.resolve(options.deny?.() === true ? { allowed: false, reason: 'no' } : { allowed: true }) },
+    policy: options.policy ?? { authorizeSource: () => Promise.resolve(options.deny?.() === true ? { allowed: false, reason: 'no' } : { allowed: true }) },
     coordinator: defaults.coordinator,
     audit: options.auditMember ?? (options.directAudit === true ? stored : queued.audit),
     privilegedAudit: stored,

@@ -1,6 +1,6 @@
 import { SUMMARY_TOKEN_LIFETIME_MS } from '@neburyx/contracts';
 import { useEffect, useRef, useState } from 'react';
-import { UNAVAILABLE_REASON } from '../ai/copy.js';
+import { ROLE_REASON, UNAVAILABLE_REASON } from '../ai/copy.js';
 import { useAiAvailabilityWhenProvided } from '../shell/shell-data.js';
 import { useClientState } from '../state/context.js';
 import { createStore, useStoreSelector } from '../state/store.js';
@@ -19,7 +19,8 @@ export type SummaryOption = { readonly kind: 'disabled'; readonly reason: string
  */
 export function useSummaryOption(format: PictureFormat, now: () => number = Date.now): SummaryOption {
   const state = useClientState();
-  const available = useAiAvailabilityWhenProvided('summary') === 'available';
+  const availability = useAiAvailabilityWhenProvided('summary');
+  const available = availability === 'available';
   const session = useStoreSelector(summarySessionOf(state) ?? NO_SESSION, (held) => held);
   const investigationId = useStoreSelector(state.investigation, (held) => held.id);
   const arrivedAt = session.draft?.arrivedAt;
@@ -33,7 +34,7 @@ export function useSummaryOption(format: PictureFormat, now: () => number = Date
     const timer = setTimeout(() => tick((count) => count + 1), left + 5);
     return () => clearTimeout(timer);
   }, [arrivedAt]);
-  if (!available) return { kind: 'disabled', reason: UNAVAILABLE_REASON };
+  if (!available) return { kind: 'disabled', reason: availability === 'locked' ? ROLE_REASON : UNAVAILABLE_REASON };
   const { draft } = session;
   if (draft === undefined || session.investigationId !== investigationId || investigationId === null) return { kind: 'disabled', reason: SUMMARY_NO_DRAFT };
   if (format === 'png') return { kind: 'disabled', reason: SUMMARY_NOT_FOR_PICTURE };

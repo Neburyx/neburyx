@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AuditEvent, AuditSink, RecordJob } from '@neburyx/contracts';
+import type { AuditEvent, AuditSink, PolicyProvider, PrincipalResolver, RecordJob } from '@neburyx/contracts';
 import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantPendingStore, createMemoryAssistantRunStore, createMemoryAssistantThreadStore, createMemorySummaryRunStore } from '@neburyx/ee-ask';
 import { createEventQueue } from '../audit/queue.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
@@ -148,12 +148,16 @@ export interface DeliveryRigOptions {
   readonly maxSteps?: number;
   /** The application's own queue, as the extension's counter of an event it could not build; absent, a queue that takes everything. */
   readonly queued?: AuditSink;
+  /** Who each request is made by, and the policy that judges them. */
+  readonly principals?: PrincipalResolver;
+  readonly policy?: PolicyProvider;
 }
 
 /** The real application, mounted through the real profile mount with the real enterprise extension (Ask, the summary and the assistant on), a stub provider, and the writer the test gives as the durable writer of the extension. */
 export async function startDeliveryRig(writer: { readonly sink: AuditSink }, options: DeliveryRigOptions = {}) {
   const stub = await startModelStub();
   const threads = createMemoryAssistantThreadStore();
+  const askRuns: unknown[] = [];
   const extension = createEnterpriseExtension({
     checks: createInlineCheckRunner(),
     modelBaseUrl: stub.url,
@@ -161,7 +165,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     assistantThreadStore: () => threads,
     assistantPendingStore: () => createMemoryAssistantPendingStore(),
     summaryRunStore: () => createMemorySummaryRunStore(),
-    runStore: () => ({ record: async () => undefined, close: async () => undefined }),
+    runStore: () => ({ record: async (run: unknown) => void askRuns.push(run), close: async () => undefined }),
   });
   const configured = await extension.configure?.(
     {},
@@ -187,6 +191,8 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     extension,
     previewOn: true,
     directAudit: true,
+    ...(options.principals === undefined ? {} : { principals: options.principals }),
+    ...(options.policy === undefined ? {} : { policy: options.policy }),
     links: ['L-1'],
     widgets: ['W-1', 'W-2'],
     fileQueries: fileQueryDepsOf(() => extension.askFolder()),
@@ -201,6 +207,9 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
   return {
     app: rig.app,
     stub,
+    events: rig.events,
+    executor: rig.executor,
+    askRuns,
     investigationId: investigation.id,
     post,
     get,

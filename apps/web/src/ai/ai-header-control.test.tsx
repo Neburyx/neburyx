@@ -119,6 +119,57 @@ describe('Ask and Summarize in the header', () => {
   });
 });
 
+describe('Ask and Summarize for a person whose role may not use AI features', () => {
+  const ROLE = 'AI features are not available to your role.';
+  const viewer = me({ capabilities: ['explore'], principal: { id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', displayName: 'Synthetic Person', role: 'viewer' } });
+
+  it.each([
+    ['available', aiStatus({ ask: true, summary: true })],
+    ['switched off or without a provider', AI_STATUS_NONE],
+  ])('are dimmed with the role as the reason where the features are %s', async (_label, status) => {
+    draw(clientWith({ me: viewer, sources: [], aiStatus: status }));
+    const ask = await screen.findByRole('button', { name: 'Ask', description: ROLE });
+    expect(ask.getAttribute('aria-disabled')).toBe('true');
+    expect(ask.getAttribute('title')).toBe(ROLE);
+    expect(ask.querySelector('svg rect')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Summarize', description: ROLE }).getAttribute('aria-disabled')).toBe('true');
+    await userEvent.setup().tab();
+    expect(document.activeElement).toBe(ask);
+  });
+
+  it('run nothing by click, Enter or Space, even with a handler registered, and say why', async () => {
+    const actions = createAiActions();
+    const handler = vi.fn();
+    actions.register('ask', handler);
+    draw(clientWith({ me: viewer, sources: [], aiStatus: aiStatus({ ask: true, summary: true }) }), actions);
+    const user = userEvent.setup();
+    const ask = await screen.findByRole('button', { name: 'Ask' });
+    await user.click(ask);
+    ask.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(handler).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('status').map((status) => status.textContent)).toContain(ROLE);
+  });
+
+  it('draw nothing until who the person is has answered, and stay dimmed with no handler run when that read failed', async () => {
+    const waiting = clientWith({ sources: [], aiStatus: aiStatus({ ask: true, summary: true }) });
+    waiting.getMe = () => new Promise(() => undefined);
+    draw(waiting);
+    await act(async () => undefined);
+    expect(screen.queryByRole('button')).toBeNull();
+    cleanup();
+    const actions = createAiActions();
+    const handler = vi.fn();
+    actions.register('ask', handler);
+    draw(clientWith({ sources: [], aiStatus: aiStatus({ ask: true, summary: true }) }), actions);
+    const ask = await screen.findByRole('button', { name: 'Ask' });
+    await userEvent.setup().click(ask);
+    expect(ask.getAttribute('aria-disabled')).toBe('true');
+    expect(handler).not.toHaveBeenCalled();
+  });
+});
+
 describe('the Ask control while its panel is open', () => {
   it('is drawn active and says it is expanded, and goes back when the panel closes; Summarize follows its own panel', async () => {
     const state = createClientState();

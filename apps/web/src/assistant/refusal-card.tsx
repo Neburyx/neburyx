@@ -19,7 +19,7 @@ function SummarizeChip() {
   const handlers = useAiActions();
   const handler = useStoreSelector(handlers.view, (held) => held.get('summarize'));
   const reasonId = useId();
-  if (availability === 'pending' || handler === undefined) return null;
+  if (availability === 'pending' || availability === 'locked' || availability === 'unknown' || handler === undefined) return null;
   if (availability === 'unavailable') {
     return (
       <>

@@ -419,6 +419,8 @@ export interface ExtensionRoute {
   readonly method: ExtensionRouteMethod;
   readonly url: string;
   readonly permission: ExtensionRoutePermission;
+  /** The capability a person needs to call the route; the application refuses anyone without it before the handler runs. Every route of an AI feature declares `ai`. */
+  readonly capability?: 'ai';
   /** The largest request body in bytes this route takes; absent, the application's default applies. */
   readonly bodyLimit?: number;
   /** A `GET` that can change stored data or files: with a session it asks for the session's proof, as a change does. */

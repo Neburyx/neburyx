@@ -230,6 +230,12 @@ describe('buildOpenApiDocument', () => {
     }
   });
 
+  it('declares the refusal of a role that may not use AI features on the operations of AI features alone', () => {
+    const paths = buildOpenApiDocument().paths as Record<string, Record<string, { responses: Record<string, { description?: string }> }>>;
+    const declaring = Object.entries(paths).filter(([, methods]) => Object.values(methods).every((operation) => operation.responses['403']?.description?.includes('role-not-allowed') === true));
+    expect(declaring.map(([path]) => path).sort()).toEqual(['/v1/ask', '/v1/ask/continue']);
+  });
+
   it('declares the refusal of a request that names nobody on every operation but the probes and the sign-in facts', () => {
     const paths = buildOpenApiDocument().paths as Record<string, Record<string, { responses: Record<string, unknown> }>>;
     for (const [path, methods] of Object.entries(paths)) {

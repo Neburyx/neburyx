@@ -14,6 +14,7 @@ import Fastify, {
 import { setMaxListeners } from 'node:events';
 import { AppError, RequestCancelled, codeForFailure, detailsOf, errorResponse, errorStatus } from './errors.js';
 import { localPrincipalResolver, principalOf, resolvePrincipals } from './identity/request-principal.js';
+import { AI_ROUTE_CAPABILITY } from './identity/ai-capability.js';
 import { enforceRouteCapabilities } from './identity/route-capabilities.js';
 import { createRequestIdentity, PROOF_HEADER, type RequestIdentity } from './identity/request-checks.js';
 import type { ServerSettings } from './identity/server-settings.js';
@@ -523,13 +524,13 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   // the assistant answers that it is not available while no AI code is loaded for it (no provider, or every AI feature off, the extension loaded for the agent alone or not at all); with the code loaded its own route answers
   if (options.extension === undefined || options.agentOnly === true) {
-    app.post('/v1/assistant/turns', { config: { permission: 'principal' } }, async () => {
+    app.post('/v1/assistant/turns', { config: { permission: 'principal', capability: AI_ROUTE_CAPABILITY } }, async () => {
       throw new AppError('ACCESS_DENIED', { reason: 'ai-off' });
     });
-    app.get('/v1/assistant/investigations/:id/thread', { exposeHeadRoute: false, config: { permission: 'principal' } }, async () => {
+    app.get('/v1/assistant/investigations/:id/thread', { exposeHeadRoute: false, config: { permission: 'principal', capability: AI_ROUTE_CAPABILITY } }, async () => {
       throw new AppError('ACCESS_DENIED', { reason: 'ai-off' });
     });
-    app.post('/v1/assistant/investigations/:id/thread/clear', { config: { permission: 'principal' } }, async () => {
+    app.post('/v1/assistant/investigations/:id/thread/clear', { config: { permission: 'principal', capability: AI_ROUTE_CAPABILITY } }, async () => {
       throw new AppError('ACCESS_DENIED', { reason: 'ai-off' });
     });
   }

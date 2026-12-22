@@ -3,7 +3,7 @@ import { useAiAvailabilityWhenProvided, type AiFeature } from '../shell/shell-da
 import { useClientStateWhenProvided } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { useAiActions, type AiActionName } from './ai-actions.js';
-import { AI_LABELS, UNAVAILABLE_REASON, notAvailableText } from './copy.js';
+import { AI_LABELS, ROLE_REASON, UNAVAILABLE_REASON, notAvailableText } from './copy.js';
 
 function Chat() {
   return (
@@ -40,7 +40,7 @@ function usePanelOpen(action: AiActionName): boolean {
 
 const FEATURE_OF: Readonly<Record<AiActionName, AiFeature>> = { ask: 'ask', assistant: 'assistant', summarize: 'summary', notes: 'summary' };
 
-/** The Ask or Summarize control of the header bar: the available one when the status of the AI features says the feature is, dimmed with the reason when it says no or its read failed, and nothing while that answer is not here. Activating it never sends a request: it runs the handler registered for the action. */
+/** The Ask or Summarize control of the header bar: the available one when the feature is available to this person, dimmed with the reason when it is not or their role may not use it, and nothing while that answer is not here. Activating it never sends a request: it runs the handler registered for the action. */
 export function AiHeaderControl({ action }: { readonly action: AiActionName }) {
   const availability = useAiAvailabilityWhenProvided(FEATURE_OF[action]);
   const handlers = useAiActions();
@@ -50,7 +50,9 @@ export function AiHeaderControl({ action }: { readonly action: AiActionName }) {
   const reasonId = useId();
   if (availability === 'pending') return null;
   const label = AI_LABELS[action];
-  if (availability === 'unavailable') {
+  if (availability !== 'available') {
+    const locked = availability === 'locked';
+    const reason = locked ? ROLE_REASON : UNAVAILABLE_REASON;
     return (
       <span className="header-ai-wrap" onBlur={() => setNote(undefined)} onKeyDown={(event) => (event.key === 'Escape' ? setNote(undefined) : undefined)}>
         <button
@@ -58,21 +60,22 @@ export function AiHeaderControl({ action }: { readonly action: AiActionName }) {
           className="header-ai header-ai-unavailable"
           aria-disabled="true"
           aria-describedby={reasonId}
-          title={UNAVAILABLE_REASON}
+          title={reason}
           onClick={(event) => {
             event.preventDefault();
-            if (action === 'assistant' && handler !== undefined) {
+            // the panel of an unavailable assistant says so itself; a person who is locked out, or unread, gets no panel
+            if (action === 'assistant' && availability === 'unavailable' && handler !== undefined) {
               handler();
               return;
             }
-            setNote(UNAVAILABLE_REASON);
+            setNote(reason);
           }}
         >
           {action === 'assistant' ? <Chat /> : <Sparkle />}
           {label}
         </button>
         <span id={reasonId} className="visually-hidden">
-          {UNAVAILABLE_REASON}
+          {reason}
         </span>
         <span role="status" className={note === undefined ? 'visually-hidden' : 'header-ai-note'}>
           {note ?? ''}

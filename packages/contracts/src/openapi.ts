@@ -104,6 +104,9 @@ const jsonBody = (name: string): Record<string, unknown> => ({
 const PUBLIC_PATHS: ReadonlySet<string> = new Set(['/healthz', '/readyz', '/v1/auth/sign-in', '/v1/auth/oidc/login', '/v1/auth/oidc/callback', '/v1/auth/oidc/logout', '/v1/auth/local/links/redeem', '/v1/auth/local/login', '/v1/auth/local/mfa']);
 const ROLELESS_PATHS: ReadonlySet<string> = new Set(['/v1/me', '/v1/auth/logout']);
 const NO_ROLE_DENIAL = 'The person has no role (ACCESS_DENIED)';
+/** The paths of AI features: a person whose role may not use them is refused before the request is read. */
+const AI_PATHS: ReadonlySet<string> = new Set(['/v1/ask', '/v1/ask/continue']);
+const AI_ROLE_DENIAL = 'The person\'s role may not use AI features (ACCESS_DENIED with the reason role-not-allowed)';
 const PROOF_DENIAL = 'With a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)';
 const PROOF_HEADERS = { 'x-neburyx-proof': { description: 'With a sign-in mode: the proof of the cookie the browser holds, which it sends back in the header of the same name', schema: { type: 'string' } } };
 
@@ -119,7 +122,8 @@ function withRefusals(paths: Readonly<Record<string, unknown>>): Readonly<Record
     const { responses, ...rest } = operationSchema.parse(operation);
     const nobody = { description: 'The request names nobody (UNAUTHENTICATED)', content: jsonBody('ErrorResponse') };
     // an operation that says more about its 401 keeps its own words
-    return { ...rest, responses: { ...responses, '401': responses['401'] ?? nobody, '403': alsoDenied(ROLELESS_PATHS.has(path) ? responses['403'] : alsoDenied(responses['403'], NO_ROLE_DENIAL), PROOF_DENIAL) } };
+    const own = AI_PATHS.has(path) ? alsoDenied(responses['403'], AI_ROLE_DENIAL) : responses['403'];
+    return { ...rest, responses: { ...responses, '401': responses['401'] ?? nobody, '403': alsoDenied(ROLELESS_PATHS.has(path) ? own : alsoDenied(own, NO_ROLE_DENIAL), PROOF_DENIAL) } };
   };
   return Object.fromEntries(Object.entries(paths).map(([path, methods]) => [path, PUBLIC_PATHS.has(path) ? methods : Object.fromEntries(Object.entries(z.record(z.string(), z.unknown()).parse(methods)).map(([method, operation]) => [method, refused(path, operation)]))]));
 }

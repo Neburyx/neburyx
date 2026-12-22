@@ -268,8 +268,8 @@ export type AssistantStepAuditDetail = z.infer<typeof assistantStepAuditDetailSc
 const threadClearAuditDetailSchema = z.strictObject({ cleared: z.boolean() });
 type ThreadClearAuditDetail = z.infer<typeof threadClearAuditDetailSchema>;
 
-/** Why a call to an AI route was refused, as the event `ai.route_refused` records it: the feature is switched off, or the routes are mounted while no AI provider is configured. */
-const AI_ROUTE_REFUSAL_REASONS = ['ai-off', 'no-provider'] as const;
+/** Why a call to an AI route was refused, as the event `ai.route_refused` records it: the feature is switched off, the routes are mounted while no AI provider is configured, or the person's role may not use AI features. */
+const AI_ROUTE_REFUSAL_REASONS = ['ai-off', 'no-provider', 'role-not-allowed'] as const;
 
 /** How many property values and titles a read returned cut or left out, and the byte limit that applied (the source's `max_value_bytes`); never a key, a value or a text. A read that cut nothing has none. */
 const valuesCutSchema = z.strictObject({ values: z.number().int().positive(), limit: z.number().int().positive() });

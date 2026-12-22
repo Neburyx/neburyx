@@ -1594,7 +1594,7 @@
                 }
               }
             },
-            "description": "The feature of the route group is switched off: ACCESS_DENIED with the reason ai-off; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The feature of the route group is switched off: ACCESS_DENIED with the reason ai-off; or the person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The source is not configured or not the caller's: NOT_FOUND",
@@ -1723,7 +1723,7 @@
                 }
               }
             },
-            "description": "The feature of the route group is switched off: ACCESS_DENIED with the reason ai-off; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The feature of the route group is switched off: ACCESS_DENIED with the reason ai-off; or the person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The source is not configured or not the caller's: NOT_FOUND",
@@ -35083,6 +35083,48 @@
                       "reason": {
                         "type": "string",
                         "const": "ai-off"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "ACCESS_DENIED"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "AI features are not available to your role."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "role-not-allowed"
                       }
                     },
                     "required": [

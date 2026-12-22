@@ -409,6 +409,7 @@ export function createAskQuestionRoute(options: QuestionRouteOptions): Extension
     method: 'POST',
     url: ASK_QUESTION_URL,
     permission: 'principal',
+    capability: 'ai',
     requestSchema: askQuestionRequestSchema,
     responseSchema: askAnswerSchema,
     async handler(request) {
@@ -461,6 +462,7 @@ export function createAskContinueRoute(options: QuestionRouteOptions): Extension
     method: 'POST',
     url: ASK_CONTINUE_URL,
     permission: 'principal',
+    capability: 'ai',
     requestSchema: askContinueRequestSchema,
     responseSchema: askAnswerSchema,
     async handler(request) {

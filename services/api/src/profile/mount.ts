@@ -7,6 +7,7 @@ import { AppError, RequestCancelled, errorResponse, errorStatus } from '../error
 import { replayDelivery } from '../audit/delivery.js';
 import { principalOf } from '../identity/request-principal.js';
 import { IDEMPOTENT_REPLAY_HEADER, fingerprintOf, idempotencyKeyOf, runOnce } from '../exports/idempotency.js';
+import { AI_ROUTE_CAPABILITY } from '../identity/ai-capability.js';
 import { communityAskClassifier, communityCaseSummarizer } from '../seams/community-seams.js';
 import type { PolicyProvider, Principal } from '../seams/seams.js';
 import { createStreamWriter, wantsStream } from './stream.js';
@@ -115,7 +116,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
         url: route.url,
         exposeHeadRoute: false,
         ...(route.bodyLimit === undefined ? {} : { bodyLimit: route.bodyLimit }),
-        config: { permission: route.permission, ...(route.changesOnRead === true ? { changesOnRead: true as const } : {}) },
+        config: { permission: route.permission, ...(route.changesOnRead === true ? { changesOnRead: true as const } : {}), ...(route.capability === undefined ? {} : { capability: AI_ROUTE_CAPABILITY }) },
         handler: async (request, replyOut) => {
           const principal = principalOf(request);
           let body: unknown;

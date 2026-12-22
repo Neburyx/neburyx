@@ -99,11 +99,20 @@ export function usePrincipalIdWhenProvided(): string | undefined {
 
 export type AiFeature = 'ask' | 'summary' | 'assistant';
 
-/** What the status of the AI features says of one feature: `pending` while the answer is not here, `unavailable` when it says no or the read failed, and on a page without shell data. */
-export type AiAvailability = 'pending' | 'available' | 'unavailable';
+/** What one AI feature is to this person: `pending` while who they are or the status of the features is not here, `locked` when their role may not use AI features, `unknown` when who they are could not be read, `unavailable` when the status says no or its read failed, and on a page without shell data. */
+export type AiAvailability = 'pending' | 'available' | 'unavailable' | 'locked' | 'unknown';
+
+/** What the person's own capabilities decide before the deployment's status does; nothing when they may use AI features. */
+function personGateOf(data: ShellData): AiAvailability | undefined {
+  const me = answeredData(data.me);
+  if (me === undefined) return retainedFailure(data.me) === undefined ? 'pending' : 'unknown';
+  return me.capabilities.includes('ai') ? undefined : 'locked';
+}
 
 function aiAvailabilityOf(data: ShellData | undefined, feature: AiFeature): AiAvailability {
   if (data === undefined) return 'unavailable';
+  const gate = personGateOf(data);
+  if (gate !== undefined) return gate;
   const status = answeredData(data.aiStatus);
   if (status === undefined) return retainedFailure(data.aiStatus) === undefined ? 'pending' : 'unavailable';
   return status[feature].available ? 'available' : 'unavailable';
@@ -114,12 +123,12 @@ export function useAiAvailabilityWhenProvided(feature: AiFeature): AiAvailabilit
   return useStoreSelector<ShellData | undefined, AiAvailability>(store ?? NO_ONE, (data) => aiAvailabilityOf(data, feature));
 }
 
-/** What the status of the AI features says of the agent: `pending` while the answer is not here, `unavailable` when it says no, says nothing of the agent (an older server), or its read failed. */
+/** What the agent is to this person: as for a feature, and `unavailable` when the status says nothing of the agent (an older server). A person whose role may not use it is `locked` only where the deployment has the agent. */
 function agentAvailabilityOf(data: ShellData | undefined): AiAvailability {
   if (data === undefined) return 'unavailable';
   const status = answeredData(data.aiStatus);
   if (status === undefined) return retainedFailure(data.aiStatus) === undefined ? 'pending' : 'unavailable';
-  return status.agent?.available === true ? 'available' : 'unavailable';
+  return status.agent?.available === true ? (personGateOf(data) ?? 'available') : 'unavailable';
 }
 
 export function useAgentAvailabilityWhenProvided(): AiAvailability {
