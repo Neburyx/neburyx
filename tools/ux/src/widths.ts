@@ -22,6 +22,7 @@ export const WIDTH_DEPENDENT: readonly string[] = [
   'new-chat.spec.ts',
   'compare.spec.ts',
   'evidence-packs-tab.spec.ts',
+  'viewer-workspace.spec.ts',
   'export-pack.spec.ts',
   'evidence.spec.ts',
   'expand-filters.spec.ts',

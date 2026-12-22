@@ -84,7 +84,7 @@ async function seeded(): Promise<{ readonly store: MemoryAppStore; readonly demo
   for (const sourceId of ['demo', 'other']) {
     const state = createClientState();
     const opened = await openEntity(before.client, state, { sourceId, entity: { sourceId, entityType: 'hub', stableId: 'H-1' }, caseRef: `CASE-${sourceId}` }, CONTEXT);
-    if (opened.kind !== 'shown') throw new Error('the investigation was not opened');
+    if (opened.kind !== 'shown' || opened.id === null) throw new Error('the investigation was not opened');
     ids.push(opened.id);
   }
   await before.close();

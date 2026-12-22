@@ -37,12 +37,12 @@ export interface Held {
   readonly undo: () => Promise<void>;
 }
 
-/** The person is a Viewer, by answering `/v1/me` with that role; `undo` removes the route. */
+/** The person is a Viewer, by answering `/v1/me` with that role and what it may do; `undo` removes the route. */
 export async function asViewer(page: Page): Promise<Held> {
   const handler = async (route: Route): Promise<void> => {
     const answered = await route.fetch();
     const body = meResponseSchema.parse(await answered.json());
-    await route.fulfill({ response: answered, json: { ...body, principal: { ...body.principal, role: 'viewer' } } });
+    await route.fulfill({ response: answered, json: { ...body, principal: { ...body.principal, role: 'viewer' }, capabilities: ['explore'] } });
   };
   await page.route('**/v1/me', handler);
   return { undo: () => page.unroute('**/v1/me', handler) };

@@ -9,7 +9,7 @@ import { createSavedPatterns } from './support-saved-patterns.ts';
 import { createServed, type Served } from './support-served.ts';
 import { coverageOf, derivedNeighborsOf, isFixtureName, makeFixture, previewOf, readableEdgesOf, type Fixture, type FixtureName } from './support-fixtures.ts';
 import { tableFileOf } from './support-table-export.ts';
-import { coverageRequestSchema, degreePreviewRequestSchema, derivedNeighborsRequestSchema, exportRequestSchema, sourceProfileSchema, IDEMPOTENCY_KEY_PATTERN, deleteViewRequestSchema, restoreInvestigationRequestSchema, DEFAULT_INVESTIGATION_LIST_LIMIT, DEFAULT_VIEW_PAGE, MAX_INVESTIGATION_LIST_LIMIT, MAX_VIEW_PAGE, viewListQuerySchema, parseEdgeRefSegment, renameRequestSchema, renameViewRequestSchema, saveViewRequestSchema, statusChangeRequestSchema, investigationListCountsSchema, nodeSchema, investigationListQuerySchema, type Investigation, type LastTest, openInvestigationRequestSchema, SEARCH_GROUP_CAP, searchMoreRequestSchema, searchMoreResultSchema, searchRequestSchema, searchResultSchema, type SourceSummary, sourceSummaryFieldsSchema, sourceSummarySchema, type SourceTestReport, type EdgeReadRef, type ElementRef, valueOfPathSegment } from '@neburyx/contracts';
+import { coverageRequestSchema, degreePreviewRequestSchema, derivedNeighborsRequestSchema, exportRequestSchema, sourceProfileSchema, IDEMPOTENCY_KEY_PATTERN, deleteViewRequestSchema, restoreInvestigationRequestSchema, DEFAULT_INVESTIGATION_LIST_LIMIT, DEFAULT_VIEW_PAGE, MAX_INVESTIGATION_LIST_LIMIT, MAX_VIEW_PAGE, viewListQuerySchema, parseEdgeRefSegment, renameRequestSchema, renameViewRequestSchema, saveViewRequestSchema, statusChangeRequestSchema, investigationListCountsSchema, nodeSchema, investigationListQuerySchema, type Investigation, type LastTest, entityLookupRequestSchema, openInvestigationRequestSchema, SEARCH_GROUP_CAP, searchMoreRequestSchema, searchMoreResultSchema, searchRequestSchema, searchResultSchema, type SourceSummary, sourceSummaryFieldsSchema, sourceSummarySchema, type SourceTestReport, type EdgeReadRef, type ElementRef, valueOfPathSegment } from '@neburyx/contracts';
 
 interface SupportProfile {
   readonly sourceId: string;
@@ -811,6 +811,22 @@ function createInvestigations(options: SupportServerOptions, served: Served, fix
       }
       json(response, 200, {});
     },
+    /** One entity, for a page that makes no investigation of it. */
+    lookup(body: unknown, response: ServerResponse): void {
+      const parsed = entityLookupRequestSchema.safeParse(body);
+      if (!parsed.success) return json(response, 400, INVALID);
+      const asked = parsed.data;
+      const { entityType } = 'ref' in asked ? asked.ref : asked.value;
+      const stableId = 'ref' in asked ? asked.ref.stableId : asked.value.value;
+      const { sourceId } = asked;
+      if (!readable(sourceId)) return json(response, 404, NOT_FOUND);
+      if (typesOf.get(sourceId)?.has(entityType) !== true) return json(response, 400, INVALID);
+      if (!exists(sourceId, entityType, stableId)) return json(response, 404, NOT_FOUND);
+      const node = answered(sourceId, entityType, stableId, asked.mask === true);
+      served.clear();
+      served.added(asked.mask === true, [node]);
+      json(response, 200, node);
+    },
     open(body: unknown, response: ServerResponse): void {
       const parsed = openInvestigationRequestSchema.safeParse(body);
       if (!parsed.success) return json(response, 400, INVALID);
@@ -1139,6 +1155,7 @@ export function createSupportServer(options: SupportServerOptions): Server {
       }
       const isApi = path === API_PREFIX || path.startsWith(`${API_PREFIX}/`) || PROBE_PATHS.has(path);
       if (request.method === 'POST' && path === '/v1/investigations') return investigations.open(await bodyOf(request), response);
+      if (request.method === 'POST' && path === '/v1/entities/lookup') return investigations.lookup(await bodyOf(request), response);
       if (request.method === 'POST' && path === '/v1/graph/read-refs') return investigations.readRefs(await bodyOf(request), response);
       if (request.method === 'POST' && path === '/v1/graph/preview-expansion') {
         const asked = degreePreviewRequestSchema.safeParse(await bodyOf(request));
