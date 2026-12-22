@@ -20,7 +20,7 @@ The audit table `audit_events` is a table partitioned by month. This page says h
 
 ## Seals
 
-A seal fixes the events of one window of time so that an event cannot be changed, removed or added there without the chain of seals no longer matching. Seals are written only when a sign-in mode is set (`auth.mode` in the mapping file): the job that writes them is loaded with the sign-in code, and with no mode there is no seal and nothing here applies. The command that checks a chain, `neburyx verify-audit`, is a later feature; until it exists, the checks a person can make by hand are the ones at the end of this section.
+A seal fixes the events of one window of time so that an event cannot be changed, removed or added there without the chain of seals no longer matching. Seals are written only when a sign-in mode is set (`auth.mode` in the mapping file): the job that writes them is loaded with the sign-in code, and with no mode there is no seal and nothing here applies. The command `neburyx verify-audit` checks a chain; see [Checking the trail](#checking-the-trail).
 
 **Windows.** A window is five minutes of UTC time aligned to the epoch (00:00 to 00:05, 00:05 to 00:10, and so on), from its start up to but not including its end. The first seal is the window that holds the earliest event. After it, every window that has ended on the database's clock is sealed in order, with no gap, and a window with no event is sealed too. A job runs when the API starts and every minute, so a window is sealed within about a minute of its end; it seals at most 288 windows (one day) in a run, in writes of 12, and a start over a long history takes several runs.
 
@@ -45,7 +45,86 @@ Their `events_hash` is `3279e6b7d7a4e06d2402f4130b39592ca2a4512d2ccdbf515e9e8df4
 
 **How the sealer and the writers share the table.** An append takes a shared advisory lock, reads the database clock and then inserts. The sealer takes the same lock exclusively for a few statements twice in a run: first to read the clock (every event stamped before that moment has been committed or rolled back, and every later one is stamped after it), and again to check that no window changed since it was read and to write the seals. Reading, hashing and signing the events happen with no lock held. The sealer asks for the lock with a limit of 50 ms and asks again up to 5 times, so a writer that holds the lock for longer is never made to wait for it; a run that cannot get the lock fails and the next one tries again. Once a seal is written, an event that would fall in a sealed window is refused (`AU001`). An append whose clock reads exactly the end of the window that was just sealed is refused too, a case of about one in 300 million. A window that changed after it was read (a clock that stepped back) is not sealed; the run fails and a later run, once the clock has passed the end of the window, seals it with the new event.
 
-**What a person can check by hand today.** That `seq` runs from 1 without a gap and each `window_start` is the `window_end` before it; that each `prev_seal_hash` is the `seal_hash` of the seal before it; that each `event_count` equals the number of events in its window; and that the `sealHash` of each log line equals the `seal_hash` of the seal with that `seq`.
+**What the check makes.** That `seq` runs from 1 without a gap and each `window_start` is the `window_end` before it; that each `prev_seal_hash` is the `seal_hash` of the seal before it; that each `event_count` and `events_hash` are those of the events now in its window; and that the `sealHash` of each log line equals the `seal_hash` of the seal with that `seq`. `neburyx verify-audit` makes all of them; a person can make them by hand with the format above.
+
+## Checking the trail
+
+```text
+neburyx verify-audit [--from <time>] [--to <time>] [--public-key <key-file>]... [--log <log-file>]...
+```
+
+The command recomputes the seals and reports the first seal that does not match. It works on the database named by `DATABASE_URL`, the connection string of the application login, which needs no more than it has; the configuration file is not read and the API need not be running. It opens one connection, reads in one read-only snapshot, writes nothing (no row, not even an audit event) and closes the connection when it ends. The snapshot starts with a share lock on `audit_events`, so a partition cannot be dropped under a run; a drop of a partition therefore waits for the check, and while it waits it holds back the writes of events. Drop a partition with a `lock_timeout` below 200 ms (the limit `audit_append` has itself), so that a drop that has to wait gives up and is tried again after the check: a drop that waits longer than that makes the writes of events fail closed.
+
+| Flag | Meaning |
+|---|---|
+| `--from <time>` | Check the seals whose window ends after this time. Without it, or with a time at or before 1970, from the first seal, which must then be seal 1. |
+| `--to <time>` | Check the seals whose window ends at or before this time. Without it, to the last seal. |
+| `--public-key <key-file>` | An Ed25519 public key in PEM form (`BEGIN PUBLIC KEY`; a private key or a certificate is refused) that made the signatures; up to 16, repeated, and a signature is valid when any of them made it. Give every key that has been in use. The file must be a regular file of up to 64 KiB. |
+| `--log <log-file>` | A regular file of the application log, read for the `audit.seal` lines; up to 16, repeated. A line may have text before its first `{`, as a compose log has, and a line over 64 KiB is not read. A compressed file is not decoded, so it holds no line. |
+
+The seals are signed with the evidence-pack signing key (see [Evidence packs](evidence-packs.md)). Its public key comes from the private key file: `openssl pkey -in <private-key-file> -pubout -out <public-key-file>`.
+
+With `--public-key`, every seal in the range must carry a signature that one of the keys made, and with `--log`, every seal in the range must have been logged: a seal from before the key was configured, or from a log that was rotated away, reads as `signature-missing` or `anchor-missing`. Choose `--from` after them, or leave the option out for that check.
+
+A time is `YYYY-MM-DD` (midnight UTC) or `YYYY-MM-DDTHH:MM:SS[.ffffff]Z`, always UTC. A time is in the years 0001 to 9999; one outside them is refused. `--from` must be before `--to`. (A library caller that gives a range whose start is not before its end gets no seal in it.)
+
+| Exit | Meaning |
+|---|---|
+| `0` | Verified. The report says what was and was not checked. |
+| `1` | A mismatch. The output names the seal and what is wrong. |
+| `2` | Not checked: a wrong argument, a file that cannot be read, a key that is not an Ed25519 public key, a database that cannot be reached or read, or no seal in the range. The message is on the error stream and holds no address, login, value or text of the database. |
+
+A run that passes:
+
+```text
+PASS
+range: seal 1 to seal 288 (288 seals)
+chain: ok
+events: checked against 288 seals
+months not kept: none
+signatures: checked on 288 seals
+anchors: matched 288 seals
+```
+
+In a run that passes, `months not kept` names the months whose events could not be read because their partition was dropped, and a line says when the range starts after seal 1. A run that finds an altered event:
+
+```text
+FAIL
+  seal 12 (window 2026-12-15T10:00:00.000000Z to 2026-12-15T10:05:00.000000Z): events-changed: the events of the window were changed after they were sealed (sealed 4, found 4)
+seals checked before the first finding: 11
+```
+
+Seals are read in the order of `seq`, 500 at a time, and the events of a window 2,000 at a time. The run stops at the first seal with a finding and reports every finding of that seal (chain, events, signature and log). Seals are read in one snapshot; the logs are read before it, so a seal written after the logs were copied and before the snapshot is in the range and has no line in them: it is reported as `anchor-missing`. Neither stream holds an event value, a hash, a signature, a line of a log or a key; the counts are numbers only. A statement that takes longer than 60 s, or a connection that is not made in 10 s, ends the run with exit `2`.
+
+| Finding | What it means |
+|---|---|
+| `seal-malformed` | A field of the seal is missing or cannot be right: a hash that is not 32 bytes, a signature that is not 64, a window that is empty, before 1970, after the year 9999 or not a time, a `seq` below 1, a count below 0. A seal whose window end is not a time is selected by every range (except a range whose start is not before its end), so that a bounded range cannot hide it. |
+| `seal-premature` | The window ends after the time of the database, or the seal says it was written before its window ended. The application login can insert a seal, so a forged one is possible; this is one of the ways it shows. A clock that was stepped back shows it too, and a clock stepped back makes `audit_append` refuse writes as well: run the check again once the clock has passed the window. |
+| `seal-missing` | A seal with the expected `seq` is not in the table: it was removed, or the table ends before the logs say it does. The output holds no window for it, as it is not known. The same finding is made when the range holds no seal, or holds seals that leave out a seq below or above them, and the logs name that seq with a window that ends in the range and the table has no such row; if the table has a row for it with other bounds, the finding is `anchor-mismatch` of that seal. |
+| `window-gap` | The window does not begin where the one before it ended. |
+| `chain-broken` | `prev_seal_hash` is not the `seal_hash` of the seal before. |
+| `seal-changed` | The seal's own hash is not the hash of its fields. |
+| `events-changed` | The window holds as many events as were sealed, and they are not the same. |
+| `events-missing` | The window holds fewer events than were sealed. |
+| `events-added` | The window holds more events than were sealed. |
+| `events-before-chain` | The range starts at seal 1 and the table holds events before its window. |
+| `signature-missing` | Keys were given and the seal has no signature. |
+| `signature-invalid` | No given key made the signature of the seal. |
+| `anchor-missing` | Logs were given and none holds a line for the seal. |
+| `anchor-mismatch` | The logs hold another hash or another window end for the seal, or more than one different line for it (a chain that was written again), or the table holds a seal that the logs name in the range with bounds that are outside it (a trail removed and sealed again from an earlier start shows this for the seals the logs name). |
+
+**What a pass does not prove.** The report says what was not checked, and these hold even when it passes:
+
+- A range that starts after seal 1 is chained to the seal before it as that seal is stored. The seals before the range are not checked, and neither are the events of their windows. Check from the start for a full check.
+- The events after the last seal are not sealed yet and are not checked; how many there are depends on how recently the sealer ran.
+- The logs are captured on their own, not in the snapshot of the database. On a live installation, end the range (`--to`) at the end of the window of the last seal that the supplied logs hold: the sealer may be catching up on windows, and a seal written since the logs were copied is otherwise reported as `anchor-missing`.
+- A month whose partition was dropped is checked from its seals alone: the chain, the signatures and the logs, not the events, which are gone. The report names the months. That the drop was allowed is not checked.
+- Without keys, the application login, which can insert seals, can add a seal that links correctly. A table that is rewritten from some point on with a new, consistent chain passes a check that has no independent source: the signatures are what a rewrite cannot make without the key, and the logs are what it cannot rewrite without access to them. A table whose last seals were removed also passes without logs. Keep the keys and the logs, and give both.
+- A log that holds more than 2,000,000 different seals, or more than 8 different lines for one seal, is refused with exit `2` (the logs hold more seals, or more different lines for one seal, than a check takes): give the logs of the range, and look at the file that holds the extra lines.
+- Someone who controls the signing key, the database and the logs can rewrite all three; nothing here protects against that.
+- A table emptied of its seals gives exit `2` (nothing to check), unless the logs name a seal in the range, which is a mismatch.
+- A log that was changed together with the table gives no protection. A backup restored over the table reads as a mismatch against the logs, which is right: the table no longer holds what was sealed.
+- The length and the alignment of a window are not checked: the hash binds them, and a window of another length is a seal that cannot be told from a genuine one by its fields.
 
 ## What the upgrade costs
 

@@ -2026,7 +2026,7 @@ The cost of storing before answering, measured in one run of 32 concurrent reads
 
 The application's database login can insert into `audit_events` and read it. It cannot update, delete or truncate it. The migration (`0023-audit-events.sql`, and the first migration of the extension that adopts the same table) revokes `UPDATE`, `DELETE` and `TRUNCATE` on `audit_events` from every role that holds them except the table's owner. The owner is the migration login, which the API never holds. The integration test `services/api/src/audit/audit-store.integration.test.ts` runs `UPDATE`, `DELETE` and `TRUNCATE` as the application login and expects `permission denied` for each, on a fresh database and after an upgrade. No code of the product deletes from `audit_events`.
 
-This protects the log from the application and from anyone holding only its login. It does not protect it from the table owner, a database superuser or whoever holds the migration credential, and it is not a seal: the table is a plain table, nothing is chained or signed, and a change by such a person leaves no trace in the product. Where one login is used for both migrations and the application, the table owner is the application and the revoke has no effect; keep the two logins apart, as the Compose file does.
+This protects the log from the application and from anyone holding only its login. It does not protect it from the table owner, a database superuser or whoever holds the migration credential. With a sign-in mode set, five-minute windows of events are sealed into a chain, and `neburyx verify-audit` compares the events with the seals and, when given them, checks the signatures and the sealing job's log lines ([audit storage](audit-storage.md#checking-the-trail), which also says what a pass does not prove). Where one login is used for both migrations and the application, the table owner is the application and the revoke has no effect; keep the two logins apart, as the Compose file does.
 
 ### The package `ee/audit`
 
@@ -3025,7 +3025,7 @@ Not measured: Neo4j 2026.x, other editions, concurrent readers beyond these runs
 | Source overload by supernodes | Degree probes before any expansion, page and hop ceilings, transaction timeouts, per-person and per-source read slots, a request rate limit and a circuit breaker; all per process | `services/api/src/seams/`, `services/api/src/rate/`; `tools/concurrency-suite`, the supernode suite |
 | Personal data in a view or export | `mask: true` masks the mapping's `pii` fields in the gate's redact stage, in properties and titles; a keyed reference never carries its value | `services/api/src/gate/redact/`; masking is the person's choice, not access control ([Masking](#masking)) |
 | Evidence-pack tampering | `SHA256SUMS` plus a manifest hash; `verify-pack`; append-only storage | `ee/evidence`; `tools/evidence-suite` maps each of the three to named tests. What each does and does not do is under [Tamper protections](#tamper-protections) |
-| Audit-log tampering | The application's database login can insert into and read `audit_events` and cannot update, delete or truncate it | The migration revokes those rights; `services/api/src/audit/audit-store.integration.test.ts`. It is not sealed or signed: the table owner can change it ([Audit](#audit)) |
+| Audit-log tampering | The application's database login reads `audit_events` and adds events only through `audit_append`, which sets the time; it can read and insert `audit_seals` but not update, delete or truncate it, so a seal it adds is told from a genuine one by the signatures and the log lines that `neburyx verify-audit` checks | The migrations revoke the other rights; chained seals, written when a sign-in mode is set; tests that alter, delete and insert events and expect a mismatch. The table owner can still change the table: a check with the public key or the log lines finds it, within the limits in [Checking the trail](audit-storage.md#checking-the-trail) |
 | A read answered without its audit record | A read is answered only after its event is stored; otherwise `AUDIT_UNAVAILABLE` and no data | `services/api/src/audit/`; the `audit-routing` architecture check |
 | Request forgery against a signed-in browser | `HttpOnly`, `SameSite=Strict` session cookie; every change needs `Origin` equal to the public origin and an `X-Neburyx-Proof` header derived from the session | `ee/auth/src/request-proof/check.ts` |
 | Password guessing | Argon2id; a mandatory authenticator code checked in a second step; one Argon2id check even for an unknown name; lockout; per-name, per-address and total limits; recovery links need the other factor | `ee/auth`; `pnpm test:identity` |
@@ -3102,11 +3102,11 @@ The list below is the whole of it. None of these exists in the code, the migrati
 
 **Audit**
 
-- Audit seals, chained or signed events, `audit_seals`, `audit_append` and `verify-audit`; a viewer of the audit through the product; an audit export; streaming to a SIEM beyond the standard-output sink; audit retention and pruning; partitioning of `audit_events`.
+- A viewer of the audit through the product; an audit export; streaming to a SIEM beyond the standard-output sink; audit retention and pruning.
 
 **Data and API**
 
-- An application table for grants, shares, settings, jobs, alerts or audit seals (the job queue keeps its own tables in the `graphile_worker` schema).
+- An application table for grants, shares, settings, jobs or alerts (the job queue keeps its own tables in the `graphile_worker` schema).
 - Admin-approved, signed or config-added query templates; any field that accepts query text; natural-language-to-Cypher.
 - A pagination of `GET /v1/sources` and `GET /v1/watchlists`; CORS headers.
 
