@@ -148,6 +148,8 @@ export interface KitOptions {
   readonly search?: (request: unknown) => Promise<ApiResult<never>>;
   /** Who the person is; an Administrator of a deployment without sign-in by default. */
   readonly me?: MeResponse;
+  /** Answers who the person is in place of `me`, for a role that changes or is not read. */
+  readonly getMe?: ApiClient['getMe'];
 }
 
 /** The workspace with the Patterns tool over a graph of accounts (`kind-a`), devices (`kind-b`) and addresses (`kind-c`); the panel is closed. */
@@ -197,7 +199,7 @@ export async function patternsWorkspace(options: KitOptions = {}): Promise<Patte
       patternCalls.push({ method: 'runSavedPattern', args: [id, request, key, signal] });
       return saved.runSavedPattern === undefined ? { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } } : saved.runSavedPattern(id, request, key, signal);
     },
-    getMe: async () => ({ ok: true, value: options.me ?? me() }),
+    getMe: options.getMe ?? (async () => ({ ok: true, value: options.me ?? me() })),
     getSources: async () => ({ ok: true, value: { items: [source('a', { ...(options.timeoutMs === null ? {} : { timeoutMs: options.timeoutMs ?? 5000 }), ...(options.maxHops === undefined ? {} : { maxHops: options.maxHops }) })], nextCursor: null } }),
     listTemplates: options.list ?? (async () => ({ ok: true, value: listOf() })),
     runTemplate: async (id, request, key, signal) => {

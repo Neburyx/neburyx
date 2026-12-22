@@ -124,8 +124,7 @@ function LibraryBody({ source }: { readonly source: SourceSummary }) {
   const mine = useMemo(() => (items ?? []).filter((item) => item.ownedByYou), [items]);
   const shared = useMemo(() => (items ?? []).filter((item) => !item.ownedByYou), [items]);
   const builtInCount = presets === undefined || definitions === undefined ? undefined : presets.length + definitions.length;
-  // a Viewer keeps no pattern of their own: the tab is there while there is one, or may still be one
-  const withoutMine = role === 'viewer' && list.phase === 'ready' && !more && mine.length === 0;
+  const withoutMine = role === 'viewer' && list.phase === 'ready' && list.rereading !== true && list.rereadFailure === undefined && !more && mine.length === 0;
   const tabs = withoutMine ? TABS.filter((entry) => entry !== 'mine') : TABS;
   const first: Tab = role === 'viewer' ? 'shared' : 'mine';
   const tab = chosenTab === undefined || !tabs.includes(chosenTab) ? first : chosenTab;

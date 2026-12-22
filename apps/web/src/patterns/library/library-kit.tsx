@@ -17,6 +17,7 @@ export interface LibraryOptions {
   readonly path?: string;
   /** Who the person is; an Administrator of a deployment without sign-in by default. */
   readonly me?: MeResponse;
+  readonly getMe?: ApiClient['getMe'];
   readonly sources?: readonly SourceSummary[];
   readonly getSources?: ApiClient['getSources'];
   readonly state?: ClientState;
@@ -34,6 +35,7 @@ export async function libraryPage(options: LibraryOptions = {}) {
   const base = clientWith({ me: options.me ?? me(), sources: options.sources ?? [source('a')] });
   const client = fakeClient({
     ...base,
+    ...(options.getMe === undefined ? {} : { getMe: options.getMe }),
     ...(options.getSources === undefined ? {} : { getSources: options.getSources }),
     ...(options.profile === undefined ? {} : { getProfile: options.profile }),
     listTemplates: options.templates ?? (async () => ({ ok: true, value: listOf() })),

@@ -30,10 +30,8 @@ interface Props {
   /** The sentence of a refused page, shown with the page kept. */
   readonly notice: ReactNode;
   readonly saveLink: ReactNode;
-  /** The id of the sentence that says why controls are off, when the person's role may not change patterns. */
   readonly roleLine?: string | undefined;
   readonly onEdit: () => void;
-  /** The person's role cannot take the pattern into the builder, so the control is off; `roleLine` says why when the role is known. */
   readonly editOff?: boolean | undefined;
   readonly editLabel?: string | undefined;
   readonly onRunAnother: () => void;

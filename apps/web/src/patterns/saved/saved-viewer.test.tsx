@@ -72,11 +72,28 @@ describe('the panel for a person who may only run patterns', () => {
 
   it('keeps the reason and the disabled Run of a pattern that cannot run, and offers no way to change or copy it', async () => {
     await open([broken]);
-    expect((screen.getByRole('button', { name: 'Run Retired' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Run Retired' }).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: /Copy and change/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Change pattern/ })).toBeNull();
     expect(screen.queryByText('A pattern shared by someone else can be copied first.')).toBeNull();
     expect(names(await menuOf('Retired'))[0]).toBe('Copy · not for Viewers');
+  });
+
+  it.each([
+    ['another person’s', broken, 'Retired'],
+    ['their own', listed({ id: '0192f000-0000-7000-8000-000000000005', name: 'Old', availability: { status: 'unavailable', reasons: [{ code: 'unknown-entity-type' }] } }), 'Old'],
+  ] as const)('takes the focus into the menu of an unavailable pattern of %s, whose items all do nothing', async (_name, item, name) => {
+    await open([item]);
+    const trigger = screen.getByRole('button', { name: `More: ${name}` });
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    const items = within(screen.getByRole('menu')).getAllByRole('menuitem');
+    expect(document.activeElement).toBe(items[0]);
+    await userEvent.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(items[1]);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 
   it('has no New pattern, no empty section of the person’s own and no line about copying, and greys Copy on a built-in pattern', async () => {
@@ -86,6 +103,7 @@ describe('the panel for a person who may only run patterns', () => {
     expect(screen.queryByText(/can be run or copied/)).toBeNull();
     const menu = await menuOf('Fan out');
     expect(names(menu)).toEqual(['Run', 'Copy · not for Viewers']);
+    await userEvent.keyboard('{ArrowDown}{Enter} ');
     await userEvent.click(within(menu).getByRole('menuitem', { name: 'Copy, not for Viewers' }));
     await settle();
     expect(screen.getByRole('menu')).toBeTruthy();

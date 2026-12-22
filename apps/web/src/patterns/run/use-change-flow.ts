@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ListedPattern, PatternDefinition, SavedPattern } from '@neburyx/contracts';
 import type { ApiClient, ApiResult } from '../../api/client.js';
+import { useReloadMeWhenProvided } from '../../shell/shell-data.js';
 import { saveAsCopy, saveChanges } from '../saved/change-actions.js';
 import { SAVED_COPY, isNameTaken, isRoleRefusal, refusalText } from '../saved/saved-copy.js';
 import type { Notice } from '../saved/use-row-actions.js';
@@ -33,6 +34,7 @@ export function useChangeFlow({ client, sourceId, item, definition, anchor, onDo
   const [busy, setBusy] = useState(false);
   const abort = useRef<AbortController | undefined>(undefined);
   const working = useRef(false);
+  const reloadMe = useReloadMeWhenProvided();
   useEffect(() => {
     abort.current = new AbortController();
     return () => abort.current?.abort();
@@ -55,6 +57,7 @@ export function useChangeFlow({ client, sourceId, item, definition, anchor, onDo
     if (result.failure.code === 'ABORTED') return;
     const stale = result.failure.code === 'CONFLICT' && !isNameTaken(result.failure);
     const locked = isRoleRefusal(result.failure);
+    if (locked) reloadMe();
     if (stale || locked || result.failure.code === 'NOT_FOUND') onStale();
     setDialog({ message: stale ? SAVED_COPY.changedMeanwhile : refusalText(result.failure), stale, locked });
   };

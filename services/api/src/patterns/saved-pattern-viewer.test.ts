@@ -1,4 +1,4 @@
-import { savedPatternRunResponseSchema, type PolicyProvider, type ResolvedPrincipal } from '@neburyx/contracts';
+import { savedPatternRunResponseSchema, type PolicyProvider, type ResolvedPrincipal, patternListResponseSchema } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { describe, expect, it } from 'vitest';
 import type { PatternRow } from '../db/patterns-repository.js';
@@ -116,6 +116,7 @@ describe('a Viewer saving a pattern', () => {
     const before = table(failing);
     expect((await save(failing, saveBodies[0][1])).statusCode).toBe(403);
     expect(table(failing)).toBe(before);
+    expect(failing.store.patternEvents).toEqual([]);
     await failing.app.close();
   });
 });
@@ -152,6 +153,7 @@ describe.each(CHANGES)('a Viewer who %s a pattern', (_name, action, request) => 
     const before = table(failing);
     expect((await failing.app.inject(request(OWN))).statusCode).toBe(403);
     expect(table(failing)).toBe(before);
+    expect(failing.store.patternEvents).toEqual([]);
     await failing.app.close();
   });
 });
@@ -166,6 +168,7 @@ describe('a policy that cannot answer', () => {
     expect(response.statusCode).toBe(500);
     expect(codeOf(response)).toBe('INTERNAL_ERROR');
     expect(table(context)).toBe(before);
+    expect(context.store.patternEvents).toEqual([]);
     await context.app.close();
   });
 });
@@ -188,6 +191,14 @@ describe('the creator rule where a person may save', () => {
     await context.app.close();
   });
 
+  it.each(saveBodies)('lets an Investigator with the grant save %s', async (_name, body) => {
+    const context = await started({ role: 'investigator', granted: true });
+    const rows = context.store.patternRows.length;
+    expect((await save(context, body)).statusCode).toBe(201);
+    expect(context.store.patternRows).toHaveLength(rows + 1);
+    await context.app.close();
+  });
+
   it('refuses an Investigator without the grant as before, on their own pattern too', async () => {
     const context = await started({ role: 'investigator', granted: false });
     const before = table(context);
@@ -205,16 +216,16 @@ const run = (context: PatternApp, id: string, body: object = { anchor: ANCHOR },
 /** A run's answer without its cursor, which each application signs with a key of its own. */
 const pageOf = (response: { statusCode: number; json(): unknown }) => {
   expect(response.statusCode).toBe(200);
-  const body = savedPatternRunResponseSchema.parse(response.json()) as Record<string, unknown>;
-  const { nextCursor, ...rest } = body;
-  return { rest, cursor: typeof nextCursor === 'string' ? nextCursor : undefined };
+  const body = savedPatternRunResponseSchema.parse(response.json());
+  if (body.status !== 'ok') throw new Error(`the run answered ${body.status}`);
+  return { rest: { ...body, nextCursor: undefined }, cursor: 'nextCursor' in body ? body.nextCursor : undefined };
 };
 
 describe('a Viewer running a pattern', () => {
   it('is answered as an Investigator is, for the list, a shared built pattern and its next page, and a shared preset run', async () => {
     const answers = async (role: 'viewer' | 'investigator') => {
       const context = await started({ role, granted: true });
-      const listed = (await list(context)).json() as unknown;
+      const listed = patternListResponseSchema.parse((await list(context)).json());
       const first = pageOf(await run(context, SHARED, { anchor: ANCHOR, limit: 1 }));
       expect(first.cursor).toBeDefined();
       const next = pageOf(await run(context, SHARED, { anchor: ANCHOR, limit: 1, cursor: first.cursor }, 'another-key-of-sixteen'));
@@ -224,7 +235,7 @@ describe('a Viewer running a pattern', () => {
     };
     const viewer = await answers('viewer');
     expect(viewer).toEqual(await answers('investigator'));
-    expect((viewer.listed as { items: unknown[] }).items).toHaveLength(4);
+    expect(viewer.listed.items).toHaveLength(4);
   });
 
   it('is refused without the grant: the list, a fresh run and a next page read as not there, and a repeat of an earlier run releases nothing', async () => {
@@ -233,17 +244,24 @@ describe('a Viewer running a pattern', () => {
     const first = pageOf(await run(context, SHARED, { anchor: ANCHOR, limit: 1 }));
     const reads = context.executor.calls.length;
     person.granted = false;
-    const listed = await list(context);
-    expect(listed.statusCode).toBe(404);
-    const fresh = await run(context, SHARED, { anchor: ANCHOR }, 'another-key-of-sixteen');
-    expect(fresh.statusCode).toBe(404);
-    expect((await run(context, SHARED, { anchor: ANCHOR, limit: 1, cursor: first.cursor }, 'a-third-key-of-sixteen')).statusCode).toBe(404);
+    const refused = [
+      () => list(context),
+      () => run(context, SHARED, { anchor: ANCHOR }, 'another-key-of-sixteen'),
+      () => run(context, SHARED_RUN, { anchor: ANCHOR }, 'a-preset-key-of-sixteen'),
+      () => run(context, SHARED, { anchor: ANCHOR, limit: 1, cursor: first.cursor }, 'a-third-key-of-sixteen'),
+    ];
+    for (const ask of refused) {
+      const denials = context.audit.events.filter((event) => event.result === 'denied').length;
+      const response = await ask();
+      expect(response.statusCode).toBe(404);
+      expect(codeOf(response)).toBe('NOT_FOUND');
+      expect(context.audit.events.filter((event) => event.result === 'denied')).toHaveLength(denials + 1);
+    }
     const replay = await run(context, SHARED, { anchor: ANCHOR, limit: 1 });
     expect(replay.statusCode).toBe(403);
     expect(codeOf(replay)).toBe('ACCESS_DENIED');
     expect(replay.json()).not.toHaveProperty('matches');
     expect(context.executor.calls).toHaveLength(reads);
-    expect(context.audit.events.filter((event) => event.result === 'denied').length).toBeGreaterThanOrEqual(3);
     await context.app.close();
   });
 
@@ -277,6 +295,12 @@ describe('a Viewer running a pattern', () => {
     expect({ ...after, lastRunAt: null }).toEqual(before);
     expect((await run(context, OWN, { anchor: ANCHOR, limit: 1, cursor: first.cursor }, 'a-fourth-key-of-sixteen')).statusCode).toBe(200);
     expect(lastRun(OWN)).toBe(after?.lastRunAt);
+    expect((await run(context, SHARED_RUN, { anchor: ANCHOR }, 'a-fifth-key-of-sixteen')).statusCode).toBe(200);
+    expect(lastRun(SHARED_RUN)).toBeNull();
+    const ownRun = '0192f000-0000-7000-8000-0000000000b6';
+    context.store.patternRows.push(presetRow({ id: ownRun, ownerId: ME, name: 'My preset run', params: { maxHops: 1 }, presetId: 'linked-makers' }));
+    expect((await run(context, ownRun, { anchor: ANCHOR }, 'a-sixth-key-of-sixteen')).statusCode).toBe(200);
+    expect(lastRun(ownRun)).not.toBeNull();
     await context.app.close();
   });
 

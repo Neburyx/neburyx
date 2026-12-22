@@ -7946,7 +7946,7 @@
                 }
               }
             },
-            "description": "The person may not save, as a Viewer may not: ACCESS_DENIED with the reason pattern-not-allowed, refused before the pattern is looked up (\"Viewers can run patterns but cannot edit or save them.\"); or the pattern is another person's shared pattern, which only its creator may change, share or unshare; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person may not save, as a Viewer may not: ACCESS_DENIED with the reason pattern-not-allowed, refused before anything of the request is done (\"Viewers can run patterns but cannot edit or save them.\"); or the pattern is another person's shared pattern, which only its creator may change, share or unshare; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such pattern the caller may see, or its source is not configured or may not be read",
@@ -8072,7 +8072,7 @@
                 }
               }
             },
-            "description": "The person may not save, as a Viewer may not: ACCESS_DENIED with the reason pattern-not-allowed, refused before the pattern is looked up (\"Viewers can run patterns but cannot edit or save them.\"); or the pattern is another person's shared pattern, which only its creator may delete; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person may not save, as a Viewer may not: ACCESS_DENIED with the reason pattern-not-allowed, refused before anything of the request is done (\"Viewers can run patterns but cannot edit or save them.\"); or the pattern is another person's shared pattern, which only its creator may delete; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such pattern the caller may see",
@@ -8181,7 +8181,7 @@
                 }
               }
             },
-            "description": "The person may not save, as a Viewer may not: ACCESS_DENIED with the reason pattern-not-allowed, refused before the pattern is looked up (\"Viewers can run patterns but cannot edit or save them.\"); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person may not save, as a Viewer may not: ACCESS_DENIED with the reason pattern-not-allowed, refused before anything of the request is done (\"Viewers can run patterns but cannot edit or save them.\"); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such pattern the caller may see (another person's private pattern and a deleted one included), or its source is not configured or may not be read",
@@ -8504,7 +8504,7 @@
                 }
               }
             },
-            "description": "The person may not save, as a Viewer may not: ACCESS_DENIED with the reason pattern-not-allowed, refused before the pattern is looked up (\"Viewers can run patterns but cannot edit or save them.\"); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person may not save, as a Viewer may not: ACCESS_DENIED with the reason pattern-not-allowed, refused before anything of the request is done (\"Viewers can run patterns but cannot edit or save them.\"); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The source is not configured or may not be read (one answer for both)",

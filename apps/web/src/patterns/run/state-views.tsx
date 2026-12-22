@@ -31,7 +31,6 @@ interface OutOfDateProps {
   readonly onChange: () => void;
   readonly onCopyAndChange: () => void;
   readonly roleLine?: string | undefined;
-  /** The person's role cannot take the pattern into the builder, so the control is off; `roleLine` says why when the role is known. */
   readonly editOff?: boolean | undefined;
 }
 

@@ -1943,13 +1943,13 @@ Where a role matters, it is a check in code, and these are all of them:
 |---|---|---|---|---|
 | Any route except `GET /v1/me` and `POST /v1/auth/logout` (`request-principal.ts`) | yes | yes | yes | `403 ACCESS_DENIED`, `access.denied` queued |
 | Changing an investigation or its views: create, draft, rename, status, delete, restore and every view change (the `save` capability, declared on the routes in `app.ts`) | yes | yes | refused (`ACCESS_DENIED`, `access.denied` queued) | no |
-| Changing a saved pattern: save, rename, change, share, unshare, delete and copy (the `save` capability, declared on the routes in `app.ts`) | yes | yes | refused (`ACCESS_DENIED`, reason `pattern-not-allowed`, before the pattern is looked up; recorded as `pattern.save`, `pattern.change`, `pattern.delete` or `pattern.copy` denied) | no |
+| Changing a saved pattern: save, rename, change, share, unshare, delete and copy (the `save` capability, declared on the routes in `app.ts`) | yes | yes | refused (`ACCESS_DENIED`, reason `pattern-not-allowed`, before anything of the request is done; recorded as `pattern.save`, `pattern.change`, `pattern.delete` or `pattern.copy` denied) | no |
 | Export of a view or a table (the `export` capability): create, and download of one already made | yes | yes | refused (`ACCESS_DENIED`, reason `export-not-allowed`; recorded as `export.create` or `export.download` denied; the file made for them is deleted) | no |
 | Evidence pack: capture (`ee/evidence/src/capture-route.ts`), read and download (`pack-routes.ts`, cause `role`) | yes | yes | refused | no |
 | Evidence pack list (`list-route.ts`) | yes | yes | an empty page | no |
 | Every route of Ask, the AI case summary, the assistant and the agent: the route declares the capability `ai` (`services/api/src/identity/route-capabilities.ts`) | yes | yes | refused (`ACCESS_DENIED`, `role-not-allowed`) | no |
 
-Everything else is open to all three roles, a Viewer included: reading every source, search, expansion, reading their own investigations and views, and listing and running saved patterns. The role is read from the person's row at every request. A change of groups at the provider takes effect at the person's next sign-in and then applies to their other sessions too.
+Everything else is open to all three roles, a Viewer included, under the same source and investigation grants: reading sources, search, expansion, reading their own investigations and views, and listing and running saved patterns. The role is read from the person's row at every request. A change of groups at the provider takes effect at the person's next sign-in and then applies to their other sessions too.
 
 The sidebar shows the role under the person's name. For a Viewer the web client opens an entity without making an investigation, in a workspace that is held in the browser and never saved, and locks Save, Views, Export and the changes of an investigation, and offers no way to save or change a saved pattern; the checks above are the server's.
 

@@ -129,7 +129,7 @@ const AI_PATHS: ReadonlySet<string> = new Set([
 const AI_ROLE_DENIAL = 'The person\'s role may not use AI features (ACCESS_DENIED with the reason role-not-allowed)';
 const PROOF_DENIAL = 'With a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)';
 const SAVE_DENIAL = 'The person may not save, as a Viewer may not (ACCESS_DENIED)';
-const PATTERN_DENIAL = 'The person may not save, as a Viewer may not: ACCESS_DENIED with the reason pattern-not-allowed, refused before the pattern is looked up ("Viewers can run patterns but cannot edit or save them.")';
+const PATTERN_DENIAL = 'The person may not save, as a Viewer may not: ACCESS_DENIED with the reason pattern-not-allowed, refused before anything of the request is done ("Viewers can run patterns but cannot edit or save them.")';
 /** The operations that change an investigation or its views. */
 const SAVING_OPERATIONS: ReadonlySet<string> = new Set([
   'post /v1/investigations',

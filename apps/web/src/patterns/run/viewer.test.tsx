@@ -27,7 +27,7 @@ const press = async (name: string | RegExp): Promise<void> => {
   await settle();
 };
 const off = (name: string): void => {
-  const button = screen.getByRole('button', { name }) as HTMLButtonElement;
+  const button = screen.getByRole<HTMLButtonElement>('button', { name });
   expect(button.disabled).toBe(true);
   expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent).toBe(LINE);
 };
@@ -77,6 +77,14 @@ describe('what a Viewer is offered to keep', () => {
     }
   });
 
+  it('shows Save… off under the result of a built-in pattern run from its form', async () => {
+    await patternsWorkspace({ me: viewer, run: async () => ({ ok: true, value: okRun(['acc-2']) }) });
+    await openBuiltIn();
+    await press('Run pattern');
+    off('Save…');
+    expect(screen.queryByRole('button', { name: 'Save pattern' })).toBeNull();
+  });
+
   it('gives the form of a built-in pattern no Save pattern link', async () => {
     await patternsWorkspace({ me: viewer });
     await openBuiltIn();
@@ -120,6 +128,7 @@ describe('the controls of a run screen that open the builder, for a Viewer', () 
     expect(builder()).toBeNull();
     const held = kit.state.investigation.getState().id;
     await press(/^Add (all|these|1)/);
+    expect(kit.state.loadedGraph().nodes.map((node) => node.ref.stableId)).toContain('acc-2');
     expect(kit.state.investigation.getState().id).toBe(held);
     expect(saves(kit)).toEqual([]);
   });
@@ -132,6 +141,18 @@ describe('the controls of a run screen that open the builder, for a Viewer', () 
     await press(/^Continue with/);
     expect(kit.patternCalls.filter((call) => call.method === 'runSavedPattern')).toHaveLength(2);
     expect(screen.getByText(/^Matches/)).toBeTruthy();
+  });
+
+  it('goes back from the stop before a large run, and cancels a run on its way', async () => {
+    let calls = 0;
+    const kit = await runShared({ me: viewer, patterns: { ...answering, runSavedPattern: async () => (++calls === 1 ? { ok: true as const, value: definitionHeavy() } : new Promise<never>(() => undefined)) } });
+    await press('Cancel');
+    expect(screen.getByRole('button', { name: 'Run pattern' })).toBeTruthy();
+    await userEvent.click(runButton());
+    await settle();
+    await press('Cancel run');
+    expect(screen.getByRole('button', { name: 'Run pattern' })).toBeTruthy();
+    expect(kit.patternCalls.filter((call) => call.method === 'runSavedPattern')).toHaveLength(2);
   });
 
   it('are off with the reason on a built-in definition', async () => {
@@ -166,7 +187,7 @@ describe('the controls of a run screen that open the builder, for a Viewer', () 
     await userEvent.click(runButton());
     await settle();
     off(control);
-    expect((screen.getByRole('button', { name: 'Run pattern' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Run pattern' }).disabled).toBe(true);
     expect(screen.queryByText('A pattern shared by someone else can be copied first.')).toBeNull();
     expect(screen.queryByText('Change the pattern to fix it.')).toBeNull();
     await press(control);
@@ -189,6 +210,27 @@ describe('the controls of a run screen that open the builder, for a Viewer', () 
   });
 });
 
+describe('while who the person is has not been read', () => {
+  it.each([
+    ['is still being read', () => new Promise<never>(() => undefined)],
+    ['could not be read', async () => ({ ok: false as const, failure: failure('NETWORK_UNAVAILABLE') })],
+  ] as const)('offers no way to keep or change a pattern while it %s', async (_name, getMe) => {
+    const mine = listed({ id: ID, name: 'Alpha' });
+    await patternsWorkspace({ getMe, patterns: { listPatterns: async () => page([mine]), runSavedPattern: answering.runSavedPattern }, list: async () => ({ ok: true, value: { ...listOf(), builtInDefinitions: [FAN_OUT] } }) });
+    await openPatterns();
+    expect(screen.queryByRole('button', { name: /New pattern/ })).toBeNull();
+    for (const [name, items] of [['Alpha', ['Run']], ['Fan out', ['Run']]] as const) {
+      await press(`More: ${name}`);
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(items);
+      await userEvent.keyboard('{Escape}');
+    }
+    await press('Run Alpha');
+    expect(screen.queryByRole('button', { name: 'Save…' })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Edit pattern' }).disabled).toBe(true);
+    expect(screen.queryByText(LINE)).toBeNull();
+  });
+});
+
 describe('a save refused because the person’s role changed', () => {
   const refused = async () => ({ ok: false as const, failure: failure('ACCESS_DENIED', { reason: 'pattern-not-allowed' }) });
   const reads = (kit: PatternsKit) => kit.patternCalls.filter((call) => call.method === 'listPatterns').length;
@@ -202,7 +244,7 @@ describe('a save refused because the person’s role changed', () => {
     await userEvent.click(dialog().getByRole('button', { name: 'Save' }));
     await settle();
     expect(dialog().getByRole('alert').textContent).toBe(LINE);
-    expect((dialog().getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(dialog().getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
     expect(reads(kit)).toBe(before + 1);
     expect(screen.queryByText('Pattern saved.')).toBeNull();
     expect(saves(kit)).toHaveLength(1);
@@ -246,7 +288,7 @@ describe('a save refused because the person’s role changed', () => {
     await userEvent.click(dialog().getByRole('button', { name: 'Save' }));
     await settle();
     expect(dialog().getByRole('alert').textContent).toBe(LINE);
-    expect((dialog().getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(dialog().getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
     expect(reads(kit)).toBe(before + 1);
     expect(screen.queryByText('Pattern saved.')).toBeNull();
   });
@@ -260,6 +302,42 @@ describe('a save refused because the person’s role changed', () => {
     expect(screen.getByText(LINE)).toBeTruthy();
     expect(reads(kit)).toBe(before + 1);
     expect(screen.queryByRole('region', { name: /^Change pattern/ })).toBeNull();
+  });
+
+  /** An Investigator at the first read of who they are, a Viewer at every one after. */
+  const demoted = () => {
+    let reads = 0;
+    return async () => ({ ok: true as const, value: ++reads === 1 ? me({ capabilities: ['explore', 'save', 'export', 'ai'] }) : viewer });
+  };
+
+  it('reads who the person is again, so that nothing offers the change that was refused', async () => {
+    await runWorkspace({ getMe: demoted(), patterns: { savePattern: refused }, runDefinition: async () => ({ ok: true, value: definitionOk([]) }) });
+    await ran();
+    await press('Save…');
+    await userEvent.click(dialog().getByRole('button', { name: 'Save' }));
+    await settle();
+    await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }));
+    await settle();
+    off('Save…');
+    off('Edit pattern');
+    await press(/^Run from another/i);
+    off('Save pattern…');
+    off('Edit');
+  });
+
+  it('greys the menus and the New pattern button goes after a refused rename', async () => {
+    const mine = listed({ id: ID, name: 'Alpha' });
+    await patternsWorkspace({ getMe: demoted(), patterns: { listPatterns: async () => page([mine]), changePattern: refused } });
+    await openPatterns();
+    await press('More: Alpha');
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    await userEvent.clear(dialog().getByLabelText('Name'));
+    await userEvent.type(dialog().getByLabelText('Name'), 'Beta');
+    await userEvent.click(dialog().getByRole('button', { name: 'Rename' }));
+    await settle();
+    expect(screen.queryByRole('button', { name: /New pattern/ })).toBeNull();
+    await press('More: Alpha');
+    expect(screen.getByRole('menuitem', { name: 'Rename, not for Viewers' })).toBeTruthy();
   });
 
   it('still reports a new pattern as saved when only its sharing is refused', async () => {

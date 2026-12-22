@@ -81,11 +81,38 @@ describe('the patterns library for a person who may only run patterns', () => {
     expect(document.activeElement).toBe(tab(/^Shared with me/));
   });
 
+  it('keeps the tab of the person’s own when the list, read again after a refused copy, cannot be read', async () => {
+    let reads = 0;
+    let lists = 0;
+    const investigator = me({ capabilities: ['explore', 'save', 'export', 'ai'], identityMode: 'user_based', principal: { ...principal, role: 'investigator' } });
+    await libraryPage({
+      getMe: async () => ({ ok: true, value: ++reads === 1 ? investigator : viewer }),
+      patterns: {
+        listPatterns: async () => (++lists === 1 ? page([theirs]) : { ok: false, failure: failure('NETWORK_UNAVAILABLE') }),
+        copyPattern: async () => ({ ok: false, failure: failure('ACCESS_DENIED', { reason: 'pattern-not-allowed' }) }),
+      },
+    });
+    await userEvent.click(tab(/^Shared with me/));
+    await userEvent.click(within(await menuOf('Beta')).getByRole('menuitem', { name: 'Copy' }));
+    await settle();
+    expect(screen.getByText(DESCRIPTION)).toBeTruthy();
+    expect(tabNames()).toEqual(['My patterns · 0', 'Shared with me · 1', 'Built-in · 3']);
+    expect(names(await menuOf('Beta'))).toEqual(['Run', 'Editnot for Viewers', 'Sharenot for Viewers', 'Deletenot for Viewers']);
+  });
+
+  it('offers no way to keep or change a pattern while who the person is has not been read', async () => {
+    await libraryPage({ getMe: () => new Promise<never>(() => undefined), patterns: listing([theirs]) });
+    await userEvent.click(tab(/^Shared with me/));
+    expect(names(await menuOf('Beta'))).toEqual(['Run']);
+    expect(screen.queryByText(DESCRIPTION)).toBeNull();
+  });
+
   it('greys Copy on a built-in definition and hands nothing to the panel for it', async () => {
     const { state } = await open(listing([]), viewer, { templates: async () => ({ ok: true, value: withDefinition() }) });
     await userEvent.click(tab(/^Built-in/));
     const menu = await menuOf('Fan-out');
     expect(names(menu)).toEqual(['Run', 'Copy · not for Viewers']);
+    await userEvent.keyboard('{ArrowDown}{Enter} ');
     await userEvent.click(within(menu).getByRole('menuitem', { name: 'Copy, not for Viewers' }));
     expect(screen.getByRole('menu')).toBeTruthy();
     expect(state.presentation.view.getState().patternsBuiltIn).toBeUndefined();

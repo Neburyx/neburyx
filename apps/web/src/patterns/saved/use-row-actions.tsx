@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ListedPattern } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure, ApiResult } from '../../api/client.js';
 import { Dialog } from '../../views/dialog.js';
-import { SAVED_COPY, deleteTitle, isNameTaken, nameLimitText, refusalText } from './saved-copy.js';
+import { useReloadMeWhenProvided } from '../../shell/shell-data.js';
+import { SAVED_COPY, deleteTitle, isNameTaken, isRoleRefusal, nameLimitText, refusalText } from './saved-copy.js';
 import { nameFits } from './saved-model.js';
 
 export interface Notice {
@@ -44,6 +45,7 @@ export function useRowActions(client: ApiClient, reload: () => void, notify: (no
   const [refusedName, setRefusedName] = useState<string | undefined>(undefined);
   const abort = useRef<AbortController | undefined>(undefined);
   const working = useRef(false);
+  const reloadMe = useReloadMeWhenProvided();
   useEffect(() => {
     abort.current = new AbortController();
     return () => abort.current?.abort();
@@ -72,6 +74,7 @@ export function useRowActions(client: ApiClient, reload: () => void, notify: (no
   const refuse = (failure: ApiFailure, name: string | undefined): void => {
     const text = refusalText(failure);
     setMessage(text);
+    if (isRoleRefusal(failure)) reloadMe();
     if (isNameTaken(failure)) {
       // the dialog stays open with the name kept, and the list is not read again
       setRefusedName(name?.trim());

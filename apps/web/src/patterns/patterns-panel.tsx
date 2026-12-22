@@ -6,7 +6,7 @@ import { heavyDecisionOfRun } from '../api/heavy-estimate.js';
 import { useRequest } from '../api/use-request.js';
 import { useProfile, useProfileReload, useProfileState } from '../canvas/profile-context.js';
 import { useContextEpoch } from '../search/use-context-epoch.js';
-import { answeredData, usePatternRoleWhenProvided, useShellData } from '../shell/shell-data.js';
+import { answeredData, usePatternRoleWhenProvided, useReloadMeWhenProvided, useShellData } from '../shell/shell-data.js';
 import { Link } from 'react-router';
 import { PATTERNS_PATH } from '../shell/navigation.js';
 import { useClientState, useLoadedGraph, useSessionMask, useVisibleGraph } from '../state/context.js';
@@ -43,6 +43,7 @@ import { INITIAL, reduce, type Action, type BuilderState } from './builder/model
 import { PatternEditor, type EditingView, type ProfileView } from './builder/pattern-editor.js';
 import { RunFlow, type RunHeader } from './run/run-flow.js';
 import { SAVED_COPY, UNAVAILABLE_TEXT, isRoleRefusal, refusalText } from './saved/saved-copy.js';
+import { ViewerSaveOff } from './saved/viewer-save-off.js';
 import { SavedPresetRun } from './saved/saved-run-area.js';
 import { createSavedRunStore } from './saved/saved-run-store.js';
 import { kindLineOf } from './saved/saved-model.js';
@@ -141,6 +142,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
   const saved = useSavedPatterns(client, sourceId);
   const rows = useRowActions(client, saved.reload, setNotice);
   const role = usePatternRoleWhenProvided();
+  const reloadMe = useReloadMeWhenProvided();
   const presetStore = useMemo(() => createSavedRunStore(client, sourceId, mask), [client, sourceId, mask]);
   useEffect(() => () => presetStore.dispose(), [presetStore]);
   const presetView = useStoreSelector(presetStore, (current) => current);
@@ -246,7 +248,10 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
     const copied = await client.copyPattern(item.id);
     if (!copied.ok) {
       if (copied.failure.code !== 'ABORTED') setNotice({ text: refusalText(copied.failure), tone: 'problem' });
-      if (isRoleRefusal(copied.failure)) saved.reload();
+      if (isRoleRefusal(copied.failure)) {
+        reloadMe();
+        saved.reload();
+      }
       return;
     }
     saved.reload();
@@ -861,6 +866,7 @@ function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId,
           sharedHeading={result.links !== undefined ? PATTERNS_COPY.reachedHeading : `Shared ${typeName(preset.bind.attribute).toLowerCase() || 'attribute'}`}
         />
       )}
+      {role !== 'viewer' || result === undefined ? null : <ViewerSaveOff />}
     </>
   );
 }

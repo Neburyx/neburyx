@@ -11,9 +11,7 @@ interface MenuItem {
   readonly danger?: boolean;
   /** Said beside the label, and the item does nothing: what the person may not do to a pattern that is not theirs. */
   readonly inert?: string;
-  /** An item the person's role may not choose: drawn greyed. */
   readonly muted?: boolean;
-  /** What an inert item says follows its label in one line, not as a tag at the end of the row. */
   readonly inline?: boolean;
 }
 
@@ -21,7 +19,6 @@ interface MenuItem {
 interface MenuNote {
   readonly key: string;
   readonly note: string;
-  /** No rule above the note. */
   readonly bare?: boolean;
 }
 
@@ -44,7 +41,8 @@ export function RowMenu({ name, items }: Props) {
   useEffect(() => {
     if (!open) return undefined;
     const menu = list.current;
-    menu?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')?.focus();
+    // a menu whose items all do nothing still takes the focus, or its keys would not be heard
+    (menu?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? menu?.querySelector<HTMLElement>('[role="menuitem"]'))?.focus();
     const away = (event: MouseEvent): void => {
       if (event.target instanceof Node && !menu?.contains(event.target) && !trigger.current?.contains(event.target)) setOpen(false);
     };

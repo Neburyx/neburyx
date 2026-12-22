@@ -259,6 +259,13 @@ describe('buildOpenApiDocument', () => {
     ]);
   });
 
+  it('declares the refusal of a person who may not save a pattern on the operations that save, change, delete and copy one alone', () => {
+    const operation = z.looseObject({ responses: z.record(z.string(), z.looseObject({ description: z.string().optional() })) });
+    const paths = z.record(z.string(), z.record(z.string(), operation)).parse(buildOpenApiDocument().paths);
+    const declaring = Object.entries(paths).flatMap(([path, methods]) => Object.entries(methods).filter(([, entry]) => entry.responses['403']?.description?.includes('pattern-not-allowed') === true).map(([method]) => `${method} ${path}`));
+    expect(declaring.sort()).toEqual(['delete /v1/patterns/{id}', 'post /v1/patterns', 'post /v1/patterns/{id}/copy', 'put /v1/patterns/{id}']);
+  });
+
   it('declares the refusal of a request that names nobody on every operation but the probes and the sign-in facts', () => {
     const paths = buildOpenApiDocument().paths as Record<string, Record<string, { responses: Record<string, unknown> }>>;
     for (const [path, methods] of Object.entries(paths)) {

@@ -9,7 +9,6 @@ interface Props {
   readonly startName: string;
   readonly onRefine: () => void;
   readonly roleLine?: string | undefined;
-  /** The person's role cannot take the pattern into the builder, so the control is off; `roleLine` says why when the role is known. */
   readonly editOff?: boolean | undefined;
   readonly refineLabel?: string | undefined;
   readonly onContinue: () => void;

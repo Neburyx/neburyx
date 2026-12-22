@@ -117,6 +117,12 @@ export function usePatternRoleWhenProvided(): PatternRole {
   });
 }
 
+/** Reads who the person is again, for an answer that says their role no longer allows what was offered; nothing on a page without shell data. */
+export function useReloadMeWhenProvided(): () => void {
+  const store = useContext(ShellDataContext);
+  return () => store?.getState().reloadMe();
+}
+
 export type AiFeature = 'ask' | 'summary' | 'assistant';
 
 /** What one AI feature is to this person: `pending` while who they are or the status of the features is not here, `locked` when their role may not use AI features, `unknown` when who they are could not be read, `unavailable` when the status says no or its read failed, and on a page without shell data. */

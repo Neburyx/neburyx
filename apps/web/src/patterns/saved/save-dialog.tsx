@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { PATTERN_LIMITS, type ListedPattern, type PatternDefinition, type SavedPattern } from '@neburyx/contracts';
 import type { ApiClient } from '../../api/client.js';
+import { useReloadMeWhenProvided } from '../../shell/shell-data.js';
 import { Dialog } from '../../views/dialog.js';
 import { pathSummary } from './path-summary.js';
 import type { SummaryLine } from './preset-summary.js';
@@ -55,6 +56,7 @@ export function SavePatternDialog({ client, sourceId, subject, anchor, nameOf, o
   const asks = forced || ask;
   const fits = nameFits(name);
   const taken = refusedName !== undefined && refusedName === name.trim();
+  const reloadMe = useReloadMeWhenProvided();
   const preset = subject.kind === 'preset' ? subject : undefined;
   useEffect(() => {
     abort.current = new AbortController();
@@ -77,6 +79,7 @@ export function SavePatternDialog({ client, sourceId, subject, anchor, nameOf, o
       if (isNameTaken(saved.failure)) setRefusedName(name.trim());
       if (isRoleRefusal(saved.failure)) {
         setLocked(true);
+        reloadMe();
         onRefused();
       }
       setMessage(refusalText(saved.failure));

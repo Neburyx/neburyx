@@ -218,9 +218,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
     onDone: (notice, item, savedPattern) => onSaved(notice, { kind: 'change', item }, savedPattern),
     onStale: () => onStale?.(),
   });
-  // whether there is a pattern on screen that is not stored yet, or a change of a stored one, to save
   const savable = saved === undefined && builtIn === undefined && savedName === undefined;
-  // the builder is for a person who may keep what it builds
   const editOff = role !== 'writer';
   const viewerLine = role === 'viewer' ? roleLine : undefined;
   const offPatternSave = (label: string): React.ReactNode => (
@@ -343,7 +341,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
             failureNotice
           ) : null
         }
-        saveLinks={saveLinks({ isNew: RUN_COPY.savePattern })}
+        saveLinks={role === 'viewer' && savable ? offPatternSave(RUN_COPY.savePattern) : saveLinks({ isNew: RUN_COPY.savePattern })}
         roleLine={viewerLine}
         editOff={editOff}
         onEdit={onEdit}
