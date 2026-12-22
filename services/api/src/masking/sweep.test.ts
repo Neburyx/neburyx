@@ -283,8 +283,8 @@ const PROVED_ELSEWHERE: Readonly<Record<string, readonly string[]>> = {
   'ee/ask/src/agent-run/continuation-describe.test.ts': ['GET /v1/agent/investigations/:id/runs/:runId/continuation', 'POST /v1/agent/investigations/:id/runs/:runId/continuation'],
   'ee/ask/src/agent-run/checked-list.test.ts': ['GET /v1/agent/investigations/:id/runs/:runId/checked-list'],
   'ee/ask/src/agent-run/saved-list-audience.test.ts': ['GET /v1/investigations/:id/checked-list'],
-  // these act only on the mask of the request, which the floor raises
-  'services/api/src/masking/floor.test.ts': ['POST /v1/agent/investigations/:id/runs', 'GET /v1/investigations/:id/screenings/:screeningId'],
+  'services/api/src/profile/agent-start.test.ts': ['POST /v1/agent/investigations/:id/runs'],
+  'ee/ask/src/assistant/screening-masked.test.ts': ['GET /v1/investigations/:id/screenings/:screeningId'],
 };
 
 const NOT_SWEPT: Readonly<Record<string, { readonly reason: string; readonly provedBy?: string }>> = Object.fromEntries([

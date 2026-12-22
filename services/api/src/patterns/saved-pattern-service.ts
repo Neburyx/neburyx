@@ -255,11 +255,13 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       // the version is looked at before what the request holds, as for an investigation
       if (row.version !== request.expectedVersion) throw new AppError('CONFLICT');
       const changes = changeOf(row, source, request);
+      // asked before the write: a policy that cannot answer must leave the pattern as it was
+      const masked = await masksByPolicy(deps.policy, principal);
       const result = await deps.store.changePattern({ id, ownerId: principal.id, expectedVersion: request.expectedVersion, ...changes }, { principal, traceId, audit: deps.audit, history: deps.history });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
       if (result.outcome === 'name-taken') throw new AppError('CONFLICT', { reason: 'pattern-name-taken' });
-      return shownPattern(deps.references, (await masksByPolicy(deps.policy, principal)) ? withoutPersonalValues(result.row, source) : result.row);
+      return shownPattern(deps.references, masked ? withoutPersonalValues(result.row, source) : result.row);
     },
     async delete({ traceId, principal, id, expectedVersion }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');

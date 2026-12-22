@@ -42,11 +42,17 @@ const sent = new WeakMap<FastifyRequest, { readonly body: unknown }>();
 
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** A request with `mask: true` when the given one could carry it; a mask of another kind is left for the route to refuse. */
+/**
+ * A request with `mask: true` when the given one could carry it; a mask of another kind is left for the route to refuse. A picture of the view sent by a request that did not ask for the mask was drawn without it,
+ * so it is dropped and the file made from the request says it has none.
+ */
 function masked(value: unknown, readable: (mask: unknown) => boolean, on: true | 'true'): unknown {
   if (!isObject(value)) return value;
   const mask = value['mask'];
-  return mask === undefined || readable(mask) ? { ...value, mask: on } : value;
+  if (mask !== undefined && !readable(mask)) return value;
+  const raised: Record<string, unknown> = { ...value, mask: on };
+  if (mask !== on) delete raised['viewImage'];
+  return raised;
 }
 
 /**

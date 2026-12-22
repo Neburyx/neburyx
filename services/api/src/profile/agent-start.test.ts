@@ -8,6 +8,8 @@ import { createAgentRunStartRoute, createEnterpriseExtension, createMemoryAgentR
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
+import type { PolicyProvider } from '../seams/seams.js';
+import { maskingPolicy } from '../testing/masking-policy.js';
 import { exportWebRoot, gadget, startExportRig, widget } from '../testing/export-rig.js';
 import { plainRelationship } from '../testing/normalize-fixtures.js';
 
@@ -48,6 +50,8 @@ interface RigOptions {
   readonly linkMapping?: Readonly<Record<string, unknown>>;
   /** The source's patterns in the mapping. */
   readonly patterns?: readonly Readonly<Record<string, unknown>>[];
+  /** A policy in place of the one that only allows or denies. */
+  readonly policy?: PolicyProvider;
 }
 
 /** The real application with the real enterprise extension, the agent alone on (no provider, every AI feature off), over the real gate and a scripted source. */
@@ -73,7 +77,7 @@ async function agentRig(options: RigOptions = {}) {
   extension.attachDurableAudit?.(sink);
   const wrapped = extension.routeGroups.map((group) => ({ routes: group.routes.map((route) => options.wrapRoute?.(route) ?? route) }));
   const mounted = options.wrapRoute === undefined ? extension : new Proxy(extension, { get: (target, name) => (name === 'routeGroups' ? wrapped : Reflect.get(target, name, target)) });
-  const rig = await startExportRig({ extension: mounted, previewOn: true, directAudit: true, ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.patterns === undefined ? {} : { patterns: options.patterns }), ...(options.answer === undefined ? {} : { answer: options.answer }), ...(options.deny === undefined ? {} : { deny: options.deny }), ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }), ...(options.principalId === undefined ? {} : { principal: () => { const id = options.principalId?.(); return id === undefined ? {} : { id }; } }) });
+  const rig = await startExportRig({ extension: mounted, previewOn: true, directAudit: true, ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.patterns === undefined ? {} : { patterns: options.patterns }), ...(options.policy === undefined ? {} : { policy: options.policy }), ...(options.answer === undefined ? {} : { answer: options.answer }), ...(options.deny === undefined ? {} : { deny: options.deny }), ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }), ...(options.principalId === undefined ? {} : { principal: () => { const id = options.principalId?.(); return id === undefined ? {} : { id }; } }) });
   const investigation = await rig.open();
   const url = `/v1/agent/investigations/${investigation.id}/runs`;
   const start = (payload: unknown = { sourceId: SOURCE, selection: [W1] }, key: string | null = newKey(), id = investigation.id) =>
@@ -308,6 +312,38 @@ describe('a run reads through gate members built for the run, never the start re
     const step = runEvents(rig, runId).find((event) => event.action === 'assistant.turn.step');
     // the held read answers with nothing found, so the step is partial: the durable step event is there with the bound actor, investigation, source and the run's trace
     expect(step).toMatchObject({ actorId: principal, investigationId: rig.investigation.id, sourceId: SOURCE, traceId: runTraceOf(runId), result: 'partial' });
+    expect(runEvents(rig, runId).find((event) => event.action === 'agent.run.started')?.detail).toMatchObject({ run: { versions: { mask: true } } });
+    await rig.stop();
+  });
+});
+
+describe('a start by a person the policy masks', () => {
+  it.each([[{}], [{ mask: false }]])('that asks %j makes a masked run: its reads through the gate and its record carry the mask', async (asked) => {
+    const scopes: boolean[] = [];
+    const rig = await agentRig({
+      policy: maskingPolicy(),
+      wrapRoute: (route) =>
+        route.url !== '/v1/agent/investigations/:id/runs'
+          ? route
+          : {
+              ...route,
+              handler: (request: ExtensionRequest) => {
+                const gateFor = request.gateFor;
+                const watched: ExtensionRequest['gateFor'] = gateFor === undefined ? undefined : (context) => {
+                  const gate: RequestGate = gateFor(context);
+                  const readElements = gate.readElements;
+                  return { ...gate, ...(readElements === undefined ? {} : { readElements: (scope, refs) => (scopes.push(scope.mask), readElements(scope, refs)) }) };
+                };
+                return route.handler({ ...request, ...(watched === undefined ? {} : { gateFor: watched }) });
+              },
+            },
+    });
+    const answer = await rig.start({ sourceId: SOURCE, selection: [W1], ...asked });
+    expect(answer.statusCode, answer.body).toBe(200);
+    const { runId } = answer.json() as { runId: string };
+    await rig.ended(runId);
+    expect(scopes.length).toBeGreaterThan(0);
+    expect(scopes.every((mask) => mask)).toBe(true);
     expect(runEvents(rig, runId).find((event) => event.action === 'agent.run.started')?.detail).toMatchObject({ run: { versions: { mask: true } } });
     await rig.stop();
   });

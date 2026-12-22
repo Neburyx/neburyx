@@ -1,0 +1,45 @@
+import { rmSync } from 'node:fs';
+import { entityViewKey, screeningResponseSchema, type ProfileExtension } from '@neburyx/contracts';
+import { afterAll, describe, expect, it } from 'vitest';
+import type { PolicyProvider } from '../../../../services/api/src/seams/seams.js';
+import { exportWebRoot, startExportRig } from '../../../../services/api/src/testing/export-rig.js';
+import { maskingPolicy } from '../../../../services/api/src/testing/masking-policy.js';
+import type { ScreeningRun } from './screen-list.js';
+import { createScreeningRoute } from './screening-route.js';
+import { createScreeningStore } from './screening-store.js';
+
+afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
+
+const PERSON = '0192f000-0000-7000-8000-000000000009';
+const W1 = entityViewKey({ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' });
+const count = (value: number) => ({ quality: 'exact' as const, value, scope: 'elements' });
+
+/** A finished screening of one widget by its owner's name, with one match. */
+const RUN: ScreeningRun = {
+  lists: [{ listId: 'list-one', version: 'v1', provenance: { source: 'An invented list' }, sha256: 'c'.repeat(64), loadedAt: '2026-12-01T00:00:00.000Z', entryCount: { quality: 'exact', value: 1, scope: 'entries in the list' } }],
+  elements: [{ key: W1, entityType: 'widget', state: 'screened', notCompared: [], matches: [{ listId: 'list-one', version: 'v1', provenance: { source: 'An invented list' }, entryId: 'e-1', term: { kind: 'name', property: 'ownerName' }, matcher: { id: 'm', version: '1' }, score: 0.9, reasons: [{ code: 'exact-name' }], explanation: 'The names agree.' }], matchedCount: 1 }],
+  coverage: { screened: count(1), partlyScreened: count(0), matched: count(1), skipped: count(0), skippedByReason: {}, notReached: count(0), matches: { quality: 'exact', value: 1, scope: 'matches' }, matchCap: 10, matchesNotShown: { quality: 'exact', value: 0, scope: 'matches' }, comparisons: { spent: 1, budget: 100 }, complete: true },
+};
+
+/** The real application with the screening route alone, holding one screening made before the request. */
+async function readScreening(policy: PolicyProvider, query: string) {
+  const store = createScreeningStore();
+  const extension: ProfileExtension = { name: 'screening', routeGroups: [{ routes: [createScreeningRoute({ store: () => store })] }] };
+  const rig = await startExportRig({ extension, policy, principal: () => ({ id: PERSON }), widgetMapping: { screening: { names: ['ownerName'] } } });
+  const investigation = await rig.open();
+  const id = store.put({ userId: PERSON, investigationId: investigation.id, sourceId: 'demo', mask: false }, RUN);
+  const response = await rig.app.inject({ url: `/v1/investigations/${investigation.id}/screenings/${id}${query}` });
+  expect(response.statusCode, response.body).toBe(200);
+  await rig.stop();
+  return screeningResponseSchema.parse(response.json()).elements.map((element) => [element.state, element.skipReason, element.matches.length]);
+}
+
+describe('a screening read by a person the policy masks', () => {
+  it.each(['', '?mask=false', '?mask=true'])('shows no match on a name the person may not see (query "%s")', async (query) => {
+    expect(await readScreening(maskingPolicy(), query)).toEqual([['skipped', 'masked', 0]]);
+  });
+
+  it('shows the match with the floor off, so this can fail', async () => {
+    expect(await readScreening(maskingPolicy(() => false), '?mask=false')).toEqual([['screened', undefined, 1]]);
+  });
+});

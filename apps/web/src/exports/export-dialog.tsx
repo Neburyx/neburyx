@@ -190,6 +190,8 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       }
       if (drawing === undefined) throw new Error('nothing is drawn');
       const picture = await composePicture(drawing, created.value.header.lines);
+      // the floor arrived meanwhile: a drawing of the canvas made without the mask is not saved
+      if (apart === undefined && !canvasMasked && !late && state.maskLocked.getState()) throw new Error('the drawing shows what the file must not');
       save({ blob: picture, filename: created.value.filename });
     } catch {
       key.current = newExportKey();

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { edgeRefSegmentOf, sourceLinkSegmentOf } from '@neburyx/contracts';
+import { edgeRefSegmentOf, sourceLinkSegmentOf, type PiiClass } from '@neburyx/contracts';
 import { z } from 'zod';
 import type { ExecuteOutcome } from '../gate/executor.js';
 import { FUZZ_SOURCE, FUZZ_TEXT } from './fuzz-rig.js';
@@ -15,8 +15,22 @@ const SENTINELS = {
 
 export const SENTINEL_VALUES: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(SENTINELS).map(([property, sentinel]) => [property, sentinel.value]));
 export const SENTINEL_PII = Object.entries(SENTINELS).map(([property, sentinel]) => ({ property, class: sentinel.class }));
-/** The same values by the class a mapping gives a `pii` field, for a mapping the sweep did not write. */
-export const SENTINEL_BY_CLASS: Readonly<Record<string, string>> = Object.fromEntries(Object.values(SENTINELS).map((sentinel) => [sentinel.class, sentinel.value]));
+/** A value of its own for one marked field of a mapping the sweep did not write, in the shape its class is masked by. `n` is from 0 to 89 and tells the fields apart. */
+export function sentinelOf(piiClass: PiiClass, n: number): string {
+  const serial = String(10 + n);
+  switch (piiClass) {
+    case 'name':
+      return `Zqxname${serial} Sentinelsurname${serial}`;
+    case 'phone':
+      return `+1 202 555 01${serial}`;
+    case 'email':
+      return `zqxmail.sentinel${serial}@sweep.example.test`;
+    case 'date':
+      return `19${serial}-03-29`;
+    default:
+      return `Zqxstreet${serial} Sentinelway`;
+  }
+}
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -38,11 +52,9 @@ export function withSentinels(answer: ExecuteOutcome, label = 'Widget'): Execute
 const readingsOf = (text: string): readonly string[] => [text, ...(text.match(/[A-Za-z0-9_-]{16,}/g) ?? []).map((run) => Buffer.from(run, 'base64url').toString('utf8'))];
 
 /** The sentinel values a text holds, each named by where it was found. */
-export function sentinelsIn(where: string, text: string): string[] {
+export function sentinelsIn(where: string, text: string, values: readonly string[] = Object.values(SENTINEL_VALUES)): string[] {
   const readings = readingsOf(text);
-  return Object.values(SENTINELS)
-    .filter(({ value }) => readings.some((reading) => reading.includes(value)))
-    .map(({ value }) => `${where} holds ${value}`);
+  return values.filter((value) => readings.some((reading) => reading.includes(value))).map((value) => `${where} holds ${value}`);
 }
 
 const API_DOCUMENT = z.object({ paths: z.record(z.string(), z.record(z.string(), z.unknown())) });

@@ -3,7 +3,9 @@ import { createApiClient } from './client.js';
 import { noticingPolicyMarks } from './policy-marks.js';
 
 const answered = (body: unknown, status = 200, type = 'application/json; charset=utf-8') => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': type } });
-const marked = { properties: [{ key: 'holder', value: '•••', masked: true, maskedBy: 'policy' }] };
+const property = (over: Readonly<Record<string, unknown>>) => ({ key: 'holder', dataClass: 'text', masked: false, ...over });
+const marked = { nodes: [{ properties: [property({ value: '•••', masked: true, maskedBy: 'policy' })] }] };
+const spelt = { key: 'holder', dataClass: 'text', masked: true, maskedBy: 'policy' };
 
 async function heard(response: Response) {
   const onMarked = vi.fn();
@@ -20,7 +22,10 @@ describe('an answer that holds a property the policy masked', () => {
 
   it.each([
     ['an answer masked because the request asked', answered({ properties: [{ maskedBy: 'request' }] })],
-    ['a value that only spells the marker', answered({ properties: [{ value: '"maskedBy":"policy"' }] })],
+    ['a value that only spells the marker', answered({ properties: [property({ value: '"maskedBy":"policy"' })] })],
+    ['a structured value of the source that holds the marker', answered({ properties: [property({ dataClass: 'other', value: { maskedBy: 'policy' } })] })],
+    ['a list value of the source that holds a property like a masked one', answered({ properties: [property({ dataClass: 'list', value: [spelt] })] })],
+    ['a body that is not JSON after all', answered('{"maskedBy":"policy"')],
     ['a refusal', answered(marked, 403)],
     ['a streamed answer', answered(marked, 200, 'application/x-ndjson')],
     ['a file', answered(marked, 200, 'application/zip')],

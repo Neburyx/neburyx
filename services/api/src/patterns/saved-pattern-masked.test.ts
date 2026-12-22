@@ -4,6 +4,7 @@ import { communitySeams } from '../seams/community-seams.js';
 import type { PolicyProvider } from '../seams/seams.js';
 import { LINKED_PRESET } from '../testing/linked-entities-fixtures.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
+import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { maskingPolicy } from '../testing/masking-policy.js';
 import { codeOf, jsonHeaders, PATTERN_ENTITIES, PATTERN_RELATIONSHIPS, patternApp, SHARED_PRESET } from '../testing/saved-pattern-rig.js';
 import { memoryStoreWith } from '../testing/app-store.js';
@@ -50,6 +51,15 @@ describe('a pattern saved before its condition was marked personal, for a person
     const renamed = await app.inject({ method: 'PUT', url: `/v1/patterns/${id}`, headers: jsonHeaders, payload: JSON.stringify({ expectedVersion: 1, name: 'Renamed' }) });
     expect(renamed.statusCode, renamed.body).toBe(200);
     expect(shownOf(renamed.body)).toEqual([]);
+    await app.close();
+  });
+
+  it('is not changed at all when the policy cannot say whether to mask', async () => {
+    const { app, id, store } = await savedBeforeMarked({ ...communitySeams().policy, decidePerson: () => Promise.reject(new Error('down')) });
+    const before = await store.readPattern(id, LOCAL_PRINCIPAL.id);
+    const renamed = await app.inject({ method: 'PUT', url: `/v1/patterns/${id}`, headers: jsonHeaders, payload: JSON.stringify({ expectedVersion: 1, name: 'Renamed' }) });
+    expect(renamed.statusCode).toBeGreaterThanOrEqual(500);
+    expect(await store.readPattern(id, LOCAL_PRINCIPAL.id)).toEqual(before);
     await app.close();
   });
 

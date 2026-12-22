@@ -5,6 +5,7 @@ import { createCaptureRoute, EVIDENCE_PACK_CAPTURE_BODY_LIMIT, readPack, verifyP
 import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
 import { afterAll, describe, expect, it } from 'vitest';
 import { DERIVED_EDGE_SUPPORT_ID } from '../gate/templates/derived-edge-support.js';
+import { maskingPolicy } from '../testing/masking-policy.js';
 import { derivedRef, el, exportWebRoot, linkRef, SAME_GADGET_RULE, sameGadgetChain, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
@@ -309,6 +310,25 @@ describe('POST /v1/investigations/{id}/evidence-packs', () => {
       expect(manifest.absent).toBeUndefined();
       expect(Buffer.from(files.get('SHA256SUMS') ?? []).toString('utf8')).toContain('  view.png');
       expect(verifyPack(bytes, testPublicKeyPem)).toMatchObject({ ok: true, report: { imagePresent: true } });
+      await rig.stop();
+    });
+
+    it.each([[{}], [{ mask: false }]])('leaves out the picture of a request (%j) that the policy masks and that did not ask for the mask, as it was drawn without it', async (asked) => {
+      const { rig, store, capture } = await started({ rig: { policy: maskingPolicy() } });
+      const investigation = await rig.open();
+      const response = await capture(investigation.id, { ...view, ...asked, viewImage: base64(png()) });
+      expect(response.statusCode, response.body).toBe(201);
+      const { files } = await packOf(store, response);
+      expect(files.has('view.png')).toBe(false);
+      expect(JSON.parse(Buffer.from(files.get('manifest.json') ?? []).toString('utf8'))).toMatchObject({ absent: [{ path: 'view.png', reason: 'not-drawn' }] });
+      await rig.stop();
+    });
+
+    it('keeps the picture of a request the policy masks that asked for the mask', async () => {
+      const { rig, store, capture } = await started({ rig: { policy: maskingPolicy() } });
+      const investigation = await rig.open();
+      const response = await capture(investigation.id, { ...view, mask: true, viewImage: base64(png()) });
+      expect((await packOf(store, response)).files.has('view.png')).toBe(true);
       await rig.stop();
     });
 

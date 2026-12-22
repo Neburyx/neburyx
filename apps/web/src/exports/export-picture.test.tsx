@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiFailure, ApiResult } from '../api/client.js';
@@ -160,6 +160,30 @@ describe('the PNG option of the Export dialog', () => {
     await waitFor(() => expect(within(dialog()).getByRole('status').textContent).toBe('The export could not be made. Try again.'));
     expect(createExport).not.toHaveBeenCalled();
     expect(within(dialog()).getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('saves nothing of the canvas when the floor arrives while the file is put together, and the retry is made anew', async () => {
+    let finish = (_picture: Blob): void => undefined;
+    composed.compose.mockReturnValueOnce(new Promise<Blob>((resolve) => (finish = resolve)));
+    const objects: Blob[] = [];
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((object) => (objects.push(object as Blob), 'blob:x'));
+    const createExport = vi.fn((_id: string, _request: ExportRequest, _key: string) => ok(ANSWER));
+    const state = shownState('open');
+    const { user } = await openPng({ createExport }, undefined, state);
+    await user.click(within(dialog()).getByRole('button', { name: 'Download PNG' }));
+    await waitFor(() => expect(composed.compose).toHaveBeenCalled());
+
+    act(() => {
+      state.setMask(true);
+      state.lockMask();
+    });
+    finish(FINAL);
+
+    await waitFor(() => expect(within(dialog()).getByRole('status').textContent).toBe('The export could not be made. Try again.'));
+    expect(objects).toEqual([]);
+    await user.click(within(dialog()).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(createExport.mock.calls[1]?.[2]).not.toBe(createExport.mock.calls[0]?.[2]);
   });
 
   it('says the export could not be made and sends the retry under a new key when the picture cannot be drawn', async () => {
