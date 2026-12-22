@@ -1,11 +1,12 @@
 import { createPatternStore, type PatternStore } from './db/patterns-repository.js';
 import { createPreferenceStore, type PreferenceStore } from './db/preferences-repository.js';
 import { createLookupApprovalStore, type LookupApprovalStore } from './db/lookup-approvals-repository.js';
-import type { IdentityMode, ReadyChecks } from '@neburyx/contracts';
+import type { AuditRetention, IdentityMode, ReadyChecks } from '@neburyx/contracts';
 import { createPool } from './db/pool.js';
 import { createAddressCache, type AddressCache } from './db/lookup.js';
 import { ensureAuditPartition } from './db/audit-partitions-repository.js';
-import { checkMigrations, pingDatabase, probeAuditStoreState } from './db/readiness-repository.js';
+import { purgeExpiredPatternHistory } from './db/pattern-history-repository.js';
+import { checkMigrations, pingDatabase, probeAuditRetention, probeAuditStoreState, UNKNOWN_AUDIT_RETENTION } from './db/readiness-repository.js';
 import { migrationFileNames } from './migrate/provider.js';
 import { probeStepMs, READINESS_LIMIT_MS, runReadiness, type ReadinessReport } from './health/readiness.js';
 import { readIdentity, seedFirstStart } from './db/identity-repository.js';
@@ -39,9 +40,11 @@ export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore,
   applyPingState(change: PingStateChange): Promise<boolean>;
   /** Confirms a source that was re-pointed on purpose: its investigations take the identity hash it has now (`neburyx source rebind`). */
   rebindSource(sourceId: string, identityHash: string): Promise<RebindOutcome>;
-  readiness(): Promise<ReadinessReport>;
+  /** `retention: false` where no month is ever removed, so the state is not read. */
+  readiness(options?: { readonly retention: boolean }): Promise<ReadinessReport>;
   /** Makes the partition of the audit table for a month (`2026-12-01`), or leaves the one it has. */
   ensureAuditPartition(month: string): Promise<void>;
+  purgeExpiredPatternHistory(retentionDays: number, eventId: string, traceId: string): Promise<number>;
   /** The deployment's reference key, made by the first copy that asks and the same for every copy. */
   referenceKey(): Promise<Buffer>;
   close(): Promise<void>;
@@ -89,6 +92,13 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
   const probes = createPool(url, onConnectionError, { addresses, max: 2, connectionTimeoutMs: probeStep, statementTimeoutMs: probeStep, queryTimeoutMs: probeStep });
 
   const reportPending = pendingReporter(options.onMigrationsPending);
+
+  // one read at a time, so a stalled one leaves the other probe connection to the checks
+  let retentionRead: Promise<AuditRetention> | undefined;
+  const sharedRetention = (): Promise<AuditRetention> =>
+    (retentionRead ??= probeAuditRetention(probes).finally(() => {
+      retentionRead = undefined;
+    }));
 
   let local: Principal | undefined;
   async function localPrincipal(): Promise<Principal> {
@@ -155,7 +165,12 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
     restoreNamedView: (restore) => restoreNamedView(pool, restore),
     readLibrary: (read) => readLibrary(pool, read),
     ensureAuditPartition: (month) => ensureAuditPartition(pool, month),
-    readiness: () => runReadiness({ ping: () => pingDatabase(probes), migrations: shippedMigrations, auditStore: () => probeAuditStoreState(probes) }, readinessLimitMs),
+    purgeExpiredPatternHistory: (retentionDays, eventId, traceId) => purgeExpiredPatternHistory(pool, retentionDays, eventId, traceId),
+    readiness: ({ retention } = { retention: true }) =>
+      runReadiness(
+        { ping: () => pingDatabase(probes), migrations: shippedMigrations, auditStore: () => probeAuditStoreState(probes), auditRetention: retention ? sharedRetention : () => Promise.resolve(UNKNOWN_AUDIT_RETENTION) },
+        readinessLimitMs,
+      ),
     async close(): Promise<void> {
       await Promise.all([pool.end(), probes.end()]);
     },

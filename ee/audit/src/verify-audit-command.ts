@@ -37,7 +37,7 @@ export interface VerifyAuditDeps {
 }
 
 /** Reads a regular file of at most the size limit, checking the type and the size on the handle that is read. */
-const readKeyFile: ReadKeyFile = async (path) => {
+export const readKeyFile: ReadKeyFile = async (path) => {
   const handle = await open(path, READ_ONLY_WITHOUT_BLOCKING);
   try {
     if (!(await handle.stat()).isFile()) throw new Error('not a regular file');

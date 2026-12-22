@@ -36,7 +36,18 @@ describe('GET /readyz', () => {
       sources: { reachable: 1, unreachable: 1, unknown: 1 },
       audit: { written: 0, failed: 0, dropped: 0, queued: 0 },
       auditPartitions: { usable: 3, status: 'ok' },
+      auditRetention: { status: 'off', blockedMonths: null },
     });
+    await app.close();
+  });
+
+  it('passes on the retention result where a sign-in mode is set', async () => {
+    const report = { ...readinessReport({ database: 'ok', migrations: 'ok' }), auditRetention: { status: 'blocked', blockedMonths: 1 } as const };
+    const store = { ...memoryAppStore(), readiness: () => Promise.resolve(report) };
+    const app = await buildApp({ webRoot, logger: pino({ level: 'silent' }), store, mapping: { sources: [] }, identity: { name: 'sign-in', routeGroups: [] } });
+    const response = await app.inject({ method: 'GET', url: '/readyz' });
+    expect(response.statusCode).toBe(200);
+    expect(readyResponseSchema.parse(response.json()).auditRetention).toEqual({ status: 'blocked', blockedMonths: 1 });
     await app.close();
   });
 

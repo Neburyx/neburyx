@@ -8,12 +8,15 @@ import type { ExtensionLoader } from '../profile/extension.js';
 import type { StartIo } from '../start.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { runCli } from '../testing/cli.js';
-import { rows, runInProcess } from '../testing/database.js';
+import { removeFixtureFolders, rows, runInProcess } from '../testing/database.js';
 import { forwardTo, type Forwarder } from '../testing/forwarder.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
+import { signedInDatabase, type SignedIn } from '../testing/signed-in.js';
 import { startApi, stopApi, webRoot } from '../testing/start-api.js';
 
 const WITHIN_MS = 3000;
+// no sign-in mode is set here, so no month is ever removed
+const OFF = { status: 'off', blockedMonths: null };
 const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
 const scratch: string[] = [];
 
@@ -27,6 +30,7 @@ afterAll(async () => {
   await postgres.stop();
   rmSync(webRoot, { recursive: true, force: true });
   for (const folder of scratch) rmSync(folder, { recursive: true, force: true });
+  removeFixtureFolders();
 });
 
 async function migrated(): Promise<TestDatabase> {
@@ -119,7 +123,7 @@ describe('GET /readyz against a real Postgres', () => {
     try {
       const ready = await api.call('/readyz');
       expect(ready.status).toBe(200);
-      expect(JSON.parse(ready.body)).toEqual({ status: 'ready', checks: { database: 'ok', migrations: 'ok', auditAppend: 'ok' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: 3, status: 'ok' } });
+      expect(JSON.parse(ready.body)).toEqual({ status: 'ready', checks: { database: 'ok', migrations: 'ok', auditAppend: 'ok' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: 3, status: 'ok' }, auditRetention: OFF });
       expectNoSecrets(api.secrets, ready.body, (await api.call('/healthz')).body);
     } finally {
       await api.stop();
@@ -133,7 +137,7 @@ describe('GET /readyz against a real Postgres', () => {
       const down = await api.call('/readyz');
       expect(down.status).toBe(503);
       expect(down.tookMs).toBeLessThan(WITHIN_MS);
-      expect(JSON.parse(down.body)).toEqual({ status: 'not_ready', checks: { database: 'unreachable', migrations: 'unknown', auditAppend: 'unknown' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: null, status: 'unknown' } });
+      expect(JSON.parse(down.body)).toEqual({ status: 'not_ready', checks: { database: 'unreachable', migrations: 'unknown', auditAppend: 'unknown' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: null, status: 'unknown' }, auditRetention: OFF });
       const alive = await api.call('/healthz');
       expect(alive.status).toBe(200);
       expectNoSecrets(api.secrets, down.body, alive.body);
@@ -141,7 +145,7 @@ describe('GET /readyz against a real Postgres', () => {
       await api.forwarder.resume();
       const back = await api.call('/readyz');
       expect(back.status).toBe(200);
-      expect(JSON.parse(back.body)).toEqual({ status: 'ready', checks: { database: 'ok', migrations: 'ok', auditAppend: 'ok' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: 3, status: 'ok' } });
+      expect(JSON.parse(back.body)).toEqual({ status: 'ready', checks: { database: 'ok', migrations: 'ok', auditAppend: 'ok' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: 3, status: 'ok' }, auditRetention: OFF });
     } finally {
       await api.stop();
     }
@@ -155,7 +159,7 @@ describe('GET /readyz against a real Postgres', () => {
         const stalled = await api.call('/readyz');
         expect(stalled.status).toBe(503);
         expect(stalled.tookMs).toBeLessThan(WITHIN_MS);
-        expect(JSON.parse(stalled.body)).toEqual({ status: 'not_ready', checks: { database: 'unreachable', migrations: 'unknown', auditAppend: 'unknown' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: null, status: 'unknown' } });
+        expect(JSON.parse(stalled.body)).toEqual({ status: 'not_ready', checks: { database: 'unreachable', migrations: 'unknown', auditAppend: 'unknown' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: null, status: 'unknown' }, auditRetention: OFF });
         expectNoSecrets(api.secrets, stalled.body);
       }
       await api.forwarder.resume();
@@ -242,6 +246,59 @@ describe('the audit store in /readyz', () => {
   });
 });
 
+describe('the audit retention in /readyz where a sign-in mode is set', () => {
+  const record = (database: TestDatabase, blocked: number) =>
+    rows(database.appUrl, `INSERT INTO audit_retention_state (run_id, started_at, completed_at, blocked_months) VALUES (gen_random_uuid(), now(), now(), $1) ON CONFLICT (single) DO UPDATE SET completed_at = now(), blocked_months = excluded.blocked_months`, [blocked]);
+  const answerOf = async (api: Running) => {
+    const answer = await api.call('/readyz');
+    return { status: answer.status, retention: (JSON.parse(answer.body) as { auditRetention: unknown }).auditRetention, tookMs: answer.tookMs };
+  };
+
+  /** The application with a sign-in mode, on a new database or on the one given. */
+  async function signedIn(on?: SignedIn): Promise<{ readonly api: Running; readonly signed: SignedIn }> {
+    const signed = on ?? (await signedInDatabase(postgres));
+    return { signed, api: await running({ database: signed.database, env: signed.env, extra: signed.io }) };
+  }
+
+  it('says blocked and then ok, the same after a restart, without ever changing the status', async () => {
+    const { api: first, signed } = await signedIn();
+    try {
+      await record(first.database, 2);
+      expect(await answerOf(first)).toMatchObject({ status: 200, retention: { status: 'blocked', blockedMonths: 2 } });
+    } finally {
+      await first.stop();
+    }
+    const { api: second } = await signedIn(signed);
+    try {
+      expect(await answerOf(second)).toMatchObject({ status: 200, retention: { status: 'blocked', blockedMonths: 2 } });
+      await record(second.database, 0);
+      expect(await answerOf(second)).toMatchObject({ status: 200, retention: { status: 'ok', blockedMonths: 0 } });
+    } finally {
+      await second.stop();
+    }
+  });
+
+  it('stays ready, within the limit, while the state cannot be read because another transaction holds it, and says unknown', async () => {
+    const { api } = await signedIn();
+    const holder = new pg.Client({ connectionString: api.database.ownerUrl });
+    await holder.connect();
+    try {
+      await record(api.database, 0);
+      await holder.query('BEGIN');
+      await holder.query('LOCK TABLE audit_retention_state IN ACCESS EXCLUSIVE MODE');
+      for (const answer of [await answerOf(api), ...(await Promise.all([answerOf(api), answerOf(api), answerOf(api)]))]) {
+        expect(answer).toMatchObject({ status: 200, retention: { status: 'unknown', blockedMonths: null } });
+        expect(answer.tookMs).toBeLessThan(WITHIN_MS);
+      }
+      await holder.query('COMMIT');
+      await vi.waitFor(async () => expect((await answerOf(api)).retention).toEqual({ status: 'ok', blockedMonths: 0 }), { timeout: 10_000, interval: 200 });
+    } finally {
+      await holder.end();
+      await api.stop();
+    }
+  });
+});
+
 function folderWith(files: readonly string[], extra: Readonly<Record<string, string>> = {}): string {
   const folder = mkdtempSync(join(tmpdir(), 'readyz-migrations-'));
   scratch.push(folder);
@@ -270,7 +327,7 @@ describe('the migrations check of /readyz', () => {
     try {
       const pending = await api.call('/readyz');
       expect(pending.status).toBe(503);
-      expect(JSON.parse(pending.body)).toEqual({ status: 'not_ready', checks: { database: 'ok', migrations: 'pending', auditAppend: 'ok' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: 3, status: 'ok' } });
+      expect(JSON.parse(pending.body)).toEqual({ status: 'not_ready', checks: { database: 'ok', migrations: 'pending', auditAppend: 'ok' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: 3, status: 'ok' }, auditRetention: OFF });
       expect((await api.call('/healthz')).status).toBe(200);
       expectNoSecrets([...api.secrets, '0004-not-applied'], pending.body);
     } finally {

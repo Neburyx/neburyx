@@ -3,6 +3,8 @@ import type { Violation } from './violations.js';
 
 export const AUDIT_ROUTING_SCAN_ROOTS: readonly string[] = ['services', 'ee', 'packages'];
 export const AUDIT_INVENTORY_PATH = 'docs/audit-events.md';
+/** Where the migrations are: a database function may write an event itself, in the transaction of the change it records. */
+export const AUDIT_MIGRATION_ROOTS: readonly string[] = ['services/api/migrations', 'ee/migrations'];
 
 /** Where an audit sink or a queue may be built: the audit module, the start-up module that wires it and the sink's own package (the extension builds none: it opens its stores through `openStores`). */
 const CONSTRUCTION_ALLOWED: ReadonlySet<string> = new Set([
@@ -32,6 +34,9 @@ const ACTION_LITERALS: readonly RegExp[] = [
   new RegExp(String.raw`\b(?:action|auditAction)\s*:\s*'${DOTTED}'`, 'g'),
   new RegExp(String.raw`\b[A-Z][A-Z0-9_]*ACTION[A-Z0-9_]*\s*=\s*'${DOTTED}'`, 'g'),
 ];
+/** A statement of a migration that records an event: the event is the first dotted literal it passes to `audit_append`. */
+const SQL_ACTION = new RegExp(String.raw`\b(?:PERFORM|SELECT)\s+(?:public\.)?audit_append\s*\([^;]*?'${DOTTED}'`, 'g');
+const isMigration = (path: string): boolean => path.endsWith('.sql');
 /** Two files name their actions in a way the general patterns do not see: a table of the pattern events, and the function that says which event a close, an archive or a reopen is. */
 const FILE_PATTERNS: Readonly<Record<string, RegExp>> = {
   'services/api/src/patterns/pattern-events.ts': new RegExp(String.raw`:\s*'(pattern\.[a-z]+)'`, 'g'),
@@ -72,7 +77,8 @@ export function readInventory(text: string): readonly InventoryRow[] {
 function actionsOf(file: SourceFile): readonly { readonly action: string; readonly line: number }[] {
   const found: { action: string; line: number }[] = [];
   const extra = FILE_PATTERNS[file.path];
-  const patterns = extra === undefined ? ACTION_LITERALS : [...ACTION_LITERALS, extra];
+  const general = extra === undefined ? ACTION_LITERALS : [...ACTION_LITERALS, extra];
+  const patterns = isMigration(file.path) ? [SQL_ACTION] : general;
   for (const pattern of patterns) {
     for (const match of file.text.matchAll(pattern)) {
       if (match[1] !== undefined && match.index !== undefined) found.push({ action: match[1], line: lineOf(file.text, match.index) });
@@ -169,7 +175,7 @@ function checkExtensionRows(inventory: readonly InventoryRow[], byPath: Readonly
   const rowsOfFile = new Map<string, InventoryRow[]>();
   for (const row of inventory) {
     for (const path of row.files) {
-      if (path.startsWith(EXTENSION_PREFIX)) rowsOfFile.set(path, [...(rowsOfFile.get(path) ?? []), row]);
+      if (path.startsWith(EXTENSION_PREFIX) && !isMigration(path)) rowsOfFile.set(path, [...(rowsOfFile.get(path) ?? []), row]);
     }
   }
   for (const [path, rows] of rowsOfFile) {
@@ -253,7 +259,9 @@ export function checkAuditRouting(files: readonly SourceFile[], inventoryText: s
       const file = byPath.get(path);
       const found = file !== undefined && actionsOf(file).some((entry) => entry.action === row.action);
       if (!found) report(AUDIT_INVENTORY_PATH, 1, row.action, `no longer written in ${path}: remove it from the inventory`);
-      else if (row.path === 'privileged') {
+      else if (isMigration(path)) {
+        if (row.path !== 'privileged') report(AUDIT_INVENTORY_PATH, 1, row.action, 'an event the database writes with its change is privileged');
+      } else if (row.path === 'privileged') {
         const calls = recordCalls(file.text);
         const bad = calls.find((call) => !call.exempt && !call.passesTransaction);
         if (bad !== undefined) report(path, lineOf(file.text, bad.index), row.action, 'a call that records an event of a privileged writer passes `{ transaction }` as its options (a queued refusal goes through `refusalAudit`, a failed attempt carries `result: \'failed\'`)');

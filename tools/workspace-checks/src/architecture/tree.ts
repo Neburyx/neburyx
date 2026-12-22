@@ -9,18 +9,20 @@ export interface SourceFile {
 export interface LoadOptions {
   readonly include: readonly string[];
   readonly exclude?: readonly string[];
+  /** Which files are read, by name; the TypeScript and JavaScript sources when not given. */
+  readonly files?: RegExp;
 }
 
 const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
 const SKIPPED_DIRECTORIES: ReadonlySet<string> = new Set(['node_modules', 'dist', 'dist-ux', '.git']);
 
-function walk(root: string, relative: string, exclude: readonly string[], out: SourceFile[]): void {
+function walk(root: string, relative: string, exclude: readonly string[], wanted: RegExp, out: SourceFile[]): void {
   for (const entry of readdirSync(join(root, relative), { withFileTypes: true })) {
     const path = relative === '.' ? entry.name : posix.join(relative, entry.name);
     if (exclude.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) continue;
     if (entry.isDirectory()) {
-      if (!SKIPPED_DIRECTORIES.has(entry.name)) walk(root, path, exclude, out);
-    } else if (entry.isFile() && SOURCE_FILE.test(entry.name)) {
+      if (!SKIPPED_DIRECTORIES.has(entry.name)) walk(root, path, exclude, wanted, out);
+    } else if (entry.isFile() && wanted.test(entry.name)) {
       out.push({ path, text: readFileSync(join(root, path), 'utf8') });
     }
   }
@@ -44,7 +46,7 @@ function isRealDirectory(root: string, directory: string): boolean {
 export function loadTree(root: string, options: LoadOptions): SourceFile[] {
   const files: SourceFile[] = [];
   for (const directory of options.include) {
-    if (isRealDirectory(root, directory)) walk(root, directory, options.exclude ?? [], files);
+    if (isRealDirectory(root, directory)) walk(root, directory, options.exclude ?? [], options.files ?? SOURCE_FILE, files);
   }
   return files.sort((a, b) => a.path.localeCompare(b.path));
 }

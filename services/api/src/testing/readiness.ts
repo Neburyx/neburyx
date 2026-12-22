@@ -7,5 +7,6 @@ export function readinessReport(checks: Pick<ReadyChecks, 'database' | 'migratio
   return {
     checks: { ...checks, auditAppend },
     auditPartitions: known ? { usable: 3, status: 'ok' } : { usable: null, status: 'unknown' },
+    auditRetention: { status: 'unknown', blockedMonths: null },
   };
 }

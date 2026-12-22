@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type pg from 'pg';
-import { checkMigrations, migrationsState } from './readiness-repository.js';
+import { auditRetentionOf, checkMigrations, migrationsState } from './readiness-repository.js';
 
 describe('migrationsState', () => {
   it.each([
@@ -49,5 +49,16 @@ describe('checkMigrations with the preview migrations', () => {
     ['a product migration is pending and the preview history cannot be read', { 'applied_migrations()': [], 'applied_preview_migrations()': new Error('connection lost') }, 'pending'],
   ] as const)('is not ok when %s', async (_name, answers, expected) => {
     expect(await checkMigrations(poolAnswering(answers), ['0001'], ['0001', '0002'])).toBe(expected);
+  });
+});
+
+describe('auditRetentionOf', () => {
+  it.each([
+    [undefined, { status: 'unknown', blockedMonths: null }],
+    [0, { status: 'ok', blockedMonths: 0 }],
+    [1, { status: 'blocked', blockedMonths: 1 }],
+    [14, { status: 'blocked', blockedMonths: 14 }],
+  ] as const)('with %j months blocked answers %j', (blocked, expected) => {
+    expect(auditRetentionOf(blocked)).toEqual(expected);
   });
 });

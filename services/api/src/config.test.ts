@@ -77,6 +77,7 @@ describe('parseConfig', () => {
       auditBatchWaitMs: 2,
       auditBatchRows: 64,
       auditSinks: ['postgres'],
+      auditRetentionDays: 365,
     });
   });
 
@@ -219,6 +220,19 @@ describe('the audit settings', () => {
       expect(failure).toThrow(`invalid configuration: ${key}`);
       expect(failure).not.toThrow(`: ${value}`);
     }
+  });
+});
+
+describe('the audit retention setting', () => {
+  it('takes its default and the value that is set', () => {
+    expect(parseConfig({ ...database }, defaults).auditRetentionDays).toBe(365);
+    expect(parseConfig({ ...database, NEBURYX_AUDIT_RETENTION_DAYS: '90' }, defaults).auditRetentionDays).toBe(90);
+  });
+
+  it.each(['89', '2147483648', '1y', '90.5'])('refuses %j at start, sign-in mode or not, naming only the key', (value) => {
+    const failure = (): unknown => parseConfig({ ...database, NEBURYX_AUDIT_RETENTION_DAYS: value }, defaults);
+    expect(failure).toThrow('invalid configuration: NEBURYX_AUDIT_RETENTION_DAYS');
+    expect(failure).not.toThrow(value);
   });
 });
 

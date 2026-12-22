@@ -44,7 +44,7 @@ describe('the section "Checking the trail" of docs/audit-storage.md', () => {
       await runVerifyAuditCommand([], { stdout: { write: (chunk) => void (text += chunk) }, stderr: { write: () => undefined } }, { verify: result });
       return text.trimEnd();
     };
-    const passed = await output(() => Promise.resolve({ outcome: 'ok', sealsChecked: 288, firstSeq: 1n, lastSeq: 288n, eventsNotChecked: { seals: 0, months: [] }, signaturesChecked: true, anchorsChecked: true }));
+    const passed = await output(() => Promise.resolve({ outcome: 'ok', sealsChecked: 288, firstSeq: 1n, lastSeq: 288n, lastSealHash: Buffer.alloc(32), eventsNotChecked: { seals: 0, months: [] }, signaturesChecked: true, anchorsChecked: true }));
     expect(block('PASS\n')).toBe(passed);
     const failed = await output(() =>
       Promise.resolve({

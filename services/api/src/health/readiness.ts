@@ -1,4 +1,4 @@
-import type { AuditCounts, AuditPartitions, ReadyChecks, ReadyResponse, SourceReachability } from '@neburyx/contracts';
+import type { AuditCounts, AuditPartitions, AuditRetention, ReadyChecks, ReadyResponse, SourceReachability } from '@neburyx/contracts';
 import type { AuditStoreState } from '../db/readiness-repository.js';
 
 export const READINESS_LIMIT_KEY = 'NEBURYX_READINESS_LIMIT_MS';
@@ -23,33 +23,39 @@ export function probeStepMs(limitMs: number): number {
   return Math.max(MIN_PROBE_STEP_MS, limitMs - PROBE_QUERY_RESERVE_MS);
 }
 
-/** What a probe finds: the checks, which decide the status, and the audit partitions, which are information beside them. */
+/** What a probe finds: the checks, which decide the status, and the audit partitions and retention, which are information beside them. */
 export interface ReadinessReport {
   readonly checks: ReadyChecks;
   readonly auditPartitions: AuditPartitions;
+  readonly auditRetention: AuditRetention;
 }
 
-/** The status depends on the checks only; the source counts, the audit counts and the partitions are information beside them. */
-export function readinessResponse(report: ReadinessReport, sources: SourceReachability, audit: AuditCounts): { readonly statusCode: 200 | 503; readonly body: ReadyResponse } {
+/** The status depends on the checks only; the source counts, the audit counts, the partitions and the retention are information beside them. No month is removed without a sign-in mode, so there the retention is `off`. */
+export function readinessResponse(report: ReadinessReport, sources: SourceReachability, audit: AuditCounts, signIn: boolean): { readonly statusCode: 200 | 503; readonly body: ReadyResponse } {
   const ready = Object.values(report.checks).every((state) => state === 'ok');
-  return { statusCode: ready ? 200 : 503, body: { status: ready ? 'ready' : 'not_ready', checks: report.checks, sources, audit, auditPartitions: report.auditPartitions } };
+  const auditRetention: AuditRetention = signIn ? report.auditRetention : { status: 'off', blockedMonths: null };
+  return { statusCode: ready ? 200 : 503, body: { status: ready ? 'ready' : 'not_ready', checks: report.checks, sources, audit, auditPartitions: report.auditPartitions, auditRetention } };
 }
 
 export interface ReadinessSteps {
   ping(): Promise<void>;
   migrations(): Promise<ReadyChecks['migrations']>;
   auditStore(): Promise<AuditStoreState>;
+  /** What the last removal of old months left; asked for after the checks, so a slow answer changes no status. */
+  auditRetention(): Promise<AuditRetention>;
 }
 
 export async function runReadiness(steps: ReadinessSteps, limitMs: number): Promise<ReadinessReport> {
-  const progress: { database: ReadyChecks['database']; migrations: ReadyChecks['migrations']; audit: AuditStoreState } = {
+  const progress: { database: ReadyChecks['database']; migrations: ReadyChecks['migrations']; audit: AuditStoreState; retention: AuditRetention } = {
     database: 'unreachable',
     migrations: 'unknown',
     audit: { append: 'unknown', partitions: { usable: null, status: 'unknown' } },
+    retention: { status: 'unknown', blockedMonths: null },
   };
   const reported = (): ReadinessReport => ({
     checks: { database: progress.database, migrations: progress.migrations, auditAppend: progress.audit.append },
     auditPartitions: progress.audit.partitions,
+    auditRetention: progress.retention,
   });
   const work = (async (): Promise<ReadinessReport> => {
     try {
@@ -61,6 +67,7 @@ export async function runReadiness(steps: ReadinessSteps, limitMs: number): Prom
     try {
       progress.migrations = await steps.migrations();
       progress.audit = await steps.auditStore();
+      progress.retention = await steps.auditRetention();
     } catch {
       return reported();
     }

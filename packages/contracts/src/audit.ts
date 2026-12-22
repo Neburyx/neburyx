@@ -391,8 +391,15 @@ type GrantChangeAuditDetail = z.infer<typeof grantChangeAuditDetailSchema>;
 const membershipChangeAuditDetailSchema = z.strictObject({ added: wholeCount, removed: wholeCount });
 type MembershipChangeAuditDetail = z.infer<typeof membershipChangeAuditDetailSchema>;
 
+/** What the retention removed, as the database function that removes it writes it: a month with the count of its events and what was checked of its signatures, or the count of pattern history rows. */
+export const retentionAuditDetailSchema = z.union([
+  z.strictObject({ month: z.string().regex(/^\d{4}-\d{2}$/), events: wholeCount, signatures: z.enum(['checked', 'not-checked-signing-date', 'not-checked-no-key']) }),
+  z.strictObject({ events: wholeCount }),
+]);
+
 /** The per-action fields of an audit event, one shape at a time: every shape holds counts and codes only. */
 export const auditDetailSchema = z.union([
+  z.strictObject({ retention: retentionAuditDetailSchema }),
   z.strictObject({ roleChange: roleChangeAuditDetailSchema }),
   z.strictObject({ membershipChange: membershipChangeAuditDetailSchema }),
   z.strictObject({ grantChange: grantChangeAuditDetailSchema }),
@@ -434,6 +441,8 @@ export const auditDetailSchema = z.union([
 ]);
 
 export type AuditDetail =
+  /** What the retention removed: a month, counts and a code only. */
+  | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly retention: z.infer<typeof retentionAuditDetailSchema>; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** What a change of a person's grants was and the version of their grants after it: a code and a count, never a person or a source name. */
   | { readonly grantChange: GrantChangeAuditDetail; readonly roleChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** The address a sign-in of the break-glass account came from; no other event holds one. */

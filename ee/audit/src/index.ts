@@ -22,3 +22,8 @@ export { MAX_PUBLIC_KEYS } from './seal-proof.js';
 export { microsOfTimeForm } from './time-forms.js';
 export { MAX_KEY_FILE_BYTES, VERIFY_AUDIT_EXIT, VERIFY_AUDIT_USAGE, createVerifyAuditCommand, parseVerifyAuditArgs, runVerifyAuditCommand } from './verify-audit-command.js';
 export type { VerifyAuditDeps, VerifyAuditIo, VerifyCommandPool } from './verify-audit-command.js';
+export { coversMonth, removeExpiredMonths } from './retention.js';
+export type { KeptReason, RetentionOptions, RetentionRun } from './retention.js';
+export { createRetentionStore } from './retention-store.js';
+export type { AuditMonth, RetentionPool, RetentionStore } from './retention-store.js';
+export { RETENTION_TASK_NAME } from './retention-task.js';

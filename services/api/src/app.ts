@@ -451,7 +451,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const reachability = options.reachability ?? allUnknown(options.mapping?.sources.length ?? 0);
 
   app.get('/readyz', { config: { permission: 'public' } }, async (_request, reply) => {
-    const { statusCode, body } = readinessResponse(await options.store.readiness(), reachability.counts(), (options.auditCounts ?? NO_AUDIT_COUNTS)());
+    const signIn = options.identity !== undefined;
+    const { statusCode, body } = readinessResponse(await options.store.readiness({ retention: signIn }), reachability.counts(), (options.auditCounts ?? NO_AUDIT_COUNTS)(), signIn);
     return reply.code(statusCode).send(readyResponseSchema.parse(body));
   });
 

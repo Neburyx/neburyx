@@ -6,9 +6,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createLogger } from '../logger.js';
 import { serve, type ShutdownTimes, type Signals } from '../serve.js';
 import { runCli } from '../testing/cli.js';
-import { rows } from '../testing/database.js';
+import { removeFixtureFolders, rows } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { idleExportDeps } from '../testing/export-deps.js';
+import { signedInDatabase } from '../testing/signed-in.js';
 import { exportDirectory, startApi, stopApi, webRoot } from '../testing/start-api.js';
 import { maintenanceTasks } from './maintenance.js';
 import { startJobRunner } from './runner.js';
@@ -23,6 +24,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await postgres.stop();
   rmSync(webRoot, { recursive: true, force: true });
+  removeFixtureFolders();
 });
 
 async function migrated(): Promise<TestDatabase> {
@@ -103,6 +105,27 @@ describe('the job runner of the API', () => {
     }
   });
 
+  it.each(['no sign-in mode', 'a sign-in mode'])('runs the shipped removal of pattern history, with the retention of the setting, with %s', async (mode) => {
+    const signed = mode === 'a sign-in mode' ? await signedInDatabase(postgres) : undefined;
+    const database = signed?.database ?? (await migrated());
+    const actor = '0192f000-0000-7000-8000-000000000001';
+    await rows(database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name) VALUES ($1, 'issuer', 'one', 'One')`, [actor]);
+    await rows(database.ownerUrl, `INSERT INTO sources (id, alias, connector, uri, database, secret_ref, config_hash, identity_hash) VALUES ('alpha', 'alpha', 'neo4j', 'bolt://x', 'neo4j', 'a:b', 'h', 'i') ON CONFLICT DO NOTHING`);
+    const [gone, kept] = ['0192f000-0000-7000-8000-0000000000b1', '0192f000-0000-7000-8000-0000000000b2'];
+    for (const [id, age] of [[gone, 100], [kept, 80]] as const) {
+      await rows(database.ownerUrl, `INSERT INTO pattern_events (id, source_id, pattern_id, actor_id, action, pattern_version, created_at) VALUES ($1, 'alpha', gen_random_uuid(), $2, 'saved', 1, now() - make_interval(days => $3))`, [id, actor, age]);
+    }
+    const { result } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_AUDIT_RETENTION_DAYS: '90', ...signed?.env }, undefined, { ...signed?.io });
+    if (result.exitCode !== 0) throw new Error('the API did not start');
+    try {
+      await vi.waitFor(async () => expect((await rows(database.ownerUrl, 'SELECT identifier FROM graphile_worker._private_known_crontabs')).map((row) => row['identifier'])).toContain('purge-pattern-history'), WAIT);
+      await enqueue(database, 'purge-pattern-history');
+      await vi.waitFor(async () => expect((await rows(database.ownerUrl, 'SELECT id::text AS id FROM pattern_events')).map((row) => row['id'])).toEqual([kept]), WAIT);
+    } finally {
+      await stopApi(result);
+    }
+  });
+
   it('logs a failed purge when the audit sink rejects, keeps the API serving, and purges on the next job', async () => {
     const database = await migrated();
     const lines: string[] = [];
@@ -111,7 +134,9 @@ describe('the job runner of the API', () => {
     const logger = createLogger({ write: (chunk: string) => lines.push(chunk) });
     const tasks = maintenanceTasks({
       ...idleExportDeps(),
-      store: { ensureAuditPartition: () => Promise.resolve(), purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: async (beforeDelete) => (await beforeDelete({ id: 'x', sourceId: 'demo' }, MEMORY_TRANSACTION), ++purged) },
+      retentionDays: 365,
+      newId: () => '0192f000-0000-7000-8000-0000000000e1',
+      store: { ensureAuditPartition: () => Promise.resolve(), purgeExpiredPatternHistory: () => Promise.resolve(0), purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: async (beforeDelete) => (await beforeDelete({ id: 'x', sourceId: 'demo' }, MEMORY_TRANSACTION), ++purged) },
       audit: { record: () => (++sinkCalls === 1 ? Promise.reject(new Error('the sink is down')) : Promise.resolve()) },
       logger,
     });

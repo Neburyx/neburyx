@@ -95,6 +95,8 @@ There is one server role. The `api` process also runs the job queue (graphile-wo
 | `remove-purged-files` | every 10 minutes | same |
 | `delete-dead-sessions` | daily 03:23 | `ee/auth`, where sign-in is on |
 | evidence pack purge | daily 03:53 | `ee/evidence`; acts only with `retention.evidence_packs_days` set and the evidence settings good |
+| `purge-pattern-history` | daily 03:53 | `services/api/src/jobs/pattern-history.ts` |
+| `audit-retention` | daily 02:47 | `ee/audit`, where sign-in is on |
 
 ### How the web build is served
 
@@ -125,7 +127,7 @@ The API listens on `0.0.0.0:8080` inside the container and on `127.0.0.1:8080` w
 
 - The API never migrates. `migrate` is a separate command and a separate login; the `api` service never sees `DATABASE_MIGRATION_URL`. A start against a schema that is behind stops with "the database schema is behind this version; run neburyx migrate", and `/readyz` compares the migration files the image ships with those the database holds.
 - `migrate` takes a session advisory lock (`pg_advisory_lock`, id in `services/api/src/migrate/run.ts`) so that copies started together take turns. It then (1) creates the history tables if missing and revokes the app role's access to them, (2) on the first run only, grants the app role `SELECT, INSERT, UPDATE, DELETE` on the tables the migration login creates afterwards, (3) refuses a pending migration that sorts before an applied one, (4) applies pending application migrations, (5) installs or upgrades the job queue schema and grants the app role its tables, and (6) where the `ee/` code is loaded, applies `ee/migrations` last, recorded in a history table of their own. The application migrations run as one transaction: a failed file leaves nothing of that run applied. If an `ee/` migration fails, the application migrations of the run stay applied and the earlier `ee/` ones are kept.
-- The app role gets data rights only: no DDL, no write access to the history tables, and `audit_events` is append-only for it (`INSERT`, `SELECT`).
+- The app role gets data rights only: no DDL, no write access to the history tables, and `audit_events` is append-only for it (`INSERT`, `SELECT`; since `0037` it adds an event only through `audit_append`). Whole months past the retention are removed through `audit_drop_partition` ([retention](audit-storage.md#retention)).
 - Upgrade: set `NEBURYX_TAG` to the new tag and run `docker compose up --wait`; `migrate` runs before `api`.
 - Rollback is by tag: set the previous tag and run again. The older image's `migrate` accepts a database that has migrations it does not ship, applies what is pending and never undoes one. Only the previous tag is supported ([install.md](install.md#roll-back-by-one-tag)).
 - Sign-in sessions, sign-ins in progress and request and sign-in limits are held in the memory of one process, so run one API process where `auth.mode` is set. Read slots, the circuit breaker and the request limiter are per process.
@@ -323,8 +325,8 @@ The app pool holds at most 5 connections (`POOL_SIZE` in `services/api/src/db/po
 
 | Table | Mechanism |
 |---|---|
-| `audit_events` | `UPDATE`, `DELETE` and `TRUNCATE` revoked from every holder but the owner, so the app role has `INSERT` and `SELECT`. No trigger. |
-| `pattern_events` | the same revoke, plus triggers refusing `UPDATE`, `DELETE` and `TRUNCATE` |
+| `audit_events` | `UPDATE`, `DELETE` and `TRUNCATE` revoked from every holder but the owner, so the app role reads it and adds an event only through `audit_append`. No trigger. A month past the retention goes only through `audit_drop_partition`. |
+| `pattern_events` | the same revoke, plus triggers refusing `UPDATE`, `DELETE` and `TRUNCATE`. A row past the retention goes only through `audit_purge_pattern_events`, which writes its event in the same transaction. |
 | `file_cleanup` | `UPDATE` and `TRUNCATE` revoked; `DELETE` allowed |
 | `evidence_packs` | revoke, plus a trigger. `DELETE` goes only through `evidence_packs_purge` (`SECURITY DEFINER`): the session login must not be the owner or a member of the owner role, and an `evidence.pack.purge` success event for that pack must have been written in the same transaction. A `TRUNCATE` trigger exists. |
 | `evidence_pack_findings` | revoke, plus a trigger refusing `UPDATE` and `DELETE` |
@@ -361,7 +363,7 @@ The first start inserts a `local` administrator (issuer `local`, subject `local`
 | `investigations` | one investigation, one source | `source_id` foreign key; `source_identity_hash`; `owner_id`; `title` 1 to 200 characters; `case_ref` 1 to 100; `starting_entity_type` and `starting_stable_id` (both or neither; the ID is 1 to 266,691 characters); `status` in `open`, `closed`, `archived`; `deleted_at`, `purge_after`, `deleted_by`; `version >= 1`. Trigram indexes on `title` and `case_ref`. |
 | `saved_views` | the draft and named views of an investigation | `investigation_id` (cascade); `kind` in `draft`, `named`; `name` 1 to 120; `notes` up to 10,000; `ai_notes`, `layout`, `query_context` (`jsonb`); `mapping_hash`; `content_hash`; `based_on_view_id`; `node_count`, `edge_count`; one draft per (investigation, creator); soft delete with `deleted_at`, `deleted_by`, `deletion_note` (only a named view can be deleted) |
 | `saved_patterns` | saved pattern runs and definitions | `owner_id`; `source_id`; `name` 1 to 100; `kind` in `preset-run`, `definition`; `preset_id`, `template_id`, `template_version`; `params`, `definition` (`jsonb`); `anchor_entity_type`, `anchor_stable_id`; `visibility` in `private`, `shared`; `deleted_at` with `purge_after` (both or neither); `version`. Unique name per owner and source, compared after trimming and Unicode NFC, case folded. |
-| `pattern_events` | history of pattern changes | `action` in `saved`, `changed`, `shared`, `unshared`, `copied`, `deleted`; `pattern_id` has no foreign key, so history outlives the pattern; append only |
+| `pattern_events` | history of pattern changes | `action` in `saved`, `changed`, `shared`, `unshared`, `copied`, `deleted`; `pattern_id` has no foreign key, so history outlives the pattern; append only, removed at the audit retention |
 | `lookup_approvals` | a waiting or used approval for an external lookup | `actor_id`; `investigation_id` (cascade); `source_id`; `status` in `waiting`, `used`; `expires_at`. Identifiers and times only. |
 | `checked_lists` (ext) | a saved checklist of an investigation | one per (investigation, saver); `document jsonb` holds check IDs, labels, states, figures and element keys, never values; `content_hash`; `version = 1`; never updated |
 
@@ -1307,7 +1309,7 @@ A saved pattern belongs to one person and one source. Kinds: `preset-run` (a pre
 
 Table `saved_patterns` (`services/api/migrations/0018` to `0020`): `id`, `owner_id`, `source_id`, `name`, `kind`, `preset_id`, `template_id`, `template_version`, `params` (jsonb), `definition` (jsonb), `ask_for_starting_entity`, `anchor_entity_type`, `anchor_stable_id`, `visibility`, `last_run_at`, `created_at`, `updated_at`, `deleted_at`, `purge_after`, `version`. A CHECK constraint ties each kind to its own columns. A unique index on `(owner_id, source_id, lower(normalize(btrim(name), NFC)))` where `deleted_at IS NULL` keeps names unique per person and source, case-insensitively.
 
-Table `pattern_events` (`0017`): append-only (UPDATE, DELETE and TRUNCATE revoked and refused by triggers), no foreign key on `pattern_id`. It holds ids, action and version, never a name or definition. No route reads it.
+Table `pattern_events` (`0017`): append-only (UPDATE, DELETE and TRUNCATE revoked and refused by triggers) until a row passes the audit retention, when the daily task `purge-pattern-history` removes it through `audit_purge_pattern_events`; no foreign key on `pattern_id`. It holds ids, action and version, never a name or definition. No route reads it.
 
 Routes, all `permission: principal`:
 
@@ -2021,6 +2023,9 @@ The mapping of every event to its path is held by `docs/audit-events.md` and enf
 | `NEBURYX_AUDIT_BATCH_WAIT_MS` | 2 | 0 to 100 | How long the store holds a read's event for others to group with |
 | `NEBURYX_AUDIT_BATCH_ROWS` | 64 | 1 to 500 | Most events in one group |
 | `NEBURYX_AUDIT_WRITE_TIMEOUT_MS` | 5000 | 100 to 60000 | The longest one write may take, a wait for a connection included; for a read, the longest its answer can wait |
+| `NEBURYX_AUDIT_RETENTION_DAYS` | 365 | 90 to 2147483647 | How long the audit trail and the pattern history are kept ([retention](audit-storage.md#retention)) |
+| `NEBURYX_AUDIT_EARLIER_PUBLIC_KEY_FILES` | unset | up to 15 absolute paths | Public keys that signed audit seals before the current key, so their months can be removed |
+| `NEBURYX_AUDIT_SIGNED_FROM` | unset | `YYYY-MM-DD`, not after today | The first day on which every seal was signed; older seals need no signature |
 
 A setting outside its range stops the API at start and names the setting, not the value. The four queue settings are defaults not derived from a measured burst.
 
@@ -2848,6 +2853,9 @@ Settings are environment variables, plus one mapping file named by `NEBURYX_CONF
 | `NEBURYX_AUDIT_RETRY_LIMIT` | retries of a failed write | `3` | 0 to 10 |
 | `NEBURYX_AUDIT_RETRY_WAIT_MS` | wait between retries | `500` | 10 to 60,000 |
 | `NEBURYX_AUDIT_WRITE_TIMEOUT_MS` | one write's time limit | `5000` | 100 to 60,000 |
+| `NEBURYX_AUDIT_RETENTION_DAYS` | days the audit trail and the pattern history are kept | `365` | 90 to 2,147,483,647 |
+| `NEBURYX_AUDIT_EARLIER_PUBLIC_KEY_FILES` | earlier seal signing keys, comma-separated | unset | at most 15 |
+| `NEBURYX_AUDIT_SIGNED_FROM` | first day on which every seal was signed | unset | `YYYY-MM-DD`, not after today |
 | `NEBURYX_AUDIT_BATCH_WAIT_MS` | time a read's event waits to be grouped with others | `2` | 0 to 100 |
 | `NEBURYX_AUDIT_BATCH_ROWS` | rows in one grouped write | `64` | 1 to 500 |
 | `NEBURYX_AUDIT_SINKS` | list of `postgres`, `stdout`; must include `postgres` | `postgres` | |
@@ -2907,9 +2915,11 @@ The evidence purge needs an app login that is neither the table owner nor a memb
 ```json
 {
   "status": "ready",
-  "checks": { "database": "ok", "migrations": "ok" },
+  "checks": { "database": "ok", "migrations": "ok", "auditAppend": "ok" },
   "sources": { "reachable": 0, "unreachable": 0, "unknown": 0 },
-  "audit": { "written": 0, "failed": 0, "dropped": 0, "queued": 0 }
+  "audit": { "written": 0, "failed": 0, "dropped": 0, "queued": 0 },
+  "auditPartitions": { "usable": 3, "status": "ok" },
+  "auditRetention": { "status": "off", "blockedMonths": null }
 }
 ```
 
@@ -2917,6 +2927,7 @@ The evidence purge needs an app login that is neither the table owner nor a memb
 - The route asks Postgres on each call, within `NEBURYX_READINESS_LIMIT_MS`. With the extension loaded, `migrations` stays `pending` until every extension file is applied.
 - `sources` holds counts only, from the cached ping. No source ID appears, and the probe never reads a source.
 - `audit` counts are per process and never decide readiness.
+- `auditRetention` says what the last removal of old audit months did ([retention](audit-storage.md#retention)). It never decides readiness.
 - Both routes are public and are not counted by the request limiter. The compose `api` health check calls `/readyz` every 5 s.
 
 A cached source ping runs every 30 s (`PING_INTERVAL_MS`), never two at once, with an unreferenced timer. It stores no check row. The state of a source comes from the newest stored `source_checks` row that reached the source and matches this copy's identity and mapping hash ([source-state](source-state.md)). Log events: `source.ping_outcome`, `source.sign_in_refused`, `source.first_contact_check`, `source.ping_overlap`.
@@ -2958,6 +2969,8 @@ Tasks run in the API process through `graphile-worker` (concurrency 1, a pool of
 | `expire-exports` | `41 3 * * *` | expires old exports, fails stale pending ones, sweeps temporary and orphaned files, deletes old idempotency keys | `jobs/maintenance.ts` |
 | `delete-dead-sessions` | `23 3 * * *` | deletes ended sessions | `ee/auth/src/sessions/cleanup-task.ts` |
 | `purge-expired-evidence-packs` | `53 3 * * *` | removes packs past `retention.evidence_packs_days` | `ee/evidence/src/extension.ts` |
+| `purge-pattern-history` | `53 3 * * *` | removes pattern history past the audit retention | `jobs/pattern-history.ts` |
+| `audit-retention` | `47 2 * * *` | where sign-in is on, removes verified audit months past the retention | `ee/audit/src/retention-task.ts` |
 
 Times are the server's cron time. Other cleanup runs outside the queue:
 
@@ -3108,7 +3121,7 @@ The list below is the whole of it. None of these exists in the code, the migrati
 
 **Audit**
 
-- A viewer of the audit through the product; an audit export; streaming to a SIEM beyond the standard-output sink; audit retention and pruning.
+- A viewer of the audit through the product; an audit export; streaming to a SIEM beyond the standard-output sink; removing anything of the audit trail other than whole expired months.
 
 **Data and API**
 

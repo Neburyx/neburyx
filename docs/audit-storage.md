@@ -1,6 +1,6 @@
 # How the audit table is stored
 
-The audit table `audit_events` is a table partitioned by month. This page says how it is laid out, who can write to it, what the upgrade costs, and how to go back to the layout of the release before. The events themselves and who writes each are in [audit-events.md](audit-events.md).
+The audit table `audit_events` is a table partitioned by month. This page says how it is laid out, who can write to it, what the upgrade costs, and how to go back to the layout of version 0.2.2 and earlier. The events themselves and who writes each are in [audit-events.md](audit-events.md).
 
 ## Layout
 
@@ -126,6 +126,38 @@ Seals are read in the order of `seq`, 500 at a time, and the events of a window 
 - A log that was changed together with the table gives no protection. A backup restored over the table reads as a mismatch against the logs, which is right: the table no longer holds what was sealed.
 - The length and the alignment of a window are not checked: the hash binds them, and a window of another length is a seal that cannot be told from a genuine one by its fields.
 
+## Retention
+
+A month of the trail is removed once `NEBURYX_AUDIT_RETENTION_DAYS` days of 24 hours have passed since it ended (365 by default, never fewer than 90), by the database's clock. A daily task does it, at 02:47 UTC, where a sign-in mode is set; without one, no month is removed. The task does not run at start, so a retention set too short can be corrected before anything goes.
+
+The task first checks the month as `verify-audit` does, and removes it only when the check passes and the seals cover the whole month: every 5-minute window from its start, or from the first seal, to its end. A month that fails the check, or that is not fully sealed, is kept, logged as `audit.partition_kept` with the month and a reason, and looked at again the next day; the other months go on.
+
+**Signatures.** Where a signing key is configured, every seal of a month must also carry a signature that the configured key, or an earlier key you name, made. Where none is configured, signatures are not checked.
+
+- After the signing key is replaced, name the public keys that signed before in `NEBURYX_AUDIT_EARLIER_PUBLIC_KEY_FILES`: absolute paths of PEM files (`BEGIN PUBLIC KEY`), separated by commas, at most 15. A file that cannot be read or holds no Ed25519 public key stops the start.
+- Seals written before a signing key was configured carry no signature, and their months would be kept for good. Name the first day, in UTC, on which every seal was signed in `NEBURYX_AUDIT_SIGNED_FROM` (`YYYY-MM-DD`, no default; a value that is not a date, or is after today, stops the start). A seal whose window starts before that day needs no signature; every later one still does. A month with such a seal is removed only when the seals chain unbroken from it to a later seal whose signature verifies, so there must be a signed seal already.
+
+What the date gives up: for the seals it lets off, the check rests on the events, on the hash chain and on the later signature, not on a signature of their own. Someone who rewrites those seals must still rewrite every seal up to the signed one, which needs the key; keep the date as early as it can be.
+
+The log line and the `audit.partition.drop` event say which of the three it was in `signatures`: `checked`, `not-checked-signing-date` or `not-checked-no-key`.
+
+**Pattern history.** The history of saved patterns (who saved, changed, shared, copied or deleted one, and when) is kept for the same number of days. A daily task removes older rows at 03:53 UTC in every install, with or without a sign-in mode, through one database function; the database refuses every other way of removing a row. A run that removes rows writes `audit.pattern_events.purge` with their number in the same transaction, and when that event cannot be written nothing is removed. The function refuses a login that owns the table or belongs to its owner role, so the application needs a database role of its own.
+
+What goes is the events of the month. The seals stay, and `verify-audit` afterwards checks their chain and reports the month's windows as not checked against events. The removal is recorded in the trail as `audit.partition.drop`, in the transaction that removes the month, and the month's last seal number and hash are written to the log (`audit.partition_removing`) before it. A removed month cannot be brought back, so take what has to be kept longer out of the database first, or raise the setting.
+
+The removal gives way to the running product: it never waits for a lock that would hold an audit write back. When the trail is busy it leaves the month for the next day.
+
+One limit remains. For its last step, one audit insert and the removal of the month's partition, it holds the lock on the trail. An event written in that moment waits for it and succeeds, unless the database needs longer than the writer's 200 ms limit for the step. Such a write fails, the read it would have recorded is refused (nothing is served without a record), and the month is still removed whole or not at all. A sealing run that meets the step asks for the lock five times, waiting up to 50 ms each time with 50 ms between; if all five are used up it gives up and tries again at its next run. The events of the month are not read during the step.
+
+`GET /readyz` says what the last run did in `auditRetention`, which never changes the status:
+
+| `status` | `blockedMonths` | Means | What to do |
+|---|---|---|---|
+| `ok` | 0 | The last run removed every month past the retention, or there was none. | Nothing. |
+| `blocked` | a number | That many months past the retention are still there: a month failed its check, is not sealed to its end, or could not be removed. | Find `audit.partition_kept` in the log for the month and the reason. `busy` clears by itself. For any other reason run `neburyx verify-audit` over the month before changing anything. |
+| `unknown` | `null` | No run has finished in the last 48 hours: none yet, one is going, one could not list the months, or the state cannot be read. | If it lasts beyond a day, find `audit.retention_failed` in the log and check that the job runner is running. |
+| `off` | `null` | No sign-in mode is set, so no month is removed. | Nothing. |
+
 ## What the upgrade costs
 
 `neburyx migrate` converts the existing table inside its one transaction: it makes the partitions, copies every event into the partition of its month with every column unchanged, checks that the counts are equal, and drops the old table. Events are kept, and a failure at any point leaves the old table as it was.
@@ -136,15 +168,17 @@ Seals are read in the order of `seq`, 500 at a time, and the events of a window 
 
 ## Going back
 
-The release before this one cannot write events once the application role has lost its right to insert, and it does not know the partitioned table. The migration is forward-only, so going back to that release is done with the script below, run with the migration role on the stopped API, before the previous image starts. It is the one exception to the rule that a migration is only added to ([migrations README](../services/api/migrations/README.md)).
+A build that already writes into the partitioned table through `audit_append` runs on a newer schema as it is: going back to one is the image tag alone, and nothing below is run.
+
+Version 0.2.2 and earlier cannot write events once the application role has lost its right to insert, and do not know the partitioned table. The migration is forward-only, so going back to one of them is done with the script below, run with the migration role on the stopped API, before the previous image starts. It is the one exception to the rule that a migration is only added to ([migrations README](../services/api/migrations/README.md)).
 
 The script, in one transaction:
 
 - refuses to run when the table is not partitioned;
 - copies every event into a plain table, checks that the counts are equal, drops the partitioned table, and gives the plain table the name, the primary key, the indexes and the rights of the old layout (read for the roles that could read, and insert for the application role recorded at the first migration);
-- drops `audit_append`, `audit_create_partition`, `audit_partition_ensure`, `audit_lock_key` and `audit_seals`;
-- removes the four migration names from the history, so that running `neburyx migrate` again applies them again and keeps the events;
-- removes the jobs of the partitions and of the seals from the queue. It drops `audit_seals`, so the seals written so far are lost with it.
+- drops `audit_append`, `audit_create_partition`, `audit_partition_ensure`, `audit_drop_partition`, `audit_purge_pattern_events`, `audit_lock_key`, `audit_seals`, `audit_retention_state` and `pattern_history_purges`, and puts back the trigger function that refuses every removal of pattern history;
+- removes the five migration names from the history, so that running `neburyx migrate` again applies them again and keeps the events;
+- removes the jobs of the partitions, of the seals, of the retention and of the pattern history from the queue. It drops `audit_seals`, so the seals written so far are lost with it.
 
 ```sql
 BEGIN;
@@ -212,15 +246,25 @@ BEGIN
   DROP FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb);
   DROP FUNCTION public.audit_create_partition(date);
   DROP FUNCTION public.audit_partition_ensure(date);
+  DROP FUNCTION public.audit_drop_partition(date, integer, bigint, bytea, text, uuid, text);
+  DROP FUNCTION public.audit_purge_pattern_events(integer, uuid, text);
+  CREATE OR REPLACE FUNCTION public.pattern_events_are_append_only() RETURNS trigger LANGUAGE plpgsql AS $trigger$
+  BEGIN
+    RAISE EXCEPTION 'pattern events are append-only' USING ERRCODE = '23514';
+  END
+  $trigger$;
+  ALTER FUNCTION public.pattern_events_are_append_only() RESET search_path;
+  DROP TABLE public.pattern_history_purges;
   DROP FUNCTION public.audit_lock_key();
   DROP TABLE public.audit_seals;
-  DELETE FROM public.kysely_migration WHERE name IN ('0035-audit-partitions', '0036-audit-append', '0037-audit-direct-insert-closed', '0038-audit-create-partition');
+  DROP TABLE public.audit_retention_state;
+  DELETE FROM public.kysely_migration WHERE name IN ('0035-audit-partitions', '0036-audit-append', '0037-audit-direct-insert-closed', '0038-audit-create-partition', '0040-audit-retention');
   IF to_regclass('graphile_worker._private_jobs') IS NOT NULL THEN
-    DELETE FROM graphile_worker._private_jobs WHERE task_id IN (SELECT id FROM graphile_worker._private_tasks WHERE identifier IN ('audit-partitions', 'audit-seals'));
+    DELETE FROM graphile_worker._private_jobs WHERE task_id IN (SELECT id FROM graphile_worker._private_tasks WHERE identifier IN ('audit-partitions', 'audit-seals', 'audit-retention', 'purge-pattern-history'));
   END IF;
 END
 $rollback$;
 COMMIT;
 ```
 
-Run it with the migration role, from a file: `psql "$DATABASE_MIGRATION_URL" -v ON_ERROR_STOP=1 -f audit-rollback.sql` (the `BEGIN` and `COMMIT` are in the script). A second run stops at the first check and changes nothing. After it the previous image starts, and a later `neburyx migrate` of this release converts the table again and keeps every event written in between. The time is that of the upgrade. The script leaves the tables and the migration history of the AI extension as they are.
+Run it with the migration role, from a file: `psql "$DATABASE_MIGRATION_URL" -v ON_ERROR_STOP=1 -f audit-rollback.sql` (the `BEGIN` and `COMMIT` are in the script). A month the retention removed stays removed. A second run stops at the first check and changes nothing. After it the previous image starts, and a later `neburyx migrate` of this release converts the table again and keeps every event written in between. The time is that of the upgrade. The script leaves the tables and the migration history of the AI extension as they are.

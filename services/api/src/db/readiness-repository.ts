@@ -1,4 +1,4 @@
-import type { AuditPartitions, ReadyChecks } from '@neburyx/contracts';
+import type { AuditPartitions, AuditRetention, ReadyChecks } from '@neburyx/contracts';
 import type pg from 'pg';
 import { errorCode } from '../database-errors.js';
 
@@ -49,14 +49,33 @@ const AUDIT_STORE_STATE = `
     WHERE inherited.inhparent = 'public.audit_events'::regclass AND parts.relname ~ '^audit_events_y[0-9]{4}m[0-9]{2}$'
   ) AS months`;
 
+/** A result counts for two days, two turns of the daily task; a run that is going or did not end has no result. */
+const AUDIT_RETENTION_STATE = `SELECT blocked_months FROM public.audit_retention_state WHERE completed_at >= clock_timestamp() - interval '48 hours'`;
+
+export const UNKNOWN_AUDIT_RETENTION: AuditRetention = { status: 'unknown', blockedMonths: null };
 const UNKNOWN_AUDIT_STORE: AuditStoreState = { append: 'unknown', partitions: { usable: null, status: 'unknown' } };
 const PARTITIONS_LOW_BELOW = 2;
+
+export function auditRetentionOf(blockedMonths: number | undefined): AuditRetention {
+  if (blockedMonths === undefined) return UNKNOWN_AUDIT_RETENTION;
+  return blockedMonths === 0 ? { status: 'ok', blockedMonths } : { status: 'blocked', blockedMonths };
+}
 
 export function auditStoreStateOf(facts: { readonly sealed_ahead: boolean; readonly current_month: number; readonly usable: number }): AuditStoreState {
   return {
     append: facts.sealed_ahead || facts.current_month === 0 ? 'rejecting' : 'ok',
     partitions: { usable: facts.usable, status: facts.usable < PARTITIONS_LOW_BELOW ? 'low' : 'ok' },
   };
+}
+
+/** Reads what the last removal of old months left; anything that goes wrong is `unknown`. */
+export async function probeAuditRetention(pool: pg.Pool): Promise<AuditRetention> {
+  try {
+    const found = await pool.query<{ blocked_months: number }>(AUDIT_RETENTION_STATE);
+    return auditRetentionOf(found.rows[0]?.blocked_months);
+  } catch {
+    return UNKNOWN_AUDIT_RETENTION;
+  }
 }
 
 /** Reads the state in one statement; anything that goes wrong, a table or function not there yet included, is `unknown` and nothing of it is passed on. */

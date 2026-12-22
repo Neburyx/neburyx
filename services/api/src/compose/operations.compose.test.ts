@@ -36,7 +36,7 @@ const NEXT_MIGRATION = String(
 ).padStart(4, '0');
 const EARLY_MIGRATION = '0000-sorts-before-every-applied-migration';
 
-const READY = { status: 'ready', checks: { database: 'ok', migrations: 'ok', auditAppend: 'ok' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: 3, status: 'ok' } };
+const READY = { status: 'ready', checks: { database: 'ok', migrations: 'ok', auditAppend: 'ok' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: 3, status: 'ok' }, auditRetention: { status: 'off', blockedMonths: null } };
 
 beforeAll(async () => {
   if (images.built) await dockerStream(['build', '-f', 'deploy/docker/Dockerfile', '-t', `${IMAGE}:${TAG}`, '.'], repository);

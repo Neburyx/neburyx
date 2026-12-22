@@ -2,7 +2,7 @@ import type { KeyObject } from 'node:crypto';
 import type pg from 'pg';
 import { anchorFinding, type AnchorIndex } from './anchor-log.js';
 import { eventLinesOf, isoOfMicros } from './event-lines.js';
-import { createChainChecker, linkOf, soundOf, windowOf, type ChainLink, type SoundSeal, type StoredSeal } from './seal-chain.js';
+import { createChainChecker, linkOf, soundOf, windowOf, type ChainChecker, type ChainLink, type SoundSeal, type StoredSeal } from './seal-chain.js';
 import { createEventsHasher } from './seal-hash.js';
 import { readPublicKeys, signatureFinding } from './seal-proof.js';
 import { MAX_TIME_MICROS, MIN_TIME_MICROS } from './time-forms.js';
@@ -22,6 +22,10 @@ export interface VerifyOptions {
   readonly toMicros?: bigint;
   /** PEM public keys; when given, every seal in the range must carry a signature that one of them made. */
   readonly publicKeys?: readonly string[];
+  /**
+   * With keys: a seal whose window starts before this instant needs no signature. When the range holds such a seal without a good signature, the seals are followed beyond the range, in the same snapshot, to a later one whose signature one of the keys made; `signing` of the result says how that went.
+   */
+  readonly signedFromMicros?: bigint;
   /** What the logs said about the seals written; when given, every seal in the range must have been logged, and no seal the logs name in the range may be missing from the table. */
   readonly anchors?: AnchorIndex;
 }
@@ -194,6 +198,32 @@ async function firstLost(client: pg.PoolClient, seq: bigint, fromStart: boolean)
   return lostSeal(client, seq);
 }
 
+/** Whether a seal is let off its signature: one is wanted, this one has none that holds, and its window starts before the signing date. */
+function isExcused(seal: SoundSeal, signature: readonly Finding[], signedFromMicros: bigint | undefined): boolean {
+  return signature.length > 0 && signedFromMicros !== undefined && seal.windowStartMicros < signedFromMicros;
+}
+
+/**
+ * Follows the chain from the last seal of the range to the first later one that carries a good signature, checking each on the way by its fields, its link, its number and its window; no events are read.
+ * A seal on or after the signing date without a good signature ends it with that finding. `false`: the chain ends before any signed seal.
+ */
+async function signedLater(client: pg.PoolClient, checker: ChainChecker, after: bigint, options: VerifyOptions, run: Run): Promise<boolean | readonly Finding[]> {
+  let last = after.toString();
+  for (;;) {
+    const page = (await client.query<SealRow>(SEAL_PAGE_QUERY, [last, run.pageSize, null, null, false])).rows;
+    for (const row of page) {
+      const seal = toSeal(row);
+      const { sound, findings } = checker.check(seal);
+      if (sound === undefined || findings.length > 0) return findings;
+      const signature = signatureFinding(seal, sound, run.keys);
+      if (signature.length === 0) return true;
+      if (!isExcused(sound, signature, options.signedFromMicros)) return signature;
+      last = row.seq;
+    }
+    if (page.length < run.pageSize) return false;
+  }
+}
+
 async function checkSeals(client: pg.PoolClient, options: VerifyOptions, run: Run): Promise<AuditVerification> {
   const { keys, nowMicros, pageSize } = run;
   const fromStart = options.fromMicros === undefined || options.fromMicros <= 0n;
@@ -217,6 +247,10 @@ async function checkSeals(client: pg.PoolClient, options: VerifyOptions, run: Ru
   let checked = 0;
   let firstSeq: bigint | null = null;
   let lastSeq = 0n;
+  let lastSealHash: Buffer = Buffer.alloc(0);
+  let excused = 0;
+  let excusedAt = 0n;
+  let signedAt = 0n;
   for (;;) {
     for (const row of page) {
       const seal = toSeal(row);
@@ -232,13 +266,21 @@ async function checkSeals(client: pg.PoolClient, options: VerifyOptions, run: Ru
             notKept.add(isoOfMicros(sound.windowStartMicros).slice(0, 7));
           }
         }
-        all.push(...signatureFinding(seal, sound, keys));
+        const signature = signatureFinding(seal, sound, keys);
+        if (isExcused(sound, signature, options.signedFromMicros)) {
+          excused += 1;
+          excusedAt = sound.seq;
+        } else {
+          all.push(...signature);
+          if (keys.length > 0 && signature.length === 0) signedAt = sound.seq;
+        }
         if (options.anchors !== undefined) all.push(...anchorFinding(seal, sound, options.anchors));
       }
       if (all.length > 0) return { outcome: 'findings', findings: all, sealsCheckedBefore: checked };
       checked += 1;
       firstSeq ??= seal.seq;
       lastSeq = seal.seq;
+      if (sound !== undefined) lastSealHash = sound.sealHash;
     }
     const last = page[page.length - 1];
     if (page.length < pageSize || last === undefined) break;
@@ -246,11 +288,17 @@ async function checkSeals(client: pg.PoolClient, options: VerifyOptions, run: Ru
   }
   const lost = options.anchors?.firstOutside(firstSeq === null ? null : { first: firstSeq, last: lastSeq }, options.fromMicros, options.toMicros);
   if (lost !== undefined) return { outcome: 'findings', findings: [await lostSeal(client, lost)], sealsCheckedBefore: checked };
+  // a signed seal after the last excused one vouches for it: its hash holds the hashes of all before it
+  let vouched: boolean | readonly Finding[] = signedAt > excusedAt;
+  if (excused > 0 && !vouched) vouched = await signedLater(client, checker, lastSeq, options, run);
+  if (typeof vouched !== 'boolean') return { outcome: 'findings', findings: vouched, sealsCheckedBefore: checked };
   return {
     outcome: 'ok',
+    ...(options.signedFromMicros === undefined ? {} : { signing: { excused, vouched: excused === 0 || vouched } }),
     sealsChecked: checked,
     firstSeq: firstSeq ?? lastSeq,
     lastSeq,
+    lastSealHash,
     eventsNotChecked: { seals: notChecked, months: [...notKept].sort() },
     signaturesChecked: keys.length > 0,
     anchorsChecked: options.anchors !== undefined,
@@ -260,7 +308,7 @@ async function checkSeals(client: pg.PoolClient, options: VerifyOptions, run: Ru
 function validated(options: VerifyOptions): number {
   const pageSize = options.sealPageSize ?? DEFAULT_SEAL_PAGE_SIZE;
   const inRange = (value: bigint | undefined): boolean => value === undefined || (value >= MIN_TIME_MICROS && value < MAX_TIME_MICROS);
-  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > DEFAULT_SEAL_PAGE_SIZE || !inRange(options.fromMicros) || !inRange(options.toMicros)) throw new AuditVerifyError('OPTIONS_INVALID');
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > DEFAULT_SEAL_PAGE_SIZE || !inRange(options.fromMicros) || !inRange(options.toMicros) || !inRange(options.signedFromMicros)) throw new AuditVerifyError('OPTIONS_INVALID');
   return pageSize;
 }
 

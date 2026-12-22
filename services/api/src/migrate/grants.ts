@@ -94,7 +94,12 @@ export async function grantEvidencePurge(client: pg.PoolClient, role: string): P
   await grantFunctionExecute(client, role, ['public.evidence_packs_claim(text, timestamptz)', 'public.evidence_packs_purge(text, timestamptz)']);
 }
 
-const AUDIT_FUNCTIONS = ['public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb)', 'public.audit_create_partition(date)'];
+const AUDIT_FUNCTIONS = [
+  'public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb)',
+  'public.audit_create_partition(date)',
+  'public.audit_drop_partition(date, integer, bigint, bytea, text, uuid, text)',
+  'public.audit_purge_pattern_events(integer, uuid, text)',
+];
 
 /** The audit functions exist in every install, so this runs after the application migrations whatever the extension does. */
 export async function grantAuditFunctions(client: pg.PoolClient, role: string): Promise<void> {

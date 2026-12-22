@@ -1,5 +1,6 @@
 import { isIP } from 'node:net';
 import { isAbsolute, resolve } from 'node:path';
+import { MAX_AUDIT_RETENTION_DAYS, MIN_AUDIT_RETENTION_DAYS, parseAuditRetentionDays } from '@neburyx/contracts';
 import { z } from 'zod';
 import { MAX_READINESS_LIMIT_MS, MIN_READINESS_LIMIT_MS, parseReadinessLimit } from './health/readiness.js';
 import { AUDIT_BATCH_ROWS_BOUNDS, AUDIT_BATCH_WAIT_BOUNDS, AUDIT_QUEUE_SIZE_BOUNDS, AUDIT_RETRY_LIMIT_BOUNDS, AUDIT_RETRY_WAIT_BOUNDS, AUDIT_SINK_NAMES, AUDIT_WRITE_TIMEOUT_BOUNDS, parseAuditNumber, parseAuditSinks } from './audit/settings.js';
@@ -38,6 +39,8 @@ const keys = {
   auditBatchWaitMs: 'NEBURYX_AUDIT_BATCH_WAIT_MS',
   auditBatchRows: 'NEBURYX_AUDIT_BATCH_ROWS',
   auditSinks: 'NEBURYX_AUDIT_SINKS',
+  // a literal: the check against .env.example reads the names from this object
+  auditRetentionDays: 'NEBURYX_AUDIT_RETENTION_DAYS',
 } as const;
 
 function isPostgresUrl(value: string): boolean {
@@ -101,6 +104,8 @@ const configSchema = z.object({
   auditBatchWaitMs: z.number().int().min(AUDIT_BATCH_WAIT_BOUNDS.min).max(AUDIT_BATCH_WAIT_BOUNDS.max),
   /** The most events in one grouped write. */
   auditBatchRows: z.number().int().min(AUDIT_BATCH_ROWS_BOUNDS.min).max(AUDIT_BATCH_ROWS_BOUNDS.max),
+  /** How many days an audit month and a pattern event are kept before the daily tasks remove them. */
+  auditRetentionDays: z.number().int().min(MIN_AUDIT_RETENTION_DAYS).max(MAX_AUDIT_RETENTION_DAYS),
   /** The key that signs page cursors; absent, the API makes one of its own for the process. */
   cursorKey: z
     .string()
@@ -153,12 +158,13 @@ export function parseConfig(
     auditBatchWaitMs: parseAuditNumber(env[keys.auditBatchWaitMs], AUDIT_BATCH_WAIT_BOUNDS),
     auditBatchRows: parseAuditNumber(env[keys.auditBatchRows], AUDIT_BATCH_ROWS_BOUNDS),
     auditSinks: parseAuditSinks(env[keys.auditSinks]),
+    auditRetentionDays: parseAuditRetentionDays(env[keys.auditRetentionDays]),
   });
   if (result.success) return result.data;
 
   const failed = result.error.issues.flatMap((issue) => {
     const field = issue.path[0];
-    return field === 'host' || field === 'port' || field === 'webRoot' || field === 'databaseUrl' || field === 'mappingPath' || field === 'cursorKey' || field === 'exportDirectory' || field === 'connectTimeoutMs' || field === 'readinessLimitMs' || field === 'dev' || field === 'auditQueueSize' || field === 'auditRetryLimit' || field === 'auditRetryWaitMs' || field === 'auditWriteTimeoutMs' || field === 'auditBatchWaitMs' || field === 'auditBatchRows' || field === 'auditSinks' ? [keys[field]] : [];
+    return field === 'host' || field === 'port' || field === 'webRoot' || field === 'databaseUrl' || field === 'mappingPath' || field === 'cursorKey' || field === 'exportDirectory' || field === 'connectTimeoutMs' || field === 'readinessLimitMs' || field === 'dev' || field === 'auditQueueSize' || field === 'auditRetryLimit' || field === 'auditRetryWaitMs' || field === 'auditWriteTimeoutMs' || field === 'auditBatchWaitMs' || field === 'auditBatchRows' || field === 'auditSinks' || field === 'auditRetentionDays' ? [keys[field]] : [];
   });
   throw new ConfigError([...new Set(failed)]);
 }

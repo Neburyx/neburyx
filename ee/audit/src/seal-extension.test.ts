@@ -1,5 +1,6 @@
 import { EVIDENCE_SETTING_NAMES, type ExtensionLogger, type ExtensionTaskContext, type StoreContext } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
+import { RETENTION_TASK_NAME } from './retention-task.js';
 import { createAuditSealExtension, SEAL_TASK_NAME, type AuditSealDeps } from './seal-extension.js';
 import { VERIFY_AUDIT_USAGE } from './verify-audit-command.js';
 import { SealerError, type SealRun, type SealedWindow, type SealerOptions, type SealerPool } from './sealer.js';
@@ -66,11 +67,17 @@ async function started(deps: AuditSealDeps, env: Record<string, string | undefin
 }
 
 describe('the audit seal extension', () => {
-  it('provides one task: every minute, once at start, on its own queue under its own key, one attempt', async () => {
+  it('provides the sealing task: every minute, once at start, on its own queue under its own key, one attempt', async () => {
     const { tasks } = await started(harness(() => Promise.resolve({ instantMicros: 1n, seals: [], lockHeldMs: [] })).deps);
-    expect(tasks).toHaveLength(1);
+    expect(tasks.map((task) => task.name)).toEqual([SEAL_TASK_NAME, RETENTION_TASK_NAME]);
     expect(tasks[0]).toMatchObject({ name: SEAL_TASK_NAME, schedule: '* * * * *', runAtStart: true, queue: 'audit-seals', jobKey: 'audit-seals', maxAttempts: 1 });
     expect(SEAL_TASK_NAME).toBe('audit-seals');
+  });
+
+  it('provides the retention task: once a day, never at start, on a queue of its own, one attempt', async () => {
+    const { tasks } = await started(harness(() => Promise.resolve({ instantMicros: 1n, seals: [], lockHeldMs: [] })).deps);
+    expect(tasks[1]).toMatchObject({ name: RETENTION_TASK_NAME, schedule: '47 2 * * *', queue: 'audit-retention', jobKey: 'audit-retention', maxAttempts: 1 });
+    expect(tasks[1]?.runAtStart).toBeUndefined();
   });
 
   it('brings no route or migration of its own, and one command: verify-audit, which does not ask for the installation', () => {
@@ -121,7 +128,7 @@ describe('the audit seal extension', () => {
     const run = harness(() => Promise.resolve({ instantMicros: 1n, seals: [], lockHeldMs: [] }));
     const { stores } = await started(run.deps);
     expect(run.configs).toHaveLength(1);
-    expect(run.configs[0]).toMatchObject({ connectionString: 'postgres://app@127.0.0.1:1/x', max: 2, connectionTimeoutMillis: 1000, statement_timeout: 2000, query_timeout: 3000 });
+    expect(run.configs[0]).toMatchObject({ connectionString: 'postgres://app@127.0.0.1:1/x', max: 3, connectionTimeoutMillis: 1000, statement_timeout: 2000, query_timeout: 3000 });
     expect(run.configs[0]?.['idle_in_transaction_session_timeout']).toBeGreaterThan(0);
     await stores?.close();
     await stores?.close();
@@ -182,6 +189,18 @@ describe('the audit seal extension', () => {
     expect(configured?.ok).toBe(false);
     if (configured === undefined || configured.ok) return;
     expect(configured.problems).toEqual([`${KEY_FILE}: the path must be absolute`]);
+  });
+
+  it('refuses the start when the retention is not a whole number of days of at least 90, naming the setting and not the value', async () => {
+    for (const value of ['89', '2147483648', 'a year']) {
+      const { configured } = await started(harness(() => Promise.resolve({ instantMicros: 1n, seals: [], lockHeldMs: [] })).deps, { NEBURYX_AUDIT_RETENTION_DAYS: value });
+      expect(configured).toEqual({ ok: false, problems: ['NEBURYX_AUDIT_RETENTION_DAYS: must be a whole number of days from 90 to 2147483647'] });
+    }
+  });
+
+  it('names every setting that is refused', async () => {
+    const { configured } = await started(harness(() => Promise.resolve({ instantMicros: 1n, seals: [], lockHeldMs: [] })).deps, { [KEY_FILE]: 'relative/key.pem', NEBURYX_AUDIT_RETENTION_DAYS: '1' });
+    expect(configured).toMatchObject({ ok: false, problems: [`${KEY_FILE}: the path must be absolute`, expect.stringContaining('NEBURYX_AUDIT_RETENTION_DAYS')] });
   });
 
   it('passes the signer of the evidence key to the sealer when the key is ready', async () => {

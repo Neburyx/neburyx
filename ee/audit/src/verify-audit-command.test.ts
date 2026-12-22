@@ -5,7 +5,7 @@ import { FINDING_CODES, AuditVerifyError, type AuditVerification, type Finding, 
 import type { VerifyOptions } from './verify-audit.js';
 import { VERIFY_AUDIT_EXIT, VERIFY_AUDIT_USAGE, createVerifyAuditCommand, parseVerifyAuditArgs, runVerifyAuditCommand, type VerifyAuditDeps, type VerifyCommandPool } from './verify-audit-command.js';
 
-const OK: AuditVerification = { outcome: 'ok', sealsChecked: 4, firstSeq: 1n, lastSeq: 4n, eventsNotChecked: { seals: 0, months: [] }, signaturesChecked: false, anchorsChecked: false };
+const OK: AuditVerification = { outcome: 'ok', sealsChecked: 4, firstSeq: 1n, lastSeq: 4n, lastSealHash: Buffer.alloc(32), eventsNotChecked: { seals: 0, months: [] }, signaturesChecked: false, anchorsChecked: false };
 
 function streams() {
   const out: string[] = [];

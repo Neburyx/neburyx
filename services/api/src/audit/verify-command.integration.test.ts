@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,6 +8,7 @@ import { runExtensionCommand } from '../profile/extension-command.js';
 import { removeFixtureFolders, rows } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { insertEvents, sealerDatabase, seconds } from '../testing/seal-fixtures.js';
+import { verifyAudit, type Run } from '../testing/verify-command.js';
 import { asOwner, sealAndLog, sealedTrail } from '../testing/verify-fixtures.js';
 
 let postgres: TestPostgres;
@@ -23,30 +23,6 @@ afterAll(async () => {
   removeFixtureFolders();
   rmSync(folder, { recursive: true, force: true });
 });
-
-const moduleOf = (path: string): string => JSON.stringify(new URL(path, import.meta.url).href);
-
-// the image's entry point gives the built command line the sealing code, and this file does the same
-const entry = join(folder, 'entry.mjs');
-writeFileSync(
-  entry,
-  `import { registerProfileExtension } from ${moduleOf('../../dist/profile/extension.js')};
-registerProfileExtension({ load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => (await import(${moduleOf('../../../../ee/audit/dist/index.js')})).createAuditSealExtension() });
-await import(${moduleOf('../../dist/cli.js')});`,
-);
-
-interface Run {
-  readonly code: unknown;
-  readonly stdout: string;
-  readonly stderr: string;
-}
-
-function verifyAudit(databaseUrl: string | undefined, ...args: string[]): Promise<Run> {
-  const env: Record<string, string> = { PATH: process.env['PATH'] ?? '', ...(databaseUrl === undefined ? {} : { DATABASE_URL: databaseUrl }) };
-  return new Promise((resolve) => {
-    execFile(process.execPath, [entry, 'verify-audit', ...args], { env }, (error, stdout, stderr) => resolve({ code: error?.code ?? 0, stdout, stderr }));
-  });
-}
 
 const counts = async (database: TestDatabase): Promise<readonly unknown[]> => rows(database.ownerUrl, 'SELECT (SELECT count(*) FROM audit_events)::int AS events, (SELECT count(*) FROM audit_seals)::int AS seals');
 const openConnections = async (database: TestDatabase): Promise<readonly unknown[]> => rows(database.ownerUrl, `SELECT 1 FROM pg_stat_activity WHERE usename = $1`, [database.appRole]);

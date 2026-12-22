@@ -132,7 +132,7 @@ describe('a range from the middle of the chain', () => {
     const { database } = await sealedTrail(postgres, EVENTS_IN, 12);
     const seen: string[] = [];
     // seals 4 to 9 are windows 3 to 8: window 2 ends exactly at from (out), window 8 ends exactly at to (in)
-    expect(await verify(database, { fromMicros: endOfWindow(2), toMicros: endOfWindow(8) }, seen)).toEqual({ outcome: 'ok', sealsChecked: 6, firstSeq: 4n, lastSeq: 9n, eventsNotChecked: { seals: 0, months: [] }, signaturesChecked: false, anchorsChecked: false });
+    expect(await verify(database, { fromMicros: endOfWindow(2), toMicros: endOfWindow(8) }, seen)).toEqual({ outcome: 'ok', sealsChecked: 6, firstSeq: 4n, lastSeq: 9n, lastSealHash: expect.any(Buffer), eventsNotChecked: { seals: 0, months: [] }, signaturesChecked: false, anchorsChecked: false });
     expect(eventReads(seen)).toBe(6);
   });
 
@@ -163,7 +163,7 @@ describe('a long chain', () => {
       },
     });
     const seen: string[] = [];
-    expect(await verify(database, { sealPageSize: 500 }, seen)).toEqual({ outcome: 'ok', sealsChecked: 1200, firstSeq: 1n, lastSeq: 1200n, eventsNotChecked: { seals: 0, months: [] }, signaturesChecked: false, anchorsChecked: false });
+    expect(await verify(database, { sealPageSize: 500 }, seen)).toEqual({ outcome: 'ok', sealsChecked: 1200, firstSeq: 1n, lastSeq: 1200n, lastSealHash: expect.any(Buffer), eventsNotChecked: { seals: 0, months: [] }, signaturesChecked: false, anchorsChecked: false });
     expect(seen.filter((text) => text.includes('FROM public.audit_seals') && text.includes('LIMIT $2'))).toHaveLength(3);
   }, 120_000);
 });

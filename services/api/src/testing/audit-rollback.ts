@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /** The migrations the rollback script of `docs/audit-storage.md` takes out of the history. */
-export const ROLLED_BACK_MIGRATIONS: readonly string[] = ['0035-audit-partitions', '0036-audit-append', '0037-audit-direct-insert-closed', '0038-audit-create-partition'];
+export const ROLLED_BACK_MIGRATIONS: readonly string[] = ['0035-audit-partitions', '0036-audit-append', '0037-audit-direct-insert-closed', '0038-audit-create-partition', '0040-audit-retention'];
 
 /** The one SQL block of `docs/audit-storage.md`: the script an operator runs to go back to the release before. */
 export function auditRollbackScript(): string {

@@ -1,4 +1,4 @@
-import { createAuditSealExtension, eventsHash, sealDueWindows, sealHash, type Finding } from '@neburyx/ee-audit';
+import { SEAL_TASK_NAME, createAuditSealExtension, eventsHash, sealDueWindows, sealHash, type Finding } from '@neburyx/ee-audit';
 import pg from 'pg';
 import { createLogger } from '../logger.js';
 import { rows } from './database.js';
@@ -114,7 +114,7 @@ export async function sealAndLog(database: TestDatabase, windows: number, env: R
   const stores = extension.openStores?.({ databaseUrl: database.appUrl, poolSize: 2, connectionTimeoutMs: 5000, statementTimeoutMs: 20_000, queryTimeoutMs: 20_000, newId: () => 'id', onConnectionError: () => undefined });
   try {
     const tasks = extension.maintenanceTasks?.({ audit: {} as never, logger }) ?? [];
-    for (const task of tasks) await task.run();
+    for (const task of tasks.filter((entry) => entry.name === SEAL_TASK_NAME)) await task.run();
   } finally {
     await stores?.close();
   }

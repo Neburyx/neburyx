@@ -89,8 +89,8 @@ describe('the chain of the stored seals, read from the table', () => {
     it('is ok, with the seals counted, read in pages of the size asked for', async () => {
       const { database, sealed } = await sealedTrail(postgres, [0, 1, 4, 7], 9);
       expect(sealed).toBe(9);
-      expect(await verify(database)).toEqual({ outcome: 'ok', sealsChecked: 9, firstSeq: 1n, lastSeq: 9n, eventsNotChecked: { seals: 0, months: [] }, signaturesChecked: false, anchorsChecked: false });
-      expect(await verify(database, { sealPageSize: 2 })).toEqual({ outcome: 'ok', sealsChecked: 9, firstSeq: 1n, lastSeq: 9n, eventsNotChecked: { seals: 0, months: [] }, signaturesChecked: false, anchorsChecked: false });
+      expect(await verify(database)).toEqual({ outcome: 'ok', sealsChecked: 9, firstSeq: 1n, lastSeq: 9n, lastSealHash: expect.any(Buffer), eventsNotChecked: { seals: 0, months: [] }, signaturesChecked: false, anchorsChecked: false });
+      expect(await verify(database, { sealPageSize: 2 })).toEqual({ outcome: 'ok', sealsChecked: 9, firstSeq: 1n, lastSeq: 9n, lastSealHash: expect.any(Buffer), eventsNotChecked: { seals: 0, months: [] }, signaturesChecked: false, anchorsChecked: false });
       expect(await verify(database, { sealPageSize: 9 })).toMatchObject({ sealsChecked: 9 });
     });
 

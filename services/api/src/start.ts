@@ -513,7 +513,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     seedFromStartup(reachability, results);
     const problem = (io.startupProblem ?? startupProblem)(results);
     if (problem !== undefined) throw new StartupStop(problem);
-    const tasks = io.tasks ?? [...maintenanceTasks({ store: openedStore, exports: openedStore, files: exportFiles, audit: privilegedAuditOf(seams), logger: io.logger }), ...(mounted?.maintenanceTasks?.({ audit: privilegedAuditOf(seams), logger: io.logger }) ?? [])];
+    const tasks = io.tasks ?? [...maintenanceTasks({ store: openedStore, exports: openedStore, files: exportFiles, audit: privilegedAuditOf(seams), logger: io.logger, retentionDays: config.auditRetentionDays, newId: uuidv7 }), ...(mounted?.maintenanceTasks?.({ audit: privilegedAuditOf(seams), logger: io.logger }) ?? [])];
     try {
       validateTasks(tasks);
     } catch (error) {

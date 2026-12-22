@@ -87,6 +87,8 @@ These settings are environment variables of the API. Each is optional.
 | `NEBURYX_DATABASE_CONNECT_TIMEOUT_MS` | 10000 (1000 to 120000) | The longest the API, or `neburyx migrate`, waits to open one connection to the application database, the name lookup included. A longer wait stops the start and says the lookup or the connection took too long. |
 | `NEBURYX_READINESS_LIMIT_MS` | 2000 (500 to 60000) | How long `GET /readyz` may take for its check of the database. |
 | `NEBURYX_AUDIT_SINKS`, `NEBURYX_AUDIT_QUEUE_SIZE`, `NEBURYX_AUDIT_RETRY_LIMIT`, `NEBURYX_AUDIT_RETRY_WAIT_MS`, `NEBURYX_AUDIT_BATCH_WAIT_MS`, `NEBURYX_AUDIT_BATCH_ROWS`, `NEBURYX_AUDIT_WRITE_TIMEOUT_MS` | see the table | Where audit events go and how a write is retried, grouped and bounded: [the audit settings](audit-events.md#settings). |
+| `NEBURYX_AUDIT_RETENTION_DAYS` | `365` | How many days of 24 hours a month of the audit trail is kept after it ends, and a pattern history row after it is written: a whole number from 90 to 2147483647. Any other value stops the start. See [retention](audit-storage.md#retention). |
+| `NEBURYX_AUDIT_EARLIER_PUBLIC_KEY_FILES`, `NEBURYX_AUDIT_SIGNED_FROM` | unset | Only where a signing key is configured: the public keys that signed audit seals before it, and the first day on which every seal was signed. See [signatures and retention](audit-storage.md#retention). |
 
 A value that is not a whole number of milliseconds in its range is refused when the API starts, and the message names the setting.
 

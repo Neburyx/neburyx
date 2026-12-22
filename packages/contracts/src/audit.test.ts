@@ -501,3 +501,12 @@ describe('the detail of a membership change', () => {
     for (const both of [counts, reason, cut]) expect(auditDetailSchema.safeParse(both).success).toBe(false);
   });
 });
+
+describe('the detail of the events the retention writes in the database', () => {
+  const accepts = (retention: unknown): boolean => auditDetailSchema.safeParse({ retention }).success;
+
+  it('takes a removed month and a count of pattern history, and nothing beside them', () => {
+    for (const retention of [{ month: '2026-02', events: 0, signatures: 'checked' }, { month: '2026-02', events: 12, signatures: 'not-checked-no-key' }, { events: 3 }]) expect(accepts(retention)).toBe(true);
+    for (const retention of [{ month: '2026-2', events: 1, signatures: 'checked' }, { month: '2026-02', events: 1, signatures: 'skipped' }, { month: '2026-02', events: -1, signatures: 'checked' }, { events: 1.5 }, { events: 1, month: '2026-02' }]) expect(accepts(retention)).toBe(false);
+  });
+});

@@ -38,7 +38,19 @@ export interface EventsNotChecked {
 }
 
 export type AuditVerification =
-  | { readonly outcome: 'ok'; readonly sealsChecked: number; readonly firstSeq: bigint; readonly lastSeq: bigint; readonly eventsNotChecked: EventsNotChecked; readonly signaturesChecked: boolean; readonly anchorsChecked: boolean }
+  | {
+      readonly outcome: 'ok';
+      /** Only for a check with a signing date: how many seals of the range were let off their signature, and whether a later signed seal holds them (true with none let off). */
+      readonly signing?: { readonly excused: number; readonly vouched: boolean };
+      readonly sealsChecked: number;
+      readonly firstSeq: bigint;
+      readonly lastSeq: bigint;
+      /** The hash of the last seal checked, as the check's own snapshot read it. */
+      readonly lastSealHash: Buffer;
+      readonly eventsNotChecked: EventsNotChecked;
+      readonly signaturesChecked: boolean;
+      readonly anchorsChecked: boolean;
+    }
   | { readonly outcome: 'findings'; readonly findings: readonly Finding[]; readonly sealsCheckedBefore: number }
   | { readonly outcome: 'nothing-to-check'; readonly trailHoldsEvents: boolean };
 

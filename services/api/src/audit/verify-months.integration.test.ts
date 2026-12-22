@@ -55,7 +55,7 @@ describe('a month that was dropped', () => {
   it('is verified from its seals: ok, with the seals not checked against events and their months counted', async () => {
     const { database } = await sealedTrail(postgres, ACROSS_THE_MONTH, 5, FEBRUARY_AND_MARCH);
     await asOwner(database, 'DROP TABLE public.audit_events_y2026m02');
-    expect(await verify(database)).toEqual({ outcome: 'ok', sealsChecked: 5, firstSeq: 1n, lastSeq: 5n, eventsNotChecked: { seals: 2, months: ['2026-02'] }, signaturesChecked: false, anchorsChecked: false });
+    expect(await verify(database)).toEqual({ outcome: 'ok', sealsChecked: 5, firstSeq: 1n, lastSeq: 5n, lastSealHash: expect.any(Buffer), eventsNotChecked: { seals: 2, months: ['2026-02'] }, signaturesChecked: false, anchorsChecked: false });
   });
 
   it('still has its seals checked as a chain: an altered seal and a removed seal are found', async () => {

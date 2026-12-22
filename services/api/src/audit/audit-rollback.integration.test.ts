@@ -57,8 +57,11 @@ describe('the rollback script of docs/audit-storage.md', () => {
     expect(await eventDigest(database)).toBe(digest);
     expect(await indexNames(database)).toEqual(['audit_events_pkey', ...indexesBefore].sort());
     expect(await rows(database.ownerUrl, `SELECT inhrelid FROM pg_inherits WHERE inhparent = 'audit_events'::regclass`)).toEqual([]);
-    expect(await rows(database.ownerUrl, `SELECT relname FROM pg_class WHERE relname LIKE 'audit_events_y%' OR relname = 'audit_seals' OR relname = 'audit_events_plain'`)).toEqual([]);
-    expect(await rows(database.ownerUrl, `SELECT proname FROM pg_proc WHERE proname IN ('audit_append', 'audit_create_partition', 'audit_partition_ensure', 'audit_lock_key')`)).toEqual([]);
+    expect(await rows(database.ownerUrl, `SELECT relname FROM pg_class WHERE relname LIKE 'audit_events_y%' OR relname = 'audit_seals' OR relname = 'audit_retention_state' OR relname = 'pattern_history_purges' OR relname = 'audit_events_plain'`)).toEqual([]);
+    const [trigger] = await rows(database.ownerUrl, `SELECT prosrc, proconfig FROM pg_proc WHERE proname = 'pattern_events_are_append_only'`);
+    expect(String(trigger?.['prosrc'])).not.toContain('pattern_history_purges');
+    expect(trigger?.['proconfig']).toBeNull();
+    expect(await rows(database.ownerUrl, `SELECT proname FROM pg_proc WHERE proname IN ('audit_append', 'audit_create_partition', 'audit_partition_ensure', 'audit_drop_partition', 'audit_purge_pattern_events', 'audit_lock_key')`)).toEqual([]);
     expect(await auditNames(database)).toEqual(['0023-audit-events', '0029-audit-role-optional']);
     const key = await rows(database.ownerUrl, `SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey) WHERE i.indrelid = 'audit_events'::regclass AND i.indisprimary ORDER BY array_position(i.indkey::int2[], a.attnum)`);
     expect(key.map((row) => row['attname'])).toEqual(['at', 'id']);
@@ -77,7 +80,7 @@ describe('the rollback script of docs/audit-storage.md', () => {
     expect((await migratePlain(database)).code).toBe(0);
     expect(await relkind(database)).toBe('p');
     expect(await eventDigest(database)).toBe(digest);
-    expect(await auditNames(database)).toHaveLength(6);
+    expect(await auditNames(database)).toHaveLength(7);
   });
 
   it('gives back the right to read to every role that had it, and the right to insert to the application role only', async () => {
@@ -116,12 +119,14 @@ describe('the rollback script of docs/audit-storage.md', () => {
     expect(await relkind(database)).toBe('p');
   });
 
-  it('removes the jobs of the partitions and of the seals from the queue', async () => {
+  it('removes the jobs of the partitions, the seals, the retention and the pattern history from the queue', async () => {
     const database = await upgraded();
     await rows(database.ownerUrl, `SELECT graphile_worker.add_job('audit-partitions', '{}'::json)`);
     await rows(database.ownerUrl, `SELECT graphile_worker.add_job('audit-seals', '{}'::json, queue_name => 'audit-seals')`);
-    expect(await rows(database.ownerUrl, `SELECT 1 FROM graphile_worker.jobs WHERE task_identifier IN ('audit-partitions', 'audit-seals')`)).toHaveLength(2);
+    await rows(database.ownerUrl, `SELECT graphile_worker.add_job('audit-retention', '{}'::json, queue_name => 'audit-retention')`);
+    await rows(database.ownerUrl, `SELECT graphile_worker.add_job('purge-pattern-history', '{}'::json, queue_name => 'purge-pattern-history')`);
+    expect(await rows(database.ownerUrl, `SELECT 1 FROM graphile_worker.jobs WHERE task_identifier IN ('audit-partitions', 'audit-seals', 'audit-retention', 'purge-pattern-history')`)).toHaveLength(4);
     expect(await rollback(database)).toBe('rolled back');
-    expect(await rows(database.ownerUrl, `SELECT 1 FROM graphile_worker.jobs WHERE task_identifier IN ('audit-partitions', 'audit-seals')`)).toEqual([]);
+    expect(await rows(database.ownerUrl, `SELECT 1 FROM graphile_worker.jobs WHERE task_identifier IN ('audit-partitions', 'audit-seals', 'audit-retention', 'purge-pattern-history')`)).toEqual([]);
   });
 });

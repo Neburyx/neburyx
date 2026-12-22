@@ -8,6 +8,7 @@ import { removeReleasedFile } from '../exports/released-file.js';
 import type { ExportFileStore } from '../exports/store.js';
 import type { AuditSink } from '../seams/seams.js';
 import { auditPartitionsTask, type AuditPartitionStore } from './audit-partitions.js';
+import { patternHistoryTask, type PatternHistoryDeps, type PatternHistoryStore } from './pattern-history.js';
 import type { Task } from './tasks.js';
 
 /** What the purge needs of the store: the deletion of what has passed its purge date. */
@@ -22,6 +23,11 @@ export interface MaintenanceDeps {
   readonly files: ExportFileStore;
   readonly audit: AuditSink;
   readonly logger: FastifyBaseLogger;
+}
+
+/** What the whole list of tasks needs besides what the purges of the deleted need. */
+export interface MaintenanceTaskDeps extends MaintenanceDeps, Omit<PatternHistoryDeps, 'store' | 'logger'> {
+  readonly store: MaintenanceDeps['store'] & PatternHistoryStore;
 }
 
 const PURGE_TASK = 'purge-deleted-investigations';
@@ -135,7 +141,7 @@ export async function expireExports(deps: MaintenanceDeps): Promise<ExpiredExpor
   return result;
 }
 
-export function maintenanceTasks(deps: MaintenanceDeps): readonly Task[] {
+export function maintenanceTasks(deps: MaintenanceTaskDeps): readonly Task[] {
   return [
     {
       name: PURGE_TASK,
@@ -149,5 +155,6 @@ export function maintenanceTasks(deps: MaintenanceDeps): readonly Task[] {
     { name: PATTERN_PURGE_TASK, schedule: PATTERN_PURGE_SCHEDULE, run: async () => void (await purgeDeletedPatterns(deps)) },
     { name: EXPIRE_TASK, schedule: EXPIRE_SCHEDULE, run: async () => void (await expireExports(deps)) },
     auditPartitionsTask({ store: deps.store, logger: deps.logger }),
+    patternHistoryTask({ store: deps.store, logger: deps.logger, retentionDays: deps.retentionDays, newId: deps.newId }),
   ];
 }

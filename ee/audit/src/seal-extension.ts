@@ -1,13 +1,26 @@
-import { IDLE_IN_TRANSACTION_TIMEOUT_MS, type ExtensionLogger, type ProfileExtension } from '@neburyx/contracts';
+import {
+  AUDIT_RETENTION_SETTING,
+  DEFAULT_AUDIT_RETENTION_DAYS,
+  IDLE_IN_TRANSACTION_TIMEOUT_MS,
+  MAX_AUDIT_RETENTION_DAYS,
+  MIN_AUDIT_RETENTION_DAYS,
+  parseAuditRetentionDays,
+  type ExtensionLogger,
+  type ProfileExtension,
+} from '@neburyx/contracts';
 import pg from 'pg';
 import { loadSealSigning, type SealSigning } from './seal-signer.js';
 import { isoOfMicros } from './event-lines.js';
-import { createVerifyAuditCommand } from './verify-audit-command.js';
+import { loadSignatureSettings, type SignatureSettings } from './retention-signatures.js';
+import { createRetentionStore } from './retention-store.js';
+import { createRetentionTask } from './retention-task.js';
+import { createVerifyAuditCommand, readKeyFile } from './verify-audit-command.js';
 import { SealerError, sealDueWindows, type SealRun, type SealedWindow, type SealerOptions, type SealerPool } from './sealer.js';
 
 export const SEAL_TASK_NAME = 'audit-seals';
 const SEAL_SCHEDULE = '* * * * *';
-const SEAL_POOL_SIZE = 2;
+// a retention check holds one connection for as long as it reads a month, beside the sealer's own
+const SEAL_POOL_SIZE = 3;
 
 type SealPool = SealerPool & { end(): Promise<void>; on(event: 'error', listener: () => void): unknown };
 
@@ -26,13 +39,23 @@ function logSeal(logger: ExtensionLogger, seal: SealedWindow): void {
 export function createAuditSealExtension(deps: AuditSealDeps = defaultDeps): ProfileExtension {
   let signing: SealSigning = { state: 'unconfigured' };
   let pool: SealPool | undefined;
+  let newId: (() => string) | undefined;
+  let retentionDays = DEFAULT_AUDIT_RETENTION_DAYS;
+  let oldSeals: SignatureSettings = { earlierKeys: [] };
   return {
     name: 'audit-seals',
     routeGroups: [],
     commands: [createVerifyAuditCommand((config) => deps.createPool(config))],
     configure: async (_settings, env) => {
       signing = await loadSealSigning(env);
-      return signing.state === 'refused' ? { ok: false, problems: signing.problems } : { ok: true };
+      const days = parseAuditRetentionDays(env[AUDIT_RETENTION_SETTING]);
+      if (days !== undefined) retentionDays = days;
+      const problems = signing.state === 'refused' ? [...signing.problems] : [];
+      const loaded = await loadSignatureSettings(env, readKeyFile, new Date());
+      if (loaded.ok) oldSeals = loaded.value;
+      else problems.push(...loaded.problems);
+      if (days === undefined) problems.push(`${AUDIT_RETENTION_SETTING}: must be a whole number of days from ${MIN_AUDIT_RETENTION_DAYS} to ${MAX_AUDIT_RETENTION_DAYS}`);
+      return problems.length === 0 ? { ok: true } : { ok: false, problems };
     },
     openStores: (context) => {
       const opened = deps.createPool({
@@ -46,6 +69,7 @@ export function createAuditSealExtension(deps: AuditSealDeps = defaultDeps): Pro
       });
       opened.on('error', context.onConnectionError);
       pool = opened;
+      newId = context.newId;
       let closing: Promise<void> | undefined;
       return {
         close: () => {
@@ -76,6 +100,16 @@ export function createAuditSealExtension(deps: AuditSealDeps = defaultDeps): Pro
           }
         },
       },
+      createRetentionTask({
+        logger: context.logger,
+        retentionDays: () => retentionDays,
+        signatures: () => ({
+          // earlier keys count only beside the key that signs today
+          publicKeys: signing.state === 'ready' ? [signing.publicKeyPem, ...oldSeals.earlierKeys] : [],
+          ...(oldSeals.signedFromMicros === undefined ? {} : { signedFromMicros: oldSeals.signedFromMicros }),
+        }),
+        run: () => (pool === undefined || newId === undefined ? undefined : { pool, store: createRetentionStore(pool), newId }),
+      }),
     ],
   };
 }

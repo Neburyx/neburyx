@@ -100,7 +100,7 @@ describe('the maintenance tasks at start', () => {
     delete (run.io as { tasks?: unknown }).tasks;
     const result = await start(DATABASE_ENV, run.io);
     expect(result.exitCode).toBe(0);
-    expect(seen).toEqual([{ tasks: [{ name: 'purge-deleted-investigations', schedule: '17 3 * * *' }, { name: 'remove-purged-files', schedule: '*/10 * * * *' }, { name: 'purge-deleted-patterns', schedule: '29 3 * * *' }, { name: 'expire-exports', schedule: '41 3 * * *' }, { name: 'audit-partitions', schedule: '23 2 * * *' }] }]);
+    expect(seen).toEqual([{ tasks: [{ name: 'purge-deleted-investigations', schedule: '17 3 * * *' }, { name: 'remove-purged-files', schedule: '*/10 * * * *' }, { name: 'purge-deleted-patterns', schedule: '29 3 * * *' }, { name: 'expire-exports', schedule: '41 3 * * *' }, { name: 'audit-partitions', schedule: '23 2 * * *' }, { name: 'purge-pattern-history', schedule: '53 3 * * *' }] }]);
     if ('app' in result) await result.app.close();
   });
 
@@ -112,7 +112,7 @@ describe('the maintenance tasks at start', () => {
     delete (run.io as { tasks?: unknown }).tasks;
     const result = await start({ ...DATABASE_ENV, NEBURYX_EVIDENCE_STORE_DIR: '/var/packs' }, run.io);
     expect(result.exitCode).toBe(0);
-    expect(seen[0]?.tasks.map((task) => task.name)).toEqual(['purge-deleted-investigations', 'remove-purged-files', 'purge-deleted-patterns', 'expire-exports', 'audit-partitions', 'purge-expired-evidence-packs']);
+    expect(seen[0]?.tasks.map((task) => task.name)).toEqual(['purge-deleted-investigations', 'remove-purged-files', 'purge-deleted-patterns', 'expire-exports', 'audit-partitions', 'purge-pattern-history', 'purge-expired-evidence-packs']);
     expect(seen[0]?.tasks.at(-1)?.schedule).toBe('53 3 * * *');
     expect(handed).toEqual([['audit', 'logger']]);
     if ('app' in result) await result.app.close();
@@ -223,6 +223,20 @@ describe('a mode in a build with sign-in code', () => {
     expect(started.errors.join('')).toBe(message);
     expect(started.openStore).not.toHaveBeenCalled();
     expect(started.lines.join('')).not.toContain('synthetic');
+  });
+
+  it.each([['a sign-in mode', 'sso'], ['no sign-in mode', undefined]])('stops the start for a retention that is too short, with %s, naming the setting and not its value', async (_name, mode) => {
+    const started = run(mode, identityWith({}), { NEBURYX_AUDIT_RETENTION_DAYS: '89' });
+    expect(await start(started.env, started.io)).toEqual({ exitCode: 1 });
+    expect(started.errors.join('')).toBe('invalid configuration: NEBURYX_AUDIT_RETENTION_DAYS\n');
+    expect(started.openStore).not.toHaveBeenCalled();
+  });
+
+  it.each(['9999-01-01', 'yesterday'])('stops the start for the signing date %s, naming the setting, before a store is opened', async (value) => {
+    const started = run('user_based', async () => createIdentityExtension(), { NEBURYX_AUDIT_SIGNED_FROM: value });
+    expect(await start(started.env, started.io)).toEqual({ exitCode: 1 });
+    expect(started.errors.join('')).toBe('invalid configuration: NEBURYX_AUDIT_SIGNED_FROM: must be a date as YYYY-MM-DD, in UTC, that is not after today\n');
+    expect(started.openStore).not.toHaveBeenCalled();
   });
 
   it('does not take the policy from the AI and evidence code when the sign-in code gives none', async () => {

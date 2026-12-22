@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { repoRoot } from '../workspace.js';
-import { AUDIT_INVENTORY_PATH, AUDIT_ROUTING_SCAN_ROOTS, checkAuditRouting, readInventory } from './audit-routing.js';
+import { AUDIT_INVENTORY_PATH, AUDIT_MIGRATION_ROOTS, AUDIT_ROUTING_SCAN_ROOTS, checkAuditRouting, readInventory } from './audit-routing.js';
 import { loadTree } from './tree.js';
 import { formatViolations } from './violations.js';
 
@@ -230,10 +230,29 @@ describe('the rows of the extension', () => {
   });
 });
 
+describe('an event the database writes', () => {
+  const migration = { path: 'services/api/migrations/0099-removal.sql', text: "PERFORM public.audit_append(event_id, '00000000-0000-4000-8000-000000000000'::uuid, 'system',\n  'audit.thing.removed', 'success', NULL);" };
+  const row = (path: string, file = migration.path) => `${INVENTORY}\n| \`audit.thing.removed\` | success | ${path} | \`${file}\` | why |`;
+  const problems = (files: { path: string; text: string }[], inventory: string) => checkAuditRouting([...base, ...files], inventory).map((violation) => violation.specifier);
+
+  it('has a row that names its migration, on the privileged path', () => {
+    expect(problems([migration], row('privileged'))).toEqual([]);
+    expect(problems([migration], INVENTORY)).toEqual(['audit.thing.removed']);
+    expect(problems([migration], row('queued'))).toEqual(['audit.thing.removed']);
+  });
+
+  it('is not left in the inventory once the migration no longer writes it', () => {
+    expect(problems([{ ...migration, text: '-- audit.thing.removed' }], row('privileged'))).toEqual(['audit.thing.removed']);
+  });
+});
+
 describe('the repository', () => {
   it('writes every audit event on the path the inventory says, builds sinks and queues only where it may, and calls no sink', () => {
-    const files = loadTree(repoRoot, { include: AUDIT_ROUTING_SCAN_ROOTS });
-    expect(files.length).toBeGreaterThan(100);
+    const sources = loadTree(repoRoot, { include: AUDIT_ROUTING_SCAN_ROOTS });
+    const migrations = loadTree(repoRoot, { include: AUDIT_MIGRATION_ROOTS, files: /\.sql$/ });
+    expect(sources.length).toBeGreaterThan(100);
+    expect(migrations.map((file) => file.path)).toContain('services/api/migrations/0040-audit-retention.sql');
+    const files = [...sources, ...migrations];
     expect(formatViolations(checkAuditRouting(files, readFileSync(join(repoRoot, AUDIT_INVENTORY_PATH), 'utf8')))).toBe('');
   });
 });

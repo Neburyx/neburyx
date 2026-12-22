@@ -511,6 +511,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     },
     readiness: () => Promise.resolve(readinessReport({ database: 'ok', migrations: 'ok' })),
     ensureAuditPartition: () => Promise.resolve(),
+    purgeExpiredPatternHistory: () => Promise.resolve(0),
     referenceKey: () => Promise.resolve((key ??= randomBytes(32))),
     close: () => Promise.resolve(),
   };

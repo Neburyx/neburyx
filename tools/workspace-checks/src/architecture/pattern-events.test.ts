@@ -26,6 +26,30 @@ describe('a statement that changes or removes a pattern event', () => {
   });
 });
 
+describe('the delete of the retention', () => {
+  const PURGE = 'services/api/migrations/0040-audit-retention.sql';
+  const DELETE = 'DELETE FROM public.pattern_events AS events WHERE true;';
+
+  const inFunction = (statements: string): string => `CREATE FUNCTION public.audit_purge_pattern_events(days integer) RETURNS bigint LANGUAGE plpgsql AS $$\nBEGIN\n${statements}\nEND\n$$;`;
+
+  it('is permitted once, inside the body of that function', () => {
+    expect(check(inFunction(DELETE), PURGE)).toEqual([]);
+    expect(check(inFunction(`${DELETE}\n${DELETE}`), PURGE)).toMatchObject([{ line: 4 }]);
+  });
+
+  it('is reported when it stands before the function, after it, or in a file without it', () => {
+    expect(check(`${DELETE}\n${inFunction('')}`, PURGE)).toMatchObject([{ line: 1 }]);
+    expect(check(`${inFunction('')}\n${DELETE}`, PURGE)).toHaveLength(1);
+    expect(check(DELETE, PURGE)).toHaveLength(1);
+    expect(check(`CREATE FUNCTION public.other() RETURNS void LANGUAGE sql AS $$ ${DELETE} $$;`, PURGE)).toHaveLength(1);
+  });
+
+  it('is reported anywhere else, and no other statement is permitted there', () => {
+    expect(check(DELETE, 'services/api/migrations/0041-next.sql')).toMatchObject([{ specifier: 'DELETE FROM pattern_events' }]);
+    expect(check('TRUNCATE pattern_events;\nUPDATE pattern_events SET pattern_version = 2;', PURGE)).toHaveLength(2);
+  });
+});
+
 describe('what is not a change of a pattern event', () => {
   it.each([
     'INSERT INTO pattern_events (id) VALUES ($1)',
@@ -47,7 +71,9 @@ describe('the repository', () => {
   it('has no code that updates, deletes or truncates a pattern event', () => {
     const files = loadTree(repoRoot, { include: PATTERN_EVENT_SCAN_ROOTS });
     expect(files.length).toBeGreaterThan(100);
-    expect(formatViolations(checkPatternEvents(files))).toBe('');
+    const migrations = loadTree(repoRoot, { include: ['services/api/migrations', 'ee/migrations'], files: /\.sql$/ });
+    expect(migrations.map((file) => file.path)).toContain('services/api/migrations/0040-audit-retention.sql');
+    expect(formatViolations(checkPatternEvents([...files, ...migrations]))).toBe('');
   });
 });
 
