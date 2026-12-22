@@ -9,6 +9,7 @@ export const AGENT_IMAGE = 'agent-image';
 export const WIDTH_DEPENDENT: readonly string[] = [
   'agent-run.spec.ts',
   'ai-header.spec.ts',
+  'ai-viewer.spec.ts',
   'ask-panel.spec.ts',
   'assistant-clear.spec.ts',
   'assistant-page.spec.ts',
