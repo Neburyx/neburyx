@@ -80,6 +80,7 @@ The image's entrypoint is `node entrypoint.mjs`; the default command is `api`. `
 | `admin invite --role <administrator\|investigator\|viewer> [--name <name>] [--email <address>] <sign-in name>` | Prints a one-time invite link, valid 24 hours | `auth.mode: user_based` (refused with single sign-on), `DATABASE_URL`, `NEBURYX_CONFIG` | `0` / `1` / `2` |
 | `admin recovery-link --reset <password\|authenticator> <sign-in name>` | Prints a one-time recovery link, valid 72 hours; signs the person out everywhere | as above, and the authenticator key variable | `0` / `1` / `2` |
 | `admin disable\|enable <sign-in name> \| --id <account id> \| --email <address>` | Shuts an account out or lets it back in | `auth.mode` set | `0` / `1` / `2` |
+| `grant [--sensitive] <person> <source>` / `revoke <person> <source>` / `grants [<person>]` | Gives a person a source, takes it back, or lists the grants ([grants](grants.md)); each change is one `admin.grants.update` audit event | `auth.mode` set | `0` / `1` / `2` |
 | `admin break-glass create [--replace]` / `admin break-glass unlock` | The local administrator account kept for when the identity provider is down (`auth.mode: sso` only); `create` asks for a password on a terminal | `auth.mode: sso`, the authenticator key | `0` / `1` / `2` |
 
 `admin` and `verify-pack` are declared by `ee/auth` and `ee/evidence`, not by the API: they exist only where those packages are loaded, and an extension cannot take a built-in command word. `admin` declares that it needs the installation, so the runner opens the mapping and the application database before it runs; a source is never opened. Run a one-off command in a container with the same environment and mounts as the `api` service, for example `docker compose run --rm --no-deps api test-source --name my-graph`.
@@ -432,7 +433,7 @@ Tables that do hold values, titles or text:
 
 Outside Postgres: export files under `NEBURYX_EXPORT_DIR` hold what was exported (masked if the person asked for masking). Evidence packs under `NEBURYX_EVIDENCE_STORE_DIR` hold the evidence and its elements.
 
-Roles do not limit what data a person can read ([identity](identity.md)): every signed-in person with a role reads every source.
+Where an identity mode is configured, a person reads a source only with a grant for it ([grants](grants.md)); roles do not limit what a source holds. With no mode there is one local person, who reads every source.
 
 ### Identifier encoding
 
@@ -785,9 +786,9 @@ Every read, from a route, the assistant or a command, runs the same seven stages
 
 | # | Stage | What it does | Code |
 |---|---|---|---|
-| 1 | Resolve context | Principal, source, the source's budgets and mapping allowlists, mask flag, policy version (always `none`), request deadline (now + 10 s) | `gate/gate.ts` (`resolveContext`), `gate/allowlist.ts` |
+| 1 | Resolve context | Principal, source, the source's budgets and mapping allowlists, mask flag, policy version (`none` with no identity mode; with one, the role and the version of the person's grants, such as `investigator.g2`), request deadline (now + 10 s) | `gate/gate.ts` (`resolveContext`), `gate/allowlist.ts` |
 | 2 | Validate | Template exists and is enabled; strict parameter schema; limit, hops and path caps against the budgets; masked requests may not search, filter or sort by `pii`; references name this source and mapped types; cursor verified | `gate/validate.ts`, `gate/catalog.ts`, `gate/cursor/` |
-| 3 | Authorize | A system read may run only system templates; a user read may not carry the system principal; then the policy seam, which allows every signed-in person | `gate/authorize.ts`, `seams/community-seams.ts` |
+| 3 | Authorize | A system read may run only system templates; a user read may not carry the system principal; then the policy seam: with no identity mode it allows the one local person; with one, the role policy allows a source only with a grant for it | `gate/authorize.ts`, `seams/community-seams.ts`, `ee/policy/src/role-policy.ts` |
 | 4 | Execute | Index guard, read slot, circuit breaker, deadline; read-only session and explicit transaction with the source's timeout; `LIMIT $limit + 1` | `gate/execute.ts`, `gate/index-guard.ts`, `sources/executor.ts`, `seams/read-slots.ts`, `seams/breaker.ts` |
 | 5 | Normalize | Plain rows to nodes and edges by the mapping; unmapped, ambiguous or id-less rows left out and counted by reason; counts labelled | `gate/normalize/` |
 | 6 | Redact | Drop derived edges whose parts are not all shown; mask `pii` when asked; style rules; value bound; sign the cursor | `gate/redact/`, `gate/style-rules.ts`, `gate/bound.ts`, `gate/gate.ts` (`finishPage`) |
@@ -797,7 +798,7 @@ Every read, from a route, the assistant or a command, runs the same seven stages
 
 **2. Validate** (`validateRequest`). The template exists and is enabled for the source. Parameters pass the strict schema; an invalid shape is `INVALID_REQUEST` with no detail. `limit` is a positive integer at most `max_page` (`QUERY_BUDGET_EXCEEDED` otherwise). Hop parameters are at most the lower of the template's maximum and `max_hops`. While masking, a request that uses a `pii` property to search, filter or sort is `INVALID_REQUEST`. Every reference names this request's source (`SOURCE_MISMATCH` otherwise) and a mapped entity type; keyed-ID tokens are turned back into values. A cursor is verified (signature, source, person, policy version, filter hash, sort, template and version) or refused with `CURSOR_INVALIDATED`; a cursor on an unpaged template is `INVALID_REQUEST`. Label and type allowlists come from the mapping.
 
-**3. Authorize** is a pass-through. A system read may run only a fixed system template, and a user read may not carry the system principal. Then the stage asks the policy seam whether the person may read the source, and the seam allows every signed-in person (`communityPolicy`, `() => ({ allowed: true })`). There is no policy that hides data: no source grant, and no label, property or relationship policy. Roles do not limit which data a person can read ([identity](identity.md)): an Administrator, an Investigator and a Viewer can each read every source. A person with no role (single sign-on, no mapped group) reads nothing, and that is refused before the gate by the route's permission check, not by this stage. The one policy (`communityPolicy`) always allows. A refusal from it reaches a caller of the run routes as `NOT_FOUND`.
+**3. Authorize** is a pass-through. A system read may run only a fixed system template, and a user read may not carry the system principal. Then the stage asks the policy seam whether the person may read the source, and with no identity mode the seam allows the one local person (`communityPolicy`, `() => ({ allowed: true })`). With an identity mode the role policy (`ee/policy`) allows a source only when the person holds a grant for it ([grants](grants.md)), an Administrator too, and refuses a person with no role. A source with no grant answers as a source that is not configured: a refusal from the policy reaches a caller of the run routes as `NOT_FOUND`. There is still no policy on labels, properties or relationships, and roles do not limit what a source holds ([identity](identity.md)).
 
 **4. Execute.** Before the read:
 - The gate checks that the indexes the template needs are online, by reading the schema as the system principal (`index-guard.ts`; shared within a trace); if not, `SOURCE_UNAVAILABLE` names the gap.
@@ -1151,7 +1152,7 @@ The mapping may set a `link` template per entity type and an `evidence_link` per
 
 ## Masking
 
-Masking is the `mask: true` flag on a request. No role policy masks or hides anything: every signed-in person can read every source ([identity](identity.md)), and masking is not access control.
+Masking is the `mask: true` flag on a request. No role policy masks or hides anything inside a source ([identity](identity.md)), and masking is not access control. Which sources a person reads is decided by their grants ([grants](grants.md)).
 
 ### Marking critical fields
 
@@ -2665,7 +2666,7 @@ A source read is refused, and its result not returned, when its audit event cann
 | A person with no role on a route that does not declare `withoutRole` | `403 ACCESS_DENIED` | same file; only `GET /v1/me` and `POST /v1/auth/logout` declare `withoutRole` |
 | A request refused by the origin, proof or transport checks | `403 ACCESS_DENIED` | `identity/request-checks.ts`; see "Request checks" |
 
-Each refusal queues an `access.denied` audit event. With no `auth.mode` in the settings, the resolver returns the one local person, who has a role (administrator); there is no sign-in and the request checks below are off. Roles do not limit which data a person can read ([docs/identity.md](identity.md)): all three roles read every source. With single sign-on, a person with no mapped role has no role and reads nothing.
+Each refusal queues an `access.denied` audit event. With no `auth.mode` in the settings, the resolver returns the one local person, who has a role (administrator); there is no sign-in and the request checks below are off. Where a mode is set, a person reads a source only with a grant for it ([docs/grants.md](grants.md)); roles do not limit what a source holds ([docs/identity.md](identity.md)). With single sign-on, a person with no mapped role has no role and reads nothing.
 
 #### Permission declarations
 

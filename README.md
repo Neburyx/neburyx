@@ -64,8 +64,8 @@ which only your own machine can reach, and the app cannot see Docker's port mapp
 you if that changes. **Do not change the published address.** Without a sign-in, do not put the app on a
 network or behind a proxy that others can reach. [Set up sign-in](docs/identity.md) says how to turn it
 on for a fresh install; the app's port stays on `127.0.0.1` there too, and other machines reach an
-isolated test deployment through a TLS proxy only. A role does not limit what data a signed-in person
-can read: each of the three roles can read every source.
+isolated test deployment through a TLS proxy only. A signed-in person reads a source only with a grant
+for it ([Give people access to sources](docs/grants.md)); a role does not limit what a source holds.
 
 ## Quickstart
 
