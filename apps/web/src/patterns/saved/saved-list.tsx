@@ -9,6 +9,7 @@ import { TypologyRows, type TypologyActions } from './typology-rows.js';
 import type { ApiClient } from '../../api/client.js';
 import { SAVED_COPY } from './saved-copy.js';
 import { legendGlyph } from '../../workspace/legend-panel.js';
+import { usePatternRoleWhenProvided, type PatternRole } from '../../shell/shell-data.js';
 import { controlsOf, countText, kindLineOf, lastRunText } from './saved-model.js';
 import type { SavedList } from './use-saved-patterns.js';
 import { READING_AGAIN } from '../../waiting-copy.js';
@@ -67,6 +68,8 @@ export function SavedList({ list, sourceName, presets, definitions, words, actio
   const shared = useMemo(() => (items ?? []).filter((item) => !item.ownedByYou), [items]);
   const builtIn = useRef<HTMLHeadingElement>(null);
   const groups = useMemo(() => groupsOf(definitions), [definitions]);
+  const role = usePatternRoleWhenProvided();
+  const writer = role === 'writer';
   return (
     <div className="pattern-list" aria-busy={state.phase === 'ready' && state.rereading === true ? true : undefined}>
       {groups.named.length > 0 && groups.general.length === 0 && presets?.length === 0 ? null : (
@@ -96,11 +99,13 @@ export function SavedList({ list, sourceName, presets, definitions, words, actio
           ) : null}
           {state.rereading === true ? <WaitingLine word={READING_AGAIN} /> : null}
           {state.rereadFailure === undefined ? null : <RereadFailure failure={state.rereadFailure} place="panel" retry={list.reload} />}
-          <Section id="mine" label={SAVED_COPY.mine} count={countText(mine.length, more)}>
-            {mine.length === 0 && !more ? <EmptyMine newRef={newRef} onNew={actions.newPattern} onSeeBuiltIn={() => builtIn.current?.focus()} /> : <SavedRows items={mine} empty={SAVED_COPY.emptyMine} presets={presets} actions={actions} nameOf={nameOf} windowOf={windowOf} />}
-          </Section>
+          {!writer && mine.length === 0 ? null : (
+            <Section id="mine" label={SAVED_COPY.mine} count={countText(mine.length, more)}>
+              {mine.length === 0 && !more ? <EmptyMine newRef={newRef} onNew={actions.newPattern} onSeeBuiltIn={() => builtIn.current?.focus()} /> : <SavedRows items={mine} empty={SAVED_COPY.emptyMine} presets={presets} actions={actions} nameOf={nameOf} windowOf={windowOf} role={role} />}
+            </Section>
+          )}
           <Section id="shared" label={SAVED_COPY.shared} count={countText(shared.length, more)}>
-            <SavedRows items={shared} empty={SAVED_COPY.emptyShared} presets={presets} actions={actions} nameOf={nameOf} windowOf={windowOf} />
+            <SavedRows items={shared} empty={SAVED_COPY.emptyShared} presets={presets} actions={actions} nameOf={nameOf} windowOf={windowOf} role={role} />
           </Section>
           {state.moreFailure === undefined ? null : (
             <p className="patterns-error" role="alert">
@@ -116,7 +121,7 @@ export function SavedList({ list, sourceName, presets, definitions, words, actio
           )}
         </>
       )}
-      <p className="search-panel-note">{SAVED_COPY.footnote}</p>
+      {writer ? <p className="search-panel-note">{SAVED_COPY.footnote}</p> : null}
     </div>
   );
 }
@@ -165,23 +170,39 @@ function BuiltInRows({ presets, actions, hasOthers, selectedId, iconOf }: { read
   );
 }
 
-function SavedRows({ items, empty, presets, actions, nameOf, windowOf }: { readonly items: readonly ListedPattern[]; readonly empty: string; readonly presets: Props['presets']; readonly actions: RowActions; readonly nameOf: Props['nameOf']; readonly windowOf: Props['windowOf'] }) {
+function SavedRows({ items, empty, presets, actions, nameOf, windowOf, role }: { readonly items: readonly ListedPattern[]; readonly empty: string; readonly presets: Props['presets']; readonly actions: RowActions; readonly nameOf: Props['nameOf']; readonly windowOf: Props['windowOf']; readonly role: PatternRole }) {
   if (items.length === 0) return <p className="search-panel-note">{empty}</p>;
   return (
     <ul className="pattern-rows">
       {items.map((item) => (
-        <SavedRow key={item.id} item={item} summary={savedSummary(item, presets, nameOf, windowOf)} kindName={item.kind === 'preset-run' ? kindLineOf(item, presets) : undefined} actions={actions} />
+        <SavedRow key={item.id} item={item} summary={savedSummary(item, presets, nameOf, windowOf)} kindName={item.kind === 'preset-run' ? kindLineOf(item, presets) : undefined} actions={actions} role={role} />
       ))}
     </ul>
   );
 }
 
-/** The menu of a row: the person's own pattern offers what the person may do, in the order of the frame; another person's shared pattern offers Run and Copy, and says what only its owner can do. */
-export function menuOf(item: ListedPattern, actions: RowActions): MenuEntry[] {
+/** The items after Run for a person whose role may run patterns only: each is there, says so and does nothing. */
+function viewerEntries(item: ListedPattern): MenuEntry[] {
+  const off = (key: string, label: string): MenuEntry => ({ key, label, onChoose: () => undefined, inert: SAVED_COPY.notForViewers, muted: true });
+  return [
+    { key: 'copy', label: SAVED_COPY.copy, onChoose: () => undefined, inert: SAVED_COPY.notForViewers, muted: true, inline: true },
+    { key: 'viewer-note', note: SAVED_COPY.viewerMenuNote },
+    off('change', SAVED_COPY.change),
+    off('rename', SAVED_COPY.rename),
+    ...(item.ownedByYou ? [item.visibility === 'shared' ? off('unshare', SAVED_COPY.unshare) : off('share', SAVED_COPY.share)] : []),
+    off('delete', SAVED_COPY.delete),
+  ];
+}
+
+/** The menu of a row: the person's own pattern offers what the person may do, in the order of the frame; another person's shared pattern offers Run and Copy, and says what only its owner can do. A Viewer is offered Run only, and while the person's role is not known nothing but Run is shown. */
+export function menuOf(item: ListedPattern, actions: RowActions, role: PatternRole): MenuEntry[] {
   const controls = controlsOf(item);
+  const run = controls.run ? [{ key: 'run', label: SAVED_COPY.run, onChoose: () => actions.run(item) }] : [];
+  if (role === 'viewer') return [...run, ...viewerEntries(item)];
+  if (role === 'unknown') return run;
   if (!item.ownedByYou) {
     return [
-      ...(controls.run ? [{ key: 'run', label: SAVED_COPY.run, onChoose: () => actions.run(item) }] : []),
+      ...run,
       { key: 'copy', label: SAVED_COPY.copy, onChoose: () => actions.copy(item) },
       { key: 'owner-note', note: SAVED_COPY.ownedBy(item.owner.name) },
       { key: 'change', label: SAVED_COPY.change, onChoose: () => undefined, inert: SAVED_COPY.ownerOnly },
@@ -190,7 +211,7 @@ export function menuOf(item: ListedPattern, actions: RowActions): MenuEntry[] {
     ];
   }
   return [
-    ...(controls.run ? [{ key: 'run', label: SAVED_COPY.run, onChoose: () => actions.run(item) }] : []),
+    ...run,
     ...(controls.change ? [{ key: 'change', label: SAVED_COPY.change, onChoose: () => actions.change(item) }] : []),
     ...(controls.rename ? [{ key: 'rename', label: SAVED_COPY.rename, onChoose: () => actions.rename(item) }] : []),
     ...(controls.share ? [{ key: 'share', label: SAVED_COPY.share, onChoose: () => actions.share(item) }] : []),
@@ -200,7 +221,7 @@ export function menuOf(item: ListedPattern, actions: RowActions): MenuEntry[] {
   ];
 }
 
-function SavedRow({ item, summary, kindName, actions }: { readonly item: ListedPattern; readonly summary: string; readonly kindName: string | undefined; readonly actions: RowActions }) {
+function SavedRow({ item, summary, kindName, actions, role }: { readonly item: ListedPattern; readonly summary: string; readonly kindName: string | undefined; readonly actions: RowActions; readonly role: PatternRole }) {
   const controls = controlsOf(item);
   const reasons = item.availability.status === 'unavailable' ? item.availability.reasons : [];
   const reasonId = `pattern-row-${item.id}-reason`;
@@ -223,7 +244,7 @@ function SavedRow({ item, summary, kindName, actions }: { readonly item: ListedP
         <button type="button" className="primary" disabled={!controls.run} aria-label={`${SAVED_COPY.run} ${item.name}`} aria-describedby={controls.run ? undefined : reasonId} onClick={() => actions.run(item)}>
           {SAVED_COPY.run}
         </button>
-        {reasons.length === 0 || item.kind !== 'definition' ? null : item.ownedByYou ? (
+        {role !== 'writer' || reasons.length === 0 || item.kind !== 'definition' ? null : item.ownedByYou ? (
           <button type="button" className="secondary" onClick={() => actions.change(item)}>
             {SAVED_COPY.changePattern}
           </button>
@@ -232,7 +253,7 @@ function SavedRow({ item, summary, kindName, actions }: { readonly item: ListedP
             {SAVED_COPY.copyAndChange}
           </button>
         )}
-        <RowMenu name={item.name} items={menuOf(item, actions)} />
+        <RowMenu name={item.name} items={menuOf(item, actions, role)} />
       </div>
     </li>
   );

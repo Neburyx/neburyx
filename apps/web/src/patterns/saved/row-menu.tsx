@@ -11,12 +11,18 @@ interface MenuItem {
   readonly danger?: boolean;
   /** Said beside the label, and the item does nothing: what the person may not do to a pattern that is not theirs. */
   readonly inert?: string;
+  /** An item the person's role may not choose: drawn greyed. */
+  readonly muted?: boolean;
+  /** What an inert item says follows its label in one line, not as a tag at the end of the row. */
+  readonly inline?: boolean;
 }
 
 /** A line of the menu that is not an item: it says why the items after it do nothing. */
 interface MenuNote {
   readonly key: string;
   readonly note: string;
+  /** No rule above the note. */
+  readonly bare?: boolean;
 }
 
 export type MenuEntry = MenuItem | MenuNote;
@@ -83,7 +89,7 @@ export function RowMenu({ name, items }: Props) {
               <div key={entry.key} role="separator" className="pattern-menu-rule" />
             ) : (
               <div key={entry.note.key} role="group" aria-labelledby={`${id}-${entry.note.key}`}>
-                <p id={`${id}-${entry.note.key}`} className="pattern-menu-note">
+                <p id={`${id}-${entry.note.key}`} className={entry.note.bare === true ? 'pattern-menu-note pattern-menu-note-bare' : 'pattern-menu-note'}>
                   {entry.note.note}
                 </p>
                 {entry.items.map((item) => (
@@ -129,7 +135,7 @@ function MenuButton({ item, trigger, close }: { readonly item: MenuItem; readonl
       role="menuitem"
       aria-disabled={item.inert === undefined ? undefined : true}
       aria-label={item.inert === undefined ? undefined : `${item.label}, ${item.inert}`}
-      className={`pattern-menu-item${item.danger === true ? ' pattern-menu-danger' : ''}${item.inert === undefined ? '' : ' pattern-menu-inert'}`}
+      className={`pattern-menu-item${item.danger === true ? ' pattern-menu-danger' : ''}${item.inert === undefined ? '' : ' pattern-menu-inert'}${item.muted === true ? ' pattern-menu-muted' : ''}`}
       onClick={() => {
         if (item.inert !== undefined) return;
         // the focused item goes with the menu: the button takes the focus first, so that a dialog gives it back to the button
@@ -138,8 +144,8 @@ function MenuButton({ item, trigger, close }: { readonly item: MenuItem; readonl
         item.onChoose();
       }}
     >
-      {item.label}
-      {item.inert === undefined ? null : <span className="pattern-menu-tag">{item.inert}</span>}
+      {item.inline === true && item.inert !== undefined ? `${item.label} · ${item.inert}` : item.label}
+      {item.inert === undefined || item.inline === true ? null : <span className="pattern-menu-tag">{item.inert}</span>}
     </button>
   );
 }

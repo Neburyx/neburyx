@@ -1,5 +1,5 @@
 import { screen } from '@testing-library/react';
-import { builtInDefinitionSchema, type ListedPattern, type PatternListResponse, type SourceSummary, type TemplateListResponse } from '@neburyx/contracts';
+import { builtInDefinitionSchema, type ListedPattern, type MeResponse, type PatternListResponse, type SourceSummary, type TemplateListResponse } from '@neburyx/contracts';
 import type { ApiClient, ApiResult } from '../../api/client.js';
 import { fakeClient } from '../../api/fake-client.js';
 import { createClientState, type ClientState } from '../../state/client-state.js';
@@ -15,6 +15,8 @@ interface LibraryCall {
 
 export interface LibraryOptions {
   readonly path?: string;
+  /** Who the person is; an Administrator of a deployment without sign-in by default. */
+  readonly me?: MeResponse;
   readonly sources?: readonly SourceSummary[];
   readonly getSources?: ApiClient['getSources'];
   readonly state?: ClientState;
@@ -29,7 +31,7 @@ export async function libraryPage(options: LibraryOptions = {}) {
   const calls: LibraryCall[] = [];
   const queries: Array<Parameters<ApiClient['listPatterns']>[0]> = [];
   const saved = options.patterns ?? {};
-  const base = clientWith({ me: me(), sources: options.sources ?? [source('a')] });
+  const base = clientWith({ me: options.me ?? me(), sources: options.sources ?? [source('a')] });
   const client = fakeClient({
     ...base,
     ...(options.getSources === undefined ? {} : { getSources: options.getSources }),

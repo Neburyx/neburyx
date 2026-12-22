@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router';
 import type { BuiltInDefinition, ListedPattern, SourceSummary, TemplateListResponse } from '@neburyx/contracts';
 import { useApiClient } from '../../api/client-context.js';
+import { usePatternRoleWhenProvided } from '../../shell/shell-data.js';
 import { useRequest } from '../../api/use-request.js';
 import { FailureNotice, offersRetry } from '../../failure-notice.js';
 import { EXPLORE_PATH } from '../../shell/navigation.js';
@@ -9,6 +10,7 @@ import { PageHeading } from '../../shell/page-heading.js';
 import { useClientState } from '../../state/context.js';
 import { failureView } from '../copy.js';
 import { ListUnreadable } from '../run/state-views.js';
+import type { MenuEntry } from '../saved/row-menu.js';
 import { groupsOf, menuOf, type RowActions } from '../saved/saved-list.js';
 import { SAVED_COPY } from '../saved/saved-copy.js';
 import { controlsOf, countText } from '../saved/saved-model.js';
@@ -28,7 +30,7 @@ type Tab = 'mine' | 'shared' | 'built-in';
 
 const TABS: readonly Tab[] = ['mine', 'shared', 'built-in'];
 
-function Tabs({ labels, active, onChoose, panelId }: { readonly labels: Readonly<Record<Tab, string>>; readonly active: Tab; readonly onChoose: (tab: Tab) => void; readonly panelId: string }) {
+function Tabs({ tabs, labels, active, onChoose, panelId }: { readonly tabs: readonly Tab[]; readonly labels: Readonly<Record<Tab, string>>; readonly active: Tab; readonly onChoose: (tab: Tab) => void; readonly panelId: string }) {
   const id = useId();
   const refs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
   const move = (to: Tab): void => {
@@ -37,7 +39,7 @@ function Tabs({ labels, active, onChoose, panelId }: { readonly labels: Readonly
   };
   return (
     <div role="tablist" aria-label={LIBRARY_COPY.tabsLabel} className="library-tabs">
-      {TABS.map((tab, index) => (
+      {tabs.map((tab, index) => (
         <button
           key={tab}
           ref={(node) => {
@@ -52,7 +54,7 @@ function Tabs({ labels, active, onChoose, panelId }: { readonly labels: Readonly
           className="library-tab"
           onClick={() => onChoose(tab)}
           onKeyDown={(event) => {
-            const next = event.key === 'ArrowRight' ? TABS[(index + 1) % TABS.length] : event.key === 'ArrowLeft' ? TABS[(index + TABS.length - 1) % TABS.length] : event.key === 'Home' ? TABS[0] : event.key === 'End' ? TABS[TABS.length - 1] : undefined;
+            const next = event.key === 'ArrowRight' ? tabs[(index + 1) % tabs.length] : event.key === 'ArrowLeft' ? tabs[(index + tabs.length - 1) % tabs.length] : event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] : undefined;
             if (next === undefined) return;
             event.preventDefault();
             move(next);
@@ -79,6 +81,18 @@ function useOpenInPanel(sourceId: string): (hand: () => void) => void {
   };
 }
 
+/** The row menu of this page for a Viewer: a saved pattern has no Copy and no Rename here, and a change is called Edit. */
+function viewerMenuOf(item: ListedPattern, actions: RowActions): MenuEntry[] {
+  const off = (key: string, label: string): MenuEntry => ({ key, label, onChoose: () => undefined, inert: SAVED_COPY.notForViewers, muted: true });
+  return [
+    ...menuOf(item, actions, 'unknown'),
+    { key: 'viewer-note', note: SAVED_COPY.viewerMenuNote, bare: true },
+    off('edit', LIBRARY_COPY.edit),
+    item.ownedByYou && item.visibility === 'shared' ? off('unshare', SAVED_COPY.unshare) : off('share', SAVED_COPY.share),
+    off('delete', SAVED_COPY.delete),
+  ];
+}
+
 function LibraryBody({ source }: { readonly source: SourceSummary }) {
   const client = useApiClient();
   const state = useClientState();
@@ -90,7 +104,8 @@ function LibraryBody({ source }: { readonly source: SourceSummary }) {
   const profile = useRequest(loadProfile);
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
   const rows = useRowActions(client, saved.reload, setNotice);
-  const [tab, setTab] = useState<Tab>('mine');
+  const role = usePatternRoleWhenProvided();
+  const [chosenTab, setTab] = useState<Tab | undefined>(undefined);
   const panelId = useId();
   const panel = useRef<HTMLDivElement>(null);
 
@@ -109,6 +124,11 @@ function LibraryBody({ source }: { readonly source: SourceSummary }) {
   const mine = useMemo(() => (items ?? []).filter((item) => item.ownedByYou), [items]);
   const shared = useMemo(() => (items ?? []).filter((item) => !item.ownedByYou), [items]);
   const builtInCount = presets === undefined || definitions === undefined ? undefined : presets.length + definitions.length;
+  // a Viewer keeps no pattern of their own: the tab is there while there is one, or may still be one
+  const withoutMine = role === 'viewer' && list.phase === 'ready' && !more && mine.length === 0;
+  const tabs = withoutMine ? TABS.filter((entry) => entry !== 'mine') : TABS;
+  const first: Tab = role === 'viewer' ? 'shared' : 'mine';
+  const tab = chosenTab === undefined || !tabs.includes(chosenTab) ? first : chosenTab;
 
   const previousRows = useRef(mine.length);
   useEffect(() => {
@@ -134,14 +154,15 @@ function LibraryBody({ source }: { readonly source: SourceSummary }) {
 
   const now = Date.now();
   const savedEntries = (of: readonly ListedPattern[]): readonly TableEntry[] =>
-    of.map((item) => ({ row: savedRowOf(item, presets, nameOf, now), canRun: controlsOf(item).run, onRun: () => actions.run(item), menu: menuOf(item, actions) }));
+    of.map((item) => ({ row: savedRowOf(item, presets, nameOf, now), canRun: controlsOf(item).run, onRun: () => actions.run(item), menu: role === 'viewer' ? viewerMenuOf(item, actions) : menuOf(item, actions, role) }));
   const definitionEntry = (definition: BuiltInDefinition): TableEntry => ({
     row: definitionRowOf(definition),
     canRun: true,
     onRun: () => runDefinition(definition),
     menu: [
       { key: 'run', label: SAVED_COPY.run, onChoose: () => runDefinition(definition) },
-      { key: 'copy', label: SAVED_COPY.copy, onChoose: () => copyDefinition(definition) },
+      ...(role === 'writer' ? [{ key: 'copy', label: SAVED_COPY.copy, onChoose: () => copyDefinition(definition) }] : []),
+      ...(role === 'viewer' ? [{ key: 'copy', label: SAVED_COPY.copy, onChoose: () => undefined, inert: SAVED_COPY.notForViewers, muted: true, inline: true }] : []),
     ],
   });
   const presetEntries: readonly TableEntry[] = (presets ?? []).map((preset) => ({ row: presetRowOf(preset, nameOf), canRun: true, onRun: () => actions.runPreset(preset) }));
@@ -227,7 +248,7 @@ function LibraryBody({ source }: { readonly source: SourceSummary }) {
           ) : null}
         </div>
       ) : null}
-      <Tabs labels={labels} active={tab} onChoose={setTab} panelId={panelId} />
+      <Tabs tabs={tabs} labels={labels} active={tab} onChoose={setTab} panelId={panelId} />
       <div role="tabpanel" id={panelId} ref={panel} tabIndex={-1} aria-label={labels[tab]} aria-busy={savedTab && list.phase === 'ready' && list.rereading === true ? true : undefined} className="library-panel">
         {savedTab && list.phase === 'ready' && list.cursorReset ? (
           <p className="search-panel-note" role="status">
@@ -249,7 +270,7 @@ function LibraryBody({ source }: { readonly source: SourceSummary }) {
             </button>
           </div>
         ) : null}
-        {tab === 'shared' ? <p className="search-panel-note">{SAVED_COPY.footnote}</p> : null}
+        {tab === 'shared' && role === 'writer' ? <p className="search-panel-note">{SAVED_COPY.footnote}</p> : null}
         <p className="search-panel-note library-footnote">{LIBRARY_COPY.footnote}</p>
       </div>
       <RowDialogs actions={rows} />
@@ -261,9 +282,10 @@ export function LibraryPage() {
   const [params] = useSearchParams();
   const source = useLibrarySource(params.get('source'));
   const synthetic = source.kind === 'ready' && source.source.synthetic;
+  const role = usePatternRoleWhenProvided();
   return (
     <section className="library-page">
-      <PageHeading title={LIBRARY_COPY.title} description={LIBRARY_COPY.description} source={null} {...(synthetic ? { tag: LIBRARY_COPY.synthetic } : {})} />
+      <PageHeading title={LIBRARY_COPY.title} description={role === 'viewer' ? LIBRARY_COPY.viewerDescription : LIBRARY_COPY.description} source={null} {...(synthetic ? { tag: LIBRARY_COPY.synthetic } : {})} />
       {source.kind === 'loading' ? (
         <p role="status">{LIBRARY_COPY.loadingSources}</p>
       ) : source.kind === 'failed' ? (

@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { usePatternRoleWhenProvided } from '../../shell/shell-data.js';
 import { patternDefinitionSchema, type BuiltInDefinition } from '@neburyx/contracts';
 import type { ApiClient } from '../../api/client.js';
 import { accentPhrases } from '../accent-phrases.js';
@@ -35,6 +36,7 @@ export function TypologyRows({ items, client, sourceId, sourceName, mask, action
 function TypologyRow({ item, client, sourceId, sourceName, mask, actions }: Omit<Props, 'items'> & { readonly item: BuiltInDefinition }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
+  const role = usePatternRoleWhenProvided();
   return (
     <li className="pattern-row">
       <div className="pattern-row-head">
@@ -51,7 +53,8 @@ function TypologyRow({ item, client, sourceId, sourceName, mask, actions }: Omit
             name={item.name}
             items={[
               { key: 'run', label: SAVED_COPY.run, onChoose: () => actions.run(item) },
-              { key: 'copy', label: SAVED_COPY.copy, onChoose: () => actions.copy(item) },
+              ...(role === 'writer' ? [{ key: 'copy', label: SAVED_COPY.copy, onChoose: () => actions.copy(item) }] : []),
+              ...(role === 'viewer' ? [{ key: 'copy', label: SAVED_COPY.copy, onChoose: () => undefined, inert: SAVED_COPY.notForViewers, muted: true, inline: true }] : []),
             ]}
           />
         </span>

@@ -140,6 +140,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
   const saved = useSavedPatterns(client, sourceId);
   const rows = useRowActions(client, saved.reload, setNotice);
+  const role = usePatternRoleWhenProvided();
   const presetStore = useMemo(() => createSavedRunStore(client, sourceId, mask), [client, sourceId, mask]);
   useEffect(() => () => presetStore.dispose(), [presetStore]);
   const presetView = useStoreSelector(presetStore, (current) => current);
@@ -382,7 +383,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
         <p className="search-panel-note">{PATTERNS_COPY.noPatterns}</p>
       ) : (
         <>
-          {view === 'list' && !ownIsEmpty(saved) ? (
+          {view === 'list' && role === 'writer' && !ownIsEmpty(saved) ? (
             <div className="patterns-actions">
               <button type="button" className="secondary" ref={newButton} onClick={() => {
                   onRestartedSeen();

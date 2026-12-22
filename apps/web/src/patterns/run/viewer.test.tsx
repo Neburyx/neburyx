@@ -5,7 +5,7 @@ import { savedPatternSchema, type ListedPattern, type PatternListResponse } from
 import type { ApiResult } from '../../api/client.js';
 import { me } from '../../test-utils.js';
 import { definitionOk, failure, listed, listOf, okRun, openBuiltIn, openPatterns, patternsWorkspace, settle, type KitOptions, type PatternsKit } from '../patterns-kit.js';
-import { previewed, previewedSaved, ran, runButton, runWorkspace } from './run-kit.js';
+import { ran, runButton, runWorkspace } from './run-kit.js';
 
 beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
 afterEach(() => {
@@ -83,12 +83,6 @@ describe('what a Viewer is offered to keep', () => {
     expect(screen.getByRole('button', { name: 'Run pattern' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save pattern' })).toBeNull();
     expect(screen.queryByText(LINE)).toBeNull();
-  });
-
-  it('shows Save pattern… off with the reason on the preview of a draft', async () => {
-    await runWorkspace({ me: viewer });
-    await previewed();
-    off('Save pattern…');
   });
 
   it('leaves the result of an Investigator as it was', async () => {

@@ -302,6 +302,10 @@
   font-size: var(--font-size-small);
 }
 
+.pattern-menu-note-bare {
+  border-top: 0;
+}
+
 .pattern-menu-rule {
   border-top: var(--border-width) solid var(--color-border);
 }
@@ -316,6 +320,10 @@
   gap: var(--space-8);
   color: var(--color-text);
   cursor: default;
+}
+
+.pattern-menu-muted {
+  color: var(--color-text-muted);
 }
 
 .pattern-menu-tag {

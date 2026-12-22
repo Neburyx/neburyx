@@ -2,6 +2,8 @@ export const LIBRARY_COPY = {
   title: 'Patterns',
   synthetic: 'Synthetic data',
   description: 'Approved ways to explore. Save a run with its parameters to reuse or share it.',
+  viewerDescription: 'Approved ways to explore. Viewers can run patterns; saving, editing and sharing are for other roles.',
+  edit: 'Edit',
   footnote: 'A saved pattern stores the pattern and its parameters, never query text. Running it applies your own access and limits.',
   tabsLabel: 'Patterns library',
   mine: 'My patterns',

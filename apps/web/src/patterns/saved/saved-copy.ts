@@ -19,6 +19,8 @@ export const SAVED_COPY = {
   sharedBy: (owner: string): string => `shared by ${owner}`,
   ownedBy: (owner: string): string => `Owned by ${owner}. Only the owner can:`,
   ownerOnly: 'owner only',
+  viewerMenuNote: 'Your role is Viewer. Viewers can run patterns, but cannot:',
+  notForViewers: 'not for Viewers',
   loading: 'Loading saved patterns…',
   emptyMine: 'Start from a built-in pattern, or create your own. Saved patterns appear here.',
   newPattern: 'New pattern',

@@ -337,8 +337,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
             failureNotice
           ) : null
         }
-        saveLinks={role === 'viewer' && savable ? offPatternSave(RUN_COPY.savePattern) : saveLinks({ isNew: RUN_COPY.savePattern })}
-        roleLine={role === 'viewer' && savable ? roleLine : undefined}
+        saveLinks={saveLinks({ isNew: RUN_COPY.savePattern })}
         onEdit={onEdit}
         editLabel={builtIn === undefined ? undefined : RUN_COPY.copyToBuilder}
         onRun={() => press()}
