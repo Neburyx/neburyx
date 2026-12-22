@@ -11,7 +11,11 @@ export function enforceRouteCapabilities(app: FastifyInstance, policy: PolicyPro
     const capability = request.routeOptions.config.capability;
     if (capability === undefined) return;
     const principal = principalOf(request);
-    const decision = await personDecisionOf(policy, { principal });
+    // whatever the policy throws is answered as one fault, so it never chooses the response
+    const decision = await personDecisionOf(policy, { principal }).catch(() => {
+      request.log.warn({ event: 'identity.capability_check_failed' }, 'what the person may do could not be read; the request is not run');
+      throw new AppError('INTERNAL_ERROR');
+    });
     if (decision.allowed && decision.capabilities.includes(capability.needs)) return;
     const about = await Promise.resolve()
       .then(() => capability.about?.(request))

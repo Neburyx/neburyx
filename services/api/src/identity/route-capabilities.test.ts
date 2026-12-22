@@ -3,6 +3,7 @@ import { communityDecision, type AuditEvent, type Capability, type PolicyDecisio
 import pino from 'pino';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp, registeredRoutesOf } from '../app.js';
+import { AppError } from '../errors.js';
 import type { RouteCapability } from '../permissions.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { memoryAppStore } from '../testing/app-store.js';
@@ -69,12 +70,19 @@ describe('the capability a route needs', () => {
     expect(ran).toEqual([]);
   });
 
-  it('runs nothing when the policy cannot be asked', async () => {
-    const { call, ran } = await server({ needs: 'ai' }, () => Promise.reject(new Error('lookup failed')));
+  it.each([
+    ['an ordinary error', new Error('lookup failed')],
+    ['an error of the application, which would choose its own answer', new AppError('ACCESS_DENIED', { reason: 'role-not-allowed' })],
+    ['an error that carries a status', Object.assign(new Error('lookup failed'), { statusCode: 404 })],
+  ])('runs nothing and answers one fault when the policy fails with %s', async (_label, failure) => {
+    const { call, ran, events } = await server({ needs: 'ai' }, () => Promise.reject(failure));
     const response = await call();
     expect(response.statusCode).toBe(500);
+    expect(response.json().error).toMatchObject({ code: 'INTERNAL_ERROR' });
+    expect(response.json().error.details).toBeUndefined();
     expect(response.body).not.toContain('lookup failed');
     expect(ran).toEqual([]);
+    expect(events).toEqual([]);
   });
 
   it('lets a person who holds it through, with no event', async () => {
