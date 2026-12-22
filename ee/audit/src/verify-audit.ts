@@ -185,20 +185,30 @@ async function lostSeal(client: pg.PoolClient, seq: bigint): Promise<Finding> {
   return row === undefined ? { code: 'seal-missing', seq, windowStartMicros: null, windowEndMicros: null } : windowOf(toSeal(row), 'anchor-mismatch');
 }
 
+/** The lost seal to report when the logs name `seq`. A range from the chain's start needs seal 1 first: when the table has none, it is the one reported, whatever seq the logs begin at. */
+async function firstLost(client: pg.PoolClient, seq: bigint, fromStart: boolean): Promise<Finding> {
+  if (fromStart && seq > 1n) {
+    const genesis = await lostSeal(client, 1n);
+    if (genesis.code === 'seal-missing') return genesis;
+  }
+  return lostSeal(client, seq);
+}
+
 async function checkSeals(client: pg.PoolClient, options: VerifyOptions, run: Run): Promise<AuditVerification> {
   const { keys, nowMicros, pageSize } = run;
+  const fromStart = options.fromMicros === undefined || options.fromMicros <= 0n;
   let page = await readSeals(client, null, options, pageSize);
   const firstRow = page[0];
   if (firstRow === undefined) {
     const lost = options.anchors?.firstOutside(null, options.fromMicros, options.toMicros);
-    if (lost !== undefined) return { outcome: 'findings', findings: [await lostSeal(client, lost)], sealsCheckedBefore: 0 };
+    if (lost !== undefined) return { outcome: 'findings', findings: [await firstLost(client, lost, fromStart)], sealsCheckedBefore: 0 };
     const found = await client.query<{ held: boolean }>('SELECT EXISTS (SELECT 1 FROM public.audit_events) AS held');
     return { outcome: 'nothing-to-check', trailHoldsEvents: found.rows[0]?.held === true };
   }
   // a seal lost below the first one that was selected comes before anything found in the selected ones
   const earliest = options.anchors?.firstOutside(null, options.fromMicros, options.toMicros);
-  if (earliest !== undefined && earliest < toSeal(firstRow).seq) return { outcome: 'findings', findings: [await lostSeal(client, earliest)], sealsCheckedBefore: 0 };
-  const start = await startOf(client, toSeal(firstRow), options.fromMicros !== undefined && options.fromMicros > 0n, nowMicros);
+  if (earliest !== undefined && earliest < toSeal(firstRow).seq) return { outcome: 'findings', findings: [await firstLost(client, earliest, fromStart)], sealsCheckedBefore: 0 };
+  const start = await startOf(client, toSeal(firstRow), !fromStart, nowMicros);
   if (start.findings.length > 0) return { outcome: 'findings', findings: start.findings, sealsCheckedBefore: 0 };
   const checker = createChainChecker(start.before, nowMicros);
   const kept = await readKept(client);

@@ -229,6 +229,25 @@ describe('a trail that was removed and sealed again from an earlier start by the
   });
 });
 
+describe('a trail whose first seals were removed, checked with log lines that start after the first of them', () => {
+  const FROM_THE_START = [{}, { fromMicros: -2_208_988_800_000_000n }];
+
+  it('reports seal 1 as the missing one, from the start of the chain and from before 1970, with seals left and with none left', async () => {
+    const database = await sealerDatabase(postgres);
+    await insertEvents(database, [{ at: seconds(0, 3) }]);
+    const lines = (await sealAndLog(database, 5)).filter(isAnchor);
+    const fromSeal2 = await indexOf(lines.slice(1));
+    await asOwner(database, 'DELETE FROM audit_seals WHERE seq <= 3');
+    for (const range of FROM_THE_START) {
+      expect(describeFindings(await verify(database, { ...range, anchors: fromSeal2 }))).toEqual([['seal-missing', 1n]]);
+    }
+    await asOwner(database, 'DELETE FROM audit_seals');
+    for (const range of FROM_THE_START) {
+      expect(describeFindings(await verify(database, { ...range, anchors: fromSeal2 }))).toEqual([['seal-missing', 1n]]);
+    }
+  });
+});
+
 describe('every finding of the first seal that is affected', () => {
   it('is given together: the chain, the events, the signature and the log', async () => {
     const { database } = await sealedTrail(postgres, [0, 1, 2], 4, { sign: (hash) => first.sign(hash) });
