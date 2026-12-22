@@ -474,6 +474,8 @@ describe('a Viewer and a table export', () => {
   const refusedCreates = (rig: ExportRig) => rig.events.filter((event) => event.action === 'export.create' && event.result === 'denied');
   const viewOf = (format: 'json' | 'csv' | 'png') => ({ kind: 'view', format, entities: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }], edges: [], aggregates: [], derived: [] });
   const kept = async (rig: ExportRig) => JSON.stringify([rig.store.exports.rows, rig.store.exports.keys, await rig.files.list()]);
+  const storedBeside = async (rig: ExportRig) => JSON.stringify([rig.store.exports.keys, await rig.files.list()]);
+  const downloads = (rig: ExportRig) => rig.events.filter((event) => event.action === 'export.download');
   const carriesNoData = (answer: { headers: Record<string, unknown>; body: string }) => {
     expect(String(answer.headers['content-type'])).toContain('application/json');
     expect(answer.body).not.toContain('Owner W-');
@@ -536,11 +538,15 @@ describe('a Viewer and a table export', () => {
     const { rig, investigation, person } = await rigFor();
     const record = exportSchema.parse((await rig.create(investigation.id, viewOf(format))).json());
     person.role = 'viewer';
+    const keys = JSON.stringify(rig.store.exports.keys);
     const refused = await rig.download(record.id);
     expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'export-not-allowed' } } });
     carriesNoData(refused);
     expect(rig.store.exports.rows[0]).toMatchObject({ status: 'expired', storageKey: null });
     expect(await rig.files.list()).toEqual([]);
+    expect(JSON.stringify(rig.store.exports.keys)).toBe(keys);
+    await vi.waitFor(() => expect(downloads(rig)).toEqual([expect.objectContaining({ result: 'denied', actorRole: 'viewer', sourceId: 'demo', detail: { export: { format, refusal: 'export-not-allowed' } } })]));
     await rig.stop();
   });
 
@@ -560,12 +566,17 @@ describe('a Viewer and a table export', () => {
     const record = exportSchema.parse((await rig.create(investigation.id, table(), key)).json());
     person.role = null;
     const before = rig.executor.calls.length;
+    const keys = JSON.stringify(rig.store.exports.keys);
     const answers = [await rig.create(investigation.id, table()), await rig.create(investigation.id, table(), key), await rig.download(record.id)];
     expect(answers.map((answer) => answer.statusCode)).toEqual([403, 403, 403]);
     for (const answer of answers) carriesNoData(answer);
     expect(answers[1]?.headers['idempotent-replay']).toBeUndefined();
     expect(rig.executor.calls.length).toBe(before);
     expect(rig.store.exports.rows).toHaveLength(1);
+    expect(JSON.stringify(rig.store.exports.keys)).toBe(keys);
+    // a person with no role is refused before any handler, so the file stays until it expires
+    expect(await rig.files.list()).toHaveLength(1);
+    expect(rig.store.exports.rows[0]).toMatchObject({ status: 'ready' });
     await rig.stop();
   });
 
@@ -602,11 +613,17 @@ describe('a Viewer and a table export', () => {
     const record = exportSchema.parse((await rig.create(investigation.id, table())).json());
     person.role = 'viewer';
     sink.down = true;
+    const stored = await storedBeside(rig);
     expect((await rig.create(investigation.id, table())).statusCode).toBe(403);
+    expect(await storedBeside(rig)).toBe(stored);
+    const keys = JSON.stringify(rig.store.exports.keys);
     const download = await rig.download(record.id);
     expect(download.statusCode).toBe(403);
     carriesNoData(download);
     expect(rig.store.exports.rows).toHaveLength(1);
+    expect(rig.store.exports.rows[0]).toMatchObject({ status: 'expired', storageKey: null });
+    expect(await rig.files.list()).toEqual([]);
+    expect(JSON.stringify(rig.store.exports.keys)).toBe(keys);
     await rig.stop();
   });
 });
