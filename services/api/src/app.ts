@@ -1139,22 +1139,23 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
     const patternHistory: PatternHistory = options.patternHistory ?? { record: (event) => options.store.insertPatternEvent(event).catch(() => undefined) };
     const savedPatterns = createSavedPatternService({ store: options.store, mapping, access, references: storedReferences, audit: (options.seams ?? communitySeams()).audit, history: patternHistory, cursors: listCursors, policy: (options.seams ?? communitySeams()).policy });
-    const patternWrite = (auditAction: string, sourceOf: (request: FastifyRequest) => Promise<string | undefined>): RouteCapability => ({
+    // the action is an `auditAction` property at each route, which the check of the audit inventory reads
+    const patternWrite = (action: { readonly auditAction: string }, sourceOf: (request: FastifyRequest) => Promise<string | undefined>): RouteCapability => ({
       needs: 'save',
-      auditAction,
+      ...action,
       refusal: 'pattern-not-allowed',
       about: async (request) => {
         const sourceId = await sourceOf(request);
         return sourceId === undefined ? {} : { sourceId };
       },
     });
-    const savingPattern = patternWrite('pattern.save', async (request) => {
+    const savingPattern = patternWrite({ auditAction: 'pattern.save' }, async (request) => {
       const sourceId = z.object({ sourceId: z.string() }).safeParse(request.body).data?.sourceId;
       return mapping.sources.find((source) => source.id === sourceId)?.id;
     });
     // the source is named only for a pattern the person may see, so an event says nothing about another person's private one
-    const changingPattern = (auditAction: string): RouteCapability =>
-      patternWrite(auditAction, async (request) => {
+    const changingPattern = (action: { readonly auditAction: string }): RouteCapability =>
+      patternWrite(action, async (request) => {
         const params = z.object({ id: z.uuid() }).safeParse(request.params);
         return params.success ? (await options.store.readRunnablePattern(params.data.id, principalOf(request).id))?.sourceId : undefined;
       });
@@ -1164,7 +1165,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const principal = principalOf(request);
       return patternListResponseSchema.parse(await savedPatterns.list({ traceId: request.id, principal: principal, sourceId: query.data.sourceId, limit: query.data.limit, cursor: query.data.cursor }));
     });
-    app.put('/v1/patterns/:id', { config: { permission: 'principal', capability: changingPattern('pattern.change') } }, async (request, reply) => {
+    app.put('/v1/patterns/:id', { config: { permission: 'principal', capability: changingPattern({ auditAction: 'pattern.change' }) } }, async (request, reply) => {
       const params = profileParamsSchema.safeParse(request.params);
       const body = changePatternRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success) throw new AppError('INVALID_REQUEST');
@@ -1172,7 +1173,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const changed = savedPatternSchema.parse(await savedPatterns.change({ traceId: request.id, principal: principal, id: params.data.id, request: body.data }));
       return reply.header('etag', `"${changed.version}"`).send(changed);
     });
-    app.delete('/v1/patterns/:id', { config: { permission: 'principal', capability: changingPattern('pattern.delete') } }, async (request, reply) => {
+    app.delete('/v1/patterns/:id', { config: { permission: 'principal', capability: changingPattern({ auditAction: 'pattern.delete' }) } }, async (request, reply) => {
       const params = profileParamsSchema.safeParse(request.params);
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !expected.success || (request.body !== undefined && request.body !== null)) throw new AppError('INVALID_REQUEST');
@@ -1180,7 +1181,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const answer = await savedPatterns.delete({ traceId: request.id, principal: principal, id: params.data.id, expectedVersion: expected.data });
       return reply.header('etag', `"${answer.version}"`).send(deletePatternResponseSchema.parse(answer));
     });
-    app.post('/v1/patterns/:id/copy', { config: { permission: 'principal', capability: changingPattern('pattern.copy') } }, async (request, reply) => {
+    app.post('/v1/patterns/:id/copy', { config: { permission: 'principal', capability: changingPattern({ auditAction: 'pattern.copy' }) } }, async (request, reply) => {
       const params = profileParamsSchema.safeParse(request.params);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !z.strictObject({}).nullish().safeParse(request.body).success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);

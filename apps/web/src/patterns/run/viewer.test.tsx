@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ListedPattern, PatternListResponse } from '@neburyx/contracts';
+import { savedPatternSchema, type ListedPattern, type PatternListResponse } from '@neburyx/contracts';
 import type { ApiResult } from '../../api/client.js';
 import { me } from '../../test-utils.js';
 import { definitionOk, failure, listed, listOf, okRun, openBuiltIn, openPatterns, patternsWorkspace, settle, type KitOptions, type PatternsKit } from '../patterns-kit.js';
@@ -159,5 +159,27 @@ describe('a save refused because the person’s role changed', () => {
     expect((dialog().getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
     expect(reads(kit)).toBe(before + 1);
     expect(screen.queryByText('Pattern saved.')).toBeNull();
+  });
+
+  it('says why for Copy and change and reads the list again', async () => {
+    const kit = await patternsWorkspace({ patterns: { listPatterns: async () => page([listed({ id: ID, name: 'Alpha', visibility: 'shared', ownedByYou: false, owner: { name: 'Pat' }, availability: { status: 'unavailable', reasons: [{ code: 'unknown-entity-type' }] } })]), copyPattern: refused } });
+    await openPatterns();
+    const before = reads(kit);
+    await press('Copy and change');
+    expect(kit.patternCalls.filter((call) => call.method === 'copyPattern')).toHaveLength(1);
+    expect(screen.getByText(LINE)).toBeTruthy();
+    expect(reads(kit)).toBe(before + 1);
+    expect(screen.queryByRole('region', { name: /^Change pattern/ })).toBeNull();
+  });
+
+  it('still reports a new pattern as saved when only its sharing is refused', async () => {
+    const stored = savedPatternSchema.parse({ id: ID, sourceId: 'a', name: 'Mine', askForStartingEntity: true, anchor: null, visibility: 'private', lastRunAt: null, createdAt: '2026-11-12T10:00:00.000Z', updatedAt: '2026-11-12T10:00:00.000Z', version: 1, kind: 'definition', definition: {} });
+    await runWorkspace({ patterns: { savePattern: async () => ({ ok: true, value: stored }), changePattern: refused } });
+    await ran();
+    await press('Save…');
+    await userEvent.click(dialog().getByRole('radio', { name: 'Everyone on this source' }));
+    await userEvent.click(dialog().getByRole('button', { name: 'Save' }));
+    await settle();
+    expect(screen.getByText(`Pattern saved, but not shared. ${LINE}`)).toBeTruthy();
   });
 });

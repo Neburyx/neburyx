@@ -1353,7 +1353,7 @@ Rules (`services/api/src/patterns/saved-pattern-service.ts`, `saved-run-service.
 
 Audit actions: `pattern.run`, `pattern.count`, `pattern.list`, `pattern.preview`, `pattern.validate`, `pattern.save`, `pattern.change`, `pattern.share`, `pattern.unshare`, `pattern.copy`, `pattern.delete`, `pattern.purge` (see [audit-events.md](audit-events.md)). The lifecycle events are written after commit through the queued writer, to `pattern_events` and the audit sink.
 
-Roles hide no entity or relationship from a pattern run, and `pii` values are masked as in any read; access is the source and investigation access of [identity.md](identity.md). Ask can run a person's own saved pattern by id (never a shared one of someone else); see [ai-preview.md](ai-preview.md).
+Roles hide no entity or relationship from a pattern run, and `pii` values are masked as in any read; access is the source and investigation access of [identity.md](identity.md). Changing a saved pattern does depend on the role: it needs the capability `save`, which a Viewer does not have, so a Viewer lists and runs patterns and cannot save, rename, change, share, unshare, delete or copy one, their own from an earlier role included. Ask can run a person's own saved pattern by id (never a shared one of someone else); see [ai-preview.md](ai-preview.md).
 
 ## Agent runs
 
@@ -1943,14 +1943,15 @@ Where a role matters, it is a check in code, and these are all of them:
 |---|---|---|---|---|
 | Any route except `GET /v1/me` and `POST /v1/auth/logout` (`request-principal.ts`) | yes | yes | yes | `403 ACCESS_DENIED`, `access.denied` queued |
 | Changing an investigation or its views: create, draft, rename, status, delete, restore and every view change (the `save` capability, declared on the routes in `app.ts`) | yes | yes | refused (`ACCESS_DENIED`, `access.denied` queued) | no |
+| Changing a saved pattern: save, rename, change, share, unshare, delete and copy (the `save` capability, declared on the routes in `app.ts`) | yes | yes | refused (`ACCESS_DENIED`, reason `pattern-not-allowed`, before the pattern is looked up; recorded as `pattern.save`, `pattern.change`, `pattern.delete` or `pattern.copy` denied) | no |
 | Export of a view or a table (the `export` capability): create, and download of one already made | yes | yes | refused (`ACCESS_DENIED`, reason `export-not-allowed`; recorded as `export.create` or `export.download` denied; the file made for them is deleted) | no |
 | Evidence pack: capture (`ee/evidence/src/capture-route.ts`), read and download (`pack-routes.ts`, cause `role`) | yes | yes | refused | no |
 | Evidence pack list (`list-route.ts`) | yes | yes | an empty page | no |
 | Every route of Ask, the AI case summary, the assistant and the agent: the route declares the capability `ai` (`services/api/src/identity/route-capabilities.ts`) | yes | yes | refused (`ACCESS_DENIED`, `role-not-allowed`) | no |
 
-Everything else is open to all three roles, a Viewer included: reading every source, search, expansion, reading their own investigations and views, and saved patterns. The role is read from the person's row at every request. A change of groups at the provider takes effect at the person's next sign-in and then applies to their other sessions too.
+Everything else is open to all three roles, a Viewer included: reading every source, search, expansion, reading their own investigations and views, and listing and running saved patterns. The role is read from the person's row at every request. A change of groups at the provider takes effect at the person's next sign-in and then applies to their other sessions too.
 
-The sidebar shows the role under the person's name. For a Viewer the web client opens an entity without making an investigation, in a workspace that is held in the browser and never saved, and locks Save, Views, Export and the changes of an investigation; the checks above are the server's.
+The sidebar shows the role under the person's name. For a Viewer the web client opens an entity without making an investigation, in a workspace that is held in the browser and never saved, and locks Save, Views, Export and the changes of an investigation, and offers no way to save or change a saved pattern; the checks above are the server's.
 
 ### Investigations belong to one person
 
@@ -2470,10 +2471,10 @@ Columns. **Caller**: the `config: { permission }` the route declares in code. `p
 | Method | Path | Purpose | Caller | Guards and notes |
 |---|---|---|---|---|
 | GET | `/v1/patterns` | Saved patterns on a source: the caller's own and other people's shared ones | `principal` |  |
-| POST | `/v1/patterns` | Save a pattern | `principal` |  |
-| DELETE | `/v1/patterns/:id` | Delete a saved pattern (soft delete; the row is purged after the retention period) | `principal` | `If-Match` required; stale version: `CONFLICT`; no body allowed |
-| PUT | `/v1/patterns/:id` | Rename, change or share/unshare a saved pattern | `principal` | `expectedVersion` in the body; stale version: `CONFLICT` |
-| POST | `/v1/patterns/:id/copy` | Copy a saved pattern into the caller's own | `principal` |  |
+| POST | `/v1/patterns` | Save a pattern | `principal` | Viewer refused (`ACCESS_DENIED`, `pattern-not-allowed`) |
+| DELETE | `/v1/patterns/:id` | Delete a saved pattern (soft delete; the row is purged after the retention period) | `principal` | `If-Match` required; stale version: `CONFLICT`; no body allowed; Viewer refused (`ACCESS_DENIED`, `pattern-not-allowed`) |
+| PUT | `/v1/patterns/:id` | Rename, change or share/unshare a saved pattern | `principal` | `expectedVersion` in the body; stale version: `CONFLICT`; Viewer refused (`ACCESS_DENIED`, `pattern-not-allowed`) |
+| POST | `/v1/patterns/:id/copy` | Copy a saved pattern into the caller's own | `principal` | Viewer refused (`ACCESS_DENIED`, `pattern-not-allowed`) |
 | POST | `/v1/patterns/:id/run` | Run a saved pattern | `principal` | `Idempotency-Key` required |
 | POST | `/v1/patterns/preview` | What a pattern would read, in plain words | `principal` |  |
 | POST | `/v1/patterns/run` | Run a pattern definition from one entity; estimates first and may answer `heavy` | `principal` | `Idempotency-Key` required |

@@ -252,3 +252,32 @@ describe('focus and repeated presses', () => {
     await settle();
   });
 });
+
+describe('a row action refused because the person’s role changed', () => {
+  const LINE = 'Viewers can run patterns but cannot edit or save them.';
+  const refused = async () => ({ ok: false as const, failure: failure('ACCESS_DENIED', { reason: 'pattern-not-allowed' }) });
+  const confirm = async (name: string | RegExp): Promise<void> => {
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }));
+    await settle();
+  };
+
+  it.each([
+    ['a rename', 'private', 'Rename', 'Rename'],
+    ['a share', 'private', 'Share', /^Share/],
+    ['an unshare', 'shared', 'Unshare', undefined],
+    ['a copy', 'private', 'Copy', undefined],
+    ['a delete', 'private', 'Delete', 'Delete pattern'],
+  ] as const)('says why after %s, not who made the pattern, reads the list again and reports nothing done', async (_label, visibility, action, button) => {
+    const kit = await savedWorkspace({ patterns: { listPatterns: async () => page([listed({ id: ID, name: 'Alpha', visibility })]), changePattern: refused, copyPattern: refused, deletePattern: refused } });
+    await openTab(/My patterns/);
+    const before = calls(kit, 'listPatterns').length;
+    await userEvent.click(menuOf('Alpha'));
+    await choose(action);
+    if (button !== undefined) await confirm(button);
+    expect(screen.getByText(LINE)).toBeTruthy();
+    expect(screen.queryByText(/Only the person who made/)).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText(/^Pattern (renamed|copied|deleted|shared|unshared)/)).toBeNull();
+    expect(calls(kit, 'listPatterns')).toHaveLength(before + 1);
+  });
+});

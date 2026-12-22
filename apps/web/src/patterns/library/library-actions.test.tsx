@@ -189,3 +189,24 @@ describe('Change and Copy on a definition open the builder of the panel', () => 
     expect(calls(kit, 'copyPattern')).toHaveLength(0);
   });
 });
+
+describe('a row action on the page refused because the person’s role changed', () => {
+  it.each([
+    ['a rename', 'Rename', 'Rename'],
+    ['a copy', 'Copy', undefined],
+    ['a delete', 'Delete', 'Delete pattern'],
+  ] as const)('says why after %s and reads the list again', async (_label, action, button) => {
+    const refused = async () => ({ ok: false as const, failure: failure('ACCESS_DENIED', { reason: 'pattern-not-allowed' }) });
+    const kit = await libraryPage({ patterns: { listPatterns: async () => page([OWN]), changePattern: refused, copyPattern: refused, deletePattern: refused } });
+    await userEvent.click(menuOf('Alpha'));
+    await choose(action);
+    if (button !== undefined) {
+      await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: button }));
+      await settle();
+    }
+    expect(screen.getByText('Viewers can run patterns but cannot edit or save them.')).toBeTruthy();
+    expect(screen.queryByText(/Only the person who made/)).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(calls(kit, 'listPatterns')).toHaveLength(2);
+  });
+});
