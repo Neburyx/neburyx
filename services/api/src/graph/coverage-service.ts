@@ -7,7 +7,7 @@ import type { MappingModel } from '../mapping/model.js';
 import type { AuditSink, Principal } from '../seams/seams.js';
 import type { DegreeVerdicts } from '../source-test/usability.js';
 import { notRetrievedOf, uncountedOf } from './coverage-sum.js';
-import type { DegreeCache } from './degree-cache.js';
+import type { CacheVersionOf, DegreeCache } from './degree-cache.js';
 
 export interface CoverageCall {
   readonly traceId: string;
@@ -29,7 +29,7 @@ interface CoverageDeps {
   readonly verdicts: DegreeVerdicts;
   readonly audit: AuditSink;
   readonly logger: { warn(fields: object, message: string): void };
-  readonly cache?: { readonly store: DegreeCache };
+  readonly cache?: { readonly store: DegreeCache; readonly versionOf: CacheVersionOf };
 }
 
 export function createCoverageService(deps: CoverageDeps): CoverageService {
@@ -42,10 +42,11 @@ export function createCoverageService(deps: CoverageDeps): CoverageService {
       if (source === undefined || call.entities.some((entity) => !source.entities.some((known) => known.type === entity.ref.entityType))) throw new AppError('NOT_FOUND');
       const cache = deps.cache;
       const revision = deps.verdicts.revisionOf(call.sourceId);
+      const policyVersion = await cache?.versionOf(call.principal, call.sourceId);
       const parts = call.entities.map((entity) => ({
         loadedRelationships: entity.loadedRelationships,
         loadedQuality: entity.loadedQuality,
-        preview: cache?.store.getForCoverage({ sourceId: call.sourceId, configHash: source.configHash, principalId: call.principal.id, entityType: entity.ref.entityType, stableId: entity.ref.stableId, mask: call.mask, verdictRevision: revision }),
+        preview: policyVersion === undefined ? undefined : cache?.store.getForCoverage({ sourceId: call.sourceId, configHash: source.configHash, principalId: call.principal.id, role: call.principal.role, policyVersion, entityType: entity.ref.entityType, stableId: entity.ref.stableId, mask: call.mask, verdictRevision: revision }),
       }));
       const response = { notRetrieved: notRetrievedOf(parts), uncounted: uncountedOf(parts) };
       await recordRead(deps, call);

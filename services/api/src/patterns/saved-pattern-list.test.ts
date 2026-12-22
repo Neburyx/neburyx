@@ -108,6 +108,17 @@ describe('GET /v1/patterns', () => {
     await first.app.close();
     await second.app.close();
   });
+
+  it('refuses a cursor once the decision on its source changed, and gives the next page until then', async () => {
+    const version = { value: 1 };
+    const context = await patternApp({ grantsVersion: () => version.value });
+    await fill(context, 30);
+    const cursor = patternListResponseSchema.parse((await get(context, '?sourceId=demo&limit=25')).json()).nextCursor ?? '';
+    expect((await get(context, `?sourceId=demo&cursor=${encodeURIComponent(cursor)}`)).statusCode).toBe(200);
+    version.value = 2;
+    expect(codeOf(await get(context, `?sourceId=demo&cursor=${encodeURIComponent(cursor)}`))).toBe('CURSOR_INVALIDATED');
+    await context.app.close();
+  });
 });
 
 describe('GET /v1/patterns and the availability of each pattern', () => {

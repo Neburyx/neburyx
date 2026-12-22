@@ -225,9 +225,9 @@ describe('a cursor replayed outside the scope it was minted for', () => {
     for (const kind of KINDS) {
       const cursor = await kind.mint();
       rig.reset();
-      rig.policy.version = 'p2';
+      rig.policy.version = 2;
       expectRefused(await kind.send(cursor), `${kind.name} policy`);
-      rig.policy.version = 'p1';
+      rig.policy.version = 1;
       rig.reset();
       expect((await kind.send(cursor)).statusCode, `${kind.name} unchanged`).toBe(200);
       rig.clock.advance(CURSOR_TTL_MS - 1);

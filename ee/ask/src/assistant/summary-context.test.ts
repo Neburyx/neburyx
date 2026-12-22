@@ -35,7 +35,7 @@ const reply = (sentences: readonly { text: string; cites: readonly string[] }[])
 const readsOf = (...stableIds: string[]) => (refs: ElementRefs) => refs.entities.filter((entity) => stableIds.includes(entity.stableId)).map((entity) => nodeOf(entity.stableId));
 const withSummary = (options: RigOptions = {}): Promise<Awaited<ReturnType<typeof rig>>> => rig({ summaryKeys: KEYS, readNodes: readsOf('A-1', 'A-2', 'A-3'), ...options });
 const turn = (t: Awaited<ReturnType<typeof rig>>, token: string | undefined, over: Record<string, unknown> = {}) =>
-  t.route.handler(t.request({ ...VIEW_BODY, ...(token === undefined ? {} : { summaryToken: token }), ...over }, { policyVersion: () => 'pv-1' }));
+  t.route.handler(t.request({ ...VIEW_BODY, ...(token === undefined ? {} : { summaryToken: token }), ...over }, { policyVersion: () => Promise.resolve('pv-1') }));
 
 describe('a follow-up answered with an attached summary', () => {
   it('reads the view, then the elements only the summary cites, and keeps a sentence that cites one only the summary cites', async () => {
@@ -236,6 +236,16 @@ const closingTurn = (t: Awaited<ReturnType<typeof rig>>) => {
 };
 const OTHER_KEYS: TokenKeys = { current: { kid: 'oth00001', bytes: Buffer.alloc(32, 9) } };
 const THIRTY_ONE_MINUTES = 31 * 60 * 1000;
+
+describe('a summary whose policy version cannot be resolved', () => {
+  it('refuses the turn as an unusable summary, also for a draft made under none', async () => {
+    const t = await rig({ readNodes: readsOf('A-1'), view: reply([{ text: 'Account A-1 is in view.', cites: ['n1'] }]), summaryKeys: KEYS });
+    const answer = await answerOf(t.route.handler(t.request({ ...VIEW_BODY, summaryToken: tokenOf({ policyVersion: 'none' }) }, { policyVersion: () => Promise.reject(new Error('no decision')) })));
+    expect(answer).toEqual({ status: 'summary-invalid', sentence: ASSISTANT_SUMMARY_INVALID_SENTENCE });
+    expect(t.elementReads).toHaveLength(0);
+    expect(t.fixture.calls).toHaveLength(0);
+  });
+});
 
 describe('a summary that cannot be used refuses the turn', () => {
   const causes: [string, () => string, RigOptions | undefined][] = [

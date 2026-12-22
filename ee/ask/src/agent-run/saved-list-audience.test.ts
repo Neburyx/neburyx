@@ -103,6 +103,16 @@ function expectNothingLeaksToOther(list: AgentCheckedListResponse, document: Sav
 }
 
 describe("a saved list's figures, recomputed for each reader", () => {
+  it.each([
+    ['the same grants counter and no sensitive-properties grant', 'investigator.g3.s0.m0', false],
+    ['the saver\'s own version', 'investigator.g3.s1.m0', true],
+  ])('takes the list as made under another version unless the reader\'s version is the one it was saved under: %s', async (_name, readers, current) => {
+    const saved = await savedDocument();
+    const document = { ...saved, bindings: { ...saved.bindings, policyVersion: 'investigator.g3.s1.m0' } };
+    const { list } = await showRig({ stored: { document, saverName: 'One' }, policyVersion: readers, readers: [PERSON, OTHER] }).show(OTHER);
+    expect(list.items.some((item) => item.figures.some((figure) => figure.kind !== 'fixed'))).toBe(current);
+  });
+
   it('is NOT_FOUND to a reader the policy masks when it was saved without the mask, with no read, and shown when it was saved with it', async () => {
     const document = await savedDocument();
     const unmasked = showRig({ stored: { document, saverName: 'One' }, policyMasks: true });

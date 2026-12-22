@@ -10,7 +10,7 @@ const requestOf = (policyMasks?: () => Promise<boolean>): ExtensionRequest =>
     investigation: { id: INVESTIGATION, sourceId: SOURCE },
     investigationReadable: async () => undefined,
     sourceReadable: async () => true,
-    policyVersion: () => 'p1',
+    policyVersion: () => Promise.resolve('p1'),
     mappingVersion: () => 'm1',
     packPatterns: () => ({ version: finishedRun().patternListVersion, patterns: [] }),
     ...(policyMasks === undefined ? {} : { policyMasks }),

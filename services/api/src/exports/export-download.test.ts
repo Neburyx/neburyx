@@ -2,11 +2,15 @@ import { createHash } from 'node:crypto';
 import { MEMORY_TRANSACTION } from '../testing/memory-transaction.js';
 import { rmSync } from 'node:fs';
 import { exportSchema } from '@neburyx/contracts';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
 import { expireExports, purgeDeletedInvestigations, removePurgedFiles, type MaintenanceDeps } from '../jobs/maintenance.js';
 import { createLogger } from '../logger.js';
 import { identityHashOf } from '../registry/identity-hash.js';
+import type { Principal } from '../seams/seams.js';
+import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { el, exportWebRoot, idsOf, startExportRig, type ExportRig } from '../testing/export-rig.js';
+import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { PROVED, sessionGuard, UNPROVED } from '../testing/session-guard.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
@@ -198,14 +202,53 @@ describe('GET /v1/exports/{id}/download', () => {
   });
 
   it('refuses with ACCESS_DENIED when the policy version changed since the file was made', async () => {
-    let version = 'v1';
-    const rig = await startExportRig({ policyVersion: () => version });
+    let version = 1;
+    const rig = await startExportRig({ grantsVersion: () => version });
     const { record } = await ready(rig);
     expect((await rig.download(record.id)).statusCode).toBe(200);
-    version = 'v2';
+    version = 2;
     const refused = await rig.download(record.id);
     expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
     expect(await rig.files.list()).toEqual([]);
+    await rig.stop();
+  });
+
+  type Grants = NonNullable<Principal['grants']>;
+  const granted = (viewSensitive: boolean): Grants => [{ sourceId: 'demo', viewSensitive }];
+  const signedIn = (over: Partial<Principal> = {}): Principal => ({ ...LOCAL_PRINCIPAL, id: LOCAL_IDENTITY.principal.id, role: 'investigator', grantsVersion: 1, grants: granted(false), ...over });
+
+  async function madeBy(person: Principal) {
+    const who = { person };
+    const rig = await startExportRig({ policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(who.person) } });
+    const { record } = await ready(rig);
+    expect((await rig.download(record.id)).statusCode).toBe(200);
+    const refusedAndGone = async () => {
+      expect((await rig.download(record.id)).json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
+      expect(await rig.files.list()).toEqual([]);
+      expect(rig.store.exports.rows[0]).toMatchObject({ status: 'expired' });
+    };
+    return { rig, who, refusedAndGone };
+  }
+
+  it.each([
+    ['after a change of role', signedIn(), signedIn({ role: 'administrator' })],
+    ['after a change of grants', signedIn(), signedIn({ grantsVersion: 2 })],
+    ['made with the sensitive-properties grant and asked for without it', signedIn({ grants: granted(true) }), signedIn()],
+    ['made without the sensitive-properties grant and asked for with it', signedIn(), signedIn({ grants: granted(true) })],
+  ])('refuses a file %s, and deletes it', async (_name, made, asked) => {
+    const { rig, who, refusedAndGone } = await madeBy(made);
+    who.person = asked;
+    await refusedAndGone();
+    await rig.stop();
+  });
+
+  it('refuses to a signed-in person a file whose row holds `none`, as one stored before the version was kept', async () => {
+    const { rig, refusedAndGone } = await madeBy(signedIn());
+    const [row] = rig.store.exports.rows;
+    if (row === undefined) throw new Error('no export was stored');
+    expect(row.policyVersion).toBe('investigator.g1.s0.m1');
+    rig.store.exports.rows[0] = { ...row, policyVersion: 'none' };
+    await refusedAndGone();
     await rig.stop();
   });
 
@@ -348,12 +391,12 @@ describe('the same key', () => {
   });
 
   it('answers CONFLICT to a replay under another policy version and does not run again', async () => {
-    let version = 'v1';
-    const rig = await startExportRig({ policyVersion: () => version });
+    let version = 1;
+    const rig = await startExportRig({ grantsVersion: () => version });
     const investigation = await rig.open();
     const key = rig.newKey();
     await rig.create(investigation.id, body(), key);
-    version = 'v2';
+    version = 2;
     const replay = await rig.create(investigation.id, body(), key);
     expect(replay.json()).toMatchObject({ error: { code: 'CONFLICT' } });
     expect(rig.store.exports.rows).toHaveLength(1);

@@ -1,4 +1,4 @@
-import { AGENT_ENABLED_VARIABLE, PATHS_HOPS_MAX, RUN_RANGES, RUN_VARIABLES, type AuditEvent, type AuditSink, type ConfigureContext, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, type RequestGate, type StoreContext, withheldByPolicy } from '@neburyx/contracts';
+import { AGENT_ENABLED_VARIABLE, PATHS_HOPS_MAX, RUN_RANGES, RUN_VARIABLES, type AuditEvent, type AuditSink, type ConfigureContext, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, type RequestGate, type StoreContext, withheldByPolicy, sourceVersionNow } from '@neburyx/contracts';
 import { createCoverageStore, createEvidenceStore, createHostDispatch, createReadRecord, expandNamesOf, expandTool, getElementsOperation, getElementsTool, installAnalysisTools, packPatternTool, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
 import { createAgentRunCancelRoute } from './agent-run/cancel.js';
 import { createAgentRunContinuationRoute, createAgentRunDecisionRoute } from './agent-run/continuation.js';
@@ -104,9 +104,11 @@ async function resolveRunScope(request: StartRequest, investigationId: string): 
   } catch {
     return { status: 'not-available' };
   }
+  const policyVersion = await sourceVersionNow(request, bound.sourceId);
+  if (policyVersion === undefined) return { status: 'not-available' };
   const body = request.body;
   const mask = typeof body === 'object' && body !== null && Object.getOwnPropertyDescriptor(body, 'mask')?.value === true;
-  return { status: 'ok', scope: { sourceId: bound.sourceId, mask, policyVersion: request.policyVersion(bound.sourceId), mappingVersion: request.mappingVersion(bound.sourceId), patternListVersion: request.packPatterns?.(bound.sourceId).version ?? NO_PATTERN_LIST } };
+  return { status: 'ok', scope: { sourceId: bound.sourceId, mask, policyVersion, mappingVersion: request.mappingVersion(bound.sourceId), patternListVersion: request.packPatterns?.(bound.sourceId).version ?? NO_PATTERN_LIST } };
 }
 
 /** The scope a stored record is checked against: the run's scope now, with the mask it was bound to, since a read of a record has no start body; a record made without the mask of a person the policy masks is out of its scope. */
@@ -119,7 +121,7 @@ export async function resolveRecordScope(request: StartRequest, investigationId:
 const RUN_CEILING_LIMITS = { ...CEILING_LIMITS, steps: { setting: RUN_VARIABLES.steps, max: RUN_RANGES.steps.max } };
 
 /** Every member of a request that reaches the gate, one entry each, so a member added to the gate cannot be left out: none of the start request's own is ever called by a run. */
-const GATE_MEMBER_SET = { readElements: true, readSourceElements: true, askRunner: true, askSourceReadable: true, investigationReadable: true, investigationIdentity: true, investigationAnchor: true, askPatterns: true, askPatternFind: true } as const satisfies Record<keyof RequestGate, true>;
+const GATE_MEMBER_SET = { readElements: true, readSourceElements: true, askRunner: true, askSourceReadable: true, investigationReadable: true, investigationIdentity: true, investigationAnchor: true, askPatterns: true, askPatternFind: true, policyVersion: true, sourceReadable: true, policyMasks: true } as const satisfies Record<keyof RequestGate, true>;
 const GATE_MEMBERS = Object.keys(GATE_MEMBER_SET) as (keyof RequestGate)[];
 
 /**
@@ -240,8 +242,10 @@ export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
   const runs = createAgentRuns(deps);
   parts.onCompose?.(deps, runs);
   // the status route refuses a run the policy withholds before it asks, so the current mask of a run is the one it was bound to
-  const currentBinding = (request: ExtensionRequest, sourceId: string, boundMask: boolean) =>
-    request.policyVersion === undefined || request.mappingVersion === undefined ? undefined : { policyVersion: request.policyVersion(sourceId), mappingVersion: request.mappingVersion(sourceId), mask: boundMask };
+  const currentBinding = async (request: ExtensionRequest, sourceId: string, boundMask: boolean) => {
+    const policyVersion = await sourceVersionNow(request, sourceId);
+    return policyVersion === undefined || request.mappingVersion === undefined ? undefined : { policyVersion, mappingVersion: request.mappingVersion(sourceId), mask: boundMask };
+  };
   const readRecord = createRunRecordReader({ store, resolveScope: resolveRecordScope, expire: runs.expire, planVersion: configuration.descriptor.version });
   const routes = [
     createAgentPlanRoute({ descriptor: configuration.descriptor, limits: configuration.settings.limits }),

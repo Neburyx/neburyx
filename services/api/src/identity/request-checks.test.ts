@@ -68,7 +68,7 @@ async function started(options: { readonly publicUrl?: string; readonly audit?: 
       { method: 'POST', url: '/v1/me/password', permission: 'principal', requestSchema: z.strictObject({}), handler: async () => ({}) },
     ],
   };
-  const sessions = createSessionResolver({ checks, store: { lookup } });
+  const sessions = createSessionResolver({ checks, store: { lookup, personNow: () => Promise.resolve(undefined) } });
   const principals = { resolve: (request: Parameters<typeof sessions.resolve>[0]) => (addresses.push(request.clientAddress), sessions.resolve(request)) };
   const events: AuditEvent[] = [];
   const audit = options.audit ?? { record: async (event: AuditEvent) => void events.push(event) };

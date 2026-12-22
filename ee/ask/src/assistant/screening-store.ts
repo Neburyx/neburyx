@@ -14,6 +14,8 @@ export interface ScreeningBinding {
   readonly investigationId: string;
   readonly sourceId: string;
   readonly mask: boolean;
+  /** The policy version of the person's decision on the source when the screening ran; absent when it could not be asked. */
+  readonly policyVersion?: string;
 }
 
 export interface ScreeningStore {
@@ -24,7 +26,7 @@ export interface ScreeningStore {
   /** Forgets a screening, when its step could not be recorded: no result is kept that was not audited. */
   drop(id: string): void;
   /** The screening, only for the person, investigation and source it is bound to and only before it expires; an ID that is not theirs, is another investigation's, has expired or never existed is the same `undefined`. */
-  find(id: string, asked: Omit<ScreeningBinding, 'mask'>): ScreeningRun | undefined;
+  find(id: string, asked: Omit<ScreeningBinding, 'mask' | 'policyVersion'>): ScreeningRun | undefined;
   /** The variant of the fixed line of a held, released screening (a pending, dropped or expired one has none), for the turn that ran it to say; never given to a client by ID alone. */
   variantOf(id: string): ScreeningVariant | undefined;
 }

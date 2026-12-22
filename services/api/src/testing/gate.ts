@@ -127,7 +127,6 @@ export interface HarnessOptions {
   readonly modelFor?: GateDeps['modelFor'];
   readonly cursors?: CursorCodec;
   readonly references?: ReferenceKeys;
-  readonly policyVersion?: GateDeps['policyVersion'];
   readonly sourceIdentityHash?: GateDeps['sourceIdentityHash'];
   readonly redact?: GateDeps['redact'];
   readonly clock?: () => number;
@@ -148,7 +147,6 @@ export function harness(options: HarnessOptions = {}): Harness {
     modelFor: options.modelFor ?? (() => EMPTY_MODEL),
     cursors: options.cursors ?? createCursorCodec({ key: TEST_CURSOR_KEY, clock: options.clock ?? (() => 1_000_000) }),
     references: options.references ?? TEST_REFERENCE_KEYS,
-    policyVersion: options.policyVersion ?? (() => 'none'),
     sourceIdentityHash: options.sourceIdentityHash,
     redact: options.redact ?? redactItems,
     clock: options.clock ?? (() => 1_000_000),

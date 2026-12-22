@@ -35,7 +35,7 @@ type Usage = { readonly kind: 'known'; readonly inputTokens: number; readonly ou
 interface TurnNotes {
   /** Opens the turn's run when the turn passes its first checks. */
   readonly open: (started: { readonly sourceId: string; readonly investigationId: string; readonly threadEpoch?: number; readonly guardLost?: () => void }) => TurnRun;
-  readonly openThread: (started: { readonly investigationId: string; readonly turnId?: string }) => Promise<TurnThread | undefined>;
+  readonly openThread: (started: { readonly sourceId: string; readonly investigationId: string; readonly turnId?: string }) => Promise<TurnThread | undefined>;
   /** The operator's logger, for the lines a turn writes while it runs. */
   readonly logger: () => ExtensionLogger | undefined;
   /** Whether the line of a check that could not run was written: one line a turn, however many checks were refused. */

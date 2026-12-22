@@ -8,6 +8,9 @@ import type { NotesTemplate } from './notes-convert.js';
 import { sealToken, TOKEN_LIFETIME_MS, type SealInput } from './token.js';
 import type { TokenKeys } from './token-keys.js';
 
+/** A version a decision on a source gives. */
+const VERSION = 'investigator.g1.s0.m1';
+
 const KEYS: TokenKeys = { current: { kid: 'cur00001', bytes: Buffer.alloc(32, 1) }, previous: undefined };
 const ME = 'person-1';
 const INVESTIGATION = '0192f000-0000-7000-8000-0000000000c1';
@@ -22,7 +25,7 @@ function input(over: Partial<SealInput> = {}): SealInput {
   return {
     investigationId: INVESTIGATION,
     generatedBy: ME,
-    policyVersion: 'p1',
+    policyVersion: VERSION,
     modelRef: 'claude-sonnet-5-5',
     promptId: 'case-summary',
     promptVersion: '1',
@@ -98,7 +101,7 @@ function rig(options: { readonly stored?: Set<string>; readonly failAppend?: unk
       body: { summaryToken: token, version: bodyVersion },
       askClassifier: { availability: () => ({ available: false, reason: 'x' }), classify: async () => ({ status: 'failed' }) } as never,
       caseSummarizer: { maxElements: 300, availability: () => ({ available: true }), summarize: async () => ({ status: 'timeLimit', calls: 1 }) },
-      policyVersion: () => 'p1',
+      policyVersion: () => Promise.resolve(VERSION),
       policyMasks: async () => false,
       signal: new AbortController().signal,
       investigation: { id: INVESTIGATION, sourceId: 'demo' },
@@ -132,6 +135,15 @@ describe('copy to notes', () => {
     expect(only?.entry).toMatchObject({ generatedBy: ME, modelRef: 'claude-sonnet-5-5', promptId: 'case-summary', promptVersion: '1', wordListVersion: 2, label: 'AI-drafted', sentences: [{ text: 'The record is linked to the same source.', placeholders: [], cites: [{ key: 'n1', kind: 'entity' }] }] });
     expect(only?.entry.inputRefs).toHaveLength(1);
     expect(JSON.stringify(only?.entry)).not.toContain('Weldinum');
+  });
+
+  it('keeps the policy version of a signed-in person with the entry, and none where no sign-in resolved the person', async () => {
+    const signedIn = rig();
+    await callOn(signedIn, signedIn.request(sealed({ policyVersion: 'investigator.g2.s0.m0' }), { policyVersion: () => Promise.resolve('investigator.g2.s0.m0') }));
+    expect(storedAiNotesEntrySchema.parse(signedIn.appended[0]?.entry).policyVersion).toBe('investigator.g2.s0.m0');
+    const unsigned = rig();
+    await callOn(unsigned, unsigned.request(sealed({ policyVersion: 'none' }), { policyVersion: () => Promise.resolve('none') }));
+    expect(storedAiNotesEntrySchema.parse(unsigned.appended[0]?.entry)).not.toHaveProperty('policyVersion');
   });
 
   it('stores a sentence whose model repeated one cite 51 times with that cite once, so the entry reads back', async () => {
@@ -183,6 +195,15 @@ describe('copy to notes', () => {
   ])('refuses a token that is %s with ACCESS_DENIED and stores nothing', async (_name, make) => {
     const h = rig();
     await expect(call(h.request(make()))).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    expect(h.appended).toEqual([]);
+  });
+
+  it('refuses with ACCESS_DENIED and stores nothing when the policy version cannot be resolved, also for a draft made under none', async () => {
+    const h = rig();
+    const unresolved = { policyVersion: () => Promise.reject(new Error('no decision')) };
+    for (const token of [sealed(), sealed({ policyVersion: 'none' })]) await expect(call(h.request(token, unresolved))).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    const { policyVersion: _absent, ...without } = h.request(sealed({ policyVersion: 'none' }));
+    await expect(call(without)).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
     expect(h.appended).toEqual([]);
   });
 

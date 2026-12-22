@@ -175,7 +175,7 @@ The manifest fields a reviewer reads:
 
 - `capturedAtUtc` and `captureWindow`: when the capture began and ended. A pack is a re-runnable capture and not a snapshot: the reads ran one after another, and their results can differ from a later run.
 - `sourceReadContext`: the database name, the server's version text and the bookmarks the reads returned.
-- `policy`: the policy version, a keyed reference to the person and the redaction profile.
+- `policy`: the policy version, a keyed reference to the person and the redaction profile. A pack captured with no sign-in has `formatVersion` `1` and the version `0`. A pack captured by a signed-in person has `formatVersion` `2` and states the version of that person's access to the source as text, such as `investigator.g2.s0.m1`: the role, the counter of the person's grants, and whether the sensitive-properties grant and masking applied. `verify-pack` reads both; a release that knows only `1` reports a pack of `2` as a format it does not know.
 - `counts`: the lines of `elements.jsonl` by kind and the number of evidence references.
 - `completeness`: whether the capture is partial, which lines of `queries.jsonl` were cut short and which evidence references were unavailable.
 - `objects`: the files the pack holds besides the manifest, with their media types; `absent` says when the picture was not drawn.

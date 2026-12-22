@@ -6,11 +6,11 @@ import { createStubEvidencePackStore } from './testing/stub-store.js';
 
 const IDENTITY = 'a'.repeat(64);
 
-async function rig(options: { readonly warned?: Record<string, unknown>[]; readonly hooks?: Partial<ExtensionRequest>; readonly writer?: AuditSink | undefined; readonly fileRecord?: Partial<EvidencePackRecord>; readonly damaged?: boolean; readonly findingFails?: boolean; readonly profile?: string } = {}) {
+async function rig(options: { readonly statedVersion?: string; readonly recordVersion?: string; readonly warned?: Record<string, unknown>[]; readonly hooks?: Partial<ExtensionRequest>; readonly writer?: AuditSink | undefined; readonly fileRecord?: Partial<EvidencePackRecord>; readonly damaged?: boolean; readonly findingFails?: boolean; readonly profile?: string } = {}) {
   const plain = input();
-  const built = await buildSigned(options.profile === undefined ? plain : { ...plain, manifest: { ...plain.manifest, policy: { ...plain.manifest.policy, redactionProfile: options.profile } } });
+  const built = await buildSigned({ ...plain, manifest: { ...plain.manifest, policy: { ...plain.manifest.policy, ...(options.profile === undefined ? {} : { redactionProfile: options.profile }), ...(options.statedVersion === undefined ? {} : { version: options.statedVersion }) } } });
   const store = createStubEvidencePackStore();
-  await store.append({ packId: 'pack-1', investigationId: 'inv-1', sourceId: 'alpha', createdBy: 'person-1', createdAtUtc: '2026-12-09T10:00:00.000Z', sha256: built.sha256, sourceIdentityHash: IDENTITY, policyVersion: '7' }, built.chunks);
+  await store.append({ packId: 'pack-1', investigationId: 'inv-1', sourceId: 'alpha', createdBy: 'person-1', createdAtUtc: '2026-12-09T10:00:00.000Z', sha256: built.sha256, sourceIdentityHash: IDENTITY, policyVersion: options.recordVersion ?? options.statedVersion ?? '7' }, built.chunks);
   const calls: string[] = [];
   const counting: EvidencePackStore = {
     ...store,
@@ -39,7 +39,7 @@ async function rig(options: { readonly warned?: Record<string, unknown>[]; reado
       investigationReadable: async () => undefined,
       investigationIdentity: async () => IDENTITY,
       sourceReadable: async () => true,
-      policyVersion: () => '7',
+      policyVersion: () => Promise.resolve(options.recordVersion ?? options.statedVersion ?? '7'),
       policyMasks: async () => false,
       ...options.hooks,
       ...overrides,
@@ -57,6 +57,20 @@ const refusalOf = async (promise: Promise<unknown>) => {
   throw new Error('the call was not refused');
 };
 
+describe('a stored pack whose manifest states the version of a decision on the source', () => {
+  it('is read as format 2, with no policy version in the summary', async () => {
+    const held = await rig({ statedVersion: 'investigator.g4.s0.m0' });
+    const summary = await held.read.handler(held.request());
+    expect(summary).toMatchObject({ manifest: { formatVersion: 2 } });
+    expect(JSON.stringify(summary)).not.toContain('investigator.g4');
+  });
+
+  it('is damaged when the record holds another version than the manifest states', async () => {
+    const held = await rig({ statedVersion: 'investigator.g4.s0.m0', recordVersion: 'investigator.g5.s0.m0' });
+    await expect(held.read.handler(held.request())).rejects.toMatchObject({ code: 'EVIDENCE_PACK_DAMAGED' });
+  });
+});
+
 describe.each(['investigationReadable', 'investigationIdentity', 'sourceReadable', 'policyVersion', 'policyMasks'] as const)('a host that cannot check %s', (missing) => {
   it('answers the same ACCESS_DENIED for a real id and an invented one, before any lookup, and queues one refusal', async () => {
     for (const route of ['read', 'download'] as const) {
@@ -71,6 +85,15 @@ describe.each(['investigationReadable', 'investigationIdentity', 'sourceReadable
       expect(r.queued[0]).toMatchObject({ result: 'refused', detail: { evidencePackAccess: { cause: 'access-unchecked' } } });
       expect(r.written).toEqual([]);
     }
+  });
+});
+
+describe.each(['read', 'download'] as const)('the %s route when the policy version cannot be resolved', (route) => {
+  it('answers ACCESS_DENIED, sends nothing and queues the refusal', async () => {
+    const r = await rig();
+    expect(await refusalOf(r[route].handler(r.request({ policyVersion: () => Promise.reject(new Error('no decision')) })))).toEqual({ code: 'ACCESS_DENIED', reason: 'pack-access-changed' });
+    expect(r.calls).not.toContain('read');
+    expect(r.queued[0]).toMatchObject({ result: 'refused', detail: { evidencePackAccess: { cause: 'access-unchecked' } } });
   });
 });
 

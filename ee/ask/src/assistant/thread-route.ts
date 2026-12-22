@@ -1,4 +1,4 @@
-import { ExtensionRefusal, assistantThreadResponseSchema, copyToNotesParamsSchema, type AssistantThreadResponse, type AuditSink, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, withheldByPolicy } from '@neburyx/contracts';
+import { ExtensionRefusal, assistantThreadResponseSchema, copyToNotesParamsSchema, type AssistantThreadResponse, type AuditSink, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, sourceVersionNow, withheldByPolicy } from '@neburyx/contracts';
 import { z } from 'zod';
 import { presentThread } from './thread-present.js';
 import { THREAD_READ_ACTION, storeThreadDelivery } from './thread-delivery.js';
@@ -47,7 +47,7 @@ export function createAssistantThreadRoute(options: ThreadRouteOptions): Extensi
         } catch {
           version = undefined;
         }
-        presented = presentThread(read, maskNow, version, await withheldByPolicy(request, false));
+        presented = presentThread(read, maskNow, version, await withheldByPolicy(request, false), await sourceVersionNow(request, investigation.sourceId));
       } catch {
         try {
           options.logger()?.warn({ event: THREAD_READ_FAILED, investigationId: investigation.id }, 'the thread of an investigation could not be read');

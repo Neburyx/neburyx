@@ -11,6 +11,9 @@ import { onlineIndexesOf, withOnlineIndexes } from '../testing/search-fixtures.j
 import { testSourceGate } from '../testing/source-gate.js';
 import type { ExecuteCall, ExecuteOutcome } from './executor.js';
 import { DERIVED_RULE_RUN_ID } from './templates/derived-rule-run.js';
+import { communitySeams } from '../seams/community-seams.js';
+import type { PolicyProvider } from '../seams/seams.js';
+import { asWorkFor } from '../seams/work-person.js';
 
 function mappingWith(overrides: Record<string, unknown> = {}) {
   return parseMapping(fileOf(baseSource({ id: 'demo', entities: DERIVED_ENTITIES, relationships: DERIVED_STORED, derived: [DERIVED_RULE], ...overrides })), 'neburyx.yaml');
@@ -90,6 +93,31 @@ describe('a request for a rule run', () => {
     expect(dataCalls(executor)).toHaveLength(0);
     expect(await codeOf(read(params, 25, false))).toBe('ok');
     expect(dataCalls(executor)).toHaveLength(1);
+  });
+
+  it('answers a refused request ACCESS_DENIED whatever it asks, a masked field among it, and reads nothing', async () => {
+    const mapping = mappingWith({ entities: [DERIVED_ENTITIES[0], { ...DERIVED_ENTITIES[1], pii: [{ property: 'isCommon', class: 'text' }] }] });
+    const executor = new TestExecutor();
+    const defaults = communitySeams();
+    const refusing: PolicyProvider = { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no-grant' }) };
+    const parts = testSourceGate(mapping, { executor, seams: { policy: refusing, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit } });
+
+    expect(await codeOf(parts.gate.run(gateRequest({ sourceId: 'demo', templateId: DERIVED_RULE_RUN_ID, params, limit: 25, mask: true })))).toBe('ACCESS_DENIED');
+    expect(dataCalls(executor)).toHaveLength(0);
+  });
+
+  it('reads no schema for work whose person may not act any more by the time the read is admitted', async () => {
+    const mapping = mappingWith();
+    const [source] = mapping.sources;
+    if (source === undefined) throw new Error('no source');
+    const executor = new TestExecutor(withOnlineIndexes(source, () => Promise.resolve({ status: 'rows', rows: [] })));
+    const parts = testSourceGate(mapping, { executor });
+    const request = gateRequest({ sourceId: 'demo', templateId: DERIVED_RULE_RUN_ID, params, limit: 25 });
+    let asked = 0;
+    const person = () => (++asked === 1 ? Promise.resolve(request.principal) : Promise.reject(new AppError('ACCESS_DENIED')));
+
+    expect(await codeOf(asWorkFor(person, () => parts.gate.run(request)))).toBe('ACCESS_DENIED');
+    expect(executor.calls).toEqual([]);
   });
 
   it('is refused before any data is read when the stable-ID index of the entity type is not online', async () => {

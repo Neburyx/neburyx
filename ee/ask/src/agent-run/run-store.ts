@@ -100,6 +100,8 @@ export interface AgentRunStore {
   renew(id: string, ownerId: string): Promise<boolean>;
   /** Claims the end: one compare-and-set moves the row to the closing marker holding the intended state and cause. */
   claimEnd(id: string, ownerId: string, state: EndedState, cause: RunCause | undefined): Promise<boolean>;
+  /** Changes the end a claimed run holds, while the owner still holds it: a run taken over afterwards ends this way, not as first claimed. */
+  amendEnd(id: string, ownerId: string, state: EndedState, cause: RunCause | undefined): Promise<boolean>;
   /** Sets the final state of a claimed run, clears the record when told to, and sets the expiry. */
   finalize(id: string, ownerId: string, outcome: FinalOutcome): Promise<boolean>;
   /** Moves a running run to `waiting`, sets when the wait expires and keeps the wait's identity and its waiting step on the row, in one statement. */
@@ -141,7 +143,7 @@ export interface AgentRunStore {
   now(): Promise<number>;
 }
 
-type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'requestCancel' | 'requestDecision' | 'appendEntry' | 'setLeads' | 'renew' | 'claimEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now' | 'lapsed' | 'takeOver' | 'removeLapsed' | 'unconfirmed' | 'removeExpired' | 'expired' | 'logClose' | 'logExpiry' | 'admit' | 'unclearedRecords' | 'clearRecord' | 'tombstone';
+type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'requestCancel' | 'requestDecision' | 'appendEntry' | 'setLeads' | 'renew' | 'claimEnd' | 'amendEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now' | 'lapsed' | 'takeOver' | 'removeLapsed' | 'unconfirmed' | 'removeExpired' | 'expired' | 'logClose' | 'logExpiry' | 'admit' | 'unclearedRecords' | 'clearRecord' | 'tombstone';
 
 export interface MemoryAgentRunStore extends AgentRunStore {
   readonly rows: Map<string, RunRow>;
@@ -334,6 +336,18 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
         }
         const row = held(id, ownerId);
         if (row === undefined || row.closing !== undefined || !inProgress(row)) return Promise.resolve(false);
+        rows.set(id, { ...row, closing: { state, cause } });
+        return Promise.resolve(true);
+      }),
+    amendEnd: (id, ownerId, state, cause) =>
+      afterWrites(id, () => {
+        try {
+          check('amendEnd');
+        } catch (error) {
+          return Promise.reject(error);
+        }
+        const row = held(id, ownerId);
+        if (row === undefined || row.closing === undefined || !inProgress(row)) return Promise.resolve(false);
         rows.set(id, { ...row, closing: { state, cause } });
         return Promise.resolve(true);
       }),

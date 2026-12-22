@@ -15,6 +15,7 @@ import { createCursorCodec, type CursorCodec } from './cursor/codec.js';
 import { deriveReferenceKeys, type ReferenceKeys } from '../reference/keys.js';
 import { normalizeModelOf } from './normalize/model.js';
 import type { Budgets, Clock, Gate, GateLogger, IndexReader, GateObserver, Item, SourceAllowlist, SystemRunner, TemplateCatalog, GateContext } from './types.js';
+import type { DeclaredTypesOf } from '../identity/source-decision.js';
 
 export interface AssembleOptions {
   readonly mapping: MappingModel;
@@ -30,11 +31,11 @@ export interface AssembleOptions {
   /** The keys of the reference tokens of keyed entity types; absent, the gate makes keys of its own, which no other process has, so a token does not outlive the process. */
   readonly referenceKeys?: ReferenceKeys;
   /** The version of the policy a cursor is bound to; Community has none. */
-  readonly policyVersion?: (sourceId: string) => string;
   /** Where file queries get their text and how it is checked again; absent, every file query is refused. */
   readonly fileQueries?: FileQueryDeps;
   /** How long a trace reuses its schema read of a source; absent, the gate's own time. 0 only in the tests that prove the reuse by its absence. */
   readonly schemaReadReuseMs?: number;
+  readonly declaredTypesOf?: DeclaredTypesOf;
   /** The process's count of schema reads by trace, which outlives a gate the dev reload replaces. */
   readonly schemaReadTally?: SchemaReadTally;
 }
@@ -74,7 +75,6 @@ export function assembleGate(options: AssembleOptions): { readonly gate: Gate; r
     },
     cursors: options.cursors ?? createCursorCodec({ key: randomBytes(32), clock: options.clock ?? Date.now }),
     references: options.referenceKeys ?? deriveReferenceKeys(randomBytes(32)),
-    policyVersion: options.policyVersion ?? (() => 'none'),
     sourceIdentityHash: (sourceId) => {
       const found = identities.get(sourceId);
       if (found === undefined) throw new AppError('NOT_FOUND');
@@ -96,6 +96,7 @@ export function assembleGate(options: AssembleOptions): { readonly gate: Gate; r
     observer: options.observer,
     fileQueries: options.fileQueries,
     schemaReadReuseMs: options.schemaReadReuseMs,
+    declaredTypesOf: options.declaredTypesOf,
     schemaReadTally: options.schemaReadTally,
   });
   return { ...gates, catalog };

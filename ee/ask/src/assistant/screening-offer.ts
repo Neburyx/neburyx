@@ -30,6 +30,8 @@ export interface ScreeningOfferInput {
   readonly scope: StepScope;
   /** The ledger of step events, which stores each event on the durable writer; absent, no screening is offered. */
   readonly ledger: ReturnType<typeof createStepLedger> | undefined;
+  /** The policy version of the person's decision on the source, kept with a finished screening. */
+  readonly policyVersion?: string | undefined;
   readonly durable: (() => AuditSink | undefined) | undefined;
   /** The turn's own cancel and time. */
   readonly signal: AbortSignal;
@@ -57,7 +59,7 @@ export function screeningOfferOf(input: ScreeningOfferInput): ScreeningOffer | u
   const configured = options.settings(scope.sourceId);
   if (configured === undefined) return undefined;
   const store = options.store();
-  const binding = { userId: request.principalId, investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask };
+  const binding = { userId: request.principalId, investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask, ...(input.policyVersion === undefined ? {} : { policyVersion: input.policyVersion }) };
   const released: string[] = [];
   const tool = screenListTool({
     watchlists,

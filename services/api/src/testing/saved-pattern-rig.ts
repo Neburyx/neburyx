@@ -22,6 +22,7 @@ import { parseMapping } from '../mapping/load.js';
 import { deriveReferenceKeys } from '../reference/keys.js';
 import { testSourceGate } from './source-gate.js';
 import { makeWebRoot } from './web-root.js';
+import { versionedPolicy } from './versioned-policy.js';
 
 /** The entities of the saved-pattern route tests: a maker with a filterable tier and a filterable personal phone, and a tool. */
 export const PATTERN_ENTITIES = [
@@ -80,7 +81,7 @@ export interface PatternAppOptions extends MemoryAppStoreOptions {
   readonly answer?: (call: ExecuteCall) => Promise<ExecuteOutcome>;
   readonly probes?: ReadonlyMap<string, TemplateProbe>;
   readonly now?: () => Date;
-  readonly policyVersion?: () => string;
+  readonly grantsVersion?: () => number;
   /** The enterprise extension and whether its preview is on: the application then mounts its routes. */
   readonly extension?: ProfileExtension;
   readonly previewOn?: boolean;
@@ -105,9 +106,9 @@ export async function patternApp(options: PatternAppOptions = {}) {
         }
       : withSchema(() => schemaAnswer(onlineIndexesOf(first)), (call) => Promise.resolve(lookupAnswer(call, mapping, options.answer)) as Promise<ExecuteOutcome>),
   );
-  const seams: Seams = { ...communitySeams(), audit: audit.sink, ...(options.policy === undefined ? {} : { policy: options.policy }), ...(options.deny === true ? { policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } } : {}) };
+  const seams: Seams = { ...communitySeams(), audit: audit.sink, ...(options.grantsVersion === undefined ? {} : { policy: versionedPolicy(options.grantsVersion) }), ...(options.policy === undefined ? {} : { policy: options.policy }), ...(options.deny === true ? { policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } } : {}) };
   const parts = testSourceGate(mapping, { executor });
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line: string) => void options.logLines?.push(line) }), store, mapping, gate: parts.gate, indexes: parts.indexes, seams, catalog: parts.catalog, ...(options.patternHistory === undefined ? {} : { patternHistory: options.patternHistory }), ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }), referenceKeys: TEST_KEYS, ...(options.extension === undefined ? {} : { extension: options.extension, previewOn: options.previewOn ?? true }), ...(options.cursors === undefined ? {} : { cursors: options.cursors }), ...(options.probes === undefined ? {} : { templateProbes: options.probes }), ...(options.now === undefined ? {} : { templateRunClock: options.now }), ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }) });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line: string) => void options.logLines?.push(line) }), store, mapping, gate: parts.gate, indexes: parts.indexes, seams, catalog: parts.catalog, ...(options.patternHistory === undefined ? {} : { patternHistory: options.patternHistory }), ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }), referenceKeys: TEST_KEYS, ...(options.extension === undefined ? {} : { extension: options.extension, previewOn: options.previewOn ?? true }), ...(options.cursors === undefined ? {} : { cursors: options.cursors }), ...(options.probes === undefined ? {} : { templateProbes: options.probes }), ...(options.now === undefined ? {} : { templateRunClock: options.now }) });
   return { app, store, audit, executor };
 }
 

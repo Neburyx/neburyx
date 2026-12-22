@@ -146,9 +146,23 @@ describe('damage', () => {
     const parsed: Record<string, unknown> = JSON.parse(manifestText);
     expect(codes(failed(resign(JSON.stringify({ ...parsed, packId: 7 }))))).toContain('manifest-invalid');
     expect(codes(failed(resign('not json')))).toContain('manifest-invalid');
-    expect(codes(failed(resign(JSON.stringify({ ...parsed, formatVersion: 2 }))))).toContain('format-version-unsupported');
-    expect(codes(failed(resign(JSON.stringify({ ...parsed, formatVersion: 2 }))))).not.toContain('manifest-invalid');
+    expect(codes(failed(resign(JSON.stringify({ ...parsed, formatVersion: 3 }))))).toContain('format-version-unsupported');
+    expect(codes(failed(resign(JSON.stringify({ ...parsed, formatVersion: 3 }))))).not.toContain('manifest-invalid');
     expect(codes(failed(resign(JSON.stringify({ ...parsed, objects: [] }))))).toContain('manifest-objects-mismatch');
+  });
+
+  it.each([
+    ['format 2 that states none', 2, 'none'],
+    ['format 2 that states the version of a person', 2, 'investigator.g2'],
+    ['format 2 that states a number', 2, 7],
+    ['format 1 that states a text', 1, 'investigator.g2.s0.m0'],
+  ])('refuses a signed manifest of %s', async (_name, formatVersion, version) => {
+    const entries = await entriesOf();
+    const parsed = JSON.parse(Buffer.from(entries.find((entry) => entry.name === 'manifest.json')?.bytes ?? []).toString('utf8')) as { policy: Record<string, unknown> };
+    const changed = withEntry(entries, 'manifest.json', JSON.stringify({ ...parsed, formatVersion, policy: { ...parsed.policy, version } }));
+    const sums = checksumsText(changed.filter((entry) => entry.name !== 'SHA256SUMS' && entry.name !== 'SHA256SUMS.sig'));
+    const signed = withEntry(withEntry(changed, 'SHA256SUMS', sums), 'SHA256SUMS.sig', sign(null, Buffer.from(sums), createPrivateKey(testPrivateKeyPem)));
+    expect(codes(failed(zipEntries(signed)))).toEqual(['manifest-invalid']);
   });
 
   describe('the picture and what the manifest says of it', () => {

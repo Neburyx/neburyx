@@ -7,7 +7,7 @@ import { gateRequest, harness, LOCAL_PRINCIPAL, TestExecutor } from '../testing/
 import { searchMappingOf } from '../testing/search-app.js';
 import { createSearchService } from './search-service.js';
 
-const access = { require: () => Promise.resolve(), admit: () => undefined, readable: (call: { readonly sourceIds: readonly string[] }) => Promise.resolve([...call.sourceIds]) };
+const access = { require: () => Promise.resolve('none'), admit: () => undefined, readable: (call: { readonly sourceIds: readonly string[] }) => Promise.resolve([...call.sourceIds]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') };
 const EMPTY_PAGE: GatePage = { items: [{ nodes: [], edges: [], dropped: {}, warnings: [] }], hasMore: false };
 const mapping = searchMappingOf();
 const call = { traceId: 'tr-1', principal: LOCAL_PRINCIPAL, sourceId: 'demo', text: 'needle', mask: false };

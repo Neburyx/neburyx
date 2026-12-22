@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Socket } from 'node:net';
 import fastifyStatic from '@fastify/static';
 import { entryPageOf } from './identity/entry-page.js';
-import { EVIDENCE_PACK_CAPTURE_URL, EVIDENCE_PACK_INVESTIGATION_LIST_URL, EVIDENCE_PACK_LIST_MAX_LIMIT, EVIDENCE_PACK_LIST_URL, evidencePackListQuerySchema, INVESTIGATION_LABEL_IDS_MAX, EVIDENCE_PACK_DOWNLOAD_URL, EVIDENCE_PACK_READ_URL, evidencePackReadParamsSchema, evidencePackReadQuerySchema, type EvidencePackStatus, type AuditCounts, type ErrorCode, type ProfileExtension, aiStatusResponseSchema, evidencePackStatusSchema, lookupDestinationsResponseSchema, lookupDenyRequestSchema, lookupDenyResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, lookupSendRequestSchema, lookupSendResponseSchema, preferencesResponseSchema, preferencesWriteRequestSchema, deleteInvestigationResponseSchema, deleteViewRequestSchema, pathsRequestSchema, pathsResponseSchema, deleteViewResponseSchema, restoreInvestigationRequestSchema, MAX_DRAFT_DOCUMENT_BYTES, readRefsRequestSchema, readRefsResponseSchema, exportRequestSchema, exportSchema, createExportResponseSchema, draftWriteRequestSchema, draftWriteResponseSchema, renameRequestSchema, renameResponseSchema, statusChangeRequestSchema, statusChangeResponseSchema, derivedNeighborsRequestSchema, derivedNeighborsResponseSchema, templateListQuerySchema, patternValidateRequestSchema, patternRunRequestSchema, patternRunResponseSchema, savedPatternRunRequestSchema, savedPatternRunResponseSchema, patternPreviewResponseSchema, patternValidateResponseSchema, savePatternRequestSchema, savedPatternSchema, patternListQuerySchema, patternListResponseSchema, changePatternRequestSchema, deletePatternResponseSchema, templateListResponseSchema, templateRunRequestSchema, templateRunResponseSchema, coverageRequestSchema, coverageResponseSchema, degreePreviewRequestSchema, edgeDetailSchema, edgePathSchema, entityLookupRequestSchema, degreePreviewSchema, entityPathSchema, entityQuerySchema, expandRequestSchema, expandResponseSchema, healthResponseSchema, signInFactsSchema, investigationListQuerySchema, investigationListResponseSchema, investigationResponseSchema, meResponseSchema, nodeSchema, parseEdgeRefSegment, parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, openInvestigationRequestSchema, openInvestigationResponseSchema, readyResponseSchema, searchMoreRequestSchema, searchMoreAnswerSchema, searchRequestSchema, searchResultSchema, sourceProfileSchema, sourceTestReportSchema, sourcesResponseSchema, watchlistsResponseSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewListQuerySchema, viewListResponseSchema, ownedViewListResponseSchema, namedViewSchema } from '@neburyx/contracts';
+import { type ExtensionCursorBinding, EVIDENCE_PACK_CAPTURE_URL, EVIDENCE_PACK_INVESTIGATION_LIST_URL, EVIDENCE_PACK_LIST_MAX_LIMIT, EVIDENCE_PACK_LIST_URL, evidencePackListQuerySchema, INVESTIGATION_LABEL_IDS_MAX, EVIDENCE_PACK_DOWNLOAD_URL, EVIDENCE_PACK_READ_URL, evidencePackReadParamsSchema, evidencePackReadQuerySchema, type EvidencePackStatus, type AuditCounts, type ErrorCode, type ProfileExtension, aiStatusResponseSchema, evidencePackStatusSchema, lookupDestinationsResponseSchema, lookupDenyRequestSchema, lookupDenyResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, lookupSendRequestSchema, lookupSendResponseSchema, preferencesResponseSchema, preferencesWriteRequestSchema, deleteInvestigationResponseSchema, deleteViewRequestSchema, pathsRequestSchema, pathsResponseSchema, deleteViewResponseSchema, restoreInvestigationRequestSchema, MAX_DRAFT_DOCUMENT_BYTES, readRefsRequestSchema, readRefsResponseSchema, exportRequestSchema, exportSchema, createExportResponseSchema, draftWriteRequestSchema, draftWriteResponseSchema, renameRequestSchema, renameResponseSchema, statusChangeRequestSchema, statusChangeResponseSchema, derivedNeighborsRequestSchema, derivedNeighborsResponseSchema, templateListQuerySchema, patternValidateRequestSchema, patternRunRequestSchema, patternRunResponseSchema, savedPatternRunRequestSchema, savedPatternRunResponseSchema, patternPreviewResponseSchema, patternValidateResponseSchema, savePatternRequestSchema, savedPatternSchema, patternListQuerySchema, patternListResponseSchema, changePatternRequestSchema, deletePatternResponseSchema, templateListResponseSchema, templateRunRequestSchema, templateRunResponseSchema, coverageRequestSchema, coverageResponseSchema, degreePreviewRequestSchema, edgeDetailSchema, edgePathSchema, entityLookupRequestSchema, degreePreviewSchema, entityPathSchema, entityQuerySchema, expandRequestSchema, expandResponseSchema, healthResponseSchema, signInFactsSchema, investigationListQuerySchema, investigationListResponseSchema, investigationResponseSchema, meResponseSchema, nodeSchema, parseEdgeRefSegment, parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, openInvestigationRequestSchema, openInvestigationResponseSchema, readyResponseSchema, searchMoreRequestSchema, searchMoreAnswerSchema, searchRequestSchema, searchResultSchema, sourceProfileSchema, sourceTestReportSchema, sourcesResponseSchema, watchlistsResponseSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewListQuerySchema, viewListResponseSchema, ownedViewListResponseSchema, namedViewSchema } from '@neburyx/contracts';
 import { z } from 'zod';
 import Fastify, {
   type FastifyBaseLogger,
@@ -65,6 +65,7 @@ import { createCursorCodec, type CursorCodec } from './gate/cursor/codec.js';
 import { createViewService } from './investigations/view-service.js';
 import { createOwnedViewService } from './investigations/owned-view-service.js';
 import { createStoredReferences } from './investigations/stored-references.js';
+import { cacheableVersionOf, sourceVersionOf, type DeclaredTypesOf } from './identity/source-decision.js';
 import { createSourceAccess } from './investigations/source-access.js';
 import { createRequestLimiter, type RequestLimiter } from './rate/request-limiter.js';
 import { defaultCatalog } from './gate/default-catalog.js';
@@ -86,7 +87,6 @@ import { createAskPatternFinder, createAskPatternLister } from './ask/patterns-l
 import { createFileQueryRunner } from './ask/file-query-run.js';
 import { createAskRunnerFactory } from './ask/ask-runner.js';
 import { createSigner, deriveSigningKey } from './ask/signing-key.js';
-import { COMMUNITY_POLICY_VERSION } from './investigations/draft.js';
 import type { CursorBinding } from './gate/cursor/codec.js';
 import { mountExtensionRoutes, withExtensionAnswer, type ExtensionMount } from './profile/mount.js';
 import { mountSignInRoutes, serialized } from './profile/sign-in-routes.js';
@@ -153,8 +153,8 @@ export interface AppOptions {
   readonly exportFiles?: ExportFileStore | undefined;
   /** The time an export is stamped with; a test passes its own. */
   readonly exportClock?: (() => Date) | undefined;
-  /** The version of the policy a person's access is under, for an export to be made under and a download to be checked against; Community has none. */
-  readonly policyVersion?: ((sourceId: string) => string) | undefined;
+  /** The types each source declares, for a test of a policy that restricts some; without it a decision that restricts any type is refused. */
+  readonly declaredTypesOf?: DeclaredTypesOf | undefined;
   /** The catalog the gate validates against, which the template list describes; absent, the shipped one. */
   readonly catalog?: TemplateCatalog | undefined;
   /** The time a window of a template run counts back from; a test passes a fixed one. */
@@ -408,7 +408,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return payload;
     });
   }
-  resolvePrincipals(app, options.seams?.principals ?? options.extension?.principalResolver?.() ?? localPrincipalResolver(options.store), (options.seams ?? communitySeams()).audit, identity);
+  const principals = options.seams?.principals ?? options.extension?.principalResolver?.() ?? localPrincipalResolver(options.store);
+  resolvePrincipals(app, principals, (options.seams ?? communitySeams()).audit, identity);
   enforceRouteCapabilities(app, (options.seams ?? communitySeams()).policy, (options.seams ?? communitySeams()).audit);
   // what an investigation says of an AI feature is told only to a person who may use it
   const extensionFor = async (principal: Principal) => {
@@ -459,7 +460,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const mapping: MappingModel = options.mapping ?? { sources: [] };
   const limiter = options.limiter ?? createRequestLimiter();
   app.addHook('onClose', async () => limiter.close());
-  const access = createSourceAccess({ mapping, seams: options.seams ?? communitySeams(), logger: options.logger, limiter });
+  const access = createSourceAccess({ mapping, seams: options.seams ?? communitySeams(), declaredTypesOf: options.declaredTypesOf, logger: options.logger, limiter });
 
   app.get('/v1/auth/sign-in', { exposeHeadRoute: false, config: { permission: 'public', signIn: true } }, async (request, reply) => {
     void reply.header('Cache-Control', 'no-store');
@@ -560,6 +561,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const investigationAnchors: { current?: NonNullable<ExtensionMount['investigationAnchorFor']> } = {};
   const chatInvestigationLists: { current?: NonNullable<ExtensionMount['chatInvestigationsFor']> } = {};
   const extensionCursors: { current?: NonNullable<ExtensionMount['cursorsFor']> } = {};
+  const listVersions: { current?: NonNullable<ExtensionMount['listVersionFor']> } = {};
   const investigationLabelLists: { current?: NonNullable<ExtensionMount['investigationLabelsFor']> } = {};
   const investigationSources: { current?: NonNullable<ExtensionMount['investigationSourceFor']> } = {};
   const aiNotesCapabilities: { current?: NonNullable<ExtensionMount['aiNotesFor']> } = {};
@@ -575,11 +577,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       idempotency: {
         store: options.store,
         policy: (options.seams ?? communitySeams()).policy,
-        policyVersion: options.policyVersion ?? (() => 'none'),
+        declaredTypesOf: options.declaredTypesOf,
         stillReadable: (sourceId) => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)),
         replayAudit: readAuditOf(options.seams ?? communitySeams()),
       },
       signText: createSigner(options.signingKey ?? deriveSigningKey(fallbackKeyMaterial)),
+      ...(principals.current === undefined ? {} : { currentPrincipal: principals.current }),
       askRunnerFor: (context) => askRunners.current?.(context),
       askSourceReadableFor: (context) => askSourceChecks.current?.(context),
       askPatternsFor: (context) => askPatternLists.current?.(context),
@@ -603,6 +606,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       investigationAnchorFor: (context) => investigationAnchors.current?.(context),
       chatInvestigationsFor: (context) => chatInvestigationLists.current?.(context),
       cursorsFor: (context) => extensionCursors.current?.(context),
+      listVersionFor: (context) => listVersions.current?.(context),
       investigationLabelsFor: (context) => investigationLabelLists.current?.(context),
       aiNotesFor: (context) => aiNotesCapabilities.current?.(context),
       investigationSourceFor: (context) => investigationSources.current?.(context),
@@ -775,7 +779,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return searchMoreAnswerSchema.parse(group === 'startsWith' ? await searching.moreStartsWith(asked) : await searching.more(asked));
     });
 
-    const degreeCache = options.degreeVerdicts === undefined ? undefined : { store: createDegreeCache(options.degreeCache) };
+    const degreeCache = options.degreeVerdicts === undefined ? undefined : { store: createDegreeCache(options.degreeCache), versionOf: (principal: Principal, sourceId: string) => cacheableVersionOf((options.seams ?? communitySeams()).policy, { principal, sourceId }, options.declaredTypesOf) };
     const auditSink = readAuditOf(options.seams ?? communitySeams());
     const degrees = createDegreePreviewService({ gate: options.gate, mapping, access, entities, verdicts: options.degreeVerdicts ?? NO_DEGREE_VERDICTS, ...(degreeCache === undefined ? {} : { cache: { ...degreeCache, audit: auditSink, logger: options.logger } }) });
     app.post('/v1/graph/preview-expansion', { config: { permission: 'principal' } }, async (request) => {
@@ -814,7 +818,6 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
     const templateRuns = createTemplateRunService({ gate: options.gate, mapping, access, ...(options.templateRunClock === undefined ? {} : { now: options.templateRunClock }), ...(options.templateProbes === undefined ? {} : { probes: options.templateProbes }) });
     const runSeams = options.seams ?? communitySeams();
-    const runPolicyVersion = options.policyVersion ?? (() => 'none');
     app.post('/v1/templates/:id/run', { config: { permission: 'principal' } }, async (request, reply) => {
       const params = profileParamsSchema.safeParse(request.params);
       const body = templateRunRequestSchema.safeParse(request.body);
@@ -823,7 +826,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const principal = principalOf(request);
       const sourceId = body.data.sourceId;
       const answer = await runOnce(
-        { store: options.store, policy: runSeams.policy, policyVersion: runPolicyVersion },
+        { store: options.store, policy: runSeams.policy, declaredTypesOf: options.declaredTypesOf },
         { principal, sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), stillReadable: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'template.run', traceId: request.id, principal, sourceId }) },
         async () => {
           const made = await templateRuns.run({ traceId: request.id, principal, sourceId, id: params.data.id, params: body.data.params, mask: body.data.mask === true, continue: body.data.continue === true, signal: signalOf(request) });
@@ -843,7 +846,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const principal = principalOf(request);
       const sourceId = body.data.sourceId;
       const answer = await runOnce(
-        { store: options.store, policy: runSeams.policy, policyVersion: runPolicyVersion },
+        { store: options.store, policy: runSeams.policy, declaredTypesOf: options.declaredTypesOf },
         { principal, sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), stillReadable: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.run', traceId: request.id, principal, sourceId }) },
         async () => {
           const made = await patternRuns.run({ traceId: request.id, principal, sourceId, definition: body.data.definition, anchor: body.data.anchor, limit: body.data.limit, mask: body.data.mask === true, continue: body.data.continue === true, cursor: body.data.cursor, signal: signalOf(request) });
@@ -895,7 +898,6 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
     const exportFiles = options.exportFiles;
     if (exportFiles !== undefined) {
-      const policyVersion = options.policyVersion ?? (() => 'none');
       const seams = options.seams ?? communitySeams();
       const exportService = createExportService({
         store: options.store,
@@ -904,7 +906,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         mapping,
         access,
         policy: seams.policy,
-        policyVersion,
+        declaredTypesOf: options.declaredTypesOf,
         audit: privilegedAuditOf(seams),
         refusalAudit: seams.audit,
         logger: options.logger,
@@ -922,8 +924,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         const stored = await options.store.readInvestigation(params.data.id, principal.id);
         if (stored === undefined) throw new AppError('NOT_FOUND');
         const answer = await runOnce(
-          { store: options.store, policy: seams.policy, policyVersion },
-          { principal, sourceId: stored.investigation.sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), stillReadable: async () => (await options.store.readInvestigation(params.data.id, principal.id)) !== undefined, onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'export.create', traceId: request.id, principal, sourceId: stored.investigation.sourceId }) },
+          { store: options.store, policy: seams.policy, declaredTypesOf: options.declaredTypesOf },
+          { principal, sourceId: stored.investigation.sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), stillReadable: async () => {
+            // a replay never reaches the work, so what a role may not make is asked here too, under the refusal the route gives it
+            if (body.data.kind === 'table-csv' && principal.role === 'viewer') throw new AppError('ACCESS_DENIED', { reason: 'export-not-allowed' });
+            return (await options.store.readInvestigation(params.data.id, principal.id)) !== undefined;
+          }, onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'export.create', traceId: request.id, principal, sourceId: stored.investigation.sourceId }) },
           async () => {
             const made = await exportService.create({ traceId: request.id, principal, investigationId: params.data.id, request: body.data, signal: signalOf(request) });
             return { statusCode: 201, body: createExportResponseSchema.parse(made), replayed: false };
@@ -964,7 +970,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const answer = await expansions.expand({ traceId: request.id, principal: principal, sourceId, entityType: ref.entityType, stableId: ref.stableId, ...(relTypes === undefined ? {} : { relTypes }), neighborTypes, direction: direction ?? 'both', signal: signalOf(request), ...(filters === undefined ? {} : { filters }), ...(rank === undefined ? {} : { rank }), ...(window === undefined ? {} : { window }), ...(limit === undefined ? {} : { limit }), ...(cursors === undefined ? {} : { cursors }), mask: mask === true });
       return expandResponseSchema.parse(answer);
     });
-    askSourceChecks.current = ({ principal, traceId }) => (sourceId) => access.require({ traceId, principal, sourceId, auditAction: 'ask.question' });
+    askSourceChecks.current = ({ principal, traceId }) => async (sourceId) => {
+      await access.require({ traceId, principal, sourceId, auditAction: 'ask.question' });
+    };
     askPatternLists.current = createAskPatternLister({ store: options.store, mapping, access });
     askPatternFinders.current = createAskPatternFinder({ store: options.store, mapping, access });
     const fileQueries = createFileQueryRunner({ gate: options.gate });
@@ -973,7 +981,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const storedReferences = createStoredReferences(mapping, referenceKeys);
     const listCursors = options.cursors ?? createCursorCodec({ key: fallbackKeyMaterial, clock: Date.now });
     const investigations = createInvestigationService({ cursors: listCursors, store: options.store, entities, mapping, access, references: storedReferences, audit: privilegedAuditOf(options.seams ?? communitySeams()) });
-    captureReaders.current = (context) => createCaptureReader({ shownReader: exportShownReader, investigations, access, databaseOf: sourceDatabaseOf(mapping.sources), clock: Date.now, policyVersion: runPolicyVersion, sourceIdentityHash: sourceIdentityOf(mapping.sources), ...context });
+    captureReaders.current = (context) => createCaptureReader({ shownReader: exportShownReader, investigations, access, databaseOf: sourceDatabaseOf(mapping.sources), clock: Date.now, policyVersion: (sourceId) => sourceVersionOf(runSeams.policy, { principal: context.principal, sourceId }, options.declaredTypesOf), sourceIdentityHash: sourceIdentityOf(mapping.sources), ...context });
     elementReaders.current = (context) => createElementsReader({ shownReader: summaryShownReader, investigations, access, ...context });
     elementReaders.source = (context) => createSourceElementsReader({ shownReader: summaryShownReader, access, mapping, ...context });
     investigationChecks.current = (context) => createInvestigationCheck({ investigations, ...context });
@@ -984,9 +992,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     };
     chatInvestigationLists.current = ({ principal }) => (ids) => investigations.named({ principal, ids });
     extensionCursors.current = ({ principal }) => {
-      const bound = (binding: { readonly source: string | null; readonly sort: string; readonly filterHash: string; readonly target: string }): CursorBinding => ({ ...binding, principal: principal.id, policyVersion: COMMUNITY_POLICY_VERSION, targetVersion: '1' });
+      const bound = ({ version, ...binding }: ExtensionCursorBinding): CursorBinding => ({ ...binding, principal: principal.id, policyVersion: version, targetVersion: '1' });
       return { mint: (binding, position) => listCursors.mint(bound(binding), position), verify: (cursor, binding) => listCursors.verify(cursor, bound(binding)) };
     };
+    listVersions.current = ({ principal }) => async () => (await access.list({ principal, sourceIds: [] })).version;
     investigationLabelLists.current = ({ principal }) => async (ids) => {
       if (ids.length > INVESTIGATION_LABEL_IDS_MAX) throw new AppError('INVALID_REQUEST');
       return investigations.labelled({ principal, ids });
@@ -1112,7 +1121,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const pattern = await savedRuns.find({ principal, id: params.data.id });
       const sourceId = pattern.sourceId;
       const answer = await runOnce(
-        { store: options.store, policy: runSeams.policy, policyVersion: runPolicyVersion },
+        { store: options.store, policy: runSeams.policy, declaredTypesOf: options.declaredTypesOf },
         { principal, sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), stillReadable: () => savedRuns.stillRunnable({ principal, id: pattern.id, sourceId }), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.saved_run', traceId: request.id, principal, sourceId }) },
         async () => {
           const made = await savedRuns.run({ traceId: request.id, principal, pattern, anchor: body.data.anchor, limit: body.data.limit, mask: body.data.mask === true, continue: body.data.continue === true, cursor: body.data.cursor, signal: signalOf(request) });
@@ -1124,7 +1133,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return reply.code(answer.statusCode).send(answer.body);
     });
 
-    const views = createViewService({ store: options.store, references: storedReferences, mapping, cursors: listCursors });
+    const views = createViewService({ store: options.store, access, references: storedReferences, mapping, cursors: listCursors });
     app.post('/v1/investigations/:id/views', { config: { permission: 'principal' } }, async (request, reply) => {
       const params = profileParamsSchema.safeParse(request.params);
       const body = saveViewRequestSchema.safeParse(request.body);

@@ -19,37 +19,51 @@ export interface RolePolicyOptions {
 
 const REFUSED_NO_ROLE: PolicyDecision = { allowed: false, reason: 'no-role' };
 const REFUSED_NO_VERSION: PolicyDecision = { allowed: false, reason: 'policy-unavailable' };
-const REFUSED_NO_GRANT: SourceDecision = { allowed: false, reason: 'no-grant' };
+const REFUSED_NO_GRANT: PolicyDecision = { allowed: false, reason: 'no-grant' };
 
 export function createRolePolicy(options: RolePolicyOptions = {}): PolicyProvider {
   const sensitiveGrantOf = options.sensitiveGrantOf ?? (() => Promise.resolve(false));
 
   async function decide(principal: ResolvedPrincipal): Promise<PolicyDecision> {
-    const role = principal.role;
+    const { role, grantsVersion } = principal;
     if (role === null) return REFUSED_NO_ROLE;
-    if (principal.grantsVersion === undefined) return REFUSED_NO_VERSION;
-    const grant = role === 'administrator' ? true : role === 'investigator' && (await sensitiveGrantOf(principal));
-    const held = new Set<Capability>(ROLE_CAPABILITIES[role]);
-    if (grant) held.add('viewSensitive');
-    return {
-      allowed: true,
-      capabilities: CAPABILITIES.filter((capability) => held.has(capability)),
-      sensitiveGrant: grant,
-      // masked by default for every role; the grant does not yet let a person turn it off
-      maskSensitive: true,
-      restrictedEntityTypes: [],
-      restrictedRelationshipTypes: [],
-      policyVersion: `${role}.g${principal.grantsVersion}`,
-    };
+    if (grantsVersion === undefined) return REFUSED_NO_VERSION;
+    const sensitive = role === 'administrator' ? true : role === 'investigator' && (await sensitiveGrantOf(principal));
+    return allowedOf(role, sensitive, `${role}.g${grantsVersion}`);
+  }
+
+  async function decideSource({ principal, sourceId }: SourceAuthorizationRequest): Promise<PolicyDecision> {
+    const { role, grantsVersion } = principal;
+    if (role === null) return REFUSED_NO_ROLE;
+    if (grantsVersion === undefined) return REFUSED_NO_VERSION;
+    const grant = principal.grants?.find((each) => each.sourceId === sourceId);
+    if (grant === undefined) return REFUSED_NO_GRANT;
+    const sensitive = role === 'administrator' || (role === 'investigator' && grant.viewSensitive);
+    const decision = allowedOf(role, sensitive, `${role}.g${grantsVersion}`);
+    return { ...decision, policyVersion: `${decision.policyVersion}.s${sensitive ? 1 : 0}.m${decision.maskSensitive ? 1 : 0}` };
   }
 
   return {
     async authorizeSource(request: SourceAuthorizationRequest): Promise<SourceDecision> {
-      const decision = await decide(request.principal);
-      if (!decision.allowed) return { allowed: false, reason: decision.reason };
-      const granted = request.principal.grants?.some((grant) => grant.sourceId === request.sourceId) === true;
-      return granted ? { allowed: true } : REFUSED_NO_GRANT;
+      const decision = await decideSource(request);
+      return decision.allowed ? { allowed: true } : { allowed: false, reason: decision.reason };
     },
     decidePerson: (request: PersonAuthorizationRequest) => decide(request.principal),
+    decideSource,
+  };
+}
+
+function allowedOf(role: Role, sensitive: boolean, policyVersion: string): Extract<PolicyDecision, { allowed: true }> {
+  const held = new Set<Capability>(ROLE_CAPABILITIES[role]);
+  if (sensitive) held.add('viewSensitive');
+  return {
+    allowed: true,
+    capabilities: CAPABILITIES.filter((capability) => held.has(capability)),
+    sensitiveGrant: sensitive,
+    // masked by default for every role; the grant does not yet let a person turn it off
+    maskSensitive: true,
+    restrictedEntityTypes: [],
+    restrictedRelationshipTypes: [],
+    policyVersion,
   };
 }

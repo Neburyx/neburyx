@@ -157,7 +157,7 @@ describe('the waiting step of a run, described to its owner (failure cases first
   ])('for a person the policy masks, the description and the decision of a waiting call: %s', async (_case, mask, answered) => {
     const r = rig(FIRST_DATA, mask);
     const run = await startWaiting(r);
-    const floored = { ...readRequest(run.runId), policyMasks: async () => true, investigation: { id: INVESTIGATION, sourceId: SCOPE.sourceId }, investigationReadable: async () => undefined, sourceReadable: async () => true, policyVersion: () => SCOPE.policyVersion, mappingVersion: () => SCOPE.mappingVersion } as unknown as ExtensionRequest;
+    const floored = { ...readRequest(run.runId), policyMasks: async () => true, investigation: { id: INVESTIGATION, sourceId: SCOPE.sourceId }, investigationReadable: async () => undefined, sourceReadable: async () => true, policyVersion: () => Promise.resolve(SCOPE.policyVersion), mappingVersion: () => SCOPE.mappingVersion } as unknown as ExtensionRequest;
     const options = { store: r.store, resolveScope: resolveRecordScope };
     const decision = createAgentRunDecisionRoute({ ...options, decide: async () => ({ won: true }) as never, accessLost: async () => false, durable: r.deps.durable });
     const answers = [

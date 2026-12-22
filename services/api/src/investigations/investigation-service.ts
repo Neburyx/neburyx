@@ -16,7 +16,7 @@ import type { StoredReferences } from './stored-references.js';
 import { readOnlyRefusal, readOnlyStatusOf, sourceChangedError, sourceChangedRefusal } from './read-only.js';
 import { auditActionOf } from './status-change.js';
 import { retentionOf } from '../mapping/retention.js';
-import { COMMUNITY_POLICY_VERSION, contentHashOf, defaultTitle, initialDraftDocuments } from './draft.js';
+import { contentHashOf, defaultTitle, initialDraftDocuments } from './draft.js';
 import type { ListPosition } from '../db/investigations-repository.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -143,6 +143,9 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     return call.request.mask === true ? entity.display.title : (await deps.entities.read({ traceId: call.traceId, principal: call.principal, sourceId: call.request.sourceId, entityType: call.request.entity.entityType, stableId: call.request.entity.stableId, mask: true, ...(call.signal === undefined ? {} : { signal: call.signal }) })).display.title;
   }
 
+  /** The version a draft save stores with its counts: the writer's version of the source, or a value no decision has for a writer who may not read it, whose counts are then never shown. */
+  const countsVersionOf = async (principal: Principal, sourceId: string): Promise<string> => (await deps.access.sourceVersion({ principal, sourceId })) ?? 'refused';
+
   async function draftOf(row: InvestigationRow, ownerId: string): Promise<OpenDraft> {
     const stored = await deps.store.readInvestigation(row.id, ownerId);
     if (stored === undefined) throw new Error('an investigation just written has no draft');
@@ -150,7 +153,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     return { version, notes, basedOnViewId };
   }
 
-  async function create(call: OpenCall, source: SourceModel, type: EntityModel): Promise<OpenAnswer> {
+  async function create(call: OpenCall, source: SourceModel, type: EntityModel, countsPolicyVersion: string): Promise<OpenAnswer> {
     const { request } = call;
     const entity = await readEntity(call);
     const stored = deps.references.toStored(request.sourceId, request.entity.entityType, request.entity.stableId);
@@ -164,7 +167,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       caseRef: request.caseRef ?? null,
       startingEntityType: request.entity.entityType,
       startingStableId: stored,
-      draft: { id: uuidv7(), layout: documents.layout, queryContext: documents.queryContext, mappingHash: source.configHash, contentHash: contentHashOf(documents), nodeCount: 1, edgeCount: 0, countsPolicyVersion: COMMUNITY_POLICY_VERSION },
+      draft: { id: uuidv7(), layout: documents.layout, queryContext: documents.queryContext, mappingHash: source.configHash, contentHash: contentHashOf(documents), nodeCount: 1, edgeCount: 0, countsPolicyVersion },
     });
     return { created, body: answerOf(shown(deps.mapping, deps.references, row), created, entity, await draftOf(row, call.principal.id)) };
   }
@@ -175,11 +178,8 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       throw new AppError('INTERNAL_ERROR');
     });
 
-  async function listDeletedOf(call: { readonly principal: Principal; readonly limit: number; readonly position: ListPosition | undefined; readonly binding: CursorBinding; readonly retention: { readonly deletedInvestigationsDays: number }; readonly sourceId: string | undefined; readonly text: string | undefined }): Promise<InvestigationListResponse> {
-    const { principal, limit, binding } = call;
-    // the policy may read the store, so no connection is held while it answers: both lists of sources are read and decided first, and the snapshot then reads the rows, `matching` and the counts of those sources together
-    const sourceIds = await deps.access.readable({ principal, sourceIds: await deps.store.readLibrary((reader) => reader.listDeletedInvestigationSourceIds(principal.id)) });
-    const liveSourceIds = await deps.access.readable({ principal, sourceIds: await deps.store.readLibrary((reader) => reader.listInvestigationSourceIds(principal.id)) });
+  async function listDeletedOf(call: { readonly principal: Principal; readonly limit: number; readonly position: ListPosition | undefined; readonly binding: CursorBinding; readonly retention: { readonly deletedInvestigationsDays: number }; readonly sourceId: string | undefined; readonly text: string | undefined; readonly sourceIds: readonly string[]; readonly liveSourceIds: readonly string[] }): Promise<InvestigationListResponse> {
+    const { principal, limit, binding, sourceIds, liveSourceIds } = call;
     return deps.store.readLibrary(async (reader) => {
       const filters = { ownerId: principal.id, sourceIds, sourceId: call.sourceId, text: call.text };
       const found = await reader.listDeletedInvestigations({ ...filters, limit: limit + 1, after: call.position });
@@ -232,7 +232,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
   return {
     async open(call) {
       const { request } = call;
-      await deps.access.require({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId });
+      const allowedUnder = await deps.access.require({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId });
       const source = sourceOf(deps.mapping, request);
       // a reference of a keyed type is a token of this deployment for this source and type before anything is looked up with it, whether or not an earlier investigation is found
       deps.references.authenticate(request.sourceId, request.entity.entityType, request.entity.stableId);
@@ -246,7 +246,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         existing = await reusable(stored);
         if (existing !== undefined) break;
       }
-      if (existing === undefined) return create(call, source, entityTypeOf(source, request));
+      if (existing === undefined) return create(call, source, entityTypeOf(source, request), allowedUnder);
       const investigation = shown(deps.mapping, deps.references, existing);
       // an investigation whose source now points at another database is returned as it is: nothing is read from the new database under the old investigation, and the mapping that replaced the old one need not hold the type
       if (investigation.sourceState !== 'available') return { created: false, body: answerOf(investigation, false, undefined, await draftOf(existing, call.principal.id)) };
@@ -262,12 +262,16 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (limit < 1) throw new AppError('INVALID_REQUEST');
       if (limit > MAX_INVESTIGATION_LIST_LIMIT) throw new AppError('QUERY_BUDGET_EXCEEDED', { maxPage: MAX_INVESTIGATION_LIST_LIMIT });
       const retention = { deletedInvestigationsDays: retentionOf(deps.mapping).deletedInvestigationsDays };
-      const binding: CursorBinding = { source: null, principal: principal.id, policyVersion: COMMUNITY_POLICY_VERSION, filterHash: createHash('sha256').update(JSON.stringify([deleted ? 'deleted' : (status ?? 'open'), sourceId ?? null, text ?? null])).digest('hex'), sort: deleted ? DELETED_LIST_SORT : LIST_SORT, target: LIST_TARGET, targetVersion: '1' };
+      // the policy may read the store, so no connection is held while it answers: the sources are read and decided first, and the snapshot then reads the rows, `matching` and the counts of those sources together
+      const liveIds = await deps.store.readLibrary((reader) => reader.listInvestigationSourceIds(principal.id));
+      const deletedIds = deleted ? await deps.store.readLibrary((reader) => reader.listDeletedInvestigationSourceIds(principal.id)) : [];
+      const access = await deps.access.list({ principal, sourceIds: [...new Set([...liveIds, ...deletedIds])] });
+      const readable = (ids: readonly string[]): string[] => access.sourceIds.filter((id) => ids.includes(id));
+      const binding: CursorBinding = { source: null, principal: principal.id, policyVersion: access.version, filterHash: createHash('sha256').update(JSON.stringify([deleted ? 'deleted' : (status ?? 'open'), sourceId ?? null, text ?? null])).digest('hex'), sort: deleted ? DELETED_LIST_SORT : LIST_SORT, target: LIST_TARGET, targetVersion: '1' };
       const position = cursor === undefined ? undefined : listPositionSchema.safeParse(deps.cursors.verify(cursor, binding));
       if (position !== undefined && !position.success) throw new AppError('CURSOR_INVALIDATED');
-      if (deleted) return listDeletedOf({ principal, limit, position: position?.data, binding, retention, sourceId, text });
-      // the policy may read the store, so no connection is held while it answers: the sources are read and decided first, and the snapshot then reads the rows, `matching` and the counts of those sources together
-      const sourceIds = await deps.access.readable({ principal, sourceIds: await deps.store.readLibrary((reader) => reader.listInvestigationSourceIds(principal.id)) });
+      if (deleted) return listDeletedOf({ principal, limit, position: position?.data, binding, retention, sourceId, text, sourceIds: readable(deletedIds), liveSourceIds: readable(liveIds) });
+      const sourceIds = readable(liveIds);
       return deps.store.readLibrary(async (reader) => {
         const filters = { ownerId: principal.id, sourceIds, status: status ?? 'open', sourceId, text };
         const found = await reader.listInvestigations({ ...filters, limit: limit + 1, after: position?.data });
@@ -277,7 +281,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         const page = found.slice(0, limit);
         const last = page.at(-1);
         const items = page.map((row: ListedInvestigation) => {
-          const countsShown = row.countsPolicyVersion === COMMUNITY_POLICY_VERSION;
+          const countsShown = row.countsPolicyVersion === access.versionOf(row.sourceId);
           return { ...shown(deps.mapping, deps.references, row), sourceAlias: row.sourceAlias, save: row.save, nodeCount: countsShown ? row.nodeCount : null, edgeCount: countsShown ? row.edgeCount : null };
         });
         return {
@@ -333,6 +337,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         mappingHash: source.configHash,
         nodeCount: documents.queryContext.loaded.nodes.length,
         edgeCount: documents.queryContext.loaded.edges.length,
+        countsPolicyVersion: await countsVersionOf(principal, sourceId),
         contentHashOf: ({ aiNotes }) => contentHashOf(documents, draft.notes, aiNotes),
       });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');

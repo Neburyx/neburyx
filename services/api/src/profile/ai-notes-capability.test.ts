@@ -123,7 +123,7 @@ describe('the AI notes capability of an extension request', () => {
     const store = seeded();
     await through(store, (notes) => append(notes, 'tok-1'));
     const draft = store.drafts[0];
-    const unchanged = await store.saveDraft({ investigationId: ID, ownerId: ME, expectedVersion: 2, layout: draft?.layout as never, queryContext: draft?.queryContext as never, notes: null, mappingHash: demo.configHash, nodeCount: 1, edgeCount: 0, contentHashOf: ({ aiNotes }) => contentHashOf({ layout: draft?.layout, queryContext: draft?.queryContext } as never, null, aiNotes) });
+    const unchanged = await store.saveDraft({ investigationId: ID, ownerId: ME, expectedVersion: 2, layout: draft?.layout as never, queryContext: draft?.queryContext as never, notes: null, mappingHash: demo.configHash, nodeCount: 1, edgeCount: 0, countsPolicyVersion: 'none', contentHashOf: ({ aiNotes }) => contentHashOf({ layout: draft?.layout, queryContext: draft?.queryContext } as never, null, aiNotes) });
     expect(unchanged).toMatchObject({ outcome: 'unchanged', version: 2 });
   });
 });

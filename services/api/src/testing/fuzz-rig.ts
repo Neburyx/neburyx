@@ -21,6 +21,7 @@ import { plainNode, plainRelationship } from './normalize-fixtures.js';
 import type { DegreeVerdicts } from '../source-test/usability.js';
 import { searchModelOf, withOnlineIndexes, type StoredNode } from './search-fixtures.js';
 import { makeWebRoot } from './web-root.js';
+import { versionedPolicy } from './versioned-policy.js';
 
 const STORED_EVENTS: AuditSink = { record: async () => undefined };
 
@@ -293,12 +294,12 @@ export async function startFuzzRig(options: FuzzRigOptions = {}) {
   const [source] = mapping.sources;
   if (source === undefined) throw new Error('the mapping has no source');
   const clock = fakeClock();
-  const policy = { version: 'p1' };
+  const policy = { version: 1 };
   const executor = new TestExecutor(withOnlineIndexes(source, options.respond ?? respond));
   const defaults: Seams = { ...communitySeams(), ...options.seams };
-  const seams = { policy: options.gatePolicy ?? defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit };
+  const seams = { policy: options.gatePolicy ?? options.seams?.policy ?? versionedPolicy(() => policy.version), coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit };
   const cursors = createCursorCodec({ key: TEST_CURSOR_KEY, clock: clock.now });
-  const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: clock.now, cursors, referenceKeys: TEST_REFERENCE_KEYS, policyVersion: () => policy.version });
+  const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: clock.now, cursors, referenceKeys: TEST_REFERENCE_KEYS });
   const webRoot = makeWebRoot();
   const summaryExtension: ProfileExtension = { name: 'summary', routeGroups: [guardAiRouteGroup({ routes: [createSummaryRoute(), createCopyToNotesRoute({ tokenKeys: () => FUZZ_TOKEN_KEYS, durable: () => STORED_EVENTS }), createReadAiNotesRoute({ maxRefs: () => 300, durable: () => STORED_EVENTS })] })] };
   const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void options.logLines?.push(line) }), store: options.store ?? memoryAppStore(), mapping, extension: summaryExtension, previewOn: true, seams: { ...seams, ...defaults, caseSummarizer: FUZZ_SUMMARIZER }, gate: parts.gate, indexes: parts.indexes, referenceKeys: TEST_REFERENCE_KEYS, limiter: neverRefuses, templateRunClock: () => new Date(clock.now()), degreeVerdicts: options.degreeVerdicts });

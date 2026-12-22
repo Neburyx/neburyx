@@ -4,9 +4,12 @@ import type { ExportStore } from '../db/exports-repository.js';
 import { AppError } from '../errors.js';
 import { canonicalJson } from '../gate/cursor/binding.js';
 import type { PolicyProvider, Principal } from '../seams/seams.js';
+import { sourceDecisionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
 
 export const IDEMPOTENT_REPLAY_HEADER = 'idempotent-replay';
 const SERVER_ERROR = 500;
+/** Kept for a call of a person with no decision on the source; no decision has this version. */
+const NO_SOURCE_VERSION = 'refused';
 
 /** `undefined` when the header is missing or malformed. */
 export function idempotencyKeyOf(header: unknown): string | undefined {
@@ -29,7 +32,7 @@ export interface Answer {
 interface Deps {
   readonly store: Pick<ExportStore, 'startIdempotent' | 'finishIdempotent' | 'forgetIdempotent'>;
   readonly policy: PolicyProvider;
-  readonly policyVersion: (sourceId: string) => string;
+  readonly declaredTypesOf?: DeclaredTypesOf | undefined;
 }
 
 /**
@@ -42,11 +45,11 @@ export async function runOnce(
   work: () => Promise<Answer>,
   describeFailure: (error: unknown) => { readonly statusCode: number; readonly body: unknown } | undefined,
 ): Promise<Answer> {
-  const policyVersion = deps.policyVersion(call.sourceId);
+  const decision = await sourceDecisionOf(deps.policy, { principal: call.principal, sourceId: call.sourceId }, deps.declaredTypesOf);
+  const policyVersion = decision.allowed ? decision.policyVersion : NO_SOURCE_VERSION;
   const started = await deps.store.startIdempotent({ userId: call.principal.id, key: call.key, fingerprint: call.fingerprint, policyVersion });
   if (started.outcome === 'conflict') throw new AppError('CONFLICT');
   if (started.outcome === 'replay') {
-    const decision = await deps.policy.authorizeSource({ principal: call.principal, sourceId: call.sourceId });
     if (!decision.allowed || !(await call.stillReadable())) throw new AppError('ACCESS_DENIED');
     if (started.policyVersion !== policyVersion) throw new AppError('CONFLICT');
     // a stored answer that holds data of a read (a refusal holds none) leaves only with an event of its own that the store has taken, and a refusal leaves the record in place, so the same key is answered once the store takes events again

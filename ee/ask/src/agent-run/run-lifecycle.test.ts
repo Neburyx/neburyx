@@ -278,7 +278,8 @@ describe('the end of a run', () => {
     await vi.advanceTimersByTimeAsync(0);
     const during = r.store.rows.get(started.runId);
     expect(during?.state).toBe('running');
-    expect(during?.closing).toEqual({ state: 'finished', cause: undefined });
+    // no result is claimed before the person is asked about again
+    expect(during?.closing).toEqual({ state: 'failed', cause: 'store' });
     expect(closedEvents(r.durable)).toEqual([]);
     hold.resolve();
     await started.settled;
@@ -450,6 +451,166 @@ describe('a run that starts and takes steps', () => {
     await started.settled;
     expect(r.store.rows.get(started.runId)?.summary[0]?.state).toBe('refused');
     expect(r.store.rows.get(started.runId)?.usage.refusedSteps).toBe(1);
+  });
+});
+
+describe('a run whose person changes while it works', () => {
+  const scope = (policyVersion: string) => ({ status: 'ok' as const, scope: { sourceId: 'src-1', mask: false, policyVersion, mappingVersion: 'm1' } });
+  /** A run whose person's version is `held.version` at whatever moment it is asked. */
+  const changing = () => {
+    const held = { version: 'p1', unreadable: false };
+    const r = rig({ resolveScope: () => (held.unreadable ? Promise.reject(new Error('the person cannot be read')) : Promise.resolve(scope(held.version))) });
+    return { ...r, held };
+  };
+  const ran = async (r: ReturnType<typeof changing>, plan: RunPlan, over: Partial<StartInput> = {}) => {
+    const started = await createAgentRuns(r.deps).start(input(plan, over));
+    if (!started.ok) throw new Error('start');
+    await started.settled;
+    return r.store.rows.get(started.runId);
+  };
+  const lost = { state: 'cancelled', cause: 'access-lost' };
+
+  it.each([
+    ['the step answered', undefined],
+    ['the read was refused', new Error('refused')],
+  ])('stores nothing of a step the person changed during, when %s, and ends for lost access', async (_, thrown) => {
+    const r = changing();
+    const create = r.deps.createDispatch;
+    r.dispatch.throws = thrown;
+    const deps: AgentRunDeps = { ...r.deps, createDispatch: (context) => {
+      const dispatch = create(context);
+      return { ...dispatch, run: (...given) => { r.held.version = 'p2'; return dispatch.run(...given); } };
+    } };
+    const row = await ran({ ...r, deps }, async (run) => {
+      await run.step('look', call);
+      return 'finished';
+    });
+    expect(row).toMatchObject(lost);
+    expect(row?.entries).toEqual([]);
+    expect(closedEvents(r.durable).map((event) => event.detail)).toMatchObject([{ run: { state: 'cancelled', cause: 'access-lost' } }]);
+  });
+
+  it('releases no result when the person changes after the last read', async () => {
+    const r = changing();
+    const row = await ran(r, async (run) => {
+      await run.step('look', call);
+      r.held.version = 'p2';
+      return 'finished';
+    });
+    expect(row).toMatchObject({ ...lost, recordCleared: true });
+    expect(r.durable.map((event) => event.action)).toEqual(['agent.run.started', 'agent.run.closed', 'agent.run.expired']);
+  });
+
+  it('does not read and does not release when the person cannot be read', async () => {
+    const r = changing();
+    const answers: unknown[] = [];
+    const row = await ran(r, async (run) => {
+      r.held.unreadable = true;
+      answers.push(await run.step('look', call).catch(() => 'stopped'));
+      return 'finished';
+    });
+    expect(answers).toEqual(['stopped']);
+    expect(row).toMatchObject(lost);
+    expect(row?.entries).toEqual([]);
+    expect(row?.usage.reads).toBe(0);
+  });
+
+  it('releases no result when the person changes while the closing event is written', async () => {
+    const r = changing();
+    const sinkOf = r.deps.durable;
+    const deps: AgentRunDeps = { ...r.deps, durable: () => {
+      const sink = sinkOf();
+      return sink && ({ record: (...given: Parameters<AuditSink['record']>) => {
+        if (given[0].action === 'agent.run.closed') r.held.version = 'p2';
+        return sink.record(...given);
+      } } as AuditSink);
+    } };
+    const row = await ran({ ...r, deps }, async (run) => {
+      await run.step('look', call);
+      return 'finished';
+    });
+    expect(row).toMatchObject({ ...lost, recordCleared: true });
+    expect(r.durable.map((event) => event.action)).toEqual(['agent.run.started', 'agent.run.closed', 'agent.run.expired']);
+  });
+
+  it('leaves the one that takes the run over no result when the final state of a run that lost access could not be stored', async () => {
+    const r = changing();
+    const sinkOf = r.deps.durable;
+    const deps: AgentRunDeps = { ...r.deps, durable: () => {
+      const sink = sinkOf();
+      return sink && ({ record: (...given: Parameters<AuditSink['record']>) => {
+        if (given[0].action === 'agent.run.closed') {
+          r.held.version = 'p2';
+          r.store.failing.add('finalize');
+        }
+        return sink.record(...given);
+      } } as AuditSink);
+    } };
+    const left = await ran({ ...r, deps }, async (run) => {
+      await run.step('look', call);
+      return 'finished';
+    });
+    expect(left?.closing).toEqual({ state: 'cancelled', cause: 'access-lost' });
+
+    r.store.failing.clear();
+    r.store.advance(10 * 60_000);
+    await createAgentRuns({ ...r.deps, ownerId: 'owner-2' }).reap();
+    expect(r.store.rows.get(left?.id ?? '')).toMatchObject({ ...lost, recordCleared: true, entries: [] });
+  });
+
+  it('gives no result to the one that takes over a run whose owner lost the store right after the closing event, the access gone or not', async () => {
+    for (const after of ['p1', 'p2']) {
+      const r = changing();
+      const sinkOf = r.deps.durable;
+      const deps: AgentRunDeps = { ...r.deps, durable: () => {
+        const sink = sinkOf();
+        return sink && ({ record: async (...given: Parameters<AuditSink['record']>) => {
+          await sink.record(...given);
+          if (given[0].action === 'agent.run.closed') {
+            r.held.version = after;
+            for (const operation of ['amendEnd', 'finalize'] as const) r.store.failing.add(operation);
+          }
+        } } as AuditSink);
+      } };
+      const left = await ran({ ...r, deps }, async (run) => {
+        await run.step('look', call);
+        return 'finished';
+      });
+      expect(left?.closing, after).toEqual({ state: 'failed', cause: 'store' });
+
+      r.store.failing.clear();
+      r.store.advance(10 * 60_000);
+      await createAgentRuns({ ...r.deps, ownerId: 'owner-2' }).reap();
+      expect(r.store.rows.get(left?.id ?? ''), after).toMatchObject({ state: 'failed', cause: 'store', recordCleared: true, entries: [] });
+    }
+  });
+
+  it('stores no leads once the person changed, and ends for lost access', async () => {
+    const r = changing();
+    const answers: unknown[] = [];
+    const row = await ran(r, async (run) => {
+      await run.step('look', call);
+      r.held.version = 'p2';
+      answers.push(await run.setLeads([{ reason: 'partly-read', references: ['ref-1'] }]));
+      return 'finished';
+    });
+    expect(answers).toEqual([{ ok: false, code: 'run-stopped' }]);
+    expect(row).toMatchObject(lost);
+    expect(row?.leads ?? []).toEqual([]);
+  });
+
+  it('asks its checks of the members built again for the run, not of those of the request that started it', async () => {
+    const held = { version: 'p1' };
+    const r = rig({ resolveScope: async (from) => scope((await from.policyVersion?.('src-1')) ?? 'none') });
+    const from: StartRequest = { ...request(), policyVersion: () => Promise.resolve('p1'), gateFor: () => ({ policyVersion: () => Promise.resolve(held.version) }) };
+    const result = await createAgentRuns(r.deps).start(input(async (run) => {
+      held.version = 'p2';
+      await run.step('look', call).catch(() => undefined);
+      return 'finished';
+    }, { request: from }));
+    if (!result.ok) throw new Error('start');
+    await result.settled;
+    expect(r.store.rows.get(result.runId)).toMatchObject(lost);
   });
 });
 

@@ -316,7 +316,7 @@ export interface GateContext {
   readonly sourceId: string;
   readonly budgets: Budgets;
   readonly allowlist: SourceAllowlist;
-  /** The version of the policy this request is judged under; a cursor is bound to it. */
+  /** The version of the person's decision on the source; a cursor is bound to it. */
   readonly policyVersion: string;
   /** The identity of the source as the application holds it now; absent where the gate was not given a way to tell. */
   readonly sourceIdentityHash?: string;
@@ -324,8 +324,8 @@ export interface GateContext {
   readonly mask: boolean;
   /** Which of the two made `mask` true; the policy wins when both do. */
   readonly maskedBy: 'request' | 'policy';
-  /** The policy refused to decide what the person may do, so the read is refused. */
-  readonly personRefused?: boolean;
+  /** The policy does not allow the person this read on the source, or cannot say, so the read is refused. */
+  readonly refused?: boolean;
   /** What the normalize stage needs of the source's mapping. */
   readonly model: NormalizeModel;
   readonly deadlineAt: number;

@@ -1,5 +1,7 @@
+import { COMMUNITY_POLICY_VERSION } from '@neburyx/contracts';
 import type { FastifyBaseLogger } from 'fastify';
 import { AppError } from '../errors.js';
+import { listDecisionOf, sourceDecisionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
 import { entityLoadTemplate } from '../gate/templates/entity-load.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { RequestLimiter } from '../rate/request-limiter.js';
@@ -17,16 +19,34 @@ interface SourceAccessCall {
   readonly rate?: 'count';
 }
 
+/** The person's access as one page of a list over several sources is made under. */
+interface ListAccess {
+  /** What the pages of the list are bound to. */
+  readonly version: string;
+  /** Of the sources asked about, those the list shows: the ones the person may read, and the ones no longer configured. */
+  readonly sourceIds: readonly string[];
+  /** As `sourceVersion`, for one of the sources asked about. */
+  versionOf(sourceId: string): string | undefined;
+}
+
 /** Whether the person may read a source, asked before anything else about it is looked at. A source that is not configured and one the person may not read answer the same `NOT_FOUND`, so a link never tells them apart. The gate still authorizes the read. */
 export interface SourceAccess {
-  require(call: SourceAccessCall): Promise<void>;
+  /** Answers the version of the decision that allowed it. */
+  require(call: SourceAccessCall): Promise<string>;
   /** Counts one request of the person on the source against its rate, or throws `RATE_LIMITED`. Asked after `require`, so a source the person may not read never answers it. */
   admit(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): void;
   /** A source no longer in the configuration is kept: it is the person's own work and the policy cannot be asked about it. Nothing is audited, because nothing was read. */
   readable(call: { readonly principal: Principal; readonly sourceIds: readonly string[] }): Promise<string[]>;
+  /** `readable`, `sourceVersion` and the version the cursors of a list are bound to, from one decision on each source. */
+  list(call: { readonly principal: Principal; readonly sourceIds: readonly string[] }): Promise<ListAccess>;
+  /** The version of the person's decision on one source, and none when they may not read it. A source no longer configured has one only for a person no sign-in resolved. */
+  sourceVersion(call: { readonly principal: Principal; readonly sourceId: string }): Promise<string | undefined>;
 }
 
-export function createSourceAccess(deps: { readonly mapping: MappingModel; readonly seams: Pick<Seams, 'policy' | 'audit'>; readonly logger: Pick<FastifyBaseLogger, 'warn'> & Partial<Pick<FastifyBaseLogger, 'info'>>; readonly limiter?: RequestLimiter }): SourceAccess {
+/** A source that is no longer configured cannot be asked about: only for a person no sign-in resolved, whose access never changes, does it have a version. */
+const unconfiguredVersion = (principal: Principal): string | undefined => (principal.grantsVersion === undefined ? COMMUNITY_POLICY_VERSION : undefined);
+
+export function createSourceAccess(deps: { readonly mapping: MappingModel; readonly seams: Pick<Seams, 'policy' | 'audit'>; readonly declaredTypesOf?: DeclaredTypesOf | undefined; readonly logger: Pick<FastifyBaseLogger, 'warn'> & Partial<Pick<FastifyBaseLogger, 'info'>>; readonly limiter?: RequestLimiter }): SourceAccess {
   async function recordDenied(call: SourceAccessCall, configured: boolean): Promise<void> {
     await deps.seams.audit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: call.auditAction ?? ENTITY_LOAD_AUDIT_ACTION, result: 'denied', ...(configured ? { sourceId: call.sourceId } : {}), traceId: call.traceId });
   }
@@ -48,12 +68,26 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
 
   return {
     admit,
+    async list({ principal, sourceIds }) {
+      const configured = deps.mapping.sources.map((source) => source.id);
+      const { version, versions } = await listDecisionOf(deps.seams.policy, { principal, configured, listed: sourceIds }, deps.declaredTypesOf);
+      return {
+        version,
+        sourceIds: sourceIds.filter((id) => !configured.includes(id) || versions.has(id)),
+        versionOf: (sourceId) => (configured.includes(sourceId) ? versions.get(sourceId) : unconfiguredVersion(principal)),
+      };
+    },
+    async sourceVersion({ principal, sourceId }) {
+      if (!deps.mapping.sources.some((source) => source.id === sourceId)) return unconfiguredVersion(principal);
+      const decision = await sourceDecisionOf(deps.seams.policy, { principal, sourceId }, deps.declaredTypesOf);
+      return decision.allowed ? decision.policyVersion : undefined;
+    },
     async require(call) {
       const configured = deps.mapping.sources.some((source) => source.id === call.sourceId);
-      const decision = configured ? await deps.seams.policy.authorizeSource({ principal: call.principal, sourceId: call.sourceId }) : undefined;
+      const decision = configured ? await sourceDecisionOf(deps.seams.policy, { principal: call.principal, sourceId: call.sourceId }, deps.declaredTypesOf) : undefined;
       if (decision?.allowed === true) {
         if (call.rate === 'count') admit(call);
-        return;
+        return decision.policyVersion;
       }
       await recordDenied(call, configured);
       throw new AppError('NOT_FOUND');
@@ -62,7 +96,7 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
       const decided = await Promise.all(
         call.sourceIds.map(async (sourceId) => {
           if (!deps.mapping.sources.some((source) => source.id === sourceId)) return true;
-          return (await deps.seams.policy.authorizeSource({ principal: call.principal, sourceId })).allowed;
+          return (await sourceDecisionOf(deps.seams.policy, { principal: call.principal, sourceId }, deps.declaredTypesOf)).allowed;
         }),
       );
       return call.sourceIds.filter((_sourceId, index) => decided[index] === true);

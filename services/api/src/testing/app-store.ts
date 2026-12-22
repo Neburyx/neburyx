@@ -53,12 +53,15 @@ export interface MemoryNamedView {
   readonly deletionNote?: string | null;
 }
 
+/** The draft of one investigation as the double keeps it, with the counts a list shows for it when a write has stored them. */
+type MemoryDraft = DraftRow & { readonly investigationId: string; contentHash?: string; aiNotes?: unknown; counts?: { readonly nodeCount: number; readonly edgeCount: number; readonly countsPolicyVersion: string } };
+
 export interface MemoryAppStore extends AppStore, Pick<MemoryPatterns, 'patternRows' | 'patternEvents' | 'deletedPatterns'> {
   readonly exports: MemoryExports;
   readonly namedViews: MemoryNamedView[];
   readonly checks: SourceCheck[];
   readonly investigations: InvestigationRow[];
-  readonly drafts: (DraftRow & { readonly investigationId: string; contentHash?: string; aiNotes?: unknown })[];
+  readonly drafts: MemoryDraft[];
 }
 
 function checkedDraft(draft: NewDraft): { readonly ok: true; readonly draft: NewDraft } | { readonly ok: false; readonly error: unknown } {
@@ -89,7 +92,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       .map((check) => ({ id: check.id, checkedAt: check.report.checkedAt, identityHash: check.identityHash, configHash: check.configHash, reachedSource: check.report.server !== null, state: check.report.state, stateReason: check.report.stateReason }));
   let statusChanges = 0;
   const investigations: InvestigationRow[] = [];
-  const drafts: (DraftRow & { readonly investigationId: string; contentHash?: string; aiNotes?: unknown })[] = [];
+  const drafts: MemoryDraft[] = [];
   const namedViews: MemoryNamedView[] = [];
   const deletedAt = new Map<string, { readonly deletedAt: string; readonly purgeAfter: string }>();
   const liveOf = (id: string, ownerId: string): InvestigationRow | undefined => (deletedAt.has(id) ? undefined : investigations.find((row) => row.id === id && row.ownerId === ownerId));
@@ -217,7 +220,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const now = new Date(Date.UTC(2026, 10, 5, 12, 0, investigations.length)).toISOString();
       const row: InvestigationRow = { id: input.id, sourceId: input.sourceId, sourceIdentityHash: input.sourceIdentityHash, ownerId: input.ownerId, title: input.title, caseRef: input.caseRef, startingEntityType: input.startingEntityType, startingStableId: input.startingStableId, status: 'open', createdAt: now, lastEditedAt: now, closedAt: null, archivedAt: null, version: 1 };
       investigations.push(row);
-      drafts.push({ id: draft.id, version: 1, layout: draft.layout, queryContext: draft.queryContext, notes: null, mappingHash: draft.mappingHash, basedOnViewId: null, investigationId: input.id, contentHash: draft.contentHash });
+      drafts.push({ id: draft.id, version: 1, layout: draft.layout, queryContext: draft.queryContext, notes: null, mappingHash: draft.mappingHash, basedOnViewId: null, investigationId: input.id, contentHash: draft.contentHash, counts: { nodeCount: draft.nodeCount, edgeCount: draft.edgeCount, countsPolicyVersion: draft.countsPolicyVersion } });
       return Promise.resolve({ row, created: true });
     },
     findReusableInvestigation: (query) => Promise.resolve(reusableOf(investigations, query)),
@@ -241,7 +244,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
         drafts[drafts.indexOf(draft)] = { ...draft, version: draft.version + 1, mappingHash: write.mappingHash };
         return Promise.resolve({ outcome: 'saved', version: draft.version + 1, save: { state: 'unsaved', savedAt: null } });
       }
-      const saved = { ...draft, version: draft.version + 1, layout: write.layout, queryContext: write.queryContext, notes: write.notes, mappingHash: write.mappingHash, contentHash };
+      const saved = { ...draft, version: draft.version + 1, layout: write.layout, queryContext: write.queryContext, notes: write.notes, mappingHash: write.mappingHash, contentHash, counts: { nodeCount: write.nodeCount, edgeCount: write.edgeCount, countsPolicyVersion: write.countsPolicyVersion } };
       drafts[drafts.indexOf(draft)] = saved;
       investigations[investigations.indexOf(investigation)] = { ...investigation, lastEditedAt: new Date(Date.parse(investigation.lastEditedAt) + 1000).toISOString() };
       return Promise.resolve({ outcome: 'saved', version: saved.version, save: { state: 'unsaved', savedAt: null } });
@@ -469,7 +472,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
           const keyOf = (row: InvestigationRow): string => `${row.lastEditedAt.slice(0, -1)}000Z`;
           const after = query.after;
           const listed: ListedInvestigation[] = matching(query)
-            .map((row) => ({ ...row, sourceAlias: rows.find((source) => source.id === row.sourceId)?.alias ?? row.sourceId, save: { state: 'unsaved' as const, savedAt: null }, nodeCount: 0, edgeCount: 0, countsPolicyVersion: 'none', lastEditedKey: keyOf(row) }))
+            .map((row) => ({ ...row, sourceAlias: rows.find((source) => source.id === row.sourceId)?.alias ?? row.sourceId, save: { state: 'unsaved' as const, savedAt: null }, ...(drafts.find((draft) => draft.investigationId === row.id)?.counts ?? { nodeCount: 0, edgeCount: 0, countsPolicyVersion: 'none' }), lastEditedKey: keyOf(row) }))
             .sort((left, right) => (left.lastEditedKey < right.lastEditedKey ? 1 : left.lastEditedKey > right.lastEditedKey ? -1 : left.id < right.id ? 1 : -1))
             .filter((row) => after === undefined || row.lastEditedKey < after.editedKey || (row.lastEditedKey === after.editedKey && row.id < after.id));
           return Promise.resolve(listed.slice(0, query.limit));

@@ -10,7 +10,7 @@ import type { SourceAccess } from '../investigations/source-access.js';
 import type { MappingModel, SourceModel } from '../mapping/model.js';
 import type { AuditSink, Principal } from '../seams/seams.js';
 import type { DegreeVerdicts } from '../source-test/usability.js';
-import type { DegreeCache } from './degree-cache.js';
+import type { CacheVersionOf, DegreeCache, DegreeCacheKey } from './degree-cache.js';
 import { sumOf } from './degree-sum.js';
 import { neighborCountsOf, SCOPE_SUFFIX } from './neighbor-counts.js';
 
@@ -69,7 +69,7 @@ function previewOf(request: DegreePreviewRequest, source: SourceModel, pairs: re
   };
 }
 
-export function createDegreePreviewService(deps: { readonly gate: Gate; readonly mapping: MappingModel; readonly access: SourceAccess; readonly entities: EntityReader; readonly verdicts: DegreeVerdicts; readonly cache?: { readonly store: DegreeCache; readonly audit: AuditSink; readonly logger: { warn(fields: object, message: string): void } } }): DegreePreviewService {
+export function createDegreePreviewService(deps: { readonly gate: Gate; readonly mapping: MappingModel; readonly access: SourceAccess; readonly entities: EntityReader; readonly verdicts: DegreeVerdicts; readonly cache?: { readonly store: DegreeCache; readonly versionOf: CacheVersionOf; readonly audit: AuditSink; readonly logger: { warn(fields: object, message: string): void } } }): DegreePreviewService {
   return {
     async preview(request) {
       await deps.access.require({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: degreePreviewBoundedTemplate.auditAction, rate: 'count' });
@@ -77,8 +77,9 @@ export function createDegreePreviewService(deps: { readonly gate: Gate; readonly
       if (source === undefined || !source.entities.some((entity) => entity.type === request.entityType)) throw new AppError('NOT_FOUND');
       const pairs = degreePairsOf(source.relationships, request.entityType);
       const revision = deps.verdicts.revisionOf(request.sourceId);
-      const key = { sourceId: request.sourceId, configHash: source.configHash, principalId: request.principal.id, entityType: request.entityType, stableId: request.stableId, mask: request.mask, verdictRevision: revision };
-      const held = deps.cache?.store.get(key);
+      const policyVersion = await deps.cache?.versionOf(request.principal, request.sourceId);
+      const key: DegreeCacheKey | undefined = policyVersion === undefined ? undefined : { sourceId: request.sourceId, configHash: source.configHash, principalId: request.principal.id, role: request.principal.role, policyVersion, entityType: request.entityType, stableId: request.stableId, mask: request.mask, verdictRevision: revision };
+      const held = key === undefined ? undefined : deps.cache?.store.get(key);
       if (deps.cache !== undefined && held !== undefined) {
         // a served answer skips the gate, so it keeps the gate's audit event
         await recordHit(deps.cache, request, pairs.length === 0 ? entityLoadTemplate.auditAction : degreePreviewBoundedTemplate.auditAction);
@@ -86,7 +87,7 @@ export function createDegreePreviewService(deps: { readonly gate: Gate; readonly
       }
       const answered = pairs.length === 0 ? await emptyPreview(deps.entities, request, source.budgets.defaultPage, source.budgets.heavyOpThreshold) : await countedPreview(deps, request, source, pairs);
       // an answer read under a verdict that has since changed is returned to its caller and not kept
-      if (deps.cache !== undefined && deps.verdicts.revisionOf(request.sourceId) === revision) deps.cache.store.set(key, answered);
+      if (key !== undefined && deps.verdicts.revisionOf(request.sourceId) === revision) deps.cache?.store.set(key, answered);
       return answered;
     },
   };

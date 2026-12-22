@@ -353,6 +353,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     signal: new AbortController().signal,
     signText: sign,
     policyMasks: async () => false,
+    policyVersion: () => Promise.resolve('none'),
     askSourceReadable: async () => {
       reads.push('source');
       if (options.readable === 'source' || options.readable === 'both') throw new ExtensionRefusal({ code: 'NOT_FOUND' });

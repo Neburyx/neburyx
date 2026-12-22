@@ -318,6 +318,43 @@ describe('a file made with the mask flag', () => {
   });
 });
 
+describe('a replay of an export after the person\'s access changed', () => {
+  const table = { kind: 'table-csv', format: 'csv', tab: 'entities', columns: ['entity', 'type'], rows: [el('widget', 'W-1')] };
+
+  it.each([
+    ['CONFLICT once the version changed', 409, { code: 'CONFLICT' }, two],
+    ['ACCESS_DENIED once the access to the source was removed', 403, { code: 'ACCESS_DENIED' }, two],
+  ])('answers %s, and sends no stored answer', async (_name, status, error, body) => {
+    const access = { version: 1, removed: false };
+    const rig = await startExportRig({ grantsVersion: () => access.version, deny: () => access.removed });
+    const investigation = await rig.open();
+    const key = rig.newKey();
+    expect((await rig.create(investigation.id, body, key)).statusCode).toBe(201);
+    if (status === 409) access.version = 2;
+    else access.removed = true;
+    const replay = await rig.create(investigation.id, body, key);
+    expect(replay.statusCode).toBe(status);
+    expect(replay.json()).toMatchObject({ error });
+    expect(replay.headers['idempotent-replay']).toBeUndefined();
+    await rig.stop();
+  });
+
+  it('refuses the replay of a table file to a person who is a Viewer now, with the refusal of the route', async () => {
+    const who: { role: 'investigator' | 'viewer' } = { role: 'investigator' };
+    const rig = await startExportRig({ principal: () => ({ role: who.role }) });
+    const investigation = await rig.open();
+    const key = rig.newKey();
+    expect((await rig.create(investigation.id, table, key)).statusCode).toBe(201);
+    expect((await rig.create(investigation.id, table, key)).headers['idempotent-replay']).toBe('true');
+    who.role = 'viewer';
+    const replay = await rig.create(investigation.id, table, key);
+    expect(replay.statusCode).toBe(403);
+    expect(replay.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'export-not-allowed' } } });
+    expect(replay.headers['idempotent-replay']).toBeUndefined();
+    await rig.stop();
+  });
+});
+
 describe('the same key with a mask', () => {
   const formats = ['json', 'csv', 'png'] as const;
   const asked = (format: string, mask?: boolean) => ({ kind: 'view', format, entities: [el('widget', 'W-1')], ...(mask === undefined ? {} : { mask }) });

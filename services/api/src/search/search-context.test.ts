@@ -235,7 +235,7 @@ describe('a relationship context read that fails', () => {
       runMany: () => Promise.reject(new Error('not used')),
     fileQuery: () => Promise.reject(new Error('not used')),
     };
-    const access = { require: () => Promise.resolve(), admit: () => undefined, readable: (call: { readonly sourceIds: readonly string[] }) => Promise.resolve([...call.sourceIds]) };
+    const access = { require: () => Promise.resolve('none'), admit: () => undefined, readable: (call: { readonly sourceIds: readonly string[] }) => Promise.resolve([...call.sourceIds]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') };
     const service = createSearchService({ gate, mapping, access });
     await expect(service.search({ traceId: 'tr-1', principal: LOCAL_PRINCIPAL, sourceId: 'demo', text: 'X-1', mask: false, signal: new AbortController().signal })).rejects.toBeInstanceOf(RequestCancelled);
   });

@@ -23,6 +23,7 @@ import { plainNode, plainRelationship } from './normalize-fixtures.js';
 import { onlineIndexesOf, schemaAnswer, withSchema } from './search-fixtures.js';
 import { testSourceGate } from './source-gate.js';
 import { makeWebRoot } from './web-root.js';
+import { versionedPolicy } from './versioned-policy.js';
 
 export const exportWebRoot = makeWebRoot();
 
@@ -110,7 +111,8 @@ export interface ExportRigOptions {
   readonly gatePolicy?: PolicyProvider;
   /** Receives every log line of the application under test. */
   readonly logLines?: string[];
-  readonly policyVersion?: () => string;
+  /** The person's grants counter, which the test moves: the application and its gate answer under the version it gives. */
+  readonly grantsVersion?: () => number;
   /** The database the source of the mapping names, which is part of its identity: two rigs of different databases are one source that was re-pointed. */
   readonly database?: string;
   /** The store of the application, in place of the one in memory: two rigs over one store are two starts of the application over one database. */
@@ -186,8 +188,9 @@ export async function startExportRig(options: ExportRigOptions = {}) {
   };
   const queued = queuedAudit(stored);
   const defaults = communitySeams();
+  const versioned = options.grantsVersion === undefined ? undefined : versionedPolicy(options.grantsVersion, () => options.deny?.() !== true);
   const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'privilegedAudit' | 'readAudit'> = {
-    policy: options.policy ?? { ...defaults.policy, authorizeSource: () => Promise.resolve(options.deny?.() === true ? { allowed: false, reason: 'no' } : { allowed: true }) },
+    policy: options.policy ?? versioned ?? { ...defaults.policy, authorizeSource: () => Promise.resolve(options.deny?.() === true ? { allowed: false, reason: 'no' } : { allowed: true }) },
     coordinator: defaults.coordinator,
     audit: options.auditMember ?? (options.directAudit === true ? stored : queued.audit),
     privilegedAudit: stored,
@@ -203,7 +206,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
       context,
     );
   const redact = options.hideNode !== undefined ? hidingRedact(options.hideNode, redactItems) : options.unexportableNode !== undefined ? forbidExport : undefined;
-  const parts = testSourceGate(mapping, { executor, seams: options.gatePolicy === undefined ? seams : { ...seams, policy: options.gatePolicy }, referenceKeys: TEST_REFERENCE_KEYS, ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }), ...(redact === undefined ? {} : { redact }), ...(options.fileQueries === undefined ? {} : { fileQueries: options.fileQueries }) });
+  const parts = testSourceGate(mapping, { executor, seams: { ...seams, policy: options.gatePolicy ?? seams.policy }, referenceKeys: TEST_REFERENCE_KEYS, ...(redact === undefined ? {} : { redact }), ...(options.fileQueries === undefined ? {} : { fileQueries: options.fileQueries }) });
   const directory = join(mkdtempSync(join(tmpdir(), 'nbx-export-rig-')), 'exports');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const files = createExportFileStore(directory);
@@ -228,7 +231,6 @@ export async function startExportRig(options: ExportRigOptions = {}) {
     exportFiles: files,
     ...options.signIn,
     ...(options.extension === undefined ? {} : { extension: options.extension, previewOn: options.previewOn ?? true }),
-    ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }),
     ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }),
   });
   await store.syncSources(mapping.sources);

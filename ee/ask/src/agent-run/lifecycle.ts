@@ -527,6 +527,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
     }
 
     const controller = new AbortController();
+    /** The start request with what it asks about the person built again for the run, so the run's checks ask about the person as they are when it asks, not as they were at the start. */
+    const standing: StartRequest = { ...request, ...request.gateFor?.({ traceId: request.traceId, signal: controller.signal }) };
     const started = now();
     let usage: RunUsage = EMPTY_USAGE;
     const calls = new Map<string, Call[]>();
@@ -581,7 +583,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       const gone = await store.get(id).then((found) => found === undefined, () => false);
       if (!gone) return;
       // only a confirmed closing or deletion of the investigation is an access loss; a row the reaper removed or a store that cannot answer is not
-      const current = await deps.resolveScope(request, input.investigationId).catch(() => ({ status: 'unreachable' as const }));
+      const current = await deps.resolveScope(standing, input.investigationId).catch(() => ({ status: 'unreachable' as const }));
       if (current.status === 'ok' || current.status === 'unreachable') return;
       await record({ run: { phase: 'closed', runId: id, state: 'cancelled', cause: 'access-lost', steps: usage.steps, refusedSteps: usage.refusedSteps, ...(unconfirmedSteps > 0 ? { unconfirmedSteps } : {}), cost: { reads: usage.reads, rows: usage.rows, timeMs: Math.max(0, now() - started), modelCalls: usage.modelCalls, schemaReads: schemaReadsNow() } } }, RUN_CLOSED_ACTION, 'partial').catch(() => undefined);
     };
@@ -616,11 +618,18 @@ export function createAgentRuns(deps: AgentRunDeps) {
       await settleSteps();
       if (!withinLeave) await leaving;
       // a step the signal stopped whose own event could not be stored leaves the audit short of the run: the run ends failed with cause audit and its result is withheld
-      const state: EndedState = unconfirmedSteps > 0 || storeFailed ? 'failed' : intended;
-      const cause: RunCause | undefined = unconfirmedSteps > 0 ? 'audit' : storeFailed ? 'store' : intendedCause;
+      let state: EndedState = unconfirmedSteps > 0 || storeFailed ? 'failed' : intended;
+      let cause: RunCause | undefined = unconfirmedSteps > 0 ? 'audit' : storeFailed ? 'store' : intendedCause;
+      // a result is released only to the person as the run was started for them
+      if (hasResultOf({ state, usage: { ...usage, completedCalls: completed() } }) && !(await bindingHolds())) {
+        state = 'cancelled';
+        cause = 'access-lost';
+      }
+      // until the person is asked about once more, after the closing event, the row claims no result: whoever takes the run over from an owner lost before then ends it `failed` and gives none
+      const unconfirmed = hasResultOf({ state, usage: { ...usage, completedCalls: completed() } });
       let claimed: boolean;
       try {
-        claimed = await store.claimEnd(id, ownerId, state, cause);
+        claimed = await store.claimEnd(id, ownerId, unconfirmed ? 'failed' : state, unconfirmed ? 'store' : cause);
       } catch {
         return undefined;
       }
@@ -639,6 +648,13 @@ export function createAgentRuns(deps: AgentRunDeps) {
         finalCause = 'audit';
       }
       const finalUsage: RunUsage = { ...usage, completedCalls: completed() };
+      // the closing event is written before the row is finalized: a person who changed while it was written is given no result
+      if (hasResultOf({ state: finalState, usage: finalUsage }) && !(await bindingHolds())) {
+        finalState = 'cancelled';
+        finalCause = 'access-lost';
+      }
+      // the end as it now stands goes on the row before anything else, so that whoever takes the run over ends it the same way
+      if (unconfirmed) await store.amendEnd(id, ownerId, finalState, finalCause).catch(() => false);
       const withResult = hasResultOf({ state: finalState, usage: finalUsage });
       // a decline that won the wait before this end stands in the summary: the step is `not run` with its reason, not stopped
       if (waitingNow && (await store.get(id).then((row) => row?.waitDecision, () => undefined)) === 'decline') {
@@ -709,7 +725,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
     let chain: Promise<unknown> = Promise.resolve();
 
     const bindingHolds = async (): Promise<boolean> => {
-      const current = await deps.resolveScope(request, input.investigationId).catch(() => ({ status: 'not-available' as const }));
+      const current = await deps.resolveScope(standing, input.investigationId).catch(() => ({ status: 'not-available' as const }));
       return current.status === 'ok' && current.scope.policyVersion === binding.policyVersion && current.scope.mappingVersion === binding.mappingVersion && (current.scope.patternListVersion ?? '') === binding.patternListVersion && current.scope.mask === binding.mask && current.scope.sourceId === binding.sourceId;
     };
     let checking = false;
@@ -841,7 +857,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       stepsInFlight.add(tracked);
       void tracked.then(() => stepsInFlight.delete(tracked));
       /** Appends a step's entry within the record's bounds and counts it in the usage; what it answers says how the run goes on. */
-      const appendStep = async (step: { readonly stepId: string; readonly outcome: string; readonly entry: Awaited<ReturnType<HostDispatch['run']>>['entry'] }): Promise<{ readonly kept: AgentRunEntry } | 'over' | 'malformed' | 'store'> => {
+      const appendStep = async (step: { readonly stepId: string; readonly outcome: string; readonly entry: Awaited<ReturnType<HostDispatch['run']>>['entry'] }): Promise<{ readonly kept: AgentRunEntry } | 'over' | 'malformed' | 'store' | 'lost'> => {
         const after = dispatch.counts();
         const refused = REFUSED_OUTCOMES.has(step.outcome);
         const parsedEntry = agentRunEntrySchema.safeParse({ stepId: step.stepId, stepKey: key, tool: step.entry.tool, ...(step.entry.kind === undefined ? {} : { kind: step.entry.kind }), outcome: step.outcome, coverage: step.entry.coverage, cost: step.entry.cost, references: step.entry.references, ...(step.entry.reached === undefined ? {} : { reached: step.entry.reached }), ...(step.entry.codes === undefined || step.entry.codes.length === 0 ? {} : { codes: [...step.entry.codes] }) });
@@ -850,6 +866,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
         if (!parsedEntry.success && !overEntryMaximum) return 'malformed';
         const entry: AgentRunEntry | undefined = parsedEntry.success ? parsedEntry.data : undefined;
         usage = { ...usage, steps: usage.steps + Math.max(0, after.steps - before.steps - (refused ? 1 : 0)), reads: usage.reads + (after.reads - before.reads), rows: usage.rows + (after.rows - before.rows), refusedSteps: usage.refusedSteps + (refused ? 1 : 0) };
+        // what was read is counted above; nothing of it is stored for a person who is no longer as the run was started for them
+        if (!(await bindingHolds())) return 'lost';
         if (entry === undefined || entries.length >= deps.limits.steps || referenceCount + entry.references.length > deps.limits.references) return 'over';
         let appended = false;
         try {
@@ -876,7 +894,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
           // a step that ran and whose own event was stored has its entry in the record, in its order, and counts in the usage, so the closing counts equal the step events; one whose event was not stored has none
           const carried = dispatch.takeFailedStep();
           const appended = carried === undefined ? undefined : await appendStep(carried);
-          if (appended === 'store') {
+          if (appended === 'lost' || (appended === undefined && !(await bindingHolds()))) await end('cancelled', 'access-lost');
+          else if (appended === 'store') {
             writeFailed();
             await endRun('failed', 'store');
           } else if (appended !== undefined && typeof appended !== 'string') {
@@ -896,6 +915,11 @@ export function createAgentRuns(deps: AgentRunDeps) {
         const appended = await appendStep(answer);
         if (appended === 'malformed') {
           await end('failed', 'dispatch-error');
+          throw new RunEnded();
+        }
+        if (appended === 'lost') {
+          calls.set(key, settled.map((call, at) => (at === index ? { state: 'stopped' as const } : call)));
+          await end('cancelled', 'access-lost');
           throw new RunEnded();
         }
         if (appended === 'over') {
@@ -1036,6 +1060,10 @@ export function createAgentRuns(deps: AgentRunDeps) {
       setLeads: (leads) => {
         const next = chain.then(async () => {
           if (ending || controller.signal.aborted) return { ok: false as const, code: 'run-stopped' as const };
+          if (!(await bindingHolds())) {
+            await endRun('cancelled', 'access-lost');
+            return { ok: false as const, code: 'run-stopped' as const };
+          }
           if (Array.isArray(leads) && leads.length > AGENT_RUN_MAX_LEADS) {
             await endRun('limit-reached', 'record-size');
             return { ok: false as const, code: 'record-size' as const };

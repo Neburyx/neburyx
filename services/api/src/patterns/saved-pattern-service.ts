@@ -5,7 +5,6 @@ import type { ListedPatternRow, NewPattern, PatternChange, PatternRow, PatternSt
 import type { PatternHistory } from './pattern-events.js';
 import { AppError } from '../errors.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
-import { COMMUNITY_POLICY_VERSION } from '../investigations/draft.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { StoredReferences } from '../investigations/stored-references.js';
 import type { MappingModel, PresetModel, SourceModel } from '../mapping/model.js';
@@ -241,7 +240,7 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
     };
   }
 
-  const bindingOf = (sourceId: string, principal: Principal): CursorBinding => ({ source: sourceId, principal: principal.id, policyVersion: COMMUNITY_POLICY_VERSION, filterHash: sourceId, sort: LIST_SORT, target: LIST_TARGET, targetVersion: '1' });
+  const bindingOf = (sourceId: string, principal: Principal, policyVersion: string): CursorBinding => ({ source: sourceId, principal: principal.id, policyVersion, filterHash: sourceId, sort: LIST_SORT, target: LIST_TARGET, targetVersion: '1' });
 
   return {
     async change({ traceId, principal, id, request }) {
@@ -277,9 +276,9 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
     async list({ traceId, principal, sourceId, limit, cursor }) {
       if (limit !== undefined && limit < 1) throw new AppError('INVALID_REQUEST');
       if (limit !== undefined && limit > MAX_PATTERN_LIST_LIMIT) throw new AppError('QUERY_BUDGET_EXCEEDED', { maxPage: MAX_PATTERN_LIST_LIMIT });
-      await deps.access.require({ traceId, principal, sourceId, auditAction: PATTERN_LIST_AUDIT_ACTION });
+      const allowedUnder = await deps.access.require({ traceId, principal, sourceId, auditAction: PATTERN_LIST_AUDIT_ACTION });
       const source = sourceOf(sourceId);
-      const binding = bindingOf(sourceId, principal);
+      const binding = bindingOf(sourceId, principal, allowedUnder);
       const position = cursor === undefined ? undefined : positionSchema.safeParse(deps.cursors.verify(cursor, binding));
       if (position !== undefined && !position.success) throw new AppError('CURSOR_INVALIDATED');
       const page = limit ?? DEFAULT_PATTERN_LIST_LIMIT;

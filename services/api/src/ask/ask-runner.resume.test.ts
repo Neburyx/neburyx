@@ -17,6 +17,7 @@ import { plainNode, plainRelationship } from '../testing/normalize-fixtures.js';
 import { onlineIndexesOf, schemaAnswer, searchModelOf, storedHits, withSchema, type StoredNode } from '../testing/search-fixtures.js';
 import { RequestCancelled } from '../errors.js';
 import { createAskRunnerFactory } from './ask-runner.js';
+import { versionedPolicy } from '../testing/versioned-policy.js';
 
 const TEXT = 'needle';
 const MATCHES = 61;
@@ -75,7 +76,7 @@ interface Rig {
   readonly searching: ReturnType<typeof createSearchService>;
   readonly events: AuditEvent[];
   readonly clock: { now: number };
-  readonly policy: { version: string };
+  readonly policy: { version: number };
   readonly store: { down: boolean };
   readonly runnerOf: (who?: Principal, scope?: { sourceId?: string; mask?: boolean }, signal?: AbortSignal) => { resume: NonNullable<AskRunner['resume']>; first: AskRunner['run'] };
   readonly dataStatements: () => ExecuteCall[];
@@ -103,16 +104,16 @@ function rig(pack: Pack = packA): Rig {
   const executor = new TestExecutor(withSchema(() => schemaAnswer(mapping.sources.flatMap((source) => onlineIndexesOf(source)).filter((_, index, all) => all.indexOf(all[index] as never) === index)), respond));
   const events: AuditEvent[] = [];
   const clock = { now: NOW };
-  const policy = { version: 'v1' };
+  const policy = { version: 1 };
   const store = { down: false };
   const defaults = communitySeams();
   const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
-    policy: defaults.policy,
+    policy: versionedPolicy(() => policy.version),
     coordinator: defaults.coordinator,
     audit: { record: (event) => (events.push(event), Promise.resolve()) },
     readAudit: { record: (event) => (store.down ? Promise.reject(new Error('the store is down')) : (events.push(event), Promise.resolve())) },
   };
-  const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: () => clock.now, policyVersion: () => policy.version, referenceKeys: TEST_REFERENCE_KEYS });
+  const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: () => clock.now, referenceKeys: TEST_REFERENCE_KEYS });
   const access = createSourceAccess({ mapping, seams, logger: { warn: () => undefined } });
   const entitiesReader = createEntityReader({ gate: parts.gate, mapping, access });
   const expansions = createExpandService({ gate: parts.gate, mapping, access, entities: entitiesReader, rankedReads: { check: () => Promise.resolve() }, now: () => new Date(clock.now) });
@@ -303,7 +304,7 @@ describe('a cursor that was not issued to this caller for this read', () => {
     expect(rigged.dataStatements()).toEqual([]);
     rigged.clock.now = NOW;
     const again = await firstExpansion(rigged);
-    rigged.policy.version = 'v2';
+    rigged.policy.version = 2;
     rigged.executor.calls.length = 0;
     refusedAs(await rigged.runnerOf().resume(expandResume(again.cursor)));
     expect(rigged.dataStatements()).toEqual([]);

@@ -147,8 +147,12 @@ describe('the table of the agent runs', () => {
       expect(await store.claimEnd(held.id, 'owner-a', 'failed', 'store')).toBe(false);
       expect(await store.progress(held.id, 'owner-a', USAGE, SUMMARY)).toBe(false);
       expect((await store.get(held.id))?.closing).toEqual({ state: 'cancelled', cause: 'cancelled-by-user' });
+      expect(await store.amendEnd(held.id, 'owner-b', 'cancelled', 'access-lost')).toBe(false);
+      expect(await store.amendEnd(held.id, 'owner-a', 'cancelled', 'access-lost')).toBe(true);
+      expect((await store.get(held.id))?.closing).toEqual({ state: 'cancelled', cause: 'access-lost' });
       await rows(database.ownerUrl, `UPDATE agent_runs SET lease_until = now() - interval '1 second' WHERE id = '${held.id}'`);
       expect(await store.renew(held.id, 'owner-a')).toBe(false);
+      expect(await store.amendEnd(held.id, 'owner-a', 'finished', undefined)).toBe(false);
       expect(await store.finalize(held.id, 'owner-b', { state: 'cancelled', cause: 'cancelled-by-user', clearRecord: true, expiresInMs: 1000, summary: SUMMARY, usage: USAGE })).toBe(false);
     });
   });

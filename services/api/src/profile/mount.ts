@@ -1,4 +1,6 @@
 import { markAskRunner, markReadElements } from './ai-reads.js';
+import { currentGate } from './current-gate.js';
+import { unchangedPerson } from '../seams/work-person.js';
 import { EXTENSION_STREAM_RESERVED_EVENTS, parseExtensionRefusal, type AskClassifier, type CaseSummarizer, type ExtensionRefusalFields, type AuditSink, type ExtensionLogger, type ExtensionRequest, type InvestigationResponse, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppStore } from '../app-store.js';
@@ -12,6 +14,7 @@ import { maskWasRaised, replayedBodyOf } from '../masking/floor.js';
 import { communityAskClassifier, communityCaseSummarizer } from '../seams/community-seams.js';
 import { masksByPolicy, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { createStreamWriter, wantsStream } from './stream.js';
+import { sourceDecisionOf, sourceVersionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
 
 /** What a download route hands over, whatever its own schema allows: bytes, a plain file name and a media type, so no header is made from anything else. */
 const downloadFileSchema = z.strictObject({ bytes: z.instanceof(Uint8Array), filename: z.string().regex(/^[A-Za-z0-9._-]{1,128}$/), mediaType: z.string().regex(/^[a-z]+\/[a-z0-9.+-]+$/) });
@@ -23,7 +26,7 @@ const NEVER_ABORTED = new AbortController();
 interface ExtensionIdempotency {
   readonly store: Pick<AppStore, 'startIdempotent' | 'finishIdempotent' | 'forgetIdempotent'>;
   readonly policy: PolicyProvider;
-  readonly policyVersion: (sourceId: string) => string;
+  readonly declaredTypesOf?: DeclaredTypesOf | undefined;
   readonly stillReadable: (sourceId: string) => Promise<boolean>;
   /** Where the event of a stored answer handed out again goes: the durable sink of reads. */
   readonly replayAudit: AuditSink;
@@ -39,6 +42,8 @@ export interface ExtensionMount {
   readonly signText?: ExtensionRequest['signText'];
   /** Counts the schema reads of a trace; absent, the extension counts none. */
   readonly schemaReadsFor?: ExtensionRequest['schemaReadsFor'];
+  /** The person of a request as the store holds them now, for the work that outlives the request; absent, a person cannot change. */
+  readonly currentPrincipal?: (principalId: string) => Promise<Principal | undefined>;
   /** Reads the elements of a view again for one request, bound to its caller, its trace ID and its abort signal; absent, a route that reads elements refuses. */
   readonly readCaptureFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly signal: AbortSignal }) => ExtensionRequest['readCapture'];
   readonly readElementsFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly signal: AbortSignal }) => ExtensionRequest['readElements'];
@@ -52,6 +57,7 @@ export interface ExtensionMount {
   readonly investigationAnchorFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['investigationAnchor'];
   /** The signed cursor of the product for the caller, for one request. */
   readonly cursorsFor?: (context: { readonly principal: Principal }) => ExtensionRequest['cursors'];
+  readonly listVersionFor?: (context: { readonly principal: Principal }) => ExtensionRequest['listVersion'];
   /** The labels of the caller's investigations among a set of ids, for one request. */
   readonly investigationLabelsFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['investigationLabels'];
   /** The investigations of a set of ids that the caller's investigations list shows, as it shows them. */
@@ -155,7 +161,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             }
           }
           /** The members that reach the gate or read the caller's records, bound to this caller and to a trace and a signal: the request's own, or those of work that outlives it (`gateFor`). */
-          const gateOf = (traceId: string, signal: AbortSignal | undefined): RequestGate => {
+          const gateOf = (principal: Principal, traceId: string, signal: AbortSignal | undefined): RequestGate => {
             const askSourceReadable = mount.askSourceReadableFor?.({ principal, traceId });
             const unmarkedElements = signal === undefined ? undefined : mount.readElementsFor?.({ principal, traceId, signal });
             const readElements = unmarkedElements === undefined ? undefined : markReadElements(unmarkedElements);
@@ -169,6 +175,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             const unmarkedRunner = signal === undefined ? undefined : mount.askRunnerFor?.({ principal, traceId, signal });
             const askRunner = unmarkedRunner === undefined ? undefined : markAskRunner(unmarkedRunner);
             return {
+              ...(mount.idempotency === undefined ? {} : { policyVersion: sourceVersionFor(mount.idempotency, principal), sourceReadable: sourceReadableOf(mount.idempotency, principal), policyMasks: policyMasksOf(mount.idempotency.policy, principal) }),
               ...(askSourceReadable === undefined ? {} : { askSourceReadable }),
               ...(askPatterns === undefined ? {} : { askPatterns }),
               ...(askPatternFind === undefined ? {} : { askPatternFind }),
@@ -180,13 +187,21 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               ...(investigationAnchor === undefined ? {} : { investigationAnchor }),
             };
           };
+          // one for the request, shared by every gate built for its work: access lost under one is lost under all of them
+          const workPerson = mount.currentPrincipal === undefined ? undefined : unchangedPerson(principal, mount.currentPrincipal);
+          const gateForWork = (traceId: string, signal: AbortSignal): RequestGate => {
+            const built = gateOf(principal, traceId, signal);
+            if (workPerson === undefined) return built;
+            return currentGate(built, { person: workPerson, gateOf: (person) => gateOf(person, traceId, signal) });
+          };
           const build = (): ExtensionRequest => {
             const chatInvestigations = mount.chatInvestigationsFor?.({ principal, traceId: request.id });
             const cursors = mount.cursorsFor?.({ principal });
+            const listVersion = mount.listVersionFor?.({ principal });
             const investigationLabels = mount.investigationLabelsFor?.({ principal, traceId: request.id });
             const watchlists = mount.watchlistsFor?.({ signal: mount.signalOf?.(request) ?? NEVER_ABORTED.signal });
             const aiNotes = mount.aiNotesFor?.({ principal, traceId: request.id });
-            const gate = gateOf(request.id, mount.signalOf?.(request));
+            const gate = gateOf(principal, request.id, mount.signalOf?.(request));
             const captureSignal = mount.signalOf?.(request);
             const readCapture = captureSignal === undefined ? undefined : mount.readCaptureFor?.({ principal, traceId: request.id, signal: captureSignal });
             return {
@@ -200,7 +215,6 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               askClassifier: mount.askClassifier !== communityAskClassifier ? mount.askClassifier : (extension.askClassifier?.() ?? mount.askClassifier),
               caseSummarizer: mount.caseSummarizer !== communityCaseSummarizer ? mount.caseSummarizer : (extension.caseSummarizer?.() ?? mount.caseSummarizer),
               signal: mount.signalOf?.(request) ?? NEVER_ABORTED.signal,
-              ...(mount.idempotency === undefined ? {} : { policyVersion: mount.idempotency.policyVersion, sourceReadable: sourceReadableOf(mount.idempotency, principal), policyMasks: policyMasksOf(mount.idempotency.policy, principal) }),
               ...(mount.signText === undefined ? {} : { signText: mount.signText }),
               ...gate,
               ...(readCapture === undefined ? {} : { readCapture }),
@@ -213,10 +227,11 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               ...(mount.analysisRoles === undefined ? {} : { analysisRoles: mount.analysisRoles }),
               ...(mount.packPatterns === undefined ? {} : { packPatterns: mount.packPatterns }),
               ...(mount.relationshipEnds === undefined ? {} : { relationshipEnds: mount.relationshipEnds }),
-              gateFor: ({ traceId, signal }) => gateOf(traceId, signal),
+              gateFor: ({ traceId, signal }) => gateForWork(traceId, signal),
               ...(mount.schemaReadsFor === undefined ? {} : { schemaReadsFor: mount.schemaReadsFor }),
               ...(chatInvestigations === undefined ? {} : { chatInvestigations }),
               ...(cursors === undefined ? {} : { cursors }),
+              ...(listVersion === undefined ? {} : { listVersion }),
               ...(investigationLabels === undefined ? {} : { investigationLabels }),
               ...(aiNotes === undefined ? {} : { aiNotes }),
               setResponseHeader: (name, value) => {
@@ -304,7 +319,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
           // the answer the handler made, so a failure after it (the answer could not be stored) is told apart from a failure of the handler
           let made: { readonly value: unknown } | undefined;
           const answer = await runOnce(
-            { store: idempotency.store, policy: idempotency.policy, policyVersion: idempotency.policyVersion },
+            { store: idempotency.store, policy: idempotency.policy, declaredTypesOf: idempotency.declaredTypesOf },
             {
               principal,
               sourceId,
@@ -338,7 +353,11 @@ const policyMasksOf = (policy: PolicyProvider, principal: Principal) => (): Prom
 
 /** Whether the person may read a source now, by the rule a replay is checked by: the source is configured and the policy allows it. */
 function sourceReadableOf(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<boolean> {
-  return async (sourceId) => (await idempotency.stillReadable(sourceId)) && (await idempotency.policy.authorizeSource({ principal, sourceId })).allowed;
+  return async (sourceId) => (await idempotency.stillReadable(sourceId)) && (await sourceDecisionOf(idempotency.policy, { principal, sourceId }, idempotency.declaredTypesOf)).allowed;
+}
+
+function sourceVersionFor(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<string> {
+  return (sourceId) => sourceVersionOf(idempotency.policy, { principal, sourceId }, idempotency.declaredTypesOf);
 }
 
 /** The details a refusal names: only the reason and the figures it holds, which `errorResponse` then cuts to what the error model allows for its code. */

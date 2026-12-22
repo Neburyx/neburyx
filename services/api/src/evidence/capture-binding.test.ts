@@ -9,7 +9,7 @@ afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
 const view = { entities: [el('widget', 'W-1'), el('widget', 'W-2')] };
 
-/** A capture where the policy version reads as another one for exactly the call numbered `flipAt`, then as its first value again. */
+/** A capture where the policy version reads as another one for exactly the decision numbered `flipAt`, then as its first value again. */
 async function captureWithFlip(flipAt: number) {
   const store = createStubEvidencePackStore();
   let calls = 0;
@@ -18,7 +18,7 @@ async function captureWithFlip(flipAt: number) {
     name: 'evidence',
     routeGroups: [{ routes: [createCaptureRoute({ current: () => ({ ready: true as const, store, signer: testSigner }), audit: () => ({ record: async (event) => void successes.push(event.action) }) })] }],
   };
-  const rig = await startExportRig({ extension, policyVersion: () => (calls++ === flipAt ? '9' : '7') });
+  const rig = await startExportRig({ extension, grantsVersion: () => (calls++ === flipAt ? 9 : 7) });
   const investigation = await rig.open();
   calls = 0;
   const post = (key: string) =>
@@ -56,7 +56,7 @@ describe('a capture whose policy version changes while the view is read, also wh
       expect(afterRetries.packs).toHaveLength(1);
       expect(successes).toEqual(['evidence.pack.create']);
     }
-    // the first call of a capture is the fingerprint of the idempotency key, which a flip there does not reach
+    // the first decision of a capture is the one the idempotency key is kept under, which a flip there does not refuse
     expect(refused).toBeGreaterThanOrEqual(3);
   });
 });

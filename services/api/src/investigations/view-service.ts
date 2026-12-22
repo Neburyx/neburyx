@@ -7,11 +7,12 @@ import { AppError } from '../errors.js';
 import { uuidv7 } from '../identity/uuid.js';
 import type { Principal } from '../seams/seams.js';
 import type { MappingModel } from '../mapping/model.js';
-import { COMMUNITY_POLICY_VERSION, contentHashOf } from './draft.js';
+import { contentHashOf } from './draft.js';
 import { sourceStateOf } from './investigation-service.js';
 import { reviewedFilters } from './mapping-change.js';
 import { readOnlyRefusal, readOnlyStatusOf, sourceChangedRefusal } from './read-only.js';
 import type { StoredReferences } from './stored-references.js';
+import type { SourceAccess } from './source-access.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -38,10 +39,17 @@ export interface ViewServiceDeps {
   readonly references: StoredReferences;
   readonly cursors: CursorCodec;
   readonly mapping: MappingModel;
+  readonly access: Pick<SourceAccess, 'sourceVersion'>;
 }
 
 export function createViewService(deps: ViewServiceDeps): ViewService {
-  const bindingOf = (investigationId: string, principal: Principal): CursorBinding => ({ source: null, principal: principal.id, policyVersion: COMMUNITY_POLICY_VERSION, filterHash: investigationId, sort: LIST_SORT, target: LIST_TARGET, targetVersion: '1' });
+  const bindingOf = async (investigationId: string, principal: Principal): Promise<CursorBinding> => {
+    const stored = await deps.store.readInvestigation(investigationId, principal.id);
+    if (stored === undefined) throw new AppError('NOT_FOUND');
+    // the list shows the views of an investigation whose source the person may not read, so no version is a value of its own here rather than a refusal
+    const policyVersion = (await deps.access.sourceVersion({ principal, sourceId: stored.investigation.sourceId })) ?? 'refused';
+    return { source: null, principal: principal.id, policyVersion, filterHash: investigationId, sort: LIST_SORT, target: LIST_TARGET, targetVersion: '1' };
+  };
 
   /** The owner's investigation, or the refusal a write gets: not found, then closed or archived, then a changed source, all before a version guard. */
   async function requireWritable(id: string, principal: Principal): Promise<void> {
@@ -88,7 +96,7 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
       if (limit !== undefined && limit < 1) throw new AppError('INVALID_REQUEST');
       if (limit !== undefined && limit > MAX_VIEW_PAGE) throw new AppError('QUERY_BUDGET_EXCEEDED', { maxPage: MAX_VIEW_PAGE });
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
-      const binding = bindingOf(id, principal);
+      const binding = await bindingOf(id, principal);
       const position = cursor === undefined ? undefined : positionSchema.safeParse(deps.cursors.verify(cursor, binding));
       if (position !== undefined && !position.success) throw new AppError('CURSOR_INVALIDATED');
       const result = await deps.store.listNamedViews({ investigationId: id, ownerId: principal.id, limit: limit ?? DEFAULT_VIEW_PAGE, after: position?.data });

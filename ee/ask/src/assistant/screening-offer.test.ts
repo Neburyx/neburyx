@@ -229,6 +229,14 @@ describe('the line the server writes when screening ran in the turn', () => {
     expect(calls).toEqual([]);
   });
 
+  it('keeps a finished screening with the policy version of the person\'s decision on the source', async () => {
+    const { store } = watched();
+    const bindings: Parameters<ScreeningStore['put']>[0][] = [];
+    const recording: ScreeningStore = { ...store, put: (binding, run, options) => (bindings.push(binding), store.put(binding, run, options)) };
+    await turn((model) => model.respondWithTools([view]).respondWithTools([screen]).respondWithTools([answer]).respond(new AIMessage('Done.')), { screening: screenings(recording), request: { policyVersion: () => Promise.resolve('investigator.g2.s0.m0') } });
+    expect(bindings.map((binding) => binding.policyVersion)).toEqual(['investigator.g2.s0.m0']);
+  });
+
   it('screens the element of an earlier read by the key the model saw for it, though a view read of the same reply renumbers the keys', async () => {
     const { store } = watched();
     const put: { elements: readonly { readonly key: string; readonly state: string }[] }[] = [];

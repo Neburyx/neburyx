@@ -33,6 +33,7 @@ const roles = createRolePolicy();
 const policy: PolicyProvider = {
   authorizeSource: (request) => roles.authorizeSource(request),
   decidePerson: (request) => (unreadablePolicy ? Promise.reject(new Error('lookup failed')) : (roles.decidePerson?.(request) ?? Promise.reject(new Error('no decision')))),
+  decideSource: (request) => (unreadablePolicy ? Promise.reject(new Error('lookup failed')) : (roles.decideSource?.(request) ?? Promise.reject(new Error('no decision')))),
 };
 const answer = (call: ExecuteCall): Promise<ExecuteOutcome> | undefined => {
   if (heldReads === undefined || call.templateId !== 'entity-load-many') return undefined;

@@ -3,6 +3,7 @@ import { currentReadOrigin } from '../seams/read-origin.js';
 import type { Coordinator, ReadLease, ReadOutcome } from '../seams/seams.js';
 import { exhaustive } from './exhaustive.js';
 import type { ExecuteOutcome, ReadContext, ReadExecutor } from './executor.js';
+import { checkWorkPerson, personOfRead } from '../seams/work-person.js';
 import type { Rendered } from './render.js';
 import { ReadLogFull, redactedParams, templateSha256Of, type ReadLog } from './read-log.js';
 import type { Clock, GateContext, GateLogger, Plan, Row, Template } from './types.js';
@@ -144,6 +145,8 @@ export async function executeRead(
   let ended: ReadOutcome = 'other';
   try {
     if (cancelled(context)) throw new RequestCancelled();
+    // asked again here, after the lease and before every statement, the schema read among them: work that outlives its request reads for a person only while they are as they were
+    await (context.system ? checkWorkPerson() : personOfRead(context.principal));
     startedAt = deps.clock();
     if (startedAt >= context.deadlineAt) throw timedOut(context, true);
     // a read that would not be kept is not made

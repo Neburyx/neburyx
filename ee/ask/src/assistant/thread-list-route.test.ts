@@ -47,6 +47,7 @@ async function rig(counts: number, known: (n: number) => ChatInvestigation | und
       traceId: 'tr-1',
       query: assistantThreadListQuerySchema.parse(query),
       signText: sign,
+      listVersion: () => Promise.resolve('access-1'),
       signal: new AbortController().signal,
       chatInvestigations: async (ids: readonly string[]) => {
         asked.push([ids.length]);
@@ -133,7 +134,7 @@ describe('the route that lists the caller’s chats', () => {
 
   it('answers ASK_UNSUPPORTED when the application gives no seam, no key or no store', async () => {
     const { call } = await rig(1);
-    for (const over of [{ chatInvestigations: undefined }, { signText: undefined }]) await expect(call({}, over)).rejects.toBeInstanceOf(ExtensionRefusal);
+    for (const over of [{ chatInvestigations: undefined }, { signText: undefined }, { listVersion: undefined }]) await expect(call({}, over)).rejects.toBeInstanceOf(ExtensionRefusal);
     const none = createAssistantThreadListRoute({ threads: () => undefined, logger: () => undefined, durable: () => STORED });
     await expect(none.handler({ principalId: PERSON } as unknown as ExtensionRequest)).rejects.toBeInstanceOf(ExtensionRefusal);
   });
@@ -148,7 +149,7 @@ describe('the route that lists the caller’s chats', () => {
   it('does not take a store that fails for anything but the fixed error, and logs nothing of the person', async () => {
     const logged: unknown[] = [];
     const failing = createAssistantThreadListRoute({ threads: () => createMemoryAssistantThreadStore({ failOn: 'read' }), logger: () => ({ warn: (fields, message) => void logged.push([fields, message]) }), durable: () => STORED });
-    const request = { principalId: PERSON, query: {}, signText: sign, chatInvestigations: async () => [] } as unknown as ExtensionRequest;
+    const request = { principalId: PERSON, query: {}, signText: sign, listVersion: () => Promise.resolve('access-1'), chatInvestigations: async () => [] } as unknown as ExtensionRequest;
     await expect(failing.handler(request)).rejects.toThrow('could not be listed');
     expect(JSON.stringify(logged)).not.toContain(PERSON);
     const quiet = createAssistantThreadListRoute({ threads: () => createMemoryAssistantThreadStore({ failOn: 'read' }), logger: () => { throw new Error('logger down'); }, durable: () => STORED });
@@ -223,6 +224,24 @@ describe('the paging of the list of chats', () => {
     await expect(call({ limit: '10', cursor: 'not.a.cursor' })).rejects.toMatchObject({ code: 'CURSOR_INVALIDATED' });
     await expect(call({ limit: '10', cursor: 'nodot' })).rejects.toMatchObject({ code: 'CURSOR_INVALIDATED' });
     await expect(call({ limit: '10', cursor }, { signText: (text) => `${sign(text)}0` })).rejects.toMatchObject({ code: 'CURSOR_INVALIDATED' });
+  });
+
+  it('takes a cursor that names no version where there is no sign-in, as one made before the version was bound, and nowhere else', async () => {
+    const { call } = await rig(30);
+    const none = { listVersion: () => Promise.resolve('none') };
+    const cursor = (await call({ limit: '10' }, none)).nextCursor ?? '';
+    const payload = Buffer.from(cursor.split('.')[0] ?? '', 'base64url').toString('utf8');
+
+    expect(Object.keys(JSON.parse(payload) as object)).toEqual(['p', 's', 'k', 'i']);
+    await expect(call({ limit: '10', cursor }, none)).resolves.toMatchObject({ items: expect.any(Array) });
+    await expect(call({ limit: '10', cursor })).rejects.toMatchObject({ code: 'CURSOR_INVALIDATED' });
+  });
+
+  it('answers CURSOR_INVALIDATED once the caller\'s access to any source changed', async () => {
+    const { call } = await rig(30);
+    const cursor = (await call({ limit: '10' })).nextCursor ?? '';
+    await expect(call({ limit: '10', cursor }, { listVersion: () => Promise.resolve('access-2') })).rejects.toMatchObject({ code: 'CURSOR_INVALIDATED' });
+    await expect(call({ limit: '10', cursor })).resolves.toMatchObject({ nextCursor: expect.any(String) });
   });
 });
 

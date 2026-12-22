@@ -3,12 +3,13 @@ import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { AGENT_RUN_SELECTION_MAX, agentCheckedListResponseSchema, agentPlanResponseSchema, agentRunResultResponseSchema, agentRunStatusResponseSchema, parseAuditDetail, entityViewKey, errorBodySchema, errorResponseSchema, ExtensionRefusal, type AuditEvent, type ExtensionRequest, type ExtensionRoute, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
+import { AGENT_RUN_SELECTION_MAX, agentCheckedListResponseSchema, agentPlanResponseSchema, agentRunResultResponseSchema, agentRunStatusResponseSchema, parseAuditDetail, entityViewKey, errorBodySchema, errorResponseSchema, ExtensionRefusal, type AuditEvent, type ExtensionRequest, type ExtensionRoute, type PrincipalResolver, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
 import { createAgentRunStartRoute, createEnterpriseExtension, createMemoryAgentRunStore, RUN_ANSWER_NOT_KEPT_ACTION, runEventsOf, runTraceOf, type RunAuditReader, type RunEventsReader, type StartResult } from '@neburyx/ee-ask';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import type { PolicyProvider } from '../seams/seams.js';
+import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { maskingPolicy } from '../testing/masking-policy.js';
 import { exportWebRoot, gadget, startExportRig, widget } from '../testing/export-rig.js';
 import { plainRelationship } from '../testing/normalize-fixtures.js';
@@ -37,7 +38,7 @@ async function countingModel(): Promise<{ readonly server: Server; readonly url:
 interface RigOptions {
   readonly answer?: (call: ExecuteCall) => ExecuteOutcome | Promise<ExecuteOutcome> | undefined;
   readonly deny?: () => boolean;
-  readonly policyVersion?: () => string;
+  readonly grantsVersion?: () => number;
   /** The durable writer refuses the events of these actions. */
   readonly failDurable?: (action: string) => boolean;
   /** Changes the extension's routes before the application mounts them. */
@@ -52,6 +53,8 @@ interface RigOptions {
   readonly patterns?: readonly Readonly<Record<string, unknown>>[];
   /** A policy in place of the one that only allows or denies. */
   readonly policy?: PolicyProvider;
+  /** Who the application says a person is, and whom work that outlives a request reads again. */
+  readonly principals?: PrincipalResolver;
 }
 
 /** The real application with the real enterprise extension, the agent alone on (no provider, every AI feature off), over the real gate and a scripted source. */
@@ -77,7 +80,7 @@ async function agentRig(options: RigOptions = {}) {
   extension.attachDurableAudit?.(sink);
   const wrapped = extension.routeGroups.map((group) => ({ routes: group.routes.map((route) => options.wrapRoute?.(route) ?? route) }));
   const mounted = options.wrapRoute === undefined ? extension : new Proxy(extension, { get: (target, name) => (name === 'routeGroups' ? wrapped : Reflect.get(target, name, target)) });
-  const rig = await startExportRig({ extension: mounted, previewOn: true, directAudit: true, ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.patterns === undefined ? {} : { patterns: options.patterns }), ...(options.policy === undefined ? {} : { policy: options.policy }), ...(options.answer === undefined ? {} : { answer: options.answer }), ...(options.deny === undefined ? {} : { deny: options.deny }), ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }), ...(options.principalId === undefined ? {} : { principal: () => { const id = options.principalId?.(); return id === undefined ? {} : { id }; } }) });
+  const rig = await startExportRig({ extension: mounted, previewOn: true, directAudit: true, ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.patterns === undefined ? {} : { patterns: options.patterns }), ...(options.policy === undefined ? {} : { policy: options.policy }), ...(options.principals === undefined ? {} : { principals: options.principals }), ...(options.answer === undefined ? {} : { answer: options.answer }), ...(options.deny === undefined ? {} : { deny: options.deny }), ...(options.grantsVersion === undefined ? {} : { grantsVersion: options.grantsVersion }), ...(options.principalId === undefined ? {} : { principal: () => { const id = options.principalId?.(); return id === undefined ? {} : { id }; } }) });
   const investigation = await rig.open();
   const url = `/v1/agent/investigations/${investigation.id}/runs`;
   const start = (payload: unknown = { sourceId: SOURCE, selection: [W1] }, key: string | null = newKey(), id = investigation.id) =>
@@ -317,6 +320,26 @@ describe('a run reads through gate members built for the run, never the start re
   });
 });
 
+describe('a run of a person who changes while it works', () => {
+  it('stores nothing of the read under way, reads no more and ends for lost access once the person cannot act any more', async () => {
+    const held = heldReads();
+    let active = true;
+    const rig = await agentRig({ answer: held.answer, principals: { resolve: () => Promise.resolve(LOCAL_PRINCIPAL), current: () => Promise.resolve(active ? LOCAL_PRINCIPAL : undefined) } });
+    try {
+      const { runId } = (await rig.start()).json() as { runId: string };
+      await vi.waitFor(() => expect(rig.runs.rows.get(runId)?.summary.some((entry) => entry.state === 'running')).toBe(true));
+      active = false;
+      held.release();
+
+      await expect(rig.ended(runId)).resolves.toMatchObject({ state: 'cancelled', cause: 'access-lost' });
+      expect(rig.runs.rows.get(runId)?.entries).toEqual([]);
+      expect(rig.runReads().length).toBeLessThanOrEqual(1);
+    } finally {
+      await rig.stop();
+    }
+  });
+});
+
 describe('a start by a person the policy masks', () => {
   it.each([[{}], [{ mask: false }]])('that asks %j makes a masked run: its reads through the gate and its record carry the mask', async (asked) => {
     const scopes: boolean[] = [];
@@ -393,16 +416,24 @@ describe('a retried start never runs twice (failure cases first)', () => {
     await rig.stop();
   });
 
+  it('stores the version of the decision on the source with the run', async () => {
+    const rig = await agentRig({ grantsVersion: () => 4 });
+    const started = await rig.start();
+    expect(started.statusCode).toBe(200);
+    expect(rig.runs.rows.get(started.json<{ runId: string }>().runId)).toMatchObject({ policyVersion: 'investigator.g4.s0.m0' });
+    await rig.stop();
+  });
+
   it('keeps apart a replay after the investigation was lost (NOT_FOUND), after the source was lost (ACCESS_DENIED) and after the policy changed (CONFLICT), and runs nothing', async () => {
     const denied = { now: false };
-    const policy = { now: 'policy-1' };
-    const lostSource = await agentRig({ deny: () => denied.now, policyVersion: () => policy.now });
+    const policy = { now: 1 };
+    const lostSource = await agentRig({ deny: () => denied.now, grantsVersion: () => policy.now });
     const key = newKey();
     await lostSource.start(undefined, key);
     denied.now = true;
     expectRefusal(await lostSource.start(undefined, key), 403, 'ACCESS_DENIED', false);
     denied.now = false;
-    policy.now = 'policy-2';
+    policy.now = 2;
     expectRefusal(await lostSource.start(undefined, key), 409, 'CONFLICT', false);
     expect(lostSource.runCount()).toBe(1);
     await lostSource.stop();
@@ -678,11 +709,11 @@ describe('the result of a run', () => {
   };
 
   it('answers CONFLICT record-no-longer-valid, not retryable and with no other detail, once the policy changed, and NOT_FOUND for an unknown run', async () => {
-    let policy = 'policy-1';
-    const rig = await agentRig({ patterns: [PRESET], answer: sharedAnswer, policyVersion: () => policy });
+    let policy = 1;
+    const rig = await agentRig({ patterns: [PRESET], answer: sharedAnswer, grantsVersion: () => policy });
     const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
     await rig.ended(runId);
-    policy = 'policy-2';
+    policy = 2;
     const changed = await rig.rig.app.inject({ url: `${rig.url}/${runId}/result` });
     expectRefusal(changed, 409, 'CONFLICT', false, { reason: 'record-no-longer-valid' });
     expect(JSON.stringify(changed.json())).not.toMatch(/W-1|widget|Shared made/);

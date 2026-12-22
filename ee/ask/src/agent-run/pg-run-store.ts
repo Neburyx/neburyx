@@ -26,6 +26,7 @@ const APPEND = `UPDATE agent_runs SET steps = steps || $3::jsonb WHERE ${HELD} A
 const SET_LEADS = `UPDATE agent_runs SET leads = $3::jsonb WHERE ${HELD} AND closing_state IS NULL AND ${IN_PROGRESS} RETURNING id`;
 const RENEW = `UPDATE agent_runs SET lease_until = now() + $3::int * interval '1 millisecond' WHERE ${HELD} AND ${IN_PROGRESS} RETURNING id`;
 const CLAIM = `UPDATE agent_runs SET closing_state = $3, closing_cause = $4 WHERE ${HELD} AND closing_state IS NULL AND ${IN_PROGRESS} RETURNING id`;
+const AMEND = `UPDATE agent_runs SET closing_state = $3, closing_cause = $4 WHERE ${HELD} AND closing_state IS NOT NULL AND ${IN_PROGRESS} RETURNING id`;
 const FINALIZE = `UPDATE agent_runs SET state = $3, cause = $4, closing_state = NULL, closing_cause = NULL, ended_at = now(), expires_at = now() + $5::int * interval '1 millisecond',
   steps = CASE WHEN $6 THEN '[]'::jsonb ELSE steps END, leads = CASE WHEN $6 THEN NULL ELSE leads END, plan_version = CASE WHEN $6 THEN '' ELSE plan_version END,
   waited_ms = waited_ms + CASE WHEN wait_started_at IS NULL THEN 0 ELSE floor(extract(epoch FROM now() - wait_started_at) * 1000)::bigint END, wait_started_at = NULL, wait_expires_at = NULL, wait_id = NULL, wait_step_key = NULL, wait_tool = NULL, wait_position = NULL, wait_max_reads = NULL, wait_reads_left = NULL,
@@ -240,6 +241,7 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
     setLeads: (id, ownerId, leads) => changed(SET_LEADS, [id, ownerId, JSON.stringify(leads)]),
     renew: (id, ownerId) => changed(RENEW, [id, ownerId, LEASE_MS]),
     claimEnd: (id, ownerId, state, cause) => changed(CLAIM, [id, ownerId, state, cause ?? null]),
+    amendEnd: (id, ownerId, state, cause) => changed(AMEND, [id, ownerId, state, cause ?? null]),
     finalize: (id, ownerId, outcome) => changed(FINALIZE, [id, ownerId, outcome.state, outcome.cause ?? null, outcome.expiresInMs, outcome.clearRecord, outcome.usage.reads, outcome.usage.steps, outcome.usage.rows, outcome.usage.refusedSteps, outcome.usage.modelCalls, JSON.stringify(outcome.summary), outcome.usage.completedCalls]),
     enterWait: (id, ownerId, expiresInMs, wait) => changed(ENTER_WAIT, [id, ownerId, expiresInMs, wait.id, wait.stepKey, wait.tool ?? null, wait.position ?? null, wait.maxReads ?? null, wait.readsLeft]),
     leaveWait: (id, ownerId, mode, summary) => changed(LEAVE_WAIT, [id, ownerId, mode, summary === undefined ? null : JSON.stringify(summary)]),

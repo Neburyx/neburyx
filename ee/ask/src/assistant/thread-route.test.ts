@@ -8,7 +8,7 @@ const OTHER = '0192f000-0000-7000-8000-000000000002';
 const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
 const STORED: AuditSink = { record: () => Promise.resolve() };
 const turn = (over: Partial<AssistantThreadTurnWrite> = {}): AssistantThreadTurnWrite => ({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'ask', outcome: 'answered', questionHash: 'a'.repeat(64), intent: 'widgetById', entities: [{ role: 'id', ref: { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' } }], citationRefs: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }], steps: 1, modelRef: 'm', tokensIn: 5, runId: crypto.randomUUID(), ...over });
-const requestOf = (over: Partial<ExtensionRequest> = {}): ExtensionRequest => ({ principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 'tr-1', policyMasks: async () => false, investigation: { id: INVESTIGATION, sourceId: 'demo' }, signal: new AbortController().signal, audit: { record: () => Promise.resolve() }, askClassifier: { availability: () => ({ available: true }), classify: () => Promise.reject(new Error('unused')) }, caseSummarizer: { maxElements: 1, availability: () => ({ available: false, reason: 'off' }), renderForExport: () => ({ status: 'refused' }), summarize: () => Promise.reject(new Error('unused')), recordEarlyEnd: () => Promise.resolve() }, ...over });
+const requestOf = (over: Partial<ExtensionRequest> = {}): ExtensionRequest => ({ principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 'tr-1', policyMasks: async () => false, investigation: { id: INVESTIGATION, sourceId: 'demo' }, policyVersion: () => Promise.resolve('none'), signal: new AbortController().signal, audit: { record: () => Promise.resolve() }, askClassifier: { availability: () => ({ available: true }), classify: () => Promise.reject(new Error('unused')) }, caseSummarizer: { maxElements: 1, availability: () => ({ available: false, reason: 'off' }), renderForExport: () => ({ status: 'refused' }), summarize: () => Promise.reject(new Error('unused')), recordEarlyEnd: () => Promise.resolve() }, ...over });
 
 describe('the route that reads the thread of an investigation', () => {
   it.each([['says it masks', async () => true], ['cannot say', undefined]] as const)('withholds the counts of a turn written without the mask when the host %s', async (_case, policyMasks) => {
@@ -51,6 +51,25 @@ describe('the route that reads the thread of an investigation', () => {
     expect(items(await read({ mask: 'true' }, undefined))).toEqual([{ state: 'withheld' }, { state: 'withheld' }]);
     expect((await read({ mask: 'true' }, 'sv1:a')).turns[0]?.question).toBe('Who?');
     expect(createAssistantThreadRoute({ threads: () => store, limit: () => 100, logger: () => undefined, durable: () => STORED }).query?.safeParse({ mask: 'maybe' }).success).toBe(false);
+  });
+
+  it.each([
+    ['the decision it was made under', 'investigator.g2.s0.m0', 'investigator.g2.s0.m0', true],
+    ['another decision', 'investigator.g2.s0.m0', 'investigator.g3.s0.m0', false],
+    ['no recorded version, under a sign-in', undefined, 'investigator.g2.s0.m0', false],
+    ['a decision that cannot be asked', 'investigator.g2.s0.m0', undefined, false],
+    ['a turn of a person no sign-in resolved, once there is one', 'none', 'investigator.g2.s0.m0', false],
+    ['no recorded version, with no sign-in', undefined, 'none', true],
+    ['a recorded version, with no sign-in', 'investigator.g2.s0.m0', 'none', true],
+  ])('takes a turn as current for %s, or withholds it under the mask', async (_name, recorded, now, current) => {
+    const store = createMemoryAssistantThreadStore();
+    const answer = { blocks: [{ kind: 'sentences', items: [{ form: 'frozen', text: 'Fixed text.', cites: [] }] }] };
+    await store.append(turn({ question: 'Who?', maskOn: false, answer: answer as never, sensitivityVersion: 'sv1:a', ...(recorded === undefined ? {} : { policyVersion: recorded }) }), 0);
+    const route = createAssistantThreadRoute({ threads: () => store, limit: () => 100, logger: () => undefined, durable: () => STORED });
+    const request = requestOf({ query: { mask: 'true' }, sensitivityVersion: () => 'sv1:a', policyVersion: () => (now === undefined ? Promise.reject(new Error('down')) : Promise.resolve(now)) });
+    const [shown] = assistantThreadResponseSchema.parse(await route.handler(request)).turns;
+    expect(shown?.answer?.blocks[0]).toMatchObject({ kind: 'sentences', items: [{ item: current ? { state: 'text', text: 'Fixed text.' } : { state: 'withheld' } }] });
+    expect(shown).not.toHaveProperty('policyVersion');
   });
 
   it('treats a version that cannot be read as unknown: every item is withheld under the mask', async () => {

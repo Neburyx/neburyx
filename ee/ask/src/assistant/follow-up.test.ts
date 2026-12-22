@@ -209,7 +209,7 @@ describe('the context of a follow-up: how much of the thread, whose, and what a 
     const token = sealToken(keys, { investigationId: INVESTIGATION, generatedBy: PERSON, policyVersion: 'none', modelRef: 'm', promptId: 'case-summary', promptVersion: '1', sentences: [{ text: 'Account A-1 is listed.', cites: ['n1'] }], inputRefs: [{ key: 'n1', kind: 'entity', ref: ref('A-1') }], propertyValuesSent: false, runId: '0192f000-0000-7000-8000-0000000000aa', mask: false, wordListVersion: 2, templates: [{ storable: false, reason: 'unlisted-word' }] }, 1_800_000_000_000);
     const t = await follow(quiet, { settingsEnv: { [SETTING]: '2' }, summaryKeys: keys });
     await seed(t.threads, ...['i1', 'i2', 'i3', 'i4'].map((intent) => asked(intent)));
-    await t.send(FOLLOW_UP, { policyVersion: () => 'none' }, undefined, token);
+    await t.send(FOLLOW_UP, { policyVersion: () => Promise.resolve('none') }, undefined, token);
     const values = routerValues(t.rig, 0);
     expect(values).toContain('ask "i4"');
     expect(values).toContain('ask "i3"');

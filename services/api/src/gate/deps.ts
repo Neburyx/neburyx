@@ -1,3 +1,4 @@
+import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import type { Seams } from '../seams/seams.js';
 import type { ReferenceKeys } from '../reference/keys.js';
 import type { ReadExecutor } from './executor.js';
@@ -17,7 +18,8 @@ export interface GateDeps {
   readonly cursors: CursorCodec;
   /** The keys of the reference tokens of keyed entity types. */
   readonly references: ReferenceKeys;
-  readonly policyVersion: (sourceId: string) => string;
+  /** Given by a test only: the types a decision may then restrict. */
+  readonly declaredTypesOf?: DeclaredTypesOf | undefined;
   /** The identity of a source as the application holds it now (what an investigation records); absent, a read log entry names none. */
   readonly sourceIdentityHash?: (sourceId: string) => string;
   readonly redact: (items: readonly Item[], context: GateContext) => readonly Item[];

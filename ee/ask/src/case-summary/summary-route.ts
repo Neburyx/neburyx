@@ -1,4 +1,4 @@
-import { ExtensionRefusal, summaryRequestSchema, summaryResponseSchema, type CaseSummaryAuditDetail, type ExtensionRequest, type ExtensionRoute, type SummaryRequest, type SummaryResponse } from '@neburyx/contracts';
+import { ExtensionRefusal, summaryRequestSchema, summaryResponseSchema, type CaseSummaryAuditDetail, type ExtensionRequest, type ExtensionRoute, type SummaryRequest, type SummaryResponse, sourceVersionNow } from '@neburyx/contracts';
 import { gateClientOf } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { refusalFactsOf, refusalRowOf, type RefusalRecorder } from '../audit-refusal.js';
@@ -70,6 +70,14 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
       }
       const { readElements } = gateClientOf(request);
       if (readElements === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
+      // asked before the read: the draft is bound to the decision it started under, and without one nothing is read
+      const policyVersion = await sourceVersionNow(request, body.sourceId);
+      const unbound = async (): Promise<ExtensionRefusal> => {
+        await closeEarly(request, role, body, 'read-failed');
+        return new ExtensionRefusal({ code: 'ACCESS_DENIED' });
+      };
+      // a source the person may not read is left to the read, which refuses it as it always has and reads nothing
+      if (policyVersion === undefined && (await request.sourceReadable?.(body.sourceId).catch(() => undefined)) !== false) throw await unbound();
       let reading;
       try {
         reading = await readElements({ investigationId: body.investigationId, sourceId: body.sourceId, mask: body.mask === true }, refs);
@@ -77,8 +85,9 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
         await closeEarly(request, role, body, request.signal.aborted ? 'cancelled' : 'read-failed');
         throw error;
       }
+      if (policyVersion === undefined) throw await unbound();
       try {
-        return await caseSummarizer.summarize({ actorId: request.principalId, actorRole: role, traceId: request.traceId, policyVersion: request.policyVersion?.(body.sourceId) ?? 'none', request: body, reading }, request.signal);
+        return await caseSummarizer.summarize({ actorId: request.principalId, actorRole: role, traceId: request.traceId, policyVersion, request: body, reading }, request.signal);
       } catch (error) {
         if (isAuditUnavailableError(error)) {
           await options.refusals?.record({ facts: refusalFactsOf(error), closing: refusalRowOf(request, SUMMARY_CLOSING_ACTION, { sourceId: body.sourceId, ...auditInvestigationOf(body.investigationId) }) });

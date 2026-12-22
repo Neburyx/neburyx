@@ -193,7 +193,7 @@ describe('the stored form of an answer', () => {
       expect(JSON.stringify(itemsOf(stored))).not.toMatch(/Jordan|Maria/u);
       expect(approved(stored)).toBe(true);
       const turn = { id: '0192f000-0000-7000-8000-0000000000f2', seq: 1, at: '2026-11-18T10:00:00.000Z', route: 'ask' as const, outcome: 'answered' as const, citedElements: 2, steps: 0, stored: { maskOn: false, answer: stored?.answer, sensitivityVersion: 'sv1:a' } };
-      const read = presentThread({ turns: [turn], earlierTurns: 0, previousThreadClearedAt: null } as never, true, 'sv1:a', false);
+      const read = presentThread({ turns: [turn], earlierTurns: 0, previousThreadClearedAt: null } as never, true, 'sv1:a', false, 'none');
       expect(JSON.stringify(read)).not.toMatch(/Jordan|Maria/u);
     });
 

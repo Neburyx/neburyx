@@ -9,11 +9,14 @@ export const COMMUNITY_POLICY_VERSION = 'none';
 
 /**
  * `none` is the version of the policy that decides nothing. The version of a role policy is the inputs of its decision, written out: the person's role, then the version of their grants
- * (`viewer.g0`), which counts up from `g0` and never repeats. Two decisions with the same version were made from the same role and the same grants, so a role that changes and changes back
+ * (`viewer.g0`), which counts up from `g0` and never repeats. That is the version of a person; the version of a person on one source adds whether they hold the sensitive-properties grant there
+ * and whether what they read is masked (`viewer.g0.s0.m1`). The version is one person's: two decisions for one person with the same version were made from the same role and the same grants, so a role that changes and changes back
  * reads as the version it had and allows exactly what it allowed then. Two rules keep that true: every input of a decision is the role or the grants, and a change to what a role may do (the table of
  * capabilities of a role) is a change of the form of this text (a new prefix or a new pattern), because exports, evidence packs, checked lists and agent runs store the text and compare it later.
  */
-export const policyVersionSchema = z.string().regex(/^(none|(administrator|investigator|viewer)\.g(0|[1-9][0-9]*))$/);
+export const policyVersionSchema = z.string().regex(/^(none|(administrator|investigator|viewer)\.g(0|[1-9][0-9]*)(\.s[01]\.m[01])?)$/);
+/** The version of a signed-in person's decision on one source: the form a stored record of that decision states. */
+export const sourcePolicyVersionSchema = z.string().regex(/^(administrator|investigator|viewer)\.g(0|[1-9][0-9]*)\.s[01]\.m[01]$/);
 
 /** The header that says the answer's request was read under the policy's masking floor, with the value `policy`. */
 export const MASK_FLOOR_HEADER = 'x-neburyx-mask-floor';
@@ -87,4 +90,6 @@ export interface PolicyProvider {
   authorizeSource(request: SourceAuthorizationRequest): Promise<SourceDecision>;
   /** What the person may do, with no source in question: their capabilities, the sensitive-properties grant, the restricted types and the policy version. A provider without it is read as the Community policy, except that the person's `pii` values are masked. */
   decidePerson?(request: PersonAuthorizationRequest): Promise<PolicyDecision>;
+  /** What the person may do on one source: the decision of `decidePerson` with that source's grant, the sensitive-properties grant of the grant and the version of the person on the source. */
+  decideSource?(request: SourceAuthorizationRequest): Promise<PolicyDecision>;
 }

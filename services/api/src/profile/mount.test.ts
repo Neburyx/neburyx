@@ -74,6 +74,27 @@ describe('the person an extension route acts for', () => {
     await app.close();
   });
 
+  it('is lost to all the work of a request once it is lost to any of it, also when their access is put back', async () => {
+    const requests: ExtensionRequest[] = [];
+    let now = personOf('a1');
+    const { app } = await started(
+      extensionOf(async (request) => (requests.push(request), 'ok')),
+      { previewOn: true, app: { mapping, gate: testSourceGate(mapping).gate, seams: { ...communitySeams(), principals: { resolve: async () => personOf('a1'), current: async () => now } } } },
+    );
+    await app.inject({ url: URL_OF_ROUTE });
+    const work = () => requests[0]?.gateFor?.({ traceId: 'tr-later', signal: new AbortController().signal });
+    const [first, second] = [work(), work()];
+    await expect(first?.askSourceReadable?.('demo')).resolves.not.toBeInstanceOf(Error);
+
+    now = { ...personOf('a1'), role: 'viewer' };
+    await expect(first?.askSourceReadable?.('demo')).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    now = personOf('a1');
+
+    await expect(second?.askSourceReadable?.('demo')).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    await expect(work()?.askSourceReadable?.('demo')).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    await app.close();
+  });
+
   it('stays the one of the accepted request for its later work, with the trace and signal that work is given, while another request is in flight', async () => {
     seen.length = 0;
     const events: AuditEvent[] = [];

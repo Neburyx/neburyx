@@ -1,4 +1,4 @@
-import { ExtensionRefusal, copyToNotesParamsSchema, copyToNotesRequestSchema, copyToNotesResponseSchema, type AuditSink, type CopyToNotesResponse, type ExtensionRequest, type ExtensionRoute, withheldByPolicy } from '@neburyx/contracts';
+import { ExtensionRefusal, copyToNotesParamsSchema, copyToNotesRequestSchema, copyToNotesResponseSchema, type AuditSink, type CopyToNotesResponse, type ExtensionRequest, type ExtensionRoute, withheldByPolicy, sourceVersionNow } from '@neburyx/contracts';
 import { storeCopyAttempt } from './notes-delivery.js';
 import { NOTES_WORD_LIST_VERSION } from './notes-words.js';
 import { auditInvestigationOf } from './summarizer.js';
@@ -45,7 +45,9 @@ export function createCopyToNotesRoute(options: { readonly tokenKeys: () => Toke
       const { investigation, aiNotes } = request;
       if ((role !== 'administrator' && role !== 'investigator') || keys === undefined || investigation === undefined || aiNotes === undefined || !request.caseSummarizer.availability().available) throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
       const body = copyToNotesRequestSchema.parse(request.body);
-      const opened = openToken(keys, body.summaryToken, { investigationId: investigation.id, actorId: request.principalId, policyVersion: request.policyVersion?.(investigation.sourceId) ?? 'none', now: Date.now() });
+      const policyVersion = await sourceVersionNow(request, investigation.sourceId);
+      if (policyVersion === undefined) throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
+      const opened = openToken(keys, body.summaryToken, { investigationId: investigation.id, actorId: request.principalId, policyVersion, now: Date.now() });
       if (!opened.ok || opened.payload.wordListVersion !== NOTES_WORD_LIST_VERSION) throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
       const { payload } = opened;
       if (await withheldByPolicy(request, payload.mask)) throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
@@ -69,6 +71,8 @@ export function createCopyToNotesRoute(options: { readonly tokenKeys: () => Toke
             generatedAt: new Date(payload.generatedAt).toISOString(),
             wordListVersion: payload.wordListVersion,
             label: LABEL,
+            // without a sign-in there is no decision to keep, and the entry stays as an earlier release reads it
+            ...(policyVersion === 'none' ? {} : { policyVersion }),
             sentences: kept.map(({ template, index }) => ({ text: template.text, placeholders: template.placeholders, cites: [...new Set(payload.sentences[index]?.cites ?? [])].flatMap((key) => refOf(key) ?? []) })),
             inputRefs: [...payload.inputRefs],
           };

@@ -236,7 +236,7 @@ export function showRig(options: ShowOptions) {
       investigationReadable: async () => {
         if (options.unreadable !== undefined) throw options.unreadable;
       },
-      policyVersion: () => options.policyVersion ?? 'p1',
+      policyVersion: () => Promise.resolve(options.policyVersion ?? 'p1'),
       mappingVersion: () => options.mappingVersion ?? 'm1',
       readElements: async (scope: { mask: boolean }, refs: ElementRefs) => {
         reads.calls += 1;

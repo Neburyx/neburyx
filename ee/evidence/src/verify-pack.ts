@@ -1,5 +1,5 @@
 import { createHash, createPublicKey } from 'node:crypto';
-import { PACK_FILE_NAMES, PACK_FORMAT_VERSION, packManifestSchema, type PackManifest } from '@neburyx/contracts';
+import { PACK_FILE_NAMES, PACK_FORMAT_VERSIONS, packManifestSchema, type PackManifest } from '@neburyx/contracts';
 import { sha256Hex } from './checksums.js';
 import { PackKeyError, SIGNATURE_LENGTH, verifyPackSignature } from './signer.js';
 import { PackZipError, readZip, type ZipEntry } from './zip.js';
@@ -113,7 +113,7 @@ function readManifest(bytes: Uint8Array, present: ReadonlySet<string>, held: (na
   } catch {
     return { manifest: undefined, findings: [{ code: 'manifest-invalid', file: quoteName(PACK_FILE_NAMES.manifest) }] };
   }
-  if (typeof parsed === 'object' && parsed !== null && 'formatVersion' in parsed && parsed.formatVersion !== PACK_FORMAT_VERSION) {
+  if (typeof parsed === 'object' && parsed !== null && 'formatVersion' in parsed && !PACK_FORMAT_VERSIONS.some((known) => known === parsed.formatVersion)) {
     return { manifest: undefined, findings: [{ code: 'format-version-unsupported', file: quoteName(PACK_FILE_NAMES.manifest) }] };
   }
   const result = packManifestSchema.safeParse(parsed);

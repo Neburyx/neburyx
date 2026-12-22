@@ -23,7 +23,8 @@ Applies to every paged list backed by the application database: investigations (
 - `GET /v1/watchlists` returns every approved watchlist in one response (`items`), ordered by list ID, with no paging and no query parameters (any is `INVALID_REQUEST`): the lists come from the operator's files, are read once at start and are few (at most 16). Each item has the list ID, version, provenance, the SHA-256 of its file and an exact entry count, and never an entry.
 - A limit above 100 is refused with `QUERY_BUDGET_EXCEEDED` (and the maximum in `details.maxPage`), never clamped. A limit that
   is not a positive integer is `INVALID_REQUEST`. A request for more hops than the lower of the source's `max_hops` and the template's maximum is refused the same way, with the cap in `details.maxHops`. A cursor that is invalid, altered, expired, or whose binding (user, route,
-  source, policy version, sort or filters) does not match the request is `CURSOR_INVALIDATED`.
+  source, policy version, sort or filters) does not match the request is `CURSOR_INVALIDATED`. A request that is not well
+  formed, or that the person may no longer make, is refused as that before its cursor is judged.
 
 ## Search
 

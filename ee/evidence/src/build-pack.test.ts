@@ -2,7 +2,7 @@ import { PACK_NOTICE, packManifestSchema } from '@neburyx/contracts';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PackBuildError, type BuiltPack, type PackInput } from './build-pack.js';
 import { sha256Hex } from './checksums.js';
-import { buildSigned, input, node, query } from './testing/pack-fixtures.js';
+import { buildSigned, input, node, query, testSigner } from './testing/pack-fixtures.js';
 import { readPack } from './read-pack.js';
 
 const joined = (chunks: readonly Uint8Array[]): Buffer => Buffer.concat(chunks);
@@ -18,6 +18,10 @@ describe('building a pack', () => {
 
   it('holds the six files of the layout, each once', () => {
     expect(files.map((file) => file.name)).toEqual(['manifest.json', 'elements.jsonl', 'evidence.jsonl', 'queries.jsonl', 'SHA256SUMS', 'SHA256SUMS.sig']);
+  });
+
+  it('writes a manifest of format 1 byte for byte as a pack without a sign-in has always had it', () => {
+    expect(bytesOf('manifest.json').toString('utf8')).toBe(`{"absent":[{"path":"view.png","reason":"not-drawn"}],"captureWindow":{"from":"2026-12-09T10:00:00Z","to":"2026-12-09T10:00:05Z"},"capturedAtUtc":"2026-12-09T10:00:00Z","completeness":{"partial":false,"unavailableEvidenceRefs":[]},"counts":{"edges":1,"evidenceRefs":2,"nodes":2},"formatVersion":1,"generator":{"neburyxVersion":"0.2.0"},"investigationId":"inv-1","notice":"Not a legal archive. Immutability does not make a pack legal evidence. Chain of custody and retention follow customer policy.","objects":[{"mediaType":"application/x-ndjson","path":"elements.jsonl"},{"mediaType":"application/x-ndjson","path":"evidence.jsonl"},{"mediaType":"application/x-ndjson","path":"queries.jsonl"}],"packId":"pack-1","policy":{"principalRef":"principal-1","redactionProfile":"investigator","version":7},"retention":{"class":"customer-default","legalHold":false},"signingKeyId":"${testSigner.keyId}","sourceId":"alpha","sourceReadContext":{"bookmarks":["bm-1"],"database":"neo4j","serverVersion":"5.26.0"}}\n`);
   });
 
   it('adds view.png when the picture is given, and lists it in the sums', async () => {

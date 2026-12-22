@@ -230,16 +230,14 @@ describe.each(['summary', 'download'] as const)('the refusals of the %s route, w
     await rig.stop();
   });
 
-  it('answers ACCESS_DENIED when the policy version is not the one the pack was captured under, with the same text compared and not a number', async () => {
-    let version = '7';
-    const { rig, read, refusals, fileReads } = await started({ rig: { policyVersion: () => version } });
+  it('answers ACCESS_DENIED when the policy version is not the one the pack was captured under', async () => {
+    let version = 7;
+    const { rig, read, refusals, fileReads } = await started({ rig: { grantsVersion: () => version } });
     expect((await read()).statusCode).toBe(200);
-    version = '8';
+    version = 8;
     const response = await read();
     expect(response.statusCode).toBe(403);
     expect(errorOf(response).details).toEqual({ reason: 'pack-access-changed' });
-    version = '7.0';
-    expect((await read()).statusCode).toBe(403);
     expect(fileReads()).toBe(1);
     expect((await refusals())[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'policy-version' } } });
     await rig.stop();

@@ -11947,7 +11947,10 @@
             "properties": {
               "formatVersion": {
                 "type": "number",
-                "const": 1
+                "enum": [
+                  1,
+                  2
+                ]
               },
               "signingKeyId": {
                 "type": "string",

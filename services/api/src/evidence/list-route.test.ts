@@ -14,6 +14,7 @@ interface Setup {
   readonly role?: 'administrator' | 'investigator' | 'viewer';
   readonly retentionDays?: number;
   readonly denied?: { value: boolean };
+  readonly grantsVersion?: () => number;
 }
 
 async function started(setup: Setup = {}) {
@@ -31,7 +32,7 @@ async function started(setup: Setup = {}) {
     routeGroups: [{ routes: [createCaptureRoute({ current, audit: () => audit }), ...createListRoutes({ current: () => (setup.unavailable === undefined ? { ready: true, store } : { ready: false, reason: setup.unavailable }), retentionDays: () => setup.retentionDays })] }],
   };
   const role = { value: 'investigator' as 'administrator' | 'investigator' | 'viewer' };
-  const rig = await startExportRig({ extension, principal: () => ({ role: role.value }), ...(setup.denied === undefined ? {} : { deny: () => setup.denied?.value === true }) });
+  const rig = await startExportRig({ extension, principal: () => ({ role: role.value }), ...(setup.denied === undefined ? {} : { deny: () => setup.denied?.value === true }), ...(setup.grantsVersion === undefined ? {} : { grantsVersion: setup.grantsVersion }) });
   let sequence = 0;
   const capture = async (id: string) => {
     sequence += 1;
@@ -90,6 +91,23 @@ describe('the lists of evidence packs', () => {
     expect([bad.statusCode, errorOf(bad).code]).toEqual([409, 'CURSOR_INVALIDATED']);
     const other = await list(`?limit=2&cursor=${encodeURIComponent(page.nextCursor ?? '')}`, one.id);
     expect(other.statusCode).toBe(409);
+    await rig.stop();
+  });
+
+  it.each([
+    ['the list of all', false],
+    ['the list of one investigation', true],
+  ])('refuses the cursor of %s once the person\'s access changed, and gives the next page until then', async (_name, scoped) => {
+    const version = { value: 1 };
+    const { rig, capture, list } = await started({ grantsVersion: () => version.value });
+    const one = await rig.open();
+    await capture(one.id);
+    await capture(one.id);
+    const id = scoped ? one.id : undefined;
+    const next = `?limit=1&cursor=${encodeURIComponent(bodyOf(await list('?limit=1', id)).nextCursor ?? '')}`;
+    expect((await list(next, id)).statusCode).toBe(200);
+    version.value = 2;
+    expect(errorOf(await list(next, id)).code).toBe('CURSOR_INVALIDATED');
     await rig.stop();
   });
 

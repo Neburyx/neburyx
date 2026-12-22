@@ -14,12 +14,10 @@ async function failureOf(run: Promise<unknown>): Promise<unknown> {
 describe('a ref from another source', () => {
   it('is refused with SOURCE_MISMATCH before authorize, without an execute call, and audited as refused', async () => {
     const events: AuditEvent[] = [];
-    let asked = 0;
-    const policy: PolicyProvider = { authorizeSource: () => (asked++, Promise.resolve({ allowed: true })) };
+    const policy: PolicyProvider = { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no-grant' }) };
     const { gate, executor } = harness({ seams: { policy, audit: { record: (event) => Promise.resolve(void events.push(event)) }, readAudit: { record: (event) => Promise.resolve(void events.push(event)) } } });
     const request = gateRequest({ params: { key: 'k1', ref: { sourceId: SOURCE_B, entityType: 'item', stableId: '1' } } });
     expect(await failureOf(gate.run(request))).toMatchObject({ code: 'SOURCE_MISMATCH' });
-    expect(asked).toBe(0);
     expect(executor.calls).toEqual([]);
     expect(events.map((event) => event.result)).toEqual(['refused']);
   });

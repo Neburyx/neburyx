@@ -1,13 +1,16 @@
 import { rmSync } from 'node:fs';
+import { communityDecision } from '@neburyx/contracts';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import type { ExecuteOutcome } from '../gate/executor.js';
+import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import { createLogger } from '../logger.js';
 import { communitySeams } from '../seams/community-seams.js';
-import type { AuditEvent, Seams } from '../seams/seams.js';
+import type { AuditEvent, PolicyProvider, Principal, Seams } from '../seams/seams.js';
 import { createUsabilityRecord, type VerdictCheck } from '../source-test/usability.js';
 import { memoryAppStore } from '../testing/app-store.js';
-import { TestExecutor } from '../testing/gate.js';
+import { LOCAL_PRINCIPAL, TestExecutor } from '../testing/gate.js';
 import { mappingOf, sourceWith } from '../testing/gate-fixtures.js';
 import { withOnlineIndexes } from '../testing/search-fixtures.js';
 import { testSourceGate } from '../testing/source-gate.js';
@@ -204,6 +207,81 @@ describe('the degree preview cache in the endpoint', () => {
     fail = false;
     expect((await post(app, body())).statusCode).toBe(200);
     expect(executor.calls.filter((call) => call.templateId.startsWith('degree-preview'))).toHaveLength(2);
+    await app.close();
+  });
+});
+
+describe('a cached preview and the decision it was read under', () => {
+  type Grants = NonNullable<Principal['grants']>;
+  const grant = (viewSensitive: boolean): Grants => [{ sourceId: 'alpha', viewSensitive }];
+  const personOf = (over: Partial<Principal> = {}): Principal => ({ ...LOCAL_PRINCIPAL, role: 'administrator', grantsVersion: 1, grants: grant(true), ...over });
+
+  async function underRoles(options: { readonly policy?: PolicyProvider; readonly declaredTypesOf?: DeclaredTypesOf } = {}) {
+    const [source] = mapping.sources;
+    if (source === undefined) throw new Error('the mapping has no source');
+    const record = createUsabilityRecord();
+    record.observe(CHECK);
+    const who = { person: personOf() };
+    const seams: Seams = { ...communitySeams(), policy: options.policy ?? createRolePolicy(), principals: { resolve: () => Promise.resolve(who.person) } };
+    const executor = new TestExecutor(withOnlineIndexes(source, (): Promise<ExecuteOutcome> => Promise.resolve({ status: 'rows', rows: [{ c0: 1, c1: 2, c2: 3 }] })));
+    const parts = testSourceGate(mapping, { executor, seams, declaredTypesOf: options.declaredTypesOf });
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, degreeVerdicts: record, declaredTypesOf: options.declaredTypesOf });
+    const reads = () => executor.calls.filter((call) => call.templateId.startsWith('degree-preview')).length;
+    const preview = async () => (await post(app, body())).statusCode;
+    const coverage = () => app.inject({ method: 'POST', url: '/v1/graph/coverage', payload: { sourceId: 'alpha', entities: [{ ref: { sourceId: 'alpha', ...body().ref }, loadedRelationships: 0, loadedQuality: 'exact' }], mask: false } });
+    const uncounted = async () => (await coverage()).json<{ uncounted: number }>().uncounted;
+    return { app, who, reads, preview, coverage, uncounted };
+  }
+
+  it.each([
+    ['the role changed', personOf({ role: 'investigator' })],
+    ['a grant changed', personOf({ grantsVersion: 2 })],
+    ['the sensitive-properties grant of the source was taken away', personOf({ role: 'investigator', grantsVersion: 2, grants: grant(false) })],
+  ])('is not counted by coverage, nor served again, once %s', async (_name, after) => {
+    const { app, who, reads, preview, uncounted } = await underRoles();
+    expect(await preview()).toBe(200);
+    expect(await uncounted()).toBe(0);
+    who.person = after;
+    expect(await uncounted()).toBe(1);
+    expect(await preview()).toBe(200);
+    expect(reads()).toBe(2);
+    expect(await uncounted()).toBe(0);
+    await app.close();
+  });
+
+  it('is not served to another person with less access', async () => {
+    const { app, who, reads, preview } = await underRoles();
+    expect(await preview()).toBe(200);
+    who.person = personOf({ id: '0192f000-0000-7000-8000-0000000000b0', role: 'investigator', grants: grant(false) });
+    expect(await preview()).toBe(200);
+    expect(reads()).toBe(2);
+    await app.close();
+  });
+
+  it('is neither served nor counted, and nothing is read, once the grant on the source is removed', async () => {
+    const { app, who, reads, preview, coverage } = await underRoles();
+    expect(await preview()).toBe(200);
+    who.person = personOf({ role: 'investigator', grantsVersion: 2, grants: [] });
+    expect(await preview()).toBe(404);
+    expect((await coverage()).statusCode).toBe(404);
+    expect(reads()).toBe(1);
+    await app.close();
+  });
+
+  it('is neither stored nor served while the decision restricts a type, which only a test policy does', async () => {
+    const roles = createRolePolicy();
+    const restricted: PolicyProvider = {
+      ...roles,
+      decideSource: async (asked) => {
+        const decision = (await roles.decideSource?.(asked)) ?? communityDecision();
+        return decision.allowed ? { ...decision, restrictedRelationshipTypes: ['KNOWS'] } : decision;
+      },
+    };
+    const { app, reads, preview, uncounted } = await underRoles({ policy: restricted, declaredTypesOf: () => ({ entityTypes: new Set(), relationshipTypes: new Set(['KNOWS']) }) });
+    expect(await preview()).toBe(200);
+    expect(await preview()).toBe(200);
+    expect(reads()).toBe(2);
+    expect(await uncounted()).toBe(1);
     await app.close();
   });
 });

@@ -60,7 +60,7 @@ async function withStore<T>(database: TestDatabase, work: (store: AssistantThrea
 }
 
 const count = async (database: TestDatabase, table: string, where = 'true'): Promise<number> => Number((await rows(database.ownerUrl, `SELECT count(*)::int AS n FROM ${table} WHERE ${where}`))[0]?.['n']);
-const ALLOWED_TURN_COLUMNS = ['id', 'thread_id', 'seq', 'at', 'route', 'outcome', 'cause', 'question_hash', 'intent', 'template_id', 'entities', 'citation_refs', 'steps', 'model_ref', 'prompt_version', 'tokens_in', 'tokens_out', 'run_id', 'question_text', 'mask_on', 'answer', 'sensitivity_version'];
+const ALLOWED_TURN_COLUMNS = ['id', 'thread_id', 'seq', 'at', 'route', 'outcome', 'cause', 'question_hash', 'intent', 'template_id', 'entities', 'citation_refs', 'steps', 'model_ref', 'prompt_version', 'tokens_in', 'tokens_out', 'run_id', 'question_text', 'mask_on', 'answer', 'sensitivity_version', 'policy_version'];
 const TEXT_TABLES = ['assistant_threads', 'assistant_turns', 'assistant_investigation_epochs', 'assistant_thread_clears', 'assistant_thread_person_epochs'];
 const ALLOWED_COLUMNS: Readonly<Record<string, readonly string[]>> = { assistant_threads: ['id', 'investigation_id', 'user_id', 'created_at', 'last_turn_at'], assistant_turns: ALLOWED_TURN_COLUMNS, assistant_investigation_epochs: ['investigation_id', 'epoch'], assistant_thread_clears: ['investigation_id', 'user_id', 'cleared_at'], assistant_thread_person_epochs: ['investigation_id', 'user_id', 'epoch'] };
 
@@ -88,9 +88,19 @@ describe('the thread tables of the assistant', () => {
   it('have the columns of the decisions, and the text only in the four columns of 0013', async () => {
     const database = await seeded();
     expect(await columnsOf(database, 'assistant_threads')).toEqual(['id', 'investigation_id', 'user_id', 'created_at', 'last_turn_at']);
-    expect(await columnsOf(database, 'assistant_turns')).toEqual(['id', 'thread_id', 'seq', 'at', 'route', 'outcome', 'cause', 'question_hash', 'intent', 'template_id', 'entities', 'citation_refs', 'steps', 'model_ref', 'prompt_version', 'tokens_in', 'tokens_out', 'run_id', 'question_text', 'mask_on', 'answer', 'sensitivity_version']);
+    expect(await columnsOf(database, 'assistant_turns')).toEqual(['id', 'thread_id', 'seq', 'at', 'route', 'outcome', 'cause', 'question_hash', 'intent', 'template_id', 'entities', 'citation_refs', 'steps', 'model_ref', 'prompt_version', 'tokens_in', 'tokens_out', 'run_id', 'question_text', 'mask_on', 'answer', 'sensitivity_version', 'policy_version']);
     expect(await columnsOf(database, 'assistant_investigation_epochs')).toEqual(['investigation_id', 'epoch']);
     expect(await columnsOf(database, 'assistant_thread_clears')).toEqual(['investigation_id', 'user_id', 'cleared_at']);
+  });
+
+  it('keep the policy version a turn was made under, and none for a turn stored without one, as the previous image stores it', async () => {
+    const database = await seeded();
+    await withStore(database, async (store) => {
+      expect(await store.append(turn({ question: 'Which accounts?', maskOn: true, policyVersion: 'investigator.g2.s0.m0' }), 0)).toBe('stored');
+      expect(await store.append(turn(), 0)).toBe('stored');
+      expect((await store.read(FIRST, OWNER, 10)).turns.map((read) => read.stored?.policyVersion)).toEqual(['investigator.g2.s0.m0', undefined]);
+    });
+    expect(await count(database, 'assistant_turns', 'policy_version IS NULL')).toBe(1);
   });
 
   it('cascade: turns with their thread, threads with their investigation, and one thread a person in an investigation', async () => {

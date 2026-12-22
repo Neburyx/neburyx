@@ -56,8 +56,8 @@ const fileOf = async (rig: ExportRig, response: { json(): unknown }) => {
   return JSON.parse(bytes.toString('utf8')) as unknown;
 };
 
-async function rigOf(options: { readonly previewOn?: boolean; readonly available?: boolean; readonly widgets?: string[]; readonly policyVersion?: () => string } = {}) {
-  const rig = await startExportRig({ extension: { name: 'summary', routeGroups: [] }, previewOn: options.previewOn ?? true, caseSummarizer: summarizer(options.available === undefined ? {} : { available: options.available }), widgets: options.widgets ?? ['W-1', 'W-2'], ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }) });
+async function rigOf(options: { readonly previewOn?: boolean; readonly available?: boolean; readonly widgets?: string[]; readonly grantsVersion?: () => number } = {}) {
+  const rig = await startExportRig({ extension: { name: 'summary', routeGroups: [] }, previewOn: options.previewOn ?? true, caseSummarizer: summarizer(options.available === undefined ? {} : { available: options.available }), widgets: options.widgets ?? ['W-1', 'W-2'], ...(options.grantsVersion === undefined ? {} : { grantsVersion: options.grantsVersion }) });
   const investigation = await rig.open();
   return { rig, id: investigation.id };
 }
@@ -208,10 +208,11 @@ describe('the summary in a CSV export, the absence everywhere else, the audit an
   });
 
   it('refuses a token sealed under the policy version of before a change', async () => {
-    let version = 'none';
-    const { rig, id } = await rigOf({ policyVersion: () => version });
-    const token = tokenOf(id);
-    version = 'p-changed';
+    let version = 1;
+    const { rig, id } = await rigOf({ grantsVersion: () => version });
+    const token = tokenOf(id, { policyVersion: 'investigator.g1.s0.m0' });
+    expect((await rig.create(id, { ...two, summaryToken: token })).statusCode).toBe(201);
+    version = 2;
     expect((await rig.create(id, { ...two, summaryToken: token })).statusCode).toBe(403);
     await rig.stop();
   });
@@ -232,9 +233,8 @@ describe('the summary of an export is never less masked than the file', () => {
       files: rig.files,
       reader: { read: (call) => (asked.push(call), Promise.resolve(served)) },
       mapping: rig.mapping,
-      access: { require: () => Promise.resolve(), admit: () => undefined, readable: () => Promise.resolve([]) },
+      access: { require: () => Promise.resolve('none'), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },
       policy: { authorizeSource: () => Promise.resolve({ allowed: true }) },
-      policyVersion: () => 'none',
       audit: { record: () => Promise.resolve() },
       refusalAudit: { record: () => Promise.resolve() },
       logger: { warn: () => undefined },

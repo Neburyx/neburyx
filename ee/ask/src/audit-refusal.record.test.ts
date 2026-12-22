@@ -157,6 +157,7 @@ async function summaryRoute(k: ReturnType<typeof kept>, writerDown: boolean, usa
     previewOn: true,
     audit: { record: async () => undefined },
     caseSummarizer,
+    policyVersion: () => Promise.resolve('none'),
     signal: new AbortController().signal,
     readElements: async () => ({ nodes: [node], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 }),
     body,

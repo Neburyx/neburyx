@@ -1,6 +1,6 @@
 import { edgeRefSegmentOf, parseEdgeRefSegment, type CapturedEdgeEvidence, type CapturedView } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { assemblePack, policyVersionNumber, REDACTION_PROFILE, type PackAssemblyInput } from './assemble-pack.js';
+import { assemblePack, statedPolicyVersion, REDACTION_PROFILE, type PackAssemblyInput } from './assemble-pack.js';
 import { PackBuildError } from './build-pack.js';
 import { readPack } from './read-pack.js';
 import { buildSigned, edge, input as packInput, node, testPublicKeyPem, testSigner } from './testing/pack-fixtures.js';
@@ -240,12 +240,26 @@ describe('assembling the pack of a capture', () => {
     expect(built.manifest.sourceReadContext).toEqual({ database: 'graph-db', serverVersion: 'unknown', bookmarks: [] });
   });
 
-  it('maps a policy version that is not a whole number to 0, and fails on a template version that is not one, building nothing', async () => {
-    expect(policyVersionNumber('none')).toBe(0);
-    expect(policyVersionNumber('12')).toBe(12);
-    expect(policyVersionNumber('1.5')).toBe(0);
+  it('states none as 0 and a whole number as itself, and builds nothing on a version no decision gives or a template version that is not a number', async () => {
+    expect(statedPolicyVersion('none')).toBe(0);
+    expect(statedPolicyVersion('12')).toBe(12);
+    for (const malformed of ['1.5', '', 'investigator.g4', 'investigator.g04.s0.m1']) {
+      await expect(assemblePack(input({ policyVersion: malformed }), testSigner)).rejects.toBeInstanceOf(PackBuildError);
+    }
     expect((await assemblePack(input({ policyVersion: 'none' }), testSigner)).manifest.policy.version).toBe(0);
     await expect(assemblePack(input({ view: view({ reads: [{ ...firstRead, templateVersion: 'v1' }] }) }), testSigner)).rejects.toBeInstanceOf(PackBuildError);
+  });
+
+  it('states the version of a signed-in person\'s decision on the source in a manifest of format 2 that verifies', async () => {
+    const built = await assemblePack(input({ policyVersion: 'investigator.g4.s0.m1' }), testSigner);
+    expect(built.manifest).toMatchObject({ formatVersion: 2, policy: { version: 'investigator.g4.s0.m1' } });
+    expect(verifyPack(Buffer.concat(built.chunks), testPublicKeyPem)).toMatchObject({ ok: true });
+  });
+
+  it('states none as 0 in a manifest of format 1', async () => {
+    const built = await assemblePack(input({ policyVersion: 'none' }), testSigner);
+    expect(built.manifest).toMatchObject({ formatVersion: 1, policy: { version: 0 } });
+    expect(verifyPack(Buffer.concat(built.chunks), testPublicKeyPem)).toMatchObject({ ok: true });
   });
 
   it('never carries the principal id or key text: the reference is what it was given', async () => {

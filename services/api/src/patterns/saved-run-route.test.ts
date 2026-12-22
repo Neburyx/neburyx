@@ -213,11 +213,11 @@ describe('an idempotent saved run', () => {
     expect({ status: denied.statusCode, code: codeOf(denied) }).toEqual({ status: 403, code: 'ACCESS_DENIED' });
     await gone.app.close();
     await after.app.close();
-    let version = 'one';
-    const changed = await started({ policyVersion: () => version });
+    let version = 1;
+    const changed = await started({ grantsVersion: () => version });
     const changedId = await saved(changed);
     expect((await post(changed, changedId, { anchor: ANCHOR })).statusCode).toBe(200);
-    version = 'two';
+    version = 2;
     expect(codeOf(await post(changed, changedId, { anchor: ANCHOR }))).toBe('CONFLICT');
     await changed.app.close();
   });

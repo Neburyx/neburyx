@@ -15,7 +15,7 @@ const EXACT = { value: 0, quality: 'exact', scope: 'coverage' } as const;
 const refs = { entities: [ref('W-1')], edges: [], aggregates: [], derived: [] };
 const scope = { investigationId: 'i', sourceId: 'demo', mask: true };
 const reader = (read: ShownReader['read']) => ({ read });
-const access = (counts: unknown[] = []) => ({ require: async (call: unknown) => void counts.push(call) });
+const access = (counts: unknown[] = []) => ({ require: (call: unknown) => (counts.push(call), Promise.resolve('none')) });
 
 describe('the reader of the elements of a view', () => {
   it('counts the click once against the rate of the person on the source, before it reads', async () => {

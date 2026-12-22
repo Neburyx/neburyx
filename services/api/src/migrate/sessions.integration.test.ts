@@ -213,6 +213,21 @@ describe('looking a session up', () => {
     await expect(store.lookup(disabled)).resolves.toBeUndefined();
   });
 
+  it('reads an active person again by ID, with the role and grants of that moment and no session needed, and nobody once disabled or unknown', async () => {
+    const store = storeWith();
+
+    await expect(store.personNow(ALICE)).resolves.toEqual({ id: ALICE, displayName: 'Alice', role: 'investigator', grantsVersion: 0, grants: [] });
+
+    await rows(database.ownerUrl, `UPDATE users SET role = 'viewer', grants_version = 3 WHERE id = '${ALICE}'`);
+    await rows(database.ownerUrl, `INSERT INTO sources (id, alias, connector, uri, database, secret_ref, config_hash, identity_hash) VALUES ('claims', 'claims', 'neo4j', 'bolt://x', 'neo4j', 'a:b', 'h', 'i')`);
+    await rows(database.ownerUrl, `INSERT INTO source_grants (user_id, source_id, view_sensitive, granted_by) VALUES ('${ALICE}', 'claims', true, '${BEA}')`);
+    await expect(store.personNow(ALICE)).resolves.toEqual({ id: ALICE, displayName: 'Alice', role: 'viewer', grantsVersion: 3, grants: [{ sourceId: 'claims', viewSensitive: true }] });
+
+    await disable(ALICE);
+    await expect(store.personNow(ALICE)).resolves.toBeUndefined();
+    await expect(store.personNow('0192f000-0000-7000-8000-0000000000ff')).resolves.toBeUndefined();
+  });
+
   it('fails rather than answering when the database cannot be reached', async () => {
     const broken = new pg.Pool({ connectionString: 'postgres://nobody:none@127.0.0.1:1/none', connectionTimeoutMillis: 500 });
     const store = storeWith({ pool: broken });

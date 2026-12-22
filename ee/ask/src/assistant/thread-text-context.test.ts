@@ -31,7 +31,7 @@ const gate = (titles: Record<string, string>, properties: Record<string, readonl
     },
   };
 };
-const textOf = (thread: AssistantThreadRead, mask: boolean, g: Gate, maxTokens = 10_000, version: string | null = VERSION) => threadTextContext({ thread: presentThread(thread, mask, version ?? undefined, false), sourceId: 'demo', maxTokens, read: g.read });
+const textOf = (thread: AssistantThreadRead, mask: boolean, g: Gate, maxTokens = 10_000, version: string | null = VERSION) => threadTextContext({ thread: presentThread(thread, mask, version ?? undefined, false, 'none'), sourceId: 'demo', maxTokens, read: g.read });
 
 describe('the stored text given to the loop', () => {
   it('gives nothing for a thread with no turn, or no text of any turn, and reads no element', async () => {

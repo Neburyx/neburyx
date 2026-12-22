@@ -35,6 +35,11 @@ describe('the policy decision', () => {
     for (const version of ['viewer.g00', 'viewer.g-1', 'viewer.g01', 'viewer.g1.g1', 'viewer.g1 ']) expect(policyVersionSchema.safeParse(version).success, version).toBe(false);
   });
 
+  it('accepts the version of a person on one source, with the sensitive-properties grant and the masking, and no other form', () => {
+    for (const version of ['viewer.g0.s0.m1', 'investigator.g3.s1.m0', 'administrator.g12.s1.m1']) expect(policyVersionSchema.safeParse(version).success, version).toBe(true);
+    for (const version of ['viewer.g0.s0', 'viewer.g0.m1', 'viewer.g0.s2.m0', 'viewer.g0.m1.s0', 'viewer.g0.s0.m1.r1', 'none.s0.m0']) expect(policyVersionSchema.safeParse(version).success, version).toBe(false);
+  });
+
   it('refuses a role policy that answers with the Community version', () => {
     expect(rolePolicyDecisionSchema.safeParse(communityDecision()).success).toBe(false);
     expect(rolePolicyDecisionSchema.safeParse(allowed).success).toBe(true);

@@ -5,7 +5,6 @@ import type { OwnedViewStore } from '../db/views-list-repository.js';
 import { AppError } from '../errors.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
 import type { Principal } from '../seams/seams.js';
-import { COMMUNITY_POLICY_VERSION } from './draft.js';
 import type { SourceAccess } from './source-access.js';
 import type { StoredReferences } from './stored-references.js';
 
@@ -31,10 +30,11 @@ export function createOwnedViewService(deps: OwnedViewServiceDeps): OwnedViewSer
     async list({ principal, limit, cursor }) {
       if (limit !== undefined && limit < 1) throw new AppError('INVALID_REQUEST');
       if (limit !== undefined && limit > MAX_VIEW_PAGE) throw new AppError('QUERY_BUDGET_EXCEEDED', { maxPage: MAX_VIEW_PAGE });
-      const binding: CursorBinding = { source: null, principal: principal.id, policyVersion: COMMUNITY_POLICY_VERSION, filterHash: '', sort: LIST_SORT, target: LIST_TARGET, targetVersion: '1' };
+      const access = await deps.access.list({ principal, sourceIds: await deps.store.readLibrary((reader) => reader.listInvestigationSourceIds(principal.id)) });
+      const binding: CursorBinding = { source: null, principal: principal.id, policyVersion: access.version, filterHash: '', sort: LIST_SORT, target: LIST_TARGET, targetVersion: '1' };
       const position = cursor === undefined ? undefined : positionSchema.safeParse(deps.cursors.verify(cursor, binding));
       if (position !== undefined && !position.success) throw new AppError('CURSOR_INVALIDATED');
-      const sourceIds = await deps.access.readable({ principal, sourceIds: await deps.store.readLibrary((reader) => reader.listInvestigationSourceIds(principal.id)) });
+      const { sourceIds } = access;
       const result = await deps.store.listOwnedViews({ ownerId: principal.id, sourceIds, limit: limit ?? DEFAULT_VIEW_PAGE, after: position?.data });
       return {
         items: result.items.map((view) => ({

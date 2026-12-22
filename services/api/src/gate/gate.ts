@@ -2,8 +2,10 @@ import { AppError, detailsOf, RequestCancelled } from '../errors.js';
 import { makeToken } from '../reference/token.js';
 import { mapPositionReferences } from './cursor/references.js';
 import { AdapterError } from '../sources/errors.js';
-import type { AuditDetail } from '@neburyx/contracts';
-import { personDecisionOf, readAuditOf, type AuditEvent, type ReadRole } from '../seams/seams.js';
+import { COMMUNITY_POLICY_VERSION, type AuditDetail, type PolicyDecision } from '@neburyx/contracts';
+import { sourceDecisionOf } from '../identity/source-decision.js';
+import { personOfRead } from '../seams/work-person.js';
+import { readAuditOf, type AuditEvent, type ReadRole } from '../seams/seams.js';
 import { auditResultFor, FALLBACK_AUDIT_ACTION } from './audit.js';
 import { authorizeRequest } from './authorize.js';
 import { acquireLease, executeRead, releaseWhenClosed, type ExecuteResult, type SharedLease } from './execute.js';
@@ -13,7 +15,7 @@ import { exhaustive } from './exhaustive.js';
 import type { GateDeps } from './deps.js';
 import { styledItems } from './style-rules.js';
 import { boundItems, positionFitsBound } from './bound.js';
-import { SYSTEM_PRINCIPAL } from './system-principal.js';
+import { isSystemId, SYSTEM_PRINCIPAL } from './system-principal.js';
 import { FILE_QUERY_ID, fileQueryAuditDetail, type FileQueryAuditDetail } from './file-query.js';
 import type { FileQueryRequest, Gate, GateContext, IndexReader, IndexSnapshot, GatePage, GateRequest, GateStage, Params, SystemRunner, Template } from './types.js';
 import { findTemplate, HELD_FIELD, namedStableIds, PAGE_FIELD, validateRequest, type Validated } from './validate.js';
@@ -48,25 +50,32 @@ async function inStage<T>(deps: GateDeps, progress: Progress, stage: GateStage, 
   }
 }
 
+/** The person's decision on the source. A person who carries the system ID is refused without asking the policy. */
+function decisionFor(deps: GateDeps, request: GateRequest): Promise<PolicyDecision> {
+  if (isSystemId(request.principal.id)) return Promise.resolve({ allowed: false, reason: 'no-grant' });
+  return sourceDecisionOf(deps.seams.policy, { principal: request.principal, sourceId: request.sourceId }, deps.declaredTypesOf);
+}
+
 async function resolveContext(deps: GateDeps, request: GateRequest, system: boolean, role: ReadRole): Promise<GateContext> {
   const budgets = deps.budgetsFor(request.sourceId);
+  const principal = system ? request.principal : await personOfRead(request.principal);
   // decided before the validate stage, which refuses a request that could use a masked property as an oracle
-  const person = system ? undefined : await personDecisionOf(deps.seams.policy, { principal: request.principal });
-  // a refused decision of the person refuses the read at authorize; until then it is masked
-  const policyMasks = person !== undefined && (!person.allowed || person.maskSensitive);
+  const decision = system ? undefined : await decisionFor(deps, { ...request, principal });
+  // a refused decision refuses the read at authorize; until then it is masked
+  const policyMasks = decision !== undefined && (!decision.allowed || decision.maskSensitive);
   return {
     traceId: request.traceId,
-    principal: request.principal,
+    principal,
     system,
     role,
     sourceId: request.sourceId,
     budgets,
     allowlist: deps.allowlistFor(request.sourceId),
-    policyVersion: deps.policyVersion(request.sourceId),
+    policyVersion: decision?.allowed === true ? decision.policyVersion : COMMUNITY_POLICY_VERSION,
     ...(deps.sourceIdentityHash === undefined ? {} : { sourceIdentityHash: deps.sourceIdentityHash(request.sourceId) }),
     mask: policyMasks || (!system && request.mask === true),
     maskedBy: policyMasks ? 'policy' : 'request',
-    ...(person?.allowed === false ? { personRefused: true as const } : {}),
+    ...(decision?.allowed === false ? { refused: true as const } : {}),
     model: deps.modelFor(request.sourceId),
     deadlineAt: deps.clock() + budgets.requestTimeoutMs,
     ...(request.signal === undefined ? {} : { signal: request.signal }),
@@ -84,8 +93,8 @@ function readSchema(runtime: Runtime, request: { readonly traceId: string; reado
 }
 
 /** The schema read of the trace and source: one the trace made a short time ago, or a new one, whose event the data read waits for with its own. */
-function sharedSchemaRead(runtime: Runtime, request: { readonly traceId: string; readonly sourceId: string; readonly signal?: AbortSignal }, progress: Progress): Promise<IndexSnapshot | 'unverified'> {
-  const key = { traceId: request.traceId, sourceId: request.sourceId, policyVersion: runtime.policyVersion(request.sourceId) };
+function sharedSchemaRead(runtime: Runtime, request: { readonly traceId: string; readonly sourceId: string; readonly signal?: AbortSignal }, policyVersion: string, progress: Progress): Promise<IndexSnapshot | 'unverified'> {
+  const key = { traceId: request.traceId, sourceId: request.sourceId, policyVersion };
   return runtime.schemaReads.read(key, request.signal, (events) => readSchema(runtime, request, events), (progress.deferred ??= []));
 }
 
@@ -96,7 +105,7 @@ async function guardIndexes(deps: Runtime, request: GateRequest, context: GateCo
   if (request.indexes === 'unverified') return;
   if (request.indexes !== undefined && 'failure' in request.indexes) throw request.indexes.failure;
   const given = request.indexes !== undefined && request.indexes.sourceId === request.sourceId ? request.indexes : undefined;
-  const snapshot = given ?? (await sharedSchemaRead(deps, { traceId: request.traceId, sourceId: request.sourceId, ...(request.signal === undefined ? {} : { signal: request.signal }) }, progress));
+  const snapshot = given ?? (await sharedSchemaRead(deps, { traceId: request.traceId, sourceId: request.sourceId, ...(request.signal === undefined ? {} : { signal: request.signal }) }, context.policyVersion, progress));
   if (snapshot === 'unverified') return;
   const gap = worstGapOf(needs.flatMap((need): IndexGap[] => {
     const found = gapOf(snapshot, need, context.allowlist);
@@ -148,7 +157,7 @@ async function runStages(deps: Runtime, request: GateRequest, system: boolean, r
     return validateRequest(deps.catalog, found, request, context, deps.cursors, deps.references, deps.fileQueries);
   });
   const { template, params, rendered } = validated;
-  await inStage(deps, progress, 'authorize', () => authorizeRequest(deps.seams.policy, context, template));
+  await inStage(deps, progress, 'authorize', () => authorizeRequest(context, template));
   const result = await inStage(deps, progress, 'execute', async (): Promise<ExecuteResult> => {
     if (template.readsNothing?.(params, context.allowlist) === true) return { rows: [], hasMore: false };
     if (context.signal?.aborted === true) throw new RequestCancelled();
@@ -176,7 +185,7 @@ async function runManyStages(deps: Runtime, requests: readonly GateRequest[], pr
   );
   const [lead] = validated;
   if (lead === undefined) return [];
-  await inStage(deps, progress, 'authorize', () => authorizeRequest(deps.seams.policy, context, lead.template));
+  await inStage(deps, progress, 'authorize', () => authorizeRequest(context, lead.template));
   const results = await inStage(deps, progress, 'execute', async (): Promise<readonly ExecuteResult[]> => {
     const reads = validated.filter((entry) => entry.template.readsNothing?.(entry.params, context.allowlist) !== true);
     const executeDeps = { coordinator: deps.seams.coordinator, executor: deps.executor, clock: deps.clock, logger: deps.logger };
@@ -185,7 +194,7 @@ async function runManyStages(deps: Runtime, requests: readonly GateRequest[], pr
     let indexes = first.indexes;
     for (const entry of reads) {
       if (indexes === undefined && (entry.template.indexNeeds?.(entry.params, context.allowlist) ?? []).length > 0) {
-        indexes = await sharedSchemaRead(deps, { traceId: first.traceId, sourceId: first.sourceId, ...(first.signal === undefined ? {} : { signal: first.signal }) }, progress);
+        indexes = await sharedSchemaRead(deps, { traceId: first.traceId, sourceId: first.sourceId, ...(first.signal === undefined ? {} : { signal: first.signal }) }, context.policyVersion, progress);
       }
     }
     if (reads.length === 0) return validated.map(() => ({ rows: [], hasMore: false }));
@@ -363,7 +372,7 @@ export function createGates(gateDeps: GateDeps): { readonly gate: Gate; readonly
     },
     indexes: {
       async read(request) {
-        const decision = await deps.seams.policy.authorizeSource({ principal: request.principal, sourceId: request.sourceId });
+        const decision = await sourceDecisionOf(deps.seams.policy, { principal: await personOfRead(request.principal), sourceId: request.sourceId }, deps.declaredTypesOf);
         if (!decision.allowed) return 'unverified';
         return readSchema(deps, request);
       },

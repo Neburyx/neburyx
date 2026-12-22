@@ -6,6 +6,7 @@ import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { createLogger } from '../logger.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { Seams } from '../seams/seams.js';
+import { versionedPolicy } from '../testing/versioned-policy.js';
 import { DERIVED_RULE } from '../testing/derived-fixtures.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { TestExecutor } from '../testing/gate.js';
@@ -24,7 +25,7 @@ interface Options {
   readonly answer?: (call: ExecuteCall) => Promise<ExecuteOutcome>;
   readonly deny?: boolean;
   readonly authorize?: () => boolean;
-  readonly policyVersion?: () => string;
+  readonly grantsVersion?: () => number;
   readonly audit?: Seams['audit'];
   /** Where the events of the reads go: the durable store, which a read waits for. */
   readonly readAudit?: Seams['readAudit'];
@@ -37,12 +38,12 @@ async function started(options: Options = {}) {
   const base = options.answer ?? ((call: ExecuteCall): Promise<ExecuteOutcome> => Promise.resolve({ status: 'rows', rows: call.templateId === 'pattern-count' ? [{ matches: 1, bounded: false, stopListed: false, supernodes: 0 }] : (options.rows ?? []) }));
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), base));
   const defaults = communitySeams();
-  const policy: Seams['policy'] = options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : options.authorize === undefined ? defaults.policy : { authorizeSource: () => Promise.resolve(options.authorize?.() === true ? { allowed: true } : { allowed: false, reason: 'withdrawn' }) };
+  const policy: Seams['policy'] = options.grantsVersion !== undefined ? versionedPolicy(options.grantsVersion) : options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : options.authorize === undefined ? defaults.policy : { authorizeSource: () => Promise.resolve(options.authorize?.() === true ? { allowed: true } : { allowed: false, reason: 'withdrawn' }) };
   const audit = options.audit ?? defaults.audit;
   const readAudit = options.readAudit ?? audit;
   const seams = { ...defaults, policy, audit, readAudit };
   const parts = testSourceGate(mapping, { executor, seams: { policy, coordinator: defaults.coordinator, audit, readAudit } });
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }), templateRunClock: () => new Date('2026-03-10T12:00:00.000Z') });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, templateRunClock: () => new Date('2026-03-10T12:00:00.000Z') });
   return { app, executor };
 }
 
@@ -253,10 +254,10 @@ describe('an idempotent pattern run', () => {
     const replay = await post(withdrawn.app, request());
     expect({ status: replay.statusCode, code: codeOf(replay) }).toEqual({ status: 403, code: 'ACCESS_DENIED' });
     await withdrawn.app.close();
-    let version = 'one';
-    const changed = await started({ rows: [oneStepRow('W-1', 'W-2')], policyVersion: () => version });
+    let version = 1;
+    const changed = await started({ rows: [oneStepRow('W-1', 'W-2')], grantsVersion: () => version });
     expect((await post(changed.app, request())).statusCode).toBe(200);
-    version = 'two';
+    version = 2;
     const stale = await post(changed.app, request());
     expect({ status: stale.statusCode, code: codeOf(stale) }).toEqual({ status: 409, code: 'CONFLICT' });
     expect(reads(changed.executor)).toHaveLength(1);

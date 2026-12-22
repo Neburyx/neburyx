@@ -134,3 +134,52 @@ describe('the decision of a role', () => {
     }
   });
 });
+
+describe('the decision of a person on a source', () => {
+  const policy = createRolePolicy();
+  const on = async (role: ResolvedPrincipal['role'], grants: ResolvedPrincipal['grants'], grantsVersion = 2, sourceId = 'any-source') => policy.decideSource?.({ principal: person(role, grants, grantsVersion), sourceId });
+  const grant = (viewSensitive: boolean) => [{ sourceId: 'any-source', viewSensitive }];
+
+  it.each([
+    ['administrator', false, true],
+    ['administrator', true, true],
+    ['investigator', false, false],
+    ['investigator', true, true],
+    ['viewer', false, false],
+    ['viewer', true, false],
+  ] as const)('%s with a grant whose sensitive flag is %s holds the sensitive-properties grant %s', async (role, flag, held) => {
+    const decision = await on(role, grant(flag));
+    expect(decision).toMatchObject({ allowed: true, sensitiveGrant: held, maskSensitive: true, policyVersion: `${role}.g2.s${held ? 1 : 0}.m1` });
+    expect(decision?.allowed === true && decision.capabilities.includes('viewSensitive')).toBe(held);
+    expect(rolePolicyDecisionSchema.safeParse(decision).success).toBe(true);
+  });
+
+  it('refuses a person with no grant for the source, with no version', async () => {
+    for (const role of ROLES) expect(await on(role, grant(true), 2, 'another-source')).toEqual({ allowed: false, reason: 'no-grant' });
+  });
+
+  it('refuses a person with no role, and one whose grants were not read', async () => {
+    expect(await on(null, grant(true))).toEqual({ allowed: false, reason: 'no-role' });
+    expect(await policy.decideSource?.({ principal: person('viewer', [], 'unread'), sourceId: 'any-source' })).toEqual({ allowed: false, reason: 'policy-unavailable' });
+  });
+
+  it('gives two people of one role and grants counter different versions when their sensitive-properties grants differ', async () => {
+    const versions = async (flag: boolean) => {
+      const decision = await on('investigator', grant(flag));
+      return decision?.allowed === true ? decision.policyVersion : undefined;
+    };
+    expect(await versions(true)).not.toBe(await versions(false));
+    expect(await versions(true)).toBe('investigator.g2.s1.m1');
+  });
+
+  it('gives a role changed and changed back the version it had, and a grant added and removed again another one', async () => {
+    const version = async (role: Role, grantsVersion: number) => {
+      const decision = await on(role, grant(false), grantsVersion);
+      return decision?.allowed === true ? decision.policyVersion : undefined;
+    };
+    const before = await version('viewer', 2);
+    expect(await version('investigator', 2)).not.toBe(before);
+    expect(await version('viewer', 2)).toBe(before);
+    expect(await version('viewer', 4)).not.toBe(before);
+  });
+});

@@ -4,6 +4,7 @@ import { DEFAULT_BUDGETS } from './budgets.js';
 import { createReadLog, READ_LOG_CAP, ReadLogFull, REDACTED_PARAMETER, redactedParams, templateSha256Of } from './read-log.js';
 import { fakeClock, gateRequest, harness, rowsOf, testCatalog, testTemplate, TestExecutor } from '../testing/gate.js';
 import type { ExecuteOutcome } from './executor.js';
+import { versionedPolicy } from '../testing/versioned-policy.js';
 
 const CONTEXT = { database: 'graph-db', serverVersion: 'Neo4j/5.26.0', bookmarks: ['bm-1'] };
 const withContext = (outcome: ExecuteOutcome): ExecuteOutcome => (outcome.status === 'rows' ? { ...outcome, readContext: CONTEXT } : outcome);
@@ -31,16 +32,16 @@ describe('a read made with a read log', () => {
   });
 
   it('records the policy version and the source identity each read ran under, as they were when it ran, and the identity only when the gate was given a way to tell', async () => {
-    let live = '7';
+    let live = 7;
     const executor = new TestExecutor((call) => Promise.resolve(rowsOf(call.rowLimit - 1)));
-    const { gate } = harness({ executor, policyVersion: () => live, sourceIdentityHash: () => 'i'.repeat(64) });
+    const { gate } = harness({ executor, seams: { policy: versionedPolicy(() => live) }, sourceIdentityHash: () => 'i'.repeat(64) });
     const readLog = createReadLog();
     await gate.run(gateRequest({ readLog }));
-    live = '9';
+    live = 9;
     await gate.run(gateRequest({ readLog }));
-    live = '7';
+    live = 7;
     await gate.run(gateRequest({ readLog }));
-    expect(readLog.entries().map((entry) => [entry.policyVersion, entry.sourceIdentityHash])).toEqual([['7', 'i'.repeat(64)], ['9', 'i'.repeat(64)], ['7', 'i'.repeat(64)]]);
+    expect(readLog.entries().map((entry) => [entry.policyVersion, entry.sourceIdentityHash])).toEqual([['investigator.g7.s0.m0', 'i'.repeat(64)], ['investigator.g9.s0.m0', 'i'.repeat(64)], ['investigator.g7.s0.m0', 'i'.repeat(64)]]);
     const without = harness({ executor });
     const bare = createReadLog();
     await without.gate.run(gateRequest({ readLog: bare }));

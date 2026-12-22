@@ -28,14 +28,15 @@ afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
 
 const viewer: Principal = { ...LOCAL_PRINCIPAL, role: 'viewer', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
 
-/** A policy that can be changed between two requests: the role policy while `on` answers true, else the Community one. */
+/** A policy that can be changed between two requests: the role policy while `on` answers true, else one that masks nothing. */
 function switchable(on: () => boolean): PolicyProvider {
   const roles = createRolePolicy();
-  const community = communitySeams().policy;
-  const current = (): PolicyProvider => (on() ? roles : community);
+  const unmasked = maskingPolicy(() => false);
+  const current = (): PolicyProvider => (on() ? roles : unmasked);
   return {
     authorizeSource: (request) => current().authorizeSource(request),
     decidePerson: (request) => current().decidePerson?.(request) ?? Promise.reject(new Error('the policy decides for a person')),
+    decideSource: (request) => current().decideSource?.(request) ?? Promise.reject(new Error('the policy decides for a source')),
   };
 }
 
@@ -124,7 +125,7 @@ describe('a raw value of a type keyed as personal data', () => {
 
   it('is refused the same for a value that exists and one that does not, with no read, whatever mask was sent', async () => {
     const floored = switchable(() => true);
-    const asked = await lookup(communitySeams().policy, VALUE, true);
+    const asked = await lookup(maskingPolicy(() => false), VALUE, true);
     const existing = await lookup(floored, VALUE, false);
     const absent = await lookup(floored, '+1-212-555-0199', false);
     expect(existing).toEqual(absent);
@@ -145,7 +146,7 @@ describe('a raw value of a type keyed as personal data', () => {
   });
 
   it('is accepted unmasked with no policy', async () => {
-    expect(await lookup(communitySeams().policy, VALUE, false)).toMatchObject({ status: 200 });
+    expect(await lookup(maskingPolicy(() => false), VALUE, false)).toMatchObject({ status: 200 });
   });
 });
 

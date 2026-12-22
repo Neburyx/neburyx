@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PACK_FORMAT_VERSION, type PackManifest } from './evidence-pack.js';
+import { PACK_FORMAT_VERSIONS, type PackManifest } from './evidence-pack.js';
 import { isSafePackId } from './evidence-store.js';
 import { evidencePackDetailSchema } from './evidence-pack-detail.js';
 import { countSchema } from './graph.js';
@@ -29,7 +29,7 @@ export const evidencePackSummarySchema = z.strictObject({
   /** What the pack captured and what it does not hold, read from its own files. */
   detail: evidencePackDetailSchema,
   manifest: z.strictObject({
-    formatVersion: z.literal(PACK_FORMAT_VERSION),
+    formatVersion: z.literal(PACK_FORMAT_VERSIONS),
     signingKeyId: z.string().regex(/^[0-9a-f]{64}$/),
     capturedAtUtc: text,
     captureWindow: z.strictObject({ from: text, to: text }),

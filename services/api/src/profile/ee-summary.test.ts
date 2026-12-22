@@ -219,11 +219,11 @@ describe('POST /v1/summary and its Idempotency-Key', () => {
   });
 
   it('does not return the stored answer when the policy version has changed', async () => {
-    let version = 'v1';
-    const rig = await appOf({ summarizer: stubSummarizer(undefined, []), policyVersion: () => version });
+    let version = 1;
+    const rig = await appOf({ summarizer: stubSummarizer(undefined, []), grantsVersion: () => version });
     const key = freshKey();
     await post(rig, rig.body, key);
-    version = 'v2';
+    version = 2;
     const replay = await post(rig, rig.body, key);
     expect(replay.statusCode).toBe(409);
     expect(replay.headers['idempotent-replay']).toBeUndefined();

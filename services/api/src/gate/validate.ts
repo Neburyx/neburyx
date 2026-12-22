@@ -131,8 +131,8 @@ export function validateRequest(catalog: TemplateCatalog, template: Template, re
     const cap = hopCap(hops.max, context.budgets);
     if (requested > cap) throw new AppError('QUERY_BUDGET_EXCEEDED', { maxHops: cap });
   }
-  // a masked field is not an oracle: while masking is asked, a request cannot search, filter or sort by a pii field
-  if (context.mask) {
+  // a masked field is not an oracle: while masking is asked, a request cannot search, filter or sort by a pii field. A refused request reads nothing and is answered at authorize, whatever it asks
+  if (context.mask && context.refused !== true) {
     for (const used of template.usedProperties?.(parsed.data, context.allowlist) ?? []) {
       if ('entityType' in used && used.use !== 'fixed-order' && context.model.entitiesByType.get(used.entityType)?.pii.includes(used.property) === true) throw new AppError('INVALID_REQUEST');
     }
@@ -160,8 +160,8 @@ export function validateRequest(catalog: TemplateCatalog, template: Template, re
   const rendered = template.fileQuery === undefined ? renderTemplate(template, parsed.data, context.allowlist, request.limit, context.budgets.countCap) : renderFileQuery(fileQueries, context.sourceId, parsed.data);
   if (context.mask && template.fileQuery !== undefined) refuseMaskedFileQuery(rendered.cypher, context.model);
   if (!template.paged) return { template, params: parsed.data, rendered, binding, held: 0 };
-  // the position is the one this gate signed for this request, or none; a template reads it as the parameter `cursor`
-  const counted = splitHeld(template, request.cursor === undefined ? null : cursors.verify(request.cursor, binding));
+  // the position is the one this gate signed for this request, or none; a template reads it as the parameter `cursor`. A refused request has no version to check one against: it is answered at authorize
+  const counted = splitHeld(template, request.cursor === undefined || context.refused === true ? null : cursors.verify(request.cursor, binding));
   const verified = { ...counted, ...splitPage(template, counted.position) };
   if (verified.position !== null && template.positionFits?.(verified.position) === false) throw new AppError('CURSOR_INVALIDATED');
   const position = verified.position === null ? null : readPosition(template, verified.position, context, references);

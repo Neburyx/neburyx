@@ -74,6 +74,15 @@ const run = async (turn: Turn, body: unknown = BASE, over: Partial<ExtensionRequ
 const stored = (turn: Turn, person = PERSON, investigation = INVESTIGATION): AssistantThreadTurnWrite[] => turn.threads.threads.get(`${investigation}:${person}`)?.turns ?? [];
 
 describe('a turn kept in the thread as references and metadata', () => {
+  it.each([
+    ['the decision on the source the turn started under', () => Promise.resolve('investigator.g2.s0.m0'), 'investigator.g2.s0.m0'],
+    ['nothing when the decision cannot be asked', () => Promise.reject(new Error('down')), undefined],
+  ])('keeps %s', async (_name, policyVersion, kept) => {
+    const turn = await turnRig({ reply: SHARED });
+    await run(turn, BASE, { policyVersion });
+    expect(stored(turn)[0]?.policyVersion).toBe(kept);
+  });
+
   it('keeps an answered intent with its route, template, keyed hash, the element each parameter resolved to, what it cited, the steps, the model and the run', async () => {
     const runs = createMemoryAssistantRunStore();
     const turn = await turnRig({ reply: { ...SHARED, usage: { kind: 'known', inputTokens: 20, outputTokens: 10 } }, runStore: runs });

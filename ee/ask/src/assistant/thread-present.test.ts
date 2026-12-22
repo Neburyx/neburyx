@@ -26,30 +26,30 @@ const writtenOff = (over: Partial<StoredTurnText> = {}): StoredTurnText => ({ qu
 describe('what a read sends of a stored thread', () => {
   it('gives a person the policy masks no answer and no count of a turn not written with the mask on, and keeps the question', () => {
     for (const stored of [writtenOff(), writtenOff({ maskOn: undefined }), undefined]) {
-      const [shown] = presentThread(read(turn(stored)), true, 'sv1:a', true).turns;
+      const [shown] = presentThread(read(turn(stored)), true, 'sv1:a', true, 'none').turns;
       expect(shown).not.toHaveProperty('answer');
       expect(shown).not.toHaveProperty('citedElements');
       expect(shown).not.toHaveProperty('steps');
       expect(shown?.question).toBe(stored?.question);
     }
-    const [masked] = presentThread(read(turn(writtenOff({ maskOn: true }))), true, 'sv1:a', true).turns;
+    const [masked] = presentThread(read(turn(writtenOff({ maskOn: true }))), true, 'sv1:a', true, 'none').turns;
     expect(masked).toMatchObject({ citedElements: 1, steps: 0, answer: expect.any(Object) });
   });
 
   it('sends a bound item as segments and a frozen one as stored, with the mask on or off, and never a bound value', () => {
     for (const mask of [true, false]) {
-      const shown = presentThread(read(turn(writtenOff())), mask, 'sv1:a', false);
+      const shown = presentThread(read(turn(writtenOff())), mask, 'sv1:a', false, 'none');
       expect(sentences(shown)[0]).toEqual({ state: 'text', text: 'Two items are listed.' });
       expect(sentences(shown)[1]).toEqual({ state: 'segments', segments: [{ element: REF, property: 'holder' }, { literal: ' is listed.' }] });
     }
   });
 
   it('withholds an unbound item under the mask, with a marker and no text, sends the other items, and sends it as stored with the mask off', () => {
-    const on = presentThread(read(turn(writtenOff())), true, 'sv1:a', false);
+    const on = presentThread(read(turn(writtenOff())), true, 'sv1:a', false, 'none');
     expect(sentences(on)[2]).toEqual({ state: 'withheld' });
     expect(cells(on)).toEqual([{ state: 'withheld' }]);
     expect(JSON.stringify(on)).not.toContain('Jordan');
-    const off = presentThread(read(turn(writtenOff())), false, 'sv1:a', false);
+    const off = presentThread(read(turn(writtenOff())), false, 'sv1:a', false, 'none');
     expect(sentences(off)[2]).toEqual({ state: 'text', text: 'Jordan is listed.' });
     expect(cells(off)).toEqual([{ state: 'text', text: 'Jordan Lee' }]);
   });
@@ -57,7 +57,7 @@ describe('what a read sends of a stored thread', () => {
   it('sends a turn written with the mask on as stored under either state, when its version is the current one', () => {
     const masked: StoredAnswer = { blocks: [{ kind: 'sentences', items: [{ form: 'frozen', text: 'The holder is ****** here.', cites: [REF] }] }] };
     for (const mask of [true, false]) {
-      const shown = presentThread(read(turn({ question: 'Who?', maskOn: true, answer: masked, sensitivityVersion: 'sv1:a' })), mask, 'sv1:a', false);
+      const shown = presentThread(read(turn({ question: 'Who?', maskOn: true, answer: masked, sensitivityVersion: 'sv1:a' })), mask, 'sv1:a', false, 'none');
       expect(sentences(shown)).toEqual([{ state: 'text', text: 'The holder is ****** here.' }]);
       expect(shown.turns[0]?.question).toBe('Who?');
     }
@@ -66,19 +66,19 @@ describe('what a read sends of a stored thread', () => {
   it.each([['another version', 'sv1:b', 'sv1:a'], ['no stored version', undefined, 'sv1:a'], ['no current version', 'sv1:a', undefined]])('withholds every item of the turn under the mask, whatever it was written under, when there is %s, and sends them as stored with the mask off', (_name, stored, current) => {
     for (const maskOn of [false, true]) {
       const turnText = writtenOff({ maskOn, ...(stored === undefined ? { sensitivityVersion: undefined } : { sensitivityVersion: stored }) });
-      const on = presentThread(read(turn(turnText)), true, current, false);
+      const on = presentThread(read(turn(turnText)), true, current, false, 'none');
       expect(sentences(on)).toEqual([{ state: 'withheld' }, { state: 'withheld' }, { state: 'withheld' }]);
       expect(JSON.stringify(on)).not.toMatch(/Jordan|Two items|holder|segments/u);
-      const off = presentThread(read(turn(turnText)), false, current, false);
+      const off = presentThread(read(turn(turnText)), false, current, false, 'none');
       expect(sentences(off)[2]).toEqual({ state: 'text', text: 'Jordan is listed.' });
     }
   });
 
   it('sends a turn kept before text was kept as it was, with no question and no answer, and a turn with a question and no answer with the question alone', () => {
-    const before = presentThread(read(turn()), true, 'sv1:a', false);
+    const before = presentThread(read(turn()), true, 'sv1:a', false, 'none');
     expect(before.turns[0]).not.toHaveProperty('answer');
     expect(before.turns[0]).not.toHaveProperty('question');
-    const alone = presentThread(read(turn({ question: 'Who?', maskOn: false })), true, 'sv1:a', false);
+    const alone = presentThread(read(turn({ question: 'Who?', maskOn: false })), true, 'sv1:a', false, 'none');
     expect(alone.turns[0]).toMatchObject({ question: 'Who?' });
     expect(alone.turns[0]).not.toHaveProperty('answer');
   });
@@ -86,26 +86,26 @@ describe('what a read sends of a stored thread', () => {
   it('sends the model and the lines of coverage of an answer as they were stored, under either state of the mask and also when its version is not verified, and nothing for an answer stored without them', () => {
     const made = { model: 'fixture-model', coverage: { retrieval: '27 shown · ≥ 184,506 not yet retrieved (lower bound)', summary: 'The answer cites 3 of the 27 elements the reads returned.' } };
     for (const [mask, version] of [[true, 'sv1:a'], [false, 'sv1:a'], [true, 'sv1:other'], [true, undefined]] as const) {
-      const shown = presentThread(read(turn(writtenOff({ answer: { ...answer, ...made } }))), mask, version, false);
+      const shown = presentThread(read(turn(writtenOff({ answer: { ...answer, ...made } }))), mask, version, false, 'none');
       expect(shown.turns[0]?.answer).toMatchObject(made);
     }
-    const without = presentThread(read(turn(writtenOff())), false, 'sv1:a', false);
+    const without = presentThread(read(turn(writtenOff())), false, 'sv1:a', false, 'none');
     expect(without.turns[0]?.answer).not.toHaveProperty('model');
     expect(without.turns[0]?.answer).not.toHaveProperty('coverage');
   });
 
   it('sends a list block item by item as it sends sentences, its label withheld under the mask when it is unbound, and an item that is bound as segments', () => {
     const list: StoredAnswer = { blocks: [{ kind: 'list', label: { form: 'unbound', text: 'Jordan Lee holds' }, items: [{ form: 'frozen', text: 'Two items.', cites: [REF] }, { form: 'bound', segments: [{ element: REF, property: 'holder' }], cites: [REF] }, { form: 'unbound', text: 'Jordan.', cites: [REF] }] }] };
-    const masked = presentThread(read(turn(writtenOff({ answer: list }))), true, 'sv1:a', false).turns[0]?.answer?.blocks[0];
+    const masked = presentThread(read(turn(writtenOff({ answer: list }))), true, 'sv1:a', false, 'none').turns[0]?.answer?.blocks[0];
     expect(masked).toEqual({ kind: 'list', label: { state: 'withheld' }, items: [{ item: { state: 'text', text: 'Two items.' }, cites: [REF] }, { item: { state: 'segments', segments: [{ element: REF, property: 'holder' }] }, cites: [REF] }, { item: { state: 'withheld' }, cites: [REF] }] });
-    const open = presentThread(read(turn(writtenOff({ answer: list }))), false, 'sv1:a', false).turns[0]?.answer?.blocks[0];
+    const open = presentThread(read(turn(writtenOff({ answer: list }))), false, 'sv1:a', false, 'none').turns[0]?.answer?.blocks[0];
     expect(open).toMatchObject({ label: { state: 'text', text: 'Jordan Lee holds' }, items: [{ item: { state: 'text' } }, { item: { state: 'segments' } }, { item: { state: 'text', text: 'Jordan.' } }] });
   });
 
   it('sends a stored result with its frozen rows as stored when the mask is off or the version is the one it was written under, and withholds them, keeping the counts, when the mask is on and the version is unknown or changed, so that a title that was public and became sensitive does not come back, through a change of the mapping and back', () => {
     const result = { kind: 'ask-result', templateId: 'entity', outcome: 'complete', values: [{ name: 'widget', text: 'typed' }], count: { count: { value: 2, quality: 'exact', scope: 's' }, noun: 'row' }, lines: [{ label: 'Entity', item: { form: 'frozen', text: 'Jordan Lee' } }], rows: [{ form: 'frozen', text: 'Jordan Lee → rel → Maria' }, { form: 'ref', ref: REF }], paths: [{ hops: 1, steps: [{ relationshipType: 'rel', from: { form: 'frozen', text: 'Jordan Lee' }, to: { form: 'ref', ref: REF } }] }], notices: [], noticeTotals: [], omitted: { rows: 0, paths: 0, lines: 0, noticeEntries: 0 } } as const;
     const stored = writtenOff({ maskOn: true, answer: { blocks: [result] } as unknown as StoredAnswer });
-    const shown = (mask: boolean, version: string | undefined) => presentThread(read(turn(stored)), mask, version, false).turns[0]?.answer?.blocks[0];
+    const shown = (mask: boolean, version: string | undefined) => presentThread(read(turn(stored)), mask, version, false, 'none').turns[0]?.answer?.blocks[0];
     // verified under the mapping it was written under (the sensitivity version of the turn is 'sv1:a'), in either mask state
     for (const mask of [true, false]) expect(shown(mask, 'sv1:a')).toEqual(result);
     // mask off: shown as stored whatever the version
@@ -120,21 +120,21 @@ describe('what a read sends of a stored thread', () => {
   });
 
   it('keeps the count of the earlier turns and the clearing', () => {
-    expect(presentThread({ turns: [], earlierTurns: 4, previousThreadClearedAt: '2026-11-18T10:00:00.000Z', epoch: 2 }, false, undefined, false)).toEqual({ turns: [], earlierTurns: 4, previousThreadClearedAt: '2026-11-18T10:00:00.000Z', epoch: 2 });
+    expect(presentThread({ turns: [], earlierTurns: 4, previousThreadClearedAt: '2026-11-18T10:00:00.000Z', epoch: 2 }, false, undefined, false, 'none')).toEqual({ turns: [], earlierTurns: 4, previousThreadClearedAt: '2026-11-18T10:00:00.000Z', epoch: 2 });
   });
 
   it('withholds an unbound item under the mask whatever mask the turn was written under, a refusal with its overview and an unbound column label when the version is not verified or the item may hold a value, and sends no literal of a bound item then', () => {
     const odd: StoredAnswer = { blocks: [{ kind: 'sentences', items: [{ form: 'unbound', text: 'Jordan Lee is listed.', cites: [REF] }] }] };
-    expect(sentences(presentThread(read(turn({ question: 'Q?', maskOn: true, answer: odd, sensitivityVersion: 'sv1:a' })), true, 'sv1:a', false))).toEqual([{ state: 'withheld' }]);
+    expect(sentences(presentThread(read(turn({ question: 'Q?', maskOn: true, answer: odd, sensitivityVersion: 'sv1:a' })), true, 'sv1:a', false, 'none'))).toEqual([{ state: 'withheld' }]);
     const refusal: StoredAnswer = { blocks: [{ kind: 'refusal', sentence: { form: 'frozen', text: 'A fixed refusal.' }, overview: [{ form: 'unbound', text: 'Jordan Lee is in view.', cites: [REF] }] }] };
-    const shown = presentThread(read(turn({ question: 'Q?', maskOn: false, answer: refusal, sensitivityVersion: 'sv1:a' })), true, 'sv1:old', false);
+    const shown = presentThread(read(turn({ question: 'Q?', maskOn: false, answer: refusal, sensitivityVersion: 'sv1:a' })), true, 'sv1:old', false, 'none');
     expect(JSON.stringify(shown)).not.toMatch(/Jordan|A fixed refusal/u);
     expect(shown.turns[0]?.answer?.blocks[0]).toEqual({ kind: 'refusal', sentence: { state: 'withheld' }, overview: [{ item: { state: 'withheld' }, cites: [REF] }] });
     const label: StoredAnswer = { blocks: [{ kind: 'table', columns: [{ form: 'unbound', text: 'Jordan Lee' }], rows: [{ cells: [{ form: 'frozen', text: 'x' }], cites: [REF] }] }] };
-    const labelled = presentThread(read(turn({ question: 'Q?', maskOn: false, answer: label, sensitivityVersion: 'sv1:a' })), true, 'sv1:a', false);
+    const labelled = presentThread(read(turn({ question: 'Q?', maskOn: false, answer: label, sensitivityVersion: 'sv1:a' })), true, 'sv1:a', false, 'none');
     expect(JSON.stringify(labelled)).not.toContain('Jordan');
     const literal: StoredAnswer = { blocks: [{ kind: 'sentences', items: [{ form: 'bound', segments: [{ literal: 'Newly sensitive words ' }, { element: REF, property: 'holder' }], cites: [REF] }] }] };
-    expect(JSON.stringify(presentThread(read(turn({ question: 'Q?', maskOn: false, answer: literal, sensitivityVersion: 'sv1:a' })), true, 'sv1:other', false))).not.toContain('Newly sensitive');
+    expect(JSON.stringify(presentThread(read(turn({ question: 'Q?', maskOn: false, answer: literal, sensitivityVersion: 'sv1:a' })), true, 'sv1:other', false, 'none'))).not.toContain('Newly sensitive');
   });
 
   it('sends the caption of a table: the type, the numbers and the units as stored, and the anchor as an item: text only where it may be shown, withheld under the mask when unbound or unverified', () => {
@@ -142,16 +142,32 @@ describe('what a read sends of a stored thread', () => {
     const caption = (shown: ReturnType<typeof presentThread>) => (shown.turns[0]?.answer?.blocks[0]?.kind === 'table' ? shown.turns[0].answer.blocks[0] : undefined);
     const frozen = writtenOff({ answer: table({ form: 'frozen', text: 'Jordan Lee' }) });
     const unbound = writtenOff({ answer: table({ form: 'unbound', text: 'Jordan Lee' }) });
-    expect(caption(presentThread(read(turn(frozen)), true, 'sv1:a', false))).toMatchObject({ caption: { subject: 'widget', anchor: { state: 'text', text: 'Jordan Lee' } }, units: [{ type: 'widget', property: 'sizeUsd' }], droppedRows: 1, moreNotShown: 3 });
-    expect(caption(presentThread(read(turn(unbound)), true, 'sv1:a', false))?.caption?.anchor).toEqual({ state: 'withheld' });
-    expect(caption(presentThread(read(turn(unbound)), false, 'sv1:a', false))?.caption?.anchor).toEqual({ state: 'text', text: 'Jordan Lee' });
+    expect(caption(presentThread(read(turn(frozen)), true, 'sv1:a', false, 'none'))).toMatchObject({ caption: { subject: 'widget', anchor: { state: 'text', text: 'Jordan Lee' } }, units: [{ type: 'widget', property: 'sizeUsd' }], droppedRows: 1, moreNotShown: 3 });
+    expect(caption(presentThread(read(turn(unbound)), true, 'sv1:a', false, 'none'))?.caption?.anchor).toEqual({ state: 'withheld' });
+    expect(caption(presentThread(read(turn(unbound)), false, 'sv1:a', false, 'none'))?.caption?.anchor).toEqual({ state: 'text', text: 'Jordan Lee' });
     // the version of the mapping's sensitivity is not the one it was written under: withheld under the mask, frozen or not
-    expect(caption(presentThread(read(turn(frozen)), true, 'sv1:b', false))?.caption?.anchor).toEqual({ state: 'withheld' });
-    expect(caption(presentThread(read(turn(frozen)), true, undefined, false))?.caption?.anchor).toEqual({ state: 'withheld' });
+    expect(caption(presentThread(read(turn(frozen)), true, 'sv1:b', false, 'none'))?.caption?.anchor).toEqual({ state: 'withheld' });
+    expect(caption(presentThread(read(turn(frozen)), true, undefined, false, 'none'))?.caption?.anchor).toEqual({ state: 'withheld' });
     // what is sent is the read form of the contract: the web draws the same card from it
-    for (const mask of [true, false]) for (const version of ['sv1:a', 'sv1:b', undefined]) expect(assistantThreadResponseSchema.safeParse(presentThread(read(turn(unbound)), mask, version, false)).success).toBe(true);
+    for (const mask of [true, false]) for (const version of ['sv1:a', 'sv1:b', undefined]) expect(assistantThreadResponseSchema.safeParse(presentThread(read(turn(unbound)), mask, version, false, 'none')).success).toBe(true);
     // the type, the units and the numbers hold no source text and are sent in every case
-    expect(caption(presentThread(read(turn(unbound)), true, undefined, false))).toMatchObject({ caption: { subject: 'widget' }, units: [{ type: 'widget', property: 'sizeUsd' }], droppedRows: 1, moreNotShown: 3 });
+    expect(caption(presentThread(read(turn(unbound)), true, undefined, false, 'none'))).toMatchObject({ caption: { subject: 'widget' }, units: [{ type: 'widget', property: 'sizeUsd' }], droppedRows: 1, moreNotShown: 3 });
+  });
+});
+
+describe('a turn of a signed-in person made under another decision', () => {
+  const now = 'investigator.g4.s0.m1';
+
+  it.each([['another version', { policyVersion: 'investigator.g3.s0.m1' }, now], ['no recorded version', {}, now], ['no current version', { policyVersion: now }, undefined]])('is withheld whatever the read asks of masking, with %s', (_name, recorded, current) => {
+    for (const mask of [true, false]) {
+      const shown = presentThread(read(turn(writtenOff(recorded))), mask, 'sv1:a', false, current);
+      expect(sentences(shown)).toEqual([{ state: 'withheld' }, { state: 'withheld' }, { state: 'withheld' }]);
+      expect(JSON.stringify(shown)).not.toMatch(/Jordan|Two items|holder|segments/u);
+    }
+  });
+
+  it('is read as before under the decision it was made under', () => {
+    expect(sentences(presentThread(read(turn(writtenOff({ policyVersion: now }))), false, 'sv1:a', false, now))[2]).toEqual({ state: 'text', text: 'Jordan is listed.' });
   });
 });
 
@@ -161,28 +177,28 @@ describe('the screenings of a stored turn when the thread is read', () => {
 
   it('are shown with the fixed line and every ID, and nothing else of it, with the mask on and off', () => {
     for (const mask of [false, true]) {
-      const shown = presentThread(read(turn(writtenOff({ answer: { ...answer, screenings: [{ screeningId }, { screeningId: second }] } }))), mask, 'sv1:a', false);
+      const shown = presentThread(read(turn(writtenOff({ answer: { ...answer, screenings: [{ screeningId }, { screeningId: second }] } }))), mask, 'sv1:a', false, 'none');
       expect(shown.turns[0]?.answer?.screenings).toEqual([{ screeningId, line: SCREENING_LINE }, { screeningId: second, line: SCREENING_LINE }]);
       expect(assistantThreadResponseSchema.safeParse(shown).success).toBe(true);
     }
   });
 
   it('is absent when the turn kept none', () => {
-    expect(presentThread(read(turn(writtenOff())), false, 'sv1:a', false).turns[0]?.answer?.screenings).toBeUndefined();
+    expect(presentThread(read(turn(writtenOff())), false, 'sv1:a', false, 'none').turns[0]?.answer?.screenings).toBeUndefined();
   });
 
   it('says the variant of the line a stored screening was kept with, and nothing for one kept without', () => {
-    const shown = presentThread(read(turn(writtenOff({ answer: { ...answer, screenings: [{ screeningId, variant: 'nothing-compared' }, { screeningId: second }] } }))), false, 'sv1:a', false);
+    const shown = presentThread(read(turn(writtenOff({ answer: { ...answer, screenings: [{ screeningId, variant: 'nothing-compared' }, { screeningId: second }] } }))), false, 'sv1:a', false, 'none');
     expect(shown.turns[0]?.answer?.screenings).toEqual([{ screeningId, line: SCREENING_LINE, variant: 'nothing-compared' }, { screeningId: second, line: SCREENING_LINE }]);
   });
 
   it('carries the mark of a turn that is the screening message alone whether or not the stored sentence can be shown, and nothing for an old turn without it', () => {
     const marked = writtenOff({ answer: { ...answer, screenings: [{ screeningId }], screeningOnly: true } });
     for (const [mask, verified] of [[false, 'sv1:a'], [true, 'sv1:a'], [true, 'sv1:other']] as const) {
-      const shown = presentThread(read(turn(marked)), mask, verified, false);
+      const shown = presentThread(read(turn(marked)), mask, verified, false, 'none');
       expect(shown.turns[0]?.answer?.screeningOnly, `${mask} ${verified}`).toBe(true);
       expect(assistantThreadResponseSchema.safeParse(shown).success).toBe(true);
     }
-    expect(presentThread(read(turn(writtenOff({ answer: { ...answer, screenings: [{ screeningId }] } }))), false, 'sv1:a', false).turns[0]?.answer?.screeningOnly).toBeUndefined();
+    expect(presentThread(read(turn(writtenOff({ answer: { ...answer, screenings: [{ screeningId }] } }))), false, 'sv1:a', false, 'none').turns[0]?.answer?.screeningOnly).toBeUndefined();
   });
 });

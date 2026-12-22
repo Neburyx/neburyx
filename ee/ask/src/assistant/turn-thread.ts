@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ASSISTANT_EPOCH_HEADER, ExtensionRefusal, assistantThreadTurnWriteSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type ExtensionLogger, type ExtensionRequest, type RecordQueue, withheldByPolicy } from '@neburyx/contracts';
+import { ASSISTANT_EPOCH_HEADER, ExtensionRefusal, assistantThreadTurnWriteSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type ExtensionLogger, type ExtensionRequest, type RecordQueue, sourceVersionNow, withheldByPolicy } from '@neburyx/contracts';
 import { presentThread } from './thread-present.js';
 import { AssistantThreadStoreError, type AssistantContextTurn, type AssistantThreadStore } from './thread-store.js';
 
@@ -11,7 +11,7 @@ export interface TurnThreadDeps {
 }
 
 /** What a turn leaves of itself in its thread, before the schema has seen it: references and metadata, never text. */
-type TurnThreadInput = Omit<AssistantThreadTurnWrite, 'id' | 'investigationId' | 'userId' | 'at'>;
+type TurnThreadInput = Omit<AssistantThreadTurnWrite, 'id' | 'investigationId' | 'userId' | 'at' | 'policyVersion'>;
 
 export interface TurnThread {
   /** The id of the turn's row, made when the turn started, so a write that is tried again is one write. */
@@ -34,7 +34,7 @@ export interface TurnThread {
  * The thread side of a turn. The investigation's epoch is read first, before the turn does any other work, and the write at the end is refused by the database when the epoch has moved, so a turn that began before a close cannot write after it.
  * A turn whose epoch cannot be read writes nothing; the failure is counted as a failed record write, and the turn is answered as before.
  */
-export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionRequest, started: { readonly investigationId: string; readonly turnId?: string }): Promise<TurnThread | undefined> {
+export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionRequest, started: { readonly sourceId: string; readonly investigationId: string; readonly turnId?: string }): Promise<TurnThread | undefined> {
   const store = deps.threads();
   if (store === undefined) return undefined;
   const turnId = started.turnId ?? randomUUID();
@@ -71,6 +71,8 @@ export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionReq
   }
   // the count is told to the client with the answer (and before the first line of a stream), so a window that holds this turn can tell it from one that began after a clearing
   if (epoch !== undefined) request.setResponseHeader?.(ASSISTANT_EPOCH_HEADER, String(epoch));
+  // the decision the turn starts under: a turn whose access changes while it runs is kept under the earlier one, so it is not current afterwards
+  const policyVersion = await sourceVersionNow(request, started.sourceId);
   let suppressed = false;
   return {
     turnId,
@@ -94,7 +96,7 @@ export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionReq
         // the version is looked up after the read, as the thread route does, so that a text is never presented under a version older than the one it was read under
         const read = await store.read(started.investigationId, request.principalId, limit);
         const floored = await withheldByPolicy(request, false);
-        return presentThread(read, maskNow, sensitivityVersion(), floored);
+        return presentThread(read, maskNow, sensitivityVersion(), floored, await sourceVersionNow(request, started.sourceId));
       } catch {
         failed('context-text');
         return undefined;
@@ -109,7 +111,7 @@ export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionReq
       const known = epoch;
       let turn: AssistantThreadTurnWrite;
       try {
-        turn = assistantThreadTurnWriteSchema.parse({ ...input, id: turnId, investigationId: started.investigationId, userId: request.principalId, at: new Date(startedAt) });
+        turn = assistantThreadTurnWriteSchema.parse({ ...input, id: turnId, investigationId: started.investigationId, userId: request.principalId, at: new Date(startedAt), ...(policyVersion === undefined ? {} : { policyVersion }) });
       } catch {
         failed('build');
         return;

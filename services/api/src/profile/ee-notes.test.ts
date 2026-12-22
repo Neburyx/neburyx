@@ -15,7 +15,7 @@ const OTHER_PERSON = '0192f000-0000-7000-8000-0000000000bb';
 const W1 = el('widget', 'W-1');
 const W2 = el('widget', 'W-2');
 
-async function rigOf(personId: string | undefined, options: { readonly unexportableNode?: string; readonly policyVersion?: () => string; readonly name?: (id: string) => string } = {}) {
+async function rigOf(personId: string | undefined, options: { readonly unexportableNode?: string; readonly grantsVersion?: () => number; readonly name?: (id: string) => string } = {}) {
   const rig = await startExportRig({ extension, previewOn: true, caseSummarizer: summarizer, widgets: ['W-1', 'W-2'], principal: () => ({ role: 'investigator', ...(personId === undefined ? {} : { id: personId }) }), ...options });
   const investigation = await rig.open();
   return { rig, investigationId: investigation.id };

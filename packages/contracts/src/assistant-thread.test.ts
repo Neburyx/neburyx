@@ -20,6 +20,13 @@ describe('what a turn leaves in its thread', () => {
     expect(bare).not.toHaveProperty('tokensIn');
   });
 
+  it('takes a turn with the policy version it was made under and one with none, and no sentence in its place', () => {
+    expect(accepts(turn({ policyVersion: 'investigator.g2.s0.m1' }))).toBe(true);
+    expect(accepts(turn({ policyVersion: 'none' }))).toBe(true);
+    expect(accepts(turn())).toBe(true);
+    expect(accepts(turn({ policyVersion: 'a sentence with spaces' }))).toBe(false);
+  });
+
   it.each([
     ['a free member in an entity', { entities: [{ role: 'id', ref: REF, text: 'Ana Silva' }] }],
     ['a free member in a reference', { citationRefs: [{ ...REF, title: 'Ana Silva' }] }],

@@ -1,6 +1,6 @@
 import type { CapturedView, ElementRefs, ElementsScope, GraphNode } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { AppError } from '../errors.js';
+import { AppError, RequestCancelled } from '../errors.js';
 import { createShownReader, DEFAULT_SHOWN_LIMITS, type ShownReader } from '../exports/shown-reader.js';
 import { createReadLog, READ_LOG_CAP, ReadLogFull, type ReadLog } from '../gate/read-log.js';
 import type { Gate } from '../gate/types.js';
@@ -28,9 +28,9 @@ function rig(options: { read?: (call: Parameters<ShownReader['read']>[0]) => Ret
   const reader = createCaptureReader({
     shownReader,
     investigations: { read: () => (options.investigation instanceof AppError ? Promise.reject(options.investigation) : Promise.resolve({ investigation: { sourceId: 'demo', sourceState: 'available', ...options.investigation } } as never)) },
-    access: { require: (call) => (required.push(call.auditAction ?? ''), Promise.resolve()) },
+    access: { require: (call) => (required.push(call.auditAction ?? ''), Promise.resolve('none')) },
     databaseOf: () => ('database' in options ? options.database : 'configured-db'),
-    policyVersion: options.policyVersions ?? (() => '7'),
+    policyVersion: async () => (options.policyVersions ?? (() => '7'))(),
     sourceIdentityHash: () => 'i'.repeat(64),
     clock: (() => {
       let now = Date.parse('2026-12-10T10:00:00.000Z');
@@ -136,6 +136,27 @@ describe('a capture read', () => {
     await expect(after.reader(scope, refs())).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 
+  it('answers the changed binding when a read is refused because the decision changed under the capture, and the read\'s refusal when it did not', async () => {
+    let calls = 0;
+    const refused = () => Promise.reject(new AppError('NOT_FOUND'));
+    await expect(rig({ policyVersions: () => (calls++ === 0 ? '7' : '8'), read: refused }).reader(scope, refs())).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'pack-binding-changed' } });
+    await expect(rig({ read: refused }).reader(scope, refs())).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    calls = 0;
+    await expect(rig({ policyVersions: () => (calls++ === 0 ? '7' : '8'), read: () => Promise.reject(new RequestCancelled()) }).reader(scope, refs())).rejects.toBeInstanceOf(RequestCancelled);
+  });
+
+  it('reads nothing when the policy version cannot be resolved, and keeps nothing when it cannot be resolved after the reads', async () => {
+    const unresolved = (): string => {
+      throw new Error('no decision');
+    };
+    const before = rig({ policyVersions: unresolved });
+    await expect(before.reader(scope, refs())).rejects.toThrow('no decision');
+    expect(before.calls).toEqual([]);
+    let calls = 0;
+    const after = rig({ policyVersions: () => (calls++ === 0 ? '7' : unresolved()), read: (call) => (call.readLog?.record(entry()), Promise.resolve({ nodes: [node], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 })) });
+    await expect(after.reader(scope, refs())).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'pack-binding-changed' } });
+  });
+
   it('refuses when no database is known for the source and the reads gave none', async () => {
     const { reader } = rig({ database: undefined });
     await expect(reader(scope, refs())).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
@@ -162,7 +183,7 @@ describe('the three limits and the number of reads of a view within them', () =>
       fileQuery: () => Promise.reject(new Error('unused')),
       runMany: (batch: readonly unknown[]) => ((requests += batch.length), Promise.resolve(batch.map(() => ({ items: [], hasMore: false })))),
     } as unknown as Gate;
-    const readRefs = createReadRefsService({ gate, mapping, access: { require: () => Promise.resolve() } as never, audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } });
+    const readRefs = createReadRefsService({ gate, mapping, access: { require: () => Promise.resolve('none') } as never, audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } });
     const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) } as never;
     return { shown: createShownReader({ readRefs, coverage }), count: () => requests };
   }
@@ -195,7 +216,7 @@ describe('the three limits and the number of reads of a view within them', () =>
     );
     let requests = 0;
     const gate = { run: () => Promise.reject(new Error('unused')), fileQuery: () => Promise.reject(new Error('unused')), runMany: (batch: readonly unknown[]) => ((requests += batch.length), Promise.resolve(batch.map(() => ({ items: [], hasMore: false })))) } as unknown as Gate;
-    const readRefs = createReadRefsService({ gate, mapping: worst, access: { require: () => Promise.resolve() } as never, audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } });
+    const readRefs = createReadRefsService({ gate, mapping: worst, access: { require: () => Promise.resolve('none') } as never, audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } });
     const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) } as never;
     const shown = createShownReader({ readRefs, coverage });
     const entities = many.map((type, i) => entityRef(type, `E-${i}`));

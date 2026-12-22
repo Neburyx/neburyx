@@ -55,6 +55,8 @@ function rig(options: Options = {}) {
     require: (call) => (call.rate === 'count' && (counted.requests += 1), real.require(call)),
     admit: (call) => ((counted.requests += 1), real.admit(call)),
     readable: (call) => real.readable(call),
+    list: (call) => real.list(call),
+    sourceVersion: (call) => real.sourceVersion(call),
   };
   const probes = options.probes ?? new Map<string, TemplateProbe>();
   const patternRuns = createPatternRunService({ gate: parts.gate, mapping, access, now: () => NOW, probes });

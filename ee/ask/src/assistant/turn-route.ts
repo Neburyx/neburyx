@@ -30,6 +30,7 @@ import {
   type ExtensionRequest,
   type ExtensionRoute,
   type RecordQueue,
+  sourceVersionNow,
 } from '@neburyx/contracts';
 import { screeningNotesOf, type VariantOf } from './screening-notes.js';
 import { withTemplateTools } from './tool-templates.js';
@@ -578,7 +579,8 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     let summary: SummaryAttachment | undefined;
     if (body.summaryToken !== undefined) {
       // opened before anything is read or sent: a token that does not open ends the turn here, whatever the cause
-      summary = openAttachment(options.summaryKeys?.(), body.summaryToken, { sourceId: body.sourceId, investigationId: body.investigationId, actorId: request.principalId, policyVersion: request.policyVersion?.(body.sourceId) ?? 'none', now: (options.now ?? Date.now)() });
+      const policyVersion = await sourceVersionNow(request, body.sourceId);
+      summary = policyVersion === undefined ? undefined : openAttachment(options.summaryKeys?.(), body.summaryToken, { sourceId: body.sourceId, investigationId: body.investigationId, actorId: request.principalId, policyVersion, now: (options.now ?? Date.now)() });
       if (summary === undefined) return summaryInvalid();
     }
     const listing = patterns === undefined ? undefined : await patterns(body.sourceId);

@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { EVIDENCE_NOT_AVAILABLE, NO_STABLE_ID } from './edge-detail.js';
 import { countSchema, edgeRefSchema, edgeSchema, nodeSchema } from './graph.js';
+import { sourcePolicyVersionSchema } from './policy.js';
 
-/** The version of the pack layout; every manifest carries it as `formatVersion`. */
-export const PACK_FORMAT_VERSION = 1;
+/** The versions of the pack layout; every manifest carries one as `formatVersion`. 1 states the policy version as a whole number, 2 as the text of the version of the person's decision on the source. */
+export const PACK_FORMAT_VERSIONS = [1, 2] as const;
 
 export const PACK_FILE_NAMES = {
   manifest: 'manifest.json',
@@ -22,9 +23,8 @@ const text = z.string().min(1);
 const count = z.number().int().nonnegative();
 const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 
-export const packManifestSchema = z.strictObject({
+const manifestShape = {
   notice: z.literal(PACK_NOTICE),
-  formatVersion: z.literal(PACK_FORMAT_VERSION),
   /** The SHA-256, in hex, of the DER encoding of the public key that signed `SHA256SUMS`. */
   signingKeyId: sha256Hex,
   packId: text,
@@ -33,7 +33,6 @@ export const packManifestSchema = z.strictObject({
   capturedAtUtc: text,
   captureWindow: z.strictObject({ from: text, to: text }),
   sourceReadContext: z.strictObject({ database: text, serverVersion: text, bookmarks: z.array(text) }),
-  policy: z.strictObject({ version: count, principalRef: text, redactionProfile: text }),
   counts: z.strictObject({ nodes: count, edges: count, evidenceRefs: count }),
   completeness: z.strictObject({
     partial: z.boolean(),
@@ -48,7 +47,14 @@ export const packManifestSchema = z.strictObject({
   absent: z.array(z.strictObject({ path: z.literal(PACK_FILE_NAMES.viewImage), reason: z.literal('not-drawn') })).length(1).optional(),
   retention: z.strictObject({ class: text, legalHold: z.boolean() }),
   generator: z.strictObject({ neburyxVersion: text }),
-});
+};
+
+const policyOf = <Version extends z.ZodType>(version: Version) => z.strictObject({ version, principalRef: text, redactionProfile: text });
+
+export const packManifestSchema = z.discriminatedUnion('formatVersion', [
+  z.strictObject({ ...manifestShape, formatVersion: z.literal(PACK_FORMAT_VERSIONS[0]), policy: policyOf(count) }),
+  z.strictObject({ ...manifestShape, formatVersion: z.literal(PACK_FORMAT_VERSIONS[1]), policy: policyOf(sourcePolicyVersionSchema) }),
+]);
 
 /** A line of `elements.jsonl`: a node or an edge as the gate returned it, after redaction. */
 export const packElementLineSchema = z.discriminatedUnion('kind', [

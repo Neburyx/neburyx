@@ -29,7 +29,7 @@ const request = (over: Partial<ExtensionRequest>, aiNotes: AiNotesCapability): E
   audit: { record: async () => undefined },
   askClassifier: { availability: () => ({ available: false, reason: 'x' }), classify: async () => ({ status: 'failed' }) } as never,
   caseSummarizer: { maxElements: 300, availability: () => ({ available: true }), summarize: async () => ({ status: 'timeLimit', calls: 1 }) },
-  policyVersion: () => 'policy-1',
+  policyVersion: () => Promise.resolve('policy-1'),
   policyMasks: async () => false,
   signal: new AbortController().signal,
   investigation: { id: INVESTIGATION, sourceId: 'demo' },

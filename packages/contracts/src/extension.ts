@@ -24,9 +24,11 @@ export interface ExtensionCursorBinding {
   readonly sort: string;
   readonly filterHash: string;
   readonly target: string;
+  /** The version of the person's access the list is read under: `policyVersion` of its source, or `listVersion` of a list that spans sources. */
+  readonly version: string;
 }
 
-/** The product's signed cursor for the caller of this request: bound to the person, the policy version and the binding; it expires. */
+/** The product's signed cursor for the caller of this request: bound to the person and the binding, its version among them; it expires. */
 export interface ExtensionCursors {
   mint(binding: ExtensionCursorBinding, position: Readonly<Record<string, string | number | boolean | null>>): string;
   /** The position of a cursor this request's binding allows; any other cursor rejects with `CURSOR_INVALIDATED`. */
@@ -56,6 +58,8 @@ export interface PrincipalRequest {
 
 export interface PrincipalResolver {
   readonly resolve: (request: PrincipalRequest) => Promise<ResolvedPrincipal | undefined>;
+  /** The person with this ID as the store holds them now, with their role and grants; undefined when nobody of this ID may act, and it rejects when that cannot be read. For work that outlives the request that started it; absent, the person cannot change. */
+  readonly current?: (principalId: string) => Promise<ResolvedPrincipal | undefined>;
 }
 
 /** What a request shows of where it comes from, for the check that runs before anyone is resolved. A header sent twice arrives as one joined text, or as a list, and neither matches anything. */
@@ -169,8 +173,8 @@ export interface ExtensionRequest {
   readonly askClassifier: AskClassifier;
   /** The application's `CaseSummarizer`: the Community default unless the application was given another. */
   readonly caseSummarizer: CaseSummarizer;
-  /** The caller's policy version for a source, as the application holds it; absent, a route that binds a record to it refuses. */
-  readonly policyVersion?: (sourceId: string) => string;
+  /** The caller's policy version for a source, from the decision for that person and source; it rejects when the person has no such decision. Absent, a route that binds a record to it refuses. */
+  readonly policyVersion?: (sourceId: string) => Promise<string>;
   /** The version of the mapping of a source as the application holds it now (its configuration hash); absent, no version is readable. */
   readonly mappingVersion?: (sourceId: string) => string;
   /** Whether the policy masks the `pii` properties of what the caller reads, so that a record made without the mask is not served; absent, a route that serves a stored record refuses. */
@@ -213,6 +217,8 @@ export interface ExtensionRequest {
   readonly aiNotes?: AiNotesCapability;
   /** The signed cursor of the product for this caller; absent, a route that pages refuses. */
   readonly cursors?: ExtensionCursors;
+  /** What the cursors of a list over several sources are bound to: a change of the person's access to any source is a different value. */
+  readonly listVersion?: () => Promise<string>;
   /** The title, REF and source of the investigations among `ids` (at most `INVESTIGATION_LABEL_IDS_MAX`) that are the caller's, not deleted, of any status, whose source the caller may read and is as the investigation left it; nothing for any other id. */
   readonly investigationLabels?: (ids: readonly string[]) => Promise<readonly InvestigationLabel[]>;
   /** Names, for the investigation ids asked about (at most `CHAT_INVESTIGATION_IDS_MAX`), the ones the caller's investigations list would show: open, not deleted, the caller's own, on a source the caller may read, each as that list shows it. Any other id is left out and nothing says why. More ids than the maximum is a programming error and rejects. Reads no source. */
@@ -251,7 +257,7 @@ export interface ExtensionRequest {
   readonly relationshipEnds?: (sourceId: string) => readonly RelationshipEnds[];
   /**
    * The members of this request that reach the gate, built again for the same caller with another trace ID and abort signal: for work that outlives the request, such as an agent run, whose reads carry the run's trace and stop on the run's
-   * signal, never the request's. Absent, such work cannot read.
+   * signal, never the request's. Each of them reads the person's role and grants anew when it is called, and refuses when they cannot be read. Absent, such work cannot read.
    */
   readonly gateFor?: (context: { readonly traceId: string; readonly signal: AbortSignal }) => RequestGate;
   /** Counts the reads of a source's schema the gate makes in a trace, from now until the count is released. Absent, nothing is counted. */
@@ -265,7 +271,7 @@ export interface SchemaReadCount {
 }
 
 /** The members of a request that reach the gate or read the caller's records for it, each bound to a caller, a trace ID and (for a read) an abort signal. */
-export type RequestGate = Pick<ExtensionRequest, 'readElements' | 'readSourceElements' | 'askRunner' | 'askSourceReadable' | 'investigationReadable' | 'investigationIdentity' | 'investigationAnchor' | 'askPatterns' | 'askPatternFind'>;
+export type RequestGate = Pick<ExtensionRequest, 'readElements' | 'readSourceElements' | 'askRunner' | 'askSourceReadable' | 'investigationReadable' | 'investigationIdentity' | 'investigationAnchor' | 'askPatterns' | 'askPatternFind' | 'policyVersion' | 'sourceReadable' | 'policyMasks'>;
 
 
 /** How a unit is given: a fixed text, or the property that holds it. */
@@ -309,6 +315,15 @@ export interface ScreeningRoles {
 
 /** Whether a stored record is held back from this person: the policy masks what they read and the record was not made masked. A host that cannot say holds it back. */
 export const withheldByPolicy = async (request: Pick<ExtensionRequest, 'policyMasks'>, madeMasked: boolean): Promise<boolean> => !madeMasked && ((await request.policyMasks?.()) ?? true);
+
+/** The caller's policy version for a source now, or `undefined` when it cannot be resolved, so a route that binds a record to it refuses. */
+export const sourceVersionNow = async (request: Pick<ExtensionRequest, 'policyVersion'>, sourceId: string): Promise<string | undefined> => {
+  try {
+    return await request.policyVersion?.(sourceId);
+  } catch {
+    return undefined;
+  }
+};
 
 /** The key under which `sensitiveKeys` names the title of an entity type that is built from a personal property. */
 export const SENSITIVE_TITLE_KEY = '(title)';

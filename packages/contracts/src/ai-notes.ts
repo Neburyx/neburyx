@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { edgeRefSchema, elementRefSchema, titleCutSchema } from './graph.js';
 import type { InvestigationSave } from './investigations.js';
+import { sourcePolicyVersionSchema } from './policy.js';
 
 /** The most entries (one for each summary that was copied) the AI notes of one draft hold. An engineering bound with no source, chosen to keep a draft row small; revisited if analysts hit it. */
 export const AI_NOTES_MAX_ENTRIES = 20;
@@ -52,6 +53,8 @@ export const storedAiNotesEntrySchema = z.strictObject({
   generatedAt: z.iso.datetime(),
   wordListVersion: z.number().int().nonnegative(),
   label: z.literal('AI-drafted'),
+  /** The policy version of the person's decision on the source the summary was made under; absent on an entry kept before it was, and on one of a person no sign-in resolved. */
+  policyVersion: sourcePolicyVersionSchema.optional(),
   sentences: z.array(z.strictObject({ text: z.string().min(1), placeholders: z.array(aiNotesPlaceholderSchema).max(AI_NOTES_MAX_SLOTS), cites: z.array(sentRefSchema).max(AI_NOTES_MAX_SLOTS) })).max(AI_NOTES_MAX_SENTENCES),
   inputRefs: z.array(sentRefSchema),
 });

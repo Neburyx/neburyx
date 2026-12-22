@@ -182,6 +182,17 @@ describe('POST /v1/investigations/{id}/evidence-packs, the refusals', () => {
 });
 
 describe('POST /v1/investigations/{id}/evidence-packs', () => {
+  it('states the version of a signed-in person\'s decision on the source in the manifest of the pack it stores, which is served back', async () => {
+    const { rig, store, capture } = await started({ rig: { grantsVersion: () => 4 } });
+    const investigation = await rig.open();
+    const created = evidencePackCreatedSchema.parse((await capture(investigation.id)).json());
+    const bytes = (await store.read(created.packId))?.bytes ?? new Uint8Array();
+    const manifest = JSON.parse(Buffer.from(readPack(bytes).files.find((file) => file.name === 'manifest.json')?.bytes ?? '').toString('utf8')) as unknown;
+    expect(manifest).toMatchObject({ formatVersion: 2, policy: { version: 'investigator.g4.s0.m0' } });
+    expect(verifyPack(bytes, testPublicKeyPem)).toMatchObject({ ok: true });
+    await rig.stop();
+  });
+
   it('stores one signed pack, answers its id, hash, size and time, and writes one audit event of counts and hashes', async () => {
     const { rig, store, audits, capture } = await started();
     const investigation = await rig.open();
@@ -417,6 +428,24 @@ describe('POST /v1/investigations/{id}/evidence-packs', () => {
     const files = readPack(bytes).files;
     expect(JSON.parse(Buffer.from(files.find((file) => file.name === 'manifest.json')?.bytes ?? '').toString('utf8'))).toMatchObject({ policy: { redactionProfile: 'investigator-masked' } });
     expect(Buffer.from(files.find((file) => file.name === 'elements.jsonl')?.bytes ?? '').toString('utf8')).not.toContain('Ana Silva');
+    await rig.stop();
+  });
+
+  it.each([
+    ['CONFLICT once the version changed', 409, 'CONFLICT'],
+    ['ACCESS_DENIED once the person is a Viewer', 403, 'ACCESS_DENIED'],
+  ])('answers %s to a replay of a capture, with no stored answer and no second pack', async (_name, status, code) => {
+    const access: { version: number; role: 'investigator' | 'viewer' } = { version: 1, role: 'investigator' };
+    const { rig, store, capture } = await started({ rig: { grantsVersion: () => access.version, principal: () => ({ role: access.role }) } });
+    const investigation = await rig.open();
+    expect((await capture(investigation.id, view, 'capture-key-change-0001')).statusCode).toBe(201);
+    if (status === 409) access.version = 2;
+    else access.role = 'viewer';
+    const again = await capture(investigation.id, view, 'capture-key-change-0001');
+    expect(again.statusCode).toBe(status);
+    expect(errorOf(again).code).toBe(code);
+    expect(again.headers['idempotent-replay']).toBeUndefined();
+    expect((await store.list({ limit: 10 })).packs).toHaveLength(1);
     await rig.stop();
   });
 

@@ -1,6 +1,6 @@
 import { evidencePackCaptureRequestSchema } from './evidence-capture.js';
 import { describe, expect, it } from 'vitest';
-import { PACK_FILE_NAMES, PACK_FORMAT_VERSION, PACK_NOTICE, packElementLineSchema, packEvidenceLineSchema, packManifestSchema, packQueryLineSchema } from './evidence-pack.js';
+import { PACK_FILE_NAMES, PACK_FORMAT_VERSIONS, PACK_NOTICE, packElementLineSchema, packEvidenceLineSchema, packManifestSchema, packQueryLineSchema } from './evidence-pack.js';
 
 const end = (stableId: string) => ({ sourceId: 'alpha', entityType: 'gadget', stableId });
 const node = {
@@ -35,6 +35,23 @@ const manifest = {
 describe('the pack manifest', () => {
   it('accepts every field of the manifest', () => {
     expect(packManifestSchema.safeParse(manifest).success).toBe(true);
+  });
+
+  const stating = (formatVersion: number, version: unknown) => ({ ...manifest, formatVersion, policy: { ...manifest.policy, version } });
+
+  it.each(['investigator.g2.s0.m1', 'administrator.g0.s1.m0', 'viewer.g12.s0.m0'])('accepts format 2 with the version of a decision on a source, %s', (version) => {
+    expect(packManifestSchema.safeParse(stating(2, version)).success).toBe(true);
+  });
+
+  it.each([
+    ['format 2 with none', stating(2, 'none')],
+    ['format 2 with the version of a person', stating(2, 'investigator.g2')],
+    ['format 2 with a malformed text', stating(2, 'investigator.g02.s0.m0')],
+    ['format 2 with a number', stating(2, 7)],
+    ['format 1 with a text', stating(1, 'investigator.g2.s0.m1')],
+    ['a format it does not know', stating(3, 'investigator.g2.s0.m1')],
+  ])('refuses %s', (_name, value) => {
+    expect(packManifestSchema.safeParse(value).success).toBe(false);
   });
 
   it.each([
@@ -142,7 +159,7 @@ describe('the lines of queries.jsonl', () => {
 describe('the constants of the pack', () => {
   it('names the files of the layout once', () => {
     expect(Object.values(PACK_FILE_NAMES)).toEqual(['manifest.json', 'elements.jsonl', 'evidence.jsonl', 'queries.jsonl', 'view.png', 'SHA256SUMS', 'SHA256SUMS.sig']);
-    expect(PACK_FORMAT_VERSION).toBe(1);
+    expect(PACK_FORMAT_VERSIONS).toEqual([1, 2]);
   });
 });
 

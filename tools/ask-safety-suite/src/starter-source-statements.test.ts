@@ -98,7 +98,7 @@ describe.each(EXPAND_PACKS)('expand at the source on the %s', (_label, names) =>
     const executor = new TestExecutor(withSchema(() => schemaAnswer(mapping.sources.flatMap((entry) => onlineIndexesOf(entry))), respond));
     const defaults = communitySeams();
     const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: () => Promise.resolve() }, readAudit: { record: () => Promise.resolve() } };
-    const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: () => 1_000_000, policyVersion: () => 'v1', referenceKeys: TEST_REFERENCE_KEYS });
+    const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: () => 1_000_000, referenceKeys: TEST_REFERENCE_KEYS });
     const access = createSourceAccess({ mapping, seams, logger: { warn: () => undefined } });
     const entities = createEntityReader({ gate: parts.gate, mapping, access });
     const expansions = createExpandService({ gate: parts.gate, mapping, access, entities, rankedReads: { check: () => Promise.resolve() }, now: () => new Date(1_000_000) });

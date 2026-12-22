@@ -1,4 +1,4 @@
-import { PACK_FILE_NAMES, PACK_FORMAT_VERSION, PACK_NOTICE, packElementLineSchema, packEvidenceLineSchema, packManifestSchema, packQueryLineSchema, type PackElementLine, type PackEvidenceLine, type PackManifest, type PackQueryLine } from '@neburyx/contracts';
+import { PACK_FILE_NAMES, PACK_FORMAT_VERSIONS, PACK_NOTICE, packElementLineSchema, packEvidenceLineSchema, packManifestSchema, packQueryLineSchema, type PackElementLine, type PackEvidenceLine, type PackManifest, type PackQueryLine } from '@neburyx/contracts';
 import { canonicalJson } from './canonical-json.js';
 import { checksumsText, sha256Hex } from './checksums.js';
 import { SIGNATURE_LENGTH, type PackSigner } from './signer.js';
@@ -8,7 +8,9 @@ const NDJSON = 'application/x-ndjson';
 const PNG = 'image/png';
 
 /** What the caller states about the capture; the notice, the format version, the signing key id, the counts and the object list are the builder's, taken from the signer and the files. */
-export type PackManifestInput = Omit<PackManifest, 'notice' | 'formatVersion' | 'signingKeyId' | 'counts' | 'objects' | 'absent'> & Partial<Pick<PackManifest, 'formatVersion' | 'signingKeyId' | 'counts' | 'objects'>>;
+/** The policy of either format: the caller states the version, and its form decides the format the manifest is written in. */
+type StatedPolicy = Omit<PackManifest['policy'], 'version'> & { readonly version: PackManifest['policy']['version'] };
+export type PackManifestInput = Omit<PackManifest, 'notice' | 'formatVersion' | 'signingKeyId' | 'counts' | 'objects' | 'absent' | 'policy'> & { readonly policy: StatedPolicy } & Partial<Pick<PackManifest, 'formatVersion' | 'signingKeyId' | 'counts' | 'objects'>>;
 
 export interface PackInput {
   readonly manifest: PackManifestInput;
@@ -66,7 +68,8 @@ export async function buildPack(input: PackInput, signer: PackSigner): Promise<B
   const candidate = {
     ...stated,
     notice: PACK_NOTICE,
-    formatVersion: PACK_FORMAT_VERSION,
+    // the form of the policy version decides the layout; a version of neither form fits none and is refused below
+    formatVersion: typeof input.manifest.policy.version === 'string' ? PACK_FORMAT_VERSIONS[1] : PACK_FORMAT_VERSIONS[0],
     signingKeyId: signer.keyId,
     counts: {
       nodes: input.elements.filter((line) => line.kind === 'node').length,

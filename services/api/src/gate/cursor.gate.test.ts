@@ -1,13 +1,16 @@
+import { createRolePolicy } from '@neburyx/ee-policy';
+import { communityDecision } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { AppError } from '../errors.js';
-import type { AuditEvent, AuditSink } from '../seams/seams.js';
+import type { AuditEvent, AuditSink, PolicyProvider, Principal } from '../seams/seams.js';
 import { createCursorCodec } from './cursor/codec.js';
 import { fakeClock, gateRequest, harness, LOCAL_PRINCIPAL, rowsOf, SOURCE_A, SOURCE_B, TEST_CURSOR_KEY, TEST_REFERENCE_KEYS, testCatalog, testTemplate, TestExecutor, type HarnessOptions } from '../testing/gate.js';
 import { createTemplateCatalog } from './catalog.js';
 import { filterHashOf } from './cursor/binding.js';
 import type { Row, Template } from './types.js';
 import { SYSTEM_PRINCIPAL } from './system-principal.js';
+import { versionedPolicy } from '../testing/versioned-policy.js';
 
 const CYPHER = 'MATCH (n:Item) WHERE n.key = $key AND ($cursor IS NULL OR n.title > $cursor.title) RETURN n.title AS title ORDER BY n.title LIMIT $limit + 1';
 
@@ -136,11 +139,11 @@ describe('a cursor is bound to its request', () => {
   });
 
   it('refuses another policy version', async () => {
-    const first = rig({ policyVersion: () => 'one' });
+    const first = rig({ seams: { policy: versionedPolicy(() => 1) } });
     const page = await first.gate.run(request());
-    const changed = rig({ policyVersion: () => 'two', cursors: createCursorCodec({ key: TEST_CURSOR_KEY, clock: first.clock.now }) });
+    const changed = rig({ seams: { policy: versionedPolicy(() => 2) }, cursors: createCursorCodec({ key: TEST_CURSOR_KEY, clock: first.clock.now }) });
     expect(await code(changed.gate.run(request({ cursor: page.nextCursor })))).toBe('CURSOR_INVALIDATED');
-    const same = rig({ policyVersion: () => 'one', cursors: createCursorCodec({ key: TEST_CURSOR_KEY, clock: first.clock.now }) });
+    const same = rig({ seams: { policy: versionedPolicy(() => 1) }, cursors: createCursorCodec({ key: TEST_CURSOR_KEY, clock: first.clock.now }) });
     expect(await code(same.gate.run(request({ cursor: page.nextCursor })))).toBe('none');
   });
 
@@ -193,5 +196,60 @@ describe('a cursor is bound to its request', () => {
     expect(viaSystem.nextCursor).toBeDefined();
     expect(await code(gate.run(request({ cursor: viaSystem.nextCursor })))).toBe('CURSOR_INVALIDATED');
     expect(SYSTEM_PRINCIPAL.id).not.toBe(LOCAL_PRINCIPAL.id);
+  });
+});
+
+describe('a cursor under a role policy', () => {
+  type Role = NonNullable<Principal['role']>;
+  const signedIn = (role: Role, grantsVersion: number, grants: Principal['grants'] = [{ sourceId: SOURCE_A, viewSensitive: false }]): Principal => ({ ...LOCAL_PRINCIPAL, role, grantsVersion, grants });
+  const before = signedIn('investigator', 1);
+
+  async function secondPage(after: Principal, policy: PolicyProvider = createRolePolicy()) {
+    const events: AuditEvent[] = [];
+    const sink: AuditSink = { record: (event) => Promise.resolve(void events.push(event)) };
+    const parts = rig({ seams: { policy, audit: sink, readAudit: sink } });
+    const page = await parts.gate.run(request({ principal: before }));
+    const calls = parts.executor.calls.length;
+    const result = await code(parts.gate.run(request({ principal: after, cursor: page.nextCursor })));
+    return { result, read: parts.executor.calls.length > calls, last: events.at(-1)?.result };
+  }
+
+  it('is accepted while the decision is the same', async () => {
+    expect(await secondPage(signedIn('investigator', 1))).toMatchObject({ result: 'none', read: true });
+  });
+
+  it.each([
+    ['the role changed', signedIn('viewer', 1)],
+    ['the grants of the person changed', signedIn('investigator', 2)],
+    ['the sensitive-properties grant of the source changed', signedIn('investigator', 1, [{ sourceId: SOURCE_A, viewSensitive: true }])],
+  ])('is CURSOR_INVALIDATED and reads nothing when %s', async (_name, after) => {
+    expect(await secondPage(after)).toMatchObject({ result: 'CURSOR_INVALIDATED', read: false });
+  });
+
+  it.each([
+    ['the grant on the source removed', signedIn('investigator', 2, [])],
+    ['only a grant on another source', signedIn('investigator', 2, [{ sourceId: SOURCE_B, viewSensitive: true }])],
+    ['no role', { ...before, role: null }],
+  ])('is refused as ACCESS_DENIED, audited denied, and reads nothing with %s', async (_name, after) => {
+    expect(await secondPage(after)).toEqual({ result: 'ACCESS_DENIED', read: false, last: 'denied' });
+  });
+
+  it('is CURSOR_INVALIDATED when the masking of the source decision changes while the role and the grants stay', async () => {
+    let masked = false;
+    const roles = createRolePolicy();
+    const policy: PolicyProvider = {
+      ...roles,
+      decidePerson: async (asked) => ({ ...((await roles.decidePerson?.(asked)) ?? communityDecision()), maskSensitive: false }),
+      decideSource: async (asked) => {
+        const decision = (await roles.decideSource?.(asked)) ?? communityDecision();
+        return decision.allowed ? { ...decision, maskSensitive: masked, policyVersion: decision.policyVersion.replace(/m1$/, masked ? 'm1' : 'm0') } : decision;
+      },
+    };
+    const events: AuditEvent[] = [];
+    const sink: AuditSink = { record: (event) => Promise.resolve(void events.push(event)) };
+    const parts = rig({ seams: { policy, audit: sink, readAudit: sink } });
+    const page = await parts.gate.run(request({ principal: before, mask: false }));
+    masked = true;
+    expect(await code(parts.gate.run(request({ principal: before, mask: false, cursor: page.nextCursor })))).toBe('CURSOR_INVALIDATED');
   });
 });

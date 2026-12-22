@@ -83,6 +83,7 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
     issueFor: (person, check) => openedStore().issueFor(person, check),
     endBy: (client, token, at) => openedStore().endBy(client, token, at),
     lookup: (token) => openedStore().lookup(token),
+    personNow: (userId) => openedStore().personNow(userId),
     renew: (token) => openedStore().renew(token),
     revoke: (token) => openedStore().revoke(token),
     revokeAll: (client, userId, options) => openedStore().revokeAll(client, userId, options),

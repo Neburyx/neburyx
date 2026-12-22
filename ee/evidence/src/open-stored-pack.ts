@@ -41,5 +41,7 @@ export async function openStoredPack(store: Pick<EvidencePackStore, 'read'>, sig
   const findings = result.ok ? [] : result.findings.filter((finding) => !(rotated && finding.code === 'wrong-key'));
   if (findings.length > 0 || signatureLength !== SIGNATURE_LENGTH) throw damaged();
   if (manifest.packId !== record.packId || manifest.investigationId !== record.investigationId || manifest.sourceId !== record.sourceId) throw damaged();
+  // a manifest that states a decision states the record's: what is served is judged by the record, and read by the manifest
+  if (typeof manifest.policy.version === 'string' && manifest.policy.version !== record.policyVersion) throw damaged();
   return { record, manifest, bytes };
 }

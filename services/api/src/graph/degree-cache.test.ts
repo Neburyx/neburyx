@@ -2,7 +2,7 @@ import type { DegreePreview } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createDegreeCache, type DegreeCacheKey } from './degree-cache.js';
 
-const key = (overrides: Partial<DegreeCacheKey> = {}): DegreeCacheKey => ({ sourceId: 'alpha', configHash: 'h1', principalId: 'p1', entityType: 'person', stableId: 'P-1', mask: false, verdictRevision: 0, ...overrides });
+const key = (overrides: Partial<DegreeCacheKey> = {}): DegreeCacheKey => ({ sourceId: 'alpha', configHash: 'h1', principalId: 'p1', role: 'investigator', policyVersion: 'investigator.g1.s0.m0', entityType: 'person', stableId: 'P-1', mask: false, verdictRevision: 0, ...overrides });
 const preview = (stableId: string): DegreePreview => ({ ref: { sourceId: 'alpha', entityType: 'person', stableId }, total: { value: 0, quality: 'exact', scope: 'x' }, byType: [], byNeighborType: [], warnings: [], pageSize: 25, heavyOpThreshold: 500 });
 const clockAt = () => {
   let now = 0;
@@ -34,6 +34,8 @@ describe('the degree preview cache', () => {
     ['another entity type', { entityType: 'order_line' }],
     ['another mapping', { configHash: 'h2' }],
     ['another degree verdict', { verdictRevision: 1 }],
+    ['another role', { role: 'viewer' as const }],
+    ['another source version', { policyVersion: 'investigator.g2.s0.m0' }],
   ])('does not serve an answer stored for %s', (_name, other) => {
     const cache = createDegreeCache();
     cache.set(key(), preview('P-1'));
@@ -131,6 +133,8 @@ describe('the degree preview cache read by coverage', () => {
     ['another source', { sourceId: 'beta' }],
     ['another mapping', { configHash: 'h2' }],
     ['another degree verdict', { verdictRevision: 1 }],
+    ['another role', { role: 'viewer' as const }],
+    ['another source version', { policyVersion: 'investigator.g2.s0.m0' }],
   ])('does not count a preview stored for %s', (_name, other) => {
     const { cache } = rig();
     expect(cache.getForCoverage(key(other))).toBeUndefined();

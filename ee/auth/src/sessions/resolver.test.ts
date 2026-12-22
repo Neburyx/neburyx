@@ -10,8 +10,9 @@ const PERSON = { id: '0192f000-0000-7000-8000-000000000001', displayName: 'Alice
 const setUp = (person: typeof PERSON | null = PERSON) => {
   const lookup = vi.fn(() => Promise.resolve(person ?? undefined));
   const checks = createRequestChecks({ origin: 'https://nbx.example', preSession: createPreSessionValues() });
-  const resolver = createSessionResolver({ checks, store: { lookup } });
-  return { lookup, resolve: (cookie: string | undefined) => resolver.resolve({ method: 'GET', cookie, origin: undefined }) };
+  const personNow = vi.fn(() => Promise.resolve(person ?? undefined));
+  const resolver = createSessionResolver({ checks, store: { lookup, personNow } });
+  return { lookup, personNow, current: resolver.current, resolve: (cookie: string | undefined) => resolver.resolve({ method: 'GET', cookie, origin: undefined }) };
 };
 
 describe('the person of a request with sessions', () => {
@@ -20,6 +21,16 @@ describe('the person of a request with sessions', () => {
 
     expect(await resolve(`other=1; __Host-nbx_session=${TOKEN}`)).toEqual(PERSON);
     expect(lookup.mock.calls).toEqual([[TOKEN]]);
+  });
+
+  it('is read again by ID, as the store holds them then, and is nobody when the store holds no active person', async () => {
+    const found = setUp();
+    const gone = setUp(null);
+
+    expect(await found.current?.(PERSON.id)).toEqual(PERSON);
+    expect(found.personNow.mock.calls).toEqual([[PERSON.id]]);
+    expect(await gone.current?.(PERSON.id)).toBeUndefined();
+    expect(found.lookup).not.toHaveBeenCalled();
   });
 
   it('is nobody when the store knows no live session', async () => {

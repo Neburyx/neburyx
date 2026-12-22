@@ -47,18 +47,18 @@ interface Turn {
 }
 
 /** One turn through the real route whose loop is a stand-in that notes what it is given; the thread holds the turns the test seeds. */
-async function run(over: { readonly env?: Record<string, string>; readonly mask?: boolean; readonly version?: string | null; readonly versionOf?: () => string; readonly signal?: AbortSignal; readonly rigOut?: { r?: Rig }; readonly seed?: readonly AssistantThreadTurnWrite[]; readonly store?: (inner: AssistantThreadStore) => AssistantThreadStore } & Partial<RigOptions> = {}): Promise<Turn> {
+async function run(over: { readonly env?: Record<string, string>; readonly mask?: boolean; readonly version?: string | null; readonly versionOf?: () => string; readonly sourceVersion?: string; readonly signal?: AbortSignal; readonly rigOut?: { r?: Rig }; readonly seed?: readonly AssistantThreadTurnWrite[]; readonly store?: (inner: AssistantThreadStore) => AssistantThreadStore } & Partial<RigOptions> = {}): Promise<Turn> {
   failures.length = 0;
   const threads = createMemoryAssistantThreadStore();
   for (const turn of over.seed ?? [stored()]) await threads.append(turn, 0);
   const reads = { count: 0 };
   const counted: AssistantThreadStore = { ...threads, read: (...args) => (reads.count++, threads.read(...args)) };
   const given: Turn['given'] = [];
-  const { env, mask, version, versionOf, signal, rigOut, seed, store, ...options } = over;
+  const { env, mask, version, versionOf, sourceVersion, signal, rigOut, seed, store, ...options } = over;
   void seed;
   const made = await rig({ reply: UNPLACED, threadStore: store === undefined ? counted : store(counted), records: immediate, settingsEnv: env ?? {}, loopStub: async (input) => (given.push({ context: input.context }), undefined), readNodes: () => [nodeOf('A-1', 'Live title')], ...options });
   if (rigOut !== undefined) rigOut.r = made;
-  const answer = await made.route.handler(made.request({ ...BODY, investigationId: INVESTIGATION, ...(mask === true ? { mask: true } : {}) }, { principalId: PERSON, ...(signal === undefined ? {} : { signal }), sensitivityVersion: () => { if (version === null) throw new Error('no version'); return versionOf?.() ?? version ?? VERSION; } }));
+  const answer = await made.route.handler(made.request({ ...BODY, investigationId: INVESTIGATION, ...(mask === true ? { mask: true } : {}) }, { principalId: PERSON, ...(signal === undefined ? {} : { signal }), ...(sourceVersion === undefined ? {} : { policyVersion: () => Promise.resolve(sourceVersion) }), sensitivityVersion: () => { if (version === null) throw new Error('no version'); return versionOf?.() ?? version ?? VERSION; } }));
   await drain();
   return { given, rig: made, threads, reads, answer };
 }
@@ -112,6 +112,18 @@ describe('the stored text of the thread given to the loop, by the real route', (
     expect(changed.given[0]?.context).toContain('Question: "Who holds the item?"');
     expect(changed.given[0]?.context).toContain('Answer: (no text of it is shown)');
     expect(changed.given[0]?.context).not.toContain('Two items');
+  });
+
+  it.each([
+    ['another decision', 'investigator.g1.s0.m0'],
+    ['no recorded version', undefined],
+  ])('gives the model nothing under the mask of a turn made under %s', async (_name, recorded) => {
+    const seed = [stored(recorded === undefined ? {} : { policyVersion: recorded })];
+    const changed = await run({ env: { NEBURYX_ASSISTANT_CONTEXT_TEXT: 'true' }, mask: true, seed, sourceVersion: 'investigator.g2.s0.m0' });
+    expect(changed.given[0]?.context).toContain('Answer: (no text of it is shown)');
+    expect(changed.given[0]?.context).not.toContain('Two items');
+    const same = await run({ env: { NEBURYX_ASSISTANT_CONTEXT_TEXT: 'true' }, mask: true, seed: [stored({ policyVersion: 'investigator.g2.s0.m0' })], sourceVersion: 'investigator.g2.s0.m0' });
+    expect(same.given[0]?.context).toContain('"Two items are listed."');
   });
 
   it('leaves the router\'s request and the references\' context as they are with the text on', async () => {

@@ -5,6 +5,7 @@ import { filterHashOf } from './cursor/binding.js';
 import { fakeClock, gateRequest, harness, LOCAL_PRINCIPAL, rowsOf, SOURCE_A, SOURCE_B, TEST_CURSOR_KEY, TEST_REFERENCE_KEYS, testCatalog, testTemplate, TestExecutor, type HarnessOptions } from '../testing/gate.js';
 import { DEFAULT_BUDGETS } from './budgets.js';
 import type { Row, Template } from './types.js';
+import { versionedPolicy } from '../testing/versioned-policy.js';
 
 const CYPHER = 'MATCH (n:Item) WHERE n.key = $key AND ($cursor IS NULL OR n.title > $cursor.title) RETURN n.title AS title ORDER BY n.title LIMIT $limit + 1';
 
@@ -95,7 +96,7 @@ describe('a template that numbers its pages', () => {
     expect(await code(other2.gate.run(request(other)))).toBe('CURSOR_INVALIDATED');
     const resorted = rig(pagedTemplate({ countsPages: true, sort: 'title:desc' }), { cursors: createCursorCodec({ key: TEST_CURSOR_KEY, clock: fakeClock(1_000_000).now }) });
     expect(await code(resorted.gate.run(request(other)))).toBe('CURSOR_INVALIDATED');
-    const policy = rig(counting(), { policyVersion: () => 'changed', cursors: createCursorCodec({ key: TEST_CURSOR_KEY, clock: fakeClock(1_000_000).now }) });
+    const policy = rig(counting(), { seams: { policy: versionedPolicy(() => 2) }, cursors: createCursorCodec({ key: TEST_CURSOR_KEY, clock: fakeClock(1_000_000).now }) });
     expect(await code(policy.gate.run(request(other)))).toBe('CURSOR_INVALIDATED');
     expect(executor.calls).toHaveLength(1);
   });

@@ -17,6 +17,7 @@ import {
   type SavedCheckedListResponse,
   type SavedListAuditDetail,
   withheldByPolicy,
+  sourceVersionNow,
 } from '@neburyx/contracts';
 import { checkedListOf, savedListOf, type SavedListDisplay } from './checked-list.js';
 import type { RunRow } from './model.js';
@@ -271,7 +272,7 @@ async function displayOf(request: ExtensionRequest, document: SavedCheckedListDo
     throw error;
   }
   const { bindings } = document;
-  if (document.sourceId !== sourceId || request.policyVersion(sourceId) !== bindings.policyVersion || request.mappingVersion(sourceId) !== bindings.mappingVersion) return { bindings: 'stale' };
+  if (document.sourceId !== sourceId || (await sourceVersionNow(request, sourceId)) !== bindings.policyVersion || request.mappingVersion(sourceId) !== bindings.mappingVersion) return { bindings: 'stale' };
   try {
     return { bindings: 'current', readable: await readableKeys(withChunkRetried(request), { sourceId, investigationId, mask }, document.references) };
   } catch (caught) {

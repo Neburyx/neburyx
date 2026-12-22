@@ -106,6 +106,14 @@ describe('a turn that drafts the AI case summary', () => {
     expect(r.elementReads).toHaveLength(0);
   });
 
+  it('drafts no summary when the policy version cannot be resolved', async () => {
+    const seen: CaseSummaryInput[] = [];
+    const r = await turn(sentences({ text: 'Account A-1 is listed.', cites: ['r1'] }));
+    const answer = await answerOf(r.route.handler(r.request(VIEW_BODY, { caseSummarizer: summarizer(draft(), seen), policyVersion: () => Promise.reject(new Error('no decision')) })));
+    expect(seen).toEqual([]);
+    expect(answer).not.toHaveProperty('summary');
+  });
+
   it('reads and drafts with the masking of the turn', async () => {
     const seen: CaseSummaryInput[] = [];
     const r = await turn(sentences({ text: 'Account A-1 is listed.', cites: ['r1'] }));

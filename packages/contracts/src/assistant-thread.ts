@@ -5,6 +5,7 @@ import { assistantTableUnitSchema, ASSISTANT_CITATION_TITLE_MAX, ASSISTANT_LIST_
 import { readAskResultSchema, storedAskResultSchema } from './ask-result-stored.js';
 import { edgeRefSchema, elementRefSchema } from './graph.js';
 import { DEFAULT_INVESTIGATION_LIST_LIMIT, MAX_INVESTIGATION_LIST_LIMIT, MAX_LIST_TEXT_LENGTH, chatInvestigationSchema, listFilterTextSchema } from './investigations.js';
+import { COMMUNITY_POLICY_VERSION, sourcePolicyVersionSchema } from './policy.js';
 import { screeningNotesSchema, storedScreeningsSchema } from './screenings.js';
 
 const wholeCount = z.number().int().nonnegative();
@@ -129,6 +130,8 @@ export const assistantThreadTurnWriteSchema = z
     maskOn: z.boolean().optional(),
     answer: storedAnswerSchema.optional(),
     sensitivityVersion: label.optional(),
+    /** The policy version of the person's decision on the source when the turn began; kept for every turn, with or without text, and never sent to the client. */
+    policyVersion: z.union([z.literal(COMMUNITY_POLICY_VERSION), sourcePolicyVersionSchema]).optional(),
   })
   .refine((turn) => (turn.answer === undefined && turn.question === undefined) || turn.outcome === 'answered' || turn.outcome === 'refused', { message: 'only an answered or a refused turn keeps its text', path: ['answer'] })
   .refine((turn) => (turn.answer === undefined && turn.question === undefined) || turn.maskOn !== undefined, { message: 'text is kept with the state of the mask it was written under', path: ['maskOn'] })
@@ -202,7 +205,7 @@ export const assistantThreadClearResponseSchema = z.strictObject({ cleared: z.bo
 export type AssistantThreadClearResponse = z.infer<typeof assistantThreadClearResponseSchema>;
 
 /** What the store gives a read of the thread: the turns with their stored text, before the mask and the version decide what is sent. */
-export type StoredTurnText = { readonly question?: string; readonly maskOn?: boolean; readonly answer?: StoredAnswer; readonly sensitivityVersion?: string };
+export type StoredTurnText = { readonly question?: string; readonly maskOn?: boolean; readonly answer?: StoredAnswer; readonly sensitivityVersion?: string; readonly policyVersion?: string };
 
 export type AssistantThreadResponse = z.infer<typeof assistantThreadResponseSchema>;
 

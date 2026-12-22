@@ -1,4 +1,4 @@
-import { ASK_SAVED_PATTERN_INTENT, ExtensionRefusal, SUMMARY_DEFAULTS, readViewKeys, type AskAnswer, type EdgeRef, type ElementRef, type GraphNode, type SummaryReading } from '@neburyx/contracts';
+import { ASK_SAVED_PATTERN_INTENT, ExtensionRefusal, SUMMARY_DEFAULTS, readViewKeys, type AskAnswer, type EdgeRef, type ElementRef, type GraphNode, type SummaryReading, sourceVersionNow } from '@neburyx/contracts';
 import { gateClientOf } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { SummaryHandled } from '../case-summary/summarizer.js';
@@ -117,6 +117,9 @@ async function readSummary(scope: StepScope, options: StepOptions): Promise<Step
   if (role === null || !keys.ok || readElements === undefined || scope.investigationId === undefined || !summarizer.availability().available || budget < 1) return { status: 'no-summary', calls: 0 };
   const { entities, edges, aggregates, derived } = keys.refs;
   if (entities.length + edges.length + aggregates.length + derived.length > summarizer.maxElements) return { status: 'no-summary', calls: 0 };
+  // asked before the read: the draft is bound to the decision it started under
+  const policyVersion = await sourceVersionNow(scope.request, scope.sourceId);
+  if (policyVersion === undefined) return { status: 'no-summary', calls: 0 };
   let rows = 0;
   let reading = options.viewReading;
   if (reading === undefined) {
@@ -126,7 +129,7 @@ async function readSummary(scope: StepScope, options: StepOptions): Promise<Step
   noteStep();
   let outcome;
   try {
-    outcome = await summarizer.summarize({ actorId: scope.request.principalId, actorRole: role, traceId: scope.request.traceId, policyVersion: scope.request.policyVersion?.(scope.sourceId) ?? 'none', request: { investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask, entities: [...entities], edges: [...edges], aggregates: [...aggregates], derived: [...derived] }, reading, maxCalls: budget, ...(options.deadline === undefined ? {} : { deadline: options.deadline }) }, scope.request.signal);
+    outcome = await summarizer.summarize({ actorId: scope.request.principalId, actorRole: role, traceId: scope.request.traceId, policyVersion, request: { investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask, entities: [...entities], edges: [...edges], aggregates: [...aggregates], derived: [...derived] }, reading, maxCalls: budget, ...(options.deadline === undefined ? {} : { deadline: options.deadline }) }, scope.request.signal);
   } catch (error) {
     if (isAuditUnavailableError(error)) throw error;
     if (error instanceof SummaryHandled) {

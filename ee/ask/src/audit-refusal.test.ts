@@ -68,6 +68,7 @@ async function askRig(sink: AuditSink, classify?: () => Promise<never>) {
     now: () => 1_800_000_000_000,
   });
   const request = {
+    policyVersion: () => Promise.resolve('none'),
     principalId: '01939999-0000-7000-8000-0000000000aa',
     principalRole: 'investigator',
     previewOn: true,
@@ -116,6 +117,7 @@ async function summaryRig(sink: AuditSink, thrown?: Error) {
   const node = { ref: { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }, display: { title: 'Ana Silva', type: 'widget' }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } };
   const body: SummaryRequest = { investigationId: INVESTIGATION, sourceId: 'demo', entities: [node.ref], edges: [], aggregates: [], derived: [] };
   const request = {
+    policyVersion: () => Promise.resolve('none'),
     principalId: '01939999-0000-7000-8000-0000000000aa',
     principalRole: 'investigator',
     previewOn: true,

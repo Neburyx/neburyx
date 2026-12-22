@@ -141,14 +141,14 @@ const SENTENCE = (over: Record<string, unknown> = {}) => ({ form: 'unbound', tex
 const ANSWER = { blocks: [{ kind: 'sentences', items: [SENTENCE()] }] };
 
 describe('the text of a turn, stored through the strict schema', () => {
-  it('writes the question, the mask state, the answer and the version in four columns of the one insert, and null for a turn that has none', async () => {
+  it('writes the question, the mask state, the answer and the versions in the columns of the one insert, and null for a turn that has none', async () => {
     const { held, statements, parameters } = pool();
     const store = createPgAssistantThreadStore(CONTEXT, { createPool: () => held });
-    await store.append(turn({ question: 'Which accounts?', maskOn: true, answer: ANSWER as never }), 0);
+    await store.append(turn({ question: 'Which accounts?', maskOn: true, answer: ANSWER as never, policyVersion: 'investigator.g2.s0.m0' }), 0);
     const bound = parameters[statements.findIndex((text) => /INSERT INTO assistant_turns/.test(text))] ?? [];
-    expect(bound.slice(18)).toEqual(['Which accounts?', true, JSON.stringify(ANSWER), null]);
+    expect(bound.slice(18)).toEqual(['Which accounts?', true, JSON.stringify(ANSWER), null, 'investigator.g2.s0.m0']);
     const insert = statements.find((text) => /INSERT INTO assistant_turns/.test(text)) ?? '';
-    expect(insert).toContain('question_text, mask_on, answer, sensitivity_version');
+    expect(insert).toContain('question_text, mask_on, answer, sensitivity_version, policy_version');
     const bare = pool();
     await createPgAssistantThreadStore(CONTEXT, { createPool: () => bare.held }).append(turn(), 0);
     expect(bare.statements.some((text) => /INSERT INTO assistant_turns/.test(text))).toBe(true);

@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RequestCancelled } from '../errors.js';
-import type { AuditEvent } from '../seams/seams.js';
+import type { AuditEvent, PolicyProvider } from '../seams/seams.js';
 import { createTemplateCatalog } from './catalog.js';
 import type { ExecuteCall, ExecuteOutcome } from './executor.js';
 import { createSchemaReadReuse, SCHEMA_READ_ENTRIES, SCHEMA_READ_REUSE_MS } from './schema-read-reuse.js';
 import { SCHEMA_INDEXES_ID, schemaIndexesTemplate } from './templates/schema-indexes.js';
 import { EMPTY_ALLOWLIST, fakeClock, gateRequest, harness, rowsOf, SOURCE_B, testCatalog, TestExecutor, testTemplate } from '../testing/gate.js';
+import { versionedPolicy } from '../testing/versioned-policy.js';
 
 const SCHEMA_ACTION = 'source.schema_indexes';
 const schemaTemplate = createTemplateCatalog({ templates: [schemaIndexesTemplate] }).find(SCHEMA_INDEXES_ID);
@@ -35,7 +36,7 @@ function rig(
     readonly refuse?: (event: AuditEvent) => boolean;
     readonly hold?: (event: AuditEvent) => Promise<void> | undefined;
     readonly clock?: () => number;
-    readonly policyVersion?: (sourceId: string) => string;
+    readonly policy?: PolicyProvider;
   } = {},
 ) {
   const events: AuditEvent[] = [];
@@ -51,9 +52,8 @@ function rig(
     catalog,
     executor,
     allowlistFor: () => allowlist,
-    seams: { readAudit },
+    seams: { readAudit, ...(options.policy === undefined ? {} : { policy: options.policy }) },
     ...(options.clock === undefined ? {} : { clock: options.clock }),
-    ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }),
   });
   return {
     ...parts,
@@ -106,14 +106,14 @@ describe('a trace reuses its schema read of a source', () => {
   });
 
   it('does not reuse the schema read of another trace, another source, or the same trace and source under another policy version', async () => {
-    let version = 'p1';
-    const parts = rig({ policyVersion: () => version });
+    let version = 1;
+    const parts = rig({ policy: versionedPolicy(() => version) });
     await parts.gate.run(gateRequest());
     await parts.gate.run(gateRequest({ traceId: 'tr-other' }));
     await parts.gate.run(gateRequest({ sourceId: SOURCE_B }));
-    version = 'p2';
+    version = 2;
     await parts.gate.run(gateRequest());
-    expect(parts.schemaReads()).toBe(4);
+    expect([parts.schemaReads(), parts.schemaEvents()]).toEqual([4, 4]);
   });
 
   it('serves a request of several pages from the schema read its trace already made', async () => {

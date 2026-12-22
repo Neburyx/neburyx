@@ -20,6 +20,7 @@ import {
   type ExtensionLogger,
   type ExtensionRequest,
   type ExtensionRoute,
+  sourceVersionNow,
 } from '@neburyx/contracts';
 import { REDACTION_PROFILE } from './assemble-pack.js';
 import { openStoredPack, type StoredPack } from './open-stored-pack.js';
@@ -138,12 +139,8 @@ async function openFor(request: ExtensionRequest, deps: PackRoutesDeps, action: 
     throw error;
   }
   if (record.sourceIdentityHash === null || record.sourceIdentityHash !== identity) return refuse('source-changed', record);
-  let livePolicy: string;
-  try {
-    livePolicy = policyVersion(record.sourceId);
-  } catch {
-    return refuse('access-unchecked', record);
-  }
+  const livePolicy = await sourceVersionNow(request, record.sourceId);
+  if (livePolicy === undefined) return refuse('access-unchecked', record);
   if (record.policyVersion === null || record.policyVersion !== livePolicy) return refuse('policy-version', record);
   // a row from before the whole-file hash was kept cannot be proved whole, so it is not served
   if (record.zipSha256 === null) return refuse('legacy-record', record);

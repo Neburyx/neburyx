@@ -213,12 +213,12 @@ describe('the same key on a png export', () => {
   });
 
   it('answers CONFLICT to a replay under another policy version', async () => {
-    let version = 'v1';
-    const rig = await startExportRig({ policyVersion: () => version });
+    let version = 1;
+    const rig = await startExportRig({ grantsVersion: () => version });
     const investigation = await rig.open();
     const key = rig.newKey();
     await rig.create(investigation.id, view('png'), key);
-    version = 'v2';
+    version = 2;
     expect((await rig.create(investigation.id, view('png'), key)).statusCode).toBe(409);
     await rig.stop();
   });

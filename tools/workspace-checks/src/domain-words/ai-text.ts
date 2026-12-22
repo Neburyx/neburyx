@@ -49,6 +49,7 @@ const AI_TEXT_ALLOWLIST: readonly AiTextAllowance[] = [
   { file: 'ee/ask/src/agent-run/saved-list-store.ts', word: 'status', reason: 'stored text: the status column of the investigation a list is saved on' },
   { file: 'ee/ask/src/agent-run/saved-list-store.ts', word: 'owner', reason: 'stored text: the column that names the person an investigation belongs to' },
   { file: 'ee/ask/src/agent-run/saved-list-store.ts', word: 'policy', reason: 'stored text: the column that holds the version of the gate\'s access policy' },
+  { file: 'ee/ask/src/assistant/thread-store.ts', word: 'policy', reason: 'stored text: the column that holds the version of the gate\'s access policy' },
   { file: 'ee/ask/src/case-summary/notes-words.ts', word: 'status', reason: 'an ordinary English word in the list of words the notes may not use' },
   { file: 'ee/ai-runtime/src/local-text-model.ts', word: 'address', reason: 'a network address of the local model service' },
   { file: 'ee/ai-runtime/src/provider-configuration.ts', word: 'owner', reason: 'the owner of a key file on disk' },

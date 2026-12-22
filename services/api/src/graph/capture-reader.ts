@@ -1,5 +1,5 @@
 import type { CapturedEdgeEvidence, CapturedRead, CapturedView, ElementRefs, ElementsScope } from '@neburyx/contracts';
-import { AppError } from '../errors.js';
+import { AppError, RequestCancelled } from '../errors.js';
 import type { Clock } from '../gate/types.js';
 import { createReadLog, ReadLogFull, type ReadLogEntry } from '../gate/read-log.js';
 import { DEFAULT_SHOWN_LIMITS, type ShownReader } from '../exports/shown-reader.js';
@@ -23,7 +23,7 @@ interface CaptureReaderDeps {
   readonly databaseOf: (sourceId: string) => string | undefined;
   readonly clock: Clock;
   /** The policy version and the identity of a source as the application holds them now: read before the reads and after them, and each read must have run under the same. */
-  readonly policyVersion: (sourceId: string) => string;
+  readonly policyVersion: (sourceId: string) => Promise<string>;
   readonly sourceIdentityHash: (sourceId: string) => string;
   readonly principal: Principal;
   readonly traceId: string;
@@ -46,7 +46,7 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
     const changed = sourceChangedRefusal(investigation.sourceState);
     if (changed !== undefined) throw changed;
     await deps.access.require({ traceId: deps.traceId, principal: deps.principal, sourceId: scope.sourceId, auditAction: CAPTURE_READ_AUDIT_ACTION, rate: 'count' });
-    const policyVersion = deps.policyVersion(scope.sourceId);
+    const policyVersion = await deps.policyVersion(scope.sourceId);
     const sourceIdentityHash = deps.sourceIdentityHash(scope.sourceId);
     const readLog = createReadLog();
     const evidence: CapturedEdgeEvidence[] = [];
@@ -65,6 +65,8 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
         ...refs,
       });
     } catch (error) {
+      // the binding is judged first here too: a read refused because the decision changed under the capture is a changed binding
+      if (!(error instanceof RequestCancelled) && (await deps.policyVersion(scope.sourceId).catch(() => undefined)) !== policyVersion) throw new AppError('CONFLICT', { reason: 'pack-binding-changed' });
       if (error instanceof ReadLogFull) {
         throw new AppError('INVALID_REQUEST', { reason: 'pack-too-large', maxEntities: DEFAULT_SHOWN_LIMITS.maxEntities, maxRelationships: DEFAULT_SHOWN_LIMITS.maxRelationships, maxAggregates: DEFAULT_SHOWN_LIMITS.maxAggregates, exceeded: 'aggregates' });
       }
@@ -74,7 +76,8 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
     // the binding is judged first: a view that lost an item because the policy changed is a changed binding, not a changed view
     const entries = readLog.entries();
     const bound = entries.every((entry) => entry.policyVersion === policyVersion && entry.sourceIdentityHash === sourceIdentityHash);
-    if (!bound || deps.policyVersion(scope.sourceId) !== policyVersion || deps.sourceIdentityHash(scope.sourceId) !== sourceIdentityHash) throw new AppError('CONFLICT', { reason: 'pack-binding-changed' });
+    const versionNow = await deps.policyVersion(scope.sourceId).catch(() => undefined);
+    if (!bound || versionNow !== policyVersion || deps.sourceIdentityHash(scope.sourceId) !== sourceIdentityHash) throw new AppError('CONFLICT', { reason: 'pack-binding-changed' });
     if (read.omitted || read.unresolved) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
     const contexts = entries.flatMap((entry) => (entry.readContext === undefined ? [] : [entry.readContext]));
     const database = contexts[0]?.database ?? deps.databaseOf(scope.sourceId);

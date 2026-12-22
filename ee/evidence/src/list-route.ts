@@ -8,6 +8,7 @@ import {
   evidencePackCaptureParamsSchema,
   evidencePackListQuerySchema,
   evidencePackListSchema,
+  sourceVersionNow,
   type EvidencePackList,
   type EvidencePackListItem,
   type EvidencePackRecord,
@@ -66,7 +67,10 @@ function listOf(url: string, deps: ListDeps, scoped: boolean): ExtensionRoute {
         const [own] = await investigationLabels([investigationId]);
         if (own === undefined || own.sourceId !== request.investigation?.sourceId) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       }
-      const binding = { source: request.investigation?.sourceId ?? null, sort: SORT, filterHash: createHash('sha256').update(JSON.stringify([investigationId ?? null])).digest('hex'), target: url };
+      // a list of one investigation is bound to its source's version, the list of all to the digest over every source
+      const version = request.investigation === undefined ? await request.listVersion?.() : await sourceVersionNow(request, request.investigation.sourceId);
+      if (version === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      const binding = { version, source: request.investigation?.sourceId ?? null, sort: SORT, filterHash: createHash('sha256').update(JSON.stringify([investigationId ?? null])).digest('hex'), target: url };
       let storeCursor: string | undefined;
       if (query.cursor !== undefined) {
         const position = cursors.verify(query.cursor, binding);

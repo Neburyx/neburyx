@@ -2,9 +2,6 @@ import { createHash } from 'node:crypto';
 import type { LayoutDocument, QueryContextDocument } from '@neburyx/contracts';
 import { canonicalText } from '../mapping/hash.js';
 
-/** The policy version Community's gate and counts carry: it has none. */
-export const COMMUNITY_POLICY_VERSION = 'none';
-
 const SCHEMA_VERSION = 1;
 const DEFAULT_LAYOUT = 'force';
 

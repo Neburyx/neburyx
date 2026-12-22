@@ -10,6 +10,7 @@ import { createLogger } from '../logger.js';
 import type { TemplateProbe } from './template-probes.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { AuditEvent, Seams } from '../seams/seams.js';
+import { versionedPolicy } from '../testing/versioned-policy.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { hidingRedact } from '../testing/derived-fixtures.js';
 import { SHARED_PRESET, noMatchRow, sharedMappingOf, sharedRow } from '../testing/shared-attribute-fixtures.js';
@@ -26,7 +27,7 @@ interface Options {
   readonly outcome?: ExecuteOutcome;
   readonly deny?: boolean;
   readonly mapping?: ReturnType<typeof sharedMappingOf>;
-  readonly policyVersion?: (sourceId: string) => string;
+  readonly grantsVersion?: () => number;
   readonly authorize?: () => boolean;
   /** The durable store refuses the event of a replay while this answers true. */
   readonly replayRefused?: () => boolean;
@@ -50,13 +51,13 @@ async function started(options: Options = {}) {
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
   const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
-    policy: options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : options.authorize === undefined ? defaults.policy : { authorizeSource: () => Promise.resolve(options.authorize?.() === true ? { allowed: true } : { allowed: false, reason: 'no' }) },
+    policy: options.grantsVersion !== undefined ? versionedPolicy(options.grantsVersion) : options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : options.authorize === undefined ? defaults.policy : { authorizeSource: () => Promise.resolve(options.authorize?.() === true ? { allowed: true } : { allowed: false, reason: 'no' }) },
     coordinator: defaults.coordinator,
     audit: { record: (event) => (events.push(event), Promise.resolve()) },
     readAudit: { record: (event) => (options.replayRefused?.() === true && event.action === 'request.replay' ? Promise.reject(new Error('down')) : (events.push(event), Promise.resolve())) },
   };
   const parts = testSourceGate(mapping, { executor, seams, ...(options.hide === undefined ? {} : { redact: hidingRedact(options.hide, redactItems) }) });
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }), ...(options.probes === undefined ? {} : { templateProbes: options.probes }), ...(options.now === undefined ? {} : { templateRunClock: options.now }) });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, ...(options.probes === undefined ? {} : { templateProbes: options.probes }), ...(options.now === undefined ? {} : { templateRunClock: options.now }) });
   return { app, executor, events };
 }
 
@@ -276,10 +277,10 @@ describe('an idempotent run', () => {
     const replay = await post(withdrawn.app, SHARED_PRESET.id, preset());
     expect({ status: replay.statusCode, code: codeOf(replay) }).toEqual({ status: 403, code: 'ACCESS_DENIED' });
     await withdrawn.app.close();
-    let version = 'one';
-    const changed = await started({ rows: [sharedRow({ match: 'O-1' })], policyVersion: () => version });
+    let version = 1;
+    const changed = await started({ rows: [sharedRow({ match: 'O-1' })], grantsVersion: () => version });
     expect((await post(changed.app, SHARED_PRESET.id, preset())).statusCode).toBe(200);
-    version = 'two';
+    version = 2;
     const stale = await post(changed.app, SHARED_PRESET.id, preset());
     expect({ status: stale.statusCode, code: codeOf(stale) }).toEqual({ status: 409, code: 'CONFLICT' });
     expect(runs(changed.executor)).toHaveLength(1);

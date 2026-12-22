@@ -25,7 +25,7 @@ const identityOf = (sourceId: string): string => {
 };
 const ME = LOCAL_IDENTITY.principal.id;
 const OTHER = '0192f000-0000-7000-8000-0000000000aa';
-const BINDING: ExtensionCursorBinding = { source: null, sort: 'newest', filterHash: 'f1', target: 'GET /v1/probe' };
+const BINDING: ExtensionCursorBinding = { source: null, sort: 'newest', filterHash: 'f1', target: 'GET /v1/probe', version: 'none' };
 
 let counter = 0;
 function row(over: Partial<InvestigationRow> = {}): InvestigationRow {
@@ -87,7 +87,7 @@ describe('the signed cursor of an extension route', () => {
   it('mints a cursor that the same binding reads back and no other binding can use', async () => {
     const position = { createdAt: '2026-12-10T10:00:00Z', id: 'p1' };
     expect(await through((cursors) => cursors.verify(cursors.mint(BINDING, position), BINDING))).toEqual({ value: position });
-    for (const other of [{ ...BINDING, sort: 'oldest' }, { ...BINDING, filterHash: 'f2' }, { ...BINDING, target: 'GET /v1/other' }, { ...BINDING, source: 'demo' }]) {
+    for (const other of [{ ...BINDING, sort: 'oldest' }, { ...BINDING, filterHash: 'f2' }, { ...BINDING, target: 'GET /v1/other' }, { ...BINDING, source: 'demo' }, { ...BINDING, version: 'investigator.g2' }]) {
       expect(await through((cursors) => cursors.verify(cursors.mint(BINDING, position), other))).toEqual({ status: 409, code: 'CURSOR_INVALIDATED' });
     }
   });

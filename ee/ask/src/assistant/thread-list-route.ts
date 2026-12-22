@@ -5,6 +5,7 @@ import {
   CHAT_LIST_DEFAULT_LIMIT,
   CHAT_LIST_MAX_LIMIT,
   CHAT_LIST_SCAN_CAP,
+  COMMUNITY_POLICY_VERSION,
   ExtensionRefusal,
   assistantThreadListQuerySchema,
   assistantThreadListResponseSchema,
@@ -22,7 +23,7 @@ import type { AssistantThreadStore, ThreadListPosition, ThreadListRow } from './
 const LIST_URL = '/v1/assistant/threads';
 const LIST_FAILED = 'assistant-thread.list-failed';
 
-const positionSchema = z.strictObject({ p: z.string(), s: z.string(), k: z.string(), i: z.string() });
+const positionSchema = z.strictObject({ p: z.string(), s: z.string(), v: z.string().optional(), k: z.string(), i: z.string() });
 
 /** The question as the list shows it: whole when it fits, else its first 200 code points ended at the last whole word (at the 200th code point when it has no space to end at), with the flag that it was cut. */
 const cut = (text: string): { readonly text: string; readonly cut: boolean } => {
@@ -36,14 +37,16 @@ const cut = (text: string): { readonly text: string; readonly cut: boolean } => 
 
 const searchKeyOf = (text: string | undefined): string => createHash('sha256').update(text?.toLowerCase() ?? '').digest('hex');
 
-/** What a cursor of the list is made for: the caller and the search. The policy is not bound: the application decides on every page which investigations the caller may see, so a cursor never carries an access decision. */
+/** What a cursor of the list is made for: the caller, the search and the caller's access. The application still decides on every page which investigations the caller may see, so a cursor grants nothing. */
 interface Binding {
   readonly principal: string;
   readonly search: string;
+  /** The caller's access to every source, so that a cursor ends when it changes. */
+  readonly version: string;
 }
 
 function mint(sign: (text: string) => string, binding: Binding, position: ThreadListPosition): string {
-  const payload = JSON.stringify({ p: binding.principal, s: binding.search, k: position.key, i: position.id });
+  const payload = JSON.stringify({ p: binding.principal, s: binding.search, ...(binding.version === COMMUNITY_POLICY_VERSION ? {} : { v: binding.version }), k: position.key, i: position.id });
   return `${Buffer.from(payload).toString('base64url')}.${sign(payload)}`;
 }
 
@@ -66,7 +69,7 @@ function verify(sign: (text: string) => string, binding: Binding, cursor: string
   } catch {
     return undefined;
   }
-  return held.p === binding.principal && held.s === binding.search ? { key: held.k, id: held.i } : undefined;
+  return held.p === binding.principal && held.s === binding.search && (held.v ?? COMMUNITY_POLICY_VERSION) === binding.version ? { key: held.k, id: held.i } : undefined;
 }
 
 function itemOf(row: ThreadListRow, named: ChatInvestigation) {
@@ -95,7 +98,7 @@ export interface ThreadListRouteOptions {
 /**
  * The caller's own chats, newest last question first. The threads are read in chunks from the application's own tables and the application names which of their investigations the caller's list would show (`chatInvestigations`), with the title
  * and the source state it shows; a thread whose investigation it does not name is dropped. A search keeps the chats whose shown title or whose full stored question holds the text, as plain text. A request reads at most `CHAT_LIST_SCAN_CAP` threads:
- * a page that reaches it before it is full is returned short with a cursor. The cursor is signed with the application's key and bound to the caller and the search. Nothing of the source is read.
+ * a page that reaches it before it is full is returned short with a cursor. The cursor is signed with the application's key and bound to the caller, the search and the caller's access. Nothing of the source is read.
  */
 export function createAssistantThreadListRoute(options: ThreadListRouteOptions): ExtensionRoute {
   return {
@@ -107,14 +110,14 @@ export function createAssistantThreadListRoute(options: ThreadListRouteOptions):
     responseSchema: assistantThreadListResponseSchema,
     async handler(request: ExtensionRequest): Promise<AssistantThreadListResponse> {
       const store = options.threads();
-      const { chatInvestigations, signText } = request;
-      if (store === undefined || chatInvestigations === undefined || signText === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
+      const { chatInvestigations, signText, listVersion } = request;
+      if (store === undefined || chatInvestigations === undefined || signText === undefined || listVersion === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
       // the application has read the query through the route's schema before the handler runs
       const query = (request.query ?? {}) as z.output<typeof assistantThreadListQuerySchema>;
       const limit = query.limit ?? CHAT_LIST_DEFAULT_LIMIT;
       if (limit < 1) throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'invalid-request' });
       if (limit > CHAT_LIST_MAX_LIMIT) throw new ExtensionRefusal({ code: 'QUERY_BUDGET_EXCEEDED', maxPage: CHAT_LIST_MAX_LIMIT });
-      const binding: Binding = { principal: request.principalId, search: searchKeyOf(query.q) };
+      const binding: Binding = { principal: request.principalId, search: searchKeyOf(query.q), version: await listVersion() };
       let after: ThreadListPosition | undefined;
       if (query.cursor !== undefined) {
         after = verify(signText, binding, query.cursor);

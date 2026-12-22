@@ -65,6 +65,8 @@ export interface DraftWrite {
   readonly mappingHash: string;
   readonly nodeCount: number;
   readonly edgeCount: number;
+  /** The writer's version of the source, stored with the counts when the content changes. */
+  readonly countsPolicyVersion: string;
   readonly contentHashOf: (held: { readonly aiNotes: unknown }) => string;
 }
 
@@ -448,8 +450,8 @@ export async function saveDraft(pool: pg.Pool, write: DraftWrite): Promise<Draft
       return { outcome: 'saved', version: current.version, save: saveOf(current.saved_at) };
     }
     await client.query(
-      `UPDATE saved_views SET layout = $2, query_context = $3, notes = $8, mapping_hash = $4, content_hash = $5, node_count = $6, edge_count = $7, version = version + 1, updated_at = now() WHERE id = $1`,
-      [held.id, JSON.stringify(layout), JSON.stringify(queryContext), write.mappingHash, contentHash, write.nodeCount, write.edgeCount, write.notes],
+      `UPDATE saved_views SET layout = $2, query_context = $3, notes = $8, mapping_hash = $4, content_hash = $5, node_count = $6, edge_count = $7, counts_policy_version = $9, version = version + 1, updated_at = now() WHERE id = $1`,
+      [held.id, JSON.stringify(layout), JSON.stringify(queryContext), write.mappingHash, contentHash, write.nodeCount, write.edgeCount, write.notes, write.countsPolicyVersion],
     );
     await client.query(`UPDATE investigations SET last_edited_at = now() WHERE id = $1`, [write.investigationId]);
     const after = await client.query<DraftRecord>(DRAFT_STATE, [write.investigationId, write.ownerId]);

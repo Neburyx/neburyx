@@ -23,15 +23,37 @@ async function service(read: ShownReader['read'], audit: { record(event: { actio
     files: rig.files,
     reader: { read },
     mapping: rig.mapping,
-    access: { require: () => Promise.resolve(), admit: () => undefined, readable: () => Promise.resolve([]) },
+    access: { require: () => Promise.resolve('none'), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },
     policy: { authorizeSource: () => Promise.resolve({ allowed: true }) },
-    policyVersion: () => 'none',
     audit,
     refusalAudit,
     logger: { warn: () => undefined },
   });
   return { exports, rig, id: opened.id };
 }
+
+describe('an export whose policy version cannot be resolved', () => {
+  it('is refused with ACCESS_DENIED before anything is read, with no row and no file', async () => {
+    const rig = await startExportRig();
+    const opened = await rig.open();
+    const reads: unknown[] = [];
+    const exports = createExportService({
+      store: rig.store,
+      files: rig.files,
+      reader: { read: (call) => (reads.push(call), Promise.resolve(EMPTY)) },
+      mapping: rig.mapping,
+      access: { require: () => Promise.resolve('none'), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },
+      policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) },
+      audit: { record: () => Promise.resolve() },
+      refusalAudit: { record: () => Promise.resolve() },
+      logger: { warn: () => undefined },
+    });
+    await expect(exports.create({ traceId: 't', principal: principalFixture, investigationId: opened.id, request })).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    expect(reads).toEqual([]);
+    expect(rig.store.exports.rows).toEqual([]);
+    await rig.stop();
+  });
+});
 
 describe.each([[request], [{ ...request, mask: true }]])('an export that the client abandons (%j)', (asked) => {
   it('leaves no row and no file when the client aborts during the reads', async () => {
