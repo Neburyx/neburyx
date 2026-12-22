@@ -40,14 +40,14 @@ describe('the Investigations page of a person who can save nothing', () => {
     for (const button of screen.getAllByRole('button', { name: /^(Open|Delete) “View/ })) expect(button).toHaveProperty('disabled', true);
   });
 
-  it.each(['tab', 'address'] as const)('says by %s that evidence packs are not for the role, and reads no list of them', async (way) => {
+  it.each(['tab', 'link'] as const)('says by %s that evidence packs are not for the role, and reads no list of them', async (way) => {
     const { client } = pagedClient(rowsOf(1), []);
     let listed = 0;
     const counting: ApiClient = { ...signedIn(client, VIEWER), listEvidencePacks: async (page, signal) => {
       listed += 1;
       return client.listEvidencePacks(page, signal);
     } };
-    renderApp(way === 'address' ? '/investigations?tab=evidence' : '/investigations', counting);
+    renderApp(way === 'link' ? '/investigations?tab=evidence' : '/investigations', counting);
     const tab = await screen.findByRole('tab', { name: 'Evidence packs · not available' });
     if (way === 'tab') await userEvent.setup().click(tab);
     expect(await screen.findByText('Evidence packs are not available to your role')).toBeDefined();
