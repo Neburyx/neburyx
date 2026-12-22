@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { Count, PatternRunOk } from '@neburyx/contracts';
 import { formatNumber } from '../../workspace/scope-text.js';
 import { addedText, noticeText } from '../copy.js';
+import { SAVED_COPY } from '../saved/saved-copy.js';
 import { MatchCard } from './match-card.js';
 import { cutMatchCount } from './match-model.js';
 import { RUN_COPY, addAll, cutMatchesLine, addThese, countedBy, estimatedBy, matchesWord, noCountBy, noMatchText, runFromAnother, showingFirst, showingHeading, showingPage, utcTime } from './run-copy.js';
@@ -29,6 +30,8 @@ interface Props {
   /** The sentence of a refused page, shown with the page kept. */
   readonly notice: ReactNode;
   readonly saveLink: ReactNode;
+  /** The id of the sentence that says why controls are off, when the person's role may not change patterns. */
+  readonly roleLine?: string | undefined;
   readonly onEdit: () => void;
   readonly editLabel?: string | undefined;
   readonly onRunAnother: () => void;
@@ -65,7 +68,7 @@ function summaryOf(count: Count, returned: number, before: number, at: Date, pag
 }
 
 /** A page of a result: the count with its label, Add to graph for the page, a card for each match, and Previous and Next when the run has more pages. */
-export function ResultScreen({ answer, at, page, before, hasNext, reading, mask, personal, keyProperties, keyed, startName, typeName, add, evidenceOpener, notice, saveLink, onEdit, editLabel, onRunAnother, onPrevious, onNext }: Props) {
+export function ResultScreen({ answer, at, page, before, hasNext, reading, mask, personal, keyProperties, keyed, startName, typeName, add, evidenceOpener, notice, saveLink, roleLine, onEdit, editLabel, onRunAnother, onPrevious, onNext }: Props) {
   const returned = answer.matches.length;
   const summary = summaryOf(answer.count, returned, before, at, page);
   const cutMatches = cutMatchCount(answer, mask, personal, keyProperties);
@@ -118,6 +121,11 @@ export function ResultScreen({ answer, at, page, before, hasNext, reading, mask,
           ) : null}
           {saveLink}
         </div>
+        {roleLine === undefined ? null : (
+          <p id={roleLine} className="search-panel-note">
+            {SAVED_COPY.viewerOnly}
+          </p>
+        )}
         {returned === 0 ? null : (
           <>
             <h3 className="run-matches-heading" tabIndex={-1} ref={heading}>

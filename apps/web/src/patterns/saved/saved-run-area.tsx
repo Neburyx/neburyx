@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useId, useMemo, useRef } from 'react';
 import type { ListedPattern, SourceProfile, TemplateListResponse } from '@neburyx/contracts';
 import type { ApiClient } from '../../api/client.js';
 import { heavyDecisionOfRun } from '../../api/heavy-estimate.js';
 import { continueWith } from '../../banner/copy.js';
 import { heavyHeadline, heavyLine } from '../../banner/heavy-banner.js';
+import { usePatternRoleWhenProvided } from '../../shell/shell-data.js';
 import { useStoreSelector } from '../../state/store.js';
 import { elementKey } from '../../state/keys.js';
 import { RUN_COPY, runFailureView } from '../run/run-copy.js';
@@ -57,6 +58,8 @@ const heavyParts = (heavy: SavedHeavy): { readonly headline: string; readonly li
  */
 export function SavedPresetRun({ client, sourceId, sourceName, mask, store, target, presets, profile, timeoutMs, onBack, onStale, onRan }: Props) {
   const view: SavedRunView = useStoreSelector(store, (current) => current);
+  const role = usePatternRoleWhenProvided();
+  const roleLine = useId();
   const startType = startTypeOf(target, presets);
   const start = useStartEntity(startType);
   const asks = target.askForStartingEntity;
@@ -161,6 +164,18 @@ export function SavedPresetRun({ client, sourceId, sourceName, mask, store, targ
           {...(add === undefined ? {} : { add })}
           {...(added === undefined ? {} : { added })}
         />
+      )}
+      {role !== 'viewer' || shown === undefined ? null : (
+        <>
+          <div className="run-save">
+            <button type="button" className="link" disabled aria-describedby={roleLine}>
+              {RUN_COPY.save}
+            </button>
+          </div>
+          <p id={roleLine} className="search-panel-note">
+            {SAVED_COPY.viewerOnly}
+          </p>
+        </>
       )}
     </section>
   );

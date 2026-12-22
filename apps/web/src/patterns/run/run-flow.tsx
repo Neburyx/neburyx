@@ -1,7 +1,8 @@
 import { shownTitleOf } from '../../cut/cut-label.js';
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { GraphNode, ListedPattern, PatternDefinition, SavedPattern, SourceProfile } from '@neburyx/contracts';
 import type { ApiClient } from '../../api/client.js';
+import { usePatternRoleWhenProvided } from '../../shell/shell-data.js';
 import { useClientState, useLoadedGraph, useVisibleGraph } from '../../state/context.js';
 import { edgeKey, elementKey } from '../../state/keys.js';
 import { partitionEdges } from '../../state/loaded-graph.js';
@@ -85,6 +86,8 @@ const entityKeysOf = (answer: { readonly matches: readonly { readonly match: Gra
 export function RunFlow({ client, sourceId, sourceName, mask, profile, definition, editing, changed, onEdit, onSaved, onStale, saved, builtIn, onHeader, close, escape }: RunFlowProps) {
   const state = useClientState();
   const loaded = useLoadedGraph();
+  const role = usePatternRoleWhenProvided();
+  const roleLine = useId();
   const visible = useVisibleGraph();
   const evidence = useEvidenceHandle();
   const key = useMemo(() => JSON.stringify(definition), [definition]);
@@ -215,8 +218,17 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
     onDone: (notice, item, savedPattern) => onSaved(notice, { kind: 'change', item }, savedPattern),
     onStale: () => onStale?.(),
   });
+  // whether there is a pattern on screen that is not stored yet, or a change of a stored one, to save
+  const savable = saved === undefined && builtIn === undefined && savedName === undefined;
+  const offPatternSave = (label: string): React.ReactNode => (
+    <div className="run-save">
+      <button type="button" className="link" disabled aria-describedby={roleLine}>
+        {label}
+      </button>
+    </div>
+  );
   const saveLinks = (labels: { readonly isNew: string }): React.ReactNode =>
-    saved !== undefined || builtIn !== undefined || savedName !== undefined ? null : (
+    role !== 'writer' || !savable ? null : (
       <div className="run-save">
         {editing === undefined ? (
           <button type="button" className="link" onClick={() => setSaving(true)}>
@@ -283,7 +295,8 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
         add={add}
         evidenceOpener={evidenceOpener}
         notice={failureNotice}
-        saveLink={saveLinks({ isNew: RUN_COPY.save })}
+        saveLink={role === 'viewer' ? offPatternSave(RUN_COPY.save) : saveLinks({ isNew: RUN_COPY.save })}
+        roleLine={role === 'viewer' ? roleLine : undefined}
         onEdit={onEdit}
         editLabel={builtIn === undefined ? undefined : RUN_COPY.copyToBuilder}
         onRunAnother={() => {
@@ -324,7 +337,8 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
             failureNotice
           ) : null
         }
-        saveLinks={saveLinks({ isNew: RUN_COPY.savePattern })}
+        saveLinks={role === 'viewer' && savable ? offPatternSave(RUN_COPY.savePattern) : saveLinks({ isNew: RUN_COPY.savePattern })}
+        roleLine={role === 'viewer' && savable ? roleLine : undefined}
         onEdit={onEdit}
         editLabel={builtIn === undefined ? undefined : RUN_COPY.copyToBuilder}
         onRun={() => press()}
@@ -350,6 +364,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
           anchor={anchorRef}
           nameOf={nameOf}
           onClose={() => setSaving(false)}
+          onRefused={() => onStale?.()}
           onDone={(notice, savedPattern) => {
             setSaving(false);
             setSavedName(savedPattern.name);
@@ -357,7 +372,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
           }}
         />
       ) : null}
-      {change.dialog === undefined || editing === undefined ? null : <ChangeDialog name={editing.name} shared={editing.visibility === 'shared'} busy={change.busy} message={change.dialog.message} stale={change.dialog.stale} onCancel={change.cancel} onCopy={change.copy} onEveryone={change.everyone} />}
+      {change.dialog === undefined || editing === undefined ? null : <ChangeDialog name={editing.name} shared={editing.visibility === 'shared'} busy={change.busy} message={change.dialog.message} stale={change.dialog.stale} locked={change.dialog.locked === true} onCancel={change.cancel} onCopy={change.copy} onEveryone={change.everyone} />}
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { heavyDecisionOfRun } from '../api/heavy-estimate.js';
 import { useRequest } from '../api/use-request.js';
 import { useProfile, useProfileReload, useProfileState } from '../canvas/profile-context.js';
 import { useContextEpoch } from '../search/use-context-epoch.js';
-import { answeredData, useShellData } from '../shell/shell-data.js';
+import { answeredData, usePatternRoleWhenProvided, useShellData } from '../shell/shell-data.js';
 import { Link } from 'react-router';
 import { PATTERNS_PATH } from '../shell/navigation.js';
 import { useClientState, useLoadedGraph, useSessionMask, useVisibleGraph } from '../state/context.js';
@@ -42,7 +42,7 @@ import { fieldsSummary, windowName } from './saved/preset-summary.js';
 import { INITIAL, reduce, type Action, type BuilderState } from './builder/model.js';
 import { PatternEditor, type EditingView, type ProfileView } from './builder/pattern-editor.js';
 import { RunFlow, type RunHeader } from './run/run-flow.js';
-import { SAVED_COPY, UNAVAILABLE_TEXT, refusalText } from './saved/saved-copy.js';
+import { SAVED_COPY, UNAVAILABLE_TEXT, isRoleRefusal, refusalText } from './saved/saved-copy.js';
 import { SavedPresetRun } from './saved/saved-run-area.js';
 import { createSavedRunStore } from './saved/saved-run-store.js';
 import { kindLineOf } from './saved/saved-model.js';
@@ -242,6 +242,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
     const copied = await client.copyPattern(item.id);
     if (!copied.ok) {
       if (copied.failure.code !== 'ABORTED') setNotice({ text: refusalText(copied.failure), tone: 'problem' });
+      if (isRoleRefusal(copied.failure)) saved.reload();
       return;
     }
     saved.reload();
@@ -434,7 +435,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
               selectedPresetId={presetId}
               presetPanel={
                 templateData !== undefined && presetId !== undefined && templateData.presets.some((candidate) => candidate.id === presetId) ? (
-                  <PatternsWorkbench client={client} sourceId={sourceId} sourceName={sourceName} mask={mask} list={templateData} presetId={presetId} run={presetRun} onSaved={(notice) => { setNotice(notice); saved.reload(); }} />
+                  <PatternsWorkbench client={client} sourceId={sourceId} sourceName={sourceName} mask={mask} list={templateData} presetId={presetId} run={presetRun} onSaved={(notice) => { setNotice(notice); saved.reload(); }} onRefused={saved.reload} />
                 ) : null
               }
             />
@@ -609,9 +610,10 @@ interface WorkbenchProps {
   readonly presetId: string;
   readonly run: ReturnType<typeof usePatternRun>;
   readonly onSaved: (notice: Notice) => void;
+  readonly onRefused: () => void;
 }
 
-function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId, run, onSaved }: WorkbenchProps) {
+function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId, run, onSaved, onRefused }: WorkbenchProps) {
   const state = useClientState();
   const profile = useProfile();
   const graph = useLoadedGraph();
@@ -625,6 +627,7 @@ function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId,
   const [chosen, setChosen] = useState<GraphNode | undefined>(undefined);
   const [added, setAdded] = useState<{ readonly result: TemplateRunOk; readonly outcome: AddedOutcome } | undefined>(undefined);
   const expansions = useExpandStoreWhenProvided();
+  const role = usePatternRoleWhenProvided();
   const [saving, setSaving] = useState<Readonly<Record<string, unknown>> | undefined>(undefined);
   useEffect(() => setSaving(undefined), [sourceId, mask]);
   const startField = useRef<HTMLSelectElement>(null);
@@ -766,9 +769,11 @@ function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId,
           </button>
         )}
         {timeout === undefined ? null : <span className="search-panel-note">{timeoutLabel(timeout)}</span>}
-        <button type="button" className="link" ref={saveButton} onClick={save}>
-          {PATTERNS_COPY.savePattern}
-        </button>
+        {role !== 'writer' ? null : (
+          <button type="button" className="link" ref={saveButton} onClick={save}>
+            {PATTERNS_COPY.savePattern}
+          </button>
+        )}
       </div>
       {hasEntity ? null : <p className="search-panel-note">{startHint(labelOf(preset, 'anchor'))}</p>}
       {saving === undefined || template === undefined ? null : (
@@ -778,6 +783,7 @@ function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId,
           subject={{ kind: 'preset', presetId: preset.id, presetName: preset.name, templateVersion: template.version, params: saving, summary: fieldsSummary(fields, saving), suggestedName: [preset.name, windowName(saving)].filter((part) => part !== undefined).join(', '), startLabel: labelOf(preset, 'anchor').toLowerCase() }}
           anchor={anchor === undefined ? undefined : { entityType: anchor.ref.entityType, stableId: anchor.ref.stableId }}
           nameOf={typeName}
+          onRefused={onRefused}
           onClose={() => {
             setSaving(undefined);
             saveButton.current?.focus();

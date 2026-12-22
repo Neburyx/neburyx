@@ -5,6 +5,7 @@ import { failureView, problemText } from '../copy.js';
 import type { PreviewState } from './use-preview.js';
 import { RUN_COPY, boundsLine } from './run-copy.js';
 import { accentPhrases } from '../accent-phrases.js';
+import { SAVED_COPY } from '../saved/saved-copy.js';
 import { StartChoice } from './start-choice.js';
 
 interface Props {
@@ -24,6 +25,8 @@ interface Props {
   readonly notice: ReactNode;
   /** Save pattern…, given by the flow. */
   readonly saveLinks: ReactNode;
+  /** The id of the sentence that says why controls are off, when the person's role may not change patterns. */
+  readonly roleLine?: string | undefined;
   readonly onEdit: () => void;
   /** What the button back to the builder says, when it is not Edit. */
   readonly editLabel?: string | undefined;
@@ -33,7 +36,7 @@ interface Props {
 const REASON_ID = 'run-start-reason';
 
 /** The pattern in plain words as the server wrote them, its bounds, the choice of where it starts, and the footer with Edit and Run pattern. The client writes the headings and the numbers of the bounds read from the answer; the phrases are the server's. */
-export function PreviewScreen({ client, sourceId, sourceName, mask, preview, retryPreview, typeName, entityType, candidates, chosen, onChoose, showIds, notice, saveLinks, onEdit, editLabel, onRun }: Props) {
+export function PreviewScreen({ client, sourceId, sourceName, mask, preview, retryPreview, typeName, entityType, candidates, chosen, onChoose, showIds, notice, saveLinks, roleLine, onEdit, editLabel, onRun }: Props) {
   const ready = preview.kind === 'ready';
   const blocked = !ready || chosen === undefined;
   return (
@@ -43,6 +46,11 @@ export function PreviewScreen({ client, sourceId, sourceName, mask, preview, ret
         <PreviewText state={preview} sourceName={sourceName} retry={retryPreview} />
         <StartChoice client={client} sourceId={sourceId} sourceName={sourceName} mask={mask} typeName={typeName} entityType={entityType} candidates={candidates} chosen={chosen} onChoose={onChoose} showIds={showIds} inputId="run-start" />
         {saveLinks}
+        {roleLine === undefined ? null : (
+          <p id={roleLine} className="search-panel-note">
+            {SAVED_COPY.viewerOnly}
+          </p>
+        )}
       </div>
       <div className="run-footer">
         <button type="button" className="secondary" onClick={onEdit}>

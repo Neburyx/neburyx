@@ -4,7 +4,7 @@ import type { ApiClient } from '../../api/client.js';
 import { Dialog } from '../../views/dialog.js';
 import { pathSummary } from './path-summary.js';
 import type { SummaryLine } from './preset-summary.js';
-import { SAVED_COPY, isNameTaken, nameLimitText, refusalText } from './saved-copy.js';
+import { SAVED_COPY, isNameTaken, isRoleRefusal, nameLimitText, refusalText } from './saved-copy.js';
 import { nameFits } from './saved-model.js';
 import type { Notice } from './use-row-actions.js';
 
@@ -24,6 +24,8 @@ interface Props {
   readonly onClose: () => void;
   /** Called once when the pattern is saved (or saved and not shared); the dialog is closed by the caller. */
   readonly onDone: (notice: Notice, saved: SavedPattern) => void;
+  /** The save was refused for the person's role: what they may do has changed, so the list is out of date. */
+  readonly onRefused: () => void;
 }
 
 /** The name a new pattern is offered under: its path, cut to the limit of a name. */
@@ -38,12 +40,13 @@ const OPTIONS = [
  * The Save pattern dialog (PB16): the name with its rule, who can use it, Cancel and Save. A refusal keeps the dialog open with what the person typed; a pattern shared with everyone is saved first and then shared, so that a refused share
  * leaves it saved and private. Whether the pattern asks for its starting entity each time stays a choice under the two options (the frame has none; listed).
  */
-export function SavePatternDialog({ client, sourceId, subject, anchor, nameOf, onClose, onDone }: Props) {
+export function SavePatternDialog({ client, sourceId, subject, anchor, nameOf, onClose, onDone, onRefused }: Props) {
   const [name, setName] = useState(subject.kind === 'definition' ? suggestedName(subject.definition, nameOf) : Array.from(subject.suggestedName).slice(0, PATTERN_LIMITS.nameLength).join(''));
   const [ask, setAsk] = useState(true);
   const [visibility, setVisibility] = useState<'private' | 'shared'>('private');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | undefined>(undefined);
+  const [locked, setLocked] = useState(false);
   const [refusedName, setRefusedName] = useState<string | undefined>(undefined);
   const abort = useRef<AbortController | undefined>(undefined);
   const nameId = useId();
@@ -59,7 +62,7 @@ export function SavePatternDialog({ client, sourceId, subject, anchor, nameOf, o
   }, []);
 
   const submit = async (): Promise<void> => {
-    if (!fits || busy || taken) return;
+    if (!fits || busy || taken || locked) return;
     const signal = abort.current?.signal;
     const aborted = (): boolean => signal?.aborted === true;
     setBusy(true);
@@ -72,6 +75,10 @@ export function SavePatternDialog({ client, sourceId, subject, anchor, nameOf, o
       setBusy(false);
       if (saved.failure.code === 'ABORTED') return;
       if (isNameTaken(saved.failure)) setRefusedName(name.trim());
+      if (isRoleRefusal(saved.failure)) {
+        setLocked(true);
+        onRefused();
+      }
       setMessage(refusalText(saved.failure));
       return;
     }
@@ -186,7 +193,7 @@ export function SavePatternDialog({ client, sourceId, subject, anchor, nameOf, o
             <button type="button" className="secondary" disabled={busy} onClick={onClose}>
               {SAVED_COPY.cancel}
             </button>
-            <button type="submit" className="primary" disabled={!fits || busy || taken} aria-busy={busy ? true : undefined}>
+            <button type="submit" className="primary" disabled={!fits || busy || taken || locked} aria-busy={busy ? true : undefined}>
               {busy ? SAVED_COPY.saving : subject.kind === 'preset' ? SAVED_COPY.saveDialog : SAVED_COPY.saveButton}
             </button>
           </div>

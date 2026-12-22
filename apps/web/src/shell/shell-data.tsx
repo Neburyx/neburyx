@@ -104,6 +104,19 @@ export function useViewOnlyWhenProvided(): boolean {
   return useStoreSelector<ShellData | undefined, boolean>(store ?? NO_ONE, (data) => isViewOnly(data === undefined ? undefined : answeredData(data.me)));
 }
 
+/** What a person may do with saved patterns: change them, run them only, or not known yet while who they are is not here; on a page without shell data they may change them. */
+export type PatternRole = 'writer' | 'viewer' | 'unknown';
+
+export function usePatternRoleWhenProvided(): PatternRole {
+  const store = useContext(ShellDataContext);
+  return useStoreSelector<ShellData | undefined, PatternRole>(store ?? NO_ONE, (data) => {
+    if (data === undefined) return 'writer';
+    const me = answeredData(data.me);
+    if (me === undefined) return 'unknown';
+    return me.capabilities.includes('save') ? 'writer' : 'viewer';
+  });
+}
+
 export type AiFeature = 'ask' | 'summary' | 'assistant';
 
 /** What one AI feature is to this person: `pending` while who they are or the status of the features is not here, `locked` when their role may not use AI features, `unknown` when who they are could not be read, `unavailable` when the status says no or its read failed, and on a page without shell data. */

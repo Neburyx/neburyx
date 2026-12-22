@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { ListedPattern, PatternDefinition, SavedPattern } from '@neburyx/contracts';
 import type { ApiClient, ApiResult } from '../../api/client.js';
 import { saveAsCopy, saveChanges } from '../saved/change-actions.js';
-import { SAVED_COPY, isNameTaken, refusalText } from '../saved/saved-copy.js';
+import { SAVED_COPY, isNameTaken, isRoleRefusal, refusalText } from '../saved/saved-copy.js';
 import type { Notice } from '../saved/use-row-actions.js';
 
 export interface ChangeFlow {
   /** The dialog on screen, or nothing: its sentence when a save was refused. */
-  readonly dialog: { readonly message: string | undefined; /** The version the person read is out of date: only Save as a copy is left. */ readonly stale: boolean } | undefined;
+  readonly dialog: { readonly message: string | undefined; /** The version the person read is out of date: only Save as a copy is left. */ readonly stale: boolean; /** The person's role may not change patterns: only Cancel is left. */ readonly locked?: boolean } | undefined;
   readonly busy: boolean;
   /** Save changes…: a private pattern is saved at once; a shared one asks first. */
   readonly start: () => void;
@@ -54,8 +54,9 @@ export function useChangeFlow({ client, sourceId, item, definition, anchor, onDo
     }
     if (result.failure.code === 'ABORTED') return;
     const stale = result.failure.code === 'CONFLICT' && !isNameTaken(result.failure);
-    if (stale || result.failure.code === 'NOT_FOUND') onStale();
-    setDialog({ message: stale ? SAVED_COPY.changedMeanwhile : refusalText(result.failure), stale });
+    const locked = isRoleRefusal(result.failure);
+    if (stale || locked || result.failure.code === 'NOT_FOUND') onStale();
+    setDialog({ message: stale ? SAVED_COPY.changedMeanwhile : refusalText(result.failure), stale, locked });
   };
 
   const everyone = (): void => {

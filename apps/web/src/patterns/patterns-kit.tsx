@@ -1,5 +1,5 @@
 import { act, fireEvent, screen } from '@testing-library/react';
-import { listedPatternSchema, paramsJsonSchemaOf, type ListedPattern, type PatternValidateRequest, type PatternValidateResponse, type PatternPreviewRequest, type PatternPreviewResponse, type PatternRunRequest, type PatternRunResponse, type SourceProfile, type GraphEdge, type GraphNode, type TemplateListResponse, type TemplateRunRequest, type TemplateRunResponse } from '@neburyx/contracts';
+import { listedPatternSchema, paramsJsonSchemaOf, type ListedPattern, type PatternValidateRequest, type PatternValidateResponse, type PatternPreviewRequest, type PatternPreviewResponse, type PatternRunRequest, type PatternRunResponse, type SourceProfile, type GraphEdge, type GraphNode, type TemplateListResponse, type TemplateRunRequest, type TemplateRunResponse, type MeResponse } from '@neburyx/contracts';
 import { fakeClient } from '../api/fake-client.js';
 import type { ApiClient, ApiFailure, ApiResult } from '../api/client.js';
 import { createClientState, type ClientState } from '../state/client-state.js';
@@ -146,6 +146,8 @@ export interface KitOptions {
   /** The entity the investigation was opened on; the first account by default, `null` for none. */
   readonly opened?: { readonly entityType: string; readonly stableId: string } | null;
   readonly search?: (request: unknown) => Promise<ApiResult<never>>;
+  /** Who the person is; an Administrator of a deployment without sign-in by default. */
+  readonly me?: MeResponse;
 }
 
 /** The workspace with the Patterns tool over a graph of accounts (`kind-a`), devices (`kind-b`) and addresses (`kind-c`); the panel is closed. */
@@ -195,7 +197,7 @@ export async function patternsWorkspace(options: KitOptions = {}): Promise<Patte
       patternCalls.push({ method: 'runSavedPattern', args: [id, request, key, signal] });
       return saved.runSavedPattern === undefined ? { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } } : saved.runSavedPattern(id, request, key, signal);
     },
-    getMe: async () => ({ ok: true, value: me() }),
+    getMe: async () => ({ ok: true, value: options.me ?? me() }),
     getSources: async () => ({ ok: true, value: { items: [source('a', { ...(options.timeoutMs === null ? {} : { timeoutMs: options.timeoutMs ?? 5000 }), ...(options.maxHops === undefined ? {} : { maxHops: options.maxHops }) })], nextCursor: null } }),
     listTemplates: options.list ?? (async () => ({ ok: true, value: listOf() })),
     runTemplate: async (id, request, key, signal) => {

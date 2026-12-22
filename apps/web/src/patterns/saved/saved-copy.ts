@@ -88,6 +88,7 @@ export const SAVED_COPY = {
   changedByOther: 'The pattern changed since you read the list, so the list was read again. Nothing was overwritten.',
   gone: 'The pattern is not there any more, so the list was read again.',
   notAllowed: 'Only the person who made a shared pattern can do that, so the list was read again.',
+  viewerOnly: 'Viewers can run patterns but cannot edit or save them.',
   summary: 'The path of the pattern',
   changeTitle: 'Change pattern',
   saveChanges: 'Save changes',
@@ -121,6 +122,9 @@ export const stepWhere = (path: readonly (string | number)[] | undefined): strin
   return at === undefined ? '' : ` (step ${at})`;
 };
 
+/** Whether a refusal says the person's role may not change saved patterns. */
+export const isRoleRefusal = (failure: ApiFailure): boolean => failure.code === 'ACCESS_DENIED' && 'details' in failure && failure.details?.['reason'] === 'pattern-not-allowed';
+
 /** A refusal of a saved-pattern route, in a sentence; the codes and reasons are the server's. */
 export function refusalText(failure: ApiFailure): string {
   const reason = 'details' in failure && failure.details !== undefined && typeof failure.details['reason'] === 'string' ? failure.details['reason'] : undefined;
@@ -134,7 +138,7 @@ export function refusalText(failure: ApiFailure): string {
     case 'NOT_FOUND':
       return SAVED_COPY.gone;
     case 'ACCESS_DENIED':
-      return SAVED_COPY.notAllowed;
+      return isRoleRefusal(failure) ? SAVED_COPY.viewerOnly : SAVED_COPY.notAllowed;
     case 'AUDIT_UNAVAILABLE':
       return 'The change could not be recorded, so nothing was changed. Try again later.';
     case 'RATE_LIMITED':
