@@ -1,6 +1,9 @@
 import { createHmac } from 'node:crypto';
 import { appendFileSync, rmSync } from 'node:fs';
-import type { AuditSink, CaseSummarizer, ProfileExtension } from '@neburyx/contracts';
+import type { AuditSink, CaseSummarizer, PolicyProvider, ProfileExtension } from '@neburyx/contracts';
+import type { AppStore } from '../app-store.js';
+import type { MappingModel } from '../mapping/model.js';
+import type { Seams } from '../seams/seams.js';
 import { createCopyToNotesRoute, createReadAiNotesRoute, createSummaryRoute, guardAiRouteGroup } from '@neburyx/ee-ask';
 import { afterAll, expect } from 'vitest';
 import { buildApp } from '../app.js';
@@ -75,14 +78,18 @@ export const FUZZ_TIGHT_SOURCE = 'tight';
 const FUZZ_TIGHT_RELATIONSHIPS = [{ type: 'HOLDS', from: 'holder', to: 'widget' }];
 const FUZZ_TIGHT_PRESETS = [{ id: 'linked-holders', name: 'Linked holders', template: 'linked-entities', bind: { anchor: 'widget', target: 'holder', via: 'HOLDS' } }, ...FUZZ_LINKED_PRESETS];
 
-export const FUZZ_MAPPING = parseMapping(
-  fileOf(
-    baseSource({ id: FUZZ_SOURCE, entities: FUZZ_ENTITIES, relationships: FUZZ_RELATIONSHIPS, derived: FUZZ_DERIVED, patterns: [...FUZZ_PRESETS, FUZZ_BUILT_IN] }),
-    baseSource({ id: FUZZ_TWIN_SOURCE, entities: FUZZ_ENTITIES, relationships: FUZZ_RELATIONSHIPS, derived: FUZZ_DERIVED, patterns: FUZZ_PRESETS }),
-    baseSource({ id: FUZZ_TIGHT_SOURCE, entities: FUZZ_ENTITIES, relationships: [...FUZZ_RELATIONSHIPS, ...FUZZ_TIGHT_RELATIONSHIPS], derived: FUZZ_DERIVED, patterns: FUZZ_TIGHT_PRESETS, budgets: { max_hops: 1 } }),
-  ),
-  'neburyx.yaml',
-);
+/** The three sources of the rig over the given entity types. */
+export const fuzzMappingOf = (entities: readonly Readonly<Record<string, unknown>>[]): MappingModel =>
+  parseMapping(
+    fileOf(
+      baseSource({ id: FUZZ_SOURCE, entities, relationships: FUZZ_RELATIONSHIPS, derived: FUZZ_DERIVED, patterns: [...FUZZ_PRESETS, FUZZ_BUILT_IN] }),
+      baseSource({ id: FUZZ_TWIN_SOURCE, entities, relationships: FUZZ_RELATIONSHIPS, derived: FUZZ_DERIVED, patterns: FUZZ_PRESETS }),
+      baseSource({ id: FUZZ_TIGHT_SOURCE, entities, relationships: [...FUZZ_RELATIONSHIPS, ...FUZZ_TIGHT_RELATIONSHIPS], derived: FUZZ_DERIVED, patterns: FUZZ_TIGHT_PRESETS, budgets: { max_hops: 1 } }),
+    ),
+    'neburyx.yaml',
+  );
+
+export const FUZZ_MAPPING = fuzzMappingOf(FUZZ_ENTITIES);
 
 /** Names the mapping allows: entity types, relationship types, labels and properties. A statement may quote only these. */
 export function allowedNames(): ReadonlySet<string> {
@@ -265,6 +272,13 @@ const neverRefuses: RequestLimiter = { admit: () => undefined, inspect: () => ne
 
 export interface FuzzRigOptions {
   readonly respond?: (call: ExecuteCall) => Promise<ExecuteOutcome>;
+  /** The mapping in place of `FUZZ_MAPPING`. */
+  readonly mapping?: MappingModel;
+  /** Seams in place of the Community ones, for the application and, but for `gatePolicy`, for the gate. */
+  readonly seams?: Partial<Seams>;
+  readonly gatePolicy?: PolicyProvider;
+  readonly store?: AppStore;
+  readonly logLines?: string[];
 }
 
 /**
@@ -272,18 +286,19 @@ export interface FuzzRigOptions {
  * limiter that never refuses (rate behaviour belongs to other suites).
  */
 export async function startFuzzRig(options: FuzzRigOptions = {}) {
-  const [source] = FUZZ_MAPPING.sources;
+  const mapping = options.mapping ?? FUZZ_MAPPING;
+  const [source] = mapping.sources;
   if (source === undefined) throw new Error('the mapping has no source');
   const clock = fakeClock();
   const policy = { version: 'p1' };
   const executor = new TestExecutor(withOnlineIndexes(source, options.respond ?? respond));
-  const defaults = communitySeams();
-  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit };
+  const defaults: Seams = { ...communitySeams(), ...options.seams };
+  const seams = { policy: options.gatePolicy ?? defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit };
   const cursors = createCursorCodec({ key: TEST_CURSOR_KEY, clock: clock.now });
-  const parts = assembleGate({ mapping: FUZZ_MAPPING, seams, executor, logger: { warn: () => undefined }, clock: clock.now, cursors, referenceKeys: TEST_REFERENCE_KEYS, policyVersion: () => policy.version });
+  const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: clock.now, cursors, referenceKeys: TEST_REFERENCE_KEYS, policyVersion: () => policy.version });
   const webRoot = makeWebRoot();
   const summaryExtension: ProfileExtension = { name: 'summary', routeGroups: [guardAiRouteGroup({ routes: [createSummaryRoute(), createCopyToNotesRoute({ tokenKeys: () => FUZZ_TOKEN_KEYS, durable: () => STORED_EVENTS }), createReadAiNotesRoute({ maxRefs: () => 300, durable: () => STORED_EVENTS })] })] };
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping: FUZZ_MAPPING, extension: summaryExtension, previewOn: true, seams: { ...defaults, ...seams, caseSummarizer: FUZZ_SUMMARIZER }, gate: parts.gate, indexes: parts.indexes, referenceKeys: TEST_REFERENCE_KEYS, limiter: neverRefuses, templateRunClock: () => new Date(clock.now()) });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void options.logLines?.push(line) }), store: options.store ?? memoryAppStore(), mapping, extension: summaryExtension, previewOn: true, seams: { ...seams, ...defaults, caseSummarizer: FUZZ_SUMMARIZER }, gate: parts.gate, indexes: parts.indexes, referenceKeys: TEST_REFERENCE_KEYS, limiter: neverRefuses, templateRunClock: () => new Date(clock.now()) });
   const tally = { answers: new Map<string, number>(), statements: 0, distinct: new Set<string>() };
   const fold = (): void => {
     for (const call of executor.calls) {

@@ -5,6 +5,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AuditEvent, AuditSink, PolicyProvider, PrincipalResolver, RecordJob } from '@neburyx/contracts';
+import type { AppStore } from '../app-store.js';
 import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantPendingStore, createMemoryAssistantRunStore, createMemoryAssistantThreadStore, createMemorySummaryRunStore, createMemoryAgentRunStore, type AgentRunStore, type SavedListStore } from '@neburyx/ee-ask';
 import { createEventQueue } from '../audit/queue.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
@@ -159,6 +160,10 @@ export interface DeliveryRigOptions {
   readonly answer?: (call: ExecuteCall) => Promise<ExecuteOutcome> | undefined;
   /** The application's audit member, in place of the list the rig keeps the events in. */
   readonly auditMember?: AuditSink;
+  /** The name each widget holds. */
+  readonly name?: (id: string) => string;
+  readonly logLines?: string[];
+  readonly store?: AppStore;
 }
 
 /** The real application, mounted through the real profile mount with the real enterprise extension (Ask, the summary and the assistant on), a stub provider, and the writer the test gives as the durable writer of the extension. */
@@ -245,6 +250,9 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     links: ['L-1'],
     widgets: ['W-1', 'W-2'],
     fileQueries: fileQueryDepsOf(() => extension.askFolder()),
+    ...(options.name === undefined ? {} : { name: options.name }),
+    ...(options.logLines === undefined ? {} : { logLines: options.logLines }),
+    ...(options.store === undefined ? {} : { store: options.store }),
     answer: (call) => (armed.open ? (options.answer?.(call) ?? heavySource(call)) : undefined),
   });
   const investigation = await rig.open();
@@ -262,6 +270,9 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     agentRuns,
     savedListCalls,
     investigationId: investigation.id,
+    /** The events of the gate and the routes, and the assistant's threads as stored. */
+    events: rig.events,
+    threadsKept: (): string => JSON.stringify([...threads.threads.values()]),
     post,
     get,
     /** One Assistant turn in the investigation, JSON by default or the NDJSON stream. */

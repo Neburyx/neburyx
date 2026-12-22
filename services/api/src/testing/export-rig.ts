@@ -106,6 +106,8 @@ export interface ExportRigOptions {
   readonly deny?: () => boolean;
   /** The policy of the application and its gate, in place of the one that only allows or denies. */
   readonly policy?: PolicyProvider;
+  /** A policy of the gate's own, when it is not the application's. */
+  readonly gatePolicy?: PolicyProvider;
   /** Receives every log line of the application under test. */
   readonly logLines?: string[];
   readonly policyVersion?: () => string;
@@ -162,7 +164,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
         if (custom !== undefined) return custom;
         if (call.templateId === 'entity-load') {
           const id = String(call.parameters['stableId']);
-          if (known(id)) return { status: 'rows', rows: [{ n: widget(id, options.name?.(id) ?? 'Ana Silva') }] };
+          if (known(id)) return { status: 'rows', rows: [{ n: widget(id, options.name?.(id) ?? 'Ana Silva', options.widgetProps?.(id)) }] };
           return { status: 'rows', rows: [] };
         }
         const ids = idsOf(call);
@@ -203,7 +205,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
       context,
     );
   const redact = options.hideNode !== undefined ? hidingRedact(options.hideNode, redactItems) : options.unexportableNode !== undefined ? forbidExport : undefined;
-  const parts = testSourceGate(mapping, { executor, seams, referenceKeys: TEST_REFERENCE_KEYS, ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }), ...(redact === undefined ? {} : { redact }), ...(options.fileQueries === undefined ? {} : { fileQueries: options.fileQueries }) });
+  const parts = testSourceGate(mapping, { executor, seams: options.gatePolicy === undefined ? seams : { ...seams, policy: options.gatePolicy }, referenceKeys: TEST_REFERENCE_KEYS, ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }), ...(redact === undefined ? {} : { redact }), ...(options.fileQueries === undefined ? {} : { fileQueries: options.fileQueries }) });
   const directory = join(mkdtempSync(join(tmpdir(), 'nbx-export-rig-')), 'exports');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const files = createExportFileStore(directory);
