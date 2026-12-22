@@ -264,14 +264,14 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
   return {
     app: rig.app,
     stub,
+    /** The events of the gate and the routes. */
     events: rig.events,
     executor: rig.executor,
     askRuns,
     agentRuns,
     savedListCalls,
     investigationId: investigation.id,
-    /** The events of the gate and the routes, and the assistant's threads as stored. */
-    events: rig.events,
+    /** The assistant's threads as stored. */
     threadsKept: (): string => JSON.stringify([...threads.threads.values()]),
     post,
     get,

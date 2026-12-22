@@ -11,7 +11,7 @@ import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
 import { queuedAudit } from './queued-audit.js';
 import { communitySeams } from '../seams/community-seams.js';
-import type { AuditEvent, AuditSink, PolicyProvider, Seams } from '../seams/seams.js';
+import type { AuditEvent, AuditSink, Seams } from '../seams/seams.js';
 import type { AppStore } from '../app-store.js';
 import type { ServerSettings } from '../identity/server-settings.js';
 import { memoryAppStore } from './app-store.js';
@@ -136,8 +136,6 @@ export interface ExportRigOptions {
   readonly caseSummarizer?: CaseSummarizer;
   /** Who each request is made by, in place of the one local person. */
   readonly principals?: PrincipalResolver;
-  /** The policy of the application under test, in place of the one that only allows or denies a source. */
-  readonly policy?: PolicyProvider;
   /** The person the application answers for; a role or an id other than the local one. */
   readonly principal?: () => { readonly role?: 'administrator' | 'investigator' | 'viewer'; readonly id?: string };
 }
