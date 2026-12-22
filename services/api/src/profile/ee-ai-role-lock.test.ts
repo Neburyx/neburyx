@@ -26,13 +26,20 @@ type Call = readonly [string, () => Promise<Answer>];
 
 const person: { readonly id: string; role: Role; granted: boolean } = { id: randomUUID(), role: 'investigator', granted: true };
 let unreadablePolicy = false;
+/** A policy of its own may let a person save and not use AI features, which no built-in role does. */
+let withoutAi = false;
 let heldReads: { readonly released: Promise<void>; readonly entered: () => void } | undefined;
 
 const principal = (): Principal => ({ id: person.id, displayName: 'Synthetic Person', role: person.role, grants: person.granted ? [{ sourceId: 'demo', viewSensitive: false }] : [], grantsVersion: 0 });
 const roles = createRolePolicy();
 const policy: PolicyProvider = {
   authorizeSource: (request) => roles.authorizeSource(request),
-  decidePerson: (request) => (unreadablePolicy ? Promise.reject(new Error('lookup failed')) : (roles.decidePerson?.(request) ?? Promise.reject(new Error('no decision')))),
+  decidePerson: async (request) => {
+    if (unreadablePolicy) throw new Error('lookup failed');
+    const decision = await roles.decidePerson?.(request);
+    if (decision === undefined) throw new Error('no decision');
+    return withoutAi && decision.allowed ? { ...decision, capabilities: decision.capabilities.filter((capability) => capability !== 'ai') } : decision;
+  },
   decideSource: (request) => (unreadablePolicy ? Promise.reject(new Error('lookup failed')) : (roles.decideSource?.(request) ?? Promise.reject(new Error('no decision')))),
 };
 const answer = (call: ExecuteCall): Promise<ExecuteOutcome> | undefined => {
@@ -54,6 +61,7 @@ function asInvestigator(): void {
   person.role = 'investigator';
   person.granted = true;
   unreadablePolicy = false;
+  withoutAi = false;
   heldReads = undefined;
 }
 beforeEach(asInvestigator);
@@ -409,22 +417,48 @@ describe('a deployment with the agent off and features switched off, and a role 
     expect(since().lists).toBeGreaterThan(0);
   });
 
-  it.each(['the person is a Viewer', 'what the person may do cannot be read'])('reads and restores an investigation with nothing said of a saved list, and asks no list, where %s', async (where) => {
+  it.each([
+    ['the person is a Viewer', 403, 'ACCESS_DENIED'],
+    ['what the person may do cannot be read', 500, 'INTERNAL_ERROR'],
+  ] as const)('refuses a restore and reads an investigation with nothing said of a saved list, and asks no list, where %s', async (where, status, code) => {
     const url = `/v1/investigations/${off.investigationId}`;
     const version = async () => investigationResponseSchema.parse((await off.get(url)).json()).investigation.version;
+    const restore = (expectedVersion: number) => off.post(`${url}/restore`, { expectedVersion });
     expect((await off.get(url)).json()).toHaveProperty('savedCheckedList', false);
-    const before = await version();
+    const deleted = await off.app.inject({ method: 'DELETE', url, headers: { 'if-match': `"${await version()}"` } });
+    expect(deleted.statusCode).toBe(200);
+    const deletedVersion = deleteInvestigationResponseSchema.parse(deleted.json()).version;
+    const lock = () => {
+      if (where === 'the person is a Viewer') person.role = 'viewer';
+      else unreadablePolicy = true;
+    };
+    lock();
+    const since = marks(off);
+    const refused = await restore(deletedVersion);
+    expect(refused.statusCode).toBe(status);
+    expect(refused.json()).toMatchObject({ error: { code } });
+    expect(refused.body).not.toContain('savedCheckedList');
+    expect(since().lists).toBe(0);
+    asInvestigator();
+    expect((await restore(deletedVersion)).statusCode).toBe(200);
+    lock();
+    const later = marks(off);
+    const read = await off.get(url);
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).not.toHaveProperty('savedCheckedList');
+    expect(later().lists).toBe(0);
+  });
+
+  it('restores an investigation with nothing said of a saved list, and asks no list, for a person who may save but not use AI features', async () => {
+    const url = `/v1/investigations/${off.investigationId}`;
+    const before = investigationResponseSchema.parse((await off.get(url)).json()).investigation.version;
     const deleted = await off.app.inject({ method: 'DELETE', url, headers: { 'if-match': `"${before}"` } });
     expect(deleted.statusCode).toBe(200);
-    if (where === 'the person is a Viewer') person.role = 'viewer';
-    else unreadablePolicy = true;
+    withoutAi = true;
     const since = marks(off);
     const restored = await off.post(`${url}/restore`, { expectedVersion: deleteInvestigationResponseSchema.parse(deleted.json()).version });
     expect(restored.statusCode).toBe(200);
     expect(restored.json()).not.toHaveProperty('savedCheckedList');
-    const read = await off.get(url);
-    expect(read.statusCode).toBe(200);
-    expect(read.json()).not.toHaveProperty('savedCheckedList');
     expect(since().lists).toBe(0);
   });
 });
