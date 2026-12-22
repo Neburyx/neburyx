@@ -163,7 +163,34 @@ describe('every route that takes mask, for a person the policy masks', () => {
           ? await app.inject({ method: 'POST', url, payload: { kept: 1, ...(mask === undefined ? {} : { mask }) } })
           : await app.inject({ method: 'GET', url: `${url}?kept=1${mask === undefined ? '' : `&mask=${String(mask)}`}` });
       expect(response.json(), `mask ${String(mask)}`).toMatchObject(where === 'body' ? { body: { kept: 1, mask: true } } : { query: { kept: '1', mask: 'true' } });
+      expect(response.headers['x-neburyx-mask-floor'], `mask ${String(mask)}`).toBe('policy');
     }
+    await app.close();
+  });
+
+  it('says nothing of a floor, and takes nothing from the request, for a person the policy does not mask and on a route that takes no mask', async () => {
+    const app = Fastify();
+    let masks = false;
+    resolvePrincipals(app, { resolve: () => Promise.resolve(viewer) }, { record: () => Promise.resolve() });
+    raiseMaskFloor(app, switchable(() => masks));
+    for (const url of ['/v1/search/entities', '/v1/other']) app.route({ method: 'POST', url, config: { permission: 'principal' }, handler: (request) => Promise.resolve({ body: request.body }) });
+    const unmasked = await app.inject({ method: 'POST', url: '/v1/search/entities', payload: { kept: 1 } });
+    masks = true;
+    const unrelated = await app.inject({ method: 'POST', url: '/v1/other', payload: { kept: 1 } });
+    for (const response of [unmasked, unrelated]) {
+      expect(response.json()).toEqual({ body: { kept: 1 } });
+      expect(response.headers['x-neburyx-mask-floor']).toBeUndefined();
+    }
+    await app.close();
+  });
+
+  it('leaves the rest of the request as it was sent, so that what the route refused it still refuses', async () => {
+    const app = Fastify();
+    resolvePrincipals(app, { resolve: () => Promise.resolve(viewer) }, { record: () => Promise.resolve() });
+    raiseMaskFloor(app, switchable(() => true));
+    app.route({ method: 'POST', url: '/v1/graph/expand', config: { permission: 'principal' }, handler: (request) => Promise.resolve({ body: request.body }) });
+    const response = await app.inject({ method: 'POST', url: '/v1/graph/expand', payload: { viewImage: 'not taken here' } });
+    expect(response.json()).toEqual({ body: { viewImage: 'not taken here', mask: true } });
     await app.close();
   });
 });

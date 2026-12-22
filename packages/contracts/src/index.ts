@@ -19,7 +19,7 @@ export { EVIDENCE_PACK_REFUSAL_CAUSES, auditTransaction } from './audit.js';
 export { commitTransaction, TransactionNotCommittedError } from './transaction.js';
 export type { AgentRunAuditDetail, SchemaReadsCost, AssistantStepAuditDetail, AssistantStepOutcome, AssistantTurnAuditDetail, AssistantTurnOutcome, AiAuditDetail, AskRunAuditDetail, CaseSummaryAuditDetail, NotesAuditDetail, SavedListAuditDetail, AuditDetail, AuditEvent, AuditResult, AuditSink, AuditSinkContext, AuditTransaction, AuditWriteOptions, MountedAuditSink, TokenCount } from './audit.js';
 export { editionSchema, meResponseSchema, permittedSourceSchema, roleSchema } from './me.js';
-export { CAPABILITIES, COMMUNITY_POLICY_VERSION, DENIAL_REASONS, capabilitySchema, communityDecision, denialReasonSchema, policyDecisionSchema, policyVersionSchema, rolePolicyDecisionSchema } from './policy.js';
+export { CAPABILITIES, COMMUNITY_POLICY_VERSION, DENIAL_REASONS, MASK_FLOOR_HEADER, capabilitySchema, communityDecision, denialReasonSchema, policyDecisionSchema, policyVersionSchema, rolePolicyDecisionSchema } from './policy.js';
 export type { Capability, DenialReason, PersonAuthorizationRequest, PolicyDecision, PolicyProvider, ResolvedPrincipal, SourceAuthorizationRequest, SourceDecision } from './policy.js';
 export { openedInviteSchema, openedLinkSchema, redeemLinkRequestSchema, type OpenedInvite, type OpenedLink, type RedeemLinkRequest } from './account-links.js';
 export { changePasswordRequestSchema, localLoginRequestSchema, localLoginResponseSchema, localMfaRequestSchema, type ChangePasswordRequest, type LocalLoginRequest, type LocalLoginResponse, type LocalMfaRequest } from './local-sign-in.js';

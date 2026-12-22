@@ -15,6 +15,9 @@ export const COMMUNITY_POLICY_VERSION = 'none';
  */
 export const policyVersionSchema = z.string().regex(/^(none|(administrator|investigator|viewer)\.g(0|[1-9][0-9]*))$/);
 
+/** The header that says the answer's request was read under the policy's masking floor, with the value `policy`. */
+export const MASK_FLOOR_HEADER = 'x-neburyx-mask-floor';
+
 export const DENIAL_REASONS = ['no-role', 'no-grant', 'policy-unavailable'] as const;
 export const denialReasonSchema = z.enum(DENIAL_REASONS);
 export type DenialReason = z.infer<typeof denialReasonSchema>;

@@ -324,6 +324,16 @@ describe('POST /v1/investigations/{id}/evidence-packs', () => {
       await rig.stop();
     });
 
+    it('still refuses a bad picture of a request the policy masks, whether or not it asked for the mask', async () => {
+      const { rig, capture } = await started({ rig: { policy: maskingPolicy() } });
+      const investigation = await rig.open();
+      for (const asked of [{}, { mask: true }]) {
+        const response = await capture(investigation.id, { ...view, ...asked, viewImage: base64(new TextEncoder().encode('GIF89a, not a picture')) });
+        expect(errorOf(response)).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'view-image-refused' } });
+      }
+      await rig.stop();
+    });
+
     it('keeps the picture of a request the policy masks that asked for the mask', async () => {
       const { rig, store, capture } = await started({ rig: { policy: maskingPolicy() } });
       const investigation = await rig.open();

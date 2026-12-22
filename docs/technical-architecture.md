@@ -1208,7 +1208,7 @@ A read or export request may carry `mask: true`: the body field `mask`, or `?mas
 
 - The gate masks the `pii` fields, in properties and in titles built from them, in its redact stage (`gate/redact/index.ts`): after normalize, before the page bound and before the cursor is signed.
 - The setting also enters the cursor filter hash and the degree-preview cache key, and it refuses `pii` fields in search, filter and sort at validate (`gate/validate.ts`).
-- The web client has a switch, "Mask sensitive values" (per session, off by default, not saved with a view). The export dialog has "Mask critical fields" (off by default). Turning the switch on re-reads the loaded view with `mask: true` and drops results read without it. For a person the policy masks, both are on and locked.
+- The web client has a switch, "Mask sensitive values" (per session, off by default, not saved with a view). The export dialog has "Mask critical fields" (off by default). Turning the switch on re-reads the loaded view with `mask: true` and drops results read without it. For a person the policy masks, both are on and locked. The client learns that from `GET /v1/me`, and also from the `x-neburyx-mask-floor: policy` header that every answer of a route taking `mask` carries for such a person; it reads nothing of an answer's content to decide it.
 - Masking on request is a convenience for screen sharing and file hygiene. It is not access control: with no identity mode a client can always send `mask: false`. A person the policy masks cannot turn it off.
 
 ### Mask shapes

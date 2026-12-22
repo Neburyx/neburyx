@@ -8,7 +8,7 @@ import { replayDelivery } from '../audit/delivery.js';
 import { principalOf } from '../identity/request-principal.js';
 import { IDEMPOTENT_REPLAY_HEADER, fingerprintOf, idempotencyKeyOf, runOnce } from '../exports/idempotency.js';
 import { AI_ROUTE_CAPABILITY } from '../identity/ai-capability.js';
-import { replayedBodyOf } from '../masking/floor.js';
+import { maskWasRaised, replayedBodyOf } from '../masking/floor.js';
 import { communityAskClassifier, communityCaseSummarizer } from '../seams/community-seams.js';
 import { masksByPolicy, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { createStreamWriter, wantsStream } from './stream.js';
@@ -195,6 +195,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               principalName: principal.displayName,
               previewOn: live,
               traceId: request.id,
+              ...(maskWasRaised(request) ? { maskRaised: true } : {}),
               audit: mount.audit,
               askClassifier: mount.askClassifier !== communityAskClassifier ? mount.askClassifier : (extension.askClassifier?.() ?? mount.askClassifier),
               caseSummarizer: mount.caseSummarizer !== communityCaseSummarizer ? mount.caseSummarizer : (extension.caseSummarizer?.() ?? mount.caseSummarizer),

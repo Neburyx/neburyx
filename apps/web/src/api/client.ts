@@ -160,7 +160,7 @@ import { agentPlanResponseSchema, agentRunCancelResponseSchema, agentRunStartRes
 import { lookupDenyResponseSchema, lookupDestinationsResponseSchema, lookupPrepareResponseSchema, lookupSendResponseSchema, type LookupDenyResponse, type LookupDestinationsResponse, type LookupPrepareRequest, type LookupPrepareResponse, type LookupSendResponse } from '@neburyx/contracts';
 import type { z } from 'zod';
 import { sourcesOfEdge } from '../state/keys.js';
-import { noticingPolicyMarks } from './policy-marks.js';
+import { noticingMaskFloor } from './floor-notice.js';
 import { boundedRead } from './read-wait.js';
 import { PASSWORD_PATH, sessionGuard, type Holder, type SessionLoss } from './session-guard.js';
 import { peopleSignIn } from '../session/identity-mode.js';
@@ -704,12 +704,12 @@ async function agentCall<T>(fetcher: Fetcher, call: (tracked: Fetcher) => Promis
 export interface ApiClientOptions {
   /** The page says that people sign in here, so the client keeps everything back until it knows who is there. */
   readonly signInRequired?: boolean;
-  /** Told when an answer holds a property the policy masked. */
-  readonly onPolicyMark?: () => void;
+  /** Told when the server answers under the policy's masking floor. */
+  readonly onMaskFloor?: () => void;
 }
 
-export function createApiClient(transport: Fetcher = (input, init) => fetch(input, init), { signInRequired = false, onPolicyMark }: ApiClientOptions = {}): ApiClient {
-  const proof = proofKeeper(noticingPolicyMarks(transport, onPolicyMark));
+export function createApiClient(transport: Fetcher = (input, init) => fetch(input, init), { signInRequired = false, onMaskFloor }: ApiClientOptions = {}): ApiClient {
+  const proof = proofKeeper(noticingMaskFloor(transport, onMaskFloor));
   // the guard is inside the hold: who the person is, is read when a request is sent, not while it waits
   const readMe = async (): Promise<'ok' | 'none' | 'unknown'> => {
     const keep = proof.asking();

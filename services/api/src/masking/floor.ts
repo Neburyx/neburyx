@@ -1,3 +1,4 @@
+import { MASK_FLOOR_HEADER } from '@neburyx/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { principalOf } from '../identity/request-principal.js';
 import { masksByPolicy, type PolicyProvider } from '../seams/seams.js';
@@ -37,22 +38,16 @@ export const MASKED_ROUTES: Readonly<Record<string, 'body' | 'query'>> = {
   'POST /v1/templates/:id/run': 'body',
 };
 
-/** What a request whose mask was raised sent; absent for every other request. */
-const sent = new WeakMap<FastifyRequest, { readonly body: unknown }>();
+/** What a request whose mask was raised sent, and whether it is a body that had not asked for the mask; absent for every other request. */
+const sent = new WeakMap<FastifyRequest, { readonly body: unknown; readonly unasked: boolean }>();
 
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/**
- * A request with `mask: true` when the given one could carry it; a mask of another kind is left for the route to refuse. A picture of the view sent by a request that did not ask for the mask was drawn without it,
- * so it is dropped and the file made from the request says it has none.
- */
+/** A request with `mask: true` when the given one could carry it; a mask of another kind is left for the route to refuse. */
 function masked(value: unknown, readable: (mask: unknown) => boolean, on: true | 'true'): unknown {
   if (!isObject(value)) return value;
   const mask = value['mask'];
-  if (mask !== undefined && !readable(mask)) return value;
-  const raised: Record<string, unknown> = { ...value, mask: on };
-  if (mask !== on) delete raised['viewImage'];
-  return raised;
+  return mask === undefined || readable(mask) ? { ...value, mask: on } : value;
 }
 
 /**
@@ -60,14 +55,19 @@ function masked(value: unknown, readable: (mask: unknown) => boolean, on: true |
  * The gate masks on its own as well; this is not what keeps the values out of an answer. A policy that cannot answer fails the request.
  */
 export function raiseMaskFloor(app: FastifyInstance, policy: PolicyProvider): void {
-  app.addHook('preHandler', async (request) => {
+  app.addHook('preHandler', async (request, reply) => {
     const where = MASKED_ROUTES[`${request.method} ${request.routeOptions.url ?? ''}`];
     if (where === undefined || !(await masksByPolicy(policy, principalOf(request)))) return;
-    sent.set(request, { body: request.body });
+    // the client locks its own switch on this: nothing in the content of an answer says it
+    void reply.header(MASK_FLOOR_HEADER, 'policy');
+    sent.set(request, { body: request.body, unasked: where === 'body' && !(isObject(request.body) && request.body['mask'] === true) });
     if (where === 'body') request.body = masked(request.body, (mask) => typeof mask === 'boolean', true);
     else request.query = masked(request.query, (mask) => mask === 'true' || mask === 'false', 'true');
   });
 }
+
+/** Whether the floor turned on the mask of this request's body though it had not asked for it. */
+export const maskWasRaised = (request: FastifyRequest): boolean => sent.get(request)?.unasked === true;
 
 /**
  * The body an idempotency key is bound to: what the client sent, and, under the masking policy, the fact that the answer was made under it.

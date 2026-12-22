@@ -99,6 +99,8 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
         viewImage = bytesOfCanonicalBase64(body.viewImage);
         const checked = viewImage === undefined ? undefined : checkPng(viewImage);
         if (viewImage === undefined || checked === undefined || !checked.ok) throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'view-image-refused' });
+        // drawn by a client that had not asked for the mask the policy puts on: it may show what the pack must not
+        if (request.maskRaised === true) viewImage = undefined;
       }
       const view = await readCapture({ investigationId: investigation.id, sourceId: investigation.sourceId, mask }, { entities: body.entities, edges: body.edges, aggregates: body.aggregates, derived: body.derived });
       const createdAt = now();

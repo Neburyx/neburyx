@@ -139,8 +139,8 @@ const keyBindings = createKeyBindingRegistry();
 registerBuiltInKeyBindings(keyBindings);
 bindPathsActions(state, menus, selectionActions, keyBindings);
 // the server writes the tag into the page of a deployment where people sign in
-// an answer that holds a property the policy masked puts the screens under the floor, wherever it is shown
-const client = createApiClient(undefined, { signInRequired: document.querySelector('meta[name="neburyx-identity"]') !== null, onPolicyMark: () => applyMaskFloor(state, client) });
+// an answer made under the policy's masking floor puts the screens under it too, whatever /v1/me said before
+const client = createApiClient(undefined, { signInRequired: document.querySelector('meta[name="neburyx-identity"]') !== null, onMaskFloor: () => applyMaskFloor(state, client) });
 registerInvestigationMenu(slots, client);
 registerExport(slots, client);
 registerAiControls(slots);
