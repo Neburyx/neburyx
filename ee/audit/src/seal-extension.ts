@@ -1,7 +1,9 @@
 import { IDLE_IN_TRANSACTION_TIMEOUT_MS, type ExtensionLogger, type ProfileExtension } from '@neburyx/contracts';
 import pg from 'pg';
 import { loadSealSigning, type SealSigning } from './seal-signer.js';
-import { SealerError, isoOfMicros, sealDueWindows, type SealRun, type SealedWindow, type SealerOptions, type SealerPool } from './sealer.js';
+import { isoOfMicros } from './event-lines.js';
+import { createVerifyAuditCommand } from './verify-audit-command.js';
+import { SealerError, sealDueWindows, type SealRun, type SealedWindow, type SealerOptions, type SealerPool } from './sealer.js';
 
 export const SEAL_TASK_NAME = 'audit-seals';
 const SEAL_SCHEDULE = '* * * * *';
@@ -27,6 +29,7 @@ export function createAuditSealExtension(deps: AuditSealDeps = defaultDeps): Pro
   return {
     name: 'audit-seals',
     routeGroups: [],
+    commands: [createVerifyAuditCommand((config) => deps.createPool(config))],
     configure: async (_settings, env) => {
       signing = await loadSealSigning(env);
       return signing.state === 'refused' ? { ok: false, problems: signing.problems } : { ok: true };

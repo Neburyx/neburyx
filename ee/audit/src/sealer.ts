@@ -1,7 +1,8 @@
 import { performance } from 'node:perf_hooks';
 import { setTimeout as pause } from 'node:timers/promises';
 import type pg from 'pg';
-import { GENESIS_PREV_SEAL_HASH, SealHashError, createEventsHasher, sealHash, serializeEvent, type SealableEvent } from './seal-hash.js';
+import { eventLinesOf, isoOfMicros } from './event-lines.js';
+import { GENESIS_PREV_SEAL_HASH, SealHashError, createEventsHasher, sealHash } from './seal-hash.js';
 import { DEFAULT_WINDOW_MICROS, firstWindowStart, windowsDue, type SealWindow } from './windows-due.js';
 
 export const MAX_WINDOWS_PER_RUN = 288;
@@ -9,10 +10,7 @@ export const WINDOWS_PER_WRITE = 12;
 export const DEFAULT_LOCK_TIMEOUT_MS = 50;
 export const DEFAULT_LOCK_ATTEMPTS = 5;
 export const DEFAULT_LOCK_PAUSE_MS = 50;
-const EVENT_PAGE_SIZE = 2000;
 const LOCK_NOT_AVAILABLE = '55P03';
-const MICROS_PER_MILLI = 1000n;
-const MICROS_PER_SECOND = 1_000_000n;
 
 export type SealerErrorCode = 'SEAL_LOCK_BUSY' | 'SEAL_CHANGED' | 'SEAL_SIGN_FAILED' | 'SEAL_FAILED';
 
@@ -91,11 +89,6 @@ interface PreparedSeal {
   readonly eventCount: number;
   readonly eventsHash: Buffer;
   readonly signature: Buffer | null;
-}
-
-export function isoOfMicros(micros: bigint): string {
-  const seconds = new Date(Number(micros / MICROS_PER_MILLI)).toISOString().slice(0, 19);
-  return `${seconds}.${String(micros % MICROS_PER_SECOND).padStart(6, '0')}Z`;
 }
 
 function sqlStateOf(error: unknown): string | undefined {
@@ -191,65 +184,12 @@ async function readEarliestEvent(pool: SealerPool): Promise<bigint | null> {
   return value === null ? null : BigInt(value);
 }
 
-interface EventRow {
-  readonly id: string;
-  readonly at: string;
-  readonly actor_id: string;
-  readonly actor_role: string | null;
-  readonly action: string;
-  readonly result: string;
-  readonly source_id: string | null;
-  readonly investigation_id: string | null;
-  readonly resource_type: string | null;
-  readonly resource_ref: string | null;
-  readonly trace_id: string;
-  readonly detail: string | null;
-}
-
-const PAGE_QUERY = `
-  SELECT id::text, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at, actor_id::text, actor_role, action, result, source_id,
-         investigation_id::text, resource_type, resource_ref, trace_id, detail::text AS detail
-  FROM public.audit_events
-  WHERE at >= $1::timestamptz AND at < $2::timestamptz AND ($3::timestamptz IS NULL OR (at, id) > ($3::timestamptz, $4::uuid))
-  ORDER BY at, id
-  LIMIT ${EVENT_PAGE_SIZE}`;
-
-function toEvent(row: EventRow): SealableEvent {
-  return {
-    id: row.id,
-    at: row.at,
-    actorId: row.actor_id,
-    actorRole: row.actor_role,
-    action: row.action,
-    result: row.result,
-    sourceId: row.source_id,
-    investigationId: row.investigation_id,
-    resourceType: row.resource_type,
-    resourceRef: row.resource_ref,
-    traceId: row.trace_id,
-    detail: row.detail,
-  };
-}
-
 /** The events of one window in (at, id) order, read a page at a time, as the lines the hash is made of. */
 async function* linesOfWindow(pool: SealerPool, window: SealWindow): AsyncGenerator<string> {
   const client = await pool.connect();
   let discard = false;
   try {
-    let lastAt: string | null = null;
-    let lastId: string | null = null;
-    for (;;) {
-      const page: { rows: EventRow[] } = await client.query<EventRow>(PAGE_QUERY, [isoOfMicros(window.startMicros), isoOfMicros(window.endMicros), lastAt, lastId]);
-      for (const row of page.rows) {
-        yield serializeEvent(toEvent(row));
-      }
-      const last = page.rows[page.rows.length - 1];
-      if (page.rows.length < EVENT_PAGE_SIZE || last === undefined) {
-        return;
-      }
-      lastAt = last.at;
-      lastId = last.id;
-    }
+    yield* eventLinesOf(client, window);
   } catch (error) {
     discard = sqlStateOf(error) === undefined;
     throw error;

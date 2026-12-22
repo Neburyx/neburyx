@@ -1,6 +1,7 @@
 import { EVIDENCE_SETTING_NAMES, type ExtensionLogger, type ExtensionTaskContext, type StoreContext } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createAuditSealExtension, SEAL_TASK_NAME, type AuditSealDeps } from './seal-extension.js';
+import { VERIFY_AUDIT_USAGE } from './verify-audit-command.js';
 import { SealerError, type SealRun, type SealedWindow, type SealerOptions, type SealerPool } from './sealer.js';
 
 const KEY_FILE = EVIDENCE_SETTING_NAMES.signingKeyFile;
@@ -72,11 +73,48 @@ describe('the audit seal extension', () => {
     expect(SEAL_TASK_NAME).toBe('audit-seals');
   });
 
-  it('brings no route, command or migration of its own', () => {
+  it('brings no route or migration of its own, and one command: verify-audit, which does not ask for the installation', () => {
     const extension = createAuditSealExtension(harness(() => Promise.resolve({ instantMicros: 1n, seals: [], lockHeldMs: [] })).deps);
     expect(extension.routeGroups).toEqual([]);
-    expect(extension.commands).toBeUndefined();
     expect(extension.migrationsDirectory).toBeUndefined();
+    expect(extension.commands?.map((command) => [command.name, command.needsDeployment, command.usage])).toEqual([['verify-audit', undefined, VERIFY_AUDIT_USAGE]]);
+  });
+
+  describe('the verify-audit command', () => {
+    const command = (run: Harness) => createAuditSealExtension(run.deps).commands?.[0];
+    const quiet = harness(() => Promise.resolve({ instantMicros: 1n, seals: [], lockHeldMs: [] }));
+    const streams = () => {
+      const out: string[] = [];
+      const err: string[] = [];
+      return { io: { stdout: { write: (text: string) => void out.push(text) }, stderr: { write: (text: string) => void err.push(text) } }, out, err };
+    };
+
+    it.each([[undefined], [''], ['mysql://app@host/db'], ['not a url']])('is refused with exit 2 and no connection where DATABASE_URL is %j', async (value) => {
+      const run = harness(() => Promise.resolve({ instantMicros: 1n, seals: [], lockHeldMs: [] }));
+      const { io, err } = streams();
+      expect(await command(run)?.run([], { DATABASE_URL: value }, io)).toBe(2);
+      expect(err.join('')).toContain('DATABASE_URL must hold the connection string of the application database');
+      expect(err.join('')).not.toContain('not a url');
+      expect(run.configs).toEqual([]);
+    });
+
+    it('is refused for a wrong argument before any connection is made', async () => {
+      const run = harness(() => Promise.resolve({ instantMicros: 1n, seals: [], lockHeldMs: [] }));
+      const { io, err } = streams();
+      expect(await command(run)?.run(['--bogus'], { DATABASE_URL: 'postgres://app:secret@127.0.0.1:1/x' }, io)).toBe(2);
+      expect(err.join('')).toContain(VERIFY_AUDIT_USAGE);
+      expect(run.configs).toEqual([]);
+    });
+
+    it('opens one connection with the limits of a check when it runs, fails with a fixed sentence when the database is unreachable, and closes it', async () => {
+      const { io, err, out } = streams();
+      expect(await command(quiet)?.run([], { DATABASE_URL: 'postgres://app:secret@127.0.0.1:1/x' }, io)).toBe(2);
+      expect(err.join('')).toBe('the audit trail could not be read for the check\n');
+      expect(out.join('')).toBe('');
+      expect(quiet.configs[0]).toMatchObject({ connectionString: 'postgres://app:secret@127.0.0.1:1/x', max: 1, connectionTimeoutMillis: 10_000, statement_timeout: 60_000 });
+      expect(quiet.configs[0]?.['idle_in_transaction_session_timeout']).toBeGreaterThan(0);
+      expect(quiet.ended).toEqual([1]);
+    });
   });
 
   it('opens a small pool of its own with the idle-in-transaction limit and the limits of the application, and closes it', async () => {
