@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApiClient } from './client.js';
 import { noticingMaskFloor } from './floor-notice.js';
+import { readTurnStream } from './turn-stream.js';
 
 const answered = (headers: Readonly<Record<string, string>>, status = 200, body: unknown = {}) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...headers } });
 const floored = { 'x-neburyx-mask-floor': 'policy' };
@@ -25,6 +26,51 @@ describe('an answer made under the masking floor of the policy', () => {
     const given = await noticingMaskFloor(() => Promise.resolve(answered(floored)), () => order.push('floor'))('/v1/search/entities');
     await given.json().then(() => order.push('answer'));
     await vi.waitFor(() => expect(order).toEqual(['answer', 'floor']));
+  });
+
+  const chunk = new TextEncoder().encode('{"step":1}\n');
+
+  async function streamed(source: UnderlyingSource<Uint8Array>) {
+    const onMaskFloor = vi.fn();
+    const response = new Response(new ReadableStream(source), { headers: floored });
+    const given = await noticingMaskFloor(() => Promise.resolve(response), onMaskFloor)('/v1/assistant/turns');
+    const reader = given.body?.getReader();
+    if (reader === undefined) throw new Error('the answer has a body');
+    return { reader, onMaskFloor };
+  }
+
+  it('tells of the floor, once, when a turn stops at a line that cannot be read, and the source is stopped', async () => {
+    const onMaskFloor = vi.fn();
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({ pull: (controller) => controller.enqueue(new TextEncoder().encode('not a line of a turn\n')), cancel });
+    const given = await noticingMaskFloor(() => Promise.resolve(new Response(body, { headers: floored })), onMaskFloor)('/v1/assistant/turns');
+    expect(await readTurnStream(given.body, () => undefined, undefined)).toEqual({ kind: 'broken' });
+    await new Promise((done) => setTimeout(done, 10));
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(onMaskFloor).toHaveBeenCalledOnce();
+  });
+
+  it('lets a stream that is given up early stop at the source, and tells of the floor then', async () => {
+    const cancel = vi.fn();
+    const { reader, onMaskFloor } = await streamed({ pull: (controller) => controller.enqueue(chunk), cancel });
+    await reader.read();
+    await reader.cancel();
+    expect(cancel).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(onMaskFloor).toHaveBeenCalledOnce());
+  });
+
+  it('tells of the floor when the stream breaks off, and the reader still learns that it did', async () => {
+    let pulls = 0;
+    const { reader, onMaskFloor } = await streamed({ pull: (controller) => ((pulls += 1) === 1 ? controller.enqueue(chunk) : controller.error(new Error('broken off'))) });
+    await reader.read();
+    await expect(reader.read()).rejects.toThrow('broken off');
+    await vi.waitFor(() => expect(onMaskFloor).toHaveBeenCalledOnce());
+  });
+
+  it('is noticed on an answer that has no body', async () => {
+    const onMaskFloor = vi.fn();
+    await noticingMaskFloor(() => Promise.resolve(new Response(null, { status: 204, headers: floored })), onMaskFloor)('/v1/x');
+    await vi.waitFor(() => expect(onMaskFloor).toHaveBeenCalledOnce());
   });
 
   it.each([
