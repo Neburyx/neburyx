@@ -7,6 +7,7 @@ import { createExpandStore } from '../api/expand-store.js';
 import { fakeClient } from '../api/fake-client.js';
 import { createPreviewStore } from '../api/preview-store.js';
 import { createClientState, type ClientState } from '../state/client-state.js';
+import { workspaceOf } from '../state/investigation-state.js';
 import { ClientStateProvider } from '../state/context.js';
 import { edge, node, ref } from '../state/test-data.js';
 import { ExpandProvider } from '../workspace/expand-context.js';
@@ -61,6 +62,7 @@ function rig(timeoutMs: number | null = 5000, delayMs?: number) {
   const tracker = createRequestTracker(banner, {
     titleOf: (target) => state.loadedGraph().nodes.find((each) => each.ref.stableId === target.stableId)?.display.title,
     timeoutOf: () => timeoutMs ?? undefined,
+    workspace: () => String(workspaceOf(state.investigation.getState())),
     ...(delayMs === undefined ? {} : { delayMs }),
   });
   const expand = createExpandStore(client, state, () => 'person-1', report, undefined, tracker);
@@ -180,6 +182,19 @@ describe('the Running state of an expansion', () => {
     act(() => fireEvent.click(within(region()).getByRole('button', { name: 'Cancel' })));
     expect(expansions[0]?.signal?.aborted).toBe(false);
     expect(expansions[1]?.signal?.aborted).toBe(true);
+  });
+});
+
+describe('a slow expansion whose workspace is left', () => {
+  it('shows no Running state and no Cancel in the workspace that took its place', async () => {
+    const { state, expand } = rig();
+    act(() => void expand.expand(n1, ['type-a']));
+    await advance(RUNNING_DELAY_MS);
+    expect(within(region()).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    act(() => state.bindSource('b'));
+    await advance(RUNNING_DELAY_MS);
+    expect(noRegion()).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 });
 

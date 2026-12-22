@@ -116,15 +116,16 @@ export function appRoutes(client: ApiClient, state: ClientState, banner?: Banner
   const person = (): string => answeredData(shellData.getState().me)?.principal.id ?? '';
   const report = banner === undefined ? undefined : bannerReporter(banner, (sourceId) => sourceNameOf(answeredData(shellData.getState().sources)?.items ?? [], sourceId));
   const sourceItems = () => answeredData(shellData.getState().sources)?.items ?? [];
+  const workspace = (): string => String(workspaceOf(state.investigation.getState()));
   const tracker =
     banner === undefined
       ? undefined
       : createRequestTracker(banner, {
           titleOf: (ref) => shownTitleOf(state.loadedGraph().nodes.find((node) => node.ref.sourceId === ref.sourceId && node.ref.entityType === ref.entityType && node.ref.stableId === ref.stableId)),
           timeoutOf: (sourceId) => sourceItems().find((source) => source.id === sourceId)?.timeoutMs,
+          workspace,
         });
   const reads = withoutReadsWhileSourceChanged(withoutUnmappedReads(client, state), state);
-  const workspace = (): string => String(workspaceOf(state.investigation.getState()));
   const previews = createPreviewStore(reads, person, report, tracker, workspace);
   const derived = createDerivedStore(reads, state, person, workspace);
   const entityReads = createEntityReadStore(reads, person, workspace);

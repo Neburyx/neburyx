@@ -62,3 +62,57 @@ describe('a standing banner and a slow request', () => {
     tracked.finish();
   });
 });
+
+describe('a slow request of a workspace that was left', () => {
+  const rig = () => {
+    vi.useFakeTimers();
+    const controller = createBannerController();
+    let shown = 'first';
+    const tracker = createRequestTracker(controller, { titleOf: () => undefined, timeoutOf: () => 5000, workspace: () => shown });
+    const begin = () => tracker.begin({ kind: 'preview', ref: { sourceId: 'source-a', entityType: 'kind-a', stableId: 'A-1' }, cancel: () => undefined, again: () => undefined });
+    const move = (to: string) => {
+      shown = to;
+      controller.clear();
+      controller.setStanding(sampleBanner({ id: 'standing', yields: true }));
+    };
+    return { controller, begin, move, id: () => controller.view.getState().banner?.id };
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it('never takes the banner of the next one, however late it becomes slow', () => {
+    const { begin, move, id } = rig();
+    begin();
+    move('second');
+    vi.advanceTimersByTime(RUNNING_DELAY_MS * 3);
+    expect(id()).toBe('standing');
+  });
+
+  it('leaves the next one when it was already shown, and comes back with its own', () => {
+    const { begin, move, id } = rig();
+    const tracked = begin();
+    vi.advanceTimersByTime(RUNNING_DELAY_MS);
+    expect(id()).toBe('running');
+    move('second');
+    vi.advanceTimersByTime(RUNNING_DELAY_MS);
+    expect(id()).toBe('standing');
+    move('first');
+    vi.advanceTimersByTime(RUNNING_DELAY_MS);
+    expect(id()).toBe('running');
+    tracked.finish();
+    expect(id()).toBe('standing');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('shows the request of the workspace on screen while an older one of another runs on', () => {
+    const { controller, begin, move, id } = rig();
+    begin();
+    vi.advanceTimersByTime(RUNNING_DELAY_MS);
+    move('second');
+    const own = begin();
+    vi.advanceTimersByTime(RUNNING_DELAY_MS);
+    expect(id()).toBe('running');
+    own.finish();
+    vi.advanceTimersByTime(RUNNING_DELAY_MS);
+    expect(controller.view.getState().banner?.id).toBe('standing');
+  });
+});

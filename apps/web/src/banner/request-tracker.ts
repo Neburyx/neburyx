@@ -40,6 +40,8 @@ export interface RequestTrackerDeps {
   readonly titleOf: (ref: ElementRef) => string | undefined;
   /** The source's server-side timeout in milliseconds; undefined when it is not known. */
   readonly timeoutOf: (sourceId: string) => number | undefined;
+  /** The workspace on screen: a request's Running state is shown only in the one it began in. */
+  readonly workspace?: () => string;
   readonly now?: () => number;
   /** Overrides `RUNNING_DELAY_MS`; for tests only. */
   readonly delayMs?: number;
@@ -47,6 +49,7 @@ export interface RequestTrackerDeps {
 
 interface Entry {
   readonly call: TrackedCall;
+  readonly workspace: string;
   readonly startedAt: number;
   readonly seq: number;
   due: boolean;
@@ -61,6 +64,7 @@ interface Entry {
  */
 export function createRequestTracker(banner: BannerController, deps: RequestTrackerDeps): RequestTracker {
   const now = deps.now ?? Date.now;
+  const onScreen = deps.workspace ?? (() => '');
   const entries: Entry[] = [];
   let begun = 0;
   /** The requests begun up to the person's last cancel; only a request begun after it may take the place of the Cancelled state. */
@@ -96,9 +100,11 @@ export function createRequestTracker(banner: BannerController, deps: RequestTrac
   }
 
   function render(): void {
-    const newest = [...entries].reverse().find((entry) => entry.due);
+    const newest = [...entries].reverse().find((entry) => entry.due && entry.workspace === onScreen());
     if (newest === undefined) {
-      stopTicker();
+      // a slow request of another workspace keeps the redraw, so that its state is back when its workspace is
+      if (entries.some((entry) => entry.due)) ticker ??= setInterval(render, TICK_MS);
+      else stopTicker();
       if (showing()?.id === RUNNING_BANNER_ID) banner.dismiss(RUNNING_BANNER_ID);
       return;
     }
@@ -145,7 +151,7 @@ export function createRequestTracker(banner: BannerController, deps: RequestTrac
 
   return {
     begin(call) {
-      const entry: Entry = { call, startedAt: now(), seq: ++begun, due: false, timer: undefined, cancelled: false, open: true };
+      const entry: Entry = { call, workspace: onScreen(), startedAt: now(), seq: ++begun, due: false, timer: undefined, cancelled: false, open: true };
       entries.push(entry);
       entry.timer = setTimeout(() => {
         if (!entry.open) return;
