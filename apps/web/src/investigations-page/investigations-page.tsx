@@ -6,13 +6,13 @@ import { offersRetry, FailureNotice } from '../failure-notice.js';
 import { messageOf } from '../lifecycle/status-flow.js';
 import { DIALOG_BEHIND_ATTRIBUTE } from '../lifecycle/dialog-behind.js';
 import { PageHeading } from '../shell/page-heading.js';
-import { answeredData, useShellData } from '../shell/shell-data.js';
+import { answeredData, useShellData, useViewOnlyWhenProvided } from '../shell/shell-data.js';
 import { CANNOT_RESTORE, CLEAR_FILTERS, COULD_NOT_DOWNLOAD_PACK, COULD_NOT_READ, EMPTY, NO_DELETED, RESTORED, EVIDENCE_UNAVAILABLE_TAB, EVIDENCE_TAB_WHY, GO_HOME, LOADING, LOADING_MORE, MORE_FAILED, NO_MATCH, PAGE_DESCRIPTION, PAGE_TITLE, SHOW_MORE, TABS_LABEL, TAB_EVIDENCE_PACKS, TAB_INVESTIGATIONS, TAB_SAVED_VIEWS, TRY_AGAIN, showing, tabWithCount } from './copy.js';
 import { DeletedTable } from './deleted-table.js';
 import { FilterBar } from './filter-bar.js';
 import { InvestigationsTable } from './investigations-table.js';
 import { EvidencePackDrawer } from './evidence-pack-drawer.js';
-import { EvidencePacksTab } from './evidence-packs-tab.js';
+import { EvidencePacksRolePanel, EvidencePacksTab } from './evidence-packs-tab.js';
 import { saveFile } from '../exports/save-file.js';
 import { SavedViewsTab } from './saved-views-tab.js';
 import { useEvidencePacks } from './use-evidence-packs.js';
@@ -52,7 +52,8 @@ export function InvestigationsPage() {
   const client = useApiClient();
   const [params, setParams] = useSearchParams();
   const tab = tabOf(params.get('tab'));
-  const packs = useEvidencePacks(client, tab === TABS.evidence);
+  const viewOnly = useViewOnlyWhenProvided();
+  const packs = useEvidencePacks(client, tab === TABS.evidence && !viewOnly);
   const [openPack, setOpenPack] = useState<{ readonly packId: string; readonly opener: HTMLElement | undefined } | undefined>(undefined);
   const [downloadFailure, setDownloadFailure] = useState<ApiFailure | undefined>(undefined);
   const { markChanged } = packs;
@@ -273,7 +274,9 @@ export function InvestigationsPage() {
           tabs={[
             { id: TABS.investigations, label: tabWithCount(TAB_INVESTIGATIONS, items === undefined || filters.deleted === true ? undefined : state.matching), panel: investigationsPanel },
             { id: TABS.views, label: tabWithCount(TAB_SAVED_VIEWS, state.savedViews === undefined ? undefined : Math.max(0, state.savedViews - viewsDeleted)), panel: <SavedViewsTab onViewDeleted={() => setViewsDeleted((held) => held + 1)} /> },
-            packs.state.status?.available === false
+            viewOnly
+              ? { id: TABS.evidence, label: EVIDENCE_UNAVAILABLE_TAB, panel: <EvidencePacksRolePanel /> }
+              : packs.state.status?.available === false
               ? { id: TABS.evidence, label: EVIDENCE_UNAVAILABLE_TAB, unavailable: EVIDENCE_TAB_WHY, panel: <EvidencePacksTab packs={packs} onOpen={(packId, opener) => setOpenPack({ packId, opener })} onDownload={downloadPack} downloading={downloading} /> }
               : { id: TABS.evidence, label: packsCount === undefined ? TAB_EVIDENCE_PACKS : `${TAB_EVIDENCE_PACKS} (${packsCount})`, panel: <EvidencePacksTab packs={packs} onOpen={(packId, opener) => setOpenPack({ packId, opener })} onDownload={downloadPack} downloading={downloading} /> },
           ]}

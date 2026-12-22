@@ -21,6 +21,9 @@ import {
   EVIDENCE_NO_EXPIRY,
   EVIDENCE_PACKS_LABEL,
   EVIDENCE_REASON_SENTENCES,
+  EVIDENCE_ROLE_TEXT,
+  EVIDENCE_ROLE_TITLE,
+  EVIDENCE_ROLE_UNAFFECTED,
   EVIDENCE_SIGNED,
   EVIDENCE_STORED_COPY_CHANGED,
   EVIDENCE_UNAFFECTED,
@@ -37,15 +40,38 @@ import {
 import { packSize, utcDate } from './evidence-format.js';
 import type { EvidencePacks } from './use-evidence-packs.js';
 
+function Lock() {
+  return (
+    <svg aria-hidden="true" className="evidence-packs-lock" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2">
+      <rect x="2.5" y="5.5" width="7" height="5" rx="1" />
+      <path d="M4 5.5V4a2 2 0 0 1 4 0v1.5" />
+    </svg>
+  );
+}
+
+/** What a person who can save nothing sees instead of the packs: no list is read, so none is shown, opened or downloaded. */
+export function EvidencePacksRolePanel() {
+  return (
+    <div className="investigations-views">
+      <div className="evidence-packs-role" role="status">
+        <p className="evidence-packs-role-title">
+          <Lock />
+          {EVIDENCE_ROLE_TITLE}
+        </p>
+        <p className="evidence-packs-role-text">{EVIDENCE_ROLE_TEXT}</p>
+        <p className="evidence-packs-role-note">{EVIDENCE_ROLE_UNAFFECTED}</p>
+      </div>
+      <p className="investigations-footnote evidence-packs-role-footnote">{EVIDENCE_FOOTNOTE}</p>
+    </div>
+  );
+}
+
 /** The panel of a tab that cannot be used: what is missing, whom to ask, and that nothing else is affected. */
 function UnavailablePanel({ reason }: { readonly reason: string }) {
   const sentence = reason === 'key-not-configured' || reason === 'store-not-configured' || reason === 'not-configured' || reason === 'not-in-this-edition' ? EVIDENCE_REASON_SENTENCES[reason] : undefined;
   return (
     <div className="evidence-packs-unavailable" role="status">
-      <svg aria-hidden="true" className="evidence-packs-lock" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2">
-        <rect x="2.5" y="5.5" width="7" height="5" rx="1" />
-        <path d="M4 5.5V4a2 2 0 0 1 4 0v1.5" />
-      </svg>
+      <Lock />
       <p className="evidence-packs-unavailable-title">{EVIDENCE_UNAVAILABLE_TITLE}</p>
       {sentence === undefined ? null : <p>{sentence}</p>}
       {sentence === undefined || reason === 'not-in-this-edition' ? null : <p>{reason === 'not-configured' ? EVIDENCE_ASK_BOTH : EVIDENCE_ASK_ONE}</p>}
