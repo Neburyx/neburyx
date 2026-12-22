@@ -7906,7 +7906,7 @@
             }
           }
         },
-        "description": "Changes the caller's own pattern: its `name`, its `definition` (a pattern built in the app), its `params` (a built-in run), its held starting entity (`anchor`, or `null` to clear it) or its `visibility` (`shared`: visible to everyone on its source, `private`: its creator only; sent alone, one request being one concern and one event); `expectedVersion` is required. Only the creator may do any of this: a shared pattern of another person is `ACCESS_DENIED`, and a private or deleted one of another person is `NOT_FOUND`. Sharing a pattern whose conditions hold what the mapping now marks as personal data is refused. A stale version is `CONFLICT`, and a body that changes nothing, names a field of the other kind, or holds a definition, parameters or entity that save would refuse is `INVALID_REQUEST`. A name equal to the stored one with the current version is a change like any other. Another person's pattern, a deleted one and an identifier that is not a pattern's answer `NOT_FOUND`. The event of the change is recorded in the same transaction. Reads no source.",
+        "description": "Changes the caller's own pattern: its `name`, its `definition` (a pattern built in the app), its `params` (a built-in run), its held starting entity (`anchor`, or `null` to clear it) or its `visibility` (`shared`: visible to everyone on its source, `private`: its creator only; sent alone, one request being one concern and one event); `expectedVersion` is required. Only the creator may do any of this: a shared pattern of another person is `ACCESS_DENIED`, and a private or deleted one of another person is `NOT_FOUND`. Sharing a pattern whose conditions hold what the mapping now marks as personal data is refused. A stale version is `CONFLICT`, and a body that changes nothing, names a field of the other kind, or holds a definition, parameters or entity that save would refuse is `INVALID_REQUEST`. A name equal to the stored one with the current version is a change like any other. Another person's pattern, a deleted one and an identifier that is not a pattern's answer `NOT_FOUND`. The event of the change is recorded in the same transaction. Reads no source. A person who may not save, as a Viewer may not, is refused every change.",
         "responses": {
           "200": {
             "description": "The pattern at its new version, with `ETag: \"<version>\"`",
@@ -7946,7 +7946,7 @@
                 }
               }
             },
-            "description": "The pattern is another person's shared pattern: only its creator may change, share or unshare it; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person may not save, as a Viewer may not: ACCESS_DENIED with the reason pattern-not-allowed, refused before the pattern is looked up (\"Viewers can run patterns but cannot edit or save them.\"); or the pattern is another person's shared pattern, which only its creator may change, share or unshare; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such pattern the caller may see, or its source is not configured or may not be read",
@@ -8072,7 +8072,7 @@
                 }
               }
             },
-            "description": "The pattern is another person's shared pattern: only its creator may delete it; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person may not save, as a Viewer may not: ACCESS_DENIED with the reason pattern-not-allowed, refused before the pattern is looked up (\"Viewers can run patterns but cannot edit or save them.\"); or the pattern is another person's shared pattern, which only its creator may delete; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such pattern the caller may see",
@@ -8181,7 +8181,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person may not save, as a Viewer may not: ACCESS_DENIED with the reason pattern-not-allowed, refused before the pattern is looked up (\"Viewers can run patterns but cannot edit or save them.\"); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such pattern the caller may see (another person's private pattern and a deleted one included), or its source is not configured or may not be read",
@@ -8504,7 +8504,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person may not save, as a Viewer may not: ACCESS_DENIED with the reason pattern-not-allowed, refused before the pattern is looked up (\"Viewers can run patterns but cannot edit or save them.\"); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The source is not configured or may not be read (one answer for both)",
@@ -35531,6 +35531,48 @@
                     "required": [
                       "reason",
                       "dispatched"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "ACCESS_DENIED"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "Viewers can run patterns but cannot edit or save them."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "pattern-not-allowed"
+                      }
+                    },
+                    "required": [
+                      "reason"
                     ],
                     "additionalProperties": false
                   }

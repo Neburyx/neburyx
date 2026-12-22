@@ -129,6 +129,7 @@ const AI_PATHS: ReadonlySet<string> = new Set([
 const AI_ROLE_DENIAL = 'The person\'s role may not use AI features (ACCESS_DENIED with the reason role-not-allowed)';
 const PROOF_DENIAL = 'With a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)';
 const SAVE_DENIAL = 'The person may not save, as a Viewer may not (ACCESS_DENIED)';
+const PATTERN_DENIAL = 'The person may not save, as a Viewer may not: ACCESS_DENIED with the reason pattern-not-allowed, refused before the pattern is looked up ("Viewers can run patterns but cannot edit or save them.")';
 /** The operations that change an investigation or its views. */
 const SAVING_OPERATIONS: ReadonlySet<string> = new Set([
   'post /v1/investigations',
@@ -1514,11 +1515,11 @@ export function buildOpenApiDocument(
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
           requestBody: { required: true, content: jsonBody('ChangePatternRequest') },
           description:
-            'Changes the caller\'s own pattern: its `name`, its `definition` (a pattern built in the app), its `params` (a built-in run), its held starting entity (`anchor`, or `null` to clear it) or its `visibility` (`shared`: visible to everyone on its source, `private`: its creator only; sent alone, one request being one concern and one event); `expectedVersion` is required. Only the creator may do any of this: a shared pattern of another person is `ACCESS_DENIED`, and a private or deleted one of another person is `NOT_FOUND`. Sharing a pattern whose conditions hold what the mapping now marks as personal data is refused. A stale version is `CONFLICT`, and a body that changes nothing, names a field of the other kind, or holds a definition, parameters or entity that save would refuse is `INVALID_REQUEST`. A name equal to the stored one with the current version is a change like any other. Another person\'s pattern, a deleted one and an identifier that is not a pattern\'s answer `NOT_FOUND`. The event of the change is recorded in the same transaction. Reads no source.',
+            'Changes the caller\'s own pattern: its `name`, its `definition` (a pattern built in the app), its `params` (a built-in run), its held starting entity (`anchor`, or `null` to clear it) or its `visibility` (`shared`: visible to everyone on its source, `private`: its creator only; sent alone, one request being one concern and one event); `expectedVersion` is required. Only the creator may do any of this: a shared pattern of another person is `ACCESS_DENIED`, and a private or deleted one of another person is `NOT_FOUND`. Sharing a pattern whose conditions hold what the mapping now marks as personal data is refused. A stale version is `CONFLICT`, and a body that changes nothing, names a field of the other kind, or holds a definition, parameters or entity that save would refuse is `INVALID_REQUEST`. A name equal to the stored one with the current version is a change like any other. Another person\'s pattern, a deleted one and an identifier that is not a pattern\'s answer `NOT_FOUND`. The event of the change is recorded in the same transaction. Reads no source. A person who may not save, as a Viewer may not, is refused every change.',
           responses: {
             '200': { description: 'The pattern at its new version, with `ETag: "<version>"`', content: jsonBody('SavedPattern') },
             '400': { description: 'The body is not a valid change, or what it holds is refused (see `details.reason`)', content: jsonBody('ErrorResponse') },
-            '403': { description: 'The pattern is another person\'s shared pattern: only its creator may change, share or unshare it', content: jsonBody('ErrorResponse') },
+            '403': { description: `${PATTERN_DENIAL}; or the pattern is another person's shared pattern, which only its creator may change, share or unshare`, content: jsonBody('ErrorResponse') },
             '404': { description: 'No such pattern the caller may see, or its source is not configured or may not be read', content: jsonBody('ErrorResponse') },
             '409': { description: 'CONFLICT: the pattern was changed elsewhere; reload it', content: jsonBody('ErrorResponse') },
             '415': { description: 'The body is not JSON', content: jsonBody('ErrorResponse') },
@@ -1539,7 +1540,7 @@ export function buildOpenApiDocument(
           responses: {
             '200': { description: 'The pattern\'s id, its version after the delete, and when it is removed for good; with `ETag`', content: jsonBody('DeletePatternResponse') },
             '400': { description: 'A missing or malformed `If-Match`, a body or a query string', content: jsonBody('ErrorResponse') },
-            '403': { description: 'The pattern is another person\'s shared pattern: only its creator may delete it', content: jsonBody('ErrorResponse') },
+            '403': { description: `${PATTERN_DENIAL}; or the pattern is another person's shared pattern, which only its creator may delete`, content: jsonBody('ErrorResponse') },
             '404': { description: 'No such pattern the caller may see', content: jsonBody('ErrorResponse') },
             '409': { description: 'CONFLICT: the pattern was changed elsewhere; reload it', content: jsonBody('ErrorResponse') },
             '429': { description: 'Too many requests from this person in the last minute: details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait', content: jsonBody('ErrorResponse') },
@@ -1558,6 +1559,7 @@ export function buildOpenApiDocument(
           responses: {
             '201': { description: 'The copy, with `ETag: "1"`', content: jsonBody('SavedPattern') },
             '400': { description: 'A body with a key, a query string, a pattern with a condition on personal data, or the limit of patterns on the source reached (see `details.reason`)', content: jsonBody('ErrorResponse') },
+            '403': { description: PATTERN_DENIAL, content: jsonBody('ErrorResponse') },
             '404': { description: 'No such pattern the caller may see (another person\'s private pattern and a deleted one included), or its source is not configured or may not be read', content: jsonBody('ErrorResponse') },
             '429': { description: 'Too many requests from this person in the last minute: details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait', content: jsonBody('ErrorResponse') },
             '500': { description: 'The answer could not be built', content: jsonBody('ErrorResponse') },
@@ -1612,6 +1614,7 @@ export function buildOpenApiDocument(
           responses: {
             '201': { description: 'The saved pattern, with `ETag: "<version>"`', content: jsonBody('SavedPattern') },
             '400': { description: 'The body is not a valid save request, the definition or parameters are refused, or a limit is reached (see `details.reason`)', content: jsonBody('ErrorResponse') },
+            '403': { description: PATTERN_DENIAL, content: jsonBody('ErrorResponse') },
             '404': { description: 'The source is not configured or may not be read (one answer for both)', content: jsonBody('ErrorResponse') },
             '415': { description: 'The body is not JSON', content: jsonBody('ErrorResponse') },
             '429': { description: 'Too many requests from this person to this source in the last minute: details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait', content: jsonBody('ErrorResponse') },

@@ -49,8 +49,8 @@ export const CONFLICT_REASONS = ['status-change-not-allowed', 'investigation-rea
 
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];
 
-/** Why an `ACCESS_DENIED` was given: the person's access changed since an export was made for them, or the export's source did, an AI route was called while its feature is switched off, or by a person whose role may not use AI features, or the person's access changed while an outside lookup ran, so its result is not given. */
-export const ACCESS_DENIED_REASONS = ['access-changed', 'export-source-changed', 'ai-off', 'role-not-allowed', 'summary-refused', 'export-not-allowed', 'pack-access-changed', 'pack-source-changed', 'lookup-result-withheld'] as const;
+/** Why an `ACCESS_DENIED` was given: the person's access changed since an export was made for them, or the export's source did, an AI route was called while its feature is switched off, or by a person whose role may not use AI features, or the person's access changed while an outside lookup ran, so its result is not given, or by a person whose role may not change saved patterns. */
+export const ACCESS_DENIED_REASONS = ['access-changed', 'export-source-changed', 'ai-off', 'role-not-allowed', 'summary-refused', 'export-not-allowed', 'pack-access-changed', 'pack-source-changed', 'lookup-result-withheld', 'pattern-not-allowed'] as const;
 
 export type AccessDeniedReason = (typeof ACCESS_DENIED_REASONS)[number];
 

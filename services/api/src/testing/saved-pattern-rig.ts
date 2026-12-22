@@ -1,6 +1,6 @@
 import { rmSync } from 'node:fs';
 import { afterAll } from 'vitest';
-import type { AuditCounts, AuditEvent, AuditSink, ProfileExtension } from '@neburyx/contracts';
+import type { AuditCounts, AuditEvent, AuditSink, ProfileExtension, ResolvedPrincipal } from '@neburyx/contracts';
 import type { PatternHistory } from '../patterns/pattern-events.js';
 import { buildApp } from '../app.js';
 import { createLogger } from '../logger.js';
@@ -72,10 +72,14 @@ export interface PatternAppOptions extends MemoryAppStoreOptions {
   /** A store to share (the rows of another person's application), and the cursor codec of both. */
   readonly sharing?: MemoryAppStore;
   readonly cursors?: CursorCodec;
-  /** The policy refuses every source. */
-  readonly deny?: boolean;
+  /** A signed-in person the application answers for, read at each request and decided by the given policy. */
+  readonly person?: () => ResolvedPrincipal;
   /** A policy in place of the Community one. */
   readonly policy?: PolicyProvider;
+  /** The audit sink refuses every event after recording it. */
+  readonly auditFails?: boolean;
+  /** The policy refuses every source. */
+  readonly deny?: boolean;
   /** Another mapping than the shared one (a mapping that changed), and what the source answers to a read: with it the executor answers instead of failing the test. */
   readonly mapping?: MappingModel;
   readonly answer?: (call: ExecuteCall) => Promise<ExecuteOutcome>;
@@ -108,7 +112,17 @@ export async function patternApp(options: PatternAppOptions = {}) {
         }
       : withSchema(() => schemaAnswer(onlineIndexesOf(first)), (call) => Promise.resolve(lookupAnswer(call, mapping, options.answer)) as Promise<ExecuteOutcome>),
   );
-  const seams: Seams = { ...communitySeams(), audit: audit.sink, ...(options.readAudit === undefined ? {} : { readAudit: options.readAudit }), ...(options.grantsVersion === undefined ? {} : { policy: versionedPolicy(options.grantsVersion) }), ...(options.policy === undefined ? {} : { policy: options.policy }), ...(options.deny === true ? { policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } } : {}) };
+  const sink: AuditSink = options.auditFails === true ? { record: (event) => audit.sink.record(event).then(() => Promise.reject(new Error('the store is down'))) } : audit.sink;
+  const { person } = options;
+  const seams: Seams = {
+    ...communitySeams(),
+    audit: sink,
+    ...(options.readAudit === undefined ? {} : { readAudit: options.readAudit }),
+    ...(options.grantsVersion === undefined ? {} : { policy: versionedPolicy(options.grantsVersion) }),
+    ...(options.policy === undefined ? {} : { policy: options.policy }),
+    ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person()) } }),
+    ...(options.deny === true ? { policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } } : {}),
+  };
   const parts = testSourceGate(mapping, { executor });
   const app = await buildApp({ webRoot, logger: createLogger({ write: (line: string) => void options.logLines?.push(line) }), store, mapping, gate: parts.gate, indexes: parts.indexes, seams, catalog: parts.catalog, ...(options.patternHistory === undefined ? {} : { patternHistory: options.patternHistory }), ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }), referenceKeys: TEST_KEYS, ...(options.extension === undefined ? {} : { extension: options.extension, previewOn: options.previewOn ?? true }), ...(options.cursors === undefined ? {} : { cursors: options.cursors }), ...(options.probes === undefined ? {} : { templateProbes: options.probes }), ...(options.now === undefined ? {} : { templateRunClock: options.now }) });
   return { app, store, audit, executor };
