@@ -4693,7 +4693,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person may not save, as a Viewer may not (ACCESS_DENIED); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No configured source has this id, the person may not read it (one answer for these), or the source holds no such entity",
@@ -4933,7 +4933,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person may not save, as a Viewer may not (ACCESS_DENIED); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation of this caller",
@@ -5038,7 +5038,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person may not save, as a Viewer may not (ACCESS_DENIED); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation of this caller that is not already deleted",
@@ -5145,7 +5145,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person may not save, as a Viewer may not (ACCESS_DENIED); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation of this caller",
@@ -5184,7 +5184,7 @@
       "post": {
         "operationId": "createExport",
         "summary": "Export what the person is showing as JSON, CSV or a picture, or the listed table as CSV",
-        "description": "Reads the referenced entities and relationships through the gate (never the browser's copy). For json and csv it builds one file and keeps it on the server's disk until it expires. For png it builds and keeps nothing: it audits the export and answers the header and the file name, and the browser draws the picture (the picture is drawn from the view as the browser holds it, or from data it read with the same flag); a view in which something was left out because the person may not read or export it, or it no longer resolves, is refused with details.reason export-view-changed, so the picture never shows more than a file would. JSON is one file; CSV is one zip holding entities.csv and relationships.csv. mask: true (any format; absent means false) masks the fields marked pii in the file while the server builds it, so the stored file is the masked one, and the header and the audit state how many fields are masked; a policy can mask more, never less. The same Idempotency-Key with another mask, or with the flag present in one and absent in the other, is CONFLICT. Every file begins with a header that states the source, the time, that the file is a partial view, how many items are shown and how many are not yet retrieved (with the count quality), and the masking state. Items the person may not export are left out without a count. `Idempotency-Key` is required (16 to 64 letters, digits, _ and -); a retry with the same key returns the first answer with `Idempotent-Replay: true`. A closed or archived investigation can be exported. kind table-csv exports the listed table instead: format csv only, the tab, the shown column ids and the rows' references, each in the order shown, and nothing else (no value, no count; an extra field is INVALID_REQUEST). The server reads every row through the gate and writes one CSV file in that order, its cells from that read alone: the header lines, a table line naming the tab and how many rows the file lists, the shown headings, then the rows; text that a spreadsheet could run as a formula is neutralised. On the Entities tab, supporting names the loaded stored and aggregate relationships that Neighbors (loaded) and Last observed (UTC) are computed from, and, in loaded, which of their ends are loaded entities (Neighbors (loaded) counts only those, each must be an end of one of them); each relationship is read through the gate, counts against the limits and must touch a listed entity, and none of its values is written. On the Relationships tab, ends names the entities at the ends of the listed relationships, read through the gate for From and To and counted against the entity limit; the ends only batch the read and are checked against it: an end left out, one no listed relationship has, one named twice, or a listed stored relationship named against the direction the mapping gives it is INVALID_REQUEST with no detail, and the refusal is audited. A row twice, a column twice, a column the tab does not have, a property column the listed types do not map, no row, another format or a summary token is INVALID_REQUEST before anything is read; a listed row or a reference the read does not give back refuses the export whole with details.reason export-view-changed. A Viewer is refused with ACCESS_DENIED and details.reason export-not-allowed before anything is read, and a table file whose requester has since become a Viewer is refused at download with access-changed. Its download is text/csv.",
+        "description": "Reads the referenced entities and relationships through the gate (never the browser's copy). For json and csv it builds one file and keeps it on the server's disk until it expires. For png it builds and keeps nothing: it audits the export and answers the header and the file name, and the browser draws the picture (the picture is drawn from the view as the browser holds it, or from data it read with the same flag); a view in which something was left out because the person may not read or export it, or it no longer resolves, is refused with details.reason export-view-changed, so the picture never shows more than a file would. JSON is one file; CSV is one zip holding entities.csv and relationships.csv. mask: true (any format; absent means false) masks the fields marked pii in the file while the server builds it, so the stored file is the masked one, and the header and the audit state how many fields are masked; a policy can mask more, never less. The same Idempotency-Key with another mask, or with the flag present in one and absent in the other, is CONFLICT. Every file begins with a header that states the source, the time, that the file is a partial view, how many items are shown and how many are not yet retrieved (with the count quality), and the masking state. Items the person may not export are left out without a count. `Idempotency-Key` is required (16 to 64 letters, digits, _ and -); a retry with the same key returns the first answer with `Idempotent-Replay: true`. A closed or archived investigation can be exported. kind table-csv exports the listed table instead: format csv only, the tab, the shown column ids and the rows' references, each in the order shown, and nothing else (no value, no count; an extra field is INVALID_REQUEST). The server reads every row through the gate and writes one CSV file in that order, its cells from that read alone: the header lines, a table line naming the tab and how many rows the file lists, the shown headings, then the rows; text that a spreadsheet could run as a formula is neutralised. On the Entities tab, supporting names the loaded stored and aggregate relationships that Neighbors (loaded) and Last observed (UTC) are computed from, and, in loaded, which of their ends are loaded entities (Neighbors (loaded) counts only those, each must be an end of one of them); each relationship is read through the gate, counts against the limits and must touch a listed entity, and none of its values is written. On the Relationships tab, ends names the entities at the ends of the listed relationships, read through the gate for From and To and counted against the entity limit; the ends only batch the read and are checked against it: an end left out, one no listed relationship has, one named twice, or a listed stored relationship named against the direction the mapping gives it is INVALID_REQUEST with no detail, and the refusal is audited. A row twice, a column twice, a column the tab does not have, a property column the listed types do not map, no row, another format or a summary token is INVALID_REQUEST before anything is read; a listed row or a reference the read does not give back refuses the export whole with details.reason export-view-changed. A person who may not export (a Viewer) is refused every export, of a view or a table, with ACCESS_DENIED and details.reason export-not-allowed before anything is read. The download of a table export is text/csv.",
         "parameters": [
           {
             "name": "id",
@@ -5268,7 +5268,7 @@
                 }
               }
             },
-            "description": "ACCESS_DENIED when a replayed key meets access that was revoked, or a Viewer asks for a table export (details.reason export-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "ACCESS_DENIED when a replayed key meets access that was revoked, or the person may not export (details.reason export-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation of this caller, or the source is not readable",
@@ -5920,7 +5920,7 @@
       "get": {
         "operationId": "downloadExport",
         "summary": "The file of an export the caller requested",
-        "description": "Re-checks, at this moment, that the caller still owns the investigation, may still read its source and is under the policy version the file was made under. If any of that changed, or the file is a table export and the caller is now a Viewer, the answer is ACCESS_DENIED with details.reason access-changed, the file is deleted and the export is expired. The same answer, with details.reason export-source-changed, is given when the source of the export is no longer configured or no longer has the identity it had when the export was made, and for every export made before the identity was recorded. An export at or after its expiry, or whose file is gone, is NOT_FOUND. The file is sent as an attachment with Cache-Control no-store.",
+        "description": "Re-checks, at this moment, that the caller still owns the investigation, may still read its source, may still export and is under the policy version the file was made under. If any of that changed, the answer is ACCESS_DENIED with details.reason access-changed, or export-not-allowed for a caller who may no longer export, the file is deleted and the export is expired. The same answer, with details.reason export-source-changed, is given when the source of the export is no longer configured or no longer has the identity it had when the export was made, and for every export made before the identity was recorded. An export at or after its expiry, or whose file is gone, is NOT_FOUND. The file is sent as an attachment with Cache-Control no-store.",
         "parameters": [
           {
             "name": "id",
@@ -5972,7 +5972,7 @@
                 }
               }
             },
-            "description": "ACCESS_DENIED with details.reason access-changed or export-source-changed; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "ACCESS_DENIED with details.reason access-changed, export-source-changed or export-not-allowed; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such export of this caller, or it has expired",
@@ -6088,7 +6088,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person may not save, as a Viewer may not (ACCESS_DENIED); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such deleted investigation of this caller that can still be restored",
@@ -6205,7 +6205,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person may not save, as a Viewer may not (ACCESS_DENIED); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation of this caller",
@@ -6536,7 +6536,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person may not save, as a Viewer may not (ACCESS_DENIED); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation of this caller",
@@ -6661,7 +6661,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person may not save, as a Viewer may not (ACCESS_DENIED); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such view of an investigation of this caller",
@@ -6776,7 +6776,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person may not save, as a Viewer may not (ACCESS_DENIED); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such view of an investigation of this caller",
@@ -6901,7 +6901,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person may not save, as a Viewer may not (ACCESS_DENIED); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such view of an investigation of this caller, or the view is already deleted",
