@@ -224,6 +224,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       return Promise.resolve({ row, created: true });
     },
     findReusableInvestigation: (query) => Promise.resolve(reusableOf(investigations, query)),
+    readInvestigationSourceId: (id, ownerId) => Promise.resolve(investigations.find((candidate) => candidate.id === id && candidate.ownerId === ownerId)?.sourceId),
     readInvestigation: (id, ownerId): Promise<StoredInvestigation | undefined> => {
       const investigation = liveOf(id, ownerId);
       const draft = drafts.find((candidate) => candidate.investigationId === id);

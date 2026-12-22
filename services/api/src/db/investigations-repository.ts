@@ -247,6 +247,8 @@ export interface InvestigationStore {
   createInvestigation(input: NewInvestigation): Promise<CreatedInvestigation>;
   findReusableInvestigation(query: ReusableQuery): Promise<InvestigationRow | undefined>;
   readInvestigation(id: string, ownerId: string): Promise<StoredInvestigation | undefined>;
+  /** The source of the owner's investigation, a deleted one too, and nothing else of it. */
+  readInvestigationSourceId(id: string, ownerId: string): Promise<string | undefined>;
   /** Replaces the owner's draft when `expectedVersion` is its version, in one transaction under a lock on the draft row, so two writes with one version make one winner. `last_edited_at` of the investigation moves only when the content changed. */
   saveDraft(write: DraftWrite): Promise<DraftWriteResult>;
   /** Adds an entry to the AI notes of the owner's draft in one transaction under a lock on the draft row: a token id already stored changes nothing (and is decided before the version is compared), else a stale version is a conflict, a full list is refused, and an append raises the version, rehashes the draft and moves `last_edited_at`. */
@@ -392,6 +394,11 @@ export async function readInvestigation(db: pg.Pool, id: string, ownerId: string
   const [record] = result.rows;
   if (record === undefined) return undefined;
   return { investigation: rowOf(record), draft: { id: record.draft_id, version: record.draft_version, layout: record.layout, queryContext: record.query_context, notes: record.notes, basedOnViewId: record.based_on_view_id, mappingHash: record.mapping_hash }, savedAt: record.saved_at === null ? null : record.saved_at.toISOString() };
+}
+
+export async function readInvestigationSourceId(db: pg.Pool, id: string, ownerId: string): Promise<string | undefined> {
+  const result = await db.query<{ readonly source_id: string }>('SELECT source_id FROM investigations WHERE id = $1 AND owner_id = $2', [id, ownerId]);
+  return result.rows[0]?.source_id;
 }
 
 interface DraftRecord {

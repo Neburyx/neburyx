@@ -1032,6 +1032,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const sourceId = openInvestigationRequestSchema.safeParse(request.body).data?.sourceId;
       return mapping.sources.find((source) => source.id === sourceId)?.id;
     };
+    const savingInvestigation = saving(async (request) => {
+      const params = z.object({ id: z.uuid() }).safeParse(request.params);
+      return params.success ? options.store.readInvestigationSourceId(params.data.id, principalOf(request).id) : undefined;
+    });
     app.post('/v1/investigations', { config: { permission: 'principal', capability: saving(bodySource) } }, async (request, reply) => {
       const body = openInvestigationRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
@@ -1053,7 +1057,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return investigationListResponseSchema.parse(answer);
     });
 
-    app.put('/v1/investigations/:id/draft', { bodyLimit: DRAFT_BODY_LIMIT, config: { permission: 'principal' } }, async (request, reply) => {
+    app.put('/v1/investigations/:id/draft', { bodyLimit: DRAFT_BODY_LIMIT, config: { permission: 'principal', capability: savingInvestigation } }, async (request, reply) => {
       const params = profileParamsSchema.safeParse(request.params);
       const body = draftWriteRequestSchema.safeParse(request.body);
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
@@ -1063,7 +1067,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return reply.header('etag', `"${answer.version}"`).send(draftWriteResponseSchema.parse(answer));
     });
 
-    app.put('/v1/investigations/:id', { config: { permission: 'principal' } }, async (request, reply) => {
+    app.put('/v1/investigations/:id', { config: { permission: 'principal', capability: savingInvestigation } }, async (request, reply) => {
       const params = profileParamsSchema.safeParse(request.params);
       const body = renameRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success) throw new AppError('INVALID_REQUEST');
@@ -1072,7 +1076,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return reply.header('etag', `"${answer.investigation.version}"`).send(renameResponseSchema.parse(answer));
     });
 
-    app.post('/v1/investigations/:id/status', { config: { permission: 'principal' } }, async (request, reply) => {
+    app.post('/v1/investigations/:id/status', { config: { permission: 'principal', capability: savingInvestigation } }, async (request, reply) => {
       const params = profileParamsSchema.safeParse(request.params);
       const body = statusChangeRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success) throw new AppError('INVALID_REQUEST');
@@ -1081,7 +1085,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return reply.header('etag', `"${answer.investigation.version}"`).send(statusChangeResponseSchema.parse(answer));
     });
 
-    app.delete('/v1/investigations/:id', { config: { permission: 'principal' } }, async (request, reply) => {
+    app.delete('/v1/investigations/:id', { config: { permission: 'principal', capability: savingInvestigation } }, async (request, reply) => {
       const params = profileParamsSchema.safeParse(request.params);
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !expected.success || (request.body !== undefined && request.body !== null)) throw new AppError('INVALID_REQUEST');
@@ -1090,7 +1094,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return reply.header('etag', `"${answer.version}"`).send(deleteInvestigationResponseSchema.parse(answer));
     });
 
-    app.post('/v1/investigations/:id/restore', { config: { permission: 'principal' } }, async (request, reply) => {
+    app.post('/v1/investigations/:id/restore', { config: { permission: 'principal', capability: savingInvestigation } }, async (request, reply) => {
       const params = profileParamsSchema.safeParse(request.params);
       const body = restoreInvestigationRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success) throw new AppError('INVALID_REQUEST');
@@ -1161,7 +1165,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     });
 
     const views = createViewService({ store: options.store, access, references: storedReferences, mapping, cursors: listCursors });
-    app.post('/v1/investigations/:id/views', { config: { permission: 'principal' } }, async (request, reply) => {
+    app.post('/v1/investigations/:id/views', { config: { permission: 'principal', capability: savingInvestigation } }, async (request, reply) => {
       const params = profileParamsSchema.safeParse(request.params);
       const body = saveViewRequestSchema.safeParse(request.body);
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
@@ -1190,7 +1194,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     });
 
     const viewParamsSchema = z.strictObject({ id: z.string(), viewId: z.string() });
-    app.put('/v1/investigations/:id/views/:viewId', { config: { permission: 'principal' } }, async (request, reply) => {
+    app.put('/v1/investigations/:id/views/:viewId', { config: { permission: 'principal', capability: savingInvestigation } }, async (request, reply) => {
       const params = viewParamsSchema.safeParse(request.params);
       const body = renameViewRequestSchema.safeParse(request.body);
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
@@ -1200,7 +1204,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return reply.header('etag', `"${answer.version}"`).send(namedViewSchema.parse(answer));
     });
 
-    app.post('/v1/investigations/:id/views/:viewId/delete', { config: { permission: 'principal' } }, async (request, reply) => {
+    app.post('/v1/investigations/:id/views/:viewId/delete', { config: { permission: 'principal', capability: savingInvestigation } }, async (request, reply) => {
       const params = viewParamsSchema.safeParse(request.params);
       const body = deleteViewRequestSchema.safeParse(request.body ?? {});
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
@@ -1210,7 +1214,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return reply.header('etag', `"${answer.version}"`).send(deleteViewResponseSchema.parse(answer));
     });
 
-    app.post('/v1/investigations/:id/views/:viewId/restore', { config: { permission: 'principal' } }, async (request, reply) => {
+    app.post('/v1/investigations/:id/views/:viewId/restore', { config: { permission: 'principal', capability: savingInvestigation } }, async (request, reply) => {
       const params = viewParamsSchema.safeParse(request.params);
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !expected.success || (request.body !== undefined && request.body !== null)) throw new AppError('INVALID_REQUEST');
