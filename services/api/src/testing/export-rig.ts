@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openInvestigationResponseSchema, type AuditCounts, type CaseSummarizer, type PolicyProvider, type ProfileExtension, type PrincipalResolver } from '@neburyx/contracts';
+import { openInvestigationResponseSchema, type AuditCounts, type CaseSummarizer, type PolicyProvider, type ProfileExtension, type PrincipalResolver, communityDecision } from '@neburyx/contracts';
 import { stringify } from 'yaml';
 import { buildApp } from '../app.js';
 import { createExportFileStore } from '../exports/store.js';
@@ -140,6 +140,8 @@ export interface ExportRigOptions {
   readonly principals?: PrincipalResolver;
   /** The person the application answers for; a role or an id other than the local one. */
   readonly principal?: () => { readonly role?: 'administrator' | 'investigator' | 'viewer'; readonly id?: string };
+  /** With `principal`: the policy also answers what the person may do, by their role (a Viewer may explore and nothing else), or cannot answer at all. */
+  readonly capabilities?: () => 'by-role' | 'unavailable';
 }
 
 /** The stable IDs a batched read was given, in order; the scripted source answers a row for each one it holds, with the position of the ID in the list. */
@@ -190,7 +192,11 @@ export async function startExportRig(options: ExportRigOptions = {}) {
   const defaults = communitySeams();
   const versioned = options.grantsVersion === undefined ? undefined : versionedPolicy(options.grantsVersion, () => options.deny?.() !== true);
   const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'privilegedAudit' | 'readAudit'> = {
-    policy: options.policy ?? versioned ?? { ...defaults.policy, authorizeSource: () => Promise.resolve(options.deny?.() === true ? { allowed: false, reason: 'no' } : { allowed: true }) },
+    policy: options.policy ?? versioned ?? {
+      ...defaults.policy,
+      authorizeSource: () => Promise.resolve(options.deny?.() === true ? { allowed: false, reason: 'no' } : { allowed: true }),
+      ...(options.capabilities === undefined ? {} : { decidePerson: () => (options.capabilities?.() === 'unavailable' ? Promise.reject(new Error('the policy is down')) : Promise.resolve(options.principal?.().role === 'viewer' ? { ...communityDecision(), capabilities: ['explore' as const] } : communityDecision())) }),
+    },
     coordinator: defaults.coordinator,
     audit: options.auditMember ?? (options.directAudit === true ? stored : queued.audit),
     privilegedAudit: stored,

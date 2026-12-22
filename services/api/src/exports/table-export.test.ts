@@ -1,5 +1,5 @@
 import { AGGREGATE_MEMBERS_SCOPE, aggregateOriginText, derivedOriginText, exportSchema, ORIGIN_WORDS } from '@neburyx/contracts';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID } from '../gate/templates/aggregate-evidence.js';
 import { DERIVED_EDGE_SUPPORT_ID } from '../gate/templates/derived-edge-support.js';
@@ -464,30 +464,93 @@ describe('the Relationships tab of a table export', () => {
 });
 
 describe('a Viewer and a table export', () => {
-  it('is refused at create before anything is read, and the refusal is recorded', async () => {
-    const rig = await startExportRig({ ...TABLE_RIG, principal: () => ({ role: 'viewer' }) });
+  const rigFor = async () => {
+    const person: { role: 'investigator' | 'viewer' } = { role: 'investigator' };
+    const rig = await startExportRig({ ...TABLE_RIG, principal: () => person, capabilities: () => 'by-role' });
     const investigation = await rig.open();
+    return { rig, investigation, person };
+  };
+  const refusedCreates = (rig: ExportRig) => rig.events.filter((event) => event.action === 'export.create' && event.result === 'denied');
+
+  it('is refused at create before anything is read, and the refusal is recorded', async () => {
+    const { rig, investigation, person } = await rigFor();
+    person.role = 'viewer';
     const before = rig.executor.calls.length;
     const response = await rig.create(investigation.id, table());
     expect(response.statusCode).toBe(403);
     expect(response.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'export-not-allowed' } } });
     expect(rig.executor.calls.length).toBe(before);
     expect(rig.store.exports.rows).toHaveLength(0);
-    expect(rig.events.filter((event) => event.action === 'export.create')).toEqual([expect.objectContaining({ result: 'refused', actorRole: 'viewer', detail: { export: { format: 'csv', kind: 'table-csv', tab: 'entities', refusal: 'export-not-allowed' } } })]);
+    expect(refusedCreates(rig)).toEqual([expect.objectContaining({ actorRole: 'viewer', sourceId: 'demo', detail: { export: { format: 'csv', kind: 'table-csv', tab: 'entities', refusal: 'export-not-allowed' } } })]);
+    await rig.stop();
+  });
+
+  it.each(['json', 'csv', 'png'] as const)('is refused a %s of the view too', async (format) => {
+    const { rig, investigation, person } = await rigFor();
+    person.role = 'viewer';
+    const before = rig.executor.calls.length;
+    const response = await rig.create(investigation.id, { kind: 'view', format, entities: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }], edges: [], aggregates: [], derived: [] });
+    expect(response.statusCode).toBe(403);
+    expect(rig.executor.calls.length).toBe(before);
+    expect(rig.store.exports.rows).toHaveLength(0);
+    expect(refusedCreates(rig)).toEqual([expect.objectContaining({ detail: { export: { format, refusal: 'export-not-allowed' } } })]);
+    await rig.stop();
+  });
+
+  it('is refused a key that succeeded before the person became a Viewer, and no answer is replayed', async () => {
+    const { rig, investigation, person } = await rigFor();
+    const key = rig.newKey();
+    expect((await rig.create(investigation.id, table(), key)).statusCode).toBe(201);
+    person.role = 'viewer';
+    const again = await rig.create(investigation.id, table(), key);
+    expect(again.statusCode).toBe(403);
+    expect(again.headers['idempotent-replayed']).toBeUndefined();
     await rig.stop();
   });
 
   it('cannot download a file made before the requester became a Viewer: the file is deleted and the export expires', async () => {
-    let role: 'investigator' | 'viewer' = 'investigator';
-    const rig = await startExportRig({ ...TABLE_RIG, principal: () => ({ role }) });
-    const investigation = await rig.open();
+    const { rig, investigation, person } = await rigFor();
     const record = exportSchema.parse((await rig.create(investigation.id, table())).json());
-    role = 'viewer';
+    person.role = 'viewer';
     const refused = await rig.download(record.id);
     expect(refused.statusCode).toBe(403);
-    expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
+    expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'export-not-allowed' } } });
     expect(rig.store.exports.rows[0]).toMatchObject({ status: 'expired', storageKey: null });
     expect(await rig.files.list()).toEqual([]);
+    await vi.waitFor(() => expect(rig.events.filter((event) => event.action === 'export.download')).toEqual([expect.objectContaining({ result: 'denied', actorRole: 'viewer', sourceId: 'demo', detail: { export: { format: 'csv', refusal: 'export-not-allowed' } } })]));
+    await rig.stop();
+  });
+
+  it('makes and hands out nothing when the policy cannot say what the person may do, a replayed key included', async () => {
+    const policy = { down: false };
+    const rig = await startExportRig({ ...TABLE_RIG, principal: () => ({ role: 'investigator' }), capabilities: () => (policy.down ? 'unavailable' : 'by-role') });
+    const investigation = await rig.open();
+    const key = rig.newKey();
+    const record = exportSchema.parse((await rig.create(investigation.id, table(), key)).json());
+    policy.down = true;
+    const before = rig.executor.calls.length;
+    const answers = [await rig.create(investigation.id, table()), await rig.create(investigation.id, table(), key), await rig.download(record.id)];
+    expect(answers.map((answer) => answer.statusCode)).toEqual([500, 500, 500]);
+    expect(answers[2]?.body).not.toContain('Ana Silva');
+    expect(rig.executor.calls.length).toBe(before);
+    expect(rig.store.exports.rows).toHaveLength(1);
+    expect(rig.store.exports.rows[0]).toMatchObject({ status: 'ready' });
+    await rig.stop();
+  });
+
+  it('is refused all the same when the refusal cannot be recorded, with nothing made or handed out', async () => {
+    const person: { role: 'investigator' | 'viewer' } = { role: 'investigator' };
+    const sink = { down: false };
+    const rig = await startExportRig({ ...TABLE_RIG, principal: () => person, capabilities: () => 'by-role', failAudit: () => sink.down });
+    const investigation = await rig.open();
+    const record = exportSchema.parse((await rig.create(investigation.id, table())).json());
+    person.role = 'viewer';
+    sink.down = true;
+    expect((await rig.create(investigation.id, table())).statusCode).toBe(403);
+    const download = await rig.download(record.id);
+    expect(download.statusCode).toBe(403);
+    expect(download.body).not.toContain('Ana Silva');
+    expect(rig.store.exports.rows).toHaveLength(1);
     await rig.stop();
   });
 });

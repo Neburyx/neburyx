@@ -930,7 +930,22 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         previewOn: options.previewOn === true,
         ...(options.exportClock === undefined ? {} : { clock: options.exportClock }),
       });
-      app.post('/v1/investigations/:id/exports', { bodyLimit: EXPORT_BODY_LIMIT, config: { permission: 'principal' } }, async (request, reply) => {
+      const exporting: RouteCapability = {
+        needs: 'export',
+        refusal: 'export-not-allowed',
+        auditAction: 'export.create',
+        about: async (request) => {
+          const params = z.object({ id: z.uuid() }).safeParse(request.params);
+          const sourceId = params.success ? await options.store.readInvestigationSourceId(params.data.id, principalOf(request).id) : undefined;
+          const asked = exportRequestSchema.safeParse(request.body).data;
+          const table = asked?.kind === 'table-csv' ? { kind: asked.kind, tab: asked.tab } : {};
+          return {
+            ...(sourceId === undefined ? {} : { sourceId }),
+            ...(asked === undefined ? {} : { detail: { export: { format: asked.format, ...table, refusal: 'export-not-allowed' as const } } }),
+          };
+        },
+      };
+      app.post('/v1/investigations/:id/exports', { bodyLimit: EXPORT_BODY_LIMIT, config: { permission: 'principal', capability: exporting } }, async (request, reply) => {
         const params = profileParamsSchema.safeParse(request.params);
         const body = exportRequestSchema.safeParse(request.body);
         const key = idempotencyKeyOf(request.headers['idempotency-key']);

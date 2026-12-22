@@ -11,7 +11,7 @@ import type { MappingModel } from '../mapping/model.js';
 import { retentionOf } from '../mapping/retention.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { buildSourceProfile } from '../registry/profile.js';
-import { masksByPolicy, type AuditSink, type PolicyProvider, type Principal } from '../seams/seams.js';
+import { masksByPolicy, personDecisionOf, type AuditSink, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { entitiesCsvOf, relationshipsCsvOf, summaryCsvOf } from './csv.js';
 import { contentTypeOf, exportFilename, tableExportFilename } from './filename.js';
 import { exportHeaderOf } from './header.js';
@@ -177,10 +177,10 @@ export function createExportService(deps: Deps): ExportService {
     if (await deps.store.expireExport(id)) await removeReleasedFile(deps.files, deps.store, storageKey).catch(() => undefined);
   }
 
-  /** A refused download deletes the file, expires the export and is audited through the queue; the refusal stands whatever becomes of the event, since nothing is handed out either way. */
-  async function refuseDownload(call: { readonly traceId: string; readonly principal: Principal }, row: ExportRow & { readonly storageKey: string; readonly format: 'json' | 'csv' }, sourceId: string, reason: 'access-changed' | 'export-source-changed'): Promise<never> {
+  /** A refused download deletes the file, expires the export and is audited through the queue; the refusal stands whatever becomes of the event, since nothing is handed out either way. A person who may not export at all is `denied`, any other refusal `refused`. */
+  async function refuseDownload(call: { readonly traceId: string; readonly principal: Principal }, row: ExportRow & { readonly storageKey: string; readonly format: 'json' | 'csv' }, sourceId: string, reason: 'access-changed' | 'export-source-changed' | 'export-not-allowed'): Promise<never> {
     await expire(row.id, row.storageKey);
-    await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_DOWNLOAD_AUDIT_ACTION, result: 'refused', sourceId, traceId: call.traceId, detail: { export: { format: row.format, refusal: reason } } });
+    await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_DOWNLOAD_AUDIT_ACTION, result: reason === 'export-not-allowed' ? 'denied' : 'refused', sourceId, traceId: call.traceId, detail: { export: { format: row.format, refusal: reason } } });
     throw new AppError('ACCESS_DENIED', { reason });
   }
 
@@ -233,12 +233,6 @@ export function createExportService(deps: Deps): ExportService {
     return (await deps.store.listSources()).find((row) => row.id === sourceId)?.alias ?? sourceId;
   }
 
-  /** A Viewer may not export; the refusal comes before anything is read and is recorded through the queue, as the other refusals are. */
-  async function refuseViewer(call: CreateExportCall & { readonly request: TableExportRequest }, sourceId: string): Promise<never> {
-    await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_CREATE_AUDIT_ACTION, result: 'refused', sourceId, traceId: call.traceId, detail: { export: { format: 'csv', kind: 'table-csv', tab: call.request.tab, refusal: 'export-not-allowed' } } });
-    throw new AppError('ACCESS_DENIED', { reason: 'export-not-allowed' });
-  }
-
   /** A table request whose references do not fit what the rows are or what the read found: refused whole, recorded through the queue, and named nothing in the error. */
   async function refuseTable(call: CreateExportCall & { readonly request: TableExportRequest }, sourceId: string, refusal: 'support-not-listed' | 'ends-not-matching'): Promise<never> {
     await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_CREATE_AUDIT_ACTION, result: 'refused', sourceId, traceId: call.traceId, detail: { export: { format: 'csv', kind: 'table-csv', tab: call.request.tab, refusal } } });
@@ -250,7 +244,6 @@ export function createExportService(deps: Deps): ExportService {
   /** A table export: the request is checked before anything is read, every row and every reference it needs is read through the gate in one call, and the file is written from that read alone in the request's order. */
   async function createTable(call: CreateExportCall & { readonly request: TableExportRequest }, source: Omit<KeptSource, 'policyVersion'>): Promise<ExportRecord> {
     const { request } = call;
-    if (call.principal.role === 'viewer') return refuseViewer(call, source.sourceId);
     const model = deps.mapping.sources.find((candidate) => candidate.id === source.sourceId);
     if (model === undefined) throw new AppError('INTERNAL_ERROR');
     const profile = buildSourceProfile(model);
@@ -350,13 +343,13 @@ export function createExportService(deps: Deps): ExportService {
       }
 
       const decision = await sourceDecisionOf(deps.policy, { principal: call.principal, sourceId: investigation.sourceId }, deps.declaredTypesOf);
-      // a requester who is now a Viewer no longer holds the Export capability the table's file was made under
-      const exportRevoked = row.kind === 'table-csv' && call.principal.role === 'viewer';
+      if (investigation.ownerId !== call.principal.id || !decision.allowed) return refuseDownload(call, refusable, investigation.sourceId, 'access-changed');
+      // a person who has lost the Export capability since the file was made may not take it
+      const person = await personDecisionOf(deps.policy, { principal: call.principal });
+      if (!person.allowed || !person.capabilities.includes('export')) return refuseDownload(call, refusable, investigation.sourceId, 'export-not-allowed');
       // a file that was not made masked is not handed to a person the policy now masks
       const unmasked = !row.masked && (await masksByPolicy(deps.policy, call.principal));
-      if (investigation.ownerId !== call.principal.id || !decision.allowed || exportRevoked || unmasked || decision.policyVersion !== row.policyVersion) {
-        return refuseDownload(call, refusable, investigation.sourceId, 'access-changed');
-      }
+      if (unmasked || decision.policyVersion !== row.policyVersion) return refuseDownload(call, refusable, investigation.sourceId, 'access-changed');
 
       const bytes = await deps.files.read(row.storageKey);
       if (bytes === undefined) {
