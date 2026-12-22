@@ -1,4 +1,4 @@
-import { AGENT_ENABLED_VARIABLE, PATHS_HOPS_MAX, RUN_RANGES, RUN_VARIABLES, type AuditEvent, type AuditSink, type ConfigureContext, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, type RequestGate, type StoreContext } from '@neburyx/contracts';
+import { AGENT_ENABLED_VARIABLE, PATHS_HOPS_MAX, RUN_RANGES, RUN_VARIABLES, type AuditEvent, type AuditSink, type ConfigureContext, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, type RequestGate, type StoreContext, withheldByPolicy } from '@neburyx/contracts';
 import { createCoverageStore, createEvidenceStore, createHostDispatch, createReadRecord, expandNamesOf, expandTool, getElementsOperation, getElementsTool, installAnalysisTools, packPatternTool, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
 import { createAgentRunCancelRoute } from './agent-run/cancel.js';
 import { createAgentRunContinuationRoute, createAgentRunDecisionRoute } from './agent-run/continuation.js';
@@ -21,7 +21,6 @@ import { readAnalysisInput } from './assistant/analysis-input.js';
 import { EDGE_ROLE, NODE_ROLES } from './assistant/projection/roles.js';
 import { ANALYSIS_POLICY, analysisRunnerOf, DEFAULTS as ASSISTANT_DEFAULTS, readAnalysisSettings } from './assistant/settings.js';
 import { AGENT_PLAN_DESCRIPTOR, consideredPatterns, lookForMePlan, packPatternToolName, PLAN_CONSTANTS, selectionOf, widenScopeOf } from './agent/plan.js';
-import { withheldByPolicy } from './masking-floor.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
 

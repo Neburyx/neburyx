@@ -1,10 +1,9 @@
-import { ExtensionRefusal, copyToNotesParamsSchema, copyToNotesRequestSchema, copyToNotesResponseSchema, type AuditSink, type CopyToNotesResponse, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import { ExtensionRefusal, copyToNotesParamsSchema, copyToNotesRequestSchema, copyToNotesResponseSchema, type AuditSink, type CopyToNotesResponse, type ExtensionRequest, type ExtensionRoute, withheldByPolicy } from '@neburyx/contracts';
 import { storeCopyAttempt } from './notes-delivery.js';
 import { NOTES_WORD_LIST_VERSION } from './notes-words.js';
 import { auditInvestigationOf } from './summarizer.js';
 import { openToken } from './token.js';
 import type { TokenKeys } from './token-keys.js';
-import { withheldByPolicy } from '../masking-floor.js';
 
 const COPY_URL = '/v1/investigations/:id/draft/ai-notes';
 

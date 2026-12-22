@@ -296,7 +296,7 @@ describe('the Mask critical fields button', () => {
     state.lockMask();
     const masked = (key: string) => ({ ...property(key, '•••', 'name', true), maskedBy: 'policy' as const });
     vi.spyOn(state, 'visibleGraph').mockReturnValue({ ...state.visibleGraph(), nodes: [{ ...node('a', 'n1'), properties: [masked('holder'), masked('phone'), property('status', 'open')] }] });
-    await openedWith({ state, profile: piiProfile(['holder', 'phone', 'address']) });
+    await openedWith({ state, profile: piiProfile(['holder', 'phone', 'contactNote']) });
     const box = within(dialog());
     expect(box.getByText('On · Locked by policy · 2 fields masked in the file')).toBeTruthy();
     expect(box.getByText('masking: 2 critical fields masked')).toBeTruthy();

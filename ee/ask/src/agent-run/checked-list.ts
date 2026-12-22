@@ -23,6 +23,7 @@ import {
   type ExtensionRequest,
   type ExtensionRoute,
   type SavedCheckedListDocument,
+  withheldByPolicy,
 } from '@neburyx/contracts';
 import { hasResultOf, stepStateOf, type EndedState, type RunRow, type StepCount, type StepState, type SummaryEntry } from './model.js';
 import type { StartRequest } from './lifecycle.js';
@@ -33,7 +34,6 @@ import { readableKeys } from './result.js';
 import type { AgentRunStore } from './run-store.js';
 import { answerable, shownLabel } from './status.js';
 import { asShownToOthers, isLimitShownToOthers, isShownToOthers, type SavedListAudience } from './shown-to-others.js';
-import { withheldByPolicy } from '../masking-floor.js';
 
 /** The plan step whose calls are the pack's patterns: it is not a check itself, each pattern is one. */
 const RUN_PATTERNS = 'run-patterns';

@@ -305,6 +305,9 @@ export interface ScreeningRoles {
   readonly identifiers: readonly { readonly property: string; readonly kind: string }[];
 }
 
+/** Whether a stored record is held back from this person: the policy masks what they read and the record was not made masked. A host that cannot say holds it back. */
+export const withheldByPolicy = async (request: Pick<ExtensionRequest, 'policyMasks'>, madeMasked: boolean): Promise<boolean> => !madeMasked && ((await request.policyMasks?.()) ?? true);
+
 /** The key under which `sensitiveKeys` names the title of an entity type that is built from a personal property. */
 export const SENSITIVE_TITLE_KEY = '(title)';
 

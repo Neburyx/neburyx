@@ -16,6 +16,7 @@ import {
   type SavedCheckedListDocument,
   type SavedCheckedListResponse,
   type SavedListAuditDetail,
+  withheldByPolicy,
 } from '@neburyx/contracts';
 import { checkedListOf, savedListOf, type SavedListDisplay } from './checked-list.js';
 import type { RunRow } from './model.js';
@@ -23,7 +24,6 @@ import type { RunRecordAnswer } from './record.js';
 import { readableKeys } from './result.js';
 import type { AgentRunStore } from './run-store.js';
 import type { HeldInvestigation, SavedListStore, SavedListTransaction } from './saved-list-store.js';
-import { withheldByPolicy } from '../masking-floor.js';
 
 export const CHECKED_LIST_SAVE_ACTION = 'checked-list.save';
 export const CHECKED_LIST_SAVE_REFUSED_ACTION = 'checked-list.save.refused';

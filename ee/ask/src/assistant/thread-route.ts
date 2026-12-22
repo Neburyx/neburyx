@@ -1,9 +1,8 @@
-import { ExtensionRefusal, assistantThreadResponseSchema, copyToNotesParamsSchema, type AssistantThreadResponse, type AuditSink, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import { ExtensionRefusal, assistantThreadResponseSchema, copyToNotesParamsSchema, type AssistantThreadResponse, type AuditSink, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, withheldByPolicy } from '@neburyx/contracts';
 import { z } from 'zod';
 import { presentThread } from './thread-present.js';
 import { THREAD_READ_ACTION, storeThreadDelivery } from './thread-delivery.js';
 import type { AssistantThreadStore } from './thread-store.js';
-import { withheldByPolicy } from '../masking-floor.js';
 
 /** Whether the caller's mask is on for this read: `mask=true`; absent or `false` is off. */
 const threadQuerySchema = z.strictObject({ mask: z.enum(['true', 'false']).optional() });

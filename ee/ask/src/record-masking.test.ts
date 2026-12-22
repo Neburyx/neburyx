@@ -1,9 +1,8 @@
-import type { ExtensionRequest } from '@neburyx/contracts';
+import { withheldByPolicy, type ExtensionRequest } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createRunRecordReader } from './agent-run/record.js';
 import { finishedRun, INVESTIGATION, PERSON, PLAN, RUN, SOURCE, storeWith } from './agent-run/checked-list-test-support.js';
 import { resolveRecordScope } from './compose-agent.js';
-import { withheldByPolicy } from './masking-floor.js';
 
 const requestOf = (policyMasks?: () => Promise<boolean>): ExtensionRequest =>
   ({

@@ -1,7 +1,6 @@
-import { AGENT_PATTERN_LABEL_MAX, AGENT_STEP_NOT_RUN_REASONS, ExtensionRefusal, agentRunStatusParamsSchema, agentRunStatusQuerySchema, agentRunStatusResponseSchema, type AgentRunStatusParams, type AgentRunStatusResponse, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import { AGENT_PATTERN_LABEL_MAX, AGENT_STEP_NOT_RUN_REASONS, ExtensionRefusal, agentRunStatusParamsSchema, agentRunStatusQuerySchema, agentRunStatusResponseSchema, type AgentRunStatusParams, type AgentRunStatusResponse, type ExtensionRequest, type ExtensionRoute, withheldByPolicy } from '@neburyx/contracts';
 import { INCOMPLETE_STEP_STATES, type RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
-import { withheldByPolicy } from '../masking-floor.js';
 
 /** What the host holds for a source and a person now: the versions a run is bound to. */
 export interface CurrentBinding {

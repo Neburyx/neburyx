@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { ASSISTANT_EPOCH_HEADER, ExtensionRefusal, assistantThreadTurnWriteSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type ExtensionLogger, type ExtensionRequest, type RecordQueue } from '@neburyx/contracts';
+import { ASSISTANT_EPOCH_HEADER, ExtensionRefusal, assistantThreadTurnWriteSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type ExtensionLogger, type ExtensionRequest, type RecordQueue, withheldByPolicy } from '@neburyx/contracts';
 import { presentThread } from './thread-present.js';
 import { AssistantThreadStoreError, type AssistantContextTurn, type AssistantThreadStore } from './thread-store.js';
-import { withheldByPolicy } from '../masking-floor.js';
 
 export interface TurnThreadDeps {
   readonly threads: () => AssistantThreadStore | undefined;
