@@ -407,7 +407,8 @@ describe('a save refused because the person’s role changed', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  it('keeps the keys of the menu of an unavailable pattern, which is empty until the late answer says the person is a Viewer', async () => {
+  /** The menu of an unavailable pattern, open when a refused copy leaves it nothing to hold; `decide` answers the read of who the person is. */
+  const emptied = async () => {
     let reads = 0;
     let decide: (answer: ApiResult<MeResponse>) => void = () => undefined;
     const investigator = me({ capabilities: ['explore', 'save', 'export', 'ai'] });
@@ -415,16 +416,36 @@ describe('a save refused because the person’s role changed', () => {
     await copy();
     await press('More: Old');
     await refuseCopy();
-    await act(async () => decide({ ok: true, value: viewer }));
-    await settle();
+    return async (answer: ApiResult<MeResponse>) => {
+      await act(async () => decide(answer));
+      await settle();
+    };
+  };
+
+  it('closes a menu left with nothing to hold, and gives the focus to its button when there is something again', async () => {
+    const decide = await emptied();
+    expect(screen.queryByRole('menu')).toBeNull();
+    await decide({ ok: true, value: viewer });
+    expect(screen.queryByRole('menu')).toBeNull();
+    const trigger = screen.getByRole('button', { name: 'More: Old' });
+    expect(document.activeElement).toBe(trigger);
+    await userEvent.keyboard('{Enter}');
     const items = within(screen.getByRole('menu', { name: 'Old' })).getAllByRole('menuitem');
-    expect(items.length).toBeGreaterThan(1);
     expect(document.activeElement).toBe(items[0]);
     await userEvent.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(items[1]);
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More: Old' }));
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('leaves the focus where the person took it while the menu had nothing to hold', async () => {
+    const decide = await emptied();
+    const elsewhere = screen.getByRole('button', { name: 'Run Alpha' });
+    elsewhere.focus();
+    await decide({ ok: true, value: viewer });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(elsewhere);
   });
 
   /** A Copy of a shared pattern that stays on its way until it is answered, with a list that also holds the person's own and one only Copy and change can open. */

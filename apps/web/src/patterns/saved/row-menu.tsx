@@ -41,12 +41,24 @@ export function RowMenu({ name, items }: Props) {
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
-  // while there is nothing to hold, no menu is drawn, so what listens on it is set up again when there is
   const shown = items.some((entry) => 'label' in entry);
-  useMenuPlacement(open && shown, list, trigger);
+  const emptied = useRef(false);
+  useMenuPlacement(open, list, trigger);
 
   useEffect(() => {
-    if (!open || !shown) return undefined;
+    if (!shown && open) {
+      // a menu with nothing left to hold is closed: open and undrawn, it would come back with no keys of its own
+      emptied.current = true;
+      setOpen(false);
+    } else if (shown && emptied.current) {
+      // the button went with the menu: the focus that fell to the page returns to it, unless the person has moved it
+      emptied.current = false;
+      if (document.activeElement === document.body) trigger.current?.focus();
+    }
+  }, [open, shown]);
+
+  useEffect(() => {
+    if (!open) return undefined;
     const menu = list.current;
     focusFirst(menu);
     const away = (event: MouseEvent): void => {
@@ -75,7 +87,7 @@ export function RowMenu({ name, items }: Props) {
       document.removeEventListener('mousedown', away);
       menu?.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, shown]);
+  }, [open]);
 
   useEffect(() => {
     // an entry that leaves while it holds the focus drops it to the page, where the menu's keys are not heard
