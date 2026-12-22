@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parseArgs } from './args.js';
 import { catalogueFor } from './catalogue.js';
-import { ENTERPRISE_CHECK_IDS, enterpriseCatalogue, LIVE_TESTS, type ReadVersion } from './enterprise.js';
+import { ENTERPRISE_CHECK_IDS, enterpriseCatalogue, LIVE_TESTS } from './enterprise.js';
 import { EXIT_FAILED, EXIT_PASSED, runRelease } from './run.js';
 import { execResult, fakeExec } from './testing.js';
 import type { Check, CheckContext, ExecRequest, ExecResult } from './types.js';
@@ -35,13 +35,18 @@ interface Behaviour {
   readonly found?: (file: string) => string | undefined;
   readonly exitCode?: number;
   readonly output?: string;
+  /** How the program that reads the version answers. */
+  readonly version?: Partial<ExecResult>;
 }
+
+const isVersionRead = (request: ExecRequest): boolean => request.command === 'node';
 
 const writesTheExpected: NonNullable<Behaviour['found']> = (file) => JSON.stringify(file.includes('privileges') ? privileges : degrees);
 
 /** Answers the builds, and for a live test writes its vitest report and, as the test does, its result. */
 function suite(behaviour: Behaviour = {}) {
   return fakeExec((request): ExecResult => {
+    if (isVersionRead(request)) return execResult({ output: `${VERSION}\n`, ...behaviour.version });
     const report = request.args.find((arg) => arg.startsWith('--outputFile.json='));
     if (report === undefined) return execResult();
     if (behaviour.writesNoReport !== true) writeFileSync(report.slice('--outputFile.json='.length), reportOf(fileOf(request), behaviour.statuses, behaviour.titles));
@@ -51,8 +56,6 @@ function suite(behaviour: Behaviour = {}) {
     return execResult({ exitCode: behaviour.exitCode ?? 0, output: behaviour.output ?? '' });
   });
 }
-
-const readsVersion = (version: string = VERSION): ReadVersion => () => Promise.resolve(version);
 
 function context(exec: CheckContext['exec'], env: Readonly<Record<string, string | undefined>> = ENV): CheckContext {
   return { exec, signal: new AbortController().signal, repoRoot: '/repo', commit: 'abcdef0', monotonicNowMs: () => 0, workDir: mkdtempSync(join(tmpdir(), 'enterprise-')), env };
@@ -65,6 +68,7 @@ async function outcomes(checks: readonly Check[], ctx: CheckContext) {
 }
 
 const liveRequests = (requests: readonly ExecRequest[]) => requests.filter((request) => fileOf(request) !== '');
+const testsAndBuilds = (requests: readonly ExecRequest[]) => requests.filter((request) => !isVersionRead(request));
 
 describe('the Enterprise checks before any test runs', () => {
   it.each([
@@ -74,55 +78,55 @@ describe('the Enterprise checks before any test runs', () => {
     ['no opt-in to reach a server', { ...ENV, NBX_EE_ALLOW_LIVE: undefined }, 'NBX_EE_ALLOW_LIVE=yes'],
     ['an opt-in to write that is not exactly yes', { ...ENV, NBX_EE_ALLOW_WRITES: 'true' }, 'NBX_EE_ALLOW_WRITES=yes'],
   ])('fail for %s, naming it and no value, and start nothing and reach no server', async (_name, env, named) => {
-    let asked = 0;
     const fake = suite();
-    const results = await outcomes(enterpriseCatalogue(() => (asked++, Promise.resolve(VERSION))), context(fake.exec, env));
+    const results = await outcomes(enterpriseCatalogue(), context(fake.exec, env));
     expect(results.map((result) => [result.status, result.detail])).toEqual(ENTERPRISE_CHECK_IDS.map(() => ['failed', `not set: ${named}`]));
     expect(fake.requests).toEqual([]);
-    expect(asked).toBe(0);
     expect(JSON.stringify(results)).not.toContain('secret-');
   });
 
   it.each(['NBX_EE_USER', 'NBX_EE_PASSWORD'])('fail for a %s of two characters, which the record could not mask', async (name) => {
     const fake = suite();
-    const results = await outcomes(enterpriseCatalogue(readsVersion()), context(fake.exec, { ...ENV, [name]: 'ab' }));
+    const results = await outcomes(enterpriseCatalogue(), context(fake.exec, { ...ENV, [name]: 'ab' }));
     expect(results.map((result) => result.detail)).toEqual(ENTERPRISE_CHECK_IDS.map(() => `too short to keep out of the record: ${name}`));
     expect(fake.requests).toEqual([]);
   });
 
+  const notRead = 'the server version could not be read: ';
+  const program = '(node packages/test-neo4j/dist/check.js): ';
+
   it.each([
-    ['a 5.26 server', readsVersion('5.26.32'), 'the server is Neo4j 5.26.32; this check is for the 2026 series'],
-    ['a version that only starts like one of the series', readsVersion('2026.11.0 and more'), 'the server is Neo4j 2026.11.0 and more; this check is for the 2026 series'],
-    ['a server that is not Enterprise', () => Promise.reject(new Error('The development server is not Neo4j Enterprise; these tests need it.')), 'the server version could not be read: The development server is not Neo4j Enterprise; these tests need it.'],
-    ['a version that cannot be read', () => Promise.reject(new Error('could not connect')), 'the server version could not be read: could not connect'],
-  ])('fail for %s and run no test', async (_name, readVersion, detail) => {
-    const fake = suite();
-    const results = await outcomes(enterpriseCatalogue(readVersion), context(fake.exec));
+    ['a 5.26 server', { output: '5.26.32\n' }, 'the server is Neo4j 5.26.32; this check is for the 2026 series'],
+    ['a version that only starts like one of the series', { output: '2026.11.0 and more\n' }, 'the server is Neo4j 2026.11.0 and more; this check is for the 2026 series'],
+    ['a server that is not Enterprise', { exitCode: 1, output: 'the server is not an Enterprise edition\n' }, `${notRead}exited with code 1 ${program}the server is not an Enterprise edition`],
+    ['a server that never answers', { exitCode: null, timedOut: true, output: '' }, `${notRead}timed out after 30000 ms`],
+    ['an interrupt while it is read', { exitCode: null, interrupted: true, output: '' }, `${notRead}interrupted`],
+  ])('fail for %s and run no test', async (_name, version, detail) => {
+    const fake = suite({ version });
+    const results = await outcomes(enterpriseCatalogue(), context(fake.exec));
     expect(results.map((result) => [result.status, result.detail])).toEqual(ENTERPRISE_CHECK_IDS.map(() => ['failed', detail]));
-    expect(fake.requests).toEqual([]);
+    expect(testsAndBuilds(fake.requests)).toEqual([]);
   });
 
-  const silent: ReadVersion = () => new Promise(() => undefined);
-
-  it('give up on a server that never answers after the time limit', async () => {
+  it('read the version in a program that a deadline and an interrupt end, with the connection and nothing else', async () => {
     const fake = suite();
-    const [first] = await outcomes(enterpriseCatalogue(silent, undefined, 20), context(fake.exec));
-    expect(first?.detail).toBe('the server version could not be read: no answer within 20 ms');
-    expect(fake.requests).toEqual([]);
+    await outcomes(enterpriseCatalogue(), context(fake.exec));
+    expect(fake.requests.find(isVersionRead)).toEqual({ command: 'node', args: ['packages/test-neo4j/dist/check.js'], cwd: '/repo', timeoutMs: 30_000, env: { NBX_EE_URI: ENV.NBX_EE_URI, NBX_EE_USER: ENV.NBX_EE_USER, NBX_EE_PASSWORD: ENV.NBX_EE_PASSWORD } });
   });
 
-  it('stop waiting for a server when the run is interrupted', async () => {
-    const fake = suite();
-    const controller = new AbortController();
-    const running = outcomes(enterpriseCatalogue(silent), { ...context(fake.exec), signal: controller.signal });
-    setTimeout(() => controller.abort(), 10);
-    expect((await running).map((result) => result.detail)).toEqual(ENTERPRISE_CHECK_IDS.map(() => 'the server version could not be read: interrupted'));
-    expect(fake.requests).toEqual([]);
+  it('keep every address out of what a driver says when it cannot connect', async () => {
+    const said = 'could not connect to secret-host.example:7687: connect ECONNREFUSED 10.20.30.40:7687';
+    for (const behaviour of [{ version: { exitCode: 1, output: said } }, { statuses: ['failed'], exitCode: 1, output: said }]) {
+      const results = await outcomes(enterpriseCatalogue(), context(suite(behaviour).exec));
+      expect(results.map((result) => result.status)).toEqual(['failed', 'failed']);
+      expect(JSON.stringify(results)).toContain('could not connect to ***: connect ECONNREFUSED ***');
+      for (const address of ['secret-host.example', '10.20.30.40']) expect(JSON.stringify(results)).not.toContain(address);
+    }
   });
 });
 
 describe('the Enterprise checks after a test ran', () => {
-  const run = async (behaviour: Behaviour) => outcomes(enterpriseCatalogue(readsVersion()), context(suite(behaviour).exec));
+  const run = async (behaviour: Behaviour) => outcomes(enterpriseCatalogue(), context(suite(behaviour).exec));
 
   it.each([
     ['failed', { statuses: ['failed'], exitCode: 1 }, 'exited with code 1'],
@@ -168,26 +172,26 @@ describe('the Enterprise checks after a test ran', () => {
       writeFileSync(join(ctx.workDir, `${test.id}-found.json`), test.id.includes('privileges') ? JSON.stringify(privileges) : JSON.stringify(degrees));
       writeFileSync(join(ctx.workDir, `${test.id}.json`), reportOf(test.file, undefined));
     }
-    const results = await outcomes(enterpriseCatalogue(readsVersion()), ctx);
+    const results = await outcomes(enterpriseCatalogue(), ctx);
     expect(results.map((result) => result.detail)).toEqual(ENTERPRISE_CHECK_IDS.map(() => 'no test report'));
   });
 
   it('give each of two runs that share a folder its own files, and leave none behind after a pass or a failure', async () => {
     const fake = suite();
     const ctx = context(fake.exec);
-    const [first, second] = await Promise.all([outcomes(enterpriseCatalogue(readsVersion()), ctx), outcomes(enterpriseCatalogue(readsVersion()), ctx)]);
+    const [first, second] = await Promise.all([outcomes(enterpriseCatalogue(), ctx), outcomes(enterpriseCatalogue(), ctx)]);
     expect([...first, ...second].map((result) => result.status)).toEqual(['passed', 'passed', 'passed', 'passed']);
     const resultFiles = liveRequests(fake.requests).map((request) => request.env?.['NBX_EE_LIVE_RECORD'] ?? '');
     expect(new Set(resultFiles.map((file) => dirname(file))).size).toBe(4);
     for (const file of resultFiles) expect(existsSync(dirname(file))).toBe(false);
-    await outcomes(enterpriseCatalogue(readsVersion()), { ...ctx, exec: suite({ statuses: ['failed'], exitCode: 1 }).exec });
+    await outcomes(enterpriseCatalogue(), { ...ctx, exec: suite({ statuses: ['failed'], exitCode: 1 }).exec });
     expect(readdirSync(ctx.workDir)).toEqual([]);
   });
 
   it('builds only what the API package imports, once for the run', async () => {
     const fake = suite();
-    await outcomes(enterpriseCatalogue(readsVersion()), context(fake.exec));
-    expect(fake.requests.filter((request) => fileOf(request) === '').map((request) => request.args.join(' '))).toEqual(['--filter @neburyx/api^... build']);
+    await outcomes(enterpriseCatalogue(), context(fake.exec));
+    expect(testsAndBuilds(fake.requests).filter((request) => fileOf(request) === '').map((request) => request.args.join(' '))).toEqual(['--filter @neburyx/api^... build']);
   });
 
   it('requires titles that the test files really declare', () => {
@@ -209,14 +213,14 @@ describe('the Enterprise gate', () => {
     expect(parseArgs(['--record-dir', '/x', '--gate', 'enterprise'])).toMatchObject({ kind: 'run', options: { gate: 'enterprise' } });
     expect(catalogueFor('enterprise', '/repo').map((check) => check.id)).toEqual(['enterprise-privileges', 'enterprise-degree-probe']);
     const fake = suite();
-    const results = await outcomes(enterpriseCatalogue(readsVersion()), context(fake.exec));
+    const results = await outcomes(enterpriseCatalogue(), context(fake.exec));
     expect(results.map((result) => result.status)).toEqual(['passed', 'passed']);
     expect(results.map((result) => result.data)).toEqual([privileges, degrees]);
     expect(liveRequests(fake.requests).map(fileOf)).toEqual(['src/source-test/privileges.live.test.ts', 'src/source-test/degree-probe.live.test.ts']);
     expect(new Set(liveRequests(fake.requests).map((request) => request.env?.['NBX_EE_LIVE_RECORD'])).size).toBe(2);
   });
 
-  async function record(behaviour: Behaviour, readVersion: ReadVersion) {
+  async function record(behaviour: Behaviour) {
     const recordDir = mkdtempSync(join(tmpdir(), 'enterprise-record-'));
     const fake = suite(behaviour);
     const code = await runRelease(['--record-dir', recordDir, '--gate', 'enterprise'], {
@@ -228,14 +232,14 @@ describe('the Enterprise gate', () => {
       monotonicNowMs: () => 0,
       out: () => undefined,
       err: () => undefined,
-      catalogue: () => enterpriseCatalogue(readVersion),
+      catalogue: () => enterpriseCatalogue(),
     });
     const names = readdirSync(recordDir, { recursive: true, encoding: 'utf8' }).filter((name) => statSync(join(recordDir, name)).isFile());
     return { code, text: names.map((name) => readFileSync(join(recordDir, name), 'utf8')).join('\n') };
   }
 
   it('writes a record with the server, the found-on text and the verdicts, and no address, password or login', async () => {
-    const { code, text } = await record({ output: `connected to ${SECRETS.join(' ')}` }, readsVersion());
+    const { code, text } = await record({ output: `connected to ${SECRETS.join(' ')}` });
     expect(code).toBe(EXIT_PASSED);
     expect(text).toContain('Result: PASS');
     expect(text).toContain(`Neo4j ${VERSION}`);
@@ -244,7 +248,7 @@ describe('the Enterprise gate', () => {
   });
 
   it('masks them when a failure names them', async () => {
-    const { code, text } = await record({}, () => Promise.reject(new Error(`no answer from ${SECRETS.join(' ')}`)));
+    const { code, text } = await record({ version: { exitCode: 1, output: `no answer from ${SECRETS.join(' ')}` } });
     expect(code).toBe(EXIT_FAILED);
     for (const secret of SECRETS) expect(text).not.toContain(secret);
   });

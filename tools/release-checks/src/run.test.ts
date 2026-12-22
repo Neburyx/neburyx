@@ -68,6 +68,14 @@ describe('runRelease usage errors', () => {
     expect(readdirSync(root)).toEqual([]);
   });
 
+  it('gives each of two runs that start in the same second a record and logs of its own', async () => {
+    const { deps, recordDir, records } = setup([fakeCheck('a', { output: 'ran' })]);
+    const codes = await Promise.all([runRelease(['--record-dir', recordDir], deps), runRelease(['--record-dir', recordDir], deps)]);
+    expect(codes).toEqual([EXIT_PASSED, EXIT_PASSED]);
+    expect(records()).toHaveLength(2);
+    for (const name of records()) expect(readFileSync(join(recordDir, name.replace('.json', '.logs'), 'a.log'), 'utf8')).toBe('ran');
+  });
+
   it('exits 2 for a record folder inside the checkout and writes nothing', async () => {
     const { deps, err } = setup([fakeCheck('a')]);
     expect(await runRelease(['--record-dir', '/some/checkout/results'], deps)).toBe(EXIT_USAGE);

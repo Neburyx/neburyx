@@ -63,7 +63,7 @@ pnpm check:enterprise --record-dir <folder outside this repository> [--dry-run]
 
 The two live tests of the Enterprise read path, run by hand against a Neo4j **Enterprise 2026** server that you own, with the same runner and record as above. No CI job runs a Neo4j Enterprise server (one needs a licence); the privilege rows captured from such a server are fixtures the unit tests read.
 
-The connection is `NBX_EE_URI`, `NBX_EE_USER` and `NBX_EE_PASSWORD`, from the environment only (the settings file of the Neo4j tests is not read), and both opt-ins have to be set to exactly `yes`: `NBX_EE_ALLOW_LIVE` and `NBX_EE_ALLOW_WRITES`. The login needs what the login of the Neo4j tests needs (it creates and drops databases, logins and roles).
+The connection is `NBX_EE_URI`, `NBX_EE_USER` and `NBX_EE_PASSWORD`, from the environment only (the settings file of the Neo4j tests is not read), and both opt-ins have to be set to exactly `yes`: `NBX_EE_ALLOW_LIVE` and `NBX_EE_ALLOW_WRITES`. The login and the password need at least three characters each, because the record cannot mask a shorter value. The login needs what the login of the Neo4j tests needs (it creates and drops databases, logins and roles).
 
 **The run writes to the server.** Each test makes a database of its own and drops what it made: the privileges test makes two logins and writes no graph; the degree test makes a reading login and writes a small synthetic graph. As `packages/test-neo4j` does at each start, it also drops leftovers under that package's own names that are more than three hours old. Use a test server, never one that holds data you care about. `NBX_EE_DATABASE` (default `neo4j`) names the database the one reading case checks.
 
@@ -72,7 +72,7 @@ The connection is `NBX_EE_URI`, `NBX_EE_USER` and `NBX_EE_PASSWORD`, from the en
 | `enterprise-privileges` | `privileges.live.test.ts`: the login's privileges are inspected; a login that can only read is reported unable to write, and one that can write is reported able | every test ran and passed, and the result it wrote names the server's version |
 | `enterprise-degree-probe` | `degree-probe.live.test.ts`: the plan and db hits of the degree probe on a node with 30,000 relationships and one with 10, and the source check's degree section with its `foundOn` | the same |
 
-A check fails, and no test runs, when a variable or an opt-in is missing or the server is not of the 2026 series. A skipped test fails the check. The record holds the server's version and edition, `foundOn` and the verdicts, and never an address, a password or a login.
+A check fails, and no test runs, when a variable or an opt-in is missing, a login or password is too short, the server's version cannot be read within 30 seconds, or the server is not of the 2026 series. A skipped test fails the check. The record holds the server's version and edition, `foundOn` and the verdicts, and never an address, a password or a login.
 
 ## How the install time is measured
 

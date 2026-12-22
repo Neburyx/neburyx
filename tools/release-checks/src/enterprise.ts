@@ -1,8 +1,9 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { checkDevServer, ENV_NAMES, ENV_PASSWORD, ENV_URI, ENV_USER, type DevSettings } from '@neburyx/test-neo4j';
+import { ENV_NAMES, ENV_PASSWORD, ENV_URI, ENV_USER } from '@neburyx/test-neo4j';
 import { z } from 'zod';
 import { diskSuiteFiles } from './ask-safety.js';
+import { describeCommand, execFailure } from './command-check.js';
 import { longEnough } from './redact.js';
 import { runPackage, type SuiteFiles, type SuiteRun } from './suite-run.js';
 import type { Check, CheckContext, CheckOutcome, ExecRequest } from './types.js';
@@ -11,6 +12,8 @@ import type { Check, CheckContext, CheckOutcome, ExecRequest } from './types.js'
 const OPT_INS = ['NBX_EE_ALLOW_LIVE', 'NBX_EE_ALLOW_WRITES'] as const;
 const RELEASE_2026 = /^2026\.\d+\.\d+$/;
 const PREFLIGHT_TIMEOUT_MS = 30_000;
+/** Reads the version in a process of its own, which a deadline or an interrupt can end whatever its driver is doing; built with this package. */
+const VERSION_PROGRAM = 'packages/test-neo4j/dist/check.js';
 /** Only what the two test files import, not the builds of the suites of other gates. */
 const BUILDS: readonly ExecRequest[] = [{ command: 'pnpm', args: ['--filter', '@neburyx/api^...', 'build'] }];
 
@@ -26,8 +29,6 @@ const degreeTypes = z
 const degreeFound = z
   .strictObject({ server, foundOn: z.string(), adminTypes: degreeTypes, readingTypes: degreeTypes })
   .refine((found) => found.foundOn === `Neo4j ${found.server.version}`);
-
-export type ReadVersion = (settings: DevSettings) => Promise<string>;
 
 interface LiveTest {
   readonly id: string;
@@ -66,51 +67,34 @@ function refusedSettings(env: CheckContext['env']): string | undefined {
   return short.length > 0 ? `too short to keep out of the record: ${short.join(', ')}` : undefined;
 }
 
-/** Ends with the answer of the work, with the interrupt of the run or with the time limit, whichever comes first. */
-function within<T>(work: Promise<T>, signal: AbortSignal, timeoutMs: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const end = (): void => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', interrupt);
-    };
-    const stop = (reason: string): void => {
-      end();
-      reject(new Error(reason));
-    };
-    const interrupt = (): void => stop('interrupted');
-    const timer = setTimeout(() => stop(`no answer within ${timeoutMs} ms`), timeoutMs);
-    signal.addEventListener('abort', interrupt, { once: true });
-    void work.then(
-      (value) => {
-        end();
-        resolve(value);
-      },
-      (error: unknown) => {
-        end();
-        reject(error instanceof Error ? error : new Error('unknown error'));
-      },
-    );
-    if (signal.aborted) interrupt();
-  });
-}
-
-interface Preflight {
-  readonly readVersion: ReadVersion;
-  readonly timeoutMs: number;
+/** A driver names the host and port it could not reach, which masking the address as it was written would miss. */
+function withoutAddresses(text: string, uri: string): string {
+  let host = '';
+  try {
+    host = new URL(uri).hostname;
+  } catch {
+    // an address that does not parse is masked as it was written, by the runner
+  }
+  const named = longEnough([host]).reduce((masked, name) => masked.split(name).join('***'), text);
+  return named.replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '***').replace(/\*\*\*:\d+/g, '***');
 }
 
 /** The version of the server, read before any test connects, so that nothing is written to a server of another series. */
-async function versionOf(context: CheckContext, preflight: Preflight): Promise<{ readonly version: string } | { readonly refused: string }> {
-  const { env, signal } = context;
+async function versionOf(context: CheckContext): Promise<{ readonly version: string } | { readonly refused: string; readonly output: string; readonly exitCode: number | null }> {
+  const { env } = context;
   const refused = refusedSettings(env);
-  if (refused !== undefined) return { refused };
-  let version: string;
-  try {
-    version = await within(preflight.readVersion({ uri: env[ENV_URI] ?? '', user: env[ENV_USER] ?? '', password: env[ENV_PASSWORD] ?? '' }), signal, preflight.timeoutMs);
-  } catch (error) {
-    return { refused: `the server version could not be read: ${error instanceof Error ? error.message : 'unknown error'}` };
+  if (refused !== undefined) return { refused, output: '', exitCode: null };
+  const request: ExecRequest = { command: 'node', args: [VERSION_PROGRAM], cwd: context.repoRoot, timeoutMs: PREFLIGHT_TIMEOUT_MS, env: Object.fromEntries(ENV_NAMES.map((name) => [name, env[name] ?? ''])) };
+  const result = await context.exec(request);
+  const output = result.output.trim();
+  const failure = execFailure(result, PREFLIGHT_TIMEOUT_MS);
+  if (failure !== undefined) {
+    const reason = output === '' ? failure : `${failure} (${describeCommand(request)}): ${output}`;
+    return { refused: `the server version could not be read: ${reason}`, output, exitCode: result.exitCode };
   }
-  return RELEASE_2026.test(version) ? { version } : { refused: `the server is Neo4j ${version}; this check is for the 2026 series` };
+  const lines = output.split('\n');
+  const version = lines.find((line) => RELEASE_2026.test(line));
+  return version === undefined ? { refused: `the server is Neo4j ${lines.at(-1) ?? ''}; this check is for the 2026 series`, output, exitCode: result.exitCode } : { version };
 }
 
 function notPassed(test: LiveTest, run: SuiteRun): readonly string[] {
@@ -142,28 +126,33 @@ async function judge(test: LiveTest, context: CheckContext, files: SuiteFiles, v
   return { status: 'passed', detail: `${run.tests.length} tests passed on Neo4j ${version}`, command: run.command, exitCode: run.exitCode, output: run.output, data: found };
 }
 
-function liveCheck(test: LiveTest, preflight: Preflight, files: SuiteFiles): Check {
+function liveCheck(test: LiveTest, files: SuiteFiles): Check {
   const command = `pnpm --filter @neburyx/api exec vitest run ${test.file}`;
+  const run = async (context: CheckContext): Promise<CheckOutcome> => {
+    const server = await versionOf(context);
+    if ('refused' in server) return { status: 'failed', detail: server.refused, command, exitCode: server.exitCode, output: `${server.refused}\n${server.output}` };
+    const workDir = await mkdtemp(join(context.workDir, `${test.id}-`));
+    try {
+      return await judge(test, { ...context, workDir }, files, server.version, command);
+    } finally {
+      // the raw report of the runner is not part of the record
+      await rm(workDir, { recursive: true, force: true });
+    }
+  };
   return {
     id: test.id,
     name: test.name,
     command,
-    run: async (context): Promise<CheckOutcome> => {
-      const server = await versionOf(context, preflight);
-      if ('refused' in server) return { status: 'failed', detail: server.refused, command, exitCode: null, output: `${server.refused}\n` };
-      const workDir = await mkdtemp(join(context.workDir, `${test.id}-`));
-      try {
-        return await judge(test, { ...context, workDir }, files, server.version, command);
-      } finally {
-        // the raw report of the runner is not part of the record
-        await rm(workDir, { recursive: true, force: true });
-      }
+    run: async (context) => {
+      const outcome = await run(context);
+      const uri = context.env[ENV_URI] ?? '';
+      return { ...outcome, detail: withoutAddresses(outcome.detail, uri), output: withoutAddresses(outcome.output, uri) };
     },
   };
 }
 
 export const ENTERPRISE_CHECK_IDS = LIVE_TESTS.map((test) => test.id);
 
-export function enterpriseCatalogue(readVersion: ReadVersion = checkDevServer, files: SuiteFiles = diskSuiteFiles, preflightTimeoutMs: number = PREFLIGHT_TIMEOUT_MS): readonly Check[] {
-  return LIVE_TESTS.map((test) => liveCheck(test, { readVersion, timeoutMs: preflightTimeoutMs }, files));
+export function enterpriseCatalogue(files: SuiteFiles = diskSuiteFiles): readonly Check[] {
+  return LIVE_TESTS.map((test) => liveCheck(test, files));
 }

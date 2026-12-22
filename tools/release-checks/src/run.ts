@@ -57,6 +57,20 @@ async function isInside(folder: string, root: string): Promise<boolean> {
   return path === '' || (path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path));
 }
 
+/** A record name is to the second, so two runs can ask for the same one: the logs folder, made only if absent, says whose it is. */
+async function reserveRecord(recordDir: string, wanted: string): Promise<string> {
+  await mkdir(recordDir, { recursive: true });
+  for (let attempt = 1; ; attempt++) {
+    const base = attempt === 1 ? wanted : `${wanted}-${attempt}`;
+    try {
+      await mkdir(join(recordDir, logsFolderName(base)));
+      return base;
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
+    }
+  }
+}
+
 /** Returns the process exit code: 0 every check passed, 1 a check failed, 2 a usage error. */
 export async function runRelease(argv: readonly string[], deps: RunDeps): Promise<number> {
   const parsed = parseArgs(argv);
@@ -83,7 +97,7 @@ export async function runRelease(argv: readonly string[], deps: RunDeps): Promis
   }
 
   const startedAt = deps.clock();
-  const base = recordBaseName(startedAt, commit, dryRun);
+  const base = await reserveRecord(recordDir, recordBaseName(startedAt, commit, dryRun));
   const logsDir = join(recordDir, logsFolderName(base));
   const workDir = join(logsDir, 'work');
   await mkdir(workDir, { recursive: true });
