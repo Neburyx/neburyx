@@ -28,6 +28,7 @@ export function createAssistantThreadRoute(options: ThreadRouteOptions): Extensi
     method: 'GET',
     url: THREAD_URL,
     permission: 'principal',
+    capability: 'ai',
     params: copyToNotesParamsSchema,
     query: threadQuerySchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },

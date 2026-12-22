@@ -35,6 +35,7 @@ export function createAssistantThreadClearRoute(options: ThreadClearRouteOptions
     method: 'POST',
     url: CLEAR_URL,
     permission: 'principal',
+    capability: 'ai',
     params: copyToNotesParamsSchema,
     requestSchema: assistantThreadClearRequestSchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },

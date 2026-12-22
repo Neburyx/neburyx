@@ -105,7 +105,18 @@ const PUBLIC_PATHS: ReadonlySet<string> = new Set(['/healthz', '/readyz', '/v1/a
 const ROLELESS_PATHS: ReadonlySet<string> = new Set(['/v1/me', '/v1/auth/logout']);
 const NO_ROLE_DENIAL = 'The person has no role (ACCESS_DENIED)';
 /** The paths of AI features: a person whose role may not use them is refused before the request is read. */
-const AI_PATHS: ReadonlySet<string> = new Set(['/v1/ask', '/v1/ask/continue', '/v1/summary', '/v1/investigations/{id}/draft/ai-notes']);
+const AI_PATHS: ReadonlySet<string> = new Set([
+  '/v1/ask',
+  '/v1/ask/continue',
+  '/v1/summary',
+  '/v1/investigations/{id}/draft/ai-notes',
+  '/v1/assistant/turns',
+  '/v1/assistant/investigations/{id}/thread',
+  '/v1/assistant/investigations/{id}/thread/clear',
+  '/v1/assistant/threads',
+  '/v1/assistant/threads/lookup',
+  '/v1/investigations/{id}/screenings/{screeningId}',
+]);
 const AI_ROLE_DENIAL = 'The person\'s role may not use AI features (ACCESS_DENIED with the reason role-not-allowed)';
 const PROOF_DENIAL = 'With a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)';
 const PROOF_HEADERS = { 'x-neburyx-proof': { description: 'With a sign-in mode: the proof of the cookie the browser holds, which it sends back in the header of the same name', schema: { type: 'string' } } };

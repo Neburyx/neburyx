@@ -121,3 +121,50 @@ describe('the AI case summary and a role that may not use AI features', () => {
     await expectRefused(() => rig.summary(replayKey));
   });
 });
+
+describe('the Assistant and a role that may not use AI features', () => {
+  const screeningUrl = () => `/v1/investigations/${rig.investigationId}/screenings/${randomUUID()}`;
+  const calls: ReadonlyArray<readonly [string, () => Promise<{ statusCode: number; json: () => unknown }>]> = [
+    ['a turn', () => rig.turn('What is in view?')],
+    ['a streamed turn', () => rig.turn('What is in view?', {}, true)],
+    ['a turn that fits no schema', () => rig.post('/v1/assistant/turns', { nothing: 'that fits' })],
+    ['the read of a thread', () => rig.get(rig.threadUrl)],
+    ['the clear of a thread', () => rig.post(`${rig.threadUrl}/clear`, {})],
+    ['the list of chats', () => rig.get('/v1/assistant/threads')],
+    ['the list of chats with a query that fits no schema', () => rig.get('/v1/assistant/threads?q=x&nothing=here')],
+    ['the lookup of chats', () => rig.post('/v1/assistant/threads/lookup', { investigationIds: [rig.investigationId] })],
+    ['the read of a screening', () => rig.get(screeningUrl())],
+  ];
+
+  it.each(calls)('refuses a Viewer %s', async (_label, call) => {
+    person.role = 'viewer';
+    await expectRefused(call);
+  });
+
+  it.each(calls)('refuses a Viewer without a grant for the source %s', async (_label, call) => {
+    person.role = 'viewer';
+    person.granted = false;
+    await expectRefused(call);
+  });
+
+  it('answers an Administrator and an Investigator as before', async () => {
+    for (const role of ['investigator', 'administrator'] as const) {
+      person.role = role;
+      expect((await rig.get(rig.threadUrl)).statusCode).toBe(200);
+      expect((await rig.get('/v1/assistant/threads')).statusCode).toBe(200);
+      expect((await rig.post('/v1/assistant/threads/lookup', { investigationIds: [rig.investigationId] })).statusCode).toBe(200);
+      expect((await rig.get(screeningUrl())).statusCode).toBe(404);
+    }
+  });
+
+  it('keeps the chat of a person it refuses as it was', async () => {
+    rig.stub.script('{"route":"refuse"}');
+    await rig.turn('What is in view?');
+    await rig.threadWritten(1);
+    const before = (await rig.get(rig.threadUrl)).json();
+    person.role = 'viewer';
+    await expectRefused(() => rig.post(`${rig.threadUrl}/clear`, {}));
+    person.role = 'investigator';
+    expect((await rig.get(rig.threadUrl)).json()).toEqual(before);
+  });
+});

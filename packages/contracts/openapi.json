@@ -1856,7 +1856,7 @@
                 }
               }
             },
-            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The source or the investigation is not configured or not the caller's: NOT_FOUND",
@@ -1957,7 +1957,7 @@
                 }
               }
             },
-            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The investigation does not exist or is not the caller's: NOT_FOUND",
@@ -2057,7 +2057,7 @@
                 }
               }
             },
-            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The path does not exist where the assistant is not part of the edition: NOT_FOUND",
@@ -2156,7 +2156,7 @@
                 }
               }
             },
-            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The path does not exist where the assistant is not part of the edition: NOT_FOUND",
@@ -3317,7 +3317,7 @@
                 }
               }
             },
-            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The investigation does not exist or is not the caller's: NOT_FOUND",
@@ -3587,7 +3587,7 @@
                 }
               }
             },
-            "description": "The feature of the route group is switched off (ACCESS_DENIED with the reason ai-off); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The feature of the route group is switched off (ACCESS_DENIED with the reason ai-off); or the person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The route is not mounted, the investigation is not the caller's, or the screening is not the caller's, is expired or does not exist: NOT_FOUND",

@@ -109,6 +109,7 @@ export function createScreeningRoute(options: ScreeningRouteOptions): ExtensionR
     method: 'GET',
     url: SCREENING_URL,
     permission: 'principal',
+    capability: 'ai',
     params: screeningParamsSchema,
     query: screeningQuerySchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },

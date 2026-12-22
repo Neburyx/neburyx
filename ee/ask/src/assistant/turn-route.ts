@@ -529,6 +529,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     method: 'POST',
     url: TURNS_URL,
     permission: 'principal',
+    capability: 'ai',
     requestSchema: assistantTurnRequestSchema,
     responseSchema: assistantTurnAnswerSchema,
     stream: { events: { step: assistantStepMembersSchema }, maxMs: ASSISTANT_STREAM_MAX_MS },

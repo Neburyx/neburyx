@@ -102,6 +102,7 @@ export function createAssistantThreadListRoute(options: ThreadListRouteOptions):
     method: 'GET',
     url: LIST_URL,
     permission: 'principal',
+    capability: 'ai',
     query: assistantThreadListQuerySchema,
     responseSchema: assistantThreadListResponseSchema,
     async handler(request: ExtensionRequest): Promise<AssistantThreadListResponse> {

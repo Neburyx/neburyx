@@ -18,6 +18,7 @@ export function createAssistantThreadLookupRoute(options: ThreadLookupRouteOptio
     method: 'POST',
     url: LOOKUP_URL,
     permission: 'principal',
+    capability: 'ai',
     requestSchema: assistantChatLookupRequestSchema,
     responseSchema: assistantChatLookupResponseSchema,
     async handler(request: ExtensionRequest): Promise<AssistantChatLookupResponse> {
