@@ -58,6 +58,7 @@ export interface AnalysisRead {
 }
 
 type Value = PropertyValue;
+type MaskedBy = NonNullable<GraphProperty['maskedBy']>;
 
 /** A count of the result's coverage: its quality and scope always, its value only when it has one. */
 interface CoverageCount {
@@ -68,14 +69,14 @@ interface CoverageCount {
 
 const coverageCountOf = (count: { readonly quality: Quality; readonly scope: string; readonly value?: number }): CoverageCount => (count.quality === 'unknown' || count.value === undefined ? { quality: 'unknown', scope: count.scope } : { quality: count.quality, value: count.value, scope: count.scope });
 
-const propertyOf = (value: Value): GraphProperty => {
-  if (value.state === 'masked') return { key: value.key, dataClass: 'unknown', masked: true, maskedBy: 'request' };
+const propertyOf = (value: Value, maskedBy: MaskedBy): GraphProperty => {
+  if (value.state === 'masked') return { key: value.key, dataClass: 'unknown', masked: true, maskedBy };
   const cut = 'truncated' in value && value.truncated !== undefined ? { truncated: value.truncated } : {};
   if (value.state === 'unavailable') return { key: value.key, dataClass: 'unknown', masked: false, ...cut };
   return { key: value.key, dataClass: value.dataClass, masked: false, value: value.text, ...cut };
 };
 
-const valuesOf = (values: readonly Value[]): readonly GraphProperty[] => values.map(propertyOf);
+const valuesOf = (values: readonly Value[], maskedBy: MaskedBy): readonly GraphProperty[] => values.map((value) => propertyOf(value, maskedBy));
 
 const objectOf = (item: unknown): Record<string, unknown> => item as Record<string, unknown>;
 
@@ -100,10 +101,10 @@ const memberCountOf = (value: unknown): Count => {
   return { quality: count.quality, ...(count.value === undefined ? {} : { value: count.value }), scope: 'members', ...(count.observedAt === undefined ? {} : { observedAt: count.observedAt }) } as Count;
 };
 
-function edgeOf(item: unknown, ref: EdgeRef, values: readonly Value[]): GraphEdge {
+function edgeOf(item: unknown, ref: EdgeRef, values: readonly Value[], maskedBy: MaskedBy): GraphEdge {
   const edge = objectOf(item);
   const elementRef = objectOf(edge.ref);
-  const base = { ref, from: edge.from as ElementRef, to: edge.to as ElementRef, direction: 'from-to' as const, properties: [...valuesOf(values)], evidenceRefs: [], qualityFlags: [] };
+  const base = { ref, from: edge.from as ElementRef, to: edge.to as ElementRef, direction: 'from-to' as const, properties: [...valuesOf(values, maskedBy)], evidenceRefs: [], qualityFlags: [] };
   const times = { ...(typeof edge.observedAt === 'string' ? { observedAt: edge.observedAt } : {}), ...(typeof edge.validFrom === 'string' ? { validFrom: edge.validFrom } : {}), ...(typeof edge.validTo === 'string' ? { validTo: edge.validTo } : {}) };
   if ('aggregate' in ref) return { ...base, ...times, type: ref.aggregate.type, semantics: 'stored', memberCount: memberCountOf(edge.memberCount), ...(typeof edge.observedFirst === 'string' ? { observedFirst: edge.observedFirst } : {}), ...(typeof edge.observedLast === 'string' ? { observedLast: edge.observedLast } : {}) };
   if ('derived' in ref) return { ...base, ...times, type: ref.derived.ruleId, semantics: 'derived', derivation: { ruleId: ref.derived.ruleId, ruleVersion: Number(elementRef.ruleVersion ?? 0), supportingEdgeRefs: [] } };
@@ -113,8 +114,8 @@ function edgeOf(item: unknown, ref: EdgeRef, values: readonly Value[]): GraphEdg
 /** What a partial result left out, each with its own count where the result gives one. */
 const notReadOf = (result: Ok): ElementsRead['notRead'] => (result.status === 'partial' ? result.omitted.map((entry) => ({ code: entry.code, ...(entry.count === undefined ? {} : { count: entry.count.quality === 'unknown' || !('value' in entry.count) ? { quality: 'unknown' as const, scope: entry.count.scope } : { quality: entry.count.quality as Quality, value: entry.count.value as number, scope: entry.count.scope } }) })) : []);
 
-/** The elements of a result as the product lists them. A result that is not one of `get_elements` is nothing. */
-export function starterReadOf(text: string): ElementsRead | undefined {
+/** The elements of a result as the product lists them; the result says only that a value is masked, so the caller says who masked it. A result that is not one of `get_elements` is nothing. */
+export function starterReadOf(text: string, maskedBy: MaskedBy = 'request'): ElementsRead | undefined {
   let parsed: ReturnType<typeof parseToolResult>;
   try {
     parsed = parseToolResult(JSON.parse(text));
@@ -132,7 +133,7 @@ export function starterReadOf(text: string): ElementsRead | undefined {
     if (!checked.success) return undefined;
     const { ref } = checked.data;
     // what the read says of the person's rights is nothing: the evidence claims no right to export
-    const node: GraphNode = { ref, display: { title: ref.stableId, type: ref.entityType }, properties: [...valuesOf(checked.data.values)], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: false } };
+    const node: GraphNode = { ref, display: { title: ref.stableId, type: ref.entityType }, properties: [...valuesOf(checked.data.values, maskedBy)], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: false } };
     items.push({ element: ref, type: ref.entityType, title: ref.stableId, node });
   }
   let unlisted = 0;
@@ -144,7 +145,7 @@ export function starterReadOf(text: string): ElementsRead | undefined {
       unlisted += 1;
       continue;
     }
-    const edge = edgeOf(entry, ref, 'values' in checkedEdge.data ? (checkedEdge.data.values as readonly Value[]) : []);
+    const edge = edgeOf(entry, ref, 'values' in checkedEdge.data ? (checkedEdge.data.values as readonly Value[]) : [], maskedBy);
     items.push({ element: ref, type: edge.type, title: `${edge.type}: ${edge.from.stableId} to ${edge.to.stableId}`, edge });
   }
   return { kind: 'elements', listed: listOf(items), notRead: notReadOf(result), partial: result.status === 'partial', unlisted, ...(result.coverage === undefined ? {} : { coverage: { retrieved: coverageCountOf(result.coverage.retrieved), notRetrieved: coverageCountOf(result.coverage.notRetrieved), uncounted: result.coverage.uncounted } }) };

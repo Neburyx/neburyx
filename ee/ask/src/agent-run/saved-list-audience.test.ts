@@ -103,6 +103,15 @@ function expectNothingLeaksToOther(list: AgentCheckedListResponse, document: Sav
 }
 
 describe("a saved list's figures, recomputed for each reader", () => {
+  it('is NOT_FOUND to a reader the policy masks when it was saved without the mask, with no read, and shown when it was saved with it', async () => {
+    const document = await savedDocument();
+    const unmasked = showRig({ stored: { document, saverName: 'One' }, policyMasks: true });
+    expect(await unmasked.thrown()).toMatchObject({ code: 'NOT_FOUND' });
+    expect(unmasked.reads.calls).toBe(0);
+    const masked = showRig({ stored: { document: { ...document, bindings: { ...document.bindings, mask: true } }, saverName: 'One' }, policyMasks: true });
+    expect((await masked.show()).list.items.length).toBeGreaterThan(0);
+  });
+
   it('answers the one stable error and no list when a chunk of the gate fails again after its one retry, and the list when the retry answers', async () => {
     const document = await savedDocument();
     const twice = showRig({ stored: { document, saverName: 'One' }, failure: new Error('socket closed'), failures: 2 });

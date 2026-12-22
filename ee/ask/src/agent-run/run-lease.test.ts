@@ -220,7 +220,7 @@ describe('a process that dies mid-run', () => {
     w.store.advance(LEASE_MS + 1_000);
     const b = copy(w, 'owner-b');
     const route = createAgentRunStatusRoute({ store: w.store, reap: (userId) => b.reap(userId), currentBinding: () => ({ policyVersion: 'p1', mappingVersion: 'm1', mask: false }) });
-    const answer = await route.handler({ principalId: PERSON, params: { id: INVESTIGATION, runId: id }, investigation: { id: INVESTIGATION } } as never);
+    const answer = await route.handler({ principalId: PERSON, policyMasks: async () => false, params: { id: INVESTIGATION, runId: id }, investigation: { id: INVESTIGATION } } as never);
     expect(answer).toMatchObject({ state: 'failed', cause: 'restart' });
     expect(closed(w)).toHaveLength(1);
   });

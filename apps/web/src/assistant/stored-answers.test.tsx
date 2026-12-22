@@ -150,6 +150,12 @@ describe('the answers of the stored turns, in the card of a live answer (frame A
     expect(screen.getAllByText(ASSISTANT_COPY.storedRefused).length).toBeGreaterThanOrEqual(2);
   });
 
+  it('says no count of sources for a turn the read gave none for', async () => {
+    await panel(thread([turn(1, { question: 'Withheld turn', citedElements: undefined, steps: undefined })]));
+    expect(await screen.findByText('Withheld turn')).toBeTruthy();
+    expect(screen.queryByText(/sources?$/)).toBeNull();
+  });
+
   it('puts the markers in the keyboard order of the card: each is a button, reached after the one before it', async () => {
     const user = userEvent.setup();
     await panel(thread([turn(1, { answer: { blocks: [{ kind: 'sentences', items: [{ item: text('One.'), cites: [REF_A] }, { item: text('Two.'), cites: [REF_B] }] }] } })]));

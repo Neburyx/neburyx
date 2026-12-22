@@ -99,6 +99,7 @@ function rig(options: { readonly stored?: Set<string>; readonly failAppend?: unk
       askClassifier: { availability: () => ({ available: false, reason: 'x' }), classify: async () => ({ status: 'failed' }) } as never,
       caseSummarizer: { maxElements: 300, availability: () => ({ available: true }), summarize: async () => ({ status: 'timeLimit', calls: 1 }) },
       policyVersion: () => 'p1',
+      policyMasks: async () => false,
       signal: new AbortController().signal,
       investigation: { id: INVESTIGATION, sourceId: 'demo' },
       aiNotes,
@@ -114,6 +115,14 @@ const callOn = (h: Rig, request: ExtensionRequest): Promise<unknown> => h.route.
 const sealed = (over: Partial<SealInput> = {}, at = Date.now()): string => sealToken(KEYS, input(over), at);
 
 describe('copy to notes', () => {
+  it('refuses a draft made without the mask to a person the policy masks, and copies one made with it', async () => {
+    const h = rig();
+    const masks = { policyMasks: async () => true };
+    await expect(callOn(h, h.request(sealed(), masks))).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    expect(h.appended).toEqual([]);
+    await expect(callOn(h, h.request(sealed({ mask: true }), masks))).resolves.toBeDefined();
+  });
+
   it('stores the sentences the token says are storable, with what the entry needs, and answers the counts, version and save state', async () => {
     const h = rig();
     const answer = (await call(h.request(sealed()))) as CopyToNotesResponse;

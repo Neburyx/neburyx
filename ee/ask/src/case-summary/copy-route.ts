@@ -4,6 +4,7 @@ import { NOTES_WORD_LIST_VERSION } from './notes-words.js';
 import { auditInvestigationOf } from './summarizer.js';
 import { openToken } from './token.js';
 import type { TokenKeys } from './token-keys.js';
+import { withheldByPolicy } from '../masking-floor.js';
 
 const COPY_URL = '/v1/investigations/:id/draft/ai-notes';
 
@@ -48,6 +49,7 @@ export function createCopyToNotesRoute(options: { readonly tokenKeys: () => Toke
       const opened = openToken(keys, body.summaryToken, { investigationId: investigation.id, actorId: request.principalId, policyVersion: request.policyVersion?.(investigation.sourceId) ?? 'none', now: Date.now() });
       if (!opened.ok || opened.payload.wordListVersion !== NOTES_WORD_LIST_VERSION) throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
       const { payload } = opened;
+      if (await withheldByPolicy(request, payload.mask)) throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
       const kept = payload.templates.flatMap((template, index) => (template.storable ? [{ template, index }] : []));
       const notCopied = payload.templates.length - kept.length;
       await storeCopyAttempt(options.durable, request, investigation);

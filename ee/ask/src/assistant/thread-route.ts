@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { presentThread } from './thread-present.js';
 import { THREAD_READ_ACTION, storeThreadDelivery } from './thread-delivery.js';
 import type { AssistantThreadStore } from './thread-store.js';
+import { withheldByPolicy } from '../masking-floor.js';
 
 /** Whether the caller's mask is on for this read: `mask=true`; absent or `false` is off. */
 const threadQuerySchema = z.strictObject({ mask: z.enum(['true', 'false']).optional() });
@@ -47,7 +48,7 @@ export function createAssistantThreadRoute(options: ThreadRouteOptions): Extensi
         } catch {
           version = undefined;
         }
-        presented = presentThread(read, maskNow, version);
+        presented = presentThread(read, maskNow, version, await withheldByPolicy(request, false));
       } catch {
         try {
           options.logger()?.warn({ event: THREAD_READ_FAILED, investigationId: investigation.id }, 'the thread of an investigation could not be read');

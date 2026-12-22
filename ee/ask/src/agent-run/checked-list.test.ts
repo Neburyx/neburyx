@@ -5,6 +5,15 @@ import { PERSON, OTHER, INVESTIGATION, ELSEWHERE, RUN, UNKNOWN, PLAN, LIST, call
 import { stepStateOf } from './model.js';
 import { AGENT_PLAN_DESCRIPTOR } from '../agent/plan.js';
 
+describe('the checked list of a run for a person the policy masks', () => {
+  it('is NOT_FOUND for a run made without the mask, and given for one made with it', async () => {
+    const unmasked = rig(storeWith(finishedRun()), { policyMasks: true });
+    expect((await unmasked.refusal()).code).toBe('NOT_FOUND');
+    const masked = rig(storeWith(finishedRun({ mask: true })), { policyMasks: true, scope: { mask: true } });
+    expect((await masked.list()).items.length).toBeGreaterThan(0);
+  });
+});
+
 describe('the checked list keeps the four states apart and says why a check did not run', () => {
   it('refuses another person\'s run, one on another investigation, an unknown, expired or unreleased run with the one identical not found', async () => {
     const expired = finishedRun({ expiresAtMs: 1_010_000 });

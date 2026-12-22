@@ -40,7 +40,7 @@ const stored = (answer: AssistantTurnAnswer, maskOn: boolean): StoredTurnText =>
 };
 const readOf = (text: StoredTurnText, maskNow: boolean, version = VERSION) => {
   const thread: AssistantThreadRead = { turns: [{ id: '0192f000-0000-7000-8000-0000000000f1', seq: 1, at: '2026-11-18T10:00:00.000Z', route: 'view', outcome: 'answered', citedElements: 1, steps: 0, stored: text }], earlierTurns: 0, previousThreadClearedAt: null, epoch: 0 };
-  const shown = assistantThreadResponseSchema.parse(presentThread(thread, maskNow, version));
+  const shown = assistantThreadResponseSchema.parse(presentThread(thread, maskNow, version, false));
   const block = shown.turns[0]?.answer?.blocks.find((entry) => entry.kind === 'table');
   if (block === undefined) throw new Error('no table in the read');
   return block;

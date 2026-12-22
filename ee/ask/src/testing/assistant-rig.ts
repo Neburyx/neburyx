@@ -352,6 +352,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     caseSummarizer: UNAVAILABLE_SUMMARIZER,
     signal: new AbortController().signal,
     signText: sign,
+    policyMasks: async () => false,
     askSourceReadable: async () => {
       reads.push('source');
       if (options.readable === 'source' || options.readable === 'both') throw new ExtensionRefusal({ code: 'NOT_FOUND' });

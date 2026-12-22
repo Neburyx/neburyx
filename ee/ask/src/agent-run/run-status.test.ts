@@ -14,7 +14,7 @@ const DESCRIPTOR: PlanDescriptor = { version: 'plan.1', steps: [{ key: 'look', p
 const MATCHING: CurrentBinding = { policyVersion: 'p1', mappingVersion: 'm1', mask: false };
 const startRequest: StartRequest = { principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 't', audit: { record: () => undefined } as unknown as AuditSink, askClassifier: undefined as never, caseSummarizer: undefined as never };
 
-const readRequest = (runId: string, over: { principalId?: string; investigationId?: string } = {}): ExtensionRequest => ({ principalId: over.principalId ?? PERSON, params: { id: over.investigationId ?? INVESTIGATION, runId }, investigation: { id: over.investigationId ?? INVESTIGATION } }) as unknown as ExtensionRequest;
+const readRequest = (runId: string, over: { principalId?: string; investigationId?: string } = {}): ExtensionRequest => ({ principalId: over.principalId ?? PERSON, policyMasks: async () => false, params: { id: over.investigationId ?? INVESTIGATION, runId }, investigation: { id: over.investigationId ?? INVESTIGATION } }) as unknown as ExtensionRequest;
 
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   let resolve: (value: T) => void = () => undefined;
@@ -249,6 +249,19 @@ describe('what the status says of a run', () => {
     }
     expect(statusOf(row([read, { key: 'rank', producesLeads: true, state: 'not run' }]), 100, true).partial).toBe(false);
     expect(statusOf(row([read, { key: 'rank', producesLeads: true, state: 'done' }]), 100, true).partial).toBe(false);
+  });
+});
+
+describe('the status of a run for a person the policy masks', () => {
+  it('is NOT_FOUND for a run made without the mask, and answered for one made with it', async () => {
+    const r = rig();
+    const started = await createAgentRuns(r.deps).start({ request: startRequest, investigationId: INVESTIGATION, descriptor: DESCRIPTOR, plan: async () => 'finished' });
+    if (!started.ok) throw new Error('start');
+    await started.settled;
+    const floored = { ...readRequest(started.runId), policyMasks: async () => true } as ExtensionRequest;
+    await expect(routeOf(r.store, MATCHING).handler(floored)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    r.store.rows.set(started.runId, { ...rowOf(r.store, started.runId), mask: true });
+    await expect(routeOf(r.store, { ...MATCHING, mask: true }).handler(floored)).resolves.toMatchObject({ state: 'finished' });
   });
 });
 

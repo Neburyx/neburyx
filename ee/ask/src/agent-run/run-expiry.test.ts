@@ -127,7 +127,7 @@ describe('a run that ends without a result leaves a shell and one expiry event',
     await a.cancel(id);
     await vi.advanceTimersByTimeAsync(0);
     const route = createAgentRunStatusRoute({ store: w.store, currentBinding: () => ({ policyVersion: 'p1', mappingVersion: 'm1', mask: false }), expire: () => a.expire() });
-    const ask = () => ({ principalId: PERSON, params: { id: INVESTIGATION, runId: id }, investigation: { id: INVESTIGATION } }) as never;
+    const ask = () => ({ principalId: PERSON, policyMasks: async () => false, params: { id: INVESTIGATION, runId: id }, investigation: { id: INVESTIGATION } }) as never;
     w.store.advance(STATUS_WINDOW_MS - 1);
     expect(await route.handler(ask())).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
     expect(w.store.rows.has(id)).toBe(true);
@@ -146,7 +146,7 @@ describe('a row past its expiry is never returned, even before it is removed', (
     await vi.advanceTimersByTimeAsync(0);
     w.store.advance(RETENTION_MS + 1);
     const route = createAgentRunStatusRoute({ store: w.store, currentBinding: () => ({ policyVersion: 'p1', mappingVersion: 'm1', mask: false }) });
-    expect((await refusalOf(route.handler({ principalId: PERSON, params: { id: INVESTIGATION, runId: id }, investigation: { id: INVESTIGATION } } as never))).code).toBe('NOT_FOUND');
+    expect((await refusalOf(route.handler({ principalId: PERSON, policyMasks: async () => false, params: { id: INVESTIGATION, runId: id }, investigation: { id: INVESTIGATION } } as never))).code).toBe('NOT_FOUND');
     const reader = createRunRecordReader({ store: w.store, planVersion: 'plan.1', resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }) });
     expect(await reader(requestOf(), INVESTIGATION, id)).toEqual({ ok: false, code: 'NOT_FOUND' });
     expect(w.store.rows.has(id)).toBe(true);
@@ -229,7 +229,7 @@ describe('the removal and its hook are one transaction', () => {
     await vi.advanceTimersByTimeAsync(0);
     w.store.advance(RETENTION_MS + 1);
     const route = createAgentRunStatusRoute({ store: w.store, currentBinding: () => ({ policyVersion: 'p1', mappingVersion: 'm1', mask: false }), expire: () => a.expire() });
-    expect((await refusalOf(route.handler({ principalId: PERSON, params: { id: INVESTIGATION, runId: id }, investigation: { id: INVESTIGATION } } as never))).code).toBe('NOT_FOUND');
+    expect((await refusalOf(route.handler({ principalId: PERSON, policyMasks: async () => false, params: { id: INVESTIGATION, runId: id }, investigation: { id: INVESTIGATION } } as never))).code).toBe('NOT_FOUND');
   });
 });
 

@@ -392,7 +392,8 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
           const [resultText = '', ...ranNotes] = ran.text.split('\n');
           const notes = [...ranNotes, ...unreadable];
           const analysis = starterKinds.get(agent.name) === 'analysis';
-          const read: StarterRead | undefined = analysis ? analysisReadOf(agent.name, resultText, ranNotes) : starterReadOf(resultText);
+          const maskedBy = (await scope.request.policyMasks?.()) === true ? 'policy' : 'request';
+          const read: StarterRead | undefined = analysis ? analysisReadOf(agent.name, resultText, ranNotes) : starterReadOf(resultText, maskedBy);
           let text: string;
           // the dispatch's own sentence for a call it refused before any read is given as it is; the sentence of a result that gave no element (or no finding) is the product's, followed by the step's own sentences
           if (read === undefined) text = ran.outcome === 'over-ceiling' || ran.outcome === 'invalid-arguments' || ran.outcome === 'not-offered' ? ran.text : `${analysis ? analysisSentenceOf(resultText, ran.outcome) : starterSentenceOf(resultText)}${notes.length === 0 ? '' : `\n${notes.join('\n')}`}`;

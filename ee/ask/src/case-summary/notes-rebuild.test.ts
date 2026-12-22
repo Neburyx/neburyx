@@ -150,8 +150,15 @@ describe('value and tally slots for a viewer', () => {
 
   it('rebuilds a value from the viewer\'s own reading, showing the masked value they are given and never a stored one', () => {
     expect(texts(rebuildEntry(valueEntry(), reading([withTier(W1, 'Ana Silva', 'gold'), withTier(W2, 'Bo Chen', 'gold')], [])))).toEqual(['Ana Silva is gold.']);
-    expect(texts(rebuildEntry(valueEntry(), reading([withTier(W1, 'Ana Silva', 'g•••', true), withTier(W2, 'Bo Chen', 'g•••', true)], [])))).toEqual(['Ana Silva is g•••.']);
     expect(JSON.stringify(valueEntry())).not.toContain('gold');
+  });
+
+  it('shows a masked value of one element, and never takes two equal masks for two equal values', () => {
+    const masked = [withTier(W1, 'Ana Silva', 'g•••', true), withTier(W2, 'Bo Chen', 'g•••', true)];
+    const [sentence] = valueEntry().sentences;
+    const single = { ...valueEntry(), sentences: [{ ...sentence, placeholders: sentence?.placeholders.map((held) => (held.descriptor.kind === 'value' ? { ...held, descriptor: { ...held.descriptor, of: [{ kind: 'entity' as const, ref: W1 }] } } : held)) }] } as StoredEntry;
+    expect(texts(rebuildEntry(single, reading(masked, [])))).toEqual(['Ana Silva is g•••.']);
+    expect(texts(rebuildEntry(valueEntry(), reading(masked, [])))).toEqual([]);
   });
 
   it('drops the sentence when an owner is hidden from the viewer, the property is absent, the owners now differ or the value is not a scalar', () => {

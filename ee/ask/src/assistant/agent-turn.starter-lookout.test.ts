@@ -235,6 +235,12 @@ describe('the lines of a read, as typed evidence', () => {
     // every figure the line writes has an entry
     for (const figureText of line.replace(/^s\d+/u, '').matchAll(/\d[\d,]*/gu)) expect(own.map((count) => ('value' in count.label ? String(count.label.value) : ''))).toContain(figureText[0].replace(/,/gu, ''));
   });
+  it('say who masked a value the result only marks as masked', () => {
+    const masked = JSON.stringify({ status: 'ok', output: { nodes: [{ ref: { sourceId: 's', entityType: 'T', stableId: 'a' }, values: [{ key: 'name', state: 'masked' }] }], edges: [] }, citations: [], coverage: { scope: 'input', retrieved: { quality: 'exact', value: 1, scope: 'input' }, notRetrieved: { quality: 'exact', value: 0, scope: 'not-retrieved' }, uncounted: 0 } });
+    const propertyOf = (read: ReturnType<typeof starterReadOf>) => [...(read as ElementsRead).listed.values()][0]?.node?.properties[0];
+    expect(propertyOf(starterReadOf(masked, 'policy'))).toMatchObject({ key: 'name', masked: true, maskedBy: 'policy' });
+    expect(propertyOf(starterReadOf(masked))).toMatchObject({ maskedBy: 'request' });
+  });
   it('are no read at all for a result whose node or relationship has not the library\'s shape', () => {
     const bad = JSON.stringify({ status: 'ok', output: { nodes: [{ ref: { sourceId: 's', entityType: 'T', stableId: 'a' }, values: 'x' }], edges: [] }, citations: [], coverage: { scope: 'input', retrieved: { quality: 'exact', value: 1, scope: 'input' }, notRetrieved: { quality: 'exact', value: 0, scope: 'not-retrieved' } } });
     expect(starterReadOf(bad)).toBeUndefined();

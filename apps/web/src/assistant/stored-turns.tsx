@@ -21,7 +21,7 @@ function RowParts({ turn }: { readonly turn: Turn }) {
       <span className="assistant-tag">{routeTag(turn.route)}</span>
       <span className="assistant-stored-what">{turn.intent ?? (turn.cause === undefined ? '' : causeText(turn.cause))}</span>
       <span className="assistant-stored-end">{turn.outcome === 'answered' ? ASSISTANT_COPY.storedAnswered : turn.outcome === 'waiting' ? ASSISTANT_COPY.waitingClosed : ASSISTANT_COPY.storedRefused}</span>
-      <span className="assistant-stored-count">{sourcesText(turn.citedElements)}</span>
+      {turn.citedElements === undefined ? null : <span className="assistant-stored-count">{sourcesText(turn.citedElements)}</span>}
     </>
   );
 }

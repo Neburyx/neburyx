@@ -8,9 +8,19 @@ const OTHER = '0192f000-0000-7000-8000-000000000002';
 const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
 const STORED: AuditSink = { record: () => Promise.resolve() };
 const turn = (over: Partial<AssistantThreadTurnWrite> = {}): AssistantThreadTurnWrite => ({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'ask', outcome: 'answered', questionHash: 'a'.repeat(64), intent: 'widgetById', entities: [{ role: 'id', ref: { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' } }], citationRefs: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }], steps: 1, modelRef: 'm', tokensIn: 5, runId: crypto.randomUUID(), ...over });
-const requestOf = (over: Partial<ExtensionRequest> = {}): ExtensionRequest => ({ principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 'tr-1', investigation: { id: INVESTIGATION, sourceId: 'demo' }, signal: new AbortController().signal, audit: { record: () => Promise.resolve() }, askClassifier: { availability: () => ({ available: true }), classify: () => Promise.reject(new Error('unused')) }, caseSummarizer: { maxElements: 1, availability: () => ({ available: false, reason: 'off' }), renderForExport: () => ({ status: 'refused' }), summarize: () => Promise.reject(new Error('unused')), recordEarlyEnd: () => Promise.resolve() }, ...over });
+const requestOf = (over: Partial<ExtensionRequest> = {}): ExtensionRequest => ({ principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 'tr-1', policyMasks: async () => false, investigation: { id: INVESTIGATION, sourceId: 'demo' }, signal: new AbortController().signal, audit: { record: () => Promise.resolve() }, askClassifier: { availability: () => ({ available: true }), classify: () => Promise.reject(new Error('unused')) }, caseSummarizer: { maxElements: 1, availability: () => ({ available: false, reason: 'off' }), renderForExport: () => ({ status: 'refused' }), summarize: () => Promise.reject(new Error('unused')), recordEarlyEnd: () => Promise.resolve() }, ...over });
 
 describe('the route that reads the thread of an investigation', () => {
+  it.each([['says it masks', async () => true], ['cannot say', undefined]] as const)('withholds the counts of a turn written without the mask when the host %s', async (_case, policyMasks) => {
+    const store = createMemoryAssistantThreadStore();
+    await store.append(turn(), 0);
+    const route = createAssistantThreadRoute({ threads: () => store, limit: () => 100, logger: () => undefined, durable: () => STORED });
+    const answer = assistantThreadResponseSchema.parse(await route.handler(requestOf({ policyMasks })));
+    expect(answer.turns).toHaveLength(1);
+    expect(answer.turns[0]).not.toHaveProperty('citedElements');
+    expect(answer.turns[0]).not.toHaveProperty('steps');
+  });
+
   it('declares the investigation of the caller, so a miss is NOT_FOUND before the handler runs, and a GET with no body', () => {
     const route = createAssistantThreadRoute({ threads: () => undefined, limit: () => 100, logger: () => undefined, durable: () => STORED });
     expect(route).toMatchObject({ method: 'GET', url: '/v1/assistant/investigations/:id/thread', permission: 'principal', investigation: { param: 'id', missing: 'NOT_FOUND' } });

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ASSISTANT_EPOCH_HEADER, ExtensionRefusal, assistantThreadTurnWriteSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type ExtensionLogger, type ExtensionRequest, type RecordQueue } from '@neburyx/contracts';
 import { presentThread } from './thread-present.js';
 import { AssistantThreadStoreError, type AssistantContextTurn, type AssistantThreadStore } from './thread-store.js';
+import { withheldByPolicy } from '../masking-floor.js';
 
 export interface TurnThreadDeps {
   readonly threads: () => AssistantThreadStore | undefined;
@@ -91,7 +92,8 @@ export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionReq
       try {
         // the version is looked up after the read, as the thread route does, so that a text is never presented under a version older than the one it was read under
         const read = await store.read(started.investigationId, request.principalId, limit);
-        return presentThread(read, maskNow, sensitivityVersion());
+        const floored = await withheldByPolicy(request, false);
+        return presentThread(read, maskNow, sensitivityVersion(), floored);
       } catch {
         failed('context-text');
         return undefined;

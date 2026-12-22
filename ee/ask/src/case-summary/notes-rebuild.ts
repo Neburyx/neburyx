@@ -116,6 +116,8 @@ export function rebuildEntry(entry: StoredEntry, reading: SummaryReading): Rebui
       }
       case 'value': {
         const shown = descriptor.of.map((owner) => (owner.kind === 'entity' ? node(owner.ref)?.properties : edge(owner.ref)?.properties)?.find((property) => property.key === descriptor.key));
+        // two equal masks do not say that the values are equal, so a masked value confirms no sentence about several elements
+        if (shown.length > 1 && shown.some((property) => property?.masked === true)) return undefined;
         // a value the gate cut is only the start of the value: it is not redrawn as the value
         const texts = shown.map((property) => (property === undefined || property.truncated !== undefined || (typeof property.value !== 'string' && typeof property.value !== 'number') ? undefined : String(property.value)));
         const [first] = texts;

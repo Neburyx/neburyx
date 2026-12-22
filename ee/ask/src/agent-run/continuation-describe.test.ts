@@ -70,6 +70,7 @@ const list = (version = SCOPE.patternListVersion): PackPatternList => ({ version
 const readRequest = (runId: string, over: { principalId?: string; investigationId?: string | null; patterns?: PackPatternList } = {}): ExtensionRequest =>
   ({
     principalId: over.principalId ?? PERSON,
+    policyMasks: async () => false,
     params: { id: over.investigationId ?? INVESTIGATION, runId },
     ...(over.investigationId === null ? {} : { investigation: { id: over.investigationId ?? INVESTIGATION } }),
     packPatterns: () => over.patterns ?? list(),

@@ -94,6 +94,8 @@ export interface RigOptions {
   readonly principalId?: string;
   readonly investigationId?: string;
   readonly patterns?: PackPatternList;
+  /** Whether the policy masks the reader. */
+  readonly policyMasks?: boolean;
   /** The scope now, over the run's own: a changed policy, mapping, mask, pattern list or source. */
   readonly scope?: Partial<{ policyVersion: string; mappingVersion: string; patternListVersion: string; sourceId: string; mask: boolean }>;
   /** How the scope resolves when it does not answer `ok`; `throws` when the resolution fails outright. */
@@ -145,6 +147,7 @@ export function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
       return { nodes, edges, unresolved: 0, omitted: false, notRetrieved: { quality: 'exact', value: 0 }, uncounted: 0 } as unknown as SummaryReading;
     },
     packPatterns: () => options.patterns ?? PACK_A,
+    policyMasks: async () => options.policyMasks === true,
   } as unknown as ExtensionRequest;
   const list = async (runId = RUN): Promise<AgentCheckedListResponse> => agentCheckedListResponseSchema.parse(await route.handler({ ...request, params: { id: investigationId, runId } } as ExtensionRequest));
   const refusal = async (runId = RUN): Promise<{ code: string; reason: string | undefined }> => {

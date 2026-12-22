@@ -148,6 +148,7 @@ export function saveRig(options: SaveRigOptions = {}) {
     principalId: options.principalId ?? PERSON,
     principalRole: 'investigator',
     traceId: 'trace-1',
+    policyMasks: async () => false,
     params: { id: INVESTIGATION },
     body: { runId: options.runId ?? row.id },
     investigation: { id: INVESTIGATION, sourceId: SOURCE },
@@ -198,6 +199,8 @@ export async function savedDocument(): Promise<SavedCheckedListDocument> {
 }
 
 export interface ShowOptions {
+  /** Whether the policy masks the reader. */
+  readonly policyMasks?: boolean;
   readonly stored?: { readonly document: SavedCheckedListDocument; readonly saverName: string } | undefined;
   readonly hidden?: ReadonlySet<string>;
   readonly policyVersion?: string;
@@ -224,6 +227,7 @@ export function showRig(options: ShowOptions) {
       principalId,
       principalRole: 'investigator',
       traceId: 'trace-1',
+      policyMasks: async () => options.policyMasks === true,
       params: { id: INVESTIGATION },
       query: options.query ?? {},
       // the host binds the investigation only for a reader who may open it: today, its owner

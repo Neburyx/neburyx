@@ -178,8 +178,9 @@ export const assistantThreadTurnSchema = z.strictObject({
   outcome: z.enum(THREAD_TURN_OUTCOMES),
   cause: label.optional(),
   intent: label.optional(),
-  citedElements: wholeCount,
-  steps: wholeCount,
+  /** Absent, with the answer, for a turn the masking policy withholds from the person: a count can confirm a hidden value. */
+  citedElements: wholeCount.optional(),
+  steps: wholeCount.optional(),
   /** The question as the person typed it, for a turn that kept one; and the answer, item by item, in the state the mask and the sensitivity version allow. A turn stored before text was kept has neither. */
   question: z.string().max(THREAD_QUESTION_MAX).optional(),
   answer: readAnswerSchema.optional(),

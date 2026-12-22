@@ -74,11 +74,16 @@ function presentAnswer(stored: StoredTurnText, maskNow: boolean, verified: boole
 
 /**
  * The thread as it is sent: each turn with its question as typed (the person's own text; the mask does not change it) and its answer, item by item, as the mask asked for in this read and the sensitivity version of the mapping allow. A turn kept
- * before text was kept, or one with no answer, has no answer; the version is verified only when it is known and equals the current one.
+ * before text was kept, or one with no answer, has no answer; the version is verified only when it is known and equals the current one. For a person the policy masks (`floored`), a turn not stored as written with the mask on keeps its question
+ * and gives no answer and no count: either could confirm a value.
  */
-export function presentThread(read: AssistantThreadRead, maskNow: boolean, currentVersion: string | undefined): AssistantThreadResponse {
+export function presentThread(read: AssistantThreadRead, maskNow: boolean, currentVersion: string | undefined, floored: boolean): AssistantThreadResponse {
   return {
     turns: read.turns.map(({ stored, ...turn }) => {
+      if (floored && stored?.maskOn !== true) {
+        const { citedElements: _cited, steps: _steps, ...kept } = turn;
+        return { ...kept, ...(stored?.question === undefined ? {} : { question: stored.question }) };
+      }
       if (stored === undefined) return turn;
       const verified = stored.sensitivityVersion !== undefined && currentVersion !== undefined && stored.sensitivityVersion === currentVersion;
       const answer = presentAnswer(stored, maskNow, verified);

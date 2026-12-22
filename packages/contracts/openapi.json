@@ -22736,9 +22736,7 @@
                 "seq",
                 "at",
                 "route",
-                "outcome",
-                "citedElements",
-                "steps"
+                "outcome"
               ],
               "additionalProperties": false
             }

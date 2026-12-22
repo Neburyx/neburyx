@@ -33,6 +33,7 @@ import { readableKeys } from './result.js';
 import type { AgentRunStore } from './run-store.js';
 import { answerable, shownLabel } from './status.js';
 import { asShownToOthers, isLimitShownToOthers, isShownToOthers, type SavedListAudience } from './shown-to-others.js';
+import { withheldByPolicy } from '../masking-floor.js';
 
 /** The plan step whose calls are the pack's patterns: it is not a check itself, each pattern is one. */
 const RUN_PATTERNS = 'run-patterns';
@@ -492,7 +493,7 @@ export function createAgentRunCheckedListRoute(options: AgentRunCheckedListOptio
         await options.reap(row.userId).catch(() => 0);
         row = await options.store.get(runId);
       }
-      if (!theirs(row) || !answerable(row, nowMs)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      if (!theirs(row) || !answerable(row, nowMs) || (await withheldByPolicy(request, row.mask))) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       if (row.state === 'running' || row.state === 'waiting') throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'run-not-ended' });
       const bindings = await options.bindingsOf(request, row);
       if (!bindings.ok) throw bindings.code === 'NOT_FOUND' ? new ExtensionRefusal({ code: 'NOT_FOUND' }) : UNREADABLE();

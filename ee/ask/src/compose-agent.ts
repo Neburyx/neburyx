@@ -21,6 +21,7 @@ import { readAnalysisInput } from './assistant/analysis-input.js';
 import { EDGE_ROLE, NODE_ROLES } from './assistant/projection/roles.js';
 import { ANALYSIS_POLICY, analysisRunnerOf, DEFAULTS as ASSISTANT_DEFAULTS, readAnalysisSettings } from './assistant/settings.js';
 import { AGENT_PLAN_DESCRIPTOR, consideredPatterns, lookForMePlan, packPatternToolName, PLAN_CONSTANTS, selectionOf, widenScopeOf } from './agent/plan.js';
+import { withheldByPolicy } from './masking-floor.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -109,10 +110,10 @@ async function resolveRunScope(request: StartRequest, investigationId: string): 
   return { status: 'ok', scope: { sourceId: bound.sourceId, mask, policyVersion: request.policyVersion(bound.sourceId), mappingVersion: request.mappingVersion(bound.sourceId), patternListVersion: request.packPatterns?.(bound.sourceId).version ?? NO_PATTERN_LIST } };
 }
 
-/** The scope a stored record is checked against: the run's scope now, with the mask it was bound to, since no policy masks a run more and a read of a record has no start body. */
-async function resolveRecordScope(request: StartRequest, investigationId: string, boundMask: boolean): Promise<ScopeResolution> {
+/** The scope a stored record is checked against: the run's scope now, with the mask it was bound to, since a read of a record has no start body; a record made without the mask of a person the policy masks is out of its scope. */
+export async function resolveRecordScope(request: StartRequest, investigationId: string, boundMask: boolean): Promise<ScopeResolution> {
   const resolved = await resolveRunScope(request, investigationId);
-  return resolved.status === 'ok' ? { status: 'ok', scope: { ...resolved.scope, mask: boundMask } } : resolved;
+  return resolved.status === 'ok' ? { status: 'ok', scope: { ...resolved.scope, mask: boundMask || (await withheldByPolicy(request, boundMask)) } } : resolved;
 }
 
 /** The ceilings the run's dispatch checks: the steps are the run's own setting and range, the per-read bounds the assistant's. */
@@ -239,7 +240,7 @@ export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
   };
   const runs = createAgentRuns(deps);
   parts.onCompose?.(deps, runs);
-  // a run's mask is the caller's choice at start, and no policy masks a run more: the current mask of a run is the one it was bound to
+  // the status route refuses a run the policy withholds before it asks, so the current mask of a run is the one it was bound to
   const currentBinding = (request: ExtensionRequest, sourceId: string, boundMask: boolean) =>
     request.policyVersion === undefined || request.mappingVersion === undefined ? undefined : { policyVersion: request.policyVersion(sourceId), mappingVersion: request.mappingVersion(sourceId), mask: boundMask };
   const readRecord = createRunRecordReader({ store, resolveScope: resolveRecordScope, expire: runs.expire, planVersion: configuration.descriptor.version });

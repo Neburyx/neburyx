@@ -23,6 +23,7 @@ import type { RunRecordAnswer } from './record.js';
 import { readableKeys } from './result.js';
 import type { AgentRunStore } from './run-store.js';
 import type { HeldInvestigation, SavedListStore, SavedListTransaction } from './saved-list-store.js';
+import { withheldByPolicy } from '../masking-floor.js';
 
 export const CHECKED_LIST_SAVE_ACTION = 'checked-list.save';
 export const CHECKED_LIST_SAVE_REFUSED_ACTION = 'checked-list.save.refused';
@@ -300,7 +301,7 @@ export function createShowSavedListRoute(options: ShowSavedListOptions): Extensi
       const bound = request.investigation;
       if (bound === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       const stored = await options.lists.readShown(bound.id, request.principalId);
-      if (stored === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      if (stored === undefined || (await withheldByPolicy(request, stored.document.bindings.mask))) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       const { document } = stored;
       const audience = document.savedBy === request.principalId ? 'saver' : 'other';
       const asked = savedCheckedListQuerySchema.parse(request.query ?? {}).mask;

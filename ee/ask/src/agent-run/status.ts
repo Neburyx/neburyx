@@ -1,6 +1,7 @@
 import { AGENT_PATTERN_LABEL_MAX, AGENT_STEP_NOT_RUN_REASONS, ExtensionRefusal, agentRunStatusParamsSchema, agentRunStatusQuerySchema, agentRunStatusResponseSchema, type AgentRunStatusParams, type AgentRunStatusResponse, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
 import { INCOMPLETE_STEP_STATES, type RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
+import { withheldByPolicy } from '../masking-floor.js';
 
 /** What the host holds for a source and a person now: the versions a run is bound to. */
 export interface CurrentBinding {
@@ -97,6 +98,7 @@ export function createAgentRunStatusRoute(options: AgentRunStatusOptions): Exten
         row = await options.store.get(runId);
       }
       if (row === undefined || row.userId !== request.principalId || row.investigationId !== investigation.id || !answerable(row, nowMs)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      if (await withheldByPolicy(request, row.mask)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       const current = await options.currentBinding(request, row.sourceId, row.mask);
       const matches = current !== undefined && current.policyVersion === row.policyVersion && current.mappingVersion === row.mappingVersion && current.mask === row.mask;
       const list = request.packPatterns?.(row.sourceId);
