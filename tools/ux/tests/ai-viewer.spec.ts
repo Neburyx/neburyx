@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { aiStatusResponseSchema } from '@neburyx/contracts';
+import { aiStatusResponseSchema, meResponseSchema } from '@neburyx/contracts';
 import { expectFocusVisible } from './support/controls.ts';
 import { expectInsideViewport } from './support/regions.ts';
 import { canvasOf } from './support/workspace.ts';
@@ -20,7 +20,7 @@ async function asViewer(page: Page): Promise<string[]> {
   const seen: string[] = [];
   await page.route((url) => url.pathname === '/v1/me', async (route) => {
     const response = await route.fetch();
-    const body = (await response.json()) as { principal: object };
+    const body = meResponseSchema.parse(await response.json());
     await route.fulfill({ json: { ...body, principal: { ...body.principal, role: 'viewer' }, capabilities: ['explore'] } });
   });
   await page.route((url) => url.pathname === '/v1/ai/status', (route) => route.fulfill({ json: AVAILABLE }));

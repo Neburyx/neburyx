@@ -77,6 +77,15 @@ describe('recording the closing event of a case summary', () => {
     await expect(mounted.sink.record({ ...EVENT, action: 'ai.route_refused', result: 'refused', detail: { reason: 'free text' } })).rejects.toBeDefined();
   });
 
+  it('stores the denial of a route of an AI feature to a role, with the reason as its only detail', async () => {
+    const { mounted, calls } = rig();
+    await mounted.sink.record({ ...EVENT, actorRole: 'viewer', action: 'ai.route_refused', result: 'denied', detail: { reason: 'role-not-allowed' } });
+    expect(calls[0]?.values.slice(2)).toEqual(['viewer', 'ai.route_refused', 'denied', null, null, null, null, 'tr-1', '{"reason":"role-not-allowed"}']);
+    // @ts-expect-error a detail with a second member
+    await expect(mounted.sink.record({ ...EVENT, action: 'ai.route_refused', result: 'denied', detail: { reason: 'role-not-allowed', question: 'a sentence' } })).rejects.toBeInstanceOf(AuditSinkError);
+    expect(calls).toHaveLength(1);
+  });
+
   it('stores the counts of the sentences kept and removed with the outcome partial', async () => {
     const { mounted, calls } = rig();
     await mounted.sink.record({ ...EVENT, action: 'ai.case-summary.closed', detail: { summary: checked } });

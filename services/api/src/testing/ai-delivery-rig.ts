@@ -5,7 +5,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AuditEvent, AuditSink, PolicyProvider, PrincipalResolver, RecordJob } from '@neburyx/contracts';
-import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantPendingStore, createMemoryAssistantRunStore, createMemoryAssistantThreadStore, createMemorySummaryRunStore, createMemoryAgentRunStore, type AgentRunStore } from '@neburyx/ee-ask';
+import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantPendingStore, createMemoryAssistantRunStore, createMemoryAssistantThreadStore, createMemorySummaryRunStore, createMemoryAgentRunStore, type AgentRunStore, type SavedListStore } from '@neburyx/ee-ask';
 import { createEventQueue } from '../audit/queue.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { fileQueryDepsOf } from '../gate/file-query.js';
@@ -153,6 +153,12 @@ export interface DeliveryRigOptions {
   readonly policy?: PolicyProvider;
   /** Composes the agent beside the other features, over runs kept in memory. */
   readonly agent?: boolean;
+  /** Which features are switched on, in place of all three. */
+  readonly features?: { readonly ask: boolean; readonly summary: boolean; readonly assistant: boolean };
+  /** Answers a read of the source in place of the scripted answer, once the investigation is open. */
+  readonly answer?: (call: ExecuteCall) => Promise<ExecuteOutcome> | undefined;
+  /** The application's audit member, in place of the list the rig keeps the events in. */
+  readonly auditMember?: AuditSink;
 }
 
 /** The real application, mounted through the real profile mount with the real enterprise extension (Ask, the summary and the assistant on), a stub provider, and the writer the test gives as the durable writer of the extension. */
@@ -161,7 +167,22 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
   const threads = createMemoryAssistantThreadStore();
   const askRuns: unknown[] = [];
   const agentRuns: AgentRunStore & { readonly rows: ReadonlyMap<string, unknown> } = createMemoryAgentRunStore();
+  const savedListCalls: string[] = [];
+  const savedLists: SavedListStore = {
+    transaction: () => {
+      savedListCalls.push('write');
+      return Promise.reject(new Error('the saved lists of this rig are not written'));
+    },
+    readInvestigation: async () => void savedListCalls.push('readInvestigation'),
+    readShown: async () => void savedListCalls.push('readShown'),
+    hasShown: async () => {
+      savedListCalls.push('hasShown');
+      return true;
+    },
+    close: async () => undefined,
+  };
   const extension = createEnterpriseExtension({
+    savedListStore: () => savedLists,
     checks: createInlineCheckRunner(),
     modelBaseUrl: stub.url,
     assistantRunStore: () => createMemoryAssistantRunStore(),
@@ -185,7 +206,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
       NEBURYX_SUMMARY_TOKEN_KEY_FILE: tokenKeyFile(),
       NEBURYX_SUMMARY_MAX_INPUT_TOKENS: '100000',
     },
-    { sourceIds: ['demo'], features: { ask: true, summary: true, assistant: true }, ...(options.agent === true ? { agent: { wanted: true, explicit: true, only: false } } : {}) },
+    { sourceIds: ['demo'], features: options.features ?? { ask: true, summary: true, assistant: true }, ...(options.agent === true ? { agent: { wanted: true, explicit: true, only: false } } : {}) },
   );
   if (configured?.ok !== true) throw new Error('the extension was not configured');
   const opened = extension.openStores?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => randomUUID(), onConnectionError: () => undefined });
@@ -200,10 +221,11 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     directAudit: true,
     ...(options.principals === undefined ? {} : { principals: options.principals }),
     ...(options.policy === undefined ? {} : { policy: options.policy }),
+    ...(options.auditMember === undefined ? {} : { auditMember: options.auditMember }),
     links: ['L-1'],
     widgets: ['W-1', 'W-2'],
     fileQueries: fileQueryDepsOf(() => extension.askFolder()),
-    answer: (call) => (armed.open ? heavySource(call) : undefined),
+    answer: (call) => (armed.open ? (options.answer?.(call) ?? heavySource(call)) : undefined),
   });
   const investigation = await rig.open();
   armed.open = true;
@@ -218,6 +240,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     executor: rig.executor,
     askRuns,
     agentRuns,
+    savedListCalls,
     investigationId: investigation.id,
     post,
     get,

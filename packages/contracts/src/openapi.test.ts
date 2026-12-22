@@ -231,8 +231,11 @@ describe('buildOpenApiDocument', () => {
   });
 
   it('declares the refusal of a role that may not use AI features on the operations of AI features alone', () => {
-    const paths = buildOpenApiDocument().paths as Record<string, Record<string, { responses: Record<string, { description?: string }> }>>;
+    const operation = z.looseObject({ responses: z.record(z.string(), z.looseObject({ description: z.string().optional() })) });
+    const paths = z.record(z.string(), z.record(z.string(), operation)).parse(buildOpenApiDocument().paths);
     const declaring = Object.entries(paths).filter(([, methods]) => Object.values(methods).every((operation) => operation.responses['403']?.description?.includes('role-not-allowed') === true));
+    // the role is read before the handler, and a policy that cannot be asked answers 500
+    expect(declaring.flatMap(([path, methods]) => Object.entries(methods).filter(([, operation]) => operation.responses['500'] === undefined).map(([method]) => `${method} ${path}`))).toEqual([]);
     expect(declaring.map(([path]) => path).sort()).toEqual([
       '/v1/agent/investigations/{id}/runs',
       '/v1/agent/investigations/{id}/runs/{runId}',

@@ -170,6 +170,56 @@ describe('Ask and Summarize for a person whose role may not use AI features', ()
   });
 });
 
+describe.each([
+  ['ask', 'Ask'],
+  ['assistant', 'Assistant'],
+  ['summarize', 'Summarize'],
+] as const)('the %s control by who the person is', (action, label) => {
+  const everything = { ...aiStatus({ ask: true, summary: true, assistant: 800 }) };
+  const one = (client: ApiClient) => {
+    const actions = createAiActions();
+    const handler = vi.fn();
+    actions.register(action, handler);
+    render(
+      <ShellDataProvider store={createShellData(client)}>
+        <AiActionsProvider value={actions}>
+          <AiHeaderControl action={action} />
+        </AiActionsProvider>
+      </ShellDataProvider>,
+    );
+    return handler;
+  };
+  const useEveryWay = async (button: HTMLElement) => {
+    const user = userEvent.setup();
+    await user.click(button);
+    button.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+  };
+
+  it.each(['administrator', 'investigator'] as const)('runs its handler for the %s of a deployment with sign-in', async (role) => {
+    const handler = one(clientWith({ me: me({ identityMode: 'sso', capabilities: ['explore', 'save', 'export', 'ai'], principal: { id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', displayName: 'Synthetic Person', role } }), sources: [], aiStatus: everything }));
+    await userEvent.setup().click(await screen.findByRole('button', { name: label }));
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs nothing for a Viewer and says the role is why', async () => {
+    const handler = one(clientWith({ me: me({ capabilities: ['explore'] }), sources: [], aiStatus: everything }));
+    const button = await screen.findByRole('button', { name: label, description: 'AI features are not available to your role.' });
+    await useEveryWay(button);
+    expect(handler).not.toHaveBeenCalled();
+    expect(screen.getByRole('status').textContent).toBe('AI features are not available to your role.');
+  });
+
+  it('is dimmed and runs nothing while who the person is cannot be read', async () => {
+    const handler = one(clientWith({ sources: [], aiStatus: everything }));
+    const button = await screen.findByRole('button', { name: label });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    await useEveryWay(button);
+    expect(handler).not.toHaveBeenCalled();
+  });
+});
+
 describe('the Ask control while its panel is open', () => {
   it('is drawn active and says it is expanded, and goes back when the panel closes; Summarize follows its own panel', async () => {
     const state = createClientState();

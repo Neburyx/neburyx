@@ -57,6 +57,12 @@ describe.each(['/assistant', `/assistant/${INVESTIGATION_A}`])('%s for a person 
     await waitFor(() => expect(h.router.state.location.pathname).toBe('/investigations'));
   });
 
+  it('goes to the investigations list by the mouse', async () => {
+    const h = setup(path, async () => ({ ok: true, value: viewer }));
+    await userEvent.setup().click(await screen.findByRole('link', { name: 'Back to investigations' }));
+    await waitFor(() => expect(h.router.state.location.pathname).toBe('/investigations'));
+  });
+
   it('draws neither the card nor the Assistant until who the person is has answered', async () => {
     const h = setup(path, () => new Promise(() => undefined));
     await act(async () => undefined);

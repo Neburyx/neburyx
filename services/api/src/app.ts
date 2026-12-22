@@ -90,7 +90,7 @@ import type { CursorBinding } from './gate/cursor/codec.js';
 import { mountExtensionRoutes, withExtensionAnswer, type ExtensionMount } from './profile/mount.js';
 import { mountSignInRoutes, serialized } from './profile/sign-in-routes.js';
 import { IDENTITY_NO_CHECK_MESSAGE } from './profile/extension.js';
-import { personDecisionOf, privilegedAuditOf, readAuditOf, type AuditSink, type Seams } from './seams/seams.js';
+import { personDecisionOf, privilegedAuditOf, readAuditOf, type AuditSink, type Principal, type Seams } from './seams/seams.js';
 import { identityModeOf, signInFactsOf } from './identity/mode.js';
 import type { RegisteredRoute } from './permissions.js';
 import { allUnknown, type ReachabilityView } from './source-ping/cache.js';
@@ -409,6 +409,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   }
   resolvePrincipals(app, options.seams?.principals ?? options.extension?.principalResolver?.() ?? localPrincipalResolver(options.store), (options.seams ?? communitySeams()).audit, identity);
   enforceRouteCapabilities(app, (options.seams ?? communitySeams()).policy, (options.seams ?? communitySeams()).audit);
+  // what an investigation says of an AI feature is told only to a person who may use it
+  const extensionFor = async (principal: Principal) => {
+    const holds = await personDecisionOf((options.seams ?? communitySeams()).policy, { principal }).then(
+      (decision) => decision.allowed && decision.capabilities.includes('ai'),
+      () => false,
+    );
+    return holds ? options.extension : undefined;
+  };
 
   app.addHook('onResponse', async (request, reply) => {
     logCompleted(request, reply, false);
@@ -1046,7 +1054,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = restoreInvestigationRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const answer = await withExtensionAnswer(options.extension, await investigations.restore({ traceId: request.id, id: params.data.id, principal: principal, expectedVersion: body.data.expectedVersion }), request.log);
+      const answer = await withExtensionAnswer(await extensionFor(principal), await investigations.restore({ traceId: request.id, id: params.data.id, principal: principal, expectedVersion: body.data.expectedVersion }), request.log);
       return reply.header('etag', `"${answer.investigation.version}"`).send(investigationResponseSchema.parse(answer));
     });
 
@@ -1174,7 +1182,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const params = profileParamsSchema.safeParse(request.params);
       if (!noQuerySchema.safeParse(request.query).success || !params.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const answer = await withExtensionAnswer(options.extension, await investigations.read({ id: params.data.id, principal: principal }), request.log);
+      const answer = await withExtensionAnswer(await extensionFor(principal), await investigations.read({ id: params.data.id, principal: principal }), request.log);
       return reply.header('etag', `"${answer.investigation.version}"`).send(investigationResponseSchema.parse(answer));
     });
   }

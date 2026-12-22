@@ -26,6 +26,8 @@ describe.each([
     const mounted = 'build' in options ? [] : booted.extension.routeGroups.flatMap((group) => group.routes.map((route) => `${route.method} ${route.url}`));
     const features = registered.filter((route) => route.url !== NOT_A_FEATURE_ROUTE && (AI_PATH.test(route.url) || mounted.includes(`${route.method} ${route.url}`)));
     expect(features.length).toBeGreaterThan(0);
+    expect(registered.filter((route) => route.url === NOT_A_FEATURE_ROUTE).map((route) => route.capability)).not.toContainEqual(expect.anything());
+    expect(registered.some((route) => route.url === NOT_A_FEATURE_ROUTE)).toBe(true);
     expect(features.filter((route) => route.capability?.needs !== 'ai').map((route) => `${route.method} ${route.url}`)).toEqual([]);
     expect(mounted.filter((route) => !features.some((entry) => `${entry.method} ${entry.url}` === route))).toEqual([]);
     await app.close();

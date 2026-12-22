@@ -2110,7 +2110,7 @@
   font-size: var(--font-size-small);
 }
 
-/* the Assistant's page for a person whose role may not use AI features (frame N4) */
+/* the Assistant's page for a person whose role may not use AI features */
 .assistant-locked {
   display: flex;
   flex-direction: column;

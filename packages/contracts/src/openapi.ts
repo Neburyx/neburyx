@@ -104,7 +104,7 @@ const jsonBody = (name: string): Record<string, unknown> => ({
 const PUBLIC_PATHS: ReadonlySet<string> = new Set(['/healthz', '/readyz', '/v1/auth/sign-in', '/v1/auth/oidc/login', '/v1/auth/oidc/callback', '/v1/auth/oidc/logout', '/v1/auth/local/links/redeem', '/v1/auth/local/login', '/v1/auth/local/mfa']);
 const ROLELESS_PATHS: ReadonlySet<string> = new Set(['/v1/me', '/v1/auth/logout']);
 const NO_ROLE_DENIAL = 'The person has no role (ACCESS_DENIED)';
-/** The paths of AI features: a person whose role may not use them is refused before the request is read. */
+/** The paths of AI features: a person whose role may not use them is refused before anything of the feature runs. */
 const AI_PATHS: ReadonlySet<string> = new Set([
   '/v1/ask',
   '/v1/ask/continue',
@@ -633,6 +633,7 @@ export function buildOpenApiDocument(
             '200': { description: 'The plan', content: jsonBody('AgentPlanResponse') },
             '400': { description: 'A query parameter was sent: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
             '404': { description: 'The agent is not available here: NOT_FOUND', content: jsonBody('ErrorResponse') },
+            '500': { description: 'INTERNAL_ERROR, also when what the person may do cannot be read', content: jsonBody('ErrorResponse') },
           },
         },
       },

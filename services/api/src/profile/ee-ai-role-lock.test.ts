@@ -1,28 +1,44 @@
 import { randomUUID } from 'node:crypto';
-import { entityViewKey } from '@neburyx/contracts';
+import {
+  agentRunStartResponseSchema,
+  agentRunStatusResponseSchema,
+  askAnswerSchema,
+  assistantThreadResponseSchema,
+  entityViewKey,
+  errorResponseSchema,
+  investigationResponseSchema,
+  summaryResponseSchema,
+  type AuditEvent,
+} from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { Principal } from '../seams/seams.js';
-import { startDeliveryRig, type DeliveryRig } from '../testing/ai-delivery-rig.js';
+import { createAuditQueue } from '../audit/queue.js';
+import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
+import type { PolicyProvider, Principal } from '../seams/seams.js';
+import { SUMMARY } from '../testing/ai-delivery-paths.js';
+import { startDeliveryRig, type DeliveryRig, type DeliveryRigOptions } from '../testing/ai-delivery-rig.js';
 
 type Role = NonNullable<Principal['role']>;
+type Answer = { readonly statusCode: number; readonly json: () => unknown; readonly headers: Readonly<Record<string, unknown>>; readonly body: string };
+type Call = readonly [string, () => Promise<Answer>];
 
-const person = { id: randomUUID(), role: 'investigator' as Role, granted: true };
+const person: { readonly id: string; role: Role; granted: boolean } = { id: randomUUID(), role: 'investigator', granted: true };
 let unreadablePolicy = false;
+let heldReads: Promise<void> | undefined;
 
 const principal = (): Principal => ({ id: person.id, displayName: 'Synthetic Person', role: person.role, grants: person.granted ? [{ sourceId: 'demo', viewSensitive: false }] : [], grantsVersion: 0 });
+const roles = createRolePolicy();
+const policy: PolicyProvider = {
+  authorizeSource: (request) => roles.authorizeSource(request),
+  decidePerson: (request) => (unreadablePolicy ? Promise.reject(new Error('lookup failed')) : (roles.decidePerson?.(request) ?? Promise.reject(new Error('no decision')))),
+};
+const answer = (call: ExecuteCall): Promise<ExecuteOutcome> | undefined => (heldReads !== undefined && call.templateId === 'entity-load-many' ? heldReads.then(() => ({ status: 'rows', rows: [] })) : undefined);
+
+const start = (options: DeliveryRigOptions = {}) => startDeliveryRig({ sink: { record: async () => undefined } }, { principals: { resolve: async () => principal() }, policy, answer, ...options });
 
 let rig: DeliveryRig;
 beforeAll(async () => {
-  const roles = createRolePolicy();
-  rig = await startDeliveryRig(
-    { sink: { record: async () => undefined } },
-    {
-      agent: true,
-      principals: { resolve: async () => principal() },
-      policy: { authorizeSource: (request) => roles.authorizeSource(request), decidePerson: (request) => (unreadablePolicy ? Promise.reject(new Error('lookup failed')) : roles.decidePerson?.(request) ?? Promise.reject(new Error('no decision'))) },
-    },
-  );
+  rig = await start({ agent: true });
 });
 afterAll(async () => {
   await rig.stop();
@@ -31,25 +47,38 @@ beforeEach(() => {
   person.role = 'investigator';
   person.granted = true;
   unreadablePolicy = false;
+  heldReads = undefined;
 });
 
-/** What a call did beyond its answer: the calls of the provider, the reads of the source, the stored runs and the audit events. */
-function marks() {
-  const before = { model: rig.stub.bodies.length, reads: rig.executor.calls.length, runs: rig.askRuns.length, events: rig.events.length };
-  return () => ({ model: rig.stub.bodies.length - before.model, reads: rig.executor.calls.length - before.reads, runs: rig.askRuns.length - before.runs, events: rig.events.slice(before.events) });
+function marks(of: DeliveryRig = rig) {
+  const before = { model: of.stub.bodies.length, reads: of.executor.calls.length, runs: of.askRuns.length, lists: of.savedListCalls.length, events: of.events.length };
+  return () => ({ model: of.stub.bodies.length - before.model, reads: of.executor.calls.length - before.reads, runs: of.askRuns.length - before.runs, lists: of.savedListCalls.length - before.lists, events: of.events.slice(before.events) });
 }
 
-async function expectRefused(call: () => Promise<{ statusCode: number; json: () => unknown }>): Promise<void> {
-  const since = marks();
+const NOTHING = { model: 0, reads: 0, runs: 0, lists: 0 };
+
+async function expectRefused(call: () => Promise<Answer>, of: DeliveryRig = rig): Promise<void> {
+  const since = marks(of);
   const response = await call();
   expect(response.statusCode).toBe(403);
   expect(response.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'role-not-allowed' } } });
+  const { traceId } = errorResponseSchema.parse(response.json()).error;
   const { events, ...done } = since();
-  expect(done).toEqual({ model: 0, reads: 0, runs: 0 });
-  expect(events).toEqual([expect.objectContaining({ actorId: person.id, actorRole: 'viewer', action: 'ai.route_refused', result: 'denied', detail: { reason: 'role-not-allowed' } })]);
+  expect(done).toEqual(NOTHING);
+  expect(events).toEqual([{ actorId: person.id, actorRole: 'viewer', action: 'ai.route_refused', result: 'denied', traceId, detail: { reason: 'role-not-allowed' } }]);
 }
 
-const continueBody = { sourceId: 'demo', intent: 'widgetById', entities: { id: 'W-1' }, continueToken: 'a-token' };
+const CLASSIFY_HEAVY = '{"intent":"sharedGadget","entities":{"id":"W-1"}}';
+
+async function heavyContinuation(): Promise<Record<string, unknown>> {
+  rig.stub.script(CLASSIFY_HEAVY);
+  const stopped = askAnswerSchema.parse((await rig.ask('Which widgets share a gadget with W-1?')).json());
+  const continueToken = 'answered' in stopped ? stopped.answered.continueToken : undefined;
+  if (continueToken === undefined) throw new Error('the question was not stopped');
+  return { sourceId: 'demo', intent: 'sharedGadget', entities: { id: 'W-1' }, continueToken };
+}
+
+const anyContinuation = { sourceId: 'demo', intent: 'widgetById', entities: { id: 'W-1' }, continueToken: 'a-token' };
 
 describe('Ask and a role that may not use AI features', () => {
   it('answers an Investigator, so the refusals below are the role and nothing else', async () => {
@@ -60,10 +89,9 @@ describe('Ask and a role that may not use AI features', () => {
     expect(since().model).toBeGreaterThan(0);
   });
 
-  it.each(['administrator', 'investigator'] as const)('lets the %s continue an answer as before', async (role) => {
+  it.each(['administrator', 'investigator'] as const)('lets the %s continue a heavy answer as before', async (role) => {
     person.role = role;
-    const response = await rig.post('/v1/ask/continue', continueBody);
-    expect(response.json()).not.toMatchObject({ error: { code: 'ACCESS_DENIED' } });
+    expect((await rig.post('/v1/ask/continue', await heavyContinuation())).statusCode).toBe(200);
   });
 
   it('refuses a Viewer a question before the provider or the source is reached, and records it as denied', async () => {
@@ -71,9 +99,10 @@ describe('Ask and a role that may not use AI features', () => {
     await expectRefused(() => rig.ask('Which widget is W-1?'));
   });
 
-  it('refuses a Viewer a continued answer the same way', async () => {
+  it('refuses a Viewer a continued answer the same way, one whose token was made before the role changed included', async () => {
+    const made = await heavyContinuation();
     person.role = 'viewer';
-    await expectRefused(() => rig.post('/v1/ask/continue', continueBody));
+    await expectRefused(() => rig.post('/v1/ask/continue', made));
   });
 
   it.each(['/v1/ask', '/v1/ask/continue'])('refuses a Viewer at %s before the body is judged', async (url) => {
@@ -81,12 +110,26 @@ describe('Ask and a role that may not use AI features', () => {
     await expectRefused(() => rig.post(url, { nothing: 'that fits' }));
   });
 
+  it('refuses a Viewer without a grant for the source both routes', async () => {
+    person.role = 'viewer';
+    person.granted = false;
+    await expectRefused(() => rig.ask('Which widget is W-1?'));
+    await expectRefused(() => rig.post('/v1/ask/continue', anyContinuation));
+  });
+
   it('runs nothing when the person cannot be judged', async () => {
     unreadablePolicy = true;
     const since = marks();
     const response = await rig.ask('Which widget is W-1?');
     expect(response.statusCode).toBe(500);
-    expect(since()).toMatchObject({ model: 0, reads: 0, runs: 0 });
+    expect(since()).toMatchObject(NOTHING);
+  });
+
+  it('answers a Viewer what the deployment offers, which is no AI feature', async () => {
+    person.role = 'viewer';
+    const since = marks();
+    expect((await rig.get('/v1/ai/status')).statusCode).toBe(200);
+    expect(since()).toEqual({ ...NOTHING, events: [] });
   });
 });
 
@@ -112,7 +155,23 @@ describe('the AI case summary and a role that may not use AI features', () => {
     person.role = 'viewer';
     person.granted = false;
     await expectRefused(() => rig.summary());
+    await expectRefused(() => rig.copy('a-token', 1));
     await expectRefused(() => rig.get(rig.notesUrl));
+  });
+
+  it('leaves the notes as they were when it refuses the copy of a draft made before the role changed', async () => {
+    rig.stub.script(SUMMARY);
+    const drafted = summaryResponseSchema.parse((await rig.summary()).json());
+    if (drafted.status !== 'ok') throw new Error('the summary was not drafted');
+    const before = (await rig.get(rig.notesUrl)).json();
+    const { version } = investigationResponseSchema.parse((await rig.get(`/v1/investigations/${rig.investigationId}`)).json()).investigation;
+    person.role = 'viewer';
+    await expectRefused(() => rig.copy(drafted.summaryToken, version));
+    person.role = 'investigator';
+    expect((await rig.get(rig.notesUrl)).json()).toEqual(before);
+    // the same copy by one who may does change them, so their staying the same was the refusal
+    expect((await rig.copy(drafted.summaryToken, version)).statusCode).toBe(200);
+    expect((await rig.get(rig.notesUrl)).json()).not.toEqual(before);
   });
 
   it('does not replay a stored draft to a person whose role changed', async () => {
@@ -124,13 +183,25 @@ describe('the AI case summary and a role that may not use AI features', () => {
   });
 });
 
+const threadTurns = async (): Promise<number> => assistantThreadResponseSchema.parse((await rig.get(rig.threadUrl)).json()).turns.length;
+
+// the records of a turn are written behind its answer
+async function turnStored(): Promise<void> {
+  for (let wait = 0; wait < 200; wait += 1) {
+    if ((await threadTurns()) > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('the turn was not stored');
+}
+
 describe('the Assistant and a role that may not use AI features', () => {
   const screeningUrl = () => `/v1/investigations/${rig.investigationId}/screenings/${randomUUID()}`;
-  const calls: ReadonlyArray<readonly [string, () => Promise<{ statusCode: number; json: () => unknown }>]> = [
+  const calls: readonly Call[] = [
     ['a turn', () => rig.turn('What is in view?')],
     ['a streamed turn', () => rig.turn('What is in view?', {}, true)],
     ['a turn that fits no schema', () => rig.post('/v1/assistant/turns', { nothing: 'that fits' })],
     ['the read of a thread', () => rig.get(rig.threadUrl)],
+    ['the read of a thread at a path that fits no schema', () => rig.get('/v1/assistant/investigations/not-an-id/thread')],
     ['the clear of a thread', () => rig.post(`${rig.threadUrl}/clear`, {})],
     ['the list of chats', () => rig.get('/v1/assistant/threads')],
     ['the list of chats with a query that fits no schema', () => rig.get('/v1/assistant/threads?q=x&nothing=here')],
@@ -149,20 +220,22 @@ describe('the Assistant and a role that may not use AI features', () => {
     await expectRefused(call);
   });
 
-  it('answers an Administrator and an Investigator as before', async () => {
-    for (const role of ['investigator', 'administrator'] as const) {
-      person.role = role;
-      expect((await rig.get(rig.threadUrl)).statusCode).toBe(200);
-      expect((await rig.get('/v1/assistant/threads')).statusCode).toBe(200);
-      expect((await rig.post('/v1/assistant/threads/lookup', { investigationIds: [rig.investigationId] })).statusCode).toBe(200);
-      expect((await rig.get(screeningUrl())).statusCode).toBe(404);
-    }
+  it.each(['administrator', 'investigator'] as const)('answers the %s a turn, the thread, the chats and the clear as before', async (role) => {
+    person.role = role;
+    rig.stub.script('{"route":"refuse"}');
+    expect((await rig.turn('What is in view?')).statusCode).toBe(200);
+    await turnStored();
+    expect((await rig.get('/v1/assistant/threads')).statusCode).toBe(200);
+    expect((await rig.post('/v1/assistant/threads/lookup', { investigationIds: [rig.investigationId] })).statusCode).toBe(200);
+    expect((await rig.get(screeningUrl())).statusCode).toBe(404);
+    expect((await rig.post(`${rig.threadUrl}/clear`, {})).statusCode).toBe(200);
+    expect(await threadTurns()).toBe(0);
   });
 
   it('keeps the chat of a person it refuses as it was', async () => {
     rig.stub.script('{"route":"refuse"}');
     await rig.turn('What is in view?');
-    await rig.threadWritten(1);
+    await turnStored();
     const before = (await rig.get(rig.threadUrl)).json();
     person.role = 'viewer';
     await expectRefused(() => rig.post(`${rig.threadUrl}/clear`, {}));
@@ -171,48 +244,155 @@ describe('the Assistant and a role that may not use AI features', () => {
   });
 });
 
-describe('the agent and a role that may not use AI features', () => {
-  const run = randomUUID();
-  const runs = () => `/v1/agent/investigations/${rig.investigationId}/runs`;
-  const start = (key: string) => rig.post(runs(), { sourceId: 'demo', selection: [entityViewKey({ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' })] }, { 'idempotency-key': key });
-  const calls: ReadonlyArray<readonly [string, () => Promise<{ statusCode: number; json: () => unknown }>]> = [
-    ['the plan', () => rig.get('/v1/agent/plan')],
-    ['a run start', () => start(`agent-start-${randomUUID()}`)],
-    ['a run start that fits no schema', () => rig.post(runs(), { nothing: 'that fits' })],
-    ['the status of a run', () => rig.get(`${runs()}/${run}`)],
-    ['the result of a run', () => rig.get(`${runs()}/${run}/result`)],
-    ['the waiting step of a run', () => rig.get(`${runs()}/${run}/continuation`)],
-    ['a decision on a waiting step', () => rig.post(`${runs()}/${run}/continuation`, {})],
-    ['the cancel of a run', () => rig.post(`${runs()}/${run}/cancel`, {})],
-    ['the checked list of a run', () => rig.get(`${runs()}/${run}/checked-list`)],
-    ['the save of a checked list', () => rig.post(`/v1/investigations/${rig.investigationId}/checked-lists`, { runId: run })],
-    ['the saved checked list', () => rig.get(`/v1/investigations/${rig.investigationId}/checked-list`)],
-  ];
+const runsUrl = (of: DeliveryRig) => `/v1/agent/investigations/${of.investigationId}/runs`;
+const startRun = (of: DeliveryRig, key: string) => of.post(runsUrl(of), { sourceId: 'demo', selection: [entityViewKey({ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' })] }, { 'idempotency-key': key });
+const stateOf = async (runId: string): Promise<string> => agentRunStatusResponseSchema.parse((await rig.get(`${runsUrl(rig)}/${runId}`)).json()).state;
+const runIdOf = (response: Answer): string => agentRunStartResponseSchema.parse(response.json()).runId;
 
-  it.each(calls)('refuses a Viewer %s, and changes no run', async (_label, call) => {
+async function ended(runId: string): Promise<string> {
+  for (let wait = 0; wait < 500; wait += 1) {
+    const state = await stateOf(runId);
+    if (state !== 'running') return state;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('the run did not end');
+}
+
+const agentCalls = (runId: () => string): readonly Call[] => [
+  ['the plan', () => rig.get('/v1/agent/plan')],
+  ['a run start', () => startRun(rig, `agent-start-${randomUUID()}`)],
+  ['a run start that fits no schema', () => rig.post(runsUrl(rig), { nothing: 'that fits' })],
+  ['the status of a run', () => rig.get(`${runsUrl(rig)}/${runId()}`)],
+  ['the result of a run', () => rig.get(`${runsUrl(rig)}/${runId()}/result`)],
+  ['the waiting step of a run', () => rig.get(`${runsUrl(rig)}/${runId()}/continuation`)],
+  ['a decision on a waiting step', () => rig.post(`${runsUrl(rig)}/${runId()}/continuation`, {})],
+  ['the cancel of a run', () => rig.post(`${runsUrl(rig)}/${runId()}/cancel`, {})],
+  ['the checked list of a run', () => rig.get(`${runsUrl(rig)}/${runId()}/checked-list`)],
+  ['the save of a checked list', () => rig.post(`/v1/investigations/${rig.investigationId}/checked-lists`, { runId: runId() })],
+  ['the saved checked list', () => rig.get(`/v1/investigations/${rig.investigationId}/checked-list`)],
+];
+
+describe('the agent and a role that may not use AI features', () => {
+  let finished = '';
+  beforeAll(async () => {
+    person.role = 'investigator';
+    person.granted = true;
+    finished = runIdOf(await startRun(rig, `agent-start-${randomUUID()}`));
+    await ended(finished);
+  });
+  const held = () => structuredClone([...rig.agentRuns.rows.entries()]);
+
+  it.each(agentCalls(() => finished))('refuses a Viewer %s, and changes no run', async (_label, call) => {
     person.role = 'viewer';
-    const held = rig.agentRuns.rows.size;
+    const before = held();
     await expectRefused(call);
-    expect(rig.agentRuns.rows.size).toBe(held);
+    expect(held()).toEqual(before);
   });
 
-  it.each(calls)('refuses a Viewer without a grant for the source %s', async (_label, call) => {
+  it.each(agentCalls(() => finished))('refuses a Viewer without a grant for the source %s', async (_label, call) => {
     person.role = 'viewer';
     person.granted = false;
     await expectRefused(call);
   });
 
-  it('does not replay a stored run start to a person whose role changed', async () => {
-    const key = `agent-start-${randomUUID()}`;
-    const first = await start(key);
-    expect(first.statusCode).toBe(200);
-    person.role = 'viewer';
-    await expectRefused(() => start(key));
+  it.each(['administrator', 'investigator'] as const)('does not refuse the %s any of them', async (role) => {
+    person.role = role;
+    for (const [label, call] of agentCalls(() => finished)) expect((await call()).statusCode, label).not.toBe(403);
+    // a person has one run at a time: the one started above ends before the next test starts another
+    for (const runId of rig.agentRuns.rows.keys()) await ended(runId);
+    expect((await rig.get(`${runsUrl(rig)}/${finished}`)).statusCode).toBe(200);
   });
 
-  it.each(['administrator', 'investigator'] as const)('answers the %s as before', async (role) => {
-    person.role = role;
-    expect((await rig.get('/v1/agent/plan')).statusCode).toBe(200);
-    expect((await rig.get(`${runs()}/${run}`)).statusCode).toBe(404);
+  it('leaves a run that is going to go on when it refuses its cancel', async () => {
+    let release: () => void = () => undefined;
+    heldReads = new Promise<void>((resolve) => (release = resolve));
+    const before = rig.executor.calls.length;
+    const started = await startRun(rig, `agent-start-${randomUUID()}`);
+    expect(started.statusCode).toBe(200);
+    const runId = runIdOf(started);
+    for (let wait = 0; wait < 500 && rig.executor.calls.length === before; wait += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    person.role = 'viewer';
+    await expectRefused(() => rig.post(`${runsUrl(rig)}/${runId}/cancel`, {}));
+    person.role = 'investigator';
+    expect(await stateOf(runId)).toBe('running');
+    release();
+    expect(await ended(runId)).not.toBe('cancelled');
+  });
+
+  it('does not replay a stored run start to a person whose role changed', async () => {
+    const key = `agent-start-${randomUUID()}`;
+    const first = await startRun(rig, key);
+    expect(first.statusCode).toBe(200);
+    await ended(runIdOf(first));
+    person.role = 'viewer';
+    await expectRefused(async () => {
+      const again = await startRun(rig, key);
+      expect(again.headers['idempotent-replay']).toBeUndefined();
+      expect(again.body).not.toContain('runId');
+      return again;
+    });
+  });
+
+  it('tells a Viewer nothing of a saved checked list in the investigation, and reads no list for it', async () => {
+    const url = `/v1/investigations/${rig.investigationId}`;
+    expect((await rig.get(url)).json()).toMatchObject({ savedCheckedList: true });
+    person.role = 'viewer';
+    const since = marks();
+    const read = await rig.get(url);
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).not.toHaveProperty('savedCheckedList');
+    expect(since().lists).toBe(0);
+  });
+});
+
+describe('a deployment with the agent off and features switched off, and a role that may not use AI features', () => {
+  let off: DeliveryRig;
+  beforeAll(async () => {
+    off = await start({ features: { ask: true, summary: false, assistant: false } });
+  });
+  afterAll(async () => {
+    await off.stop();
+  });
+
+  const calls: readonly Call[] = [
+    ['the saved checked list', () => off.get(`/v1/investigations/${off.investigationId}/checked-list`)],
+    ['a draft of the summary, which is off', () => off.summary()],
+    ['the notes of the summary, which is off', () => off.get(off.notesUrl)],
+    ['a turn of the Assistant, which is off', () => off.turn('What is in view?')],
+    ['the chats of the Assistant, which is off', () => off.get('/v1/assistant/threads')],
+  ];
+
+  it.each(calls)('refuses a Viewer %s, for the role before the switch', async (_label, call) => {
+    person.role = 'viewer';
+    await expectRefused(call, off);
+  });
+
+  it('answers an Investigator for the switch, and reads the saved list', async () => {
+    const since = marks(off);
+    expect(errorResponseSchema.parse((await off.summary()).json()).error.details).toEqual({ reason: 'ai-off' });
+    expect((await off.get(`/v1/investigations/${off.investigationId}/checked-list`)).statusCode).toBe(404);
+    expect(since().lists).toBeGreaterThan(0);
+  });
+});
+
+describe('a refusal whose event cannot be stored', () => {
+  it('is still refused with nothing read or sent, and the event is counted as failed', async () => {
+    const tried: AuditEvent[] = [];
+    const queue = createAuditQueue({
+      sinks: [{ name: 'store', sink: { record: (event) => (tried.push(event), Promise.reject(new Error('the store is down'))) } }],
+      settings: { queueSize: 10, retryLimit: 0, retryWaitMs: 1, writeTimeoutMs: 1000 },
+      logger: { warn: () => undefined },
+    });
+    const failing = await start({ auditMember: queue.sink });
+    person.role = 'viewer';
+    const before = queue.counts().failed;
+    const since = marks(failing);
+    const response = await failing.ask('Which widget is W-1?');
+    expect(response.statusCode).toBe(403);
+    expect(since()).toMatchObject(NOTHING);
+    for (let wait = 0; wait < 200 && queue.counts().failed === before; wait += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(queue.counts().failed).toBe(before + 1);
+    expect(tried.map((event) => event.action)).toContain('ai.route_refused');
+    await failing.stop();
   });
 });

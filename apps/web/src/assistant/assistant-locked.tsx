@@ -4,7 +4,6 @@ import { PageHeading } from '../shell/page-heading.js';
 import { PageFrame } from '../shell/page-shell.js';
 import { ASSISTANT_COPY } from './copy.js';
 
-/** What the Assistant's page shows a person whose role may not use AI features (frame N4): why, whom to ask and the way back. */
 export function AssistantLockedPage() {
   return (
     <PageFrame>

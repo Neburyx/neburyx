@@ -81,12 +81,13 @@ interface Drawn {
 type Answer = AgentCallResult<SavedCheckedListResponse> | Promise<AgentCallResult<SavedCheckedListResponse>>;
 
 /** `known` is what the read of the investigation said of a saved list; by default, that there is one. */
-function draw(answers: readonly Answer[], status: 'open' | 'closed' = 'closed', agentAvailable = true, known = true, person = me()): Drawn {
+function draw(answers: readonly Answer[], status: 'open' | 'closed' = 'closed', agentAvailable = true, known = true, person = me(), getMe?: ApiClient['getMe']): Drawn {
   const reads: string[] = [];
   const starts: number[] = [];
   const base = clientWith({ me: person, aiStatus: { ...aiStatus({}), agent: agentAvailable ? { available: true } : { available: false, reason: 'switched off' } } });
   const client: ApiClient = {
     ...base,
+    ...(getMe === undefined ? {} : { getMe }),
     getAgentPlan: async () => ({ ok: true, value: PLAN }),
     startAgentRun: async () => {
       starts.push(1);
@@ -433,6 +434,16 @@ describe('the header entries of the agent for a person whose role may not use AI
     expect(drawn.state.presentation.view.getState().agentOpen).toBe(false);
     expect(entry()).toBeNull();
     expect(drawn.starts).toEqual([]);
+    expect(drawn.reads).toEqual([]);
+  });
+
+  it.each([
+    ['has not answered', () => new Promise<never>(() => undefined)],
+    ['cannot be read', async () => ({ ok: false as const, failure: { code: 'NETWORK_UNAVAILABLE' as const } })],
+  ])('draws neither entry and reads nothing while who the person is %s', async (_label, getMe) => {
+    const drawn = draw([savedOf()], 'open', true, true, me(), getMe);
+    await act(settle);
+    expect(screen.queryByRole('button')).toBeNull();
     expect(drawn.reads).toEqual([]);
   });
 

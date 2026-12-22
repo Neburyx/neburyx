@@ -2375,6 +2375,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR, also when what the person may do cannot be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
