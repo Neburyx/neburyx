@@ -1,6 +1,6 @@
 import { DEEP_LINK_ROUTE } from './investigations/deep-link.js';
 import { shownTitleOf } from './cut/cut-label.js';
-import { purgeOnMaskChange } from './api/purge-on-mask-change.js';
+import { purgeOnMaskChange, purgeWhenUnsavedLeft } from './api/purge-on-mask-change.js';
 import { Link, Outlet, type RouteObject } from 'react-router';
 import type { ApiClient } from './api/client.js';
 import { ProfileProvider } from './canvas/profile-context.js';
@@ -124,11 +124,13 @@ export function appRoutes(client: ApiClient, state: ClientState, banner?: Banner
           timeoutOf: (sourceId) => sourceItems().find((source) => source.id === sourceId)?.timeoutMs,
         });
   const reads = withoutReadsWhileSourceChanged(withoutUnmappedReads(client, state), state);
-  const previews = createPreviewStore(reads, person, report, tracker);
-  const derived = createDerivedStore(reads, state, person, () => String(workspaceOf(state.investigation.getState())));
-  const entityReads = createEntityReadStore(reads, person, () => String(workspaceOf(state.investigation.getState())));
-  const edgeReads = createEdgeReadStore(reads, person, () => String(workspaceOf(state.investigation.getState())));
+  const workspace = (): string => String(workspaceOf(state.investigation.getState()));
+  const previews = createPreviewStore(reads, person, report, tracker, workspace);
+  const derived = createDerivedStore(reads, state, person, workspace);
+  const entityReads = createEntityReadStore(reads, person, workspace);
+  const edgeReads = createEdgeReadStore(reads, person, workspace);
   dropReadsOnNewEpoch(state, edgeReads);
+  purgeWhenUnsavedLeft(state, [derived, entityReads]);
   const coverage = createCoverageStore(reads, person, report);
   purgeOnMaskChange(state, [previews, derived, entityReads, coverage, { clear: () => banner?.clear() }]);
   bindMaskFloor(state, client, shellData);

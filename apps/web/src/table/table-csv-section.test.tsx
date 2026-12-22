@@ -65,6 +65,18 @@ afterEach(() => {
 });
 
 describe('Copy table as CSV in the menu', () => {
+  it('says nothing of a copy that answers after another workspace took its place', async () => {
+    let answer: () => void = () => undefined;
+    vi.stubGlobal('navigator', { clipboard: { writeText: () => new Promise<void>((done) => (answer = done)) } });
+    draw(state, fakeClient({}));
+    fireEvent.click(screen.getByRole('button', { name: /Copy table as CSV/ }));
+    act(() => state.bindSource('source-b'));
+    answer();
+    await settle();
+    expect(said()).toBe('');
+    expect(messages()).toEqual([]);
+  });
+
   it('puts the listed table on the clipboard, says what was copied, and goes back after 4 s, the focus staying on the action throughout', async () => {
     vi.useFakeTimers();
     const writeText = vi.fn((_text: string) => Promise.resolve());

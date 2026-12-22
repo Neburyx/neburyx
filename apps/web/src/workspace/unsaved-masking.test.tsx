@@ -38,3 +38,16 @@ describe('turning masking on in an unsaved workspace', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeDefined();
   });
 });
+
+describe('an entity with no display title', () => {
+  it('is named by its kind in the header, never by its reference', async () => {
+    const blank = { ...nodeOf('source-a', 'kind-a', 'k1:opaque-reference'), display: { title: '', type: 'kind-a' } };
+    const { client } = knowing([], { getMe: async () => ({ ok: true, value: me({ capabilities: ['explore'] }) }), getSources: async () => ({ ok: true, value: { items: [source('source-a')], nextCursor: null } }), lookupEntity: async () => ({ ok: true, value: blank }) });
+    const state = createClientState();
+    await openEntity(client, state, { sourceId: 'source-a', entity: blank.ref }, { principalId: 'principal-1', mask: false, viewOnly: true });
+    renderApp('/explore', client, state);
+    const heading = await screen.findByRole('heading', { level: 1 });
+    expect(heading.textContent).not.toContain('opaque-reference');
+    expect(heading.textContent).not.toBe('');
+  });
+});

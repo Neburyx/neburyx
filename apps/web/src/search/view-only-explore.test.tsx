@@ -10,6 +10,8 @@ import { StateError } from '../state/errors.js';
 import { workspaceOf } from '../state/investigation-state.js';
 import { elementKey } from '../state/keys.js';
 import { me, renderApp, source } from '../test-utils.js';
+import { registerBuiltInSlots } from '../workspace/built-in-slots.js';
+import { createSlotRegistry } from '../workspace/slots.js';
 
 const CONTEXT = { principalId: 'principal-1', mask: false, viewOnly: true };
 const FIRST = nodeOf('source-a', 'kind-a', 'A-1');
@@ -75,7 +77,9 @@ describe('the bare workspace of a person who can save nothing', () => {
     const { client } = knowing([], { getMe: async () => ({ ok: true, value: me({ capabilities }) }), getSources: async () => ({ ok: true, value: { items: [source('source-a')], nextCursor: null } }) });
     const state = createClientState();
     state.bindSource('source-a');
-    renderApp('/explore', client, state);
+    const slots = createSlotRegistry();
+    registerBuiltInSlots(slots);
+    renderApp('/explore', client, state, slots);
     await screen.findByRole('heading', { level: 1, name: 'No investigation open' });
   };
 
@@ -84,8 +88,17 @@ describe('the bare workspace of a person who can save nothing', () => {
     expect(await screen.findByText('Your changes are not saved.')).toBeDefined();
   });
 
+  it('shows Save and Views switched off, and the pill', async () => {
+    await at(['explore']);
+    expect(await screen.findByText('Not saved · Viewer')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: /^Views/ })).toHaveProperty('disabled', true);
+  });
+
   it('says nothing of the kind to a person who can save', async () => {
     await at(['explore', 'save', 'export']);
     expect(screen.queryByText('Your changes are not saved.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Views/ })).toBeNull();
   });
 });

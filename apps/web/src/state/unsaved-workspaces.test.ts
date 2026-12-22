@@ -2,6 +2,9 @@ import type { ExpandResponse, GraphNode } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import type { ApiResult } from '../api/client.js';
 import { createExpandStore } from '../api/expand-store.js';
+import { createPreviewStore } from '../api/preview-store.js';
+import { purgeWhenUnsavedLeft } from '../api/purge-on-mask-change.js';
+import { createEntityReadStore } from '../inspector/entity-read.js';
 import { fakeClient } from '../api/fake-client.js';
 import { createBannerController } from '../banner/banner-controller.js';
 import { bindBannerToInvestigation } from '../banner/bind-investigation.js';
@@ -9,6 +12,7 @@ import { openEntity } from '../investigations/open-flow.js';
 import { investigationOf, knowing, nodeOf, openedOf } from '../investigations/test-data.js';
 import { createClientState, type ClientState } from './client-state.js';
 import { elementKey } from './keys.js';
+import { workspaceOf } from './investigation-state.js';
 
 const SOURCE = 'source-a';
 const VIEWER = { principalId: 'principal-1', mask: false, viewOnly: true };
@@ -67,6 +71,62 @@ describe('one unsaved workspace after another on the same source', () => {
     expect(state.resume(saved.investigation.id, false)).toBe('resumed');
     expect(held(state)).toEqual(['A-9']);
     expect(state.server.getState().results.size).toBe(1);
+  });
+});
+
+describe('a request made in a workspace that was left', () => {
+  const unavailable = { ok: false as const, failure: { code: 'SOURCE_UNAVAILABLE' as const, message: 'x', retryable: true, traceId: 't' } };
+  const at = (state: ClientState) => () => String(workspaceOf(state.investigation.getState()));
+
+  it('sends nothing when the retry of its failed expansion is pressed afterwards', async () => {
+    let sent = 0;
+    const client = fakeClient({ lookupEntity: lookup, expandNeighbors: async () => ((sent += 1), unavailable) });
+    const state = createClientState();
+    await open(client, state, 'A-1');
+    const retries: (() => void)[] = [];
+    const store = createExpandStore(client, state, () => 'principal-1', (_failure, _sourceId, retry) => (retries.push(retry), true));
+    await store.expand(entity('A-1').ref, ['kind-a']);
+    await open(client, state, 'A-2');
+    retries[0]?.();
+    await Promise.resolve();
+    expect(sent).toBe(1);
+    expect(held(state)).toEqual(['A-2']);
+  });
+
+  it('shows no failure of its preview over the next one, and its retry does nothing', async () => {
+    let answer: () => void = () => undefined;
+    let sent = 0;
+    const client = fakeClient({ lookupEntity: lookup, previewExpansion: () => ((sent += 1), new Promise((resolve) => (answer = () => resolve(unavailable)))) });
+    const state = createClientState();
+    await open(client, state, 'A-1');
+    const retries: (() => void)[] = [];
+    const store = createPreviewStore(client, () => 'principal-1', (_failure, _sourceId, retry) => (retries.push(retry), true), undefined, at(state));
+    store.forNode(entity('A-1').ref, false);
+    await open(client, state, 'A-2');
+    answer();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(retries).toEqual([]);
+    store.forNode(entity('A-2').ref, false);
+    answer();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(retries).toHaveLength(1);
+    await open(client, state, 'A-3');
+    retries[0]?.();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(sent).toBe(2);
+  });
+
+  it('keeps none of its reads once an unsaved workspace is left', async () => {
+    const client = fakeClient({ lookupEntity: lookup, getEntity: async (ref) => ({ ok: true, value: entity(ref.stableId) }) });
+    const state = createClientState();
+    await open(client, state, 'A-1');
+    const reads = createEntityReadStore(client, () => 'principal-1', at(state));
+    purgeWhenUnsavedLeft(state, [reads]);
+    const read = reads.forEntity(entity('A-1').ref, false);
+    await new Promise((done) => setTimeout(done, 0));
+    expect(read.getState().phase).toBe('ready');
+    await open(client, state, 'A-1');
+    expect(read.getState().phase).toBe('idle');
   });
 });
 

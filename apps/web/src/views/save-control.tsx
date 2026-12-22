@@ -9,14 +9,23 @@ import { SaveDialog } from './save-dialog.js';
 
 /** The Save control of the header: it opens the Save investigation dialog, and the focus returns to it when the dialog closes. */
 export function SaveControl() {
-  const record = useStoreSelector(useClientState().investigation, (current) => current.record);
+  const state = useClientState();
+  const record = useStoreSelector(state.investigation, (current) => current.record);
+  const sourceBound = useStoreSelector(state.investigation, (current) => current.sourceId !== null);
   const shown = record !== null;
   const readOnly = record?.readOnly === true;
   const viewOnly = useViewOnlyWhenProvided();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const reasonId = useId();
-  if (!shown) return null;
+  // a person who can save nothing is shown the control in a workspace of no investigation too, and it is off
+  if (!shown) {
+    return viewOnly && sourceBound ? (
+      <button type="button" className="primary header-save" disabled>
+        {SAVE_CONTROL}
+      </button>
+    ) : null;
+  }
   // a changed source is the cause an operator must act on, so it is the reason given before a closed or archived status
   const sourceChanged = isSourceChanged(record.sourceState);
   const locked = readOnly || viewOnly;

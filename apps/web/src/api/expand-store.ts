@@ -228,10 +228,11 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
     return keepers;
   };
   // the record is cleared the moment the epoch changes, so it is not there when the epoch comes back
-  const maskOfEpoch = (epoch: string): unknown => {
+  const partsOf = (epoch: string): readonly unknown[] => {
     const parsed: unknown = JSON.parse(epoch);
-    return Array.isArray(parsed) ? parsed[1] : undefined;
+    return Array.isArray(parsed) ? parsed : [];
   };
+  const maskOfEpoch = (epoch: string): unknown => partsOf(epoch)[1];
   state.mask.subscribe(() => {
     recordOf();
     // what a page of the other setting left, cursors included, is dropped and not only left unread
@@ -240,7 +241,18 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
     for (const key of [...chains.keys()]) if (maskOfEpoch(key.slice(0, key.indexOf('|'))) !== mask) chains.delete(key);
     last.clear();
   });
-  state.investigation.subscribe(() => recordOf());
+  let shown = state.investigation.getState();
+  state.investigation.subscribe(() => {
+    recordOf();
+    const next = state.investigation.getState();
+    const left = shown;
+    shown = next;
+    if (left.id !== null || workspaceOf(next) === workspaceOf(left)) return;
+    const ofLeft = (epoch: string): boolean => partsOf(epoch)[0] === workspaceOf(left);
+    store.setState(new Map([...store.getState()].filter(([, held]) => !ofLeft(held.epoch))));
+    for (const key of [...chains.keys()]) if (ofLeft(key.slice(0, key.indexOf('|')))) chains.delete(key);
+    last.clear();
+  });
   const holds = (record: Keepers, nodeKey: string): boolean => {
     const own = record.of.get(nodeKey);
     return own !== undefined && own.nodes.size + own.edges.size > 0;
@@ -454,9 +466,9 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
     controllers.get(nodeKey)?.abort();
     const controller = new AbortController();
     controllers.set(nodeKey, controller);
-    // a banner's Retry made before a collapse of the node does not outlive it
+    // a banner's Retry made before a collapse of the node, or in another workspace, does not outlive it
     const collapsedAt = collapses.get(nodeKey) ?? 0;
-    const stillMine = (): boolean => (collapses.get(nodeKey) ?? 0) === collapsedAt;
+    const stillMine = (): boolean => (collapses.get(nodeKey) ?? 0) === collapsedAt && epochOf() === epoch;
     const tracked = tracker?.begin({ kind: requestKindOf(action), ref, cancel: () => controller.abort(), again: () => (stillMine() ? void run(ref, action) : undefined) });
     let result;
     try {

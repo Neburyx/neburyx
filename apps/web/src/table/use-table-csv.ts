@@ -6,7 +6,7 @@ import { keyAfter, newExportKey } from '../exports/export-attempt.js';
 import { showDownloadRefused, showDownloadSourceChanged } from '../exports/refused-banner.js';
 import { saveFile } from '../exports/save-file.js';
 import type { ClientState } from '../state/client-state.js';
-import { exportBlockedOf } from '../state/investigation-state.js';
+import { workspaceOf, exportBlockedOf } from '../state/investigation-state.js';
 import { createStore, useStoreSelector, type Store } from '../state/store.js';
 import type { CopyState, ExportState } from './csv-actions.js';
 import { exportFailureOf } from './csv-failure.js';
@@ -26,6 +26,7 @@ interface ReadyFile {
 /** The copy and export of the open investigation's table: kept while the menu is closed, so the ready file is offered again when it opens. */
 export interface TableCsvState {
   readonly investigationId: string | null;
+  readonly workspace: string | number;
   readonly copy: CopyState;
   readonly exporting: ExportState;
   readonly ready: ReadyFile | undefined;
@@ -44,7 +45,7 @@ export interface TableCsvState {
 }
 
 const IDLE = { kind: 'idle' } as const;
-const initial = (investigationId: string | null): TableCsvState => ({ investigationId, copy: IDLE, exporting: IDLE, ready: undefined, key: newExportKey(), attempt: 0, sentMasked: false, lastTab: 'entities', exportOnOpen: false, said: { text: '', count: 0 } });
+const initial = (investigationId: string | null, workspace: string | number): TableCsvState => ({ investigationId, workspace, copy: IDLE, exporting: IDLE, ready: undefined, key: newExportKey(), attempt: 0, sentMasked: false, lastTab: 'entities', exportOnOpen: false, said: { text: '', count: 0 } });
 
 const stores = new WeakMap<ClientState, Store<TableCsvState>>();
 
@@ -52,7 +53,7 @@ const stores = new WeakMap<ClientState, Store<TableCsvState>>();
 export function tableCsvStore(state: ClientState): Store<TableCsvState> {
   const held = stores.get(state);
   if (held !== undefined) return held;
-  const made = createStore(initial(state.investigation.getState().id));
+  const made = createStore(initial(state.investigation.getState().id, workspaceOf(state.investigation.getState())));
   stores.set(state, made);
   return made;
 }
@@ -97,16 +98,20 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
   const copy = useCallback(async () => {
     if (listed === undefined) return;
     const made = tableCopyOf(listed);
+    const workspace = workspaceOf(state.investigation.getState());
+    // what answers after the workspace was left is not said of the one that took its place
+    const left = (): boolean => workspaceOf(state.investigation.getState()) !== workspace;
     try {
       await write(made.text);
     } catch {
-      update(store, (held) => ({ copy: { kind: 'refused' }, ...say(held, CSV_WORDS.copyRefused) }));
+      if (!left()) update(store, (held) => ({ copy: { kind: 'refused' }, ...say(held, CSV_WORDS.copyRefused) }));
       return;
     }
+    if (left()) return;
     const copied: CopyState = { kind: 'copied', rows: made.rows, of: listed.shownRows, columns: made.columns };
     update(store, (held) => ({ copy: copied, ...say(held, copiedText(made.rows, listed.shownRows, made.columns)) }));
     setTimeout(() => update(store, (held) => (held.copy === copied ? { copy: IDLE } : {})), COPIED_FOR_MS);
-  }, [listed, store, write]);
+  }, [listed, state, store, write]);
 
   const send = useCallback(async () => {
     const investigationId = state.investigation.getState().id;
@@ -190,12 +195,13 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
 export function useTableCsvLifecycle(state: ClientState, now: () => number = Date.now): void {
   const store = tableCsvStore(state);
   const investigationId = useStoreSelector(state.investigation, (held) => held.id);
+  const workspace = useStoreSelector(state.investigation, workspaceOf);
   const masked = useStoreSelector(state.mask, (held) => held);
   const sourceChanged = useStoreSelector(state.investigation, (held) => exportBlockedOf(held.record));
   const ready = useStoreSelector(store, (held) => held.ready);
   useEffect(() => {
-    if (store.getState().investigationId !== investigationId) store.setState(initial(investigationId));
-  }, [store, investigationId]);
+    if (store.getState().workspace !== workspace) store.setState(initial(investigationId, workspace));
+  }, [store, investigationId, workspace]);
   useEffect(() => {
     if (!masked) return;
     update(store, (held) => {

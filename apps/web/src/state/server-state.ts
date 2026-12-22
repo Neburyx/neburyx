@@ -18,7 +18,6 @@ export interface ServerStore {
   put(key: QueryKey, result: GraphResult): void;
   get(key: QueryKey): GraphResult | undefined;
   dropSource(sourceId: string): void;
-  /** Drops the results under these keys. */
   drop(keys: readonly QueryKey[]): void;
   /** Drops every result read with the other masking setting. */
   dropOtherMask(mask: boolean): void;

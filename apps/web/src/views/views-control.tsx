@@ -31,6 +31,7 @@ export function ViewsControl() {
   const investigationId = useStoreSelector(state.investigation, (current) => current.id);
   const shown = useStoreSelector(state.investigation, (current) => current.record !== null);
   const readOnly = useStoreSelector(state.investigation, (current) => current.record?.readOnly === true);
+  const sourceBound = useStoreSelector(state.investigation, (current) => current.sourceId !== null);
   const viewOnly = useViewOnlyWhenProvided();
   const [open, setOpen] = useState(false);
   const [top, setTop] = useState<number | undefined>(undefined);
@@ -79,7 +80,15 @@ export function ViewsControl() {
     setMessage(undefined);
   }, [investigationId]);
 
-  if (!shown) return null;
+  if (!shown) {
+    return viewOnly && sourceBound ? (
+      <div className="views-control">
+        <button type="button" className="header-link" disabled>
+          <IconLabel icon="triangle-down">{VIEWS_CONTROL}</IconLabel>
+        </button>
+      </div>
+    ) : null;
+  }
   const close = (): void => {
     setOpen(false);
     setRestoring(undefined);

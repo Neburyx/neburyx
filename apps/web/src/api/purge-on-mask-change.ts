@@ -1,4 +1,5 @@
 import type { ClientState } from '../state/client-state.js';
+import { workspaceOf } from '../state/investigation-state.js';
 
 export interface Purgeable {
   clear(): void;
@@ -12,5 +13,16 @@ export function purgeOnMaskChange(state: ClientState, stores: readonly Purgeable
     if (now === held) return;
     held = now;
     for (const store of stores) store.clear();
+  });
+}
+
+/** Drops what the session read for a workspace of no investigation once it is left: it is never shown again. */
+export function purgeWhenUnsavedLeft(state: ClientState, stores: readonly Purgeable[]): () => void {
+  let shown = state.investigation.getState();
+  return state.investigation.subscribe(() => {
+    const next = state.investigation.getState();
+    const left = shown;
+    shown = next;
+    if (left.id === null && workspaceOf(next) !== workspaceOf(left)) for (const store of stores) store.clear();
   });
 }

@@ -28,7 +28,7 @@ const keyOf = (person: string, ref: ElementRef, mask: boolean): string => JSON.s
  * The previews a person's session has asked for, each a request store of its own under the person (as `person` names them when the ask is made), source, node and mask setting that asked, so an answer for one node is never shown
  * for another, and an answer that arrives late lands under the key it was asked for. A failure is held as a failure (the store's `reload` asks again) and is never an answer.
  */
-export function createPreviewStore(client: ApiClient, person: () => string, report?: FailureReporter, tracker?: RequestTracker): PreviewStore {
+export function createPreviewStore(client: ApiClient, person: () => string, report?: FailureReporter, tracker?: RequestTracker, workspace: () => string = () => ''): PreviewStore {
   const requests = new Map<string, RequestStore<DegreePreview>>();
   const changes = createStore(0);
   const answers = createStore(0);
@@ -41,12 +41,21 @@ export function createPreviewStore(client: ApiClient, person: () => string, repo
     // the submenu keeps its own line for a failure while it is open, so the store keeps the failure whether or not the banner showed it too
     // only the menu's own request is shown on the banner: a read made for the check before an expansion is waited for by that check, which a cancel would leave waiting
     const shown = reported ? tracker : undefined;
+    // the workspace the latest ask was made in: a failure or a Retry that reaches another one is dropped
+    let askedIn = workspace();
     const request: RequestStore<DegreePreview> = createRequestStore(
       (own) => {
-        const tracked = shown?.begin({ kind: 'preview', ref, cancel: () => request.cancel(), again: () => request.reload() });
+        askedIn = workspace();
+        const at = askedIn;
+        const tracked = shown?.begin({ kind: 'preview', ref, cancel: () => request.cancel(), again: () => (workspace() === at ? request.reload() : undefined) });
         return read(ref, mask, own).finally(() => tracked?.finish());
       },
-      reported ? (failure, reload) => void report?.(failure, ref.sourceId, reload) : undefined,
+      reported
+        ? (failure, reload) => {
+            const at = askedIn;
+            if (workspace() === at) void report?.(failure, ref.sourceId, () => (workspace() === at ? reload() : undefined));
+          }
+        : undefined,
     );
     requests.set(key, request);
     request.subscribe(() => changes.setState(changes.getState() + 1));

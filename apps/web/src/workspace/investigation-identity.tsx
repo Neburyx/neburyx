@@ -17,7 +17,8 @@ const NO_INVESTIGATION_OPEN = 'No investigation open';
 function EntityTitle({ entity }: { readonly entity: NonNullable<NonNullable<InvestigationState['record']>['startingEntity']> }) {
   const node = useLoadedGraph().nodes.find((held) => held.ref.entityType === entity.entityType && held.ref.stableId === entity.stableId);
   const profile = useProfileWhenProvided();
-  if (node !== undefined) return shownTitle(node.display) || node.ref.stableId;
+  const title = node === undefined ? '' : shownTitle(node.display);
+  if (title !== '') return title;
   return profile?.entityTypes.find((entry) => entry.type === entity.entityType)?.displayName ?? entity.entityType;
 }
 
