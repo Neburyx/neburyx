@@ -78,14 +78,14 @@ async function bindingsOf(installation: Installation, person: Session) {
 
 type Bindings = Awaited<ReturnType<typeof bindingsOf>>;
 
-/** A finished run of the person with one read step: what a checked list is built from, without the model a real run needs. */
+/** A finished run of the person with one read step: what a checked list is built from, without the model a real run needs. A signed-in person is masked whatever they ask, so their runs and lists are made with the mask. */
 async function finishedRun(installation: Installation, userId: string, investigationId: string, bindings: Bindings): Promise<{ readonly runId: string; readonly identity: string }> {
   const runId = randomUUID();
   const [investigation] = await installation.sql('SELECT source_identity_hash FROM investigations WHERE id = $1', [investigationId]);
   const entry = { stepId: 'step-1', stepKey: 'read-selection', tool: 'a_tool', kind: 'read', outcome: 'ok', coverage: ['exact'], cost: { reads: 1, pages: 1, rows: 1, timeMs: 3 }, references: [entityViewKey(ANCHOR)] };
   await installation.sql(
     `INSERT INTO agent_runs (id, user_id, investigation_id, source_id, mask, policy_version, mapping_version, plan_version, pattern_list_version, state, limit_reads, limit_time_ms, limit_steps, limit_rows, limit_references, started_at, deadline_at, ended_at, expires_at, owner_id, lease_until, step_summary, steps, usage_steps, completed_calls, released)
-     VALUES ($1, $2, $3, 'demo', false, $4, $5, $6, $7, 'finished', 100, 60000, 10, 1000, 1000, now(), now() + interval '1 minute', now(), now() + interval '1 hour', $8, now(), $9::jsonb, $10::jsonb, 1, 1, true)`,
+     VALUES ($1, $2, $3, 'demo', true, $4, $5, $6, $7, 'finished', 100, 60000, 10, 1000, 1000, now(), now() + interval '1 minute', now(), now() + interval '1 hour', $8, now(), $9::jsonb, $10::jsonb, 1, 1, true)`,
     [runId, userId, investigationId, bindings.policy, bindings.mapping, bindings.plan, bindings.patterns, randomUUID(), JSON.stringify([{ key: 'read-selection', producesLeads: false, state: 'done' }]), JSON.stringify([entry])],
   );
   return { runId, identity: String(investigation?.['source_identity_hash']) };
@@ -101,14 +101,14 @@ async function saveList(installation: Installation, userId: string, investigatio
     runId,
     runShortId: runId.slice(0, 8),
     sourceId: 'demo',
-    bindings: { policyVersion: bindings.policy, mask: false, mappingVersion: bindings.mapping, planVersion: bindings.plan, sourceIdentity: identity },
+    bindings: { policyVersion: bindings.policy, mask: true, mappingVersion: bindings.mapping, planVersion: bindings.plan, sourceIdentity: identity },
     runState: 'finished',
     references: [entityViewKey(ANCHOR)],
     items: [{ check: { checkId: 'read-selection', version: { plan: bindings.plan }, state: 'completed', figures: [{ kind: 'read', unit: 'entities', count: { quality: 'exact', value: 1 } }] }, refs: [0] }],
   };
   await installation.sql(
     `INSERT INTO checked_lists (id, investigation_id, source_id, saved_by, run_id, policy_version, mask, mapping_version, plan_version, source_identity_hash, document, content_hash)
-     VALUES ($1, $2, 'demo', $3, $4, $5, false, $6, $7, $8, $9::jsonb, $10)`,
+     VALUES ($1, $2, 'demo', $3, $4, $5, true, $6, $7, $8, $9::jsonb, $10)`,
     [document.listId, investigationId, userId, runId, bindings.policy, bindings.mapping, bindings.plan, identity, JSON.stringify(document), contentHashOf(document)],
   );
   return runId;
