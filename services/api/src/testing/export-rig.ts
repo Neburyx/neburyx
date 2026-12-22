@@ -139,9 +139,9 @@ export interface ExportRigOptions {
   /** Who each request is made by, in place of the one local person. */
   readonly principals?: PrincipalResolver;
   /** The person the application answers for; a role or an id other than the local one. */
-  readonly principal?: () => { readonly role?: 'administrator' | 'investigator' | 'viewer'; readonly id?: string };
+  readonly principal?: () => { readonly role?: 'administrator' | 'investigator' | 'viewer' | null; readonly id?: string };
   /** With `principal`: the policy also answers what the person may do, by their role (a Viewer may explore and nothing else), or cannot answer at all. */
-  readonly capabilities?: () => 'by-role' | 'unavailable';
+  readonly capabilities?: () => 'by-role' | Error;
 }
 
 /** The stable IDs a batched read was given, in order; the scripted source answers a row for each one it holds, with the position of the ID in the list. */
@@ -195,7 +195,13 @@ export async function startExportRig(options: ExportRigOptions = {}) {
     policy: options.policy ?? versioned ?? {
       ...defaults.policy,
       authorizeSource: () => Promise.resolve(options.deny?.() === true ? { allowed: false, reason: 'no' } : { allowed: true }),
-      ...(options.capabilities === undefined ? {} : { decidePerson: () => (options.capabilities?.() === 'unavailable' ? Promise.reject(new Error('the policy is down')) : Promise.resolve(options.principal?.().role === 'viewer' ? { ...communityDecision(), capabilities: ['explore' as const] } : communityDecision())) }),
+      ...(options.capabilities === undefined ? {} : { decidePerson: () => {
+        const answer = options.capabilities?.();
+        if (answer instanceof Error) return Promise.reject(answer);
+        const role = options.principal?.().role;
+        if (role === null) return Promise.resolve({ allowed: false as const, reason: 'no-role' as const });
+        return Promise.resolve(role === 'viewer' ? { ...communityDecision(), capabilities: ['explore' as const] } : communityDecision());
+      } }),
     },
     coordinator: defaults.coordinator,
     audit: options.auditMember ?? (options.directAudit === true ? stored : queued.audit),

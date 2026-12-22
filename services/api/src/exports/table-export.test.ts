@@ -1,3 +1,4 @@
+import { AppError } from '../errors.js';
 import { AGGREGATE_MEMBERS_SCOPE, aggregateOriginText, derivedOriginText, exportSchema, ORIGIN_WORDS } from '@neburyx/contracts';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
@@ -465,22 +466,29 @@ describe('the Relationships tab of a table export', () => {
 
 describe('a Viewer and a table export', () => {
   const rigFor = async () => {
-    const person: { role: 'investigator' | 'viewer' } = { role: 'investigator' };
+    const person: { role: 'investigator' | 'viewer' | null } = { role: 'investigator' };
     const rig = await startExportRig({ ...TABLE_RIG, principal: () => person, capabilities: () => 'by-role' });
     const investigation = await rig.open();
     return { rig, investigation, person };
   };
   const refusedCreates = (rig: ExportRig) => rig.events.filter((event) => event.action === 'export.create' && event.result === 'denied');
+  const viewOf = (format: 'json' | 'csv' | 'png') => ({ kind: 'view', format, entities: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }], edges: [], aggregates: [], derived: [] });
+  const kept = async (rig: ExportRig) => JSON.stringify([rig.store.exports.rows, rig.store.exports.keys, await rig.files.list()]);
+  const carriesNoData = (answer: { headers: Record<string, unknown>; body: string }) => {
+    expect(String(answer.headers['content-type'])).toContain('application/json');
+    expect(answer.body).not.toContain('Owner W-');
+  };
 
   it('is refused at create before anything is read, and the refusal is recorded', async () => {
     const { rig, investigation, person } = await rigFor();
     person.role = 'viewer';
     const before = rig.executor.calls.length;
+    const stored = await kept(rig);
     const response = await rig.create(investigation.id, table());
     expect(response.statusCode).toBe(403);
     expect(response.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'export-not-allowed' } } });
     expect(rig.executor.calls.length).toBe(before);
-    expect(rig.store.exports.rows).toHaveLength(0);
+    expect(await kept(rig)).toBe(stored);
     expect(refusedCreates(rig)).toEqual([expect.objectContaining({ actorRole: 'viewer', sourceId: 'demo', detail: { export: { format: 'csv', kind: 'table-csv', tab: 'entities', refusal: 'export-not-allowed' } } })]);
     await rig.stop();
   });
@@ -489,10 +497,11 @@ describe('a Viewer and a table export', () => {
     const { rig, investigation, person } = await rigFor();
     person.role = 'viewer';
     const before = rig.executor.calls.length;
-    const response = await rig.create(investigation.id, { kind: 'view', format, entities: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }], edges: [], aggregates: [], derived: [] });
+    const stored = await kept(rig);
+    const response = await rig.create(investigation.id, viewOf(format));
     expect(response.statusCode).toBe(403);
     expect(rig.executor.calls.length).toBe(before);
-    expect(rig.store.exports.rows).toHaveLength(0);
+    expect(await kept(rig)).toBe(stored);
     expect(refusedCreates(rig)).toEqual([expect.objectContaining({ detail: { export: { format, refusal: 'export-not-allowed' } } })]);
     await rig.stop();
   });
@@ -502,9 +511,11 @@ describe('a Viewer and a table export', () => {
     const key = rig.newKey();
     expect((await rig.create(investigation.id, table(), key)).statusCode).toBe(201);
     person.role = 'viewer';
+    const stored = await kept(rig);
     const again = await rig.create(investigation.id, table(), key);
     expect(again.statusCode).toBe(403);
-    expect(again.headers['idempotent-replayed']).toBeUndefined();
+    expect(again.headers['idempotent-replay']).toBeUndefined();
+    expect(await kept(rig)).toBe(stored);
     await rig.stop();
   });
 
@@ -521,19 +532,64 @@ describe('a Viewer and a table export', () => {
     await rig.stop();
   });
 
-  it('makes and hands out nothing when the policy cannot say what the person may do, a replayed key included', async () => {
+  it.each(['json', 'csv'] as const)('cannot download a %s of the view made before the requester became a Viewer', async (format) => {
+    const { rig, investigation, person } = await rigFor();
+    const record = exportSchema.parse((await rig.create(investigation.id, viewOf(format))).json());
+    person.role = 'viewer';
+    const refused = await rig.download(record.id);
+    expect(refused.statusCode).toBe(403);
+    carriesNoData(refused);
+    expect(rig.store.exports.rows[0]).toMatchObject({ status: 'expired', storageKey: null });
+    expect(await rig.files.list()).toEqual([]);
+    await rig.stop();
+  });
+
+  it('may still read the state of an export made before the requester became a Viewer', async () => {
+    const { rig, investigation, person } = await rigFor();
+    const record = exportSchema.parse((await rig.create(investigation.id, table())).json());
+    person.role = 'viewer';
+    const read = await rig.get(record.id);
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).toMatchObject({ id: record.id });
+    await rig.stop();
+  });
+
+  it('refuses a person who has lost every role: create, a replayed key and the download', async () => {
+    const { rig, investigation, person } = await rigFor();
+    const key = rig.newKey();
+    const record = exportSchema.parse((await rig.create(investigation.id, table(), key)).json());
+    person.role = null;
+    const before = rig.executor.calls.length;
+    const answers = [await rig.create(investigation.id, table()), await rig.create(investigation.id, table(), key), await rig.download(record.id)];
+    expect(answers.map((answer) => answer.statusCode)).toEqual([403, 403, 403]);
+    for (const answer of answers) carriesNoData(answer);
+    expect(answers[1]?.headers['idempotent-replay']).toBeUndefined();
+    expect(rig.executor.calls.length).toBe(before);
+    expect(rig.store.exports.rows).toHaveLength(1);
+    await rig.stop();
+  });
+
+  it.each([
+    ['an ordinary error', new Error('the policy is down')],
+    ['an error of the application, which would choose its own answer', new AppError('ACCESS_DENIED', { reason: 'export-not-allowed' })],
+    ['an error that carries a status', Object.assign(new Error('the policy is down'), { statusCode: 404 })],
+  ])('makes and hands out nothing, and answers one fault, when the policy fails with %s', async (_label, failure) => {
     const policy = { down: false };
-    const rig = await startExportRig({ ...TABLE_RIG, principal: () => ({ role: 'investigator' }), capabilities: () => (policy.down ? 'unavailable' : 'by-role') });
+    const rig = await startExportRig({ ...TABLE_RIG, principal: () => ({ role: 'investigator' }), capabilities: () => (policy.down ? failure : 'by-role') });
     const investigation = await rig.open();
     const key = rig.newKey();
     const record = exportSchema.parse((await rig.create(investigation.id, table(), key)).json());
     policy.down = true;
     const before = rig.executor.calls.length;
+    const stored = await kept(rig);
     const answers = [await rig.create(investigation.id, table()), await rig.create(investigation.id, table(), key), await rig.download(record.id)];
     expect(answers.map((answer) => answer.statusCode)).toEqual([500, 500, 500]);
-    expect(answers[2]?.body).not.toContain('Ana Silva');
+    for (const answer of answers) {
+      expect(answer.json().error).toMatchObject({ code: 'INTERNAL_ERROR' });
+      carriesNoData(answer);
+    }
     expect(rig.executor.calls.length).toBe(before);
-    expect(rig.store.exports.rows).toHaveLength(1);
+    expect(await kept(rig)).toBe(stored);
     expect(rig.store.exports.rows[0]).toMatchObject({ status: 'ready' });
     await rig.stop();
   });
@@ -549,7 +605,7 @@ describe('a Viewer and a table export', () => {
     expect((await rig.create(investigation.id, table())).statusCode).toBe(403);
     const download = await rig.download(record.id);
     expect(download.statusCode).toBe(403);
-    expect(download.body).not.toContain('Ana Silva');
+    carriesNoData(download);
     expect(rig.store.exports.rows).toHaveLength(1);
     await rig.stop();
   });

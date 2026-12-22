@@ -37,7 +37,9 @@ async function seeded(): Promise<MemoryAppStore> {
   const documents = initialDraftDocuments({ entityType: 'widget', stableId: 'W-1' });
   store.investigations.push(row(ID), row(DELETED), row(THEIRS, { ownerId: OTHER }));
   store.drafts.push({ id: '0192f000-0000-7000-8000-0000000000d1', version: 1, notes: null, basedOnViewId: null, mappingHash: demo.configHash, layout: documents.layout, queryContext: documents.queryContext, investigationId: ID, contentHash: contentHashOf(documents) });
-  await store.deleteInvestigation({ investigationId: DELETED, ownerId: ME, expectedVersion: 1, retentionDays: 30, beforeCommit: async () => undefined });
+  store.drafts.push({ id: '0192f000-0000-7000-8000-0000000000d2', version: 1, notes: null, basedOnViewId: null, mappingHash: demo.configHash, layout: documents.layout, queryContext: documents.queryContext, investigationId: DELETED, contentHash: contentHashOf(documents) });
+  store.namedViews.push({ id: VIEW, investigationId: ID, name: 'Earlier look', notes: null, layout: documents.layout, queryContext: documents.queryContext, contentHash: contentHashOf(documents), mappingHash: demo.configHash, createdAt: '2026-11-05T10:00:00.000Z', version: 1 });
+  await store.deleteInvestigation({ investigationId: DELETED, ownerId: ME, expectedVersion: 1, retentionDays: 36_500, beforeCommit: async () => undefined });
   return store;
 }
 
@@ -48,10 +50,10 @@ const CHANGES = [
   ['closes', ID, { method: 'POST', url: `/v1/investigations/${ID}/status`, payload: { status: 'closed', expectedVersion: 1 } }],
   ['deletes', ID, { method: 'DELETE', url: `/v1/investigations/${ID}`, headers: match }],
   ['restores a deleted', DELETED, { method: 'POST', url: `/v1/investigations/${DELETED}/restore`, payload: { expectedVersion: 2 } }],
-  ['saves a view of', ID, { method: 'POST', url: `/v1/investigations/${ID}/views`, headers: match, payload: { name: 'First look' } }],
+  ['saves a view of', ID, { method: 'POST', url: `/v1/investigations/${ID}/views`, headers: match, payload: { name: 'First look', notes: null } }],
   ['renames a view of', ID, { method: 'PUT', url: `/v1/investigations/${ID}/views/${VIEW}`, headers: match, payload: { name: 'Second look' } }],
   ['deletes a view of', ID, { method: 'POST', url: `/v1/investigations/${ID}/views/${VIEW}/delete`, headers: match, payload: {} }],
-  ['restores a view of', ID, { method: 'POST', url: `/v1/investigations/${ID}/views/${VIEW}/restore`, headers: match, payload: {} }],
+  ['restores a view of', ID, { method: 'POST', url: `/v1/investigations/${ID}/views/${VIEW}/restore`, headers: match }],
 ] as const;
 
 async function started(options: { readonly role?: ResolvedPrincipal['role']; readonly policy?: PolicyProvider; readonly auditFails?: boolean } = {}) {
@@ -91,9 +93,12 @@ describe.each(CHANGES)('a request that %s an investigation', (_name, _id, reques
     }
   });
 
-  it('reaches its handler for an Investigator', async () => {
-    const { app, events } = await started({ role: 'investigator' });
-    expect((await app.inject(request)).statusCode).not.toBe(403);
+  it('is made for an Investigator', async () => {
+    const { app, events, held } = await started({ role: 'investigator' });
+    const before = held();
+    const response = await app.inject(request);
+    expect(response.statusCode, response.body).toBeLessThan(300);
+    expect(held()).not.toBe(before);
     expect(events.filter((event) => event.action === 'access.denied')).toEqual([]);
     await app.close();
   });

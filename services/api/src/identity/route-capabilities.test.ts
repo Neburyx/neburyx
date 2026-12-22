@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs';
 import { communityDecision, type AuditEvent, type Capability, type PolicyDecision, type PolicyProvider } from '@neburyx/contracts';
 import pino from 'pino';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { buildApp, registeredRoutesOf } from '../app.js';
 import { AppError } from '../errors.js';
 import type { RouteCapability } from '../permissions.js';
@@ -11,6 +11,8 @@ import { makeWebRoot } from '../testing/web-root.js';
 
 const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
+const started: Awaited<ReturnType<typeof buildApp>>[] = [];
+afterEach(async () => void (await Promise.all(started.splice(0).map((app) => app.close()))));
 
 const URL = '/v1/capability-probe';
 
@@ -27,6 +29,7 @@ async function server(capability: RouteCapability | undefined, decidePerson: () 
     store: memoryAppStore(),
     seams: { ...communitySeams(), policy, audit: { record: async (event) => (events.push(event), record?.()) } },
   });
+  started.push(app);
   app.post(URL, { config: { permission: 'principal', ...(capability === undefined ? {} : { capability }) } }, async () => (ran.push('handler'), { done: true }));
   return { app, events, ran, asked, call: () => app.inject({ method: 'POST', url: URL, payload: {} }) };
 }

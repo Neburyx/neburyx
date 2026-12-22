@@ -271,6 +271,25 @@ describe('POST /v1/investigations for a person who cannot save', () => {
     expect(executor.calls).toEqual([]);
   };
 
+  it('refuses a Viewer the investigation their case reference would reopen, and changes none of its rows', async () => {
+    const role: { now: ResolvedPrincipal['role'] } = { now: 'investigator' };
+    const store = memoryAppStore();
+    const executor = new TestExecutor(withOnlineIndexes(demo, () => Promise.resolve(entityRows(WIDGET))));
+    const seams = { ...communitySeams(), policy: createRolePolicy(), principals: { resolve: async () => person(role.now) } };
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { executor }).gate, seams });
+    const open = () => app.inject({ method: 'POST', url: '/v1/investigations', payload: body({ caseRef: 'CASE-1' }) });
+    expect((await open()).statusCode).toBeLessThan(300);
+    expect(store.investigations).toHaveLength(1);
+    role.now = 'viewer';
+    const held = JSON.stringify([store.investigations, store.drafts]);
+    const reads = executor.calls.length;
+    const response = await open();
+    expect(response.statusCode).toBe(403);
+    expect(JSON.stringify([store.investigations, store.drafts])).toBe(held);
+    expect(executor.calls).toHaveLength(reads);
+    await app.close();
+  });
+
   it('refuses a Viewer before the source is read and writes nothing', async () => {
     const outcome = await refused();
     expect(outcome.response.statusCode).toBe(403);

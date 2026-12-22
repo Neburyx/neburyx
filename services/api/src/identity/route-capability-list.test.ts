@@ -29,13 +29,16 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'POST /v1/investigations/:id/checked-lists': 'an AI route: saving a checked list is refused with the other AI routes',
 };
 
-/** A change of an investigation or its views, or a request that hands out a file. */
 const writesOrHandsOut = ({ method, url }: RegisteredRoute): boolean => {
   if (!url.startsWith('/v1/investigations') && !url.startsWith('/v1/exports') && !url.startsWith('/v1/evidence-packs')) return false;
   return (method !== 'GET' && method !== 'HEAD') || url.includes('download');
 };
 
+/** What a route that changes an investigation or hands out a file must declare: Export for an export, Save for every other change. */
+const neededBy = ({ url }: RegisteredRoute): string => (url === '/v1/investigations/:id/exports' ? 'export' : 'save');
+
 const keyOf = (route: RegisteredRoute): string => `${route.method} ${route.url}`;
+const misdeclared = (routes: readonly RegisteredRoute[]): string[] => routes.filter((route) => writesOrHandsOut(route) && route.capability !== undefined && route.capability.needs !== neededBy(route)).map(keyOf);
 const unlisted = (routes: readonly RegisteredRoute[]): string[] => routes.filter((route) => writesOrHandsOut(route) && route.capability === undefined && REVIEWED[keyOf(route)] === undefined).map(keyOf);
 
 let routes: RegisteredRoute[] = [];
@@ -69,10 +72,11 @@ describe('what a route that changes an investigation or hands out a file needs',
   });
 
   it('asks Save of every change of an investigation and Export of an export', () => {
-    const needs = new Map(routes.map((route) => [keyOf(route), route.capability?.needs]));
-    expect(needs.get('POST /v1/investigations')).toBe('save');
-    expect(needs.get('PUT /v1/investigations/:id/draft')).toBe('save');
-    expect(needs.get('POST /v1/investigations/:id/views/:viewId/restore')).toBe('save');
-    expect(needs.get('POST /v1/investigations/:id/exports')).toBe('export');
+    expect(misdeclared(routes)).toEqual([]);
+    expect(routes.filter((route) => writesOrHandsOut(route) && route.capability !== undefined).map(keyOf)).toEqual(expect.arrayContaining(['POST /v1/investigations', 'PUT /v1/investigations/:id/draft', 'POST /v1/investigations/:id/views/:viewId/restore', 'POST /v1/investigations/:id/exports']));
+  });
+
+  it('names a route that declares a capability too weak for what it does', () => {
+    expect(misdeclared([...routes, { method: 'POST', url: '/v1/investigations/:id/new-change', permission: 'principal', capability: { needs: 'explore' } }, { method: 'POST', url: '/v1/investigations/:id/exports', permission: 'principal', capability: { needs: 'save' } }])).toEqual(['POST /v1/investigations/:id/new-change', 'POST /v1/investigations/:id/exports']);
   });
 });
