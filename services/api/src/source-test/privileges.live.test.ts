@@ -1,5 +1,5 @@
-import { startDevNeo4j } from '@neburyx/test-neo4j';
-import { describe, expect, it } from 'vitest';
+import { startDevNeo4j, stopAllStarted } from '@neburyx/test-neo4j';
+import { afterAll, describe, expect, it } from 'vitest';
 import { createSourceGate } from '../gate/source-gate.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { mappingOf, sourceWith } from '../testing/gate-fixtures.js';
@@ -8,10 +8,8 @@ import { recordLive } from '../testing/live-record.js';
 import { createSourceTester } from './tester.js';
 import { memoryAppStore } from '../testing/app-store.js';
 
-// A check by hand against a server you run yourself, for the part a container cannot show: an Enterprise server lists privileges. It is skipped unless the three
-// variables are set and NBX_EE_ALLOW_LIVE is `yes`, so that a run of the unit tests with the variables of the Neo4j tests in the environment never reaches the server.
-// The first case reads only. The second makes a database and two logins of its own (`packages/test-neo4j`) and needs NBX_EE_ALLOW_WRITES `yes` as well.
-// It is not part of any CI job, and `pnpm test:neo4j` does not run it.
+// Run by hand, never in CI. The variables of the Neo4j tests may sit in the environment of a unit run, so nothing here reaches a server unless NBX_EE_ALLOW_LIVE is `yes`,
+// and the case that makes a database and logins needs NBX_EE_ALLOW_WRITES `yes` as well.
 const URI = process.env['NBX_EE_URI'];
 const USER = process.env['NBX_EE_USER'];
 const PASSWORD = process.env['NBX_EE_PASSWORD'];
@@ -42,28 +40,27 @@ describe.skipIf(!live)('the privileges read against an Enterprise server', () =>
 });
 
 describe.skipIf(!writes)('the read-only verdict for logins made on an Enterprise server', () => {
+  // the hook also stops what a test that ran out of time left behind, and reports a clean-up that failed
+  afterAll(stopAllStarted, 300_000);
+
   it('is that a login that can only read cannot write, and one that can write can', async () => {
     const dev = await startDevNeo4j({ uri: URI ?? '', user: USER ?? '', password: PASSWORD ?? '' });
-    try {
-      const reader = await dev.createLogin('reader');
-      const writer = await dev.createLogin('writer');
-      const reading = await checkSource(dev.boltUri, dev.database, reader.user, reader.password);
-      const writing = await checkSource(dev.boltUri, dev.database, writer.user, writer.password);
+    const reader = await dev.createLogin('reader');
+    const writer = await dev.createLogin('writer');
+    const reading = await checkSource(dev.boltUri, dev.database, reader.user, reader.password);
+    const writing = await checkSource(dev.boltUri, dev.database, writer.user, writer.password);
 
-      for (const { report, warnings } of [reading, writing]) {
-        expect(report.server).toMatchObject({ edition: 'enterprise', version: dev.version });
-        expect(warnings).toEqual([]);
-        expect(report.readOnlyCheck).toBe('privileges-inspected');
-      }
-      expect(reading.report.loginCanWrite).toBe(false);
-      expect(writing.report.loginCanWrite).toBe(true);
-      recordLive({
-        server: { version: dev.version, edition: reading.report.server?.edition },
-        readingLogin: { readOnlyCheck: reading.report.readOnlyCheck, loginCanWrite: reading.report.loginCanWrite },
-        writingLogin: { readOnlyCheck: writing.report.readOnlyCheck, loginCanWrite: writing.report.loginCanWrite },
-      });
-    } finally {
-      await dev.stop();
+    for (const { report, warnings } of [reading, writing]) {
+      expect(report.server).toMatchObject({ edition: 'enterprise', version: dev.version });
+      expect(warnings).toEqual([]);
+      expect(report.readOnlyCheck).toBe('privileges-inspected');
     }
+    expect(reading.report.loginCanWrite).toBe(false);
+    expect(writing.report.loginCanWrite).toBe(true);
+    recordLive({
+      server: { version: dev.version, edition: reading.report.server?.edition },
+      readingLogin: { readOnlyCheck: reading.report.readOnlyCheck, loginCanWrite: reading.report.loginCanWrite },
+      writingLogin: { readOnlyCheck: writing.report.readOnlyCheck, loginCanWrite: writing.report.loginCanWrite },
+    });
   }, 600_000);
 });

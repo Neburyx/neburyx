@@ -126,6 +126,8 @@ const fixtureSchema = z.strictObject({
   logins: z.record(z.string(), z.strictObject({ roles: z.array(z.string()), rows: z.array(privilegeRowSchema.extend({ role: z.string(), immutable: z.boolean() })) })),
 });
 
+const READ_RIGHTS: ReadonlySet<string> = new Set(['access', 'traverse', 'read', 'match', 'execute', 'execute_function', 'load', 'show_index', 'show_constraint']);
+
 /** The rows the privileges template would return: the Cypher of the template drops the actions it names in its WHERE. */
 function templateRows(rows: readonly PrivilegeRow[]): PrivilegeRow[] {
   const list = /action IN \[([^\]]*)\]/.exec(privilegesTemplate.cypher)?.[1] ?? '';
@@ -137,7 +139,8 @@ describe.each(['5.26.32', '2026.11.0'])('the rows captured from an Enterprise se
   const fixture = fixtureSchema.parse(JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', `enterprise-privileges-${version}.json`), 'utf8')));
   const fiveColumns = (login: string): PrivilegeRow[] =>
     (fixture.logins[login]?.rows ?? []).map((captured) => privilegeRowSchema.parse({ access: captured.access, action: captured.action, resource: captured.resource, graph: captured.graph, segment: captured.segment }));
-  const beyondReading = [...new Set(Object.keys(fixture.logins).flatMap((login) => templateRows(fiveColumns(login)).map((captured) => captured.action)))].sort();
+  // taken from every captured row and not from what the template returns, so that its filter cannot hide an action
+  const beyondReading = [...new Set(Object.values(fixture.logins).flatMap((login) => login.rows.map((captured) => captured.action)))].filter((action) => !READ_RIGHTS.has(action)).sort();
 
   it('come from the Enterprise edition and hold a login for each built-in role and two custom roles', () => {
     expect(fixture.server).toEqual({ product: 'Neo4j Kernel', version, edition: 'enterprise' });
@@ -160,6 +163,7 @@ describe.each(['5.26.32', '2026.11.0'])('the rows captured from an Enterprise se
 
   it('give null for the login whose only write right is on a database other than the source, which may be an alias of it', () => {
     expect(loginCanWrite(fiveColumns('sneaky'), 'neo4j')).toBeNull();
+    expect(loginCanWrite(templateRows(fiveColumns('sneaky')), 'neo4j')).toBeNull();
   });
 
   it('leave the reader with no row at all after the template drops the read rights and the defaults of the PUBLIC role', () => {
