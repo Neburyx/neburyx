@@ -254,6 +254,11 @@ button.primary.header-save:disabled {
   opacity: var(--header-control-dimmed-opacity);
 }
 
-button.header-link:disabled {
+button.header-link:disabled,
+button.header-link[aria-disabled='true'] {
   opacity: var(--header-control-dimmed-opacity);
+}
+
+button.header-link[aria-disabled='true'] {
+  cursor: default;
 }

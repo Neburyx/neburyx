@@ -6,6 +6,7 @@ import { boundedRead } from '../api/read-wait.js';
 import { createRequestStore } from '../api/request-store.js';
 import type { RequestState } from '../api/use-request.js';
 import { createStore, useStoreSelector, type ReadableStore } from '../state/store.js';
+import { isViewOnly } from './person.js';
 
 export interface ShellData {
   readonly me: RequestState<MeResponse>;
@@ -95,6 +96,12 @@ export function usePrincipalIdWhenProvided(): string | undefined {
   const store = useContext(ShellDataContext);
   const principal = useStoreSelector<ShellData | undefined, string | undefined>(store ?? NO_ONE, (data) => (data === undefined ? undefined : answeredData(data.me)?.principal.id));
   return principal;
+}
+
+/** Whether the person can save nothing and export nothing, so the controls that would are locked; nothing is locked on a page without shell data. */
+export function useViewOnlyWhenProvided(): boolean {
+  const store = useContext(ShellDataContext);
+  return useStoreSelector<ShellData | undefined, boolean>(store ?? NO_ONE, (data) => isViewOnly(data === undefined ? undefined : answeredData(data.me)));
 }
 
 export type AiFeature = 'ask' | 'summary' | 'assistant';

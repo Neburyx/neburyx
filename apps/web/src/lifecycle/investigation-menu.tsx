@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import type { ApiClient } from '../api/client.js';
 import { useBanner } from '../banner/banner-context.js';
 import { useAiActions } from '../ai/ai-actions.js';
-import { useAiAvailabilityWhenProvided } from '../shell/shell-data.js';
+import { useAiAvailabilityWhenProvided, useViewOnlyWhenProvided } from '../shell/shell-data.js';
 import { useClientState } from '../state/context.js';
 import { isSourceChanged, type InvestigationStatus } from '../state/investigation-state.js';
 import { useStoreSelector } from '../state/store.js';
@@ -27,6 +27,7 @@ export function InvestigationMenu({ client }: { readonly client: ApiClient }) {
   const status = useStoreSelector(state.investigation, (held) => held.record?.status);
   const sourceChanged = useStoreSelector(state.investigation, (held) => isSourceChanged(held.record?.sourceState));
   const busy = useStoreSelector(statusChangeBusy(state), (value) => value);
+  const viewOnly = useViewOnlyWhenProvided();
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -55,7 +56,7 @@ export function InvestigationMenu({ client }: { readonly client: ApiClient }) {
           },
         }
       : undefined;
-  const lifecycleItems: readonly ActionMenuItem[] = lifecycleActionsOf(status, busy, sourceChanged).map((action) => ({
+  const lifecycleItems: readonly ActionMenuItem[] = lifecycleActionsOf(status, busy, sourceChanged, viewOnly).map((action) => ({
     ...action,
     run: (close) => {
       if (action.id === 'rename') {
@@ -78,8 +79,8 @@ export function InvestigationMenu({ client }: { readonly client: ApiClient }) {
   return (
     <>
       <ActionMenu buttonRef={button} buttonLabel={MENU_BUTTON_LABEL} menuLabel={MENU_LABEL} items={items} />
-      {renaming ? <RenameDialog client={client} onClose={() => setRenaming(false)} /> : null}
-      {deleting ? <WorkspaceDeleteDialog client={client} onClose={() => setDeleting(false)} /> : null}
+      {renaming && !viewOnly ? <RenameDialog client={client} onClose={() => setRenaming(false)} /> : null}
+      {deleting && !viewOnly ? <WorkspaceDeleteDialog client={client} onClose={() => setDeleting(false)} /> : null}
     </>
   );
 }

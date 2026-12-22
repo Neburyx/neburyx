@@ -10,6 +10,7 @@ import { RestoreConfirm } from './restore-confirm.js';
 import { viewListOf } from './view-list.js';
 import { ViewsPanel } from './views-panel.js';
 import { IconLabel } from '../shell/ui-icon.js';
+import { useViewOnlyWhenProvided } from '../shell/shell-data.js';
 
 /** The space kept between the banner above the canvas and the panel, in pixels. */
 const BANNER_GAP_PX = 8;
@@ -30,6 +31,7 @@ export function ViewsControl() {
   const investigationId = useStoreSelector(state.investigation, (current) => current.id);
   const shown = useStoreSelector(state.investigation, (current) => current.record !== null);
   const readOnly = useStoreSelector(state.investigation, (current) => current.record?.readOnly === true);
+  const viewOnly = useViewOnlyWhenProvided();
   const [open, setOpen] = useState(false);
   const [top, setTop] = useState<number | undefined>(undefined);
   const [restoring, setRestoring] = useState<NamedView | undefined>(undefined);
@@ -101,10 +103,10 @@ export function ViewsControl() {
   };
   return (
     <div className="views-control">
-      <button type="button" ref={button} className="header-link" aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
+      <button type="button" ref={button} className="header-link" aria-haspopup="dialog" aria-expanded={open} disabled={viewOnly} onClick={() => (open ? close() : setOpen(true))}>
         <IconLabel icon="triangle-down">{VIEWS_CONTROL}</IconLabel>
       </button>
-      {open ? (
+      {open && !viewOnly ? (
         <div className="views-panel" role="dialog" aria-labelledby={titleId} tabIndex={-1} ref={panel} style={panelStyle} onKeyDown={onKeyDown}>
           <ViewsPanel list={list} titleId={titleId} onRestore={setRestoring} onDelete={(view, from) => {
             trigger.current = from;

@@ -41,6 +41,8 @@ export const NETWORK_FAILURE = 'The export could not be made. Try again.';
 export const SCHEMA_FAILURE = 'The answer could not be read. Try again.';
 export const EXPORT_BUSY = 'This export is already being made. Try again in a moment.';
 export const EXPORT_DISABLED_SOURCE = 'Not available while the source has changed.';
+export const EXPORT_ROLE_LOCKED = 'Your role cannot export.';
+export const EXPORT_VIEWERS_LOCKED = 'Viewers can explore, but cannot export.';
 
 export const INCLUDE_SUMMARY = 'Include AI case summary';
 export const SUMMARY_NO_DRAFT = 'Draft a summary first';

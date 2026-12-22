@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useApiClient } from '../api/client-context.js';
 import { useBanner } from '../banner/banner-context.js';
-import { answeredData, useShellDataWhenProvided } from '../shell/shell-data.js';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
+import { useViewOnlyWhenProvided } from '../shell/shell-data.js';
 import { CsvActions, type Blocked } from './csv-actions.js';
 import type { ListedTable } from './table-csv.js';
 import { closeMessages, tableCsvStore, useTableCsv, useTableCsvLifecycle } from './use-table-csv.js';
@@ -14,12 +14,11 @@ const focusLost = (): boolean => document.activeElement === null || document.act
 /** The copy and export actions in the Columns menu, under their own divider after Density (T8a): the table as listed now, and the messages kept while the menu was closed. */
 export function TableCsvSection({ listed }: { readonly listed: ListedTable | undefined }) {
   const state = useClientState();
-  const shell = useShellDataWhenProvided();
-  const role = shell === undefined ? undefined : answeredData(shell.me)?.principal.role;
+  const viewOnly = useViewOnlyWhenProvided();
   const rows = listed === undefined ? 0 : listed.tab === 'entities' ? listed.entityRows.length : listed.relationshipRows.length;
   const investigationId = useStoreSelector(state.investigation, (held) => held.id);
   const allCollapsed = rows === 0 && listed?.allCollapsed === true;
-  const blocked: Blocked = { viewer: role === 'viewer', noRows: rows === 0 && !allCollapsed, allCollapsed, noInvestigation: investigationId === null };
+  const blocked: Blocked = { viewer: viewOnly, noRows: rows === 0 && !allCollapsed, allCollapsed, noInvestigation: investigationId === null };
   const csv = useTableCsv(listed, { state, client: useApiClient(), banner: useBanner(), sourceName: listed?.sourceName ?? '', blocked: blocked.viewer || blocked.noRows || blocked.allCollapsed || blocked.noInvestigation });
   const exportRef = useRef<HTMLButtonElement>(null);
   const divider = useRef<HTMLHRElement>(null);

@@ -7,6 +7,8 @@ import { fakeClient } from '../api/fake-client.js';
 import { BannerProvider } from '../banner/banner-context.js';
 import { createBannerController } from '../banner/banner-controller.js';
 import { shownState } from '../lifecycle/harness.js';
+import { createShellData, ShellDataProvider } from '../shell/shell-data.js';
+import { me } from '../test-utils.js';
 import type { ClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
 import { shownColumns } from './columns.js';
@@ -389,3 +391,28 @@ describe('a download that fails while the file is kept', () => {
     expect(messages()).toEqual(['Export ready · 2 of 2 loaded rowsDownload CSV']);
   });
 });
+
+describe('Export table (CSV) for a person who can save nothing', () => {
+  it.each([
+    ['is off with its reason', ['explore'] as const, 'A Viewer cannot export.'],
+    ['is offered to a person who may export', ['explore', 'save', 'export'] as const, undefined],
+  ])('%s', async (_name, capabilities, reason) => {
+    const shell = createShellData(fakeClient({ getMe: () => ok(me({ capabilities: [...capabilities] })) }));
+    render(
+      <ShellDataProvider store={shell}>
+        <ClientStateProvider state={state}>
+          <ApiClientProvider client={fakeClient()}>
+            <BannerProvider controller={createBannerController()}>
+              <TableCsvSection listed={LISTED} />
+            </BannerProvider>
+          </ApiClientProvider>
+        </ClientStateProvider>
+      </ShellDataProvider>,
+    );
+    await settle();
+    const action = screen.getByRole('button', { name: 'Export table (CSV)' });
+    expect(action.getAttribute('aria-disabled') === 'true' || action.hasAttribute('disabled')).toBe(reason !== undefined);
+    expect(screen.queryByText('A Viewer cannot export.')?.textContent).toBe(reason);
+  });
+});
+

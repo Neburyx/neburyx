@@ -372,3 +372,54 @@
 .export-dialog .sheet-close:disabled {
   opacity: 0.5;
 }
+
+.export-offered,
+.export-locked {
+  display: inline-flex;
+}
+
+.export-locked {
+  position: relative;
+}
+
+.export-locked-tip {
+  position: absolute;
+  top: calc(100% + var(--space-4));
+  right: 0;
+  z-index: var(--layer-tip);
+  display: none;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-small);
+  background: var(--color-text);
+  box-shadow: var(--shadow-tooltip-dark);
+  color: var(--color-tooltip-dark-text);
+  font-size: var(--font-size-small);
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* the gap under the button belongs to the tip, so the pointer can move onto it */
+.export-locked-tip::before {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: var(--space-4);
+  content: '';
+}
+
+.export-locked-tip strong {
+  color: var(--color-surface);
+  font-weight: var(--font-weight-medium);
+}
+
+.export-locked:hover .export-locked-tip,
+.export-locked:focus-within .export-locked-tip {
+  display: flex;
+}
+
+.export-locked[data-dismissed] .export-locked-tip {
+  display: none;
+}
