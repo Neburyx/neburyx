@@ -87,7 +87,8 @@ const session = (token: string) => ({ host: HOST, cookie: `nbx_session=${token}`
 const proved = (token: string) => ({ ...session(token), origin: ORIGIN, 'x-neburyx-proof': proofOf('session', token) });
 const signOut = (app: FastifyInstance, headers: Record<string, string>) => app.inject({ method: 'POST', url: '/v1/auth/logout', headers });
 const activity = async (api: Running) => ({
-  sessions: await rows(api.database.ownerUrl, 'SELECT last_seen_at, idle_expires_at, revoked_at FROM sessions ORDER BY created_at'),
+  // by person, never by when they were made: two sessions can share a millisecond, and a tie changes order once a row is written
+  sessions: await rows(api.database.ownerUrl, 'SELECT last_seen_at, idle_expires_at, revoked_at FROM sessions ORDER BY user_id, id'),
   users: await rows(api.database.ownerUrl, 'SELECT last_active_at FROM users ORDER BY id'),
 });
 const aged = (api: Running) => rows(api.database.ownerUrl, `UPDATE sessions SET last_seen_at = now() - interval '5 minutes', idle_expires_at = now() + interval '5 minutes'`);
