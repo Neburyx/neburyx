@@ -221,7 +221,8 @@ describe('looking a session up', () => {
     await rows(database.ownerUrl, `UPDATE users SET role = 'viewer', grants_version = 3 WHERE id = '${ALICE}'`);
     await rows(database.ownerUrl, `INSERT INTO sources (id, alias, connector, uri, database, secret_ref, config_hash, identity_hash) VALUES ('claims', 'claims', 'neo4j', 'bolt://x', 'neo4j', 'a:b', 'h', 'i')`);
     await rows(database.ownerUrl, `INSERT INTO source_grants (user_id, source_id, view_sensitive, granted_by) VALUES ('${ALICE}', 'claims', true, '${BEA}')`);
-    await expect(store.personNow(ALICE)).resolves.toEqual({ id: ALICE, displayName: 'Alice', role: 'viewer', grantsVersion: 3, grants: [{ sourceId: 'claims', viewSensitive: true }] });
+    // the grant just added raised the counter once more
+    await expect(store.personNow(ALICE)).resolves.toEqual({ id: ALICE, displayName: 'Alice', role: 'viewer', grantsVersion: 4, grants: [{ sourceId: 'claims', viewSensitive: true }] });
 
     await disable(ALICE);
     await expect(store.personNow(ALICE)).resolves.toBeUndefined();

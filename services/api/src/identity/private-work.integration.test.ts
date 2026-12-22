@@ -70,10 +70,11 @@ async function succeeds(installation: Installation, session: Session, sent: Call
   return answer;
 }
 
-/** What a run of this installation records, so that the runs put in the database below are as good as the application's own. */
-async function bindingsOf(installation: Installation, person: Session) {
+/** What a run of this installation records, so that the runs put in the database below are as good as the application's own. The policy version is the one the application recorded for the pack it has just captured for the same person and source. */
+async function bindingsOf(installation: Installation, person: Session, packId: string) {
+  const [pack] = await installation.sql('SELECT policy_version FROM evidence_packs WHERE pack_id = $1', [packId]);
   const plan = agentPlanResponseSchema.parse((await succeeds(installation, person, { method: 'GET', url: '/v1/agent/plan' })).json());
-  return { policy: 'none', mapping: installation.versions.mapping, patterns: installation.versions.patterns, plan: plan.version };
+  return { policy: String(pack?.['policy_version']), mapping: installation.versions.mapping, patterns: installation.versions.patterns, plan: plan.version };
 }
 
 type Bindings = Awaited<ReturnType<typeof bindingsOf>>;
@@ -130,7 +131,7 @@ async function madeBy(installation: Installation, person: Session, name: string)
   const exportId = exportSchema.parse((await made({ method: 'POST', url: `${investigation}/exports`, payload: { kind: 'view', format: 'json', entities: [ANCHOR] }, headers: { 'idempotency-key': `key-${randomUUID()}` } })).json()).id;
   const patternId = savedPatternSchema.parse((await made({ method: 'POST', url: '/v1/patterns', payload: { sourceId: 'demo', kind: 'definition', name, definition: DEFINITION } })).json()).id;
   const packId = evidencePackCreatedSchema.parse((await made({ method: 'POST', url: `${investigation}/evidence-packs`, payload: { entities: [ANCHOR] }, headers: { 'idempotency-key': `pack-${randomUUID()}` } })).json()).packId;
-  const bindings = await bindingsOf(installation, person);
+  const bindings = await bindingsOf(installation, person, packId);
   const runId = await saveList(installation, person.userId, investigationId, bindings);
   const unsavedRunId = (await finishedRun(installation, person.userId, investigationId, bindings)).runId;
   for (const url of [`/v1/exports/${exportId}/download`, `${investigation}/checked-list`, `/v1/evidence-packs/${packId}/download`]) await made({ method: 'GET', url });
