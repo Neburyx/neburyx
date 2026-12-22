@@ -196,8 +196,8 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
     [editing, copiedFrom],
   );
   useEffect(() => {
-    // the builder may be open when a refusal or a late answer finds the person to be a Viewer
-    if (role === 'viewer' && view === 'builder') setView('list');
+    // the builder stays open only while the person is known to be able to save what it builds
+    if (role !== 'writer' && view === 'builder') setView('list');
   }, [role, view]);
   const change = (item: ListedPattern): void => {
     if (role !== 'writer') return;
@@ -259,7 +259,8 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
       return;
     }
     saved.reload();
-    change({ ...copied.value, ownedByYou: true, owner: { name: principalName }, availability: { status: 'available' } } as ListedPattern);
+    // by the time the copy answers the role may have gone, so the decision is the current one
+    entrances.current.change({ ...copied.value, ownedByYou: true, owner: { name: principalName }, availability: { status: 'available' } } as ListedPattern);
   };
   const presetOf = useRef<string | undefined>(undefined);
   const runSaved = (item: ListedPattern): void => {

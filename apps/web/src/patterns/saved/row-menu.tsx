@@ -30,6 +30,11 @@ interface Props {
   readonly items: readonly MenuEntry[];
 }
 
+// a menu whose items all do nothing still takes the focus, or its keys would not be heard
+function focusFirst(menu: HTMLElement | null): void {
+  (menu?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? menu?.querySelector<HTMLElement>('[role="menuitem"]'))?.focus();
+}
+
 /** The dots menu of a row: Enter or Space opens it, the arrow keys move, Enter chooses, Escape closes it and gives the focus back to the button (the panel's own Escape is not reached). */
 export function RowMenu({ name, items }: Props) {
   const [open, setOpen] = useState(false);
@@ -41,8 +46,7 @@ export function RowMenu({ name, items }: Props) {
   useEffect(() => {
     if (!open) return undefined;
     const menu = list.current;
-    // a menu whose items all do nothing still takes the focus, or its keys would not be heard
-    (menu?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? menu?.querySelector<HTMLElement>('[role="menuitem"]'))?.focus();
+    focusFirst(menu);
     const away = (event: MouseEvent): void => {
       if (event.target instanceof Node && !menu?.contains(event.target) && !trigger.current?.contains(event.target)) setOpen(false);
     };
@@ -70,6 +74,11 @@ export function RowMenu({ name, items }: Props) {
       menu?.removeEventListener('keydown', onKeyDown);
     };
   }, [open]);
+
+  useEffect(() => {
+    // an entry that leaves while it holds the focus drops it to the page, where the menu's keys are not heard
+    if (open && document.activeElement === document.body) focusFirst(list.current);
+  });
 
   if (items.filter((entry) => 'label' in entry).length === 0) return null;
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { savedPatternSchema, type ListedPattern, type PatternListResponse } from '@neburyx/contracts';
+import { savedPatternSchema, type ListedPattern, type PatternListResponse, type SavedPattern } from '@neburyx/contracts';
 import type { ApiResult } from '../../api/client.js';
 import { me } from '../../test-utils.js';
 import { definitionHeavy, definitionOk, failure, listed, listOf, okRun, openBuiltIn, openPatterns, patternsWorkspace, settle, type KitOptions, type PatternsKit } from '../patterns-kit.js';
@@ -362,20 +362,65 @@ describe('a save refused because the person’s role changed', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Edit pattern' }).disabled).toBe(true);
   });
 
+  const copied = savedPatternSchema.parse({ id: ID, sourceId: 'a', name: 'Old (copy)', askForStartingEntity: true, anchor: null, visibility: 'private', lastRunAt: null, createdAt: '2026-11-12T10:00:00.000Z', updatedAt: '2026-11-12T10:00:00.000Z', version: 1, kind: 'definition', definition: {} });
+
+  /** Who the person is at the first read, and no answer yet, or none at all, at every one after. */
+  const unreread = (again: () => Promise<ApiResult<never>>): KitOptions['getMe'] => {
+    let reads = 0;
+    const investigator = me({ capabilities: ['explore', 'save', 'export', 'ai'] });
+    return async () => (++reads === 1 ? { ok: true, value: investigator } : again());
+  };
+  const UNREAD = [
+    ['is still being read', () => new Promise<never>(() => undefined)],
+    ['cannot be read', async () => ({ ok: false as const, failure: failure('NETWORK_UNAVAILABLE') })],
+  ] as const;
+
+  it.each(UNREAD)('keeps the builder shut for a copy that succeeds late while who the person is, read again, %s', async (_name, again) => {
+    const { stale, copy, answer, refuseCopy } = await copying(unreread(again));
+    await press('Copy and change');
+    await copy();
+    await refuseCopy();
+    await answer(stale.id, { ok: true, value: copied });
+    expect(screen.queryByRole('region', { name: /pattern$|^Change pattern/i })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Run Alpha' })).toBeTruthy();
+  });
+
+  it.each(UNREAD)('leaves the builder that is open when a copy is refused and who the person is, read again, %s', async (_name, again) => {
+    const { copy, refuseCopy } = await copying(unreread(again));
+    await copy();
+    await press(/New pattern/);
+    await refuseCopy();
+    expect(screen.queryByRole('region', { name: 'New pattern' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Run Alpha' })).toBeTruthy();
+  });
+
+  it.each(UNREAD)('keeps the focus in an open menu whose entries leave while who the person is, read again, %s', async (_name, again) => {
+    const { copy, refuseCopy } = await copying(unreread(again));
+    await copy();
+    await press('More: Alpha');
+    screen.getByRole('menuitem', { name: 'Rename' }).focus();
+    await refuseCopy();
+    const run = screen.getByRole('menuitem', { name: 'Run' });
+    expect(screen.getAllByRole('menuitem')).toEqual([run]);
+    expect(document.activeElement).toBe(run);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
   /** A Copy of a shared pattern that stays on its way until it is answered, with a list that also holds the person's own and one only Copy and change can open. */
-  const copying = async () => {
+  const copying = async (getMe: KitOptions['getMe'] = demoted()) => {
     const mine = listed({ id: ID, name: 'Alpha' });
     const stale = listed({ id: '0192f000-0000-7000-8000-000000000002', name: 'Old', ownedByYou: false, visibility: 'shared', owner: { name: 'Pat' }, availability: { status: 'unavailable', reasons: [{ code: 'unknown-entity-type' }] } });
     const theirs = listed({ id: '0192f000-0000-7000-8000-000000000003', name: 'Beta', ownedByYou: false, visibility: 'shared', owner: { name: 'Pat' } });
-    const waiting = new Map<string, (result: ApiResult<never>) => void>();
-    const kit = await patternsWorkspace({ getMe: demoted(), patterns: { listPatterns: async () => page([mine, theirs, stale]), copyPattern: (id) => new Promise((resolve) => waiting.set(id, resolve)) } });
+    const waiting = new Map<string, (result: ApiResult<SavedPattern>) => void>();
+    const kit = await patternsWorkspace({ getMe, patterns: { listPatterns: async () => page([mine, theirs, stale]), copyPattern: (id) => new Promise((resolve) => waiting.set(id, resolve)) } });
     await openPatterns();
     const copy = async () => {
       await press('More: Beta');
       await userEvent.click(screen.getByRole('menuitem', { name: 'Copy' }));
       await settle();
     };
-    const answer = async (id: string, result: ApiResult<never>) => {
+    const answer = async (id: string, result: ApiResult<SavedPattern>) => {
       await act(async () => waiting.get(id)?.(result));
       await settle();
     };
@@ -414,7 +459,7 @@ describe('a save refused because the person’s role changed', () => {
     await press('Copy and change');
     await copy();
     await refuseCopy();
-    await answer(stale.id, { ok: true, value: savedPatternSchema.parse({ id: ID, sourceId: 'a', name: 'Old (copy)', askForStartingEntity: true, anchor: null, visibility: 'private', lastRunAt: null, createdAt: '2026-11-12T10:00:00.000Z', updatedAt: '2026-11-12T10:00:00.000Z', version: 1, kind: 'definition', definition: {} }) as never });
+    await answer(stale.id, { ok: true, value: copied });
     expect(screen.queryByRole('region', { name: /pattern$|^Change pattern/i })).toBeNull();
     expect(screen.getByRole('button', { name: 'Run Alpha' })).toBeTruthy();
   });
