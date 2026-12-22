@@ -5,6 +5,7 @@ When a sign-in mode is set (`auth.mode`, see [Set up sign-in](identity.md)), a p
 - **Every role needs a grant.** An Administrator reads a source only with a grant for it, like everyone else.
 - **A source with no grant answers as a source that does not exist.** The person gets the same answer as for a source that is not in the mapping file, so nothing tells them what exists.
 - **A change applies to the next request.** Nothing restarts and no one signs in again.
+- **A person sees only what they are granted.** The list of sources, the sources named by `GET /v1/me`, a source's description and its templates answer for granted sources only. A person with a role who can read none of the sources in the mapping file when the page loads sees a page headed **Signed in · no source access**, with their name, their role and **Sign out**; a grant kept for a source that is no longer in the file does not count. After a grant, a reload shows the application.
 - **With no sign-in mode, nothing changes.** There is one local person, who reads every source. These commands refuse.
 
 ## Before you start
@@ -35,7 +36,7 @@ Each change is one audit event, `admin.grants.update`, written in the same datab
 
 ## The sensitive-properties grant
 
-`--sensitive` is stored, and listed by `grants`. It has no effect yet: no screen or answer changes with it, and it is ignored for a Viewer.
+`--sensitive` is stored, and listed by `grants`. It does not yet reveal anything: sensitive properties stay masked. Giving or taking it is still a change of the person's access, so [what was made under the earlier access](identity.md#limitations) is refused or made again.
 
 ## Limits
 
