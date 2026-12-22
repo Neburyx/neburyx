@@ -39,10 +39,13 @@ describe('an answer made under the masking floor of the policy', () => {
     return { reader, onMaskFloor };
   }
 
-  it('tells of the floor, once, when a turn stops at a line that cannot be read, and the source is stopped', async () => {
+  it.each([
+    ['a line that cannot be read', new TextEncoder().encode('not a line of a turn\n')],
+    ['bytes that are not UTF-8', new Uint8Array([0xff, 0xfe, 0x0a])],
+  ])('tells of the floor, once, when a turn stops at %s, and the source is stopped', async (_case, bad) => {
     const onMaskFloor = vi.fn();
     const cancel = vi.fn();
-    const body = new ReadableStream<Uint8Array>({ pull: (controller) => controller.enqueue(new TextEncoder().encode('not a line of a turn\n')), cancel });
+    const body = new ReadableStream<Uint8Array>({ pull: (controller) => controller.enqueue(bad), cancel });
     const given = await noticingMaskFloor(() => Promise.resolve(new Response(body, { headers: floored })), onMaskFloor)('/v1/assistant/turns');
     expect(await readTurnStream(given.body, () => undefined, undefined)).toEqual({ kind: 'broken' });
     await new Promise((done) => setTimeout(done, 10));

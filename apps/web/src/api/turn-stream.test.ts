@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ERROR_TABLE } from '@neburyx/contracts';
 import { createApiClient } from './client.js';
 import { readTurnStream, type TurnStep } from './turn-stream.js';
@@ -77,6 +77,16 @@ describe('the reader of a streamed turn', () => {
   it('refuses a line of a mebibyte or more, and bytes that are not UTF-8, without showing any of them', async () => {
     expect((await read(bodyOf(`${'x'.repeat(1_048_577)}\n`))).outcome).toEqual({ kind: 'broken' });
     expect((await read(bodyOf(new Uint8Array([0xff, 0xfe, 0x0a])))).outcome).toEqual({ kind: 'broken' });
+  });
+
+  it.each([
+    ['stops', () => Promise.resolve()],
+    ['refuses to stop', () => Promise.reject(new Error('no'))],
+  ])('gives up a stream that is still open at bytes that are not UTF-8, so the source is told, when the source %s', async (_case, stopped) => {
+    const cancel = vi.fn(stopped);
+    const open = new ReadableStream<Uint8Array>({ start: (controller) => controller.enqueue(new Uint8Array([0xff, 0xfe, 0x0a])), cancel });
+    expect((await read(open)).outcome).toEqual({ kind: 'broken' });
+    expect(cancel).toHaveBeenCalledOnce();
   });
 
   it('keeps a hostile text as text and stops reading, with no step after, when the caller aborts', async () => {

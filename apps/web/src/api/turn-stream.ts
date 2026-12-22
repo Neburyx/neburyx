@@ -75,6 +75,8 @@ export async function readTurnStream(body: ReadableStream<Uint8Array> | null, on
     }
     rest += decoder.decode();
   } catch {
+    // bytes that cannot be decoded leave the stream open: give it up, so that whoever follows it learns it is over
+    await reader.cancel().catch(() => undefined);
     return signal?.aborted === true ? { kind: 'stopped' } : { kind: 'broken' };
   }
   if (rest.trim() !== '' && !take(rest)) return { kind: 'broken' };
