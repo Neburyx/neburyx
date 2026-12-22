@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { boxOf } from './support/regions.ts';
+import { asViewer } from './support/states.ts';
 import { canvasOf } from './support/workspace.ts';
 
 const ACCENT = 'rgb(82, 100, 167)';
@@ -23,10 +24,11 @@ const exportAction = (page: Page): Locator => menu(page).getByRole('button', { n
 const patterns = (page: Page): Locator => page.getByRole('complementary', { name: 'Patterns' });
 
 /** Opens the personal entity of the pack and adds the pack's ring around it from its built-in pattern, so the table lists several entities and relationships. */
-async function ringOn(page: Page, pack: Pack, options: { readonly maskFirst?: boolean } = {}): Promise<void> {
+async function ringOn(page: Page, pack: Pack, options: { readonly maskFirst?: boolean; readonly viewer?: boolean } = {}): Promise<void> {
   await page.request.post(`${pack.origin}/__support/reset`);
   await page.goto(`${pack.origin}/${pack.source}/entity/${pack.type}/${PERSONAL}`);
-  await expect(page).toHaveURL(/\/explore\/[0-9a-f-]{36}$/);
+  // a Viewer's workspace is not saved, so its address names no investigation
+  await expect(page).toHaveURL(options.viewer === true ? /\/explore$/ : /\/explore\/[0-9a-f-]{36}$/);
   if (options.maskFirst === true) await maskOn(page);
   await page.getByRole('button', { name: 'Patterns', exact: true }).click();
   await patterns(page).getByRole('button', { name: pack.pattern, exact: true }).click();
@@ -239,12 +241,8 @@ for (const pack of PACKS) {
     });
 
     test('lets a Viewer copy but not export, reading why', async ({ page }) => {
-      await page.route('**/v1/me', async (route) => {
-        const answered = await route.fetch();
-        const body = await answered.json();
-        await route.fulfill({ response: answered, json: { ...body, principal: { ...body.principal, role: 'viewer' } } });
-      });
-      await ringOn(page, pack);
+      await asViewer(page);
+      await ringOn(page, pack, { viewer: true });
       await openMenu(page);
       await expect(exportAction(page)).toHaveAttribute('aria-disabled', 'true');
       await expect(exportAction(page)).toHaveAccessibleDescription('A Viewer cannot export.');
