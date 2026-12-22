@@ -195,6 +195,10 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
     () => (editing !== undefined ? editingViewOf(editing.item, editing.whole) : copiedFrom === undefined ? undefined : ({ title: SHELL_COPY.newPattern, notes: [`Copy of ${copiedFrom.name} · not saved`], loose: [], stepNotes: new Map() } satisfies EditingView)),
     [editing, copiedFrom],
   );
+  useEffect(() => {
+    // the builder may be open when a refusal or a late answer finds the person to be a Viewer
+    if (role === 'viewer' && view === 'builder') setView('list');
+  }, [role, view]);
   const change = (item: ListedPattern): void => {
     if (role !== 'writer') return;
     setCopiedFrom(undefined);

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ListedPattern } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure, ApiResult } from '../../api/client.js';
 import { Dialog } from '../../views/dialog.js';
-import { useReloadMeWhenProvided } from '../../shell/shell-data.js';
+import { usePatternRoleWhenProvided, useReloadMeWhenProvided } from '../../shell/shell-data.js';
 import { SAVED_COPY, deleteTitle, isNameTaken, isRoleRefusal, nameLimitText, refusalText } from './saved-copy.js';
 import { nameFits } from './saved-model.js';
 
@@ -113,6 +113,9 @@ export function useRowActions(client: ApiClient, reload: () => void, notify: (no
 
 /** The dialogs of the rename, the share and the delete: each asks once, holds the person's input on a refusal and sends nothing twice. */
 export function RowDialogs({ actions }: { readonly actions: RowActionState }) {
+  const role = usePatternRoleWhenProvided();
+  const barred = role !== 'writer';
+  const message = role === 'viewer' ? SAVED_COPY.viewerOnly : actions.message;
   const { dialog } = actions;
   if (dialog === undefined) return null;
   if (dialog.kind === 'delete') {
@@ -122,16 +125,16 @@ export function RowDialogs({ actions }: { readonly actions: RowActionState }) {
         {() => (
           <div className="rename-form">
             <p>{shared ? SAVED_COPY.deleteConfirmShared : SAVED_COPY.deleteConfirmPrivate}</p>
-            {actions.message === undefined ? null : (
+            {message === undefined ? null : (
               <p role="alert" className="rename-problem">
-                {actions.message}
+                {message}
               </p>
             )}
             <div className="rename-actions">
               <button type="button" className="secondary" data-initial-focus disabled={actions.busy} onClick={actions.close}>
                 {SAVED_COPY.cancel}
               </button>
-              <button type="button" className="primary confirm-danger" disabled={actions.busy} aria-busy={actions.busy ? true : undefined} onClick={() => actions.remove(dialog.item)}>
+              <button type="button" className="primary confirm-danger" disabled={actions.busy || barred} aria-busy={actions.busy ? true : undefined} onClick={() => actions.remove(dialog.item)}>
                 {actions.busy ? SAVED_COPY.working : shared ? SAVED_COPY.deleteEveryone : SAVED_COPY.deletePattern}
               </button>
             </div>
@@ -147,16 +150,16 @@ export function RowDialogs({ actions }: { readonly actions: RowActionState }) {
           <div className="rename-form">
             <p>{dialog.item.name}</p>
             <p>{SAVED_COPY.shareConfirm}</p>
-            {actions.message === undefined ? null : (
+            {message === undefined ? null : (
               <p role="alert" className="rename-problem">
-                {actions.message}
+                {message}
               </p>
             )}
             <div className="rename-actions">
               <button type="button" className="secondary" onClick={actions.close}>
                 {SAVED_COPY.cancel}
               </button>
-              <button type="button" className="primary" disabled={actions.busy} aria-busy={actions.busy ? true : undefined} onClick={() => actions.share(dialog.item)}>
+              <button type="button" className="primary" disabled={actions.busy || barred} aria-busy={actions.busy ? true : undefined} onClick={() => actions.share(dialog.item)}>
                 {actions.busy ? SAVED_COPY.working : SAVED_COPY.share}
               </button>
             </div>
@@ -165,10 +168,10 @@ export function RowDialogs({ actions }: { readonly actions: RowActionState }) {
       </Dialog>
     );
   }
-  return <RenameForm actions={actions} item={dialog.item} />;
+  return <RenameForm actions={actions} item={dialog.item} barred={barred} message={message} />;
 }
 
-function RenameForm({ actions, item }: { readonly actions: RowActionState; readonly item: ListedPattern }) {
+function RenameForm({ actions, item, barred, message }: { readonly actions: RowActionState; readonly item: ListedPattern; readonly barred: boolean; readonly message: string | undefined }) {
   const [name, setName] = useState(item.name);
   const fieldId = useId();
   const ruleId = useId();
@@ -181,7 +184,7 @@ function RenameForm({ actions, item }: { readonly actions: RowActionState; reado
           className="rename-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (fits && !taken && !actions.busy) actions.rename(item, name);
+            if (fits && !taken && !actions.busy && !barred) actions.rename(item, name);
           }}
         >
           <label htmlFor={fieldId} className="supernode-label">
@@ -196,16 +199,16 @@ function RenameForm({ actions, item }: { readonly actions: RowActionState; reado
               {nameLimitText}
             </p>
           )}
-          {actions.message === undefined ? null : (
+          {message === undefined ? null : (
             <p role="alert" className="rename-problem">
-              {actions.message}
+              {message}
             </p>
           )}
           <div className="rename-actions">
             <button type="button" className="secondary" onClick={actions.close}>
               {SAVED_COPY.cancel}
             </button>
-            <button type="submit" className="primary" disabled={!fits || taken || actions.busy} aria-busy={actions.busy ? true : undefined}>
+            <button type="submit" className="primary" disabled={!fits || taken || actions.busy || barred} aria-busy={actions.busy ? true : undefined}>
               {actions.busy ? SAVED_COPY.working : SAVED_COPY.rename}
             </button>
           </div>

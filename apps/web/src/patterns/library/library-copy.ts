@@ -26,6 +26,7 @@ export const LIBRARY_COPY = {
   sourcePlaceholder: 'Choose a source',
   tryAgain: 'Try again',
   emptyMine: 'You have no saved patterns on this source. Save a run from a built-in pattern, or build your own in the Patterns panel.',
+  emptyMineNoSave: 'You have no saved patterns on this source.',
   noBuiltIn: 'This source has no built-in patterns.',
   nonePartial: 'None of the patterns loaded so far belongs in this tab. Load more to read further.',
   namesFailed: 'Some names could not be read, so rows may show identifiers where names belong.',

@@ -322,8 +322,13 @@
   cursor: default;
 }
 
-.pattern-menu-muted {
-  color: var(--color-text-muted);
+.pattern-menu:has(.pattern-menu-muted) {
+  width: var(--menu-width-row-refused);
+}
+
+.pattern-menu-muted,
+.pattern-menu-muted .pattern-menu-tag {
+  color: var(--color-menu-disabled);
 }
 
 .pattern-menu-tag {
@@ -1182,6 +1187,10 @@
 .library-actions .pattern-menu {
   right: 0;
   left: auto;
+}
+
+.library-actions .pattern-menu:has(.pattern-menu-muted) {
+  width: var(--menu-width-library-refused);
 }
 
 /* the columns the frame draws at 1440, as shares of the 1110 px the table has there: 266, 166, 226, 126, 166 and 160, each with its 16 px gap but the last */

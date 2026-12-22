@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { PATTERN_LIMITS, type ListedPattern, type PatternDefinition, type SavedPattern } from '@neburyx/contracts';
 import type { ApiClient } from '../../api/client.js';
-import { useReloadMeWhenProvided } from '../../shell/shell-data.js';
+import { usePatternRoleWhenProvided, useReloadMeWhenProvided } from '../../shell/shell-data.js';
 import { Dialog } from '../../views/dialog.js';
 import { pathSummary } from './path-summary.js';
 import type { SummaryLine } from './preset-summary.js';
@@ -57,6 +57,9 @@ export function SavePatternDialog({ client, sourceId, subject, anchor, nameOf, o
   const fits = nameFits(name);
   const taken = refusedName !== undefined && refusedName === name.trim();
   const reloadMe = useReloadMeWhenProvided();
+  const role = usePatternRoleWhenProvided();
+  const barred = locked || role !== 'writer';
+  const shown = role === 'viewer' ? SAVED_COPY.viewerOnly : message;
   const preset = subject.kind === 'preset' ? subject : undefined;
   useEffect(() => {
     abort.current = new AbortController();
@@ -64,7 +67,7 @@ export function SavePatternDialog({ client, sourceId, subject, anchor, nameOf, o
   }, []);
 
   const submit = async (): Promise<void> => {
-    if (!fits || busy || taken || locked) return;
+    if (!fits || busy || taken || barred) return;
     const signal = abort.current?.signal;
     const aborted = (): boolean => signal?.aborted === true;
     setBusy(true);
@@ -188,16 +191,16 @@ export function SavePatternDialog({ client, sourceId, subject, anchor, nameOf, o
             </label>
           )}
           {preset !== undefined || !forced ? null : <p className="rename-hint">{SAVED_COPY.askEachTimeForced}</p>}
-          {message === undefined ? null : (
+          {shown === undefined ? null : (
             <p role="alert" className="rename-problem">
-              {message}
+              {shown}
             </p>
           )}
           <div className="rename-actions">
             <button type="button" className="secondary" disabled={busy} onClick={onClose}>
               {SAVED_COPY.cancel}
             </button>
-            <button type="submit" className="primary" disabled={!fits || busy || taken || locked} aria-busy={busy ? true : undefined}>
+            <button type="submit" className="primary" disabled={!fits || busy || taken || barred} aria-busy={busy ? true : undefined}>
               {busy ? SAVED_COPY.saving : subject.kind === 'preset' ? SAVED_COPY.saveDialog : SAVED_COPY.saveButton}
             </button>
           </div>

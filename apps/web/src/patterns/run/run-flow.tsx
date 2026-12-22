@@ -223,7 +223,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
   const viewerLine = role === 'viewer' ? roleLine : undefined;
   const offPatternSave = (label: string): React.ReactNode => (
     <div className="run-save">
-      <button type="button" className="link" disabled aria-describedby={roleLine}>
+      <button type="button" className="secondary" disabled aria-describedby={roleLine}>
         {label}
       </button>
     </div>
@@ -377,7 +377,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
           }}
         />
       ) : null}
-      {change.dialog === undefined || editing === undefined ? null : <ChangeDialog name={editing.name} shared={editing.visibility === 'shared'} busy={change.busy} message={change.dialog.message} stale={change.dialog.stale} locked={change.dialog.locked === true} onCancel={change.cancel} onCopy={change.copy} onEveryone={change.everyone} />}
+      {change.dialog === undefined || editing === undefined ? null : <ChangeDialog name={editing.name} shared={editing.visibility === 'shared'} busy={change.busy} message={role === 'viewer' ? SAVED_COPY.viewerOnly : change.dialog.message} stale={change.dialog.stale} locked={change.dialog.locked === true || role !== 'writer'} onCancel={change.cancel} onCopy={change.copy} onEveryone={change.everyone} />}
     </div>
   );
 }

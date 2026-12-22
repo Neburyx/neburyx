@@ -120,15 +120,18 @@ describe('the controls of a run screen that open the builder, for a Viewer', () 
   });
 
   it('are off with the reason on the result, where the matches can still be added to the graph', async () => {
-    const kit = await runShared({ me: viewer });
+    const kit = await runShared({ me: viewer, patterns: { ...answering, runSavedPattern: async () => ({ ok: true, value: definitionOk(['acc-9']) }) } });
     off('Edit pattern');
     off('Save…');
     expect(screen.getAllByText(LINE)).toHaveLength(1);
     await press('Edit pattern');
     expect(builder()).toBeNull();
     const held = kit.state.investigation.getState().id;
+    const before = kit.state.loadedGraph();
+    expect(before.nodes.map((node) => node.ref.stableId)).not.toContain('acc-9');
     await press(/^Add (all|these|1)/);
-    expect(kit.state.loadedGraph().nodes.map((node) => node.ref.stableId)).toContain('acc-2');
+    expect(kit.state.loadedGraph().nodes.map((node) => node.ref.stableId)).toContain('acc-9');
+    expect(kit.state.loadedGraph().edges.length).toBe(before.edges.length + 1);
     expect(kit.state.investigation.getState().id).toBe(held);
     expect(saves(kit)).toEqual([]);
   });
@@ -338,6 +341,82 @@ describe('a save refused because the person’s role changed', () => {
     expect(screen.queryByRole('button', { name: /New pattern/ })).toBeNull();
     await press('More: Alpha');
     expect(screen.getByRole('menuitem', { name: 'Rename, not for Viewers' })).toBeTruthy();
+  });
+
+  it.each([
+    ['is still being read', () => new Promise<never>(() => undefined)],
+    ['cannot be read', async () => ({ ok: false as const, failure: failure('NETWORK_UNAVAILABLE') })],
+  ] as const)('offers no change after a refusal while who the person is, read again, %s', async (_name, again) => {
+    let reads = 0;
+    const investigator = me({ capabilities: ['explore', 'save', 'export', 'ai'] });
+    await runWorkspace({ getMe: async () => (++reads === 1 ? { ok: true, value: investigator } : again()), patterns: { savePattern: refused }, runDefinition: async () => ({ ok: true, value: definitionOk([]) }) });
+    await ran();
+    await press('Save…');
+    await userEvent.click(dialog().getByRole('button', { name: 'Save' }));
+    await settle();
+    expect(dialog().getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+    await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }));
+    await settle();
+    expect(reads).toBe(2);
+    expect(screen.queryByRole('button', { name: 'Save…' })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Edit pattern' }).disabled).toBe(true);
+  });
+
+  /** A Copy of a shared pattern that stays on its way until it is answered, with a list that also holds the person's own and one only Copy and change can open. */
+  const copying = async () => {
+    const mine = listed({ id: ID, name: 'Alpha' });
+    const stale = listed({ id: '0192f000-0000-7000-8000-000000000002', name: 'Old', ownedByYou: false, visibility: 'shared', owner: { name: 'Pat' }, availability: { status: 'unavailable', reasons: [{ code: 'unknown-entity-type' }] } });
+    const theirs = listed({ id: '0192f000-0000-7000-8000-000000000003', name: 'Beta', ownedByYou: false, visibility: 'shared', owner: { name: 'Pat' } });
+    const waiting = new Map<string, (result: ApiResult<never>) => void>();
+    const kit = await patternsWorkspace({ getMe: demoted(), patterns: { listPatterns: async () => page([mine, theirs, stale]), copyPattern: (id) => new Promise((resolve) => waiting.set(id, resolve)) } });
+    await openPatterns();
+    const copy = async () => {
+      await press('More: Beta');
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Copy' }));
+      await settle();
+    };
+    const answer = async (id: string, result: ApiResult<never>) => {
+      await act(async () => waiting.get(id)?.(result));
+      await settle();
+    };
+    const refuseCopy = async () => answer(theirs.id, await refused());
+    return { kit, mine, stale, copy, answer, refuseCopy };
+  };
+
+  it('leaves the builder that was opened while the refused copy was on its way', async () => {
+    const { copy, refuseCopy } = await copying();
+    await copy();
+    await press(/New pattern/);
+    expect(screen.getByRole('region', { name: 'New pattern' })).toBeTruthy();
+    await refuseCopy();
+    expect(screen.queryByRole('region', { name: 'New pattern' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Run Alpha' })).toBeTruthy();
+  });
+
+  it.each([
+    ['Rename', 'Rename'],
+    ['Share', 'Share'],
+    ['Delete', 'Delete pattern'],
+  ])('turns the confirm of an open %s dialog off when the Copy and change on its way is refused', async (item, confirm) => {
+    const { kit, stale, answer } = await copying();
+    await press('Copy and change');
+    await press('More: Alpha');
+    await userEvent.click(screen.getByRole('menuitem', { name: item }));
+    expect(dialog().getByRole<HTMLButtonElement>('button', { name: confirm }).disabled).toBe(false);
+    await answer(stale.id, await refused());
+    expect(dialog().getByRole('alert').textContent).toBe(LINE);
+    expect(dialog().getByRole<HTMLButtonElement>('button', { name: confirm }).disabled).toBe(true);
+    expect(kit.patternCalls.filter((call) => call.method === 'changePattern' || call.method === 'deletePattern')).toEqual([]);
+  });
+
+  it('does not open the builder for a copy that succeeds after another was refused', async () => {
+    const { stale, copy, answer, refuseCopy } = await copying();
+    await press('Copy and change');
+    await copy();
+    await refuseCopy();
+    await answer(stale.id, { ok: true, value: savedPatternSchema.parse({ id: ID, sourceId: 'a', name: 'Old (copy)', askForStartingEntity: true, anchor: null, visibility: 'private', lastRunAt: null, createdAt: '2026-11-12T10:00:00.000Z', updatedAt: '2026-11-12T10:00:00.000Z', version: 1, kind: 'definition', definition: {} }) as never });
+    expect(screen.queryByRole('region', { name: /pattern$|^Change pattern/i })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Run Alpha' })).toBeTruthy();
   });
 
   it('still reports a new pattern as saved when only its sharing is refused', async () => {

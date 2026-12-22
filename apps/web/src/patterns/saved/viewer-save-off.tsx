@@ -8,7 +8,7 @@ export function ViewerSaveOff() {
   return (
     <>
       <div className="run-save">
-        <button type="button" className="link" disabled aria-describedby={line}>
+        <button type="button" className="secondary" disabled aria-describedby={line}>
           {RUN_COPY.save}
         </button>
       </div>

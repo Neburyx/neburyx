@@ -165,7 +165,7 @@ test.describe('saved patterns as a Viewer', () => {
 
     await rowOf(page, 'Shared by Pat').getByRole('button', { name: 'Run Shared by Pat' }).click();
     await expect(page).toHaveURL(/\/explore$/);
-    await expect(patternsPanel(page).getByRole('heading', { name: 'Preview pattern' })).toBeVisible();
+    await runFromPreview(page, 'pointer');
     expect(writes).toEqual([]);
   });
 });

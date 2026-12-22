@@ -81,6 +81,27 @@ describe('the patterns library for a person who may only run patterns', () => {
     expect(document.activeElement).toBe(tab(/^Shared with me/));
   });
 
+  it.each([
+    ['holds none of the person’s own', [] as readonly ListedPattern[], ['Shared with me · 2', 'Built-in · 3'], 'Shared with me'],
+    ['holds one of them', [kept], ['My patterns · 1', 'Shared with me · 2', 'Built-in · 3'], 'My patterns'],
+  ])('keeps the focus on a tab when the last page, read while the tab of the person’s own is chosen, %s', async (_name, last, tabs, chosen) => {
+    let lists = 0;
+    const more = listed({ id: '0192f000-0000-7000-8000-000000000006', name: 'Delta', ownedByYou: false, visibility: 'shared', owner: { name: 'Pat' } });
+    await open({ listPatterns: async () => (++lists === 1 ? page([theirs], 'more') : page([more, ...last])) });
+    await userEvent.click(tab(/^My patterns/));
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await settle();
+    expect(tabNames()).toEqual(tabs);
+    expect(tab(new RegExp(`^${chosen}`)).getAttribute('aria-selected')).toBe('true');
+    if (last.length === 0) expect(document.activeElement).toBe(tab(/^Shared with me/));
+  });
+
+  it('does not invite a Viewer to save a pattern where their tab is empty', async () => {
+    await open(listing([theirs], 'more'));
+    await userEvent.click(tab(/^My patterns/));
+    expect(screen.queryByText(/Save a run/)).toBeNull();
+  });
+
   it('keeps the tab of the person’s own when the list, read again after a refused copy, cannot be read', async () => {
     let reads = 0;
     let lists = 0;

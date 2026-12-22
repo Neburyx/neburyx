@@ -37,6 +37,12 @@ function Tabs({ tabs, labels, active, onChoose, panelId }: { readonly tabs: read
     onChoose(to);
     refs.current[to]?.focus();
   };
+  const shownCount = useRef(tabs.length);
+  useEffect(() => {
+    // a tab that goes can take the focus with it: the chosen tab is where it goes
+    if (tabs.length < shownCount.current && document.activeElement === document.body) refs.current[active]?.focus();
+    shownCount.current = tabs.length;
+  }, [tabs.length, active]);
   return (
     <div role="tablist" aria-label={LIBRARY_COPY.tabsLabel} className="library-tabs">
       {tabs.map((tab, index) => (
@@ -128,6 +134,8 @@ function LibraryBody({ source }: { readonly source: SourceSummary }) {
   const tabs = withoutMine ? TABS.filter((entry) => entry !== 'mine') : TABS;
   const first: Tab = role === 'viewer' ? 'shared' : 'mine';
   const tab = chosenTab === undefined || !tabs.includes(chosenTab) ? first : chosenTab;
+  // a tab that has gone is not chosen again when it comes back
+  if (chosenTab !== undefined && !tabs.includes(chosenTab)) setTab(undefined);
 
   const previousRows = useRef(mine.length);
   useEffect(() => {
@@ -176,7 +184,7 @@ function LibraryBody({ source }: { readonly source: SourceSummary }) {
     'built-in': builtInCount === undefined ? LIBRARY_COPY.builtIn : `${LIBRARY_COPY.builtIn} · ${builtInCount}`,
   };
   const tabEntries = tab === 'mine' ? savedEntries(mine) : tab === 'shared' ? savedEntries(shared) : [];
-  const emptyText = tab === 'mine' ? LIBRARY_COPY.emptyMine : SAVED_COPY.emptyShared;
+  const emptyText = tab !== 'mine' ? SAVED_COPY.emptyShared : role === 'writer' ? LIBRARY_COPY.emptyMine : LIBRARY_COPY.emptyMineNoSave;
   const savedTab = tab !== 'built-in';
   const namesFailed = (profile.state.phase === 'failed' || templates.state.phase === 'failed') && !(tab === 'built-in' && builtInCount === undefined);
   const namesRetryHelps = [profile.state, templates.state].some((state) => state.phase === 'failed' && offersRetry(state.failure));
