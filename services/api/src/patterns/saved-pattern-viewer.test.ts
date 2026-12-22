@@ -240,6 +240,7 @@ describe('a Viewer running a pattern', () => {
     expect((await run(context, SHARED, { anchor: ANCHOR, limit: 1, cursor: first.cursor }, 'a-third-key-of-sixteen')).statusCode).toBe(404);
     const replay = await run(context, SHARED, { anchor: ANCHOR, limit: 1 });
     expect(replay.statusCode).toBe(403);
+    expect(codeOf(replay)).toBe('ACCESS_DENIED');
     expect(replay.json()).not.toHaveProperty('matches');
     expect(context.executor.calls).toHaveLength(reads);
     expect(context.audit.events.filter((event) => event.result === 'denied').length).toBeGreaterThanOrEqual(3);
@@ -276,6 +277,19 @@ describe('a Viewer running a pattern', () => {
     expect({ ...after, lastRunAt: null }).toEqual(before);
     expect((await run(context, OWN, { anchor: ANCHOR, limit: 1, cursor: first.cursor }, 'a-fourth-key-of-sixteen')).statusCode).toBe(200);
     expect(lastRun(OWN)).toBe(after?.lastRunAt);
+    await context.app.close();
+  });
+
+  it('records no time for their own pattern that can no longer run', async () => {
+    const context = await started({ role: 'viewer', granted: true });
+    const at = context.store.patternRows.findIndex((row) => row.id === OWN);
+    const own = context.store.patternRows[at];
+    if (own === undefined) throw new Error('the fixture has their own row');
+    context.store.patternRows.splice(at, 1, { ...own, definition: { ...DEFINITION, anchorType: 'gone' } });
+    const before = table(context);
+    expect((await run(context, OWN)).json()).toMatchObject({ status: 'unavailable' });
+    expect(table(context)).toBe(before);
+    expect(context.executor.calls).toEqual([]);
     await context.app.close();
   });
 });

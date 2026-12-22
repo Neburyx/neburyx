@@ -123,7 +123,8 @@ export async function patternApp(options: PatternAppOptions = {}) {
     ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person()) } }),
     ...(options.deny === true ? { policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } } : {}),
   };
-  const parts = testSourceGate(mapping, { executor });
+  // the gate of a signed-in person is given their policy, or it reads their grants version as one nothing stands behind
+  const parts = testSourceGate(mapping, { executor, ...(person === undefined ? {} : { seams }) });
   const app = await buildApp({ webRoot, logger: createLogger({ write: (line: string) => void options.logLines?.push(line) }), store, mapping, gate: parts.gate, indexes: parts.indexes, seams, catalog: parts.catalog, ...(options.patternHistory === undefined ? {} : { patternHistory: options.patternHistory }), ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }), referenceKeys: TEST_KEYS, ...(options.extension === undefined ? {} : { extension: options.extension, previewOn: options.previewOn ?? true }), ...(options.cursors === undefined ? {} : { cursors: options.cursors }), ...(options.probes === undefined ? {} : { templateProbes: options.probes }), ...(options.now === undefined ? {} : { templateRunClock: options.now }) });
   return { app, store, audit, executor };
 }
