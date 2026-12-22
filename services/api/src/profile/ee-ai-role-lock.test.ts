@@ -49,12 +49,13 @@ beforeAll(async () => {
 afterAll(async () => {
   await rig.stop();
 });
-beforeEach(() => {
+function asInvestigator(): void {
   person.role = 'investigator';
   person.granted = true;
   unreadablePolicy = false;
   heldReads = undefined;
-});
+}
+beforeEach(asInvestigator);
 
 function marks(of: DeliveryRig = rig) {
   const before = { model: of.stub.bodies.length, reads: of.executor.calls.length, runs: of.askRuns.length, lists: of.savedListCalls.length, events: of.events.length };
@@ -281,11 +282,12 @@ const agentCalls = (runId: () => string): readonly Call[] => [
 
 describe('the agent and a role that may not use AI features', () => {
   let finished = '';
+  // a suite's setup runs before the reset of its first test
   beforeAll(async () => {
-    person.role = 'investigator';
-    person.granted = true;
+    asInvestigator();
     finished = runIdOf(await startRun(rig, `agent-start-${randomUUID()}`));
     await ended(finished);
+    expect((await rig.post(`/v1/investigations/${rig.investigationId}/checked-lists`, { runId: finished })).statusCode).toBe(201);
   });
   const held = () => structuredClone([...rig.agentRuns.rows.entries()]);
 
@@ -379,6 +381,7 @@ describe('the agent and a role that may not use AI features', () => {
 describe('a deployment with the agent off and features switched off, and a role that may not use AI features', () => {
   let off: DeliveryRig;
   beforeAll(async () => {
+    asInvestigator();
     off = await start({ features: { ask: true, summary: false, assistant: false } });
   });
   afterAll(async () => {
