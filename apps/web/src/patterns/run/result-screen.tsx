@@ -33,6 +33,8 @@ interface Props {
   /** The id of the sentence that says why controls are off, when the person's role may not change patterns. */
   readonly roleLine?: string | undefined;
   readonly onEdit: () => void;
+  /** The person's role cannot take the pattern into the builder, so the control is off; `roleLine` says why when the role is known. */
+  readonly editOff?: boolean | undefined;
   readonly editLabel?: string | undefined;
   readonly onRunAnother: () => void;
   readonly onPrevious: () => void;
@@ -68,7 +70,7 @@ function summaryOf(count: Count, returned: number, before: number, at: Date, pag
 }
 
 /** A page of a result: the count with its label, Add to graph for the page, a card for each match, and Previous and Next when the run has more pages. */
-export function ResultScreen({ answer, at, page, before, hasNext, reading, mask, personal, keyProperties, keyed, startName, typeName, add, evidenceOpener, notice, saveLink, roleLine, onEdit, editLabel, onRunAnother, onPrevious, onNext }: Props) {
+export function ResultScreen({ answer, at, page, before, hasNext, reading, mask, personal, keyProperties, keyed, startName, typeName, add, evidenceOpener, notice, saveLink, roleLine, editOff, onEdit, editLabel, onRunAnother, onPrevious, onNext }: Props) {
   const returned = answer.matches.length;
   const summary = summaryOf(answer.count, returned, before, at, page);
   const cutMatches = cutMatchCount(answer, mask, personal, keyProperties);
@@ -111,7 +113,7 @@ export function ResultScreen({ answer, at, page, before, hasNext, reading, mask,
               {allOnGraph ? RUN_COPY.onGraph : exactPage ? addAll(returned) : addThese(returned)}
             </button>
           )}
-          <button type="button" className="secondary" onClick={onEdit}>
+          <button type="button" className="secondary" disabled={editOff} aria-describedby={editOff === true ? roleLine : undefined} onClick={onEdit}>
             {editLabel ?? RUN_COPY.editPattern}
           </button>
           {returned === 0 ? (

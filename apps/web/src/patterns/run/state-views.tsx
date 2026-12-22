@@ -30,10 +30,13 @@ interface OutOfDateProps {
   readonly offer: 'change' | 'copy' | undefined;
   readonly onChange: () => void;
   readonly onCopyAndChange: () => void;
+  readonly roleLine?: string | undefined;
+  /** The person's role cannot take the pattern into the builder, so the control is off; `roleLine` says why when the role is known. */
+  readonly editOff?: boolean | undefined;
 }
 
 /** The pattern that cannot run against the current mapping (PB19 state 8): the reasons in words, Run off, and the way to fix it. */
-export function OutOfDate({ reasons, offer, onChange, onCopyAndChange }: OutOfDateProps) {
+export function OutOfDate({ reasons, offer, onChange, onCopyAndChange, roleLine, editOff }: OutOfDateProps) {
   const headline = useRef<HTMLParagraphElement>(null);
   useEffect(() => headline.current?.focus(), []);
   return (
@@ -44,7 +47,8 @@ export function OutOfDate({ reasons, offer, onChange, onCopyAndChange }: OutOfDa
             {SAVED_COPY.unavailable}
           </p>
           <ReasonSentences reasons={reasons} />
-          {offer === undefined ? null : <p>{offer === 'copy' ? SAVED_COPY.copyAndChangeNote : SAVED_COPY.outOfDateLine}</p>}
+          {offer === undefined || editOff === true ? null : <p>{offer === 'copy' ? SAVED_COPY.copyAndChangeNote : SAVED_COPY.outOfDateLine}</p>}
+          {offer === undefined || roleLine === undefined ? null : <p id={roleLine}>{SAVED_COPY.viewerOnly}</p>}
         </div>
       </div>
       <div className="run-footer">
@@ -52,12 +56,12 @@ export function OutOfDate({ reasons, offer, onChange, onCopyAndChange }: OutOfDa
           {RUN_COPY.run}
         </button>
         {offer === 'change' ? (
-          <button type="button" className="secondary" onClick={onChange}>
+          <button type="button" className="secondary" disabled={editOff} aria-describedby={editOff === true ? roleLine : undefined} onClick={onChange}>
             {SAVED_COPY.changePattern}
           </button>
         ) : null}
         {offer === 'copy' ? (
-          <button type="button" className="secondary" onClick={onCopyAndChange}>
+          <button type="button" className="secondary" disabled={editOff} aria-describedby={editOff === true ? roleLine : undefined} onClick={onCopyAndChange}>
             {SAVED_COPY.copyAndChange}
           </button>
         ) : null}

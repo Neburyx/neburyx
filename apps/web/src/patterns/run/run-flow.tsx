@@ -220,6 +220,9 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
   });
   // whether there is a pattern on screen that is not stored yet, or a change of a stored one, to save
   const savable = saved === undefined && builtIn === undefined && savedName === undefined;
+  // the builder is for a person who may keep what it builds
+  const editOff = role !== 'writer';
+  const viewerLine = role === 'viewer' ? roleLine : undefined;
   const offPatternSave = (label: string): React.ReactNode => (
     <div className="run-save">
       <button type="button" className="link" disabled aria-describedby={roleLine}>
@@ -261,7 +264,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
   let body: React.ReactNode;
   if (screen === 'outOfDate' && reasons !== undefined) {
     const own = saved?.item.ownedByYou === true;
-    body = <OutOfDate reasons={reasons} offer={saved?.item.kind !== 'definition' ? undefined : own ? 'change' : 'copy'} onChange={() => saved?.onChangePattern()} onCopyAndChange={() => saved?.onCopyAndChange()} />;
+    body = <OutOfDate reasons={reasons} offer={saved?.item.kind !== 'definition' ? undefined : own ? 'change' : 'copy'} onChange={() => saved?.onChangePattern()} onCopyAndChange={() => saved?.onCopyAndChange()} roleLine={viewerLine} editOff={editOff} />;
   } else if (screen === 'running') {
     body = <RunningScreen startLine={startingFromLine(startName, typeName, startedFrom === undefined ? undefined : showIds && !keyedStart ? startedFrom.ref.stableId : undefined)} startName={startName} definition={definition} nameOf={nameOf} onCancel={store.cancel} />;
   } else if (screen === 'heavy' && run.heavy !== undefined) {
@@ -270,6 +273,8 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
       <HeavyScreen
         heavy={heavy}
         startName={startName}
+        roleLine={viewerLine}
+        editOff={editOff}
         onRefine={onEdit}
         refineLabel={builtIn === undefined ? undefined : RUN_COPY.copyToBuilder}
         onContinue={() => run.ask !== undefined && press({ definition: run.ask.definition, anchor: run.ask.anchor, continue: { limit: heavy.continueLimit } })}
@@ -296,7 +301,8 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
         evidenceOpener={evidenceOpener}
         notice={failureNotice}
         saveLink={role === 'viewer' ? offPatternSave(RUN_COPY.save) : saveLinks({ isNew: RUN_COPY.save })}
-        roleLine={role === 'viewer' ? roleLine : undefined}
+        roleLine={viewerLine}
+        editOff={editOff}
         onEdit={onEdit}
         editLabel={builtIn === undefined ? undefined : RUN_COPY.copyToBuilder}
         onRunAnother={() => {
@@ -338,6 +344,8 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
           ) : null
         }
         saveLinks={saveLinks({ isNew: RUN_COPY.savePattern })}
+        roleLine={viewerLine}
+        editOff={editOff}
         onEdit={onEdit}
         editLabel={builtIn === undefined ? undefined : RUN_COPY.copyToBuilder}
         onRun={() => press()}

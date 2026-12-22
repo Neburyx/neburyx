@@ -28,6 +28,8 @@ interface Props {
   /** The id of the sentence that says why controls are off, when the person's role may not change patterns. */
   readonly roleLine?: string | undefined;
   readonly onEdit: () => void;
+  /** The person's role cannot take the pattern into the builder, so the control is off; `roleLine` says why when the role is known. */
+  readonly editOff?: boolean | undefined;
   /** What the button back to the builder says, when it is not Edit. */
   readonly editLabel?: string | undefined;
   readonly onRun: () => void;
@@ -36,7 +38,7 @@ interface Props {
 const REASON_ID = 'run-start-reason';
 
 /** The pattern in plain words as the server wrote them, its bounds, the choice of where it starts, and the footer with Edit and Run pattern. The client writes the headings and the numbers of the bounds read from the answer; the phrases are the server's. */
-export function PreviewScreen({ client, sourceId, sourceName, mask, preview, retryPreview, typeName, entityType, candidates, chosen, onChoose, showIds, notice, saveLinks, roleLine, onEdit, editLabel, onRun }: Props) {
+export function PreviewScreen({ client, sourceId, sourceName, mask, preview, retryPreview, typeName, entityType, candidates, chosen, onChoose, showIds, notice, saveLinks, roleLine, editOff, onEdit, editLabel, onRun }: Props) {
   const ready = preview.kind === 'ready';
   const blocked = !ready || chosen === undefined;
   return (
@@ -53,7 +55,7 @@ export function PreviewScreen({ client, sourceId, sourceName, mask, preview, ret
         )}
       </div>
       <div className="run-footer">
-        <button type="button" className="secondary" onClick={onEdit}>
+        <button type="button" className="secondary" disabled={editOff} aria-describedby={editOff === true ? roleLine : undefined} onClick={onEdit}>
           <span aria-hidden="true">‹ </span>
           {editLabel ?? RUN_COPY.edit}
         </button>

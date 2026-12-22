@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
+import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { savedPatternSchema, type ListedPattern, type PatternListResponse } from '@neburyx/contracts';
 import type { ApiResult } from '../../api/client.js';
 import { me } from '../../test-utils.js';
-import { definitionOk, failure, listed, listOf, okRun, openBuiltIn, openPatterns, patternsWorkspace, settle, type KitOptions, type PatternsKit } from '../patterns-kit.js';
+import { definitionHeavy, definitionOk, failure, listed, listOf, okRun, openBuiltIn, openPatterns, patternsWorkspace, settle, type KitOptions, type PatternsKit } from '../patterns-kit.js';
 import { ran, runButton, runWorkspace } from './run-kit.js';
 
 beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
@@ -90,6 +90,102 @@ describe('what a Viewer is offered to keep', () => {
     expect(screen.getByRole('button', { name: 'Edit pattern' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save…' })).toBeNull();
     expect(screen.queryByText(LINE)).toBeNull();
+  });
+});
+
+const theirsUnavailable = listed({ id: ID, name: 'Alpha', visibility: 'shared', ownedByYou: false, owner: { name: 'Pat' }, availability: { status: 'unavailable', reasons: [{ code: 'unknown-entity-type' }] } });
+const ownUnavailable = listed({ id: ID, name: 'Alpha', availability: { status: 'unavailable', reasons: [{ code: 'unknown-entity-type' }] } });
+
+describe('the controls of a run screen that open the builder, for a Viewer', () => {
+  const builder = () => screen.queryByRole('region', { name: /^(Change|New) pattern/ });
+
+  it('are off with the reason on the preview, which still runs the pattern', async () => {
+    const asks = listed({ id: ID, name: 'Alpha', visibility: 'shared', ownedByYou: false, owner: { name: 'Pat' }, askForStartingEntity: true, anchor: null });
+    const kit = await runShared({ me: viewer, patterns: { ...answering, listPatterns: async () => page([asks]) } });
+    off('Edit');
+    await press('Edit');
+    expect(builder()).toBeNull();
+    await userEvent.click(runButton());
+    await settle();
+    expect(kit.patternCalls.filter((call) => call.method === 'runSavedPattern')).toHaveLength(1);
+    off('Edit pattern');
+  });
+
+  it('are off with the reason on the result, where the matches can still be added to the graph', async () => {
+    const kit = await runShared({ me: viewer });
+    off('Edit pattern');
+    off('Save…');
+    expect(screen.getAllByText(LINE)).toHaveLength(1);
+    await press('Edit pattern');
+    expect(builder()).toBeNull();
+    const held = kit.state.investigation.getState().id;
+    await press(/^Add (all|these|1)/);
+    expect(kit.state.investigation.getState().id).toBe(held);
+    expect(saves(kit)).toEqual([]);
+  });
+
+  it('are off with the reason on the stop before a large run, which still continues and cancels', async () => {
+    let calls = 0;
+    const kit = await runShared({ me: viewer, patterns: { ...answering, runSavedPattern: async () => ({ ok: true as const, value: ++calls === 1 ? definitionHeavy() : definitionOk(['acc-2']) }) } });
+    off('Refine filters');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    await press(/^Continue with/);
+    expect(kit.patternCalls.filter((call) => call.method === 'runSavedPattern')).toHaveLength(2);
+    expect(screen.getByText(/^Matches/)).toBeTruthy();
+  });
+
+  it('are off with the reason on a built-in definition', async () => {
+    await patternsWorkspace({ me: viewer, list: async () => ({ ok: true, value: { ...listOf(), builtInDefinitions: [FAN_OUT] } }) });
+    await openPatterns();
+    await press('More: Fan out');
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Run' }));
+    await settle();
+    off('Copy to builder');
+    await userEvent.click(runButton());
+    await settle();
+    off('Copy to builder');
+  });
+
+  it.each([
+    ['their own pattern', ownUnavailable, 'Change pattern'],
+    ['another person’s', theirsUnavailable, 'Copy and change'],
+  ] as const)('are off with the reason on the screen of a pattern that stopped being runnable: %s', async (_name, item, control) => {
+    let listedOnce = false;
+    const fine = listed({ id: ID, name: 'Alpha', visibility: 'shared', ownedByYou: item.ownedByYou, owner: item.owner, askForStartingEntity: true, anchor: null });
+    const kit = await runShared({
+      me: viewer,
+      patterns: {
+        listPatterns: async () => {
+          const items = listedOnce ? [item] : [fine];
+          listedOnce = true;
+          return page(items);
+        },
+        runSavedPattern: async () => ({ ok: true as const, value: { status: 'unavailable' as const, reasons: [{ code: 'unknown-entity-type' as const }] } }),
+      },
+    });
+    await userEvent.click(runButton());
+    await settle();
+    off(control);
+    expect((screen.getByRole('button', { name: 'Run pattern' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText('A pattern shared by someone else can be copied first.')).toBeNull();
+    expect(screen.queryByText('Change the pattern to fix it.')).toBeNull();
+    await press(control);
+    expect(builder()).toBeNull();
+    expect(kit.patternCalls.filter((call) => call.method === 'copyPattern')).toEqual([]);
+  });
+
+  it.each([
+    ['a change of a saved pattern', (kit: PatternsKit) => kit.state.presentation.setPatternsSaved({ id: ID, action: 'change' })],
+    ['a copy of a built-in definition', (kit: PatternsKit) => kit.state.presentation.setPatternsBuiltIn({ id: 'fan-out', action: 'copy' })],
+  ] as const)('open no builder when %s is handed to the panel', async (_name, hand) => {
+    const kit = await patternsWorkspace({ me: viewer, patterns: answering, list: async () => ({ ok: true, value: { ...listOf(), builtInDefinitions: [FAN_OUT] } }) });
+    await openPatterns();
+    await act(async () => hand(kit));
+    await settle();
+    expect(builder()).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(saves(kit)).toEqual([]);
+    expect(screen.getByRole('button', { name: 'More: Alpha' })).toBeTruthy();
   });
 });
 

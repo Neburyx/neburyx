@@ -194,6 +194,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
     [editing, copiedFrom],
   );
   const change = (item: ListedPattern): void => {
+    if (role !== 'writer') return;
     setCopiedFrom(undefined);
     const opened = fromDefinition(item.kind === 'definition' ? item.definition : undefined);
     setBuilder({ draft: opened.draft });
@@ -204,6 +205,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
   };
   // Edit on the run of a saved pattern: the person's own pattern opens for a change; another person's opens as a draft of the person's own
   const editSaved = (item: ListedPattern): void => {
+    if (role !== 'writer') return;
     if (item.ownedByYou) return change(item);
     setCopiedFrom(undefined);
     const opened = fromDefinition(item.kind === 'definition' ? item.definition : undefined);
@@ -229,6 +231,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
   };
   // a copy of a built-in definition opens in the builder as a draft of the person's own, which Save pattern… keeps; the built-in does not change
   const copyBuiltIn = (item: BuiltInDefinition): void => {
+    if (role !== 'writer') return;
     const opened = fromDefinition(item.definition);
     setBuilder({ draft: opened.draft });
     setEditing(undefined);
