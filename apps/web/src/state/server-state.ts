@@ -18,6 +18,8 @@ export interface ServerStore {
   put(key: QueryKey, result: GraphResult): void;
   get(key: QueryKey): GraphResult | undefined;
   dropSource(sourceId: string): void;
+  /** Drops the results under these keys. */
+  drop(keys: readonly QueryKey[]): void;
   /** Drops every result read with the other masking setting. */
   dropOtherMask(mask: boolean): void;
 }
@@ -37,6 +39,12 @@ export function createServerStore(): ServerStore {
     dropSource(sourceId) {
       const kept = [...store.getState().results].filter(([, result]) => result.sourceId !== sourceId);
       for (const text of [...masks.keys()]) if (!kept.some(([held]) => held === text)) masks.delete(text);
+      if (kept.length !== store.getState().results.size) store.setState({ results: new Map(kept) });
+    },
+    drop(keys) {
+      const dropped = new Set(keys.map(queryKeyText));
+      const kept = [...store.getState().results].filter(([text]) => !dropped.has(text));
+      for (const text of dropped) masks.delete(text);
       if (kept.length !== store.getState().results.size) store.setState({ results: new Map(kept) });
     },
     dropOtherMask(mask) {

@@ -4,6 +4,7 @@ import { createStore, type Store } from '../state/store.js';
 import { copyText, COPY_REFUSED_SENTENCE } from './clipboard.js';
 import { idsOfSelection } from './copy-ids.js';
 import { formatNumber } from './scope-text.js';
+import { workspaceOf } from '../state/investigation-state.js';
 
 export type CopyStatus =
   | { readonly kind: 'copied'; readonly count: number; readonly withoutId: number }
@@ -51,11 +52,11 @@ function copiesOf(state: ClientState): Copies {
   if (known !== undefined) return known;
   const made: Copies = { results: createStore<{ readonly result: CopyResult | undefined }>({ result: undefined }), generation: 0 };
   copies.set(state, made);
-  let { id, sourceId } = state.investigation.getState();
+  let held = state.investigation.getState();
   state.investigation.subscribe(() => {
     const now = state.investigation.getState();
-    if (now.id === id && now.sourceId === sourceId) return;
-    ({ id, sourceId } = now);
+    if (workspaceOf(now) === workspaceOf(held) && now.sourceId === held.sourceId) return;
+    held = now;
     made.generation += 1;
     made.results.setState({ result: undefined });
   });

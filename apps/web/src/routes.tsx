@@ -54,6 +54,7 @@ import { AssistantEntry, AssistantPage } from './assistant/assistant-page.js';
 import { BareExplore } from './workspace/bare-explore.js';
 import { ShortcutSheet } from './workspace/shortcut-sheet.js';
 import { TourHost } from './tour/tour-host.js';
+import { workspaceOf } from './state/investigation-state.js';
 
 function NotFound() {
   return (
@@ -124,9 +125,9 @@ export function appRoutes(client: ApiClient, state: ClientState, banner?: Banner
         });
   const reads = withoutReadsWhileSourceChanged(withoutUnmappedReads(client, state), state);
   const previews = createPreviewStore(reads, person, report, tracker);
-  const derived = createDerivedStore(reads, state, person, () => state.investigation.getState().id ?? '');
-  const entityReads = createEntityReadStore(reads, person, () => state.investigation.getState().id ?? '');
-  const edgeReads = createEdgeReadStore(reads, person, () => state.investigation.getState().id ?? '');
+  const derived = createDerivedStore(reads, state, person, () => String(workspaceOf(state.investigation.getState())));
+  const entityReads = createEntityReadStore(reads, person, () => String(workspaceOf(state.investigation.getState())));
+  const edgeReads = createEdgeReadStore(reads, person, () => String(workspaceOf(state.investigation.getState())));
   dropReadsOnNewEpoch(state, edgeReads);
   const coverage = createCoverageStore(reads, person, report);
   purgeOnMaskChange(state, [previews, derived, entityReads, coverage, { clear: () => banner?.clear() }]);

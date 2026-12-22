@@ -13,6 +13,7 @@ import type { FailureReporter } from './failure-reporter.js';
 import { UNEXPECTED } from './use-request.js';
 import { BOUNDED_LIMIT } from './heavy-estimate.js';
 import type { HeavyGuard } from './heavy-guard.js';
+import { workspaceOf } from '../state/investigation-state.js';
 
 /** What narrows and orders an expansion beyond its types: the conditions on the neighbors and the relationships, and the property the pages are ranked by instead of the observed time. */
 export interface Refinement {
@@ -268,7 +269,7 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
   let counter = 0;
   const ceilingOf = (sourceId: string): number => ceilings.get(sourceId) ?? PAGE_CEILING;
 
-  const epochOf = (): string => JSON.stringify([state.investigation.getState().id, state.mask.getState()]);
+  const epochOf = (): string => JSON.stringify([workspaceOf(state.investigation.getState()), state.mask.getState()]);
   let idleFor: NodeExpansion | undefined;
   const read = (nodeKey: string): NodeExpansion => {
     const held = store.getState().get(nodeKey);

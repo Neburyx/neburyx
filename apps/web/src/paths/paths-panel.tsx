@@ -24,6 +24,7 @@ import { SEARCHING } from '../waiting-copy.js';
 import { WaitingLine } from '../waiting.js';
 import { useEdgeReadStore } from '../evidence/edge-read.js';
 import { SOURCE_CHANGED_NO_READS, useFocusKeptWhenSourceChanges, useSourceChanged } from '../workspace/changed-source.js';
+import { workspaceOf } from '../state/investigation-state.js';
 
 const DIRECTIONS = ['both', 'out', 'in'] as const;
 const PANEL_GAP = 16;
@@ -208,11 +209,11 @@ export function PathsPanel() {
   const loaded = useLoadedGraph();
   const selection = useStoreSelector(state.presentation.view, (view) => view.selection);
   const banner = useBanner();
-  const investigationId = useStoreSelector(state.investigation, (investigation) => investigation.id);
+  const workspace = useStoreSelector(state.investigation, workspaceOf);
   const timeoutOfSource = source?.timeoutMs;
   const sourceMaxHops = source?.maxHops;
   const options = useMemo(() => ({ ...(report === undefined ? {} : { report }), ...(tracker === undefined ? {} : { tracker }), banner, timeoutMs: () => timeoutOfSource, focus: (target: 'from' | 'list') => state.presentation.requestPathsFocus(target) }), [report, tracker, banner, timeoutOfSource, state]);
-  const run = usePathsRun(open, `${sourceId ?? ''}\u0000${investigationId ?? ''}\u0000${mask}`, client, sourceId ?? '', options);
+  const run = usePathsRun(open, `${sourceId ?? ''}\u0000${workspace}\u0000${mask}`, client, sourceId ?? '', options);
   const [from, setFrom] = useState<EndChoice | undefined>(undefined);
   const [to, setTo] = useState<EndChoice | undefined>(undefined);
   const [maxHops, setMaxHops] = useState<number>(() => initialForm(source?.maxHops, types).maxHops);

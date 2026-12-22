@@ -9,6 +9,7 @@ import { StateError } from '../state/errors.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import { createStore, readable, type ReadableStore } from '../state/store.js';
 import { restoreNoticeOf } from '../views/restore-notice.js';
+import { workspaceOf } from '../state/investigation-state.js';
 
 type MaskRead = { readonly kind: 'idle' } | { readonly kind: 'reading' } | { readonly kind: 'failed'; readonly failure: ApiFailure };
 
@@ -71,7 +72,7 @@ function createMaskSwitch(state: ClientState, client: ApiClient, sync: DraftSync
       missingEdges.push(...answer.value.missing.edges);
     }
     const now = state.investigation.getState();
-    if (now.id !== held.id || now.sourceId !== held.sourceId || !state.rereading.getState()) return;
+    if (workspaceOf(now) !== workspaceOf(held) || now.sourceId !== held.sourceId || !state.rereading.getState()) return;
     const all = { nodes: [...nodes, ...carried.nodes], edges: [...edges, ...carried.edges] };
     try {
       committing = true;

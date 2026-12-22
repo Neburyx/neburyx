@@ -4,6 +4,7 @@ import { filteredKeys, outsideFocusKeys } from '../state/loaded-graph.js';
 import { filteredRelationshipsOf } from '../state/filtered-relationships.js';
 import { createStore, readable, type ReadableStore } from '../state/store.js';
 import { hideEntities } from './hide-commands.js';
+import { workspaceOf } from '../state/investigation-state.js';
 
 /** What the last Show only these hid, while all of it is still hidden. */
 export interface ShowOnlyStep {
@@ -33,11 +34,11 @@ function holderOf(state: ClientState): Held {
     const { hidden } = state.presentation.view.getState();
     if ([...current.keys].some((key) => !hidden.has(key))) step.setState(undefined);
   });
-  let investigation = state.investigation.getState().id;
+  let workspace = workspaceOf(state.investigation.getState());
   state.investigation.subscribe(() => {
-    const { id } = state.investigation.getState();
-    if (id === investigation) return;
-    investigation = id;
+    const now = workspaceOf(state.investigation.getState());
+    if (now === workspace) return;
+    workspace = now;
     step.setState(undefined);
   });
   return holder;

@@ -6,10 +6,11 @@ import { CompareDock } from './compare-panel.js';
 import type { Compare } from './compare.js';
 import { COMPARE_PANEL_TITLE } from './copy.js';
 import { COMPARE_DEFAULT_WIDTH, COMPARE_MAX_WIDTH } from './limits.js';
+import { workspaceOf } from '../state/investigation-state.js';
 
 const COMPARE_PANEL_ID = 'compare';
 
-const epochOf = (state: ClientState): string => JSON.stringify([state.investigation.getState().id, state.mask.getState()]);
+const epochOf = (state: ClientState): string => JSON.stringify([workspaceOf(state.investigation.getState()), state.mask.getState()]);
 
 /**
  * Keeps the comparison in the dock exactly while a target is set, takes the column of an element that leaves the drawn graph out, and closes it on a change of investigation or masking.

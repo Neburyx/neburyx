@@ -7,6 +7,7 @@ import type { PanelRegistry } from '../workspace/panel-registry.js';
 import { PATHS_COPY } from './copy.js';
 import { disposeHeldPathsRun } from './use-paths-run.js';
 import { PathsPanel } from './paths-panel.js';
+import { workspaceOf } from '../state/investigation-state.js';
 
 const PATHS_PANEL_ID = 'paths';
 const PATHS_PANEL_WIDTH = 320;
@@ -24,8 +25,8 @@ export function bindPathsPanel(state: ClientState, panels: PanelRegistry, eviden
     }
   };
   const contextOf = (): string => {
-    const { id, sourceId } = state.investigation.getState();
-    return `${id ?? ''}\u0000${sourceId ?? ''}\u0000${state.mask.getState()}`;
+    const held = state.investigation.getState();
+    return `${workspaceOf(held)}\u0000${held.sourceId ?? ''}\u0000${state.mask.getState()}`;
   };
   let context = contextOf();
   const dropWhenContextChanges = (): void => {

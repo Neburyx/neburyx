@@ -2,7 +2,7 @@ import type { EdgeRef, ElementRef, Window } from '@neburyx/contracts';
 import { StateError } from './errors.js';
 import { createInvestigationStore, type InvestigationRecord, type InvestigationState, type LoadedInvestigation } from './investigation-state.js';
 import { createJobStore, type JobState } from './job-state.js';
-import { edgeKey, elementKey, type QueryKey } from './keys.js';
+import { edgeKey, elementKey, queryKeyText, type QueryKey } from './keys.js';
 import { deriveLoadedGraph, excludedKeys, filteredKeys, neighborhoodOf, visibleGraph, withoutRelationshipTypes, type LoadedGraph } from './loaded-graph.js';
 import { createPresentationStore, type PresentationActions, type PresentationSnapshot, type Viewport } from './presentation-state.js';
 import { createServerStore, type GraphResult, type ServerState } from './server-state.js';
@@ -87,6 +87,13 @@ export function createClientState(): ClientState {
     if (!readFor(keys, mask.getState())) throw new StateError('MASK_CHANGED');
   };
   const setAside = new Map<string, SetAside>();
+  // a workspace of no investigation is never set aside, so what only it held goes once something has taken its place
+  const discardUnsaved = (left: InvestigationState): void => {
+    if (left.id !== null) return;
+    const held = [investigation.view.getState(), ...[...setAside.values()].map((entry) => entry.investigation)];
+    const kept = new Set(held.flatMap((entry) => entry.resultKeys).map(queryKeyText));
+    server.drop(left.resultKeys.filter((key) => !kept.has(queryKeyText(key))));
+  };
   const investigation = createInvestigationStore();
   const nodeKeySets = new WeakMap<InvestigationState, ReadonlySet<string>>();
   const edgeKeySets = new WeakMap<InvestigationState, ReadonlySet<string>>();
@@ -181,6 +188,7 @@ export function createClientState(): ClientState {
       investigation.restore(held.investigation);
       rereading.setState(false);
       presentation.restore(held.presentation);
+      discardUnsaved(shown);
       return 'resumed';
     },
     show(loaded, results) {
@@ -204,6 +212,7 @@ export function createClientState(): ClientState {
         investigation.restore(held.investigation);
         rereading.setState(false);
         presentation.restore(held.presentation);
+        discardUnsaved(shown);
         return 'resumed';
       }
       // a table opened on an empty workspace, as while this investigation was read after a reload, shows no other rows to take away
@@ -212,6 +221,7 @@ export function createClientState(): ClientState {
       rereading.setState(false);
       presentation.reset();
       if (keepTableOpen) presentation.setTableOpen(true);
+      discardUnsaved(shown);
       return 'fresh';
     },
     showUnsaved(loaded, results) {
@@ -227,6 +237,7 @@ export function createClientState(): ClientState {
       investigation.load({ ...loaded, id: null });
       rereading.setState(false);
       presentation.reset();
+      discardUnsaved(shown);
     },
     replace(loaded, results) {
       if (investigation.view.getState().id !== loaded.id) throw new StateError('SOURCE_MISMATCH');
