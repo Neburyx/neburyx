@@ -8,6 +8,7 @@ import { exploreAddressOf } from '../shell/navigation.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
 import { useClientState, useSessionMask } from '../state/context.js';
 import { demoCaseLabel, type DemoCaseEntry } from './demo-case.js';
+import { isViewOnly } from '../shell/person.js';
 
 /** The open that is waiting, shared by every demo button of the page, so the newest activation is the one that counts and an earlier answer is never applied after it. */
 let pending: AbortController | undefined;
@@ -18,7 +19,9 @@ export function OpenDemoCase({ entry, label, offered, className }: { readonly en
   const client = useApiClient();
   const state = useClientState();
   const mask = useSessionMask();
-  const principalId = answeredData(useShellData().me)?.principal.id;
+  const me = answeredData(useShellData().me);
+  const principalId = me?.principal.id;
+  const viewOnly = isViewOnly(me);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const attempt = useRef<AbortController | undefined>(undefined);
   // leaving the page, or a change of masking, ends this button's own open and no other
@@ -36,7 +39,7 @@ export function OpenDemoCase({ entry, label, offered, className }: { readonly en
     attempt.current = controller;
     setProblem(undefined);
     const request = { sourceId: entry.sourceId, entity: { sourceId: entry.sourceId, entityType: entry.entityType, stableId: entry.stableId }, caseRef: entry.caseRef };
-    void openEntity(client, state, request, { principalId, mask }, controller.signal).then((answer) => {
+    void openEntity(client, state, request, { principalId, mask, viewOnly }, controller.signal).then((answer) => {
       if (controller.signal.aborted) return;
       if (answer.kind === 'held') return;
       if (answer.kind === 'shown') navigate(exploreAddressOf(answer.id), { state: { resumed: answer.created === false } });

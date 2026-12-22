@@ -11,6 +11,7 @@ import { AttemptedSource } from './attempted-source.js';
 import { deepLinkPath, readDeepLink } from './deep-link.js';
 import { BACK_TO_HOME, LINK_FAILED_TITLE, LINK_MALFORMED_TEXT, LINK_MALFORMED_TITLE, LINK_NOT_FOUND_TEXT, LINK_NOT_FOUND_TITLE, LINK_UNKNOWN_TYPE_TITLE, linkUnknownTypeText, OPENING_LINK, OPENING_LINK_TEXT, OPENING_LINK_TITLE, TRY_AGAIN } from './messages.js';
 import { openEntity, type OpenEntityOutcome } from './open-flow.js';
+import { isViewOnly } from '../shell/person.js';
 
 interface Flight {
   readonly key: string;
@@ -49,6 +50,7 @@ export function DeepLinkPage({ client }: { readonly client: ApiClient }) {
   const mask = useSessionMask();
   const shell = useShellData();
   const principalId = answeredData(shell.me)?.principal.id;
+  const viewOnly = isViewOnly(answeredData(shell.me));
   const principalFailure = principalId === undefined ? retainedFailure(shell.me) : undefined;
   const read = readDeepLink(`${location.pathname}${location.search}`, window.location.origin);
   const key = read.ok ? deepLinkPath(read.link) : undefined;
@@ -68,7 +70,7 @@ export function DeepLinkPage({ client }: { readonly client: ApiClient }) {
       flight.current?.controller.abort();
       const controller = new AbortController();
       const request = { sourceId: link.sourceId, entity: { sourceId: link.sourceId, entityType: link.entityType, stableId: link.stableId }, ...(link.caseRef === undefined ? {} : { caseRef: link.caseRef }) };
-      flight.current = { key, controller, outcome: openEntity(client, state, request, { principalId, mask }, controller.signal) };
+      flight.current = { key, controller, outcome: openEntity(client, state, request, { principalId, mask, viewOnly }, controller.signal) };
     }
     const { controller, outcome } = flight.current;
     setStatus(OPENING);
@@ -87,7 +89,7 @@ export function DeepLinkPage({ client }: { readonly client: ApiClient }) {
         if (runs.current === run) controller.abort();
       });
     };
-  }, [client, state, key, principalId, mask, attempt]);
+  }, [client, state, key, principalId, mask, viewOnly, attempt]);
 
   const retry = (): void => {
     flight.current = undefined;

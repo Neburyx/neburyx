@@ -9,6 +9,7 @@ import { useClientState, useSessionMask } from '../state/context.js';
 import { characters, deepLinkPath, readDeepLink, SOURCE_ID } from './deep-link.js';
 import { openEntity } from './open-flow.js';
 import { PROMPT_GIVE_ENTITY_TYPE, PROMPT_GIVE_SOURCE, PROMPT_GIVE_STABLE_ID, PROMPT_LABELS, PROMPT_MASKED_VALUE, PROMPT_NOT_A_LINK, PROMPT_NOT_FOUND, PROMPT_NOT_OF_THIS_APP, PROMPT_OPEN, PROMPT_SOURCE_SHAPE, promptTooLong } from './messages.js';
+import { isViewOnly } from '../shell/person.js';
 
 interface Parts {
   readonly sourceId: string;
@@ -48,7 +49,9 @@ export function OpenDeepLinkPrompt() {
   const client = useApiClient();
   const state = useClientState();
   const mask = useSessionMask();
-  const principalId = answeredData(useShellData().me)?.principal.id;
+  const me = answeredData(useShellData().me);
+  const principalId = me?.principal.id;
+  const viewOnly = isViewOnly(me);
   const [text, setText] = useState('');
   const [linkProblem, setLinkProblem] = useState<string | undefined>(undefined);
   const [parts, setParts] = useState<Parts>({ sourceId: '', entityType: '', stableId: '', caseRef: '' });
@@ -77,7 +80,7 @@ export function OpenDeepLinkPrompt() {
     attempt.current?.abort();
     const controller = new AbortController();
     attempt.current = controller;
-    void openEntity(client, state, request, { principalId, mask }, controller.signal).then((answer) => {
+    void openEntity(client, state, request, { principalId, mask, viewOnly }, controller.signal).then((answer) => {
       if (controller.signal.aborted) return;
       if (answer.kind === 'held') return;
       if (answer.kind === 'shown') navigate(exploreAddressOf(answer.id), { state: { resumed: answer.created === false } });
