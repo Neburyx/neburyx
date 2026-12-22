@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { exportFileSchema, exportSchema, type CaseSummarizer, type CaseSummaryExportInput, type GraphNode } from '@neburyx/contracts';
 import { renderForExport, sealToken } from '@neburyx/ee-ask';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { principalFixture } from '../testing/principal-fixture.js';
@@ -267,5 +268,41 @@ describe('the summary of an export is never less masked than the file', () => {
     const text = format === 'json' ? masked.bytes.toString('utf8') : unzipped(masked.bytes).read('summary.csv');
     expect(text).not.toContain('gold');
     expect(text).not.toContain('has tier');
+  });
+});
+
+describe('the AI summary of a person since made a Viewer, who keeps their grant on the source', () => {
+  it('is in no new export, by the token made before or a repeat of the same request, and in no file made before', async () => {
+    const person: { role: 'investigator' | 'viewer' } = { role: 'investigator' };
+    const principal = () => ({ id: ME, displayName: 'Synthetic Person', role: person.role, grants: [{ sourceId: 'demo', viewSensitive: false }], grantsVersion: 0 });
+    const roles = createRolePolicy();
+    const rendered: string[] = [];
+    const counted: CaseSummarizer = { ...summarizer(), renderForExport: (input) => (rendered.push(input.actorId), renderForExport(keys, input, Date.now())) };
+    const rig = await startExportRig({ extension: { name: 'summary', routeGroups: [] }, previewOn: true, caseSummarizer: counted, principals: { resolve: async () => principal() }, policy: roles });
+    const { id } = await rig.open();
+    const token = tokenOf(id);
+    const key = rig.newKey();
+    const asked = { ...two, summaryToken: token };
+    const made = [await rig.create(id, asked, key), await rig.create(id, { ...asked, format: 'csv' })];
+    expect(made.map((response) => response.statusCode)).toEqual([201, 201]);
+    const exports = made.map((response) => exportSchema.parse(response.json()).id);
+    const files = () => readdirSync(rig.directory, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+    expect(files()).toHaveLength(2);
+
+    person.role = 'viewer';
+    expect(await roles.authorizeSource({ principal: principal(), sourceId: 'demo' })).toEqual({ allowed: true });
+    const before = { rendered: rendered.length, reads: rig.executor.calls.length, rows: rig.store.exports.rows.length, events: rig.events.length };
+
+    for (const response of [await rig.create(id, asked), await rig.create(id, asked, key), ...(await Promise.all(exports.map((made) => rig.download(made))))]) {
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'export-not-allowed' } } });
+      expect(response.body).not.toContain('Widget one');
+    }
+
+    expect({ rendered: rendered.length, reads: rig.executor.calls.length, rows: rig.store.exports.rows.length }).toEqual({ rendered: before.rendered, reads: before.reads, rows: before.rows });
+    expect(files()).toEqual([]);
+    const refused = rig.events.slice(before.events);
+    expect(refused.map((event) => [event.action, event.result]).sort()).toEqual([['export.create', 'denied'], ['export.create', 'denied'], ['export.download', 'denied'], ['export.download', 'denied']]);
+    await rig.stop();
   });
 });
