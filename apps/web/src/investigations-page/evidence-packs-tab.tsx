@@ -49,7 +49,6 @@ function Lock() {
   );
 }
 
-/** What a person who can save nothing sees instead of the packs: no list is read, so none is shown, opened or downloaded. */
 export function EvidencePacksRolePanel() {
   return (
     <div className="investigations-views">

@@ -15,7 +15,6 @@ export function initialsOf(name: string): string {
   return `${firstOf(words[0])}${words.length > 1 ? firstOf(words.at(-1)) : ''}`.toUpperCase();
 }
 
-/** A person who may explore and neither save nor export: what the workspace shows them is kept in the browser only. */
 export function isViewOnly(me: MeResponse | undefined): boolean {
   return me !== undefined && !me.capabilities.includes('save') && !me.capabilities.includes('export');
 }

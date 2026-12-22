@@ -415,4 +415,3 @@ describe('Export table (CSV) for a person who can save nothing', () => {
     expect(screen.queryByText('A Viewer cannot export.')?.textContent).toBe(reason);
   });
 });
-
