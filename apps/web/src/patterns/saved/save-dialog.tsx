@@ -93,6 +93,7 @@ export function SavePatternDialog({ client, sourceId, subject, anchor, nameOf, o
     const shared = await client.changePattern(saved.value.id, { expectedVersion: saved.value.version, visibility: 'shared' }, signal);
     if (aborted()) return;
     setBusy(false);
+    if (!shared.ok && isRoleRefusal(shared.failure)) reloadMe();
     if (shared.ok) onDone({ text: SAVED_COPY.saved, tone: 'done' }, shared.value);
     else onDone({ text: `${SAVED_COPY.savedNotShared} ${shared.failure.code === 'ABORTED' ? '' : refusalText(shared.failure)}`.trim(), tone: 'problem' }, saved.value);
   };

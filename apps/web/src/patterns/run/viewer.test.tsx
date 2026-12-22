@@ -342,12 +342,13 @@ describe('a save refused because the person’s role changed', () => {
 
   it('still reports a new pattern as saved when only its sharing is refused', async () => {
     const stored = savedPatternSchema.parse({ id: ID, sourceId: 'a', name: 'Mine', askForStartingEntity: true, anchor: null, visibility: 'private', lastRunAt: null, createdAt: '2026-11-12T10:00:00.000Z', updatedAt: '2026-11-12T10:00:00.000Z', version: 1, kind: 'definition', definition: {} });
-    await runWorkspace({ patterns: { savePattern: async () => ({ ok: true, value: stored }), changePattern: refused } });
+    await runWorkspace({ getMe: demoted(), patterns: { savePattern: async () => ({ ok: true, value: stored }), changePattern: refused } });
     await ran();
     await press('Save…');
     await userEvent.click(dialog().getByRole('radio', { name: 'Everyone on this source' }));
     await userEvent.click(dialog().getByRole('button', { name: 'Save' }));
     await settle();
     expect(screen.getByText(`Pattern saved, but not shared. ${LINE}`)).toBeTruthy();
+    off('Edit pattern');
   });
 });
