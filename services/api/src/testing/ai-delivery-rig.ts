@@ -168,16 +168,36 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
   const askRuns: unknown[] = [];
   const agentRuns: AgentRunStore & { readonly rows: ReadonlyMap<string, unknown> } = createMemoryAgentRunStore();
   const savedListCalls: string[] = [];
+  let savedList: Awaited<ReturnType<SavedListStore['readShown']>>;
+  const held = { status: 'open', sourceIdentity: 'the-source' } as const;
   const savedLists: SavedListStore = {
-    transaction: () => {
+    transaction: (work) => {
       savedListCalls.push('write');
-      return Promise.reject(new Error('the saved lists of this rig are not written'));
+      return work({
+        holdInvestigation: async () => held,
+        findOwn: async () => (savedList === undefined ? undefined : { listId: savedList.document.listId, runId: savedList.document.runId, savedAt: savedList.document.savedAt }),
+        runBindings: async (runId) => {
+          const row = await agentRuns.get(runId);
+          return row === undefined ? undefined : { policyVersion: row.policyVersion, mask: row.mask, mappingVersion: row.mappingVersion, planVersion: row.planVersion };
+        },
+        replaceOwn: async (_investigationId, document) => {
+          savedList = { document, saverName: 'Synthetic Person' };
+          return {};
+        },
+        audit: { query: async () => undefined },
+      });
     },
-    readInvestigation: async () => void savedListCalls.push('readInvestigation'),
-    readShown: async () => void savedListCalls.push('readShown'),
+    readInvestigation: async () => {
+      savedListCalls.push('readInvestigation');
+      return held;
+    },
+    readShown: async () => {
+      savedListCalls.push('readShown');
+      return savedList;
+    },
     hasShown: async () => {
       savedListCalls.push('hasShown');
-      return true;
+      return savedList !== undefined;
     },
     close: async () => undefined,
   };

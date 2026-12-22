@@ -411,11 +411,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   enforceRouteCapabilities(app, (options.seams ?? communitySeams()).policy, (options.seams ?? communitySeams()).audit);
   // what an investigation says of an AI feature is told only to a person who may use it
   const extensionFor = async (principal: Principal) => {
-    const holds = await personDecisionOf((options.seams ?? communitySeams()).policy, { principal }).then(
-      (decision) => decision.allowed && decision.capabilities.includes('ai'),
-      () => false,
-    );
-    return holds ? options.extension : undefined;
+    try {
+      const decision = await personDecisionOf((options.seams ?? communitySeams()).policy, { principal });
+      return decision.allowed && decision.capabilities.includes('ai') ? options.extension : undefined;
+    } catch {
+      return undefined;
+    }
   };
 
   app.addHook('onResponse', async (request, reply) => {
