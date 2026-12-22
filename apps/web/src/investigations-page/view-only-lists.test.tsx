@@ -1,0 +1,68 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import type { MeResponse } from '@neburyx/contracts';
+import type { ApiClient } from '../api/client.js';
+import { INVESTIGATION_A, investigationOf, knowing, nodeOf } from '../investigations/test-data.js';
+import { me, renderApp, source } from '../test-utils.js';
+import { pagedClient, rowsOf, viewsOf } from './page-fixtures.js';
+
+const VIEWER: MeResponse['capabilities'] = ['explore'];
+const INVESTIGATOR: MeResponse['capabilities'] = ['explore', 'save', 'export', 'ai'];
+const signedIn = (client: ApiClient, capabilities: MeResponse['capabilities']): ApiClient => ({ ...client, getMe: async () => ({ ok: true, value: me({ capabilities }) }) });
+const menuRows = () => within(screen.getByRole('menu')).getAllByRole('menuitem').map((row) => [row.textContent, row.getAttribute('aria-disabled')]);
+
+describe('the Investigations page of a person who can save nothing', () => {
+  it('opens from the row menu and offers no change there', async () => {
+    const { client } = pagedClient(rowsOf(1), []);
+    const view = renderApp('/investigations', signedIn(client, VIEWER));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Case 1/ }));
+    expect(menuRows()).toEqual([['Open', null], ['Rename', 'true'], ['Close', 'true'], ['Archive', 'true'], ['Delete', 'true']]);
+    for (const name of ['Rename', 'Close', 'Archive', 'Delete']) await user.click(screen.getByRole('menuitem', { name }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(screen.getByRole('menuitem', { name: 'Open' }));
+    await waitFor(() => expect(view.router.state.location.pathname).toMatch(/^\/explore\//));
+  });
+
+  it('offers no Restore of a deleted investigation', async () => {
+    const rows = rowsOf(1, () => ({ deletedAt: '2026-11-01T10:00:00.000Z', purgeAfter: '2026-12-01T10:00:00.000Z' }));
+    const { client } = pagedClient(rows);
+    renderApp('/investigations?deleted=1', signedIn(client, VIEWER));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Restore/ })).toHaveProperty('disabled', true));
+  });
+
+  it('offers neither Open nor Delete of a saved view', async () => {
+    const { client } = pagedClient(rowsOf(1), viewsOf(2));
+    renderApp('/investigations?tab=views', signedIn(client, VIEWER));
+    await screen.findByRole('button', { name: /Open “View 1”/ });
+    await waitFor(() => expect(screen.getByRole('button', { name: /Open “View 1”/ })).toHaveProperty('disabled', true));
+    for (const button of screen.getAllByRole('button', { name: /^(Open|Delete) “View/ })) expect(button).toHaveProperty('disabled', true);
+  });
+
+  it('leaves the lists as they were for a person who can save', async () => {
+    const { client } = pagedClient(rowsOf(1), viewsOf(2));
+    renderApp('/investigations?tab=views', signedIn(client, INVESTIGATOR));
+    for (const button of await screen.findAllByRole('button', { name: /^(Open|Delete) “View/ })) expect(button).toHaveProperty('disabled', false);
+  });
+});
+
+describe('a saved view asked for on the way to an investigation', () => {
+  const A = { investigation: investigationOf(INVESTIGATION_A, 'source-a', 'kind-a', 'A-1'), node: nodeOf('source-a', 'kind-a', 'A-1') };
+
+  it('is not offered to a person who can save nothing, and nothing is restored', async () => {
+    const restored: unknown[] = [];
+    const { client } = knowing([A], {
+      getMe: async () => ({ ok: true, value: me({ capabilities: VIEWER }) }),
+      getSources: async () => ({ ok: true, value: { items: [source('source-a')], nextCursor: null } }),
+      restoreView: async (...args) => {
+        restored.push(args);
+        return { ok: false, failure: { code: 'UNEXPECTED_FAILURE' } };
+      },
+    });
+    renderApp({ pathname: `/explore/${INVESTIGATION_A}`, state: { restoreView: { id: 'view-1', name: 'View 1' } } }, client);
+    await screen.findByText('Your changes are not saved.');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(restored).toEqual([]);
+  });
+});

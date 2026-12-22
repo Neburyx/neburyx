@@ -13,6 +13,7 @@ import { investigationDeleted } from '../lifecycle/copy.js';
 import { RenameDialogView } from '../lifecycle/rename-dialog.js';
 import { utcDateTime } from '../views/format.js';
 import { messageOf } from '../lifecycle/status-flow.js';
+import { useViewOnlyWhenProvided } from '../shell/shell-data.js';
 import { OPEN, ROW_MENU_BUTTON, ROW_MENU_LABEL, rowLeft } from './copy.js';
 
 const TARGET_OF: Readonly<Record<'reopen' | 'close' | 'archive', InvestigationStatus>> = { reopen: 'open', close: 'closed', archive: 'archived' };
@@ -37,6 +38,7 @@ export interface RowMenuProps {
 export function RowMenu({ item, client, statusFilter, onChanged, onLeft, onNotice, onDeleted, onGone, onStale }: RowMenuProps) {
   const navigate = useNavigate();
   const workspace = useClientStateWhenProvided();
+  const viewOnly = useViewOnlyWhenProvided();
   const [busy, setBusy] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -91,7 +93,7 @@ export function RowMenu({ item, client, statusFilter, onChanged, onLeft, onNotic
 
   const items: readonly ActionMenuItem[] = [
     { id: 'open', label: OPEN, disabled: false, run: (close) => (close(false), void navigate(`${EXPLORE_PATH}/${item.id}`)) },
-    ...lifecycleActionsOf(item.status, busy, isSourceChanged(item.sourceState)).map((action) => ({
+    ...lifecycleActionsOf(item.status, busy, isSourceChanged(item.sourceState), viewOnly).map((action) => ({
       ...action,
       run: (close: (restoreFocus: boolean) => void) => {
         if (action.id === 'rename') {
@@ -113,7 +115,7 @@ export function RowMenu({ item, client, statusFilter, onChanged, onLeft, onNotic
   return (
     <>
       <ActionMenu buttonRef={button} buttonLabel={ROW_MENU_BUTTON(item.title)} menuLabel={ROW_MENU_LABEL(item.title)} items={items} align="end" />
-      {renaming ? (
+      {renaming && !viewOnly ? (
         <RenameDialogView
           client={client}
           target={{ id: item.id, title: item.title, version: item.version, readOnly: readOnlyOf(item.status, item.sourceState) }}
@@ -127,7 +129,7 @@ export function RowMenu({ item, client, statusFilter, onChanged, onLeft, onNotic
           onClose={() => setRenaming(false)}
         />
       ) : null}
-      {deleting ? (
+      {deleting && !viewOnly ? (
         <DeleteInvestigationDialog
           target={{ id: item.id, version: item.version }}
           send={(target) => client.deleteInvestigation(target.id, target.version)}

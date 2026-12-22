@@ -14,6 +14,7 @@ import { NO_VIEW_LEFT, useOwnedViews } from './use-owned-views.js';
 import { VIEWS_LOADING } from '../views/copy.js';
 import { READING_AGAIN } from '../waiting-copy.js';
 import { TableShape, WaitingLine } from '../waiting.js';
+import { useViewOnlyWhenProvided } from '../shell/shell-data.js';
 
 /** The named views of all the caller's investigations, newest first, each with an Open that leads to the investigation and asks before the view replaces the draft. */
 export function SavedViewsTab({ onViewDeleted }: { /** A view was deleted from this tab: the count in the tab's name goes down by one. */ readonly onViewDeleted?: (() => void) | undefined } = {}) {
@@ -22,6 +23,7 @@ export function SavedViewsTab({ onViewDeleted }: { /** A view was deleted from t
   const { state, showMore, retry, focusTaken, removeRow, setNote } = useOwnedViews(client);
   const table = useRef<HTMLTableElement>(null);
   const caption = useRef<HTMLTableCaptionElement>(null);
+  const viewOnly = useViewOnlyWhenProvided();
   const [deleting, setDeleting] = useState<OwnedView | undefined>(undefined);
   const reasonId = useId();
   const deleteButton = useRef<HTMLButtonElement | null>(null);
@@ -120,7 +122,7 @@ export function SavedViewsTab({ onViewDeleted }: { /** A view was deleted from t
                     </td>
                     <td className="investigations-actions">
                       <div className="investigations-view-actions">
-                        <button type="button" className="secondary" data-view-open={view.id} aria-label={openView(view.name, view.investigation.title)} onClick={() => void navigate(`${EXPLORE_PATH}/${view.investigation.id}`, { state: intentOf(view) })}>
+                        <button type="button" className="secondary" data-view-open={view.id} aria-label={openView(view.name, view.investigation.title)} disabled={viewOnly} onClick={() => void navigate(`${EXPLORE_PATH}/${view.investigation.id}`, { state: intentOf(view) })}>
                           Open
                         </button>
                         <button
@@ -128,7 +130,7 @@ export function SavedViewsTab({ onViewDeleted }: { /** A view was deleted from t
                           className="secondary"
                           aria-label={deleteViewLabel(view.name, view.investigation.title)}
                           aria-describedby={view.investigation.status === 'open' ? undefined : `${reasonId}-${view.id}`}
-                          disabled={view.investigation.status !== 'open'}
+                          disabled={viewOnly || view.investigation.status !== 'open'}
                           onClick={(event) => {
                             deleteButton.current = event.currentTarget;
                             setDeleting(view);
@@ -151,7 +153,7 @@ export function SavedViewsTab({ onViewDeleted }: { /** A view was deleted from t
         </>
       )}
       <p className="investigations-footnote">{VIEWS_FOOTNOTE}</p>
-      {deleting === undefined ? null : (
+      {deleting === undefined || viewOnly ? null : (
         <DeleteViewDialog
           title={deleteViewFromTitle(deleting.name, deleting.investigation.title)}
           send={(note) => remove(deleting, note)}

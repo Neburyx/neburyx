@@ -3,6 +3,7 @@ import type { InvestigationListItem, SourceProfile } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure } from '../api/client.js';
 import { CASE_REFERENCE_LABEL } from '../home/copy.js';
 import { utcDateTime } from '../views/format.js';
+import { useViewOnlyWhenProvided } from '../shell/shell-data.js';
 import { COLUMN_ACTIONS, COLUMN_DELETED, COLUMN_ENTITY, COLUMN_PURGES, COLUMN_SOURCE, COLUMN_TITLE, DELETED_TABLE_CAPTION, RESTORE, restoreLabel } from './copy.js';
 import { NO_ROW_LEFT } from './use-investigation-list.js';
 
@@ -27,6 +28,7 @@ export function DeletedTable({ items, profiles, busy, focusId, onFocusTaken, cli
   const caption = useRef<HTMLTableCaptionElement>(null);
   const table = useRef<HTMLTableElement>(null);
   const sending = useRef(new Set<string>());
+  const viewOnly = useViewOnlyWhenProvided();
 
   useEffect(() => {
     if (focusId === undefined) return;
@@ -90,7 +92,7 @@ export function DeletedTable({ items, profiles, busy, focusId, onFocusTaken, cli
                 <td>{item.deletedAt === undefined ? null : <time dateTime={item.deletedAt}>{utcDateTime(item.deletedAt)}</time>}</td>
                 <td>{item.purgeAfter === undefined ? null : <time dateTime={item.purgeAfter}>{utcDateTime(item.purgeAfter)}</time>}</td>
                 <td className="investigations-actions">
-                  <button type="button" className="secondary" data-restore={item.id} aria-label={restoreLabel(item.title)} onClick={() => void restore(item)}>
+                  <button type="button" className="secondary" data-restore={item.id} aria-label={restoreLabel(item.title)} disabled={viewOnly} onClick={() => void restore(item)}>
                     {RESTORE}
                   </button>
                 </td>
