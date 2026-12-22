@@ -16,6 +16,12 @@ function packageNameOf(file: string): string {
   return z.object({ name: z.string() }).parse(JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'))).name;
 }
 
+describe('the sign-in code of the entry script', () => {
+  it('composes the sealing of the audit trail with the sign-in code and the role policy, as the entry point of the image does', () => {
+    expect(readFileSync(ENTRY, 'utf8')).toContain('composeProfileExtensions([createIdentityExtension(), createPolicyExtension(), createAuditSealExtension()])');
+  });
+});
+
 describe('the build before the app starts', () => {
   it('builds every workspace package the entry script imports from', () => {
     const imported = [...readFileSync(ENTRY, 'utf8').matchAll(IMPORTED_PATH)].map((match) => packageNameOf(resolve(dirname(ENTRY), match[1] ?? '')));
@@ -24,6 +30,7 @@ describe('the build before the app starts', () => {
     const built = new Set(z.array(z.object({ name: z.string() })).parse(JSON.parse(listed)).map((pkg) => pkg.name));
 
     expect(imported).toContain('@neburyx/ee-ask');
+    expect(imported).toContain('@neburyx/ee-audit');
     expect(imported.filter((name) => !built.has(name))).toEqual([]);
   });
 });
