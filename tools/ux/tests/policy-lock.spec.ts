@@ -14,15 +14,16 @@ async function asMasked(page: Page, role: 'viewer' | 'administrator', capabiliti
   });
 }
 
-async function openCustomer(page: Page): Promise<void> {
+/** A person who can save gets an investigation; a Viewer gets the workspace with none. */
+async function openCustomer(page: Page, workspace: RegExp): Promise<void> {
   await page.goto('/banking-demo/entity/customer/pii-1');
-  await expect(page).toHaveURL(/\/explore\/[0-9a-f-]{36}$/);
+  await expect(page).toHaveURL(workspace);
   await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '1');
 }
 
 test('a person the policy masks sees the switch on and locked, cannot turn it off with the keyboard, and reads why', async ({ page }) => {
   await asMasked(page, 'viewer', ['explore']);
-  await openCustomer(page);
+  await openCustomer(page, /\/explore$/);
   await canvasOf(page).focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Space');
@@ -44,7 +45,7 @@ test('a person the policy masks sees the switch on and locked, cannot turn it of
 
 test('the export dialog holds masking on for a person the policy masks, and says how many fields the file masks', async ({ page }) => {
   await asMasked(page, 'administrator', ['explore', 'save', 'export', 'ai', 'viewSensitive', 'manageUsers']);
-  await openCustomer(page);
+  await openCustomer(page, /\/explore\/[0-9a-f-]{36}$/);
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   const mask = dialog(page).getByRole('button', { name: 'Mask critical fields' });
   await expect(mask).toBeDisabled();
