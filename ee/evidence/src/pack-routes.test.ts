@@ -6,8 +6,9 @@ import { createStubEvidencePackStore } from './testing/stub-store.js';
 
 const IDENTITY = 'a'.repeat(64);
 
-async function rig(options: { readonly warned?: Record<string, unknown>[]; readonly hooks?: Partial<ExtensionRequest>; readonly writer?: AuditSink | undefined; readonly fileRecord?: Partial<EvidencePackRecord>; readonly damaged?: boolean; readonly findingFails?: boolean } = {}) {
-  const built = await buildSigned(input());
+async function rig(options: { readonly warned?: Record<string, unknown>[]; readonly hooks?: Partial<ExtensionRequest>; readonly writer?: AuditSink | undefined; readonly fileRecord?: Partial<EvidencePackRecord>; readonly damaged?: boolean; readonly findingFails?: boolean; readonly profile?: string } = {}) {
+  const plain = input();
+  const built = await buildSigned(options.profile === undefined ? plain : { ...plain, manifest: { ...plain.manifest, policy: { ...plain.manifest.policy, redactionProfile: options.profile } } });
   const store = createStubEvidencePackStore();
   await store.append({ packId: 'pack-1', investigationId: 'inv-1', sourceId: 'alpha', createdBy: 'person-1', createdAtUtc: '2026-12-09T10:00:00.000Z', sha256: built.sha256, sourceIdentityHash: IDENTITY, policyVersion: '7' }, built.chunks);
   const calls: string[] = [];
@@ -39,6 +40,7 @@ async function rig(options: { readonly warned?: Record<string, unknown>[]; reado
       investigationIdentity: async () => IDENTITY,
       sourceReadable: async () => true,
       policyVersion: () => '7',
+      policyMasks: async () => false,
       ...options.hooks,
       ...overrides,
     }) as unknown as ExtensionRequest;
@@ -55,7 +57,7 @@ const refusalOf = async (promise: Promise<unknown>) => {
   throw new Error('the call was not refused');
 };
 
-describe.each(['investigationReadable', 'investigationIdentity', 'sourceReadable', 'policyVersion'] as const)('a host that cannot check %s', (missing) => {
+describe.each(['investigationReadable', 'investigationIdentity', 'sourceReadable', 'policyVersion', 'policyMasks'] as const)('a host that cannot check %s', (missing) => {
   it('answers the same ACCESS_DENIED for a real id and an invented one, before any lookup, and queues one refusal', async () => {
     for (const route of ['read', 'download'] as const) {
       const r = await rig();
@@ -88,6 +90,23 @@ describe.each(['read', 'download'] as const)('the %s route between its own looku
     expect(r.queued[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'not-found' } } });
     expect(r.queued[0]).not.toHaveProperty('sourceId');
     expect(r.queued[0]).not.toHaveProperty('resourceRef');
+  });
+});
+
+describe.each(['read', 'download'] as const)('the %s route for a person the policy masks', (route) => {
+  const masks = { policyMasks: async () => true };
+
+  it('does not serve a pack that was not captured masked', async () => {
+    const r = await rig({ hooks: masks });
+    expect(await refusalOf(r[route].handler(r.request()))).toEqual({ code: 'ACCESS_DENIED', reason: 'pack-access-changed' });
+    expect(r.written).toEqual([]);
+    expect(r.queued[0]).toMatchObject({ result: 'refused', detail: { evidencePackAccess: { cause: 'unmasked-record' } } });
+  });
+
+  it('serves one that was captured masked', async () => {
+    const r = await rig({ hooks: masks, profile: 'investigator-masked' });
+    await expect(r[route].handler(r.request())).resolves.toBeDefined();
+    expect(r.queued).toEqual([]);
   });
 });
 

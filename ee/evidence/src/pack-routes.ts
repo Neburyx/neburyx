@@ -21,6 +21,7 @@ import {
   type ExtensionRequest,
   type ExtensionRoute,
 } from '@neburyx/contracts';
+import { REDACTION_PROFILE } from './assemble-pack.js';
 import { openStoredPack, type StoredPack } from './open-stored-pack.js';
 import { packDetailOf } from './pack-detail.js';
 import type { PackSigner } from './signer.js';
@@ -31,7 +32,7 @@ export const DOWNLOAD_AUDIT_ACTION = 'evidence.pack.download';
 
 type Reason = Exclude<EvidenceUnavailableReason, 'not-in-this-edition'>;
 type Action = typeof READ_AUDIT_ACTION | typeof DOWNLOAD_AUDIT_ACTION;
-type Cause = 'not-found' | 'grant' | 'role' | 'policy-version' | 'source-changed' | 'access-unchecked' | 'integrity' | 'legacy-record';
+type Cause = 'not-found' | 'grant' | 'role' | 'policy-version' | 'source-changed' | 'access-unchecked' | 'integrity' | 'legacy-record' | 'unmasked-record';
 
 /** What the routes need from the extension, read at each call because the stores are opened after the routes are made. */
 export interface PackRoutesDeps {
@@ -57,6 +58,7 @@ const causeRefusals: Readonly<Record<Cause, () => ExtensionRefusal>> = {
   'policy-version': () => accessRefusal('pack-access-changed'),
   'access-unchecked': () => accessRefusal('pack-access-changed'),
   'legacy-record': () => accessRefusal('pack-access-changed'),
+  'unmasked-record': () => accessRefusal('pack-access-changed'),
   'source-changed': () => accessRefusal('pack-source-changed'),
   integrity: () => new ExtensionRefusal({ code: 'EVIDENCE_PACK_DAMAGED' }),
 };
@@ -103,10 +105,10 @@ async function openFor(request: ExtensionRequest, deps: PackRoutesDeps, action: 
 
   const held = deps.current();
   if (!held.ready) throw new ExtensionRefusal({ code: 'EVIDENCE_UNAVAILABLE', reason: held.reason });
-  const { investigationReadable, investigationIdentity, sourceReadable, policyVersion } = request;
+  const { investigationReadable, investigationIdentity, sourceReadable, policyVersion, policyMasks } = request;
   const { id } = evidencePackReadParamsSchema.parse(request.params);
   // a host that cannot check access answers every id the same, before anything is looked up
-  if (investigationReadable === undefined || investigationIdentity === undefined || sourceReadable === undefined || policyVersion === undefined) return refuse('access-unchecked');
+  if (investigationReadable === undefined || investigationIdentity === undefined || sourceReadable === undefined || policyVersion === undefined || policyMasks === undefined) return refuse('access-unchecked');
 
   let record: EvidencePackRecord | undefined;
   try {
@@ -157,6 +159,8 @@ async function openFor(request: ExtensionRequest, deps: PackRoutesDeps, action: 
   if (opened === undefined) return refuse('not-found');
   // what was authorized is what is served: a record that changed between the two reads is refused
   if (!sameRecord(record, opened.record)) return refuse('integrity', record);
+  // a pack that was not captured masked is not handed to a person the policy masks
+  if (opened.manifest.policy.redactionProfile !== REDACTION_PROFILE.masked && (await policyMasks())) return refuse('unmasked-record', record, false);
   if (action !== READ_AUDIT_ACTION) return opened;
   // a file that passed its hashes but holds a line this reader does not know is refused the same way, and is not recorded as a changed copy
   try {

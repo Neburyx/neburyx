@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { communityDecision, storedEdgeDetailSchema, edgeRefSegmentOf, errorResponseSchema, MAX_STABLE_ID_BYTES, sourceLinkSegmentOf, type StoredEdgeRef } from '@neburyx/contracts';
+import { storedEdgeDetailSchema, edgeRefSegmentOf, errorResponseSchema, MAX_STABLE_ID_BYTES, sourceLinkSegmentOf, type StoredEdgeRef } from '@neburyx/contracts';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
@@ -15,6 +15,7 @@ import { communitySeams } from '../seams/community-seams.js';
 import type { AuditEvent, PolicyProvider } from '../seams/seams.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
+import { maskingPolicy } from '../testing/masking-policy.js';
 import { TestExecutor } from '../testing/gate.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { plainNode as relatedNode, plainRelationship } from '../testing/normalize-fixtures.js';
@@ -110,7 +111,7 @@ describe('GET /v1/source-links/{ref} for an entity', () => {
   });
 
   it('refuses the address of a keyed type to a person the policy masks, whatever the link asks', async () => {
-    const policy: PolicyProvider = { authorizeSource: () => Promise.resolve({ allowed: true }), decidePerson: () => Promise.resolve({ ...communityDecision(), maskSensitive: true }) };
+    const policy = maskingPolicy();
     const token = makeToken(keys, { sourceId: 'demo', entityType: 'person' }, 'ID 12/3');
     for (const query of ['', '?mask=false']) {
       const { app, linkEvents } = await started(personAnswer, { policy });

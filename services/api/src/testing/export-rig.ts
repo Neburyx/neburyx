@@ -11,7 +11,7 @@ import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
 import { queuedAudit } from './queued-audit.js';
 import { communitySeams } from '../seams/community-seams.js';
-import type { AuditEvent, AuditSink, Seams } from '../seams/seams.js';
+import type { AuditEvent, AuditSink, PolicyProvider, Seams } from '../seams/seams.js';
 import type { AppStore } from '../app-store.js';
 import type { ServerSettings } from '../identity/server-settings.js';
 import { memoryAppStore } from './app-store.js';
@@ -104,6 +104,8 @@ export interface ExportRigOptions {
   /** The derived rules of the source in the mapping. */
   readonly derived?: readonly Readonly<Record<string, unknown>>[];
   readonly deny?: () => boolean;
+  /** The policy of the application and its gate, in place of the one that only allows or denies. */
+  readonly policy?: PolicyProvider;
   /** Receives every log line of the application under test. */
   readonly logLines?: string[];
   readonly policyVersion?: () => string;

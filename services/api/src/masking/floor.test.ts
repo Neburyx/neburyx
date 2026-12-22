@@ -1,5 +1,4 @@
 import { rmSync } from 'node:fs';
-import { communityDecision } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
@@ -11,6 +10,7 @@ import { communitySeams } from '../seams/community-seams.js';
 import type { PolicyProvider, Principal, Seams } from '../seams/seams.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
+import { maskingPolicy } from '../testing/masking-policy.js';
 import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { schemaAnswer, onlineIndexesOf, withSchema } from '../testing/search-fixtures.js';
@@ -175,7 +175,7 @@ describe('a request the mask cannot raise', () => {
 });
 
 describe('a search of a person the policy masks', () => {
-  const floored: PolicyProvider = { authorizeSource: () => Promise.resolve({ allowed: true }), decidePerson: () => Promise.resolve({ ...communityDecision(), maskSensitive: true }) };
+  const floored = maskingPolicy();
   const rows = [widget(1, { ownerName: 'Ivo Lowe' })];
 
   async function searched(body: Record<string, unknown>, policy?: PolicyProvider) {

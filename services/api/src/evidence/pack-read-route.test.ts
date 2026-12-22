@@ -7,6 +7,7 @@ import { createCaptureRoute, createPackDownloadRoute, createPackReadRoute, runVe
 import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { el, exportWebRoot, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
+import { maskingPolicy } from '../testing/masking-policy.js';
 import { PROVED, sessionGuard, UNPROVED } from '../testing/session-guard.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
@@ -95,6 +96,32 @@ async function started(setup: Setup = {}) {
 }
 
 const errorOf = (response: { json(): unknown }) => (response.json() as { error: { code: string; message: string; details?: { reason?: string } } }).error;
+
+describe.each(['summary', 'download'] as const)('the %s route under the masking policy', (route) => {
+  beforeEach(() => {
+    routeUnderTest = route;
+  });
+
+  it('serves a pack captured under it, which is the masked one, and records that', async () => {
+    const { rig, read } = await started({ rig: { policy: maskingPolicy() } });
+    const response = await read();
+    expect(response.statusCode).toBe(200);
+    expect(response.body).not.toContain('Ana Silva');
+    if (route === 'summary') expect(response.body).toContain('"redactionProfile":"investigator-masked"');
+    await rig.stop();
+  });
+
+  it('does not serve a pack captured without it', async () => {
+    const floor = { on: false };
+    const { rig, read, refusals } = await started({ rig: { policy: maskingPolicy(() => floor.on) } });
+    floor.on = true;
+    const response = await read();
+    expect(response.statusCode).toBe(403);
+    expect(errorOf(response).details).toMatchObject({ reason: 'pack-access-changed' });
+    expect((await refusals())[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'unmasked-record' } } });
+    await rig.stop();
+  });
+});
 
 describe.each(['summary', 'download'] as const)('the refusals of the %s route, with no source read', (route) => {
   beforeEach(() => {

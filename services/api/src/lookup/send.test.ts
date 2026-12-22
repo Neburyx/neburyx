@@ -9,8 +9,9 @@ import { contentHashOf, initialDraftDocuments } from '../investigations/draft.js
 import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
 import { identityHashOf } from '../registry/identity-hash.js';
-import type { AuditEvent, AuditSink } from '../seams/seams.js';
+import type { AuditEvent, AuditSink, PolicyProvider } from '../seams/seams.js';
 import { communitySeams } from '../seams/community-seams.js';
+import { maskingPolicy } from '../testing/masking-policy.js';
 import { LOCAL_IDENTITY, memoryAppStore, type MemoryAppStore } from '../testing/app-store.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
 import type { ExecuteOutcome } from '../gate/executor.js';
@@ -78,6 +79,8 @@ interface Options {
   readonly onDurable?: (event: AuditEvent) => void;
   /** Names the address a destination resolves to; a test makes it wait to stop a request before it is written. */
   readonly resolve?: (host: string) => Promise<readonly string[]>;
+  /** The policy of the application and its gate; absent, the Community one. */
+  readonly policy?: PolicyProvider;
 }
 
 async function started(options: Options = {}) {
@@ -94,10 +97,11 @@ async function started(options: Options = {}) {
     },
   };
   const executor = new TestExecutor(withOnlineIndexes(demo as NonNullable<typeof demo>, () => Promise.resolve((options.node ?? (() => entityRows(plainNode(['NodeA'], { id: 'A-1', name: NAME, code: CODE, status: 'open' }))))())));
-  const gate = testSourceGate(mapping, { executor, seams: { ...communitySeams(), audit: queuedSink, readAudit: queuedSink } }).gate;
+  const policy = options.policy ?? communitySeams().policy;
+  const gate = testSourceGate(mapping, { executor, seams: { ...communitySeams(), policy, audit: queuedSink, readAudit: queuedSink } }).gate;
   const store = options.store ?? seeded();
   const transport = createLookupTransport({ resolve: options.resolve ?? (() => Promise.resolve(['127.0.0.1'])), ca: standin.ca, permitAddress: (address) => address === '127.0.0.1' });
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping, gate, signingKey: deriveSigningKey(KEY), seams: { ...communitySeams(), audit: queuedSink, readAudit: durableSink }, lookup: options.registry ?? registryOf(), lookupTransport: transport });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping, gate, signingKey: deriveSigningKey(KEY), seams: { ...communitySeams(), policy, audit: queuedSink, readAudit: durableSink }, lookup: options.registry ?? registryOf(), lookupTransport: transport });
   return { app, store, queued, durable, lines, executor };
 }
 type Rig = Awaited<ReturnType<typeof started>>;
@@ -116,6 +120,30 @@ const sendOf = (rig: Rig, approvalToken: string, extra: Record<string, unknown> 
 const errorOf = (response: { json(): unknown }) => (response.json() as { error: { code: string; retryable: boolean; details?: Record<string, unknown> } }).error;
 const requestsToStandin = (): number => standin.requests.length;
 const BODY = JSON.stringify({ subject_code: CODE, subject_name: NAME });
+
+describe('an outside lookup of a person the policy masks', () => {
+  it('leaves the masked field out, whatever mask is asked, and sends only what was approved', async () => {
+    reset();
+    const rig = await started({ policy: maskingPolicy() });
+    const prepared = await prepare(rig);
+    expect(prepared.notSent.map((entry) => entry.parameter)).toContain('subject_name');
+    expect((await sendOf(rig, prepared.approvalToken)).statusCode).toBe(200);
+    expect(standin.requests).toHaveLength(1);
+    expect(standin.requests[0]?.body).not.toContain(NAME);
+  });
+
+  it('refuses an approval made without the mask, and sends nothing', async () => {
+    reset();
+    const floor = { on: false };
+    const rig = await started({ policy: maskingPolicy(() => floor.on) });
+    const prepared = await prepare(rig);
+    floor.on = true;
+    const response = await sendOf(rig, prepared.approvalToken);
+    expect(response.statusCode).toBe(409);
+    expect(errorOf(response).details).toEqual({ reason: 'lookup-changed' });
+    expect(standin.requests).toHaveLength(0);
+  });
+});
 
 describe('POST /v1/lookup/send', () => {
   it('sends exactly the prepared payload once, with the first record stored before the request and the second before the answer, and shows the result as outside material', async () => {

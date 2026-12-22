@@ -10,7 +10,7 @@ import { IDEMPOTENT_REPLAY_HEADER, fingerprintOf, idempotencyKeyOf, runOnce } fr
 import { AI_ROUTE_CAPABILITY } from '../identity/ai-capability.js';
 import { replayedBodyOf } from '../masking/floor.js';
 import { communityAskClassifier, communityCaseSummarizer } from '../seams/community-seams.js';
-import type { PolicyProvider, Principal } from '../seams/seams.js';
+import { masksByPolicy, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { createStreamWriter, wantsStream } from './stream.js';
 
 /** What a download route hands over, whatever its own schema allows: bytes, a plain file name and a media type, so no header is made from anything else. */
@@ -199,7 +199,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               askClassifier: mount.askClassifier !== communityAskClassifier ? mount.askClassifier : (extension.askClassifier?.() ?? mount.askClassifier),
               caseSummarizer: mount.caseSummarizer !== communityCaseSummarizer ? mount.caseSummarizer : (extension.caseSummarizer?.() ?? mount.caseSummarizer),
               signal: mount.signalOf?.(request) ?? NEVER_ABORTED.signal,
-              ...(mount.idempotency === undefined ? {} : { policyVersion: mount.idempotency.policyVersion, sourceReadable: sourceReadableOf(mount.idempotency, principal) }),
+              ...(mount.idempotency === undefined ? {} : { policyVersion: mount.idempotency.policyVersion, sourceReadable: sourceReadableOf(mount.idempotency, principal), policyMasks: policyMasksOf(mount.idempotency.policy, principal) }),
               ...(mount.signText === undefined ? {} : { signText: mount.signText }),
               ...gate,
               ...(readCapture === undefined ? {} : { readCapture }),
@@ -334,6 +334,8 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
 }
 
 /** Whether the person may read a source now, by the rule a replay is checked by: the source is configured and the policy allows it. */
+const policyMasksOf = (policy: PolicyProvider, principal: Principal) => (): Promise<boolean> => masksByPolicy(policy, principal);
+
 function sourceReadableOf(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<boolean> {
   return async (sourceId) => (await idempotency.stillReadable(sourceId)) && (await idempotency.policy.authorizeSource({ principal, sourceId })).allowed;
 }

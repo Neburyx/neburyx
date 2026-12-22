@@ -173,6 +173,8 @@ export interface ExtensionRequest {
   readonly policyVersion?: (sourceId: string) => string;
   /** The version of the mapping of a source as the application holds it now (its configuration hash); absent, no version is readable. */
   readonly mappingVersion?: (sourceId: string) => string;
+  /** Whether the policy masks the `pii` properties of what the caller reads, so that a record made without the mask is not served; absent, a route that serves a stored record refuses. */
+  readonly policyMasks?: () => Promise<boolean>;
   /** Aborted when the client gives up the request. */
   readonly signal: AbortSignal;
   /** Sends an event to the client of a streamed request: the name of one of the route's `stream.events` and its members, checked against that event's schema. Absent unless the route declares a stream and the client asked for one. Nothing sent here is logged. */

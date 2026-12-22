@@ -123,7 +123,7 @@ const evidencePackAuditDetailSchema = z.strictObject({ packId: z.string().min(1)
 export type EvidencePackAuditDetail = z.infer<typeof evidencePackAuditDetailSchema>;
 
 /** Why a read or a download of an evidence pack was refused; the cause belongs to the event and is never in the answer. */
-export const EVIDENCE_PACK_REFUSAL_CAUSES = ['not-found', 'grant', 'role', 'policy-version', 'source-changed', 'access-unchecked', 'integrity', 'legacy-record'] as const;
+export const EVIDENCE_PACK_REFUSAL_CAUSES = ['not-found', 'grant', 'role', 'policy-version', 'source-changed', 'access-unchecked', 'integrity', 'legacy-record', 'unmasked-record'] as const;
 
 /** What a read or a download of a stored pack left: the pack, its hash and its size for one that was served; only the cause for one that was refused. Never a value, a name or a path. */
 const evidencePackAccessAuditDetailSchema = z.union([

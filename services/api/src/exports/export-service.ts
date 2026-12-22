@@ -11,7 +11,7 @@ import type { MappingModel } from '../mapping/model.js';
 import { retentionOf } from '../mapping/retention.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { buildSourceProfile } from '../registry/profile.js';
-import type { AuditSink, PolicyProvider, Principal } from '../seams/seams.js';
+import { masksByPolicy, type AuditSink, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { entitiesCsvOf, relationshipsCsvOf, summaryCsvOf } from './csv.js';
 import { contentTypeOf, exportFilename, tableExportFilename } from './filename.js';
 import { exportHeaderOf } from './header.js';
@@ -340,7 +340,9 @@ export function createExportService(deps: Deps): ExportService {
       const decision = await deps.policy.authorizeSource({ principal: call.principal, sourceId: investigation.sourceId });
       // a requester who is now a Viewer no longer holds the Export capability the table's file was made under
       const exportRevoked = row.kind === 'table-csv' && call.principal.role === 'viewer';
-      if (investigation.ownerId !== call.principal.id || !decision.allowed || exportRevoked || deps.policyVersion(investigation.sourceId) !== row.policyVersion) {
+      // a file that was not made masked is not handed to a person the policy now masks
+      const unmasked = !row.masked && (await masksByPolicy(deps.policy, call.principal));
+      if (investigation.ownerId !== call.principal.id || !decision.allowed || exportRevoked || unmasked || deps.policyVersion(investigation.sourceId) !== row.policyVersion) {
         return refuseDownload(call, refusable, investigation.sourceId, 'access-changed');
       }
 
