@@ -48,6 +48,18 @@ async function useByMouseAndKeyboard(page: Page, button: Locator): Promise<void>
   await expect(button).toBeFocused();
 }
 
+/** Whether nothing is painted over the element, at its middle and along its lower edge; the canvas hint takes no pointer, so it is given one to be seen by the hit test. */
+async function onTop(page: Page, element: Locator): Promise<boolean> {
+  const style = await page.addStyleTag({ content: '* { pointer-events: auto !important; }' });
+  const uncovered = await element.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    const across = [0.1, 0.5, 0.9].map((part) => box.x + box.width * part);
+    return [box.y + box.height / 2, box.bottom - 2].every((y) => across.every((x) => node.contains(document.elementFromPoint(x, y))));
+  });
+  await style.evaluate((node) => node.parentNode?.removeChild(node));
+  return uncovered;
+}
+
 const fitsAcross = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
 test.describe('AI features for a Viewer', () => {
@@ -60,6 +72,11 @@ test.describe('AI features for a Viewer', () => {
       await expect(button).toHaveAccessibleDescription(REASON);
       await expect(button).toHaveAttribute('title', REASON);
       await useByMouseAndKeyboard(page, button);
+      // Look for me gives the reason as its tooltip and description only, as on a closed investigation
+      if (name === 'Look for me') continue;
+      const note = header(page).getByRole('status').filter({ hasText: REASON });
+      await expect(note).toBeVisible();
+      expect(await onTop(page, note), `the note under ${name}`).toBe(true);
     }
     await expectFocusVisible(page);
     await expect(page.locator('.ask-panel, .assistant-panel, .summary-panel')).toHaveCount(0);
