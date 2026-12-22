@@ -81,10 +81,10 @@ interface Drawn {
 type Answer = AgentCallResult<SavedCheckedListResponse> | Promise<AgentCallResult<SavedCheckedListResponse>>;
 
 /** `known` is what the read of the investigation said of a saved list; by default, that there is one. */
-function draw(answers: readonly Answer[], status: 'open' | 'closed' = 'closed', agentAvailable = true, known = true): Drawn {
+function draw(answers: readonly Answer[], status: 'open' | 'closed' = 'closed', agentAvailable = true, known = true, person = me()): Drawn {
   const reads: string[] = [];
   const starts: number[] = [];
-  const base = clientWith({ me: me(), aiStatus: { ...aiStatus({}), agent: agentAvailable ? { available: true } : { available: false, reason: 'switched off' } } });
+  const base = clientWith({ me: person, aiStatus: { ...aiStatus({}), agent: agentAvailable ? { available: true } : { available: false, reason: 'switched off' } } });
   const client: ApiClient = {
     ...base,
     getAgentPlan: async () => ({ ok: true, value: PLAN }),
@@ -412,5 +412,33 @@ describe('reading a saved list again', () => {
       'Not run · confirmation expired',
     ]);
     expect(region.querySelector('ol.checked-list-items')).not.toBeNull();
+  });
+});
+
+describe('the header entries of the agent for a person whose role may not use AI features', () => {
+  const viewer = me({ capabilities: ['explore'], principal: { id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', displayName: 'Synthetic Person', role: 'viewer' } });
+  const ROLE = 'AI features are not available to your role.';
+
+  it('greys Look for me with the role reason, opens and starts nothing, and draws no saved list entry', async () => {
+    const drawn = draw([savedOf()], 'open', true, true, viewer);
+    await act(settle);
+    const look = screen.getByRole('button', { name: AGENT_COPY.title, description: ROLE });
+    expect(look.getAttribute('aria-disabled')).toBe('true');
+    expect(look.getAttribute('title')).toBe(ROLE);
+    const user = userEvent.setup();
+    await user.click(look);
+    look.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(drawn.state.presentation.view.getState().agentOpen).toBe(false);
+    expect(entry()).toBeNull();
+    expect(drawn.starts).toEqual([]);
+    expect(drawn.reads).toEqual([]);
+  });
+
+  it('draws neither entry where the deployment has no agent', async () => {
+    draw([savedOf()], 'closed', false, true, viewer);
+    await act(settle);
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });

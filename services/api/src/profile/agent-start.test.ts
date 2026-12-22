@@ -239,7 +239,7 @@ describe('the investigation and the source of a start (failure cases first)', ()
 describe('who may start, and one run at a time', () => {
   it('declares the principal permission, so a call with no person is refused before the handler as every route of a person is', async () => {
     const rig = await agentRig();
-    expect(registeredRoutesOf(rig.rig.app).filter((route) => route.url === '/v1/agent/investigations/:id/runs')).toEqual([{ method: 'POST', url: '/v1/agent/investigations/:id/runs', permission: 'principal' }]);
+    expect(registeredRoutesOf(rig.rig.app).filter((route) => route.url === '/v1/agent/investigations/:id/runs')).toEqual([{ method: 'POST', url: '/v1/agent/investigations/:id/runs', permission: 'principal', capability: expect.objectContaining({ needs: 'ai' }) }]);
     await rig.stop();
   });
 

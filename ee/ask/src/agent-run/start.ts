@@ -77,6 +77,7 @@ export function createAgentRunStartRoute(options: AgentRunStartOptions): Extensi
     method: 'POST',
     url: '/v1/agent/investigations/:id/runs',
     permission: 'principal',
+    capability: 'ai',
     params: agentRunStartParamsSchema,
     requestSchema: agentRunStartRequestSchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },

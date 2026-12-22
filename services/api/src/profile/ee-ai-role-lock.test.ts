@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { entityViewKey } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Principal } from '../seams/seams.js';
@@ -17,6 +18,7 @@ beforeAll(async () => {
   rig = await startDeliveryRig(
     { sink: { record: async () => undefined } },
     {
+      agent: true,
       principals: { resolve: async () => principal() },
       policy: { authorizeSource: (request) => roles.authorizeSource(request), decidePerson: (request) => (unreadablePolicy ? Promise.reject(new Error('lookup failed')) : roles.decidePerson?.(request) ?? Promise.reject(new Error('no decision'))) },
     },
@@ -166,5 +168,51 @@ describe('the Assistant and a role that may not use AI features', () => {
     await expectRefused(() => rig.post(`${rig.threadUrl}/clear`, {}));
     person.role = 'investigator';
     expect((await rig.get(rig.threadUrl)).json()).toEqual(before);
+  });
+});
+
+describe('the agent and a role that may not use AI features', () => {
+  const run = randomUUID();
+  const runs = () => `/v1/agent/investigations/${rig.investigationId}/runs`;
+  const start = (key: string) => rig.post(runs(), { sourceId: 'demo', selection: [entityViewKey({ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' })] }, { 'idempotency-key': key });
+  const calls: ReadonlyArray<readonly [string, () => Promise<{ statusCode: number; json: () => unknown }>]> = [
+    ['the plan', () => rig.get('/v1/agent/plan')],
+    ['a run start', () => start(`agent-start-${randomUUID()}`)],
+    ['a run start that fits no schema', () => rig.post(runs(), { nothing: 'that fits' })],
+    ['the status of a run', () => rig.get(`${runs()}/${run}`)],
+    ['the result of a run', () => rig.get(`${runs()}/${run}/result`)],
+    ['the waiting step of a run', () => rig.get(`${runs()}/${run}/continuation`)],
+    ['a decision on a waiting step', () => rig.post(`${runs()}/${run}/continuation`, {})],
+    ['the cancel of a run', () => rig.post(`${runs()}/${run}/cancel`, {})],
+    ['the checked list of a run', () => rig.get(`${runs()}/${run}/checked-list`)],
+    ['the save of a checked list', () => rig.post(`/v1/investigations/${rig.investigationId}/checked-lists`, { runId: run })],
+    ['the saved checked list', () => rig.get(`/v1/investigations/${rig.investigationId}/checked-list`)],
+  ];
+
+  it.each(calls)('refuses a Viewer %s, and changes no run', async (_label, call) => {
+    person.role = 'viewer';
+    const held = rig.agentRuns.rows.size;
+    await expectRefused(call);
+    expect(rig.agentRuns.rows.size).toBe(held);
+  });
+
+  it.each(calls)('refuses a Viewer without a grant for the source %s', async (_label, call) => {
+    person.role = 'viewer';
+    person.granted = false;
+    await expectRefused(call);
+  });
+
+  it('does not replay a stored run start to a person whose role changed', async () => {
+    const key = `agent-start-${randomUUID()}`;
+    const first = await start(key);
+    expect(first.statusCode).toBe(200);
+    person.role = 'viewer';
+    await expectRefused(() => start(key));
+  });
+
+  it.each(['administrator', 'investigator'] as const)('answers the %s as before', async (role) => {
+    person.role = role;
+    expect((await rig.get('/v1/agent/plan')).statusCode).toBe(200);
+    expect((await rig.get(`${runs()}/${run}`)).statusCode).toBe(404);
   });
 });

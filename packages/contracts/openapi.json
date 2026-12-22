@@ -2265,7 +2265,7 @@
                 }
               }
             },
-            "description": "A retry with the key after the caller lost the source: ACCESS_DENIED; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "A retry with the key after the caller lost the source: ACCESS_DENIED; or the person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The investigation is deleted, unknown or not the caller's: NOT_FOUND",
@@ -2364,7 +2364,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The agent is not available here: NOT_FOUND",
@@ -2443,7 +2443,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The run is not the caller's, is on another investigation, is unknown or has expired, or the path does not exist where the assistant is not part of the edition: NOT_FOUND",
@@ -2532,7 +2532,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The run is not the caller's, is on another investigation, is unknown, has expired or has no result: NOT_FOUND",
@@ -2641,7 +2641,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The run is not the caller's, is on another investigation, is unknown or has expired: NOT_FOUND",
@@ -2751,7 +2751,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The investigation, the run or its record is not the caller's, is unknown or has expired, or the run has no result: NOT_FOUND",
@@ -2863,7 +2863,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The investigation has no saved list, or the caller may not open it, or it is deleted or unknown, or the caller lost it during the read: NOT_FOUND, all the same",
@@ -2982,7 +2982,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The run is not the caller's, is on another investigation, is unknown or has expired: NOT_FOUND",
@@ -3081,7 +3081,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The run is not the caller's, is on another investigation, is unknown or has expired: NOT_FOUND",
@@ -3198,7 +3198,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "The run is not the caller's, is on another investigation, is unknown or has expired: NOT_FOUND",

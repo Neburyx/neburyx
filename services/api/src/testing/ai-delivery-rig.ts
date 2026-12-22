@@ -5,7 +5,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AuditEvent, AuditSink, PolicyProvider, PrincipalResolver, RecordJob } from '@neburyx/contracts';
-import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantPendingStore, createMemoryAssistantRunStore, createMemoryAssistantThreadStore, createMemorySummaryRunStore } from '@neburyx/ee-ask';
+import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantPendingStore, createMemoryAssistantRunStore, createMemoryAssistantThreadStore, createMemorySummaryRunStore, createMemoryAgentRunStore, type AgentRunStore } from '@neburyx/ee-ask';
 import { createEventQueue } from '../audit/queue.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { fileQueryDepsOf } from '../gate/file-query.js';
@@ -151,6 +151,8 @@ export interface DeliveryRigOptions {
   /** Who each request is made by, and the policy that judges them. */
   readonly principals?: PrincipalResolver;
   readonly policy?: PolicyProvider;
+  /** Composes the agent beside the other features, over runs kept in memory. */
+  readonly agent?: boolean;
 }
 
 /** The real application, mounted through the real profile mount with the real enterprise extension (Ask, the summary and the assistant on), a stub provider, and the writer the test gives as the durable writer of the extension. */
@@ -158,6 +160,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
   const stub = await startModelStub();
   const threads = createMemoryAssistantThreadStore();
   const askRuns: unknown[] = [];
+  const agentRuns: AgentRunStore & { readonly rows: ReadonlyMap<string, unknown> } = createMemoryAgentRunStore();
   const extension = createEnterpriseExtension({
     checks: createInlineCheckRunner(),
     modelBaseUrl: stub.url,
@@ -166,6 +169,10 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     assistantPendingStore: () => createMemoryAssistantPendingStore(),
     summaryRunStore: () => createMemorySummaryRunStore(),
     runStore: () => ({ record: async (run: unknown) => void askRuns.push(run), close: async () => undefined }),
+    agentStores: {
+      runStore: () => ({ ...agentRuns, close: async () => undefined }),
+      auditReader: () => ({ read: async () => ({ started: undefined, closed: undefined, steps: 0, refusedSteps: 0, duplicateSteps: 0 }), close: async () => undefined }),
+    },
   });
   const configured = await extension.configure?.(
     {},
@@ -178,7 +185,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
       NEBURYX_SUMMARY_TOKEN_KEY_FILE: tokenKeyFile(),
       NEBURYX_SUMMARY_MAX_INPUT_TOKENS: '100000',
     },
-    { sourceIds: ['demo'], features: { ask: true, summary: true, assistant: true } },
+    { sourceIds: ['demo'], features: { ask: true, summary: true, assistant: true }, ...(options.agent === true ? { agent: { wanted: true, explicit: true, only: false } } : {}) },
   );
   if (configured?.ok !== true) throw new Error('the extension was not configured');
   const opened = extension.openStores?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => randomUUID(), onConnectionError: () => undefined });
@@ -210,6 +217,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     events: rig.events,
     executor: rig.executor,
     askRuns,
+    agentRuns,
     investigationId: investigation.id,
     post,
     get,

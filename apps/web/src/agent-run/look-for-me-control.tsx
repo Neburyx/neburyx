@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { ROLE_REASON } from '../ai/copy.js';
 import { useAgentAvailabilityWhenProvided } from '../shell/shell-data.js';
 import { useClientStateWhenProvided } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
@@ -52,7 +53,7 @@ function useAgentOpen(): boolean {
 const NO_INVESTIGATION = { getState: () => null, subscribe: () => () => undefined };
 const NOT_SHOWING = { getState: () => false, subscribe: () => () => undefined };
 
-/** The header's "Look for me" button: shown only where the server says the agent is available; greyed with the reason on a read-only investigation, where no run can start; it opens or closes the run panel (or turns it from the saved list to the run) and, while the panel is closed, marks a run going, waiting or ended. */
+/** The header's "Look for me" button: shown only where the server says the agent is available; greyed with the reason for a person whose role may not use AI features, and on a read-only investigation, where no run can start; it opens or closes the run panel (or turns it from the saved list to the run) and, while the panel is closed, marks a run going, waiting or ended. */
 export function LookForMeControl() {
   const availability = useAgentAvailabilityWhenProvided();
   const state = useClientStateWhenProvided();
@@ -63,16 +64,17 @@ export function LookForMeControl() {
   const showingSaved = useStoreSelector(saved?.view ?? NOT_SHOWING, (showing) => showing);
   const readOnly = useStoreSelector(state?.investigation ?? NO_INVESTIGATION, (investigation) => investigation?.record?.readOnly === true);
   const reasonId = useId();
-  if (availability !== 'available' || state === undefined) return null;
-  if (readOnly) {
+  if ((availability !== 'available' && availability !== 'locked') || state === undefined) return null;
+  const greyedBy = availability === 'locked' ? ROLE_REASON : readOnly ? SAVE_COPY.closedTip : undefined;
+  if (greyedBy !== undefined) {
     return (
       <span className="header-ai-wrap">
-        <button type="button" className="header-ai header-ai-unavailable header-agent" aria-disabled="true" aria-describedby={reasonId} title={SAVE_COPY.closedTip}>
+        <button type="button" className="header-ai header-ai-unavailable header-agent" aria-disabled="true" aria-describedby={reasonId} title={greyedBy}>
           <SearchMark className="header-ai-icon" />
           {AGENT_COPY.title}
         </button>
         <span id={reasonId} className="visually-hidden">
-          {SAVE_COPY.closedTip}
+          {greyedBy}
         </span>
       </span>
     );

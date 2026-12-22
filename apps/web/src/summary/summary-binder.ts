@@ -18,7 +18,7 @@ export function bindSummaryPanel(state: ClientState, panels: PanelRegistry): () 
     close();
     document.querySelector<HTMLElement>('.graph-canvas')?.focus();
   };
-  const content = () => createElement(AiPanelGate, { feature: 'summary', close, children: createElement(SummarySessionProvider, { value: session }, createElement(SummaryPanel, { onClose: close, returnToGraph })) });
+  const content = () => createElement(AiPanelGate, { close, children: createElement(SummarySessionProvider, { value: session }, createElement(SummaryPanel, { onClose: close, returnToGraph })) });
   let remove: (() => void) | undefined;
   const sync = (): void => {
     const open = state.presentation.view.getState().summaryOpen;

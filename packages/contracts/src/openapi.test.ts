@@ -234,6 +234,13 @@ describe('buildOpenApiDocument', () => {
     const paths = buildOpenApiDocument().paths as Record<string, Record<string, { responses: Record<string, { description?: string }> }>>;
     const declaring = Object.entries(paths).filter(([, methods]) => Object.values(methods).every((operation) => operation.responses['403']?.description?.includes('role-not-allowed') === true));
     expect(declaring.map(([path]) => path).sort()).toEqual([
+      '/v1/agent/investigations/{id}/runs',
+      '/v1/agent/investigations/{id}/runs/{runId}',
+      '/v1/agent/investigations/{id}/runs/{runId}/cancel',
+      '/v1/agent/investigations/{id}/runs/{runId}/checked-list',
+      '/v1/agent/investigations/{id}/runs/{runId}/continuation',
+      '/v1/agent/investigations/{id}/runs/{runId}/result',
+      '/v1/agent/plan',
       '/v1/ask',
       '/v1/ask/continue',
       '/v1/assistant/investigations/{id}/thread',
@@ -241,6 +248,8 @@ describe('buildOpenApiDocument', () => {
       '/v1/assistant/threads',
       '/v1/assistant/threads/lookup',
       '/v1/assistant/turns',
+      '/v1/investigations/{id}/checked-list',
+      '/v1/investigations/{id}/checked-lists',
       '/v1/investigations/{id}/draft/ai-notes',
       '/v1/investigations/{id}/screenings/{screeningId}',
       '/v1/summary',

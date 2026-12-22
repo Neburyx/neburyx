@@ -116,6 +116,15 @@ const AI_PATHS: ReadonlySet<string> = new Set([
   '/v1/assistant/threads',
   '/v1/assistant/threads/lookup',
   '/v1/investigations/{id}/screenings/{screeningId}',
+  '/v1/agent/plan',
+  '/v1/agent/investigations/{id}/runs',
+  '/v1/agent/investigations/{id}/runs/{runId}',
+  '/v1/agent/investigations/{id}/runs/{runId}/result',
+  '/v1/agent/investigations/{id}/runs/{runId}/checked-list',
+  '/v1/agent/investigations/{id}/runs/{runId}/cancel',
+  '/v1/agent/investigations/{id}/runs/{runId}/continuation',
+  '/v1/investigations/{id}/checked-lists',
+  '/v1/investigations/{id}/checked-list',
 ]);
 const AI_ROLE_DENIAL = 'The person\'s role may not use AI features (ACCESS_DENIED with the reason role-not-allowed)';
 const PROOF_DENIAL = 'With a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)';

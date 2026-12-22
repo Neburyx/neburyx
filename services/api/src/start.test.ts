@@ -352,7 +352,7 @@ describe('a mode in a build with sign-in code', () => {
   });
 
   it('keeps the core answer of the assistant for a person, as with no extension', async () => {
-    const person = { resolve: async () => ({ id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role: 'investigator' as const }) };
+    const person = { resolve: async () => ({ id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role: 'investigator' as const, grants: [], grantsVersion: 0 }) };
     const started = run('sso', identityWith({ principalResolver: () => person }), { NEBURYX_AGENT_ENABLED: 'off' });
     const result = await start(started.env, started.io);
     if (result.exitCode !== 0) throw new Error(started.errors.join(''));

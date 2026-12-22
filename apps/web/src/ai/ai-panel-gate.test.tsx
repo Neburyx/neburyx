@@ -15,7 +15,7 @@ async function draw(person: ReturnType<typeof me>) {
   }
   render(
     <ShellDataProvider store={createShellData(clientWith({ me: person, sources: [], aiStatus: aiStatus({ ask: true }) }))}>
-      <AiPanelGate feature="ask" close={close}>
+      <AiPanelGate close={close}>
         <Panel />
       </AiPanelGate>
     </ShellDataProvider>,

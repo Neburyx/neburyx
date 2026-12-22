@@ -102,8 +102,11 @@ export type AiFeature = 'ask' | 'summary' | 'assistant';
 /** What one AI feature is to this person: `pending` while who they are or the status of the features is not here, `locked` when their role may not use AI features, `unknown` when who they are could not be read, `unavailable` when the status says no or its read failed, and on a page without shell data. */
 export type AiAvailability = 'pending' | 'available' | 'unavailable' | 'locked' | 'unknown';
 
-/** What the person's own capabilities decide before the deployment's status does; nothing when they may use AI features. */
-function personGateOf(data: ShellData): AiAvailability | undefined {
+/** What the person's own capabilities decide about AI features, before anything the deployment offers. */
+export type PersonAiGate = 'pending' | 'locked' | 'unknown';
+
+/** Nothing when the person may use AI features. */
+function personGateOf(data: ShellData): PersonAiGate | undefined {
   const me = answeredData(data.me);
   if (me === undefined) return retainedFailure(data.me) === undefined ? 'pending' : 'unknown';
   return me.capabilities.includes('ai') ? undefined : 'locked';
@@ -116,6 +119,12 @@ function aiAvailabilityOf(data: ShellData | undefined, feature: AiFeature): AiAv
   const status = answeredData(data.aiStatus);
   if (status === undefined) return retainedFailure(data.aiStatus) === undefined ? 'pending' : 'unavailable';
   return status[feature].available ? 'available' : 'unavailable';
+}
+
+/** What the person's capabilities say on their own; nothing when they may use AI features, and on a page without shell data. */
+export function usePersonAiGateWhenProvided(): PersonAiGate | undefined {
+  const store = useContext(ShellDataContext);
+  return useStoreSelector<ShellData | undefined, PersonAiGate | undefined>(store ?? NO_ONE, (data) => (data === undefined ? undefined : personGateOf(data)));
 }
 
 export function useAiAvailabilityWhenProvided(feature: AiFeature): AiAvailability {

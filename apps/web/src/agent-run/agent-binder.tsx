@@ -1,3 +1,4 @@
+import { AiPanelGate } from '../ai/ai-panel-gate.js';
 import type { ApiClient } from '../api/client.js';
 import { INSPECTOR_PANEL_TOP } from '../inspector/inspector-layout.js';
 import type { ClientState } from '../state/client-state.js';
@@ -47,9 +48,11 @@ export function bindAgentRun(
   const context: AgentRunContextValue = { sessions, entries, saved };
   const close = (): void => state.presentation.setAgentOpen(false);
   const content = () => (
-    <AgentRunProvider value={context}>
-      <AgentPanel onClose={close} />
-    </AgentRunProvider>
+    <AiPanelGate close={close}>
+      <AgentRunProvider value={context}>
+        <AgentPanel onClose={close} />
+      </AgentRunProvider>
+    </AiPanelGate>
   );
   let remove: (() => void) | undefined;
   const sync = (): void => {

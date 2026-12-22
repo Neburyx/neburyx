@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { SavedCheckedListResponse } from '@neburyx/contracts';
+import { usePersonAiGateWhenProvided } from '../shell/shell-data.js';
 import { isServerFailure, type ApiClient } from '../api/client.js';
 import { useClientState, useClientStateWhenProvided } from '../state/context.js';
 import { useStoreSelector, type Store } from '../state/store.js';
@@ -131,13 +132,14 @@ function useSavedListExists(binding: SavedListBinding | undefined): boolean {
   return binding !== undefined && investigationId !== null && known.has(investigationId);
 }
 
-/** The header's read-only entry `Saved checked list`: shown beside Look for me whenever the caller can open a saved list of the investigation, open or closed, and whether or not the agent is available; it opens the run panel on that list and never starts a run. */
+/** The header's read-only entry `Saved checked list`: shown beside Look for me whenever the caller can open a saved list of the investigation, open or closed, and whether or not the agent is available, to a person who may use AI features; it opens the run panel on that list and never starts a run. */
 export function SavedListEntry({ binding }: { readonly binding: SavedListBinding | undefined }) {
   const state = useClientStateWhenProvided();
   const exists = useSavedListExists(binding);
   const open = useStoreSelector(state?.presentation.view ?? NO_PRESENTATION, (view) => view.agentOpen);
   const showing = useStoreSelector(binding?.view ?? { getState: () => false, subscribe: () => () => undefined }, (held) => held);
-  if (state === undefined || binding === undefined || !exists) return null;
+  const gate = usePersonAiGateWhenProvided();
+  if (state === undefined || binding === undefined || !exists || gate !== undefined) return null;
   const active = open && showing;
   return (
     <span className="header-ai-wrap">

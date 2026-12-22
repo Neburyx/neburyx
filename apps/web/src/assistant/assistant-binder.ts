@@ -50,7 +50,7 @@ export function followClearNotice(state: ClientState, session: AssistantSession)
 /** Lives outside React: the panel is registered while the assistant is open, and the thread outlives the panel. A change of investigation, masking or source clears the thread here, so an answer shown under the old state is gone before it can be seen again. */
 export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, session: AssistantSession = createAssistantSession()): () => void {
   const close = (): void => state.presentation.setAssistantOpen(false);
-  const content = () => createElement(AiPanelGate, { feature: 'assistant', close, children: createElement(AssistantSessionProvider, { value: session }, createElement(AssistantPanel, { onClose: close })) });
+  const content = () => createElement(AiPanelGate, { close, children: createElement(AssistantSessionProvider, { value: session }, createElement(AssistantPanel, { onClose: close })) });
   let remove: (() => void) | undefined;
   const syncPanel = (): void => {
     const open = state.presentation.view.getState().assistantOpen;

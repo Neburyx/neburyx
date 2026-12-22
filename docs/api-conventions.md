@@ -205,6 +205,9 @@ The routes of Ask, the case summary and the assistant (the paths under `/v1/ask`
 | `details.reason` | `message` | `retryable` |
 |---|---|---|
 | `ai-off` | This AI feature is not available in this release yet: it is switched off, or no AI provider is configured. | `false` |
+| `role-not-allowed` | AI features are not available to your role. | `false` |
+
+Where a route of an AI feature is mounted, a person whose role may not use AI features (a Viewer) is refused first, with `ACCESS_DENIED` (403) and the reason `role-not-allowed`: before the request is judged against its schema, before an investigation is looked up and before a stored answer is replayed, whether the feature is on, switched off or without a provider. These refusals are audited with the result `denied`. The agent's routes and the saved checked list are refused the same way.
 
 ## An assistant turn
 

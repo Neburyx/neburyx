@@ -20,6 +20,7 @@ export function createAgentRunCancelRoute(options: AgentRunCancelOptions): Exten
     method: 'POST',
     url: '/v1/agent/investigations/:id/runs/:runId/cancel',
     permission: 'principal',
+    capability: 'ai',
     params: agentRunStatusParamsSchema,
     requestSchema: agentRunCancelRequestSchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },

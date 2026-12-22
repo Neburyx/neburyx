@@ -80,6 +80,7 @@ export function createAgentRunStatusRoute(options: AgentRunStatusOptions): Exten
     method: 'GET',
     url: '/v1/agent/investigations/:id/runs/:runId',
     permission: 'principal',
+    capability: 'ai',
     params: agentRunStatusParamsSchema,
     query: agentRunStatusQuerySchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },

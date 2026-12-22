@@ -13,7 +13,7 @@ import { ASK_COPY } from './copy.js';
 export function bindAskPanel(state: ClientState, panels: PanelRegistry): () => void {
   const session = createAskSession();
   const close = (): void => state.presentation.setAskOpen(false);
-  const content = () => createElement(AiPanelGate, { feature: 'ask', close, children: createElement(AskSessionProvider, { value: session }, createElement(AskPanel, { onClose: close })) });
+  const content = () => createElement(AiPanelGate, { close, children: createElement(AskSessionProvider, { value: session }, createElement(AskPanel, { onClose: close })) });
   let remove: (() => void) | undefined;
   const sync = (): void => {
     const open = state.presentation.view.getState().askOpen;

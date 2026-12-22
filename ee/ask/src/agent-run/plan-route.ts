@@ -18,6 +18,7 @@ export function createAgentPlanRoute(options: AgentPlanRouteOptions): ExtensionR
     method: 'GET',
     url: '/v1/agent/plan',
     permission: 'principal',
+    capability: 'ai',
     query: agentPlanQuerySchema,
     responseSchema: agentPlanResponseSchema,
     handler: async () => answer,
