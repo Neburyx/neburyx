@@ -153,8 +153,8 @@ function withRefusals(paths: Readonly<Record<string, unknown>>): Readonly<Record
     return { ...rest, description: `${description}; or ${reason.charAt(0).toLowerCase()}${reason.slice(1)}` };
   };
   const refused = (method: string, path: string, operation: unknown): unknown => {
-    const { responses: own, ...rest } = operationSchema.parse(operation);
-    const responses = SAVING_OPERATIONS.has(`${method} ${path}`) ? { ...own, '403': alsoDenied(own['403'], SAVE_DENIAL) } : own;
+    const { responses: declared, ...rest } = operationSchema.parse(operation);
+    const responses = SAVING_OPERATIONS.has(`${method} ${path}`) ? { ...declared, '403': alsoDenied(declared['403'], SAVE_DENIAL) } : declared;
     const nobody = { description: 'The request names nobody (UNAUTHENTICATED)', content: jsonBody('ErrorResponse') };
     // an operation that says more about its 401 keeps its own words
     const own = AI_PATHS.has(path) ? alsoDenied(responses['403'], AI_ROLE_DENIAL) : responses['403'];
