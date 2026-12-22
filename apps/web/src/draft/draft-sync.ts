@@ -498,7 +498,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     const body = documentOf(shown.session);
     const next = JSON.stringify(body);
     if (shown.session.awaitingFit || shown.session.awaitingPlaces) absorbFit(shown.session, body, next);
-    watched = { id: shown.id, session: shown.session, body, json: next };
+    // the draft of a person who can save nothing is never held for a later write, so nothing is sent when another investigation takes its place
+    watched = state.investigation.getState().record?.viewOnly === true ? undefined : { id: shown.id, session: shown.session, body, json: next };
     if (next === shown.session.lastJson) {
       if (!retrying && !writing) cancel();
       return;

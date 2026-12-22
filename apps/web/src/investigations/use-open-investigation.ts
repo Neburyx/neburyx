@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import type { ApiClient, ApiFailure } from '../api/client.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
 import { EXPLORE_PATH } from '../shell/navigation.js';
+import { useViewOnlyWhenProvided } from '../shell/shell-data.js';
 import { useClientState } from '../state/context.js';
 import { openById } from './open-flow.js';
 
@@ -25,6 +26,8 @@ export function useOpenInvestigation(client: ApiClient, investigationId: string 
   const loadingNow = useRef(false);
   loadingNow.current = status.kind === 'loading';
 
+  const viewOnly = useViewOnlyWhenProvided();
+
   // a change of the masking setting while the investigation is being opened opens it again with the new setting; once it is shown, the setting changes the view where it stands
   useEffect(() => state.mask.subscribe(() => loadingNow.current && setAttempt((count) => count + 1)), [state]);
 
@@ -39,7 +42,7 @@ export function useOpenInvestigation(client: ApiClient, investigationId: string 
     }
     const controller = new AbortController();
     setStatus({ kind: 'loading' });
-    void openById(client, state, investigationId, { principalId, mask: state.mask.getState() }, controller.signal).then((outcome) => {
+    void openById(client, state, investigationId, { principalId, mask: state.mask.getState(), viewOnly }, controller.signal).then((outcome) => {
       if (controller.signal.aborted) return;
       if (outcome.kind === 'held') {
         // the open was given up (another took its place): the address goes back to the investigation that stayed on screen, which is no longer being left
@@ -55,7 +58,7 @@ export function useOpenInvestigation(client: ApiClient, investigationId: string 
       }
     });
     return () => controller.abort();
-  }, [client, state, sync, navigate, investigationId, principalId, attempt]);
+  }, [client, state, sync, navigate, investigationId, principalId, viewOnly, attempt]);
 
   return { status, again: () => setAttempt((count) => count + 1) };
 }

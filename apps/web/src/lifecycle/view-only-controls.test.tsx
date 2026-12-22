@@ -8,14 +8,15 @@ import { me, renderApp, source } from '../test-utils.js';
 import { createClientState } from '../state/client-state.js';
 import { registerBuiltInSlots } from '../workspace/built-in-slots.js';
 import { createSlotRegistry } from '../workspace/slots.js';
+import { ARCHIVED_HEADLINE, CLOSED_HEADLINE, DELETE, REMOVED_DELETE_SENTENCE, REMOVED_HEADLINE } from './copy.js';
 import { registerInvestigationMenu } from './register-menu.js';
 
 const A = { investigation: investigationOf(INVESTIGATION_A, 'source-a', 'kind-a', 'A-1'), node: nodeOf('source-a', 'kind-a', 'A-1') };
 const VIEWER: MeResponse['capabilities'] = ['explore'];
 const INVESTIGATOR: MeResponse['capabilities'] = ['explore', 'save', 'export', 'ai'];
 
-async function workspace(capabilities: MeResponse['capabilities']) {
-  const { client } = knowing([A], {
+async function workspace(capabilities: MeResponse['capabilities'], changes: Partial<typeof A.investigation> = {}) {
+  const { client } = knowing([{ ...A, investigation: { ...A.investigation, ...changes } }], {
     getMe: async () => ({ ok: true, value: me({ capabilities }) }),
     getSources: async () => ({ ok: true, value: { items: [source('source-a')], nextCursor: null } }),
   });
@@ -79,6 +80,28 @@ describe('the workspace of a person who can save nothing', () => {
     ]);
     for (const row of menuRows()) await user.click(row);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each(['closed', 'archived'] as const)('keeps its own banner on a %s investigation and offers no Reopen', async (status) => {
+    const { user } = await workspace(VIEWER, { status });
+    expect(await screen.findByText('Your changes are not saved.')).toBeDefined();
+    expect(screen.queryByRole('button', { name: /^Reopen/ })).toBeNull();
+    await user.click(button('Investigation menu'));
+    expect(menuRows().every((row) => row.getAttribute('aria-disabled') === 'true')).toBe(true);
+  });
+
+  it('puts the banner of a removed source first, with no Delete and no sentence that offers it', async () => {
+    await workspace(VIEWER, { sourceState: 'removed' });
+    expect(await screen.findByText(REMOVED_HEADLINE)).toBeDefined();
+    expect(screen.queryByText('Your changes are not saved.')).toBeNull();
+    expect(screen.queryByRole('button', { name: DELETE })).toBeNull();
+    expect(document.body.textContent).not.toContain(REMOVED_DELETE_SENTENCE);
+  });
+
+  it.each(['closed', 'archived'] as const)('leaves the banner of a %s investigation as it was for a person who can save', async (status) => {
+    await workspace(INVESTIGATOR, { status });
+    expect(await screen.findByText(status === 'closed' ? CLOSED_HEADLINE : ARCHIVED_HEADLINE)).toBeDefined();
+    expect(screen.queryByText('Your changes are not saved.')).toBeNull();
   });
 
   it('leaves every one of them as it was for a person who can save and export', async () => {

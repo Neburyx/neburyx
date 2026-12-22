@@ -44,7 +44,7 @@ function show(state: ClientState, investigation: Investigation, items: { readonl
   const key = openedKey(investigation.sourceId, context.principalId, investigation.id, context.mask);
   try {
     const activation = state.show(
-      { id: investigation.id, sourceId: investigation.sourceId, record: { title: investigation.title, caseRef: investigation.caseRef, status: investigation.status, readOnly: readOnlyOf(investigation.status, investigation.sourceState), sourceState: investigation.sourceState, startingEntity: investigation.startingEntity === null ? null : { entityType: investigation.startingEntity.entityType, stableId: investigation.startingEntity.stableId }, version: investigation.version, save }, resultKeys: [key], nodeRefs: items.nodes.map((node) => node.ref), edgeRefs: items.edges.map((edge) => edge.ref) },
+      { id: investigation.id, sourceId: investigation.sourceId, record: { title: investigation.title, caseRef: investigation.caseRef, status: investigation.status, readOnly: readOnlyOf(investigation.status, investigation.sourceState) || context.viewOnly === true, ...(context.viewOnly === true ? { viewOnly: true, canDelete: false } : {}), sourceState: investigation.sourceState, startingEntity: investigation.startingEntity === null ? null : { entityType: investigation.startingEntity.entityType, stableId: investigation.startingEntity.stableId }, version: investigation.version, save }, resultKeys: [key], nodeRefs: items.nodes.map((node) => node.ref), edgeRefs: items.edges.map((edge) => edge.ref) },
       [{ key, result: { sourceId: investigation.sourceId, nodes: [...items.nodes], edges: [...items.edges] } }],
     );
     return { kind: 'shown', id: investigation.id, activation };
@@ -79,10 +79,10 @@ function applyPresentation(state: ClientState, draft: InvestigationResponse['dra
   if (draft.layout.viewport !== undefined) state.presentation.setViewport(draft.layout.viewport);
 }
 
-/** The write that stores the draft under the current mapping waits until the banner has been shown, and is not made for an investigation that cannot be changed. */
-function adoptDraft(state: ClientState, sync: ReturnType<typeof draftSyncOf>, read: InvestigationResponse, held: { readonly notes: string | null; readonly kept?: KeptItems; readonly filters?: QueryContextDocument['filters']; readonly carried?: CarriedContext }): void {
+/** The write that stores the draft under the current mapping waits until the banner has been shown, and is not made for an investigation that cannot be changed, or by a person who can save nothing. */
+function adoptDraft(state: ClientState, sync: ReturnType<typeof draftSyncOf>, read: InvestigationResponse, held: { readonly notes: string | null; readonly kept?: KeptItems; readonly filters?: QueryContextDocument['filters']; readonly carried?: CarriedContext }, viewOnly: boolean): void {
   const { investigation, draft, unmapped, mappingChange } = read;
-  const canChange = investigation.status === 'open';
+  const canChange = investigation.status === 'open' && !viewOnly;
   const rehash = mappingChange !== undefined && canChange;
   mappingNoticesOf(state).set(mappingChange === undefined ? undefined : { investigationId: investigation.id, droppedFilters: mappingChange.droppedFilters, hasUnmapped: (unmapped?.nodes.length ?? 0) + (unmapped?.edges.length ?? 0) > 0, canChange, ...(rehash ? { onShown: () => sync.releaseRehash(investigation.id) } : {}) });
   sync.adopt(investigation.id, { version: draft.version, basedOnViewId: draft.basedOnViewId, ...held, writable: true, ...(rehash ? { rehash: true } : {}) });
@@ -126,7 +126,7 @@ export async function openById(client: ApiClient, state: ClientState, id: string
     if (!entity.ok) return failedIn(investigation.sourceId, entity.failure);
     if (entity.value.ref.sourceId !== investigation.sourceId) return mismatchIn(investigation.sourceId);
     const shown = show(state, investigation, { nodes: [entity.value], edges: [] }, context, signal, save);
-    if (shown.kind === 'shown') adoptDraft(state, sync, read.value, { notes: draft.notes });
+    if (shown.kind === 'shown') adoptDraft(state, sync, read.value, { notes: draft.notes }, context.viewOnly === true);
     return shown;
   }
   const restore = await readDraftItems(client, investigation.sourceId, context.mask, draft, unmapped, signal);
@@ -135,7 +135,7 @@ export async function openById(client: ApiClient, state: ClientState, id: string
   const shown = show(state, investigation, { nodes, edges }, context, signal, save);
   if (shown.kind !== 'shown') return shown;
   if (shown.activation === 'fresh') applyPresentation(state, draft, nodes);
-  adoptDraft(state, sync, read.value, { notes: draft.notes, kept, filters: draft.queryContext.filters, carried: carriedOf(draft, state.presentation.view.getState().layout, LAYOUTS.some((candidate) => candidate.id === draft.layout.layout)) });
+  adoptDraft(state, sync, read.value, { notes: draft.notes, kept, filters: draft.queryContext.filters, carried: carriedOf(draft, state.presentation.view.getState().layout, LAYOUTS.some((candidate) => candidate.id === draft.layout.layout)) }, context.viewOnly === true);
   return someMissing ? { ...shown, someMissing: true } : shown;
 }
 
@@ -210,7 +210,7 @@ export async function replaceWithRead(client: ApiClient, state: ClientState, ans
   const key = openedKey(sourceId, principalId, id, mask);
   const save: SaveState = answer.save.state === 'saved' ? { kind: 'saved', at: answer.save.savedAt } : { kind: 'unsaved' };
   try {
-    state.replace({ id, sourceId, record: { ...record, title: answer.investigation.title, status: answer.investigation.status, readOnly: readOnlyOf(answer.investigation.status, answer.investigation.sourceState), sourceState: answer.investigation.sourceState, version: answer.investigation.version, save }, resultKeys: [key], nodeRefs: nodes.map((node) => node.ref), edgeRefs: edges.map((edge) => edge.ref) }, [{ key, result: { sourceId, nodes: [...nodes], edges: [...edges] } }]);
+    state.replace({ id, sourceId, record: { ...record, title: answer.investigation.title, status: answer.investigation.status, readOnly: readOnlyOf(answer.investigation.status, answer.investigation.sourceState) || record.viewOnly === true, sourceState: answer.investigation.sourceState, version: answer.investigation.version, save }, resultKeys: [key], nodeRefs: nodes.map((node) => node.ref), edgeRefs: edges.map((edge) => edge.ref) }, [{ key, result: { sourceId, nodes: [...nodes], edges: [...edges] } }]);
   } catch (error) {
     if (error instanceof StateError) return { kind: 'failed', failure: { code: error.code === 'MASK_CHANGED' ? 'ABORTED' : 'SCHEMA_MISMATCH' } };
     throw error;
@@ -219,6 +219,6 @@ export async function replaceWithRead(client: ApiClient, state: ClientState, ans
   applyPresentation(state, draft, nodes);
   // the drawing that stays mounted has no new graph to fit itself to, so a draft that holds no viewport asks for the view to be fitted
   if (draft.layout.viewport === undefined) state.presentation.applyLayout(new Map());
-  adoptDraft(state, draftSyncOf(state, client), answer, { notes: draft.notes, kept, filters: draft.queryContext.filters, carried: carriedOf(draft, state.presentation.view.getState().layout, LAYOUTS.some((candidate) => candidate.id === draft.layout.layout)) });
+  adoptDraft(state, draftSyncOf(state, client), answer, { notes: draft.notes, kept, filters: draft.queryContext.filters, carried: carriedOf(draft, state.presentation.view.getState().layout, LAYOUTS.some((candidate) => candidate.id === draft.layout.layout)) }, record.viewOnly === true);
   return { kind: 'shown', someMissing };
 }

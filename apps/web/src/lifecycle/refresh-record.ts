@@ -92,7 +92,7 @@ export function observe(state: ClientState, ticket: Ticket, id: string, investig
     ...(refused ? { writeRefused: true } : {}),
     ...(fields ? { title: investigation.title, version: investigation.version } : {}),
     status,
-    readOnly: readOnlyOf(status, sourceState) || refused,
+    readOnly: readOnlyOf(status, sourceState) || refused || record.viewOnly === true,
     ...(sourceState === undefined ? {} : { sourceState }),
   };
   state.describeInvestigation(next);
