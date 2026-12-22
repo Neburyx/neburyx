@@ -504,6 +504,7 @@
   --export-format-width: 94px;
   --export-format-height: 36px;
   --export-format-dot: 12px;
+  --export-mask-lock-size: 14px;
   --group-segment-height: 28px;
   --group-row-height: 36px;
   --group-heading-tracking: 0.04em;

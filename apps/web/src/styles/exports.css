@@ -164,6 +164,16 @@
   color: var(--color-text-muted);
 }
 
+/* the policy lock (frame N3) draws its lock, its state and its sentence smaller than the rest of the dialog */
+.export-mask-toggle[data-policy='true'] .icon {
+  width: var(--export-mask-lock-size);
+  height: var(--export-mask-lock-size);
+}
+
+.export-mask[data-policy='true'] :is(.export-mask-state, .export-mask-hint) {
+  font-size: var(--font-size-small);
+}
+
 .export-preview {
   padding: var(--space-16);
   border: var(--border-width) solid var(--color-border);

@@ -49,8 +49,14 @@ test('the export dialog holds masking on for a person the policy masks, and says
   const mask = dialog(page).getByRole('button', { name: 'Mask critical fields' });
   await expect(mask).toBeDisabled();
   await expect(mask).toHaveAttribute('aria-pressed', 'true');
-  await expect(dialog(page).getByText(/^On · Locked by policy · \d+ fields? masked in the file$/)).toBeVisible();
+  const state = dialog(page).getByText(/^On · Locked by policy · \d+ fields? masked in the file$/);
+  await expect(state).toBeVisible();
+  await expect(state).toHaveCSS('font-size', '12px');
+  await expect(mask.locator('.icon-lock')).toHaveCSS('width', '14px');
+  await expect(mask.locator('.icon-lock')).toHaveCSS('height', '14px');
   await expect(dialog(page).getByText(/^masking: \d+ critical fields masked$/)).toBeVisible();
-  await expect(dialog(page).getByText("Your organization’s policy masks these fields in every export. You cannot turn this off.")).toBeVisible();
+  const sentence = dialog(page).getByText("Your organization’s policy masks these fields in every export. You cannot turn this off.");
+  await expect(sentence).toBeInViewport({ ratio: 1 });
+  await expect(sentence).toHaveCSS('font-size', '12px');
   await expect(dialog(page).getByRole('button', { name: 'Download JSON (masked)' })).toBeVisible();
 });

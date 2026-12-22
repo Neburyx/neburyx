@@ -20,7 +20,7 @@ export function MaskButton({ on, lock, fields, names, disabled, forPack = false,
   const byPolicy = lock === 'policy';
   const reason = lock === 'switch' ? MASK_LOCKED_BY_SWITCH : undefined;
   return (
-    <div className="export-mask">
+    <div className="export-mask" data-policy={byPolicy ? 'true' : undefined}>
       <div className="export-mask-row">
       <button type="button" className="export-mask-toggle" data-policy={byPolicy ? 'true' : undefined} aria-pressed={on} disabled={disabled || lock !== undefined} aria-describedby={`${stateId} ${hintId}${reason === undefined ? '' : ` ${reasonId}`}`} onClick={onToggle}>
         {byPolicy ? <span className="icon icon-lock" aria-hidden="true" /> : on ? <span aria-hidden="true">✓ </span> : null}
