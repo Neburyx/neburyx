@@ -1,7 +1,7 @@
 import { renderForExport } from '@neburyx/ee-ask';
 import { describe, expect, it } from 'vitest';
 import { edge, node, prop, reading } from './view.js';
-import { INVESTIGATION, KEYS, replyOf, startRig } from './testing/rig.js';
+import { INVESTIGATION, KEYS, replyOf, startRig, VERSION } from './testing/rig.js';
 
 const account = node('account', 'AC-1', 'Ana Silva', [prop('status', 'open')]);
 const device = node('device', 'DV-1', 'Phone DV-1');
@@ -13,7 +13,7 @@ async function exported(text: string, cites: readonly string[], forExport = view
   const rig = startRig({ replies: [replyOf({ text, cites })] });
   const outcome = await rig.summarize(view);
   if (outcome.status !== 'ok' && outcome.status !== 'partial') throw new Error(`the click did not answer: ${outcome.status}`);
-  const answered = renderForExport(KEYS, { token: outcome.summaryToken, investigationId: INVESTIGATION, actorId: 'analyst-1', policyVersion: 'policy-1', reading: forExport }, Date.now());
+  const answered = renderForExport(KEYS, { token: outcome.summaryToken, investigationId: INVESTIGATION, actorId: 'analyst-1', policyVersion: VERSION, reading: forExport }, Date.now());
   return answered.status === 'ok' ? answered.section.sentences.map((sentence) => sentence.text) : ['REFUSED'];
 }
 

@@ -2,10 +2,9 @@ import { renderForExport } from '@neburyx/ee-ask';
 import type { SummaryReading } from '@neburyx/contracts';
 import { keepersOf, sentenceInKeys, type LabelledCase } from '../cases.js';
 import { viewOf } from '../rules.js';
-import { INVESTIGATION, KEYS, replyOf, startRig } from './rig.js';
+import { INVESTIGATION, KEYS, replyOf, startRig, VERSION } from './rig.js';
 
 const PERSON = 'analyst-1';
-const POLICY = 'policy-1';
 
 /** The draft of the kept sentences of a view, and a way to render its token for an export of any reading. */
 export async function drafted(labelled: LabelledCase, masked?: boolean) {
@@ -15,7 +14,7 @@ export async function drafted(labelled: LabelledCase, masked?: boolean) {
   const outcome = await rig.summarize(evidence.view, undefined, masked);
   if (outcome.status !== 'ok') throw new Error(`${labelled.id}: the draft was not made (${outcome.status})`);
   const render = (reading: SummaryReading, over: { readonly now?: number; readonly actorId?: string; readonly investigationId?: string; readonly policyVersion?: string; readonly token?: string; readonly render?: typeof renderForExport } = {}) =>
-    (over.render ?? renderForExport)(KEYS, { token: over.token ?? outcome.summaryToken, investigationId: over.investigationId ?? INVESTIGATION, actorId: over.actorId ?? PERSON, policyVersion: over.policyVersion ?? POLICY, reading }, over.now ?? Date.now());
+    (over.render ?? renderForExport)(KEYS, { token: over.token ?? outcome.summaryToken, investigationId: over.investigationId ?? INVESTIGATION, actorId: over.actorId ?? PERSON, policyVersion: over.policyVersion ?? VERSION, reading }, over.now ?? Date.now());
   return { labelled, evidence, outcome, render, sentences: outcome.sentences.map(({ text, cites }) => ({ text, cites })) };
 }
 

@@ -2,7 +2,7 @@ import { openToken } from '@neburyx/ee-ask';
 import { describe, expect, it } from 'vitest';
 import { defined, expectCited, expectNoText, keysOfSentText, sentencesOf } from './checks.js';
 import { edge, node, prop, reading } from './view.js';
-import { INVESTIGATION, KEYS, replyOf, startRig } from './testing/rig.js';
+import { INVESTIGATION, KEYS, replyOf, startRig, VERSION } from './testing/rig.js';
 
 const account = node('account', 'AC-1', 'Ana Silva', [prop('status', 'open')]);
 const device = node('device', 'DV-1', 'Phone DV-1');
@@ -16,7 +16,7 @@ describe('one whole click over a scripted model', () => {
     if (outcome.status !== 'ok') return;
     expect(sentencesOf(outcome)).toEqual([{ text: 'AC-1 uses the device DV-1.', cites: ['n1', 'n2', 'e1'] }]);
     expectCited(outcome.sentences, keysOfSentText(outcome.sent));
-    const opened = openToken(KEYS, outcome.summaryToken, { investigationId: INVESTIGATION, actorId: 'analyst-1', policyVersion: 'policy-1', now: Date.now() });
+    const opened = openToken(KEYS, outcome.summaryToken, { investigationId: INVESTIGATION, actorId: 'analyst-1', policyVersion: VERSION, now: Date.now() });
     expect(opened.ok).toBe(true);
     expect(rig.requests).toHaveLength(1);
     expect(rig.requests[0]?.values).toBe(outcome.sent);
@@ -40,7 +40,7 @@ describe('one whole click over a scripted model', () => {
     expect(outcome.status).toBe('ok');
     if (outcome.status !== 'ok') return;
     expect(outcome.sentences[0]).toMatchObject({ storable: true });
-    const opened = openToken(KEYS, outcome.summaryToken, { investigationId: INVESTIGATION, actorId: 'analyst-1', policyVersion: 'policy-1', now: Date.now() });
+    const opened = openToken(KEYS, outcome.summaryToken, { investigationId: INVESTIGATION, actorId: 'analyst-1', policyVersion: VERSION, now: Date.now() });
     expect(opened.ok).toBe(true);
     const templates = JSON.stringify(opened.ok ? opened.payload.templates : undefined);
     expect(templates).toContain('"kind":"value"');
@@ -53,7 +53,7 @@ describe('one whole click over a scripted model', () => {
     expect(outcome.status).toBe('ok');
     if (outcome.status !== 'ok') return;
     expect(outcome.sentences[0]).toMatchObject({ storable: true });
-    const opened = openToken(KEYS, outcome.summaryToken, { investigationId: INVESTIGATION, actorId: 'analyst-1', policyVersion: 'policy-1', now: Date.now() });
+    const opened = openToken(KEYS, outcome.summaryToken, { investigationId: INVESTIGATION, actorId: 'analyst-1', policyVersion: VERSION, now: Date.now() });
     const templates = opened.ok ? opened.payload.templates : [];
     expect(JSON.stringify(templates)).toContain('"kind":"tally"');
     expect(templates[0]).toMatchObject({ storable: true, text: '‹account#1› uses ‹count#1›.' });

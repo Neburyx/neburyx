@@ -3,7 +3,7 @@ import type { ExportSummary } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { keepersOf, loadCases } from './cases.js';
 import { defined } from './checks.js';
-import { INVESTIGATION } from './testing/rig.js';
+import { INVESTIGATION, LATER_VERSION } from './testing/rig.js';
 import { drafted, hide, withMaskedValues } from './testing/export.js';
 
 const set = loadCases();
@@ -86,7 +86,7 @@ describe('the summary section of an export, for every labelled view', () => {
       render(evidence.view, { now: Date.now() + 31 * 60 * 1000 }),
       render(evidence.view, { actorId: 'someone-else' }),
       render(evidence.view, { investigationId: INVESTIGATION.replace(/2$/u, '3') }),
-      render(evidence.view, { policyVersion: 'policy-2' }),
+      render(evidence.view, { policyVersion: LATER_VERSION }),
       render(evidence.view, { token: 'not-a-token' }),
     ];
     for (const answer of refused) expect(answer).toEqual({ status: 'refused' });

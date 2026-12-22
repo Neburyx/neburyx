@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { keepersOf, loadCases, sentenceInKeys, type LabelledCase } from './cases.js';
 import { defined } from './checks.js';
 import { viewOf } from './rules.js';
-import { INVESTIGATION, replyOf, startRig } from './testing/rig.js';
+import { INVESTIGATION, LATER_VERSION, replyOf, startRig } from './testing/rig.js';
 import { startNotesRig } from './testing/notes.js';
 
 const set = loadCases();
@@ -154,7 +154,7 @@ describe('the copy of a draft to the notes, for every labelled view', () => {
     const refused = { code: 'ACCESS_DENIED' };
     await expect(notes.copy(outcome.summaryToken, { investigation: { id: INVESTIGATION.replace(/2$/u, '3'), sourceId: 'demo' } })).rejects.toMatchObject(refused);
     await expect(notes.copy(outcome.summaryToken, { principalId: 'someone-else' })).rejects.toMatchObject(refused);
-    await expect(notes.copy(outcome.summaryToken, { policyVersion: () => Promise.resolve('policy-2') })).rejects.toMatchObject(refused);
+    await expect(notes.copy(outcome.summaryToken, { policyVersion: () => Promise.resolve(LATER_VERSION) })).rejects.toMatchObject(refused);
     expect(notes.stored.appended).toBe(0);
     const late = Date.now() + 31 * 60 * 1000;
     const real = Date.now;

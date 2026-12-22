@@ -16,6 +16,9 @@ const summaryReplySchema = z.strictObject({ sentences: z.array(z.strictObject({ 
 
 export const KEYS = { current: { kid: 'abcd1234', bytes: Buffer.alloc(32, 7) } };
 export const INVESTIGATION = '0192f000-0000-7000-8000-000000000042';
+/** A person's policy version on the source, in the form the product gives one, and a later one. */
+export const VERSION = 'investigator.g1.s0.m0';
+export const LATER_VERSION = 'investigator.g2.s0.m0';
 
 const DEFAULT_SETTINGS = { model: 'claude-sonnet-5-5', timeoutMs: 60_000, totalTimeoutMs: 180_000, maxCalls: 5, maxElements: 300, maxOutputTokens: 4000, maxInputTokens: 100_000, retentionDays: 30 };
 
@@ -102,7 +105,7 @@ export function startRig(options: RigOptions): Rig {
     actorId: 'analyst-1',
     actorRole: 'investigator',
     traceId: 'trace-1',
-    policyVersion: 'policy-1',
+    policyVersion: VERSION,
     request: requestOf(view),
     reading: view,
     ...overrides,

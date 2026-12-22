@@ -6,7 +6,7 @@ import { defined } from './checks.js';
 import { mutatedModule, type Mutation } from './mutants.js';
 import { viewOf, type Evidence } from './rules.js';
 import { startNotesRig } from './testing/notes.js';
-import { INVESTIGATION, KEYS, replyOf, startRig } from './testing/rig.js';
+import { INVESTIGATION, KEYS, replyOf, startRig, VERSION } from './testing/rig.js';
 
 const set = loadCases();
 const ring = defined(set.cases.find((each) => each.id === 'ring-on-one-device'), 'the ring view');
@@ -75,7 +75,7 @@ describe('a rule of the storage of AI notes taken out of the product leaves a se
       {
         investigationId: INVESTIGATION,
         generatedBy: 'analyst-1',
-        policyVersion: 'policy-1',
+        policyVersion: VERSION,
         modelRef: 'claude-sonnet-5-5',
         promptId: 'case-summary',
         promptVersion: '1',

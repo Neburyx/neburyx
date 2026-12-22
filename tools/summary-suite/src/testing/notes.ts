@@ -1,6 +1,6 @@
 import { createCopyToNotesRoute, createReadAiNotesRoute } from '@neburyx/ee-ask';
 import { aiNotesResponseSchema, type AiNotesCapability, type AuditEvent, type AuditSink, type CopyToNotesResponse, type ElementRefs, type ElementsScope, type ExtensionRequest, type SummaryReading } from '@neburyx/contracts';
-import { INVESTIGATION, KEYS } from './rig.js';
+import { INVESTIGATION, KEYS, VERSION } from './rig.js';
 
 const STORED: AuditSink = { record: async () => undefined };
 const SAVE = { state: 'unsaved', savedAt: null } as const;
@@ -29,7 +29,7 @@ const request = (over: Partial<ExtensionRequest>, aiNotes: AiNotesCapability): E
   audit: { record: async () => undefined },
   askClassifier: { availability: () => ({ available: false, reason: 'x' }), classify: async () => ({ status: 'failed' }) } as never,
   caseSummarizer: { maxElements: 300, availability: () => ({ available: true }), summarize: async () => ({ status: 'timeLimit', calls: 1 }) },
-  policyVersion: () => Promise.resolve('policy-1'),
+  policyVersion: () => Promise.resolve(VERSION),
   policyMasks: async () => false,
   signal: new AbortController().signal,
   investigation: { id: INVESTIGATION, sourceId: 'demo' },

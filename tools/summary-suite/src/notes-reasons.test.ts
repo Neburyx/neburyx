@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { keepersOf, loadCases, sentenceInKeys } from './cases.js';
 import { defined } from './checks.js';
 import { viewOf } from './rules.js';
-import { INVESTIGATION, KEYS, replyOf, startRig } from './testing/rig.js';
+import { INVESTIGATION, KEYS, replyOf, startRig, VERSION } from './testing/rig.js';
 import { startNotesRig } from './testing/notes.js';
 
 const set = loadCases();
@@ -62,7 +62,7 @@ describe('why a sentence is not stored', () => {
       {
         investigationId: INVESTIGATION,
         generatedBy: 'analyst-1',
-        policyVersion: 'policy-1',
+        policyVersion: VERSION,
         modelRef: 'claude-sonnet-5-5',
         promptId: 'case-summary',
         promptVersion: '1',
