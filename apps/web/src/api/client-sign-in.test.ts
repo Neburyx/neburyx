@@ -59,6 +59,33 @@ describe('what waits for /v1/me where people sign in', () => {
     expect(paths(sent)).toEqual(['/v1/me', '/v1/auth/logout']);
   });
 
+  const sso = (sources: readonly unknown[]) => () => new Response(JSON.stringify({ ...ME, identityMode: 'sso', sources }));
+  const ONE = { sourceId: 'alpha', viewSensitive: true, maskedByPolicy: false, synthetic: true };
+
+  it('sends no read of saved work or data for a person with no source, and still lets them sign out', async () => {
+    const { client, sent } = signIn((path) => (path === '/v1/me' ? sso([])() : new Response(null, { status: 204 })));
+    const before = client.getSources();
+    await client.getMe();
+    expect(await before).toMatchObject({ ok: false, failure: { code: 'ACCESS_DENIED' } });
+    expect(await client.getAiStatus()).toMatchObject({ ok: false, failure: { code: 'ACCESS_DENIED' } });
+    expect(await client.signOut()).toBe('ended');
+    expect(paths(sent)).toEqual(['/v1/me', '/v1/auth/logout']);
+  });
+
+  it('releases everything once a later read finds a source, and keeps nothing back when a grant goes afterwards', async () => {
+    let held: readonly unknown[] = [];
+    const { client, sent } = signIn((path) => (path === '/v1/me' ? sso(held)() : other()));
+    await client.getMe();
+    await client.getSources();
+    held = [ONE];
+    await client.getMe();
+    await client.getSources();
+    held = [];
+    await client.getMe();
+    await client.getSources();
+    expect(paths(sent)).toEqual(['/v1/me', '/v1/me', '/v1/sources', '/v1/me', '/v1/sources']);
+  });
+
   it('sends nothing before a person is found, from the start', async () => {
     const { client, sent } = signIn((path) => (path === '/v1/me' ? found() : other()));
     const sources = client.getSources();

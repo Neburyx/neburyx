@@ -3,13 +3,22 @@ import { meResponseSchema, ssoLoginRequestSchema } from '@neburyx/contracts';
 import { expectFocusVisible } from './support/controls.ts';
 import { expectInsideViewport } from './support/regions.ts';
 
-const PERSON = { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Maya Chen', role: null };
+interface Person {
+  readonly id: string;
+  readonly displayName: string;
+  readonly role: 'investigator' | null;
+}
+
+const PERSON: Person = { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Maya Chen', role: null };
+const INVESTIGATOR: Person = { ...PERSON, role: 'investigator' };
 const AT_PROVIDER = '/provider-stand-in';
 const reference = (number: number) => `tr-0198c0de-0000-7000-8000-00000000000${number}`;
 
 interface Deployment {
   /** Who the browser's session is; `undefined` when nobody is signed in. */
-  person: typeof PERSON | undefined;
+  person: Person | undefined;
+  /** The person holds no grant: `/v1/me` lists no source. */
+  noSource: boolean;
   /** The outcome the next starts answer with; without one they send the browser away. */
   outcome: 'timeout' | 'busy' | undefined;
   starts: number;
@@ -19,7 +28,7 @@ interface Deployment {
 
 /** Stands for a deployment with single sign-on, over the support server. */
 async function deployment(context: BrowserContext): Promise<Deployment> {
-  const state: Deployment = { person: undefined, outcome: undefined, starts: 0, returnPaths: [], asked: [] };
+  const state: Deployment = { person: undefined, noSource: false, outcome: undefined, starts: 0, returnPaths: [], asked: [] };
   context.on('request', (request) => {
     const { pathname } = new URL(request.url());
     if (pathname.startsWith('/v1/')) state.asked.push(pathname);
@@ -35,7 +44,7 @@ async function deployment(context: BrowserContext): Promise<Deployment> {
     if (state.person === undefined) return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.', retryable: false, traceId: 'ux' } }) });
     const response = await route.fetch();
     const body = meResponseSchema.parse(await response.json());
-    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'session' }, body: JSON.stringify({ ...body, principal: state.person, edition: 'enterprise', identityMode: 'sso' }) });
+    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'session' }, body: JSON.stringify({ ...body, principal: state.person, edition: 'enterprise', identityMode: 'sso', ...(state.noSource ? { sources: [] } : {}) }) });
   });
   await context.route((url) => url.pathname === '/v1/auth/sign-in', (route) => route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'before' }, body: JSON.stringify({ identityMode: 'sso', organization: 'Example Bank (synthetic)', syntheticData: true }) }));
   await context.route((url) => url.pathname === '/v1/auth/oidc/login', (route) => {
@@ -109,9 +118,34 @@ test('shows a person with no role who they are, asks for nothing else and signs 
   expect(state.person).toBeUndefined();
 });
 
+test('shows a person with no source who they are, asks for nothing else and signs out by keyboard, and the application once they have one', async ({ page, context }) => {
+  const state = await deployment(context);
+  state.person = INVESTIGATOR;
+  state.noSource = true;
+  await page.goto('/sources');
+  await expect(heading(page, 'Signed in · no source access')).toBeVisible();
+  await expect(page.getByText('No source grant. Contact your organization administrator to request access.')).toBeVisible();
+  await expect(page.getByText('Maya Chen · Investigator')).toBeVisible();
+  await expect(page.getByText('Example Bank (synthetic)')).toBeVisible();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  await expectInsideViewport(page, parts(page));
+  expect(state.asked.filter((path) => !/^\/v1\/(me$|auth\/)/.test(path))).toEqual([]);
+  state.noSource = false;
+  await page.reload();
+  await expect(page.getByRole('navigation').first()).toBeVisible();
+  state.noSource = true;
+  await page.reload();
+  const signOut = page.getByRole('button', { name: 'Sign out' });
+  await expect(signOut).toBeFocused();
+  await expectFocusVisible(page);
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/v1\/auth\/oidc\/logout$/);
+  expect(state.person).toBeUndefined();
+});
+
 test('says on this page that a session ended while working', async ({ page, context }) => {
   const state = await deployment(context);
-  state.person = { ...PERSON, role: 'investigator' as unknown as null };
+  state.person = INVESTIGATOR;
   await page.goto('/investigations');
   await expect(page.getByRole('region', { name: 'Identity' }).getByRole('button', { name: /Maya Chen/ })).toBeVisible();
   await context.route((url) => url.pathname === '/v1/investigations', (route) => route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.', retryable: false, traceId: 'ux' } }) }));

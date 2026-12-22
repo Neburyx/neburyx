@@ -7,12 +7,15 @@ import type { RouteObject } from 'react-router';
 import { fakeClient } from '../api/fake-client.js';
 import { ApiClientProvider } from '../api/client-context.js';
 import { createBannerController } from '../banner/banner-controller.js';
-import { createShellData, ShellDataProvider } from '../shell/shell-data.js';
+import { answeredData, createShellData, ShellDataProvider } from '../shell/shell-data.js';
 import { appRoutes } from '../routes.js';
 import { createClientState } from '../state/client-state.js';
 import { me, renderApp } from '../test-utils.js';
 import { keepReturn, keptReturn, markSessionEnded, ownPath, sessionEndedMark, takeReturn } from './return-address.js';
 import { SignInGate } from './sign-in-gate.js';
+
+const left = vi.hoisted(() => vi.fn());
+vi.mock('../session/leave-page.js', () => ({ leavePage: left }));
 
 const signedOut = async () => ({ ok: false as const, failure: { code: 'UNAUTHENTICATED' as const, message: ERROR_TABLE.UNAUTHENTICATED.message, retryable: false, traceId: 't' } });
 const facts = async () => ({ ok: true as const, value: { identityMode: 'user_based' as const, organization: null, syntheticData: false } });
@@ -76,6 +79,98 @@ describe('to sign-in and back', () => {
 
 const ssoFacts = async () => ({ ok: true as const, value: { identityMode: 'sso' as const, organization: 'Example Bank (synthetic)', syntheticData: false } });
 const providerPerson = me({ identityMode: 'sso', principal: { id: '0198c0de-0000-7000-8000-00000000000b', displayName: 'Ada', role: 'investigator' } });
+
+describe('a person with a role and no source', () => {
+  const none = (overrides: Parameters<typeof me>[0] = {}) => me({ identityMode: 'sso', principal: { id: '0198c0de-0000-7000-8000-00000000000b', displayName: 'Maya Chen', role: 'investigator' }, sources: [], ...overrides });
+  const with_ = (answered: ReturnType<typeof me>, more: Partial<Parameters<typeof fakeClient>[0]> = {}) => fakeClient({ getMe: async () => ({ ok: true, value: answered }), openSignIn: ssoFacts, getSignInFacts: ssoFacts, ...more });
+  const readable = [{ sourceId: 'alpha', viewSensitive: true, maskedByPolicy: false, synthetic: true }];
+  const title = () => screen.findByRole('heading', { level: 1, name: 'Signed in · no source access' });
+
+  it.each(['/', '/investigations', '/sources', '/demo/entity/widget/W-1', '/signin'])('sees at %s what happened, who they are and Sign out, and nothing of the application', async (address) => {
+    renderApp(address, with_(none()));
+    expect(await title()).toBeTruthy();
+    expect(screen.getByText('Access denied')).toBeTruthy();
+    expect(screen.getByText('No source grant. Contact your organization administrator to request access.')).toBeTruthy();
+    expect(screen.getByText('Maya Chen · Investigator')).toBeTruthy();
+    expect(await screen.findByText('Example Bank (synthetic)')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sign out' }));
+    expect(screen.queryByRole('navigation')).toBeNull();
+  });
+
+  it('sees the same where people have a password of their own', async () => {
+    renderApp('/', with_(none({ identityMode: 'user_based' })));
+    expect(await title()).toBeTruthy();
+  });
+
+  it.each([['user_based', '/signin'], ['sso', '/v1/auth/oidc/logout']] as const)('ends the session from the card by keyboard with %s sign-in, after saying that a first try did not work', async (identityMode, goesTo) => {
+    left.mockClear();
+    const signOut = vi.fn().mockResolvedValueOnce('failed').mockResolvedValue('ended');
+    renderApp('/', with_(none({ identityMode }), { signOut }));
+    await title();
+    const user = userEvent.setup();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Sign out did not work. Try again.'));
+    expect(left).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { level: 1, name: 'Signed in · no source access' })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sign out' }));
+    await user.keyboard(' ');
+    await waitFor(() => expect(left).toHaveBeenCalledTimes(1));
+    expect(left.mock.calls[0]?.[0]).toBe(goesTo);
+    expect(signOut).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the application up, as the client keeps sending, when a later read finds that the grant has gone', async () => {
+    let answered = none({ sources: readable });
+    const getMe = vi.fn(async () => ({ ok: true as const, value: answered }));
+    const client = fakeClient({ getMe, openSignIn: ssoFacts, getSignInFacts: ssoFacts });
+    const store = createShellData(client);
+    render(
+      <ApiClientProvider client={client}>
+        <ShellDataProvider store={store}>
+          <MemoryRouter>
+            <SignInGate>
+              <p>the application</p>
+            </SignInGate>
+          </MemoryRouter>
+        </ShellDataProvider>
+      </ApiClientProvider>,
+    );
+    await waitFor(() => expect(getMe).toHaveBeenCalledTimes(1));
+    answered = none();
+    store.getState().reloadMe();
+    await waitFor(() => expect(getMe).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(answeredData(store.getState().me)?.sources).toEqual([]));
+    expect(screen.getByText('the application')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Signed in · no source access' })).toBeNull();
+  });
+
+  it.each([
+    ['one source', none({ sources: readable })],
+    ['nobody signs in', none({ identityMode: 'none' })],
+  ])('is not shown with %s', async (_case, answered) => {
+    renderApp('/', with_(answered));
+    await waitFor(() => expect(screen.queryByRole('navigation')).not.toBeNull());
+    expect(screen.queryByRole('heading', { name: 'Signed in · no source access' })).toBeNull();
+  });
+
+  it('is not shown when who is there cannot be told', async () => {
+    renderApp('/', fakeClient({ getMe: async () => ({ ok: false, failure: { code: 'INTERNAL_ERROR', message: 'x', retryable: true, traceId: 't' } }) }));
+    await waitFor(() => expect(screen.queryByRole('navigation')).not.toBeNull());
+    expect(screen.queryByRole('heading', { name: 'Signed in · no source access' })).toBeNull();
+  });
+
+  it('gets the application once a fresh read finds a source', async () => {
+    let answered = none();
+    const client = fakeClient({ getMe: async () => ({ ok: true, value: answered }), openSignIn: ssoFacts });
+    const first = renderApp('/', client);
+    await title();
+    first.unmount();
+    answered = none({ sources: readable });
+    renderApp('/', client);
+    await waitFor(() => expect(screen.queryByRole('navigation')).not.toBeNull());
+    expect(screen.queryByRole('heading', { name: 'Signed in · no source access' })).toBeNull();
+  });
+});
 
 describe('the page of the emergency account', () => {
   it('shows at its own address to a signed-out browser, and keeps the address that was kept and the mark of an abandoned session', async () => {

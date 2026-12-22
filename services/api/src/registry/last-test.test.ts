@@ -82,6 +82,55 @@ describe('GET /v1/sources, the stored check as a persisted payload', () => {
   });
 });
 
+describe('GET /v1/sources, the stored checks of a person who reads one of two sources', () => {
+  const onlyBeta = { authorizeSource: async ({ sourceId }: { readonly sourceId: string }) => (sourceId === 'beta' ? { allowed: true as const } : { allowed: false as const, reason: 'no-grant' }) };
+  const flipped = PERSISTED_PAYLOADS.map((entry) => ({ ...entry, disposition: 'delivery-event' as const }));
+  const listing = async (checked: readonly (typeof alpha)[], persistedPayloads: typeof PERSISTED_PAYLOADS) => {
+    const store = await freshStore();
+    for (const source of checked) await store.recordSourceCheck(checkOf(reportFromServer(source, SERVER, false, at(1))));
+    const read: string[] = [];
+    const spied: MemoryAppStore = { ...store, latestChecksFor: (sources, unreadable) => (read.push(...sources.map((source) => source.id)), store.latestChecksFor(sources, unreadable)) };
+    const down = { record: () => Promise.reject(new Error('the store is down')) };
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: spied, mapping, persistedPayloads, seams: { ...communitySeams(), policy: onlyBeta, readAudit: down } });
+    const response = await app.inject({ method: 'GET', url: '/v1/sources' });
+    await app.close();
+    return { response, read };
+  };
+
+  it('reads the checks of the readable source only, and records nothing where only the other has one, so a store of events that is down changes nothing', async () => {
+    const { response, read } = await listing([alpha], flipped);
+    expect(response.statusCode).toBe(200);
+    expect(read).toEqual(['beta']);
+    expect(itemsOf(response).map((item) => [item.id, item.lastTest])).toEqual([['beta', null]]);
+    expect(response.body).not.toContain('5.26.32');
+  });
+
+  it('refuses the list, with no figure, when the check of the readable source is to be recorded and cannot be', async () => {
+    const { response } = await listing([beta], flipped);
+    expect(response.statusCode).toBe(503);
+    expect(response.json().error.code).toBe('AUDIT_UNAVAILABLE');
+    expect(response.body).not.toContain('5.26.32');
+  });
+
+  it('records nothing where the readable source that has a check is not in the list, whose check is not read either', async () => {
+    const store = memoryStoreWith({});
+    await store.syncSources([alpha]);
+    await store.recordSourceCheck(checkOf(reportFromServer(beta, SERVER, false, at(1))));
+    const down = { record: () => Promise.reject(new Error('the store is down')) };
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, persistedPayloads: flipped, seams: { ...communitySeams(), policy: onlyBeta, readAudit: down } });
+    const response = await app.inject({ method: 'GET', url: '/v1/sources' });
+    await app.close();
+    expect(response.statusCode).toBe(200);
+    expect(itemsOf(response)).toEqual([]);
+  });
+
+  it('answers that check with no event as shipped', async () => {
+    const { response } = await listing([alpha, beta], PERSISTED_PAYLOADS);
+    expect(response.statusCode).toBe(200);
+    expect(itemsOf(response).map((item) => [item.id, item.lastTest?.server?.version])).toEqual([['beta', '5.26.32']]);
+  });
+});
+
 const itemsOf = (response: Awaited<ReturnType<typeof listWith>>['response']) => sourcesResponseSchema.parse(response.json()).items;
 
 describe('GET /v1/sources, the last test of each source', () => {

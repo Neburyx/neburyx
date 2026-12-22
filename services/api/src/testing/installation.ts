@@ -45,9 +45,11 @@ export interface Sent {
   readonly headers?: Readonly<Record<string, string>>;
 }
 
+type Declared = Readonly<Record<string, unknown>>;
+const ENTITIES: readonly Declared[] = [{ type: 'widget', label: 'Widget', stable_id: 'widgetId', link: 'https://records.example.test/w/{widgetId}' }, { type: 'gizmo', label: 'Gizmo', stable_id: 'gizmoId' }];
 const SOURCE = baseSource({
   id: 'demo',
-  entities: [{ type: 'widget', label: 'Widget', stable_id: 'widgetId', link: 'https://records.example.test/w/{widgetId}' }, { type: 'gizmo', label: 'Gizmo', stable_id: 'gizmoId' }],
+  entities: ENTITIES,
   relationships: [{ type: 'LINKS', from: 'widget', to: 'gizmo' }],
   budgets: { requests_per_minute: 100_000 },
 });
@@ -104,7 +106,7 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
     chmodSync(keyFile, 0o600);
   });
 
-  return async function install(mode: Mode, { onLoopback = false, auth: more = {}, breakGlass = false }: { readonly onLoopback?: boolean; readonly auth?: Readonly<Record<string, unknown>> & { readonly mode?: never }; readonly breakGlass?: boolean } = {}) {
+  return async function install(mode: Mode, { onLoopback = false, auth: more = {}, breakGlass = false, moreEntities = [], moreSources = [] }: { readonly onLoopback?: boolean; readonly auth?: Readonly<Record<string, unknown>> & { readonly mode?: never }; readonly breakGlass?: boolean; readonly moreEntities?: readonly Declared[]; readonly moreSources?: readonly Declared[] } = {}) {
     if (work === undefined) throw new Error('the installation is used inside a test');
     const provider = mode === 'sso' ? await startTestIdp({ redirectUris: [SECURE_ORIGIN, ORIGIN].map((origin) => `${origin}/v1/auth/oidc/callback`) }) : undefined;
     let stopping: Promise<void> | undefined;
@@ -125,8 +127,9 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
       mode === 'sso'
         ? { mode, sign_in_limits: { per_address: 1000 }, ...(breakGlass ? { totp_key_env: TOTP_KEY_ENV } : {}), sso: { issuer: idp().issuer, client_id: CLIENT_ID, client_secret_env: 'OIDC_CLIENT_SECRET', roles: { investigator: [TEST_GROUPS.investigator] } }, ...more }
         : { ...USER_BASED, sign_in_limits: { per_address: 1000 }, ...more };
-    const file = rig.mappingFile(name, { auth, server: { public_url: publicUrl, ...(onLoopback ? {} : { trusted_proxies: ['127.0.0.1'] }) }, sources: [SOURCE] });
-    const mapping = parseMapping(fileOf(SOURCE), 'neburyx.yaml');
+    const declared = { ...SOURCE, entities: [...ENTITIES, ...moreEntities] };
+    const file = rig.mappingFile(name, { auth, server: { public_url: publicUrl, ...(onLoopback ? {} : { trusted_proxies: ['127.0.0.1'] }) }, sources: [declared, ...moreSources] });
+    const mapping = parseMapping(fileOf(declared, ...moreSources), 'neburyx.yaml');
     const [source] = mapping.sources;
     if (source === undefined) throw new Error('the mapping has a source');
     const executor = new TestExecutor(withOnlineIndexes(source, scripted));

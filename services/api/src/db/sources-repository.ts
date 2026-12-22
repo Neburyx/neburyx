@@ -74,11 +74,12 @@ export async function syncSources(pool: pg.Pool, sources: readonly SourceModel[]
   }
 }
 
-export async function listSourceRows(db: pg.Pool): Promise<readonly SourceRow[]> {
+export async function listSourceRows(db: pg.Pool, ids?: readonly string[]): Promise<readonly SourceRow[]> {
   const result = await db.query<ListedRow>(
     `SELECT id, alias, state, state_reason, synthetic,
             (SELECT max(checked_at) FROM source_checks WHERE source_checks.source_id = sources.id) AS last_test_at
-     FROM sources WHERE removed_at IS NULL ORDER BY id COLLATE "C"`,
+     FROM sources WHERE removed_at IS NULL AND ($1::text[] IS NULL OR id = ANY($1)) ORDER BY id COLLATE "C"`,
+    [ids ?? null],
   );
   return result.rows.map((row) => ({
     id: row.id,

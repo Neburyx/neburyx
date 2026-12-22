@@ -150,7 +150,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       rows = sources.map((source) => rows.find((row) => row.id === source.id) ?? { id: source.id, alias: source.id, state: 'unknown', stateReason: null, synthetic: source.synthetic, lastTestAt: null });
       return Promise.resolve([]);
     },
-    listSources: () => (options.failSources === true ? Promise.reject(new Error('the sources could not be read')) : Promise.resolve(rows)),
+    listSources: (ids) => (options.failSources === true ? Promise.reject(new Error('the sources could not be read')) : Promise.resolve(ids === undefined ? rows : rows.filter((row) => ids.includes(row.id)))),
     hasActiveSource: (sourceId) => Promise.resolve(!(options.inactiveSources ?? []).includes(sourceId)),
     recordSourceCheck: (check) => {
       if (options.failRecording === true) return Promise.reject(new Error('the check could not be written'));

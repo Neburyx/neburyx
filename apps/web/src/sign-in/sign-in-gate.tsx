@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
 import { peopleSignIn } from '../session/identity-mode.js';
@@ -7,7 +7,7 @@ import { SessionWatch } from '../session/session-watch.js';
 import { AuthFailure, AuthPage } from './auth-page.js';
 import { SIGN_IN_COPY } from './copy.js';
 import { forgetSessionEnded, keepReturn, sessionEndedMark, staysSignedOut, takeReturn } from './return-address.js';
-import { NoRolePage } from './no-role-page.js';
+import { NoRolePage, NoSourcePage } from './denied-pages.js';
 import { SignInPage } from './sign-in-page.js';
 import { ssoProblemOf } from './sso-sign-in.js';
 
@@ -66,6 +66,10 @@ export function SignInGate({ children, load = loadAfresh }: { readonly children:
     if (outcomeShown) void navigate({ pathname: SIGN_IN_PATH, hash: location.hash }, { replace: true });
   }, [outcomeShown, location.hash, navigate]);
 
+  // as the client's admission has it: once a person has been seen with a source, a grant that goes is the server's to say until the page is loaded again
+  const [atWork, setAtWork] = useState(false);
+  if (!atWork && answered !== undefined && answered.principal.role !== null && answered.sources.length > 0) setAtWork(true);
+
   if (answered === undefined && failure === undefined) return onSignInPage ? null : children;
   if (signedOut && !onSignInPage) return <ToSignIn from={`${location.pathname}${location.search}${location.hash}`} />;
   // a session the page gave up stays given up, though its sign-out may not have reached the server
@@ -87,6 +91,13 @@ export function SignInGate({ children, load = loadAfresh }: { readonly children:
       <>
         <SessionWatch />
         <NoRolePage person={answered.principal} organization={organization} />
+      </>
+    );
+  if (!atWork && peopleSignIn(answered?.identityMode) && answered?.principal.role != null && answered.sources.length === 0)
+    return (
+      <>
+        <SessionWatch />
+        <NoSourcePage me={answered} organization={organization} />
       </>
     );
   return children;

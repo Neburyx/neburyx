@@ -1,4 +1,4 @@
-import { edgeRefSegmentOf, pathSegmentOf, readyResponseSchema, sourceLinkSegmentOf } from '@neburyx/contracts';
+import { edgeRefSegmentOf, meResponseSchema, pathSegmentOf, readyResponseSchema, sourceLinkSegmentOf, sourcesResponseSchema } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
 import { useInstallations, type Installation, type Sent, type Session } from '../testing/installation.js';
@@ -46,10 +46,31 @@ const PATHS: readonly Path[] = [
   { label: 'POST /v1/patterns/run', reads: true, keyed: true, send: (sourceId, key) => post('/v1/patterns/run', { sourceId, definition: DEFINITION, anchor: WIDGET }, key ?? newKey()) },
   { label: 'POST /v1/patterns/preview', reads: true, send: (sourceId) => post('/v1/patterns/preview', { sourceId, definition: DEFINITION }) },
   { label: 'POST /v1/patterns/validate', reads: false, send: (sourceId) => post('/v1/patterns/validate', { sourceId, definition: DEFINITION }) },
+  { label: 'GET /v1/patterns', reads: false, send: (sourceId) => ({ method: 'GET', url: `/v1/patterns?sourceId=${sourceId}` }) },
   { label: 'POST /v1/patterns', reads: false, keyed: true, send: (sourceId, key) => post('/v1/patterns', { sourceId, kind: 'definition', name: 'A pattern', definition: DEFINITION }, key ?? newKey()) },
   { label: 'POST /v1/investigations', reads: true, send: (sourceId) => post('/v1/investigations', { sourceId, entity: { sourceId, ...WIDGET } }) },
   { label: 'POST /v1/ask', reads: false, refusedLater: true, send: (sourceId) => post('/v1/ask', { sourceId, question: 'who is W-1' }) },
   { label: 'POST /v1/sources/:id/test', reads: false, send: (sourceId) => ({ method: 'POST', url: `/v1/sources/${sourceId}/test` }) },
+];
+
+/** A type whose stable ID is personal data: a masked raw value of it is refused from the mapping, which would say that the source and its type exist. */
+const KEYED_TYPE = { type: 'sprocket', label: 'Sprocket', stable_id: 'sprocketId', pii: ['sprocketId'] };
+const RAW_VALUE = { entityType: KEYED_TYPE.type, value: 'raw-value-one' };
+const RAW_VALUE_PATHS: readonly Pick<Path, 'label' | 'send'>[] = [
+  { label: 'POST /v1/entities/lookup', send: (sourceId) => post('/v1/entities/lookup', { sourceId, value: RAW_VALUE, mask: true }) },
+  { label: 'POST /v1/investigations', send: (sourceId) => post('/v1/investigations', { sourceId, entity: { sourceId, ...RAW_VALUE }, mask: true }) },
+];
+
+/** Routes that describe one source and read nothing: a source with no grant answers as one that is not configured, and nothing is recorded. */
+const DESCRIPTIONS: readonly Pick<Path, 'label' | 'send'>[] = [
+  { label: 'GET /v1/sources/:id/profile', send: (sourceId) => ({ method: 'GET', url: `/v1/sources/${sourceId}/profile` }) },
+  { label: 'GET /v1/templates', send: (sourceId) => ({ method: 'GET', url: `/v1/templates?sourceId=${sourceId}` }) },
+];
+
+/** Routes that list sources, with the ids each answer names. */
+const LISTS: readonly { readonly label: string; readonly url: string; readonly ids: (body: unknown) => readonly string[] }[] = [
+  { label: 'GET /v1/me', url: '/v1/me', ids: (body) => meResponseSchema.parse(body).sources.map((source) => source.sourceId) },
+  { label: 'GET /v1/sources', url: '/v1/sources', ids: (body) => sourcesResponseSchema.parse(body).items.map((source) => source.id) },
 ];
 
 interface InvestigationCase {
@@ -92,19 +113,14 @@ const NOT_RUN_HERE: Readonly<Record<string, string>> = {
 /** Routes of a person that name no source and read none, with the reason. */
 const NAMES_NO_SOURCE: Readonly<Record<string, string>> = {
   'POST /v1/auth/logout': 'ends the session',
-  'GET /v1/me': 'the person and their sources (filtered by grant in a later feature)',
   'POST /v1/me/password': 'the person’s own password',
   'GET /v1/me/preferences': 'the person’s own preferences',
   'PUT /v1/me/preferences': 'the person’s own preferences',
-  'GET /v1/sources': 'the list of sources (filtered by grant in a later feature)',
-  'GET /v1/sources/:id/profile': 'the profile of a source from the mapping (filtered by grant in a later feature, with the list of sources)',
-  'GET /v1/templates': 'the template catalogue',
   'GET /v1/watchlists': 'the watchlists of the mapping',
   'GET /v1/agent/plan': 'the plan of the agent',
   'GET /v1/ai/status': 'whether the AI features are on',
   'GET /v1/lookup/destinations': 'the destinations of the mapping',
   'GET /v1/investigations': 'the person’s own list (readable sources only, proved in the other-paths cases)',
-  'GET /v1/patterns': 'the person’s own list',
   'GET /v1/views': 'the person’s own list',
   'GET /v1/evidence-packs': 'the person’s own list',
   'GET /v1/evidence-packs/status': 'whether evidence packs are on',
@@ -140,8 +156,8 @@ function plain(answer: { readonly statusCode: number; readonly body: string; rea
   return { status: answer.statusCode, body, cache: answer.headers['cache-control'], type: answer.headers['content-type'] };
 }
 
-async function setUp(): Promise<{ installation: Installation; person: Session; grant: () => Promise<unknown>; revoke: () => Promise<unknown> }> {
-  const installation = await install('user_based');
+async function setUp(options: Parameters<typeof install>[1] = {}): Promise<{ installation: Installation; person: Session; grant: () => Promise<unknown>; revoke: () => Promise<unknown> }> {
+  const installation = await install('user_based', options);
   const person = await installation.signIn(installation.people.first);
   const grant = () => installation.sql("INSERT INTO source_grants (user_id, source_id, granted_by) VALUES ($1, 'demo', $1) ON CONFLICT DO NOTHING", [person.userId]);
   const revoke = () => installation.sql("DELETE FROM source_grants WHERE user_id = $1 AND source_id = 'demo'", [person.userId]);
@@ -159,8 +175,9 @@ describe('a source with no grant', () => {
     const { installation } = await setUp();
     const principal = registeredRoutesOf(installation.app).filter((route) => route.permission === 'principal' && route.method !== 'HEAD');
     const labels = principal.map((route) => `${route.method} ${route.url}`);
-    const named = new Set([...PATHS.map((path) => path.label), ...INVESTIGATION_CASES.map((each) => each.label), ...Object.keys(NAMES_NO_SOURCE), ...Object.keys(NOT_RUN_HERE), ...Object.keys(RUN_BELOW)]);
-    expect([...named].length).toBe(PATHS.length + INVESTIGATION_CASES.length + Object.keys(NAMES_NO_SOURCE).length + Object.keys(NOT_RUN_HERE).length + Object.keys(RUN_BELOW).length);
+    const cases = [...PATHS, ...DESCRIPTIONS, ...LISTS, ...INVESTIGATION_CASES].map((each) => each.label);
+    const named = new Set([...cases, ...Object.keys(NAMES_NO_SOURCE), ...Object.keys(NOT_RUN_HERE), ...Object.keys(RUN_BELOW)]);
+    expect([...named].length).toBe(cases.length + Object.keys(NAMES_NO_SOURCE).length + Object.keys(NOT_RUN_HERE).length + Object.keys(RUN_BELOW).length);
     const stray = labels.filter((label) => !named.has(label));
     expect(stray).toEqual([]);
     expect([...named].filter((label) => !labels.includes(label))).toEqual([]);
@@ -222,6 +239,53 @@ describe('a source with no grant', () => {
     expect(installation.executor.calls.length).toBe(reads);
     expect(retired).toEqual(unknown);
     expect((await installation.sql("SELECT 1 FROM source_grants WHERE user_id = $1 AND source_id = 'retired'", [person.userId])).length).toBe(1);
+  });
+});
+
+describe('a masked raw value that names a source with no grant', () => {
+  it.each(RAW_VALUE_PATHS)('answers $label as a source that is not configured, records the one denied event of the route and reads nothing', async ({ send }) => {
+    const { installation, person, grant, revoke } = await setUp({ moreEntities: [KEYED_TYPE] });
+    await grant();
+    expect((await installation.call(person, send(KNOWN))).statusCode).toBe(400);
+
+    await revoke();
+    const reads = installation.executor.calls.length;
+    const before = (await deniedEvents(installation, person)).length;
+    const unknown = plain(await installation.call(person, send(UNKNOWN)));
+    const unknownEvents = (await deniedEvents(installation, person)).slice(before);
+    const ungranted = plain(await installation.call(person, send(KNOWN)));
+    const ungrantedEvents = (await deniedEvents(installation, person)).slice(before + unknownEvents.length);
+
+    expect(ungranted).toEqual(unknown);
+    expect(ungranted.status).toBe(404);
+    expect(ungrantedEvents).toEqual([JSON.stringify(['entity.load', 'denied', KNOWN])]);
+    expect(unknownEvents).toEqual([JSON.stringify(['entity.load', 'denied', null])]);
+    expect(installation.executor.calls.length).toBe(reads);
+  });
+});
+
+describe('what describes a source with no grant', () => {
+  it.each(DESCRIPTIONS)('answers $label as for a source that is not configured, records nothing, and answers once the grant is back', async ({ send }) => {
+    const { installation, person, grant, revoke } = await setUp();
+    await revoke();
+    const before = (await deniedEvents(installation, person)).length;
+    const unknown = plain(await installation.call(person, send(UNKNOWN)));
+    expect(plain(await installation.call(person, send(KNOWN)))).toEqual(unknown);
+    expect(unknown.status).toBe(404);
+    expect(await deniedEvents(installation, person)).toHaveLength(before);
+    await grant();
+    expect((await installation.call(person, send(KNOWN))).statusCode).toBe(200);
+  });
+
+  it.each(LISTS)('leaves it out of $label while there is no grant', async ({ url, ids }) => {
+    const { installation, person, grant, revoke } = await setUp();
+    const listed = async () => ids((await installation.call(person, { method: 'GET', url })).json());
+    await revoke();
+    expect(await listed()).toEqual([]);
+    await grant();
+    expect(await listed()).toEqual([KNOWN]);
+    await revoke();
+    expect(await listed()).toEqual([]);
   });
 });
 

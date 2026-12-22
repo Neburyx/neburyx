@@ -82,7 +82,7 @@ describe('the committed packages/contracts/openapi.json', () => {
     expect(buildOpenApiDocument(undefined, undefined, undefined, undefined, undefined, sourceProfileSchema.extend({ extra: z.string() }))).not.toEqual(committed);
   });
 
-  it('lists GET /v1/sources/{id}/profile with the id parameter, the ETag header, 200, 304, 400 and 404', () => {
+  it('lists GET /v1/sources/{id}/profile with the id parameter, the ETag header, 200, 304, 400, 404 and 500', () => {
     const operation = buildOpenApiDocument().paths['/v1/sources/{id}/profile'];
     expect(operation).toMatchObject({
       get: {
@@ -92,10 +92,10 @@ describe('the committed packages/contracts/openapi.json', () => {
           '304': { headers: { ETag: {} } },
           '400': { content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } } },
           '404': { content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } } },
+          '500': { content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } } },
         },
       },
     });
-    expect(JSON.stringify(operation)).not.toContain('"500"');
   });
 
   it('equals the generated document', () => {

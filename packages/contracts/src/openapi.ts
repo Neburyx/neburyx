@@ -913,11 +913,12 @@ export function buildOpenApiDocument(
               content: jsonBody('SourceProfile'),
             },
             '304': {
-              description: 'The profile has not changed since the tag in If-None-Match',
+              description: 'The profile has not changed since the tag in If-None-Match. Whether the person may read the source is decided first: a person who may not gets 404, whatever tag they send',
               headers: { ETag: { description: "The source's mapping hash as a strong tag", schema: { type: 'string' } } },
             },
             '400': { description: 'A query parameter was sent, or the URL is malformed', content: jsonBody('ErrorResponse') },
-            '404': { description: 'No configured source has this id', content: jsonBody('ErrorResponse') },
+            '404': { description: 'No configured source has this id, or the person may not read it (one answer for both)', content: jsonBody('ErrorResponse') },
+            '500': { description: 'Whether the person may read the source could not be decided', content: jsonBody('ErrorResponse') },
           },
         },
       },
@@ -1671,11 +1672,11 @@ export function buildOpenApiDocument(
           summary: 'The built-in templates and the presets of a source',
           parameters: [{ name: 'sourceId', in: 'query', required: true, schema: { type: 'string', minLength: 1 } }],
           description:
-            'Lists the built-in templates a pattern can bind, in a fixed order, each enabled for the source: its id, version, a generic name, the description that tells the template from the others, and `paramsSchema`, a JSON Schema generated from the contract schema of the parameters a caller sends. The schema states the shape: every input the run route accepts passes it, and the route also refuses inputs it accepts (a date that is not on the calendar, a range in the wrong order or too wide, a stable ID longer than the bound counted in UTF-16 units, the members a preset fixes, a name the mapping does not have, a limit or a hop count above the source budget). Lists the presets of the source as its profile gives them, in mapping order, and nothing else; a source with no presets lists none. Reads no source and no database. An unknown source is NOT_FOUND; a missing, empty or repeated sourceId, or another query member, is INVALID_REQUEST.',
+            'Lists the built-in templates a pattern can bind, in a fixed order, each enabled for the source: its id, version, a generic name, the description that tells the template from the others, and `paramsSchema`, a JSON Schema generated from the contract schema of the parameters a caller sends. The schema states the shape: every input the run route accepts passes it, and the route also refuses inputs it accepts (a date that is not on the calendar, a range in the wrong order or too wide, a stable ID longer than the bound counted in UTF-16 units, the members a preset fixes, a name the mapping does not have, a limit or a hop count above the source budget). Lists the presets of the source as its profile gives them, in mapping order, and nothing else; a source with no presets lists none. Reads no source. An unknown source, and one the person may not read, is NOT_FOUND; a missing, empty or repeated sourceId, or another query member, is INVALID_REQUEST.',
           responses: {
             '200': { description: 'The templates and the presets of the source', content: jsonBody('TemplateListResponse') },
             '400': { description: 'The query is not valid', content: jsonBody('ErrorResponse') },
-            '404': { description: 'The source is not configured', content: jsonBody('ErrorResponse') },
+            '404': { description: 'No configured source has this id, or the person may not read it (one answer for both)', content: jsonBody('ErrorResponse') },
             '500': { description: 'The list could not be built', content: jsonBody('ErrorResponse') },
           },
         },
@@ -1784,13 +1785,14 @@ export function buildOpenApiDocument(
       '/v1/sources': {
         get: {
           operationId: 'listSources',
-          summary: 'The configured sources, with their state and a summary of their mapping',
+          summary: 'The sources the person may read, with their state and a summary of their mapping',
           description:
-            'Returns every configured source in one response, ordered by id, with nextCursor always null: the configuration file defines the list and it is small, so it is not paged (an exception to the pagination convention). mappingSummary holds exact counts of configured definitions, not of graph data. lastTest summarizes the newest stored test made for the current connection and mapping of the source (null when there is none): when it ran, its outcome, the server product and version, the read-only check, and the degree status and warnings; it holds no address, credential or query text. It is read from the stored record of the product, not from the source. timeoutMs, when present, is the server-side transaction timeout in milliseconds, which the app shows a running request against. maxHops, when present, is the most steps a pattern may have on the source (its max_hops budget, default and ceiling 4). The list takes no query parameters.',
+            'Returns every configured source the person may read in one response (none when they may read none), ordered by id, with nextCursor always null: the configuration file defines the list and it is small, so it is not paged (an exception to the pagination convention). mappingSummary holds exact counts of configured definitions, not of graph data. lastTest summarizes the newest stored test made for the current connection and mapping of the source (null when there is none): when it ran, its outcome, the server product and version, the read-only check, and the degree status and warnings; it holds no address, credential or query text. It is read from the stored record of the product, not from the source. timeoutMs, when present, is the server-side transaction timeout in milliseconds, which the app shows a running request against. maxHops, when present, is the most steps a pattern may have on the source (its max_hops budget, default and ceiling 4). The list takes no query parameters.',
           responses: {
-            '200': { description: 'The configured sources', content: jsonBody('SourcesResponse') },
+            '200': { description: 'The sources the person may read', content: jsonBody('SourcesResponse') },
             '400': { description: 'A query parameter was sent', content: jsonBody('ErrorResponse') },
-            '500': { description: 'The sources could not be read', content: jsonBody('ErrorResponse') },
+            '500': { description: 'The sources could not be read, or whether the person may read them could not be decided', content: jsonBody('ErrorResponse') },
+            '503': { description: 'A stored check of a listed source was to be recorded as delivered and could not be (AUDIT_UNAVAILABLE); nothing is returned', content: jsonBody('ErrorResponse') },
           },
         },
       },

@@ -25,6 +25,14 @@ export const NO_ROLE_COPY = {
   signOutFailed: 'Sign out did not work. Try again.',
 } as const;
 
+export const NO_SOURCE_COPY = {
+  chip: 'Access denied',
+  title: 'Signed in · no source access',
+  text: 'No source grant. Contact your organization administrator to request access.',
+  signOut: 'Sign out',
+  signOutFailed: 'Sign out did not work. Try again.',
+} as const;
+
 /** The page of the emergency account, as frames 44 to 44d draw it. */
 export const EMERGENCY_COPY = {
   title: 'Emergency sign-in',

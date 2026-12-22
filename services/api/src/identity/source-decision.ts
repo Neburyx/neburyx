@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { COMMUNITY_POLICY_VERSION, policyDecisionSchema, type PolicyDecision, type SourceAuthorizationRequest } from '@neburyx/contracts';
+import { z } from 'zod';
 import { AppError } from '../errors.js';
 import { personDecisionOf, type PolicyProvider } from '../seams/seams.js';
 
@@ -13,6 +14,8 @@ export type DeclaredTypesOf = (sourceId: string) => DeclaredTypes;
 
 const UNREADABLE: PolicyDecision = { allowed: false, reason: 'policy-unavailable' };
 const REFUSED_SOURCE: PolicyDecision = { allowed: false, reason: 'no-grant' };
+/** The answer of a policy that decides no source of its own. */
+const sourceAnswerSchema = z.discriminatedUnion('allowed', [z.object({ allowed: z.literal(true) }), z.object({ allowed: z.literal(false), reason: z.string() })]);
 const PERSON_VERSION = /^(administrator|investigator|viewer)\.g(0|[1-9][0-9]*)$/;
 /** The version of a signed-in person's decision, written from what the request holds of them; a person with no role or no grants version has none. */
 const versionOfPerson = ({ role, grantsVersion }: SourceAuthorizationRequest['principal']): string | undefined => (role === null || grantsVersion === undefined ? undefined : `${role}.g${grantsVersion}`);
@@ -20,6 +23,11 @@ const versionOfPerson = ({ role, grantsVersion }: SourceAuthorizationRequest['pr
 function answerOf(decision: unknown): PolicyDecision {
   const parsed = policyDecisionSchema.safeParse(decision);
   return parsed.success ? parsed.data : UNREADABLE;
+}
+
+/** What the policy decides for a person with no source in question; an answer of the wrong shape is one the application cannot honor. */
+export async function personAnswerOf(policy: PolicyProvider, principal: SourceAuthorizationRequest['principal']): Promise<PolicyDecision> {
+  return answerOf(await personDecisionOf(policy, { principal }));
 }
 
 function restrictsOnly(decision: Extract<PolicyDecision, { allowed: true }>, declared: DeclaredTypes | undefined): boolean {
@@ -35,14 +43,18 @@ function restrictsOnly(decision: Extract<PolicyDecision, { allowed: true }>, dec
  * the version `none` for a person a sign-in resolved, or a restricted type.
  */
 export async function sourceDecisionOf(policy: PolicyProvider, request: SourceAuthorizationRequest, declaredTypesOf?: DeclaredTypesOf): Promise<PolicyDecision> {
-  const person = answerOf(await personDecisionOf(policy, { principal: request.principal }));
+  const person = await personAnswerOf(policy, request.principal);
   if (!person.allowed) return person;
   const community = person.policyVersion === COMMUNITY_POLICY_VERSION;
   // `none` is only for a person no sign-in resolved, whose grants were therefore never read
   if (community ? request.principal.grantsVersion !== undefined : !PERSON_VERSION.test(person.policyVersion) || (request.principal.grantsVersion !== undefined && person.policyVersion !== versionOfPerson(request.principal)) || policy.decideSource === undefined) return UNREADABLE;
   let source: PolicyDecision;
-  if (policy.decideSource === undefined) source = (await policy.authorizeSource(request)).allowed === true ? person : REFUSED_SOURCE;
-  else source = answerOf(await policy.decideSource(request));
+  if (policy.decideSource === undefined) {
+    const answered = sourceAnswerSchema.safeParse(await policy.authorizeSource(request));
+    // a policy that could not answer has not refused the source, and a list must not read it as if it had
+    if (!answered.success || (!answered.data.allowed && answered.data.reason === 'policy-unavailable')) source = UNREADABLE;
+    else source = answered.data.allowed ? person : REFUSED_SOURCE;
+  } else source = answerOf(await policy.decideSource(request));
   if (!source.allowed) return source;
   const masked = person.maskSensitive || source.maskSensitive;
   const expected = community ? COMMUNITY_POLICY_VERSION : `${person.policyVersion}.s${source.sensitiveGrant ? 1 : 0}.m${masked ? 1 : 0}`;
@@ -74,7 +86,7 @@ export async function listDecisionOf(
   { principal, configured, listed }: { readonly principal: SourceAuthorizationRequest['principal']; readonly configured: readonly string[]; readonly listed: readonly string[] },
   declaredTypesOf?: DeclaredTypesOf,
 ): Promise<{ readonly version: string; readonly versions: ReadonlyMap<string, string> }> {
-  const person = answerOf(await personDecisionOf(policy, { principal }));
+  const person = await personAnswerOf(policy, principal);
   const community = person.allowed && person.policyVersion === COMMUNITY_POLICY_VERSION && principal.grantsVersion === undefined;
   const asked = configured.filter((sourceId) => !community || listed.includes(sourceId)).sort();
   const decided = await Promise.all(asked.map(async (sourceId) => ({ sourceId, decision: await sourceDecisionOf(policy, { principal, sourceId }, declaredTypesOf) })));

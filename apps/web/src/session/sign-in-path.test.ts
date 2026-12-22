@@ -40,6 +40,6 @@ describe('what leads to the page of the emergency account', () => {
   it('is nothing the application shows: its address is written in one module, and only the gate and the chooser use it', () => {
     expect(using('signin/local')).toEqual(['session/sign-in-path.ts']);
     expect(using('LOCAL_SIGN_IN_PATH')).toEqual(['session/sign-in-path.ts', 'sign-in/sign-in-gate.tsx']);
-    expect(using('signInPathOf')).toEqual(['session/session-watch.tsx', 'session/sign-in-path.ts', 'shell/identity-block.tsx', 'workspace/rail-identity.tsx']);
+    expect(using('signInPathOf')).toEqual(['session/session-watch.tsx', 'session/sign-in-path.ts', 'shell/identity-block.tsx', 'sign-in/denied-pages.tsx', 'workspace/rail-identity.tsx']);
   });
 });

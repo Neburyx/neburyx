@@ -38,8 +38,11 @@ import { createSlotRegistry, SlotsProvider, type SlotRegistry } from './workspac
 import { createToolRegistry, ToolsProvider, type ToolRegistry } from './workspace/tool-registry.js';
 import { WorkspaceShell } from './workspace/workspace-shell.js';
 
+/** A person who signs in holds a grant: without one the application is closed to them. A test of that says `sources: []`. */
+const GRANTED = [{ sourceId: 'demo', viewSensitive: true, maskedByPolicy: false, synthetic: true }];
+
 export function me(overrides: Partial<MeResponse> = {}): MeResponse {
-  return { principal: { id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', displayName: 'Local user', role: 'administrator' }, capabilities: [...CAPABILITIES], edition: 'community', identityMode: 'none', sources: [], ...overrides };
+  return { principal: { id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', displayName: 'Local user', role: 'administrator' }, capabilities: [...CAPABILITIES], edition: 'community', identityMode: 'none', sources: overrides.identityMode === 'user_based' || overrides.identityMode === 'sso' ? GRANTED : [], ...overrides };
 }
 
 export function source(id: string, overrides: Partial<SourceSummary> = {}): SourceSummary {

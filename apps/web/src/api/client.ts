@@ -561,8 +561,8 @@ function waitingRoom() {
 }
 
 /**
- * Where the page says that people sign in, nothing is sent but `/v1/me` and the sign-in routes until a read of `/v1/me` has found a person with a role:
- * a signed-out browser, and a person who has none, ask for no saved work and no data. Where that read is refused, what was kept back is answered with the same refusal. A read that says neither,
+ * Where the page says that people sign in, nothing is sent but `/v1/me` and the sign-in routes until a read of `/v1/me` has found a person with a role and a source:
+ * a signed-out browser, and a person who has not both, ask for no saved work and no data. Where that read is refused, what was kept back is answered with the same refusal. A read that says neither,
  * one that did not arrive among them, releases nothing. Once a person has been found, nothing is kept back again: what ends a session is the server's to say.
  */
 function admission(send: Fetcher) {
@@ -570,6 +570,8 @@ function admission(send: Fetcher) {
   /** Why nothing is sent: what the server answered the read of `/v1/me` with. */
   let refusal: 'UNAUTHENTICATED' | 'ACCESS_DENIED' | undefined;
   let someone = false;
+  /** A person with a role and a source has been found: a grant that goes afterwards is the server's to say. */
+  let atWork = false;
   let asked = 0;
   let kept = 0;
   const refused = (code: 'UNAUTHENTICATED' | 'ACCESS_DENIED'): Response => {
@@ -595,7 +597,10 @@ function admission(send: Fetcher) {
           if (turn < kept) return;
           if (result.ok) {
             someone = true;
-            refusal = result.value.principal.role === null ? 'ACCESS_DENIED' : undefined;
+            const { principal, identityMode, sources } = result.value;
+            const noSource = !atWork && peopleSignIn(identityMode) && sources.length === 0;
+            refusal = principal.role === null || noSource ? 'ACCESS_DENIED' : undefined;
+            atWork ||= refusal === undefined;
             decided(turn);
           } else if (!someone && (result.failure.code === 'UNAUTHENTICATED' || result.failure.code === 'ACCESS_DENIED')) {
             refusal = result.failure.code;

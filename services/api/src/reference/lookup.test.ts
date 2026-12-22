@@ -1,9 +1,10 @@
 import { rmSync } from 'node:fs';
-import { MAX_REFERENCE_VALUE_CHARACTERS, MAX_STABLE_ID_BYTES, nodeSchema, openInvestigationResponseSchema } from '@neburyx/contracts';
+import { MAX_REFERENCE_VALUE_CHARACTERS, MAX_STABLE_ID_BYTES, nodeSchema, openInvestigationResponseSchema, type AuditEvent, type PolicyProvider } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { createLogger } from '../logger.js';
+import { communitySeams } from '../seams/community-seams.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
 import { mappingOf, sourceWith } from '../testing/gate-fixtures.js';
@@ -17,21 +18,23 @@ const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
 
 const PHONE = '+1-212-555-0100';
-const mapping = mappingOf(
-  sourceWith('alpha', {
-    entities: [
-      { type: 'phone', label: 'Handle', stable_id: 'phoneNumber', pii: [{ property: 'phoneNumber', class: 'phone' }] },
-      { type: 'thing', label: 'Thing', stable_id: 'thingId', display: { name: 'Thing record' } },
-    ],
-    relationships: [{ type: 'USES', from: 'thing', to: 'phone' }],
-    derived: [],
-  }),
-);
+const DECLARED = {
+  entities: [
+    { type: 'phone', label: 'Handle', stable_id: 'phoneNumber', pii: [{ property: 'phoneNumber', class: 'phone' }] },
+    { type: 'thing', label: 'Thing', stable_id: 'thingId', display: { name: 'Thing record' } },
+  ],
+  relationships: [{ type: 'USES', from: 'thing', to: 'phone' }],
+  derived: [],
+};
+const mapping = mappingOf(sourceWith('alpha', DECLARED), sourceWith('beta', DECLARED));
 const [source] = mapping.sources;
 if (source === undefined) throw new Error('no source');
 const token = (value: string, sourceId = 'alpha', entityType = 'phone') => makeToken(TEST_REFERENCE_KEYS, { sourceId, entityType }, value);
 
-async function started() {
+async function started(authorizeSource?: PolicyProvider['authorizeSource']) {
+  const recorded: AuditEvent[] = [];
+  const sink = { record: (event: AuditEvent) => (recorded.push(event), Promise.resolve()) };
+  const seams = authorizeSource === undefined ? undefined : { ...communitySeams(), policy: { ...communitySeams().policy, authorizeSource }, audit: sink, readAudit: sink };
   const loads: ExecuteCall[] = [];
   const answer = (call: ExecuteCall): Promise<ExecuteOutcome> => {
     loads.push(call);
@@ -41,14 +44,62 @@ async function started() {
   };
   const executor = new TestExecutor(withOnlineIndexes(source ?? (() => { throw new Error('no source'); })(), answer));
   const store = memoryAppStore();
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { executor, referenceKeys: TEST_REFERENCE_KEYS }).gate, referenceKeys: TEST_REFERENCE_KEYS });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { executor, referenceKeys: TEST_REFERENCE_KEYS }).gate, referenceKeys: TEST_REFERENCE_KEYS, ...(seams === undefined ? {} : { seams }) });
   const lookup = (payload: object) => app.inject({ method: 'POST', url: '/v1/entities/lookup', payload });
   const open = (payload: object) => app.inject({ method: 'POST', url: '/v1/investigations', payload });
-  return { app, store, lookup, open, loads: () => loads.filter((call) => call.templateId === 'entity-load') };
+  return { app, store, recorded, lookup, open, loads: () => loads.filter((call) => call.templateId === 'entity-load') };
 }
 
 const byRef = (entityType: string, stableId: string, extra: object = {}) => ({ sourceId: 'alpha', ref: { entityType, stableId }, ...extra });
 const byValue = (entityType: string, value: string, extra: object = {}) => ({ sourceId: 'alpha', value: { entityType, value }, ...extra });
+
+describe('a masked raw value of a keyed type that names a source the person may not read', () => {
+  const nothingReadable: PolicyProvider['authorizeSource'] = async () => ({ allowed: false, reason: 'no-grant' });
+  const answerOf = (response: { readonly statusCode: number; readonly body: string; readonly headers: Record<string, unknown> }) => ({
+    status: response.statusCode,
+    body: response.body.replace(/"traceId":"[^"]*"/, '"traceId":"-"'),
+    cache: response.headers['cache-control'],
+  });
+  const lookupOf = (sourceId: string) => ({ sourceId, value: { entityType: 'phone', value: PHONE }, mask: true });
+  const openOf = (sourceId: string, entitySource = sourceId) => ({ sourceId, entity: { sourceId: entitySource, entityType: 'phone', value: PHONE }, mask: true });
+
+  const eventsOf = (recorded: readonly AuditEvent[]) => recorded.map((event) => [event.action, event.result, event.sourceId]);
+
+  it.each([
+    ['POST /v1/entities/lookup', '/v1/entities/lookup', lookupOf],
+    ['POST /v1/investigations', '/v1/investigations', openOf],
+  ])('is answered by %s as for a source that does not exist, with one denied event, no read and nothing made', async (_label, url, body) => {
+    const { app, recorded, loads, store } = await started(nothingReadable);
+    const unreadable = answerOf(await app.inject({ method: 'POST', url, payload: body('alpha') }));
+    expect(eventsOf(recorded)).toEqual([['entity.load', 'denied', 'alpha']]);
+    const unknown = answerOf(await app.inject({ method: 'POST', url, payload: body('nowhere') }));
+    expect(unreadable).toEqual(unknown);
+    expect(unknown.status).toBe(404);
+    expect(eventsOf(recorded)).toEqual([['entity.load', 'denied', 'alpha'], ['entity.load', 'denied', undefined]]);
+    expect(loads()).toEqual([]);
+    expect(store.investigations).toEqual([]);
+    await app.close();
+  });
+
+  it('is answered the same when the person reads the source of an opening and not the one its entity names, as when the entity names a source that does not exist', async () => {
+    const { app, loads } = await started(async ({ sourceId }) => (sourceId === 'beta' ? { allowed: true } : { allowed: false, reason: 'no-grant' }));
+    const unreadable = answerOf(await app.inject({ method: 'POST', url: '/v1/investigations', payload: openOf('beta', 'alpha') }));
+    const unknown = answerOf(await app.inject({ method: 'POST', url: '/v1/investigations', payload: openOf('beta', 'nowhere') }));
+    expect(unreadable).toEqual(unknown);
+    expect(unknown.body).toContain('SOURCE_MISMATCH');
+    expect(loads()).toEqual([]);
+    await app.close();
+  });
+
+  it('is still refused as the request it is when the person may read the source, and a reference or an unmasked value is answered', async () => {
+    const { app, lookup, loads } = await started(async () => ({ allowed: true }));
+    expect((await lookup(lookupOf('alpha'))).statusCode).toBe(400);
+    expect(loads()).toEqual([]);
+    expect((await lookup(byRef('phone', token(PHONE), { mask: true }))).statusCode).toBe(200);
+    expect((await lookup(byValue('phone', PHONE))).statusCode).toBe(200);
+    await app.close();
+  });
+});
 
 describe('POST /v1/entities/lookup', () => {
   it('answers a keyed node by its token, and the statement gets the value', async () => {

@@ -1,11 +1,13 @@
 import { readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { meResponseSchema, sourcesResponseSchema } from '@neburyx/contracts';
-import { afterAll, describe, expect, it } from 'vitest';
+import { communityDecision, meResponseSchema, sourcesResponseSchema, type PolicyDecision, type PolicyProvider, type SourceDecision } from '@neburyx/contracts';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { buildApp, registeredRoutesOf } from '../app.js';
 import type { SourceRow } from '../db/sources-repository.js';
 import { createLogger } from '../logger.js';
+import { AppError } from '../errors.js';
 import { parseMapping } from '../mapping/load.js';
+import { communitySeams } from '../seams/community-seams.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { memoryStoreWith } from '../testing/app-store.js';
 import { makeWebRoot } from '../testing/web-root.js';
@@ -176,6 +178,114 @@ describe('order and permission', () => {
     const route = registeredRoutesOf(app).find((candidate) => candidate.url === '/v1/sources' && candidate.method === 'GET');
     expect(route?.permission).toBe('principal');
     await app.close();
+  });
+});
+
+describe('GET /v1/sources, what a person may read', () => {
+  const NO_GRANT: SourceDecision = { allowed: false, reason: 'no-grant' };
+  const readingWith = async (decide: (sourceId: string) => Promise<SourceDecision>, stored: readonly string[] = ['alpha', 'bravo', 'charlie']) => {
+    const policy: PolicyProvider = { authorizeSource: ({ sourceId }) => decide(sourceId) };
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryStoreWith({ sources: stored.map((id) => row(id)) }), mapping: mappingOf('alpha', 'bravo', 'charlie'), seams: { ...communitySeams(), policy } });
+    const list = async () => app.inject({ method: 'GET', url: '/v1/sources' });
+    return { app, list };
+  };
+  const granted = (readable: ReadonlySet<string>) => async (sourceId: string): Promise<SourceDecision> => (readable.has(sourceId) ? { allowed: true } : NO_GRANT);
+  const idsOf = (body: unknown) => sourcesResponseSchema.parse(body).items.map((item) => item.id);
+
+  it.each([[[]], [['bravo']], [['alpha', 'charlie']], [['alpha', 'bravo', 'charlie']]])('lists exactly the sources %j and names no other', async (readable: readonly string[]) => {
+    const { app, list } = await readingWith(granted(new Set(readable)));
+    const response = await list();
+    expect(response.statusCode).toBe(200);
+    expect(idsOf(response.json())).toEqual(readable);
+    for (const id of ['alpha', 'bravo', 'charlie']) if (!readable.includes(id)) expect(response.body).not.toContain(id);
+    await app.close();
+  });
+
+  it('follows the policy from one request to the next', async () => {
+    const readable = new Set(['alpha']);
+    const { app, list } = await readingWith((sourceId) => granted(readable)(sourceId));
+    expect(idsOf((await list()).json())).toEqual(['alpha']);
+    readable.add('bravo');
+    expect(idsOf((await list()).json())).toEqual(['alpha', 'bravo']);
+    readable.delete('alpha');
+    expect(idsOf((await list()).json())).toEqual(['bravo']);
+    await app.close();
+  });
+
+  it('does not list a stored source the mapping no longer holds, whatever the policy says of it', async () => {
+    const { app, list } = await readingWith(async () => ({ allowed: true }), ['alpha', 'gone']);
+    expect(idsOf((await list()).json())).toEqual(['alpha']);
+    await app.close();
+  });
+
+  it.each([
+    ['throws', () => Promise.reject(new Error('the grants of alpha could not be read'))],
+    ['throws an error that names another answer', () => Promise.reject(new AppError('NOT_FOUND'))],
+    ['cannot answer', async (): Promise<SourceDecision> => ({ allowed: false, reason: 'policy-unavailable' })],
+    ['refuses without a reason', async () => ({ allowed: false }) as unknown as SourceDecision],
+    ['answers nothing', async () => undefined as unknown as SourceDecision],
+  ])('answers an internal error, and names no source, when the policy %s', async (_case, decide: () => Promise<SourceDecision>) => {
+    const { app, list } = await readingWith(decide);
+    const response = await list();
+    expect(response.statusCode).toBe(500);
+    expect(response.json().error.code).toBe('INTERNAL_ERROR');
+    for (const id of ['alpha', 'bravo', 'charlie']) expect(response.body).not.toContain(id);
+    await app.close();
+  });
+});
+
+describe('GET /v1/me, the sources of a person', () => {
+  const meWith = async (policy: PolicyProvider) => {
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryStoreWith({ sources: ['alpha', 'bravo', 'gone'].map((id) => row(id)) }), mapping: mappingOf('alpha', 'bravo'), seams: { ...communitySeams(), policy: { ...communitySeams().policy, ...policy } } });
+    const response = await app.inject({ method: 'GET', url: '/v1/me' });
+    await app.close();
+    return response;
+  };
+  const sources = (readable: readonly string[]): PolicyProvider['authorizeSource'] => async ({ sourceId }) => (readable.includes(sourceId) ? { allowed: true } : { allowed: false, reason: 'no-grant' });
+  const failing = async (): Promise<never> => {
+    throw new Error('the grants of bravo could not be read');
+  };
+  const unavailable = async () => ({ allowed: false as const, reason: 'policy-unavailable' as const });
+
+  it.each([[[]], [['bravo']], [['alpha', 'bravo']]])('names exactly the sources %j', async (readable: readonly string[]) => {
+    const response = await meWith({ authorizeSource: sources(readable) });
+    expect(response.statusCode).toBe(200);
+    expect(meResponseSchema.parse(response.json()).sources).toEqual(readable.map((sourceId) => ({ sourceId, viewSensitive: true, maskedByPolicy: false, synthetic: false })));
+  });
+
+  it.each([[true], [false]])('says a source is masked as the answer of the policy for the person says (%s)', async (maskSensitive) => {
+    const response = await meWith({ authorizeSource: sources(['alpha']), decidePerson: async () => ({ ...communityDecision(), maskSensitive }) });
+    expect(meResponseSchema.parse(response.json()).sources.map((source) => source.maskedByPolicy)).toEqual([maskSensitive]);
+  });
+
+  it('answers an error, and no list, when the policy stops answering for the person while the sources are asked about', async () => {
+    const decidePerson = vi.fn<NonNullable<PolicyProvider['decidePerson']>>(async () => ({ allowed: false, reason: 'policy-unavailable' })).mockResolvedValueOnce(communityDecision());
+    const response = await meWith({ authorizeSource: sources(['alpha']), decidePerson });
+    expect(response.statusCode).toBe(500);
+  });
+
+  it('answers an error when the first answer for the person is of the wrong shape, though the later ones are good', async () => {
+    const decidePerson = vi.fn<NonNullable<PolicyProvider['decidePerson']>>(async () => communityDecision()).mockResolvedValueOnce({ allowed: true } as unknown as PolicyDecision);
+    const response = await meWith({ authorizeSource: sources(['alpha']), decidePerson });
+    expect(response.statusCode).toBe(500);
+  });
+
+  it('leaves out a stored source the mapping no longer holds, whatever the policy says of it', async () => {
+    const response = await meWith({ authorizeSource: async () => ({ allowed: true }) });
+    expect(meResponseSchema.parse(response.json()).sources.map((source) => source.sourceId)).toEqual(['alpha', 'bravo']);
+  });
+
+  it.each<[string, PolicyProvider]>([
+    ['throws for a source', { authorizeSource: failing }],
+    ['throws an error that names another answer for the person', { authorizeSource: sources([]), decidePerson: () => Promise.reject(new AppError('NOT_FOUND')) }],
+    ['cannot answer for a source', { authorizeSource: unavailable }],
+    ['cannot answer for the person', { authorizeSource: sources([]), decidePerson: unavailable }],
+    ['refuses a source without a reason', { authorizeSource: async () => ({ allowed: false }) as unknown as SourceDecision }],
+  ])('answers an internal error, and names no source, when the policy %s', async (_case, policy) => {
+    const response = await meWith(policy);
+    expect(response.statusCode).toBe(500);
+    expect(response.json().error.code).toBe('INTERNAL_ERROR');
+    expect(response.body).not.toContain('bravo');
   });
 });
 

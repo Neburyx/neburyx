@@ -31,7 +31,8 @@ export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore,
   /** The one person of the Community default; read once, as nothing changes it while the process runs. */
   localPrincipal(): Promise<Principal>;
   syncSources(sources: readonly SourceModel[]): Promise<readonly string[]>;
-  listSources(): Promise<readonly SourceRow[]>;
+  /** The sources in the mapping; `ids` reads those only, their stored checks included. */
+  listSources(ids?: readonly string[]): Promise<readonly SourceRow[]>;
   hasActiveSource(sourceId: string): Promise<boolean>;
   recordSourceCheck(check: SourceCheck): Promise<void>;
   markSourceUnchecked(sourceId: string, reason: string, source: SourceHashes): Promise<void>;
@@ -133,7 +134,7 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
     },
     localPrincipal,
     syncSources: (sources) => syncSources(pool, sources),
-    listSources: () => listSourceRows(pool),
+    listSources: (ids) => listSourceRows(pool, ids),
     hasActiveSource: (sourceId) => hasActiveSource(pool, sourceId),
     recordSourceCheck: (check) => recordSourceCheck(pool, check),
     markSourceUnchecked: (sourceId, reason, source) => markSourceUnchecked(pool, sourceId, reason, source),

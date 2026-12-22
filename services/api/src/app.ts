@@ -65,7 +65,7 @@ import { createCursorCodec, type CursorCodec } from './gate/cursor/codec.js';
 import { createViewService } from './investigations/view-service.js';
 import { createOwnedViewService } from './investigations/owned-view-service.js';
 import { createStoredReferences } from './investigations/stored-references.js';
-import { cacheableVersionOf, sourceVersionOf, type DeclaredTypesOf } from './identity/source-decision.js';
+import { cacheableVersionOf, personAnswerOf, sourceVersionOf, type DeclaredTypesOf } from './identity/source-decision.js';
 import { createSourceAccess } from './investigations/source-access.js';
 import { createRequestLimiter, type RequestLimiter } from './rate/request-limiter.js';
 import { defaultCatalog } from './gate/default-catalog.js';
@@ -79,6 +79,7 @@ import { packPatternsOf } from './mapping/pack-patterns.js';
 import { sensitiveKeysOf, sensitivityVersionOf } from './mapping/sensitivity.js';
 import { matchesEntityTag } from './registry/etag.js';
 import { identityHashOf, sourceIdentityOf } from './registry/identity-hash.js';
+import { listableSourceIds, mayDescribe, policyAnswer } from './registry/readable-sources.js';
 import { summariesOf } from './registry/summary.js';
 import { readinessResponse } from './health/readiness.js';
 import { communityAskClassifier, communityCaseSummarizer, communityEvidencePacks, communitySeams } from './seams/community-seams.js';
@@ -91,7 +92,7 @@ import type { CursorBinding } from './gate/cursor/codec.js';
 import { mountExtensionRoutes, withExtensionAnswer, type ExtensionMount } from './profile/mount.js';
 import { mountSignInRoutes, serialized } from './profile/sign-in-routes.js';
 import { IDENTITY_NO_CHECK_MESSAGE } from './profile/extension.js';
-import { masksByPolicy, personDecisionOf, privilegedAuditOf, readAuditOf, type AuditSink, type Principal, type Seams } from './seams/seams.js';
+import { personDecisionOf, privilegedAuditOf, readAuditOf, type AuditSink, type Principal, type Seams } from './seams/seams.js';
 import { identityModeOf, signInFactsOf } from './identity/mode.js';
 import type { RegisteredRoute } from './permissions.js';
 import { allUnknown, type ReachabilityView } from './source-ping/cache.js';
@@ -477,8 +478,17 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const proof = identity?.sessionProof(request);
     if (proof !== undefined) void reply.header(PROOF_HEADER, proof);
     const { policy } = options.seams ?? communitySeams();
-    const [deployment, rows, decision, maskedByPolicy] = await Promise.all([options.store.deployment(), principal.role === null ? [] : options.store.listSources(), personDecisionOf(policy, { principal }), masksByPolicy(policy, principal)]);
-    const sources = summariesOf(rows, mapping, undefined, options.referenceKeys).map((source) => ({ sourceId: source.id, viewSensitive: true, maskedByPolicy, synthetic: source.synthetic }));
+    const [deployment, rows, decision, readable] = await Promise.all([
+      options.store.deployment(),
+      principal.role === null ? [] : options.store.listSources(),
+      policyAnswer(() => personAnswerOf(policy, principal)),
+      principal.role === null ? new Set<string>() : listableSourceIds(policy, mapping, principal, options.declaredTypesOf),
+    ]);
+    // a policy that cannot answer for the person has not said that nothing is readable
+    if (!decision.allowed && decision.reason === 'policy-unavailable') throw new AppError('INTERNAL_ERROR');
+    // as `masksByPolicy` reads a decision: a refused one masks
+    const maskedByPolicy = !decision.allowed || decision.maskSensitive;
+    const sources = summariesOf(rows.filter((row) => readable.has(row.id)), mapping, undefined, options.referenceKeys).map((source) => ({ sourceId: source.id, viewSensitive: true, maskedByPolicy, synthetic: source.synthetic }));
     return meResponseSchema.parse({ ...deployment, principal: { id: principal.id, displayName: principal.displayName, role: principal.role, ...(principal.localAccount === true ? { localAccount: true } : {}) }, capabilities: decision.allowed ? decision.capabilities : [], edition: options.edition ?? (options.extension === undefined ? 'community' : 'enterprise'), sources });
   });
 
@@ -617,12 +627,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   app.get('/v1/sources', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
     if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
-    const rows = await options.store.listSources();
-    const checked = mapping.sources.map((source) => ({ id: source.id, identityHash: identityHashOf(source), configHash: source.configHash }));
+    const principal = principalOf(request);
+    const readable = await listableSourceIds((options.seams ?? communitySeams()).policy, mapping, principal, options.declaredTypesOf);
+    const rows = await options.store.listSources([...readable]);
+    const listed = new Set(rows.map((row) => row.id));
+    const checked = mapping.sources.filter((source) => listed.has(source.id)).map((source) => ({ id: source.id, identityHash: identityHashOf(source), configHash: source.configHash }));
     const latest = await options.store.latestChecksFor(checked, (sourceId) => options.logger.warn({ event: 'source.check_unreadable', sourceId }, 'a stored check could not be read'));
     // the figures of a stored check were read, and audited, when the check ran; the list says whether handing them out again needs an event of its own
     if (latest.length > 0 && dispositionOf(options.persistedPayloads ?? PERSISTED_PAYLOADS, 'sources.stored-check') === 'delivery-event') {
-      const principal = principalOf(request);
       await recordDelivery(readAuditOf(options.seams ?? communitySeams()), { actorId: principal.id, actorRole: principal.role, action: 'source.list', result: 'success', traceId: request.id }, options.logger);
     }
     return sourcesResponseSchema.parse({ items: summariesOf(rows, mapping, new Map(latest.map((check) => [check.sourceId, check.report])), options.referenceKeys), nextCursor: null });
@@ -645,7 +657,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
     const params = profileParamsSchema.safeParse(request.params);
     const source = params.success ? mapping.sources.find((candidate) => candidate.id === params.data.id) : undefined;
-    if (source === undefined) throw new AppError('NOT_FOUND');
+    if (source === undefined || !(await mayDescribe((options.seams ?? communitySeams()).policy, mapping, principalOf(request), source.id, options.declaredTypesOf))) throw new AppError('NOT_FOUND');
     const tag = `"${source.configHash}"`;
     reply.header('etag', tag);
     if (matchesEntityTag(request.headers['if-none-match'], tag)) return reply.code(304).send();
@@ -755,6 +767,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = entityLookupRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
+      // the mapping refuses a masked raw value by the source's types, so the access check, with its one denied event, comes first
+      if (body.data.mask === true && 'value' in body.data) await access.require({ traceId: request.id, principal: principal, sourceId: body.data.sourceId });
       const lookup = canonicalLookup(mapping, referenceKeys, body.data);
       const node = await entities.read({ traceId: request.id, principal: principal, sourceId: body.data.sourceId, ...lookup, mask: body.data.mask === true, rate: 'count', signal: signalOf(request) });
       return nodeSchema.parse(node);
@@ -813,6 +827,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.get('/v1/templates', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
       const query = templateListQuerySchema.safeParse(request.query);
       if (!query.success) throw new AppError('INVALID_REQUEST');
+      if (!(await mayDescribe((options.seams ?? communitySeams()).policy, mapping, principalOf(request), query.data.sourceId, options.declaredTypesOf))) throw new AppError('NOT_FOUND');
       return templateListResponseSchema.parse(templateList.list(query.data.sourceId));
     });
 
@@ -1010,6 +1025,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = openInvestigationRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
+      if (body.data.mask === true && 'value' in body.data.entity) await access.require({ traceId: request.id, principal: principal, sourceId: body.data.sourceId });
       const answer = await investigations.open({ traceId: request.id, principal: principal, request: canonicalOpen(mapping, referenceKeys, body.data), signal: signalOf(request) });
       return reply
         .code(answer.created ? 201 : 200)
