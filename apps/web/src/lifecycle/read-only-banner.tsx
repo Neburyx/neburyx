@@ -21,7 +21,7 @@ function standingBannerOf(status: Exclude<InvestigationStatus, 'open'>, reopen: 
     : { id: STANDING_BANNER_ID, state: true, tone: 'neutral', chip: ARCHIVED_CHIP, headline: ARCHIVED_HEADLINE, text: [ARCHIVED_TEXT, ...saved].join(' '), actions: [], dismissible: false };
 }
 
-const VIEW_ONLY_BANNER: BannerState = { id: STANDING_BANNER_ID, state: true, tone: 'neutral', chip: VIEW_ONLY_CHIP, headline: VIEW_ONLY_HEADLINE, text: VIEW_ONLY_TEXT, actions: [], dismissible: false };
+const VIEW_ONLY_BANNER: BannerState = { id: STANDING_BANNER_ID, state: true, tone: 'neutral', chip: VIEW_ONLY_CHIP, headline: VIEW_ONLY_HEADLINE, text: VIEW_ONLY_TEXT, actions: [], dismissible: false, yields: true };
 
 /** The banner of a source that was re-pointed or removed (frames 60 and 61); only the owner is offered Delete, and only a removed source says so. */
 function sourceChangedBannerOf(sourceState: 'repointed' | 'removed', canDelete: boolean, onDelete: () => void, busy: boolean, notSaved: boolean): BannerState {

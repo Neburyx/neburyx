@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sampleBanner } from './banner-fixtures.js';
 import { createBannerController } from './banner-controller.js';
+import { createRequestTracker, RUNNING_DELAY_MS } from './request-tracker.js';
 
 describe('a standing banner the person can dismiss', () => {
   it('is taken away for good on dismiss, and runs onDismiss once', () => {
@@ -32,5 +33,32 @@ describe('a standing banner the person can dismiss', () => {
     controller.setStanding(sampleBanner({ id: 'standing', dismissible: false }));
     controller.dismiss('standing');
     expect(controller.view.getState().banner?.id).toBe('standing');
+  });
+});
+
+describe('a standing banner and a slow request', () => {
+  const begin = (yields: boolean) => {
+    vi.useFakeTimers();
+    const controller = createBannerController();
+    controller.setStanding(sampleBanner({ id: 'standing', ...(yields ? { yields: true } : {}) }));
+    const cancel = vi.fn();
+    const tracked = createRequestTracker(controller, { titleOf: () => undefined, timeoutOf: () => 5000 }).begin({ kind: 'preview', ref: { sourceId: 'source-a', entityType: 'kind-a', stableId: 'A-1' }, cancel, again: () => undefined });
+    vi.advanceTimersByTime(RUNNING_DELAY_MS);
+    return { controller, tracked, cancel };
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it('gives way to Running and its Cancel when it says it does, and comes back when the request ends', () => {
+    const { controller, tracked } = begin(true);
+    expect(controller.view.getState().banner?.id).toBe('running');
+    expect(controller.view.getState().banner?.actions.map((action) => action.label)).toEqual(['Cancel']);
+    tracked.finish();
+    expect(controller.view.getState().banner?.id).toBe('standing');
+  });
+
+  it('stays when it does not', () => {
+    const { controller, tracked } = begin(false);
+    expect(controller.view.getState().banner?.id).toBe('standing');
+    tracked.finish();
   });
 });

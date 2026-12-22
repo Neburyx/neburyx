@@ -93,6 +93,32 @@ describe('a request made in a workspace that was left', () => {
     expect(held(state)).toEqual(['A-2']);
   });
 
+  it('keeps the retry of a saved investigation while an unsaved workspace comes and goes', async () => {
+    let sent = 0;
+    const saved = { investigation: investigationOf('0192f000-0000-7000-8000-0000000000b1', SOURCE, 'kind-a', 'A-9'), node: entity('A-9') };
+    const { client } = knowing([saved], { lookupEntity: lookup, openInvestigation: async () => ({ ok: true, value: openedOf(saved.investigation, saved.node) }), expandNeighbors: async () => ((sent += 1), unavailable) });
+    const state = createClientState();
+    await openEntity(client, state, ask('A-9'), OWNER);
+    const store = createExpandStore(client, state, () => 'principal-1');
+    await store.expand(entity('A-9').ref, ['kind-a']);
+    await open(client, state, 'A-1');
+    await open(client, state, 'A-2');
+    expect(state.resume(saved.investigation.id, false)).toBe('resumed');
+    expect(store.of(entity('A-9').ref).status).toBe('failed');
+    await store.retry(entity('A-9').ref);
+    expect(sent).toBe(2);
+  });
+
+  it('takes the note of an expansion away with its workspace', async () => {
+    const client = fakeClient({ lookupEntity: lookup });
+    const state = createClientState();
+    await open(client, state, 'A-1');
+    const store = createExpandStore(client, state, () => 'principal-1');
+    store.report('Nothing new');
+    await open(client, state, 'A-2');
+    expect(store.notes.getState()).toEqual([]);
+  });
+
   it('shows no failure of its preview over the next one, and its retry does nothing', async () => {
     let answer: () => void = () => undefined;
     let sent = 0;

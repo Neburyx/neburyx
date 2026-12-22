@@ -18,7 +18,6 @@ export function SaveControl() {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const reasonId = useId();
-  // a person who can save nothing is shown the control in a workspace of no investigation too, and it is off
   if (!shown) {
     return viewOnly && sourceBound ? (
       <button type="button" className="primary header-save" disabled>

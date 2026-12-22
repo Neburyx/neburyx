@@ -105,6 +105,15 @@ describe('Expand on the selection bar', () => {
     expect(asked.map((ask) => ask.body.ref.stableId)).toEqual(['n1', 'n2']);
     expect(asked.every((ask) => ask.body.neighborTypes.length === 1)).toBe(true);
   });
+
+  it('asks nothing more once another workspace took the place of the one it started in', async () => {
+    const { asked, state } = barred();
+    act(() => state.presentation.select([nodeKey('n1'), nodeKey('n2')]));
+    await userEvent.setup().click(within(screen.getByRole('toolbar', { name: 'Selection actions' })).getByRole('button', { name: 'Expand' }));
+    act(() => state.bindSource('b'));
+    await act(async () => asked[0]?.answer({ ok: false, failure: { code: 'QUERY_TIMEOUT', message: 'x', retryable: true, traceId: 'tr-1' } }));
+    expect(asked.map((ask) => ask.body.ref.stableId)).toEqual(['n1']);
+  });
 });
 
 describe('what the submenu says when it cannot offer a count or a type', () => {

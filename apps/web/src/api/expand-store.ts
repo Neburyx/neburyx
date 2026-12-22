@@ -247,11 +247,12 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
     const next = state.investigation.getState();
     const left = shown;
     shown = next;
-    if (left.id !== null || workspaceOf(next) === workspaceOf(left)) return;
+    if (workspaceOf(next) === workspaceOf(left)) return;
+    notes.setState([]);
+    if (left.id !== null) return;
     const ofLeft = (epoch: string): boolean => partsOf(epoch)[0] === workspaceOf(left);
     store.setState(new Map([...store.getState()].filter(([, held]) => !ofLeft(held.epoch))));
-    for (const key of [...chains.keys()]) if (ofLeft(key.slice(0, key.indexOf('|')))) chains.delete(key);
-    last.clear();
+    for (const map of [chains, last]) for (const key of [...map.keys()]) if (ofLeft(key.slice(0, key.indexOf('|')))) map.delete(key);
   });
   const holds = (record: Keepers, nodeKey: string): boolean => {
     const own = record.of.get(nodeKey);
@@ -380,7 +381,8 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
     heavy?.release(ref);
     const mine = (newest.get(nodeKey) ?? 0) + 1;
     newest.set(nodeKey, mine);
-    last.set(nodeKey, action);
+    const retryKey = `${epoch}|${nodeKey}`;
+    last.set(retryKey, action);
     notes.setState([]);
     const before = read(nodeKey);
     write(nodeKey, { ...before, status: 'loading', failure: undefined, failedAction: undefined });
@@ -394,7 +396,7 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
         if (decision.kind === 'heavy' && limit !== undefined && action.kind === 'first' && action.batch?.bounded === true) {
           // the person let a held node through: the rest of the selection goes ahead, each heavy node at its own bounded page
           action = { ...action, checked: true, limit };
-          last.set(nodeKey, action);
+          last.set(retryKey, action);
         } else if (decision.kind === 'heavy' && limit !== undefined) {
           write(nodeKey, { ...read(nodeKey), status: 'idle', failure: undefined, failedAction: undefined });
           let used = false;
@@ -435,7 +437,7 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
         if (action.checked !== true) {
           // an ask that passed is not checked again when the banner's Retry or a retry sends it once more
           action = { ...action, checked: true };
-          last.set(nodeKey, action);
+          last.set(retryKey, action);
         }
       }
     }
@@ -564,7 +566,7 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
     );
     // what the node's chains, retry and failure held is gone; the page size the person chose and the aggregates (touched) stay
     chains.delete(`${epochOf()}|${nodeKey}`);
-    last.delete(nodeKey);
+    last.delete(`${epochOf()}|${nodeKey}`);
     newest.set(nodeKey, (newest.get(nodeKey) ?? 0) + 1);
     collapses.set(nodeKey, (collapses.get(nodeKey) ?? 0) + 1);
     heavy?.release(ref);
@@ -615,7 +617,7 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
     loadMore: (ref, neighborType) => run(ref, { kind: 'more', type: neighborType }),
     startOver: (ref, neighborType) => run(ref, { kind: 'restart', type: neighborType }),
     retry: async (ref) => {
-      const action = last.get(elementKey(ref));
+      const action = last.get(`${epochOf()}|${elementKey(ref)}`);
       return action === undefined ? 'stale' : run(ref, action);
     },
   };

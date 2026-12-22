@@ -70,7 +70,7 @@ export function createRequestTracker(banner: BannerController, deps: RequestTrac
   const showing = (): BannerState | undefined => banner.view.getState().banner;
   const replaceable = (newest: Entry): boolean => {
     const current = showing();
-    if (current === undefined || current.id === RUNNING_BANNER_ID) return true;
+    if (current === undefined || current.id === RUNNING_BANNER_ID || current.yields === true) return true;
     return current.id === CANCELLED_BANNER_ID && newest.seq > cancelledAfter;
   };
 

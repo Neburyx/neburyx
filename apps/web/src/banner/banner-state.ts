@@ -23,6 +23,8 @@ export interface BannerState {
   readonly actions: readonly BannerAction[];
   /** Draws the banner in the layout the frames give a state of the investigation or of its export; a banner of a request keeps the request layout. */
   readonly state?: boolean;
+  /** A standing state that gives way to the Running state of a request, and comes back when that ends. */
+  readonly yields?: boolean;
   /** Whether the banner has a Dismiss button; a state of a request still in flight sets it to false. */
   readonly dismissible?: boolean;
   /** Moves the focus to the banner when it first appears, for a state the person must act on before they go on. */

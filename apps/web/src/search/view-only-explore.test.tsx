@@ -91,6 +91,7 @@ describe('the bare workspace of a person who can save nothing', () => {
   it('shows Save and Views switched off, and the pill', async () => {
     await at(['explore']);
     expect(await screen.findByText('Not saved · Viewer')).toBeDefined();
+    expect(await screen.findByText('Your changes are not saved.')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
     expect(screen.getByRole('button', { name: /^Views/ })).toHaveProperty('disabled', true);
   });

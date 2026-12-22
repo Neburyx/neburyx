@@ -3,6 +3,7 @@ import { isEdgeKey, nodeRefOfKey } from '../state/keys.js';
 import { NARROWED_BY_FILTERS, cannotExpandText, failedBeforeText, skippedByFiltersText } from './expand-copy.js';
 import { neighborTypesOf, planExpansion, useExpandStoreWhenProvided } from './expand-context.js';
 import { useClientStateWhenProvided } from '../state/context.js';
+import { workspaceOf } from '../state/investigation-state.js';
 import { NO_TYPE_FILTER } from '../state/presentation-state.js';
 import { useProfileWhenProvided } from '../canvas/profile-context.js';
 import { cannotBeExpanded } from './built-in-menu-items.js';
@@ -57,11 +58,14 @@ export function ExpandSelectionAction() {
         // a node the warning holds stops the run; its banner counts the nodes still to ask, and Continue runs the rest after it
         // one entity asked says its own counts; several share one line, since each has counts of its own
         const filterNotes = (): string[] => [...(narrowed ? [askable.length === 1 && notesOf[0] !== undefined ? notesOf[0] : NARROWED_BY_FILTERS] : []), ...(skipped > 0 ? [skippedByFiltersText(skipped)] : [])];
+        const held = current.state?.investigation;
+        const workspace = held === undefined ? undefined : workspaceOf(held.getState());
+        const left = (): boolean => held !== undefined && workspaceOf(held.getState()) !== workspace;
         const from = async (index: number, bounded: boolean): Promise<void> => {
           let failed = 0;
           for (let at = index; at < askable.length; at += 1) {
             const item = askable[at];
-            if (item === undefined) return;
+            if (item === undefined || left()) return;
             const outcome = await current.store?.expand(item.ref, item.types, item.relTypes, { waiting: askable.length - at, size: askable.length, ...(bounded ? { bounded } : {}), after: () => from(at + 1, true) });
             if (outcome === 'failed') failed += 1;
             if (outcome === 'held') {
@@ -72,7 +76,7 @@ export function ExpandSelectionAction() {
             }
           }
           const notes = filterNotes();
-          if (notes.length > 0) current.store?.report(notes.join(' '));
+          if (notes.length > 0 && !left()) current.store?.report(notes.join(' '));
         };
         void from(0, false);
         const blocked = selection.filter((key) => !isEdgeKey(key) && nodeRefOfKey(key) === undefined).length;
