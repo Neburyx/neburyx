@@ -1,7 +1,7 @@
 import type { AskNarrowedSearchInput, AskResumeInput, AskResumeRun } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
-import { NEEDLE, PACK_A, PACK_B, T_OTHER, narrowingRig, type NarrowingNames } from '../testing/narrowing-rig.js';
+import { NEEDLE, PACK_A, PACK_B, T_OTHER, narrowingRig, restrictedTo, mappingOf, type NarrowingNames } from '../testing/narrowing-rig.js';
 
 const BULK = 40;
 const inputOf = (names: NarrowingNames, narrow: AskNarrowedSearchInput['narrow']): AskNarrowedSearchInput => ({ params: { entityTypes: [names.type, names.otherType], text: NEEDLE }, narrow });
@@ -24,6 +24,19 @@ const answered = (run: AskResumeRun) => {
 };
 
 describe.each([['the first pack', PACK_A], ['a second pack with other names', PACK_B]])('the next page of a narrowed search, on %s', (_pack, names) => {
+  it('refuses the next page of a search narrowed to a precomputed degree property to a person a type is hidden from, before any read', async () => {
+    const mapping = mappingOf(names, { degreeProperty: true });
+    const narrow = { group: 'exact' as const, property: names.property };
+    const free = narrowingRig(names, { mapping, bulk: BULK });
+    const first = await free.runnerOf().searchNarrowed({ params: { entityTypes: [names.type, names.otherType], text: NEEDLE }, narrow });
+    const cursor = first.status === 'ok' ? (first.result.result.exactNextCursor ?? '') : '';
+    expect(cursor).not.toBe('');
+    const restricted = narrowingRig(names, { mapping, bulk: BULK, restricted: restrictedTo(names) });
+    const run = await restricted.runnerOf().resume(resumeOf(names, 'exact', cursor, narrow));
+    expect(run).toEqual({ status: 'refused', refusal: { code: 'ASK_INTENT_INVALID' } });
+    expect(restricted.dataStatements()).toEqual([]);
+  });
+
   it('keeps the property: the page holds only entities matching it, and says what it was narrowed to', async () => {
     const { rigged, cursor, firstIds } = await firstPage(names, { group: 'exact', property: names.property });
     const narrow = { group: 'exact' as const, property: names.property };

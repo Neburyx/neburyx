@@ -4,7 +4,7 @@ import { SEARCH_EVIDENCE_ID } from '../gate/templates/search-evidence.js';
 import { SEARCH_EXACT_ID } from '../gate/templates/search-exact.js';
 import { SEARCH_RELATED_ID } from '../gate/templates/search-related.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
-import { NEEDLE, PACK_A, PACK_B, T_OTHER, T_PROPERTY, T_REFERENCE, mappingOf, narrowingApp, narrowingRig, type NarrowingNames } from '../testing/narrowing-rig.js';
+import { NEEDLE, PACK_A, PACK_B, T_OTHER, T_PROPERTY, T_REFERENCE, mappingOf, narrowingApp, narrowingRig, restrictedTo, type NarrowingNames } from '../testing/narrowing-rig.js';
 import { postSearch, startSearchApp } from '../testing/search-app.js';
 
 const inputOf = (names: NarrowingNames, narrow: AskNarrowedSearchInput['narrow'], entityTypes: string[] = [names.type, names.otherType]): AskNarrowedSearchInput => ({ params: { entityTypes, text: NEEDLE }, narrow });
@@ -17,6 +17,16 @@ const exactIds = (result: SearchResult): string[] => result.exact.map((node) => 
 const relatedIds = (result: SearchResult): string[] => result.related.hits.map((hit) => hit.node.ref.stableId).sort();
 
 describe.each([['the first pack', PACK_A], ['a second pack with other names', PACK_B]])('a search narrowed to one property, on %s', (_pack, names) => {
+  it('refuses a precomputed degree property to a person a type is hidden from as one the mapping does not have, before any read', async () => {
+    const mapping = mappingOf(names, { degreeProperty: true });
+    const free = narrowingRig(names, { mapping });
+    expect((await free.runnerOf().searchNarrowed(inputOf(names, { group: 'exact', property: names.property }))).status).toBe('ok');
+    const restricted = narrowingRig(names, { mapping, restricted: restrictedTo(names) });
+    const run = await restricted.runnerOf().searchNarrowed(inputOf(names, { group: 'exact', property: names.property }));
+    expect(run).toEqual({ status: 'refused', refusal: { code: 'ASK_INTENT_INVALID' } });
+    expect(restricted.executor.calls).toEqual([]);
+  });
+
   it('matches that property only, for the exact group and for the related group', async () => {
     const rigged = narrowingRig(names);
     const exact = answered(await rigged.runnerOf().searchNarrowed(inputOf(names, { group: 'exact', property: names.property })));

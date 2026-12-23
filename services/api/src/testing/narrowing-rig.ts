@@ -12,6 +12,7 @@ import { createSearchService } from '../search/search-service.js';
 import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS, TestExecutor } from './gate.js';
 import { startSearchApp } from './search-app.js';
 import { baseSource, fileOf } from './mapping.js';
+import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import { onlineIndexesOf, schemaAnswer, searchModelOf, withSchema, type StoredNode } from './search-fixtures.js';
 
 export const NEEDLE = 'needle';
@@ -34,15 +35,21 @@ export interface NarrowingNames {
 export const PACK_A: NarrowingNames = { type: 'widget', label: 'Widget', id: 'widgetId', property: 'nickname', other: 'ownerName', reference: 'batchRef', otherType: 'gadget', otherLabel: 'Gadget', otherId: 'gadgetId' };
 export const PACK_B: NarrowingNames = { type: 'sprocket', label: 'Sprocket', id: 'sprocketId', property: 'tag', other: 'serial', reference: 'lot', otherType: 'valve', otherLabel: 'Valve', otherId: 'valveId' };
 
+/** A person the pack's relationship type is hidden from, so both entity types stay and the person is restricted all the same. */
+export const restrictedTo = (names: NarrowingNames): { readonly policy: Seams['policy']; readonly declaredTypesOf: DeclaredTypesOf } => ({
+  policy: restrictingPolicy({ [LOCAL_PRINCIPAL.id]: { relationshipTypes: ['REL'] } }),
+  declaredTypesOf: () => ({ entityTypes: new Set([names.type, names.otherType]), relationshipTypes: new Set(['REL']) }),
+});
+
 /** The stable IDs of the entities of the type: the one the text matches on the property, the one it matches on the other property, the one it matches on the reference, and `bulk` more that match the property. */
 export const T_PROPERTY = 'T-1';
 export const T_OTHER = 'T-2';
 export const T_REFERENCE = 'T-3';
 /** The other type's entity is found by its stable ID, which is the text. */
 
-export function mappingOf(names: NarrowingNames, extra: { readonly piiOther?: boolean; readonly sharedProperty?: boolean; readonly onlyPersonal?: boolean } = {}) {
+export function mappingOf(names: NarrowingNames, extra: { readonly piiOther?: boolean; readonly sharedProperty?: boolean; readonly onlyPersonal?: boolean; readonly degreeProperty?: boolean } = {}) {
   const entities = [
-    { type: names.type, label: names.label, stable_id: names.id, search: extra.onlyPersonal === true ? [names.other] : [names.property, names.other], reference: extra.onlyPersonal === true ? [] : [names.reference], ...(extra.piiOther === false ? {} : { pii: [{ property: names.other, class: 'name' }] }) },
+    { type: names.type, label: names.label, stable_id: names.id, search: extra.onlyPersonal === true ? [names.other] : [names.property, names.other], reference: extra.onlyPersonal === true ? [] : [names.reference], ...(extra.piiOther === false ? {} : { pii: [{ property: names.other, class: 'name' }] }), ...(extra.degreeProperty === true ? { degree: [{ type: 'REL', direction: 'out', property: names.property }] } : {}) },
     { type: names.otherType, label: names.otherLabel, stable_id: names.otherId, search: extra.sharedProperty === true ? [names.otherId, names.property] : [names.otherId] },
   ];
   const relationships = [{ type: 'REL', from: names.type, to: names.otherType }];
@@ -82,7 +89,7 @@ const declaredBy =
     return { entityTypes: new Set(source?.entities.map((entity) => entity.type)), relationshipTypes: new Set(source?.relationships.map((relationship) => relationship.type)) };
   };
 
-export function narrowingRig(names: NarrowingNames, options: { readonly bulk?: number; readonly omit?: readonly string[]; readonly unindexed?: readonly string[]; readonly mapping?: ReturnType<typeof mappingOf>; readonly locked?: boolean; readonly hidden?: Hidden } = {}): NarrowingRig {
+export function narrowingRig(names: NarrowingNames, options: { readonly bulk?: number; readonly omit?: readonly string[]; readonly unindexed?: readonly string[]; readonly mapping?: ReturnType<typeof mappingOf>; readonly locked?: boolean; readonly hidden?: Hidden; readonly restricted?: { readonly policy: Seams['policy']; readonly declaredTypesOf: DeclaredTypesOf } } = {}): NarrowingRig {
   const mapping = options.mapping ?? mappingOf(names);
   const model = searchModelOf(nodesOf(names, options.bulk ?? 0).filter((node) => !(options.omit ?? []).includes(String(node.properties[node.label === names.label ? names.id : names.otherId]))));
   const indexes = () => schemaAnswer(mapping.sources.flatMap((source) => onlineIndexesOf(source)).filter((row, place, all) => all.findIndex((other) => other.name === row.name && other.property === row.property) === place && !(row.name === names.label && (options.unindexed ?? []).includes(row.property))));
@@ -90,15 +97,17 @@ export function narrowingRig(names: NarrowingNames, options: { readonly bulk?: n
   const events: AuditEvent[] = [];
   const store = { down: false };
   const defaults = communitySeams();
-  const restricted = options.hidden === undefined ? undefined : { policy: restrictingPolicy({ [LOCAL_PRINCIPAL.id]: options.hidden }), declaredTypesOf: declaredBy(mapping) };
+  const hiding = options.hidden === undefined ? undefined : { policy: restrictingPolicy({ [LOCAL_PRINCIPAL.id]: options.hidden }), declaredTypesOf: declaredBy(mapping) };
+  const restricted = options.restricted ?? hiding;
+  const declared = restricted === undefined ? {} : { declaredTypesOf: restricted.declaredTypesOf };
   const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
     policy: restricted?.policy ?? { ...defaults.policy, authorizeSource: (request) => (request.sourceId === 'locked' ? Promise.resolve({ allowed: false, reason: 'not the caller\'s' }) : defaults.policy.authorizeSource(request)) },
     coordinator: defaults.coordinator,
     audit: { record: (event) => (events.push(event), Promise.resolve()) },
     readAudit: { record: (event) => (store.down ? Promise.reject(new Error('the store is down')) : (events.push(event), Promise.resolve())) },
   };
-  const parts = assembleGate({ mapping, seams, ...(restricted === undefined ? {} : { declaredTypesOf: restricted.declaredTypesOf }), executor, logger: { warn: () => undefined }, clock: () => 1_000_000, referenceKeys: TEST_REFERENCE_KEYS });
-  const access = createSourceAccess({ mapping, seams, declaredTypesOf: restricted?.declaredTypesOf, logger: { warn: () => undefined } });
+  const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: () => 1_000_000, referenceKeys: TEST_REFERENCE_KEYS, ...declared });
+  const access = createSourceAccess({ mapping, seams, ...declared, logger: { warn: () => undefined } });
   const searching = createSearchService({ gate: parts.gate, access, indexes: parts.indexes, references: TEST_REFERENCE_KEYS, clock: () => 1_000_000 });
   const unused = { run: () => Promise.reject(new Error('not used by a search')) } as never;
   const factory = createAskRunnerFactory({ templateRuns: unused, entities: unused, degrees: unused, expansions: unused, derivedNeighbors: unused, edges: unused, searching, paths: unused, savedRuns: unused, fileQueries: unused, mapping, access, views: access });
