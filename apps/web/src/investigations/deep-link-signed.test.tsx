@@ -83,6 +83,14 @@ describe('following a link where people sign in', () => {
     expect(asked).toBe(0);
   });
 
+  it('opens an unsigned link whose case reference reads like a signing parameter, where nobody signs in', async () => {
+    const opens: OpenInvestigationRequest[] = [];
+    const { client } = knowing([A], { openInvestigation: async (request) => (opens.push(request), { ok: true, value: openedOf(A.investigation, A.node, true) }) });
+    renderApp('/source-a/entity/kind-a/A-1?caseRef=REF?signature=notes', client);
+    await screen.findByRole('heading', { name: 'kind-a A-1', level: 1 });
+    expect(opens.map((request) => request.caseRef)).toEqual(['REF?signature=notes']);
+  });
+
   it.each(['expired', 'not-valid'] as const)('shows the %s page, its heading focused, and asks for no investigation', async (outcome) => {
     const { client, opens, calls } = signedIn(async () => answered(outcome));
     renderApp(deepLinkPath(SIGNED), client);

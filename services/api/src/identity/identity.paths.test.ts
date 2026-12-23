@@ -74,10 +74,12 @@ afterAll(async () => {
 function watchingLink(page: Page) {
   const checks: Promise<{ readonly asked: unknown; readonly answered: unknown }>[] = [];
   const opens: unknown[] = [];
+  const order: ('checked' | 'opened')[] = [];
+  page.on('response', (response) => void (new URL(response.url()).pathname === '/v1/auth/links/verify' && order.push('checked')));
   // a check the page gave up, as one is when masking comes on while it runs, never finishes and has no answer
   page.on('requestfinished', (request) => void (new URL(request.url()).pathname === '/v1/auth/links/verify' && checks.push(request.response().then(async (response) => ({ asked: request.postDataJSON(), answered: await response?.json() })))));
-  page.on('request', (request) => void (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/investigations' && opens.push(request.postDataJSON())));
-  return { checks, opens };
+  page.on('request', (request) => void (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/investigations' && (opens.push(request.postDataJSON()), order.push('opened'))));
+  return { checks, opens, order };
 }
 
 /** The source answers nothing, so a link whose check accepted it ends on the page of a failed open, at the address followed. */
@@ -89,6 +91,9 @@ async function arrivesAtLink(page: Page, link: string, asked: ReturnType<typeof 
   const checks = await Promise.all(asked.checks);
   expect(checks.length).toBeGreaterThan(0);
   for (const check of checks) expect(check).toEqual({ asked: { sourceId, entityType, stableId, caseRef, expires: searchParams.get('expires'), signature: searchParams.get('signature') }, answered: { outcome: 'accepted' } });
+  // nothing is opened before a check was answered, and no open is of anything but what was checked
+  expect(asked.order[0]).toBe('checked');
+  for (const open of asked.opens) expect(open).toMatchObject({ sourceId, entity: { sourceId, entityType, stableId }, caseRef });
   // the policy masks for every role, so the open that counts is the masked one
   expect(asked.opens.at(-1)).toEqual({ sourceId, entity: { sourceId, entityType, stableId }, caseRef, mask: true });
 }

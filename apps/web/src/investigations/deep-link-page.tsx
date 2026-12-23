@@ -63,8 +63,8 @@ function RefusedLink({ outcome }: { readonly outcome: Refusal }) {
   );
 }
 
-/** A parameter of a signed link by its name as written, so that nothing of an address of any length is decoded. */
-const SIGNING_PARAMETER = /[?&](?:expires|signature)(?:=|&|$)/;
+/** Whether an address names a parameter of a signed link. Names are compared as written, so nothing of an address of any length is decoded. */
+const namesSigning = (search: string): boolean => search.slice(1).split('&').some((pair) => ['expires', 'signature'].includes(pair.split('=', 1)[0] ?? ''));
 
 function UnknownType({ sourceId }: { readonly sourceId: string }) {
   return <Message title={LINK_UNKNOWN_TYPE_TITLE} text={linkUnknownTypeText(useSourceName(sourceId))} source={null} />;
@@ -133,7 +133,7 @@ export function DeepLinkPage({ client }: { readonly client: ApiClient }) {
   const identityMode = answeredData(shell.me)?.identityMode;
   const check = identityMode !== undefined && identityMode !== 'none';
   // what this page can refuse by itself: where people sign in a referral it cannot read, and where nobody does a signed one, which nothing can judge
-  const unreadable = identityMode !== undefined && (check ? !readDeepLink(`${location.pathname}${location.search}`, window.location.origin).ok : SIGNING_PARAMETER.test(location.search));
+  const unreadable = identityMode !== undefined && (check ? !readDeepLink(`${location.pathname}${location.search}`, window.location.origin).ok : namesSigning(location.search));
   const principalFailure = principalId === undefined ? retainedFailure(shell.me) : undefined;
   const read = readDeepLink(`${location.pathname}${location.search}`, window.location.origin);
   const key = read.ok ? deepLinkPath(read.link) : undefined;
