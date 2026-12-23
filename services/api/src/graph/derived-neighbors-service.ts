@@ -31,17 +31,21 @@ interface RunItem {
 
 const isRunItem = (item: unknown): item is RunItem => typeof item === 'object' && item !== null && 'nodes' in item && Array.isArray(item.nodes) && 'edges' in item && Array.isArray(item.edges) && 'warnings' in item && Array.isArray(item.warnings);
 
-/** Exact when the run read every other end the rule gives; a lower bound of the ends that remained when it stopped at the cap, so hidden edges dropped after the cap never make the number exact. */
-function countOf(derivedEdges: number, cut: boolean): Count {
-  return { value: derivedEdges, quality: cut ? 'lowerBound' : 'exact', scope: SCOPE };
+/**
+ * Exact when the run read every other end the rule gives; a lower bound of the ends that remained when it stopped at the cap, so hidden edges dropped after the cap never make the number exact. For a person
+ * something is hidden from, the run says nothing of the ends it left out, so the number is never exact: a lower bound of those listed, or unknown when none is, whatever was left out.
+ */
+function countOf(derivedEdges: number, cut: boolean, restricted: boolean): Count {
+  if (restricted && derivedEdges === 0) return { quality: 'unknown', scope: SCOPE };
+  return { value: derivedEdges, quality: restricted || cut ? 'lowerBound' : 'exact', scope: SCOPE };
 }
 
-function resultOf(rule: { readonly id: string; readonly ruleVersion: number }, page: GatePage): DerivedNeighborsResult {
+function resultOf(rule: { readonly id: string; readonly ruleVersion: number }, page: GatePage, restricted: boolean): DerivedNeighborsResult {
   const [item] = page.items;
   if (!isRunItem(item)) throw new AppError('INTERNAL_ERROR');
   const kept = prunedRunOf(item);
   const derivedEdges = kept.edges.filter((edge) => edge.semantics === 'derived').length;
-  return { ruleId: rule.id, ruleVersion: rule.ruleVersion, count: countOf(derivedEdges, page.hasMore), nodes: [...kept.nodes], edges: [...kept.edges], warnings: [...item.warnings] };
+  return { ruleId: rule.id, ruleVersion: rule.ruleVersion, count: countOf(derivedEdges, page.hasMore, restricted), nodes: [...kept.nodes], edges: [...kept.edges], warnings: [...item.warnings] };
 }
 
 export function createDerivedNeighborsService(deps: { readonly gate: Gate; readonly access: SourceAccess; readonly entities: EntityReader }): DerivedNeighborsService {
@@ -63,6 +67,8 @@ export function createDerivedNeighborsService(deps: { readonly gate: Gate; reado
         params: { entityType: request.entityType, stableId: request.stableId, ruleId: rule.id },
         limit,
         mask: request.mask,
+        // the count's quality is chosen from this view, so a decision that changed since refuses the read
+        plannedFrom: view,
         ...(request.signal === undefined ? {} : { signal: request.signal }),
       }));
       let pages: readonly GatePage[];
@@ -75,7 +81,7 @@ export function createDerivedNeighborsService(deps: { readonly gate: Gate; reado
       const results = rules.map((rule, index) => {
         const page = pages[index];
         if (page === undefined) throw new AppError('INTERNAL_ERROR');
-        return resultOf(rule, page);
+        return resultOf(rule, page, allowlist.hidden !== undefined);
       });
       if (results.every((result) => result.nodes.length === 0)) {
         await deps.entities.read({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, entityType: request.entityType, stableId: request.stableId, mask: request.mask, ...(request.signal === undefined ? {} : { signal: request.signal }) });

@@ -8,6 +8,7 @@ import { makeWebRoot } from '../testing/web-root.js';
 import { createNeo4jExecutor } from '../sources/executor.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { hidingEdgeRedact, hidingRedact } from '../testing/derived-fixtures.js';
+import { DERIVED_CASE_INDEXES, derivedCaseSetup, expectRestrictedRoutes, seedSupports, type Opening, type Run } from '../testing/derived-restricted-scenario.js';
 import { gateRequest, LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { envFor, NEO4J_SERIES, runAdmin, runAll, sourceFor, startNeo4j, type RunningNeo4j } from '../testing/neo4j-server.js';
 import { assembleGate } from './assemble.js';
@@ -124,6 +125,33 @@ describe(`the visibility rule of a derived relationship on ${NEO4J_SERIES}`, () 
     expect((await supports(gate, 'v2')).derivedEdges).toHaveLength(1);
     await expectHidden(app, 'v3t2', 'v3', 2);
   });
+});
+
+describe(`a derived relationship for a person a type is hidden from on ${NEO4J_SERIES}`, () => {
+  it('shows only the pairs whose every support can be seen, and a count that claims no more', async () => {
+    const query: Run = (cypher, parameters) => runAdmin(server, cypher, parameters);
+    for (const index of DERIVED_CASE_INDEXES) await query(index);
+    await seedSupports(query);
+    await query('CALL db.awaitIndexes(300)');
+    const open = async (opening: Opening) => {
+      const { source, policy, declaredTypesOf } = derivedCaseSetup(opening);
+      const mapping = { sources: [sourceFor(server, source)] };
+      const executor = createNeo4jExecutor({ sources: mapping.sources, env: envFor(server), logger: { warn: () => undefined } });
+      const seams = { ...communitySeams(), policy };
+      const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, declaredTypesOf });
+      const webRoot = makeWebRoot();
+      const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, declaredTypesOf, gate: parts.gate, indexes: parts.indexes, catalog: parts.catalog, seams });
+      return {
+        app,
+        close: async () => {
+          await app.close();
+          await executor.close();
+          rmSync(webRoot, { recursive: true, force: true });
+        },
+      };
+    };
+    await expectRestrictedRoutes(query, open, 'graph');
+  }, 300_000);
 });
 
 /** The rule whole, as a person meets it: the neighbors hold no derived relationship through the hidden element and their count does not reveal it (the kept ones, exact), no warning says that one was left out, and the evidence of the hidden pair is not found. */

@@ -58,6 +58,14 @@ describe('the rule-derived row of the Overview', () => {
     expect(row()?.textContent).toBe('Linked Kind A · 0 · rule-derived');
   });
 
+  it('shows "no count · rule-derived", no number and no Show, for a rule whose count is unknown', async () => {
+    const r = rig();
+    select(r.state, 'n1');
+    await answer(r, { ref: ref('a', TYPE, 'n1'), results: [{ ruleId: 'shared-device', ruleVersion: 2, count: count(undefined, 'unknown'), nodes: [], edges: [], warnings: [] }] });
+    expect(row()?.textContent).toBe('Linked Kind A · no count · rule-derived');
+    expect(row()?.querySelector('button')).toBeNull();
+  });
+
   it('draws no row and makes no read for an entity type no rule starts from', () => {
     const r = inspectorRig({ derivedRules: [{ ...RULE, from: 'type-z' }] });
     select(r.state, 'n1');

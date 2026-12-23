@@ -110,9 +110,19 @@ function withoutHiddenDerived(result: Normalized): Normalized {
   return edges.length === result.edges.length ? result : { ...result, edges };
 }
 
-/** Redacts a normalized result: the derived-edge rule always, and the masking when the request or the policy asks. */
+/**
+ * For a person something is hidden from, a result cannot show whether a derived edge has a support that was left out of it, so a derived edge stands only when the statement that read it checked every support.
+ * A read that builds one without that check gives none, silently.
+ */
+function withoutUncheckedDerived(result: Normalized, context: GateContext): Normalized {
+  if (context.model.hidden === undefined || context.supportsChecked === true) return result;
+  const edges = result.edges.filter((edge) => edge.semantics !== 'derived');
+  return edges.length === result.edges.length ? result : { ...result, edges };
+}
+
+/** Redacts a normalized result: the derived-edge rules always, and the masking when the request or the policy asks. */
 export function redactResult(visible: Normalized, context: GateContext): Normalized {
-  const result = withoutHiddenDerived(visible);
+  const result = withoutUncheckedDerived(withoutHiddenDerived(visible), context);
   // with no masking a hit is not masked: the answer says so, so a reader can tell it from an answer that never carried the field
   if (!context.mask) return result.unreferenced.length === 0 ? result : { ...result, unreferenced: result.unreferenced.map((hit) => ({ ...hit, masked: false })) };
   const limit = context.budgets.maxValueBytes;

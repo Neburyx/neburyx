@@ -125,3 +125,8 @@ function walk(text: string, outer: ReadonlySet<string>, subquery: boolean, label
 
 /** How many refusals of a label a statement holds: a case pins it, so that taking out even one that repeats another is seen. */
 export const refusalsOf = (cypher: string, label: string): number => cypher.match(new RegExp(`NOT \\w+:\`${label}\``, 'g'))?.length ?? 0;
+
+/** The one read of a statement that looks at hidden nodes: the supports of a derived pair, with the line that lets their paths through only when none passes a node with a hidden label. */
+const SUPPORT_CHECK = /^CALL \{ WITH a, b CALL \{ WITH a, b MATCH [^\n]+ LIMIT \$limit \+ 1 \} CALL \{ WITH [abm0-9, ]+ OPTIONAL MATCH [^\n]+ LIMIT 1 \} RETURN count\(\*\) AS tuples, collect\(p\) AS paths \}\nWITH paths WHERE tuples <= \$limit AND size\(paths\) = tuples AND none\(p IN paths WHERE any\(n IN nodes\(p\) WHERE n:`[^\n]+\n/m;
+
+export const withoutSupportCheck = (cypher: string): string => cypher.replace(SUPPORT_CHECK, '');

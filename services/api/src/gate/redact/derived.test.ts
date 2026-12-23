@@ -63,6 +63,15 @@ describe.each(PACKS)('the derived edge of the %s pack\'s captured supports', (pa
     expect(result.edges).toEqual(supports.edges);
   });
 
+  it('drops the derived edge, with no hint, for a person something is hidden from when the statement did not check its supports', () => {
+    const restricted = { ...redactContext(model, false), model: { ...model, hidden: { labels: new Set<string>(), relationshipTypes: new Set(['HIDDEN']) } } };
+    const unchecked = redactResult(whole, restricted);
+    expect(unchecked.edges).toEqual(whole.edges.filter((edge) => edge.semantics !== 'derived'));
+    expect(unchecked.nodes).toEqual(whole.nodes);
+    expectNoHint(unchecked, whole);
+    expect(redactResult(whole, { ...restricted, supportsChecked: true }).edges).toEqual(whole.edges);
+  });
+
   it('drops several derived edges as it drops one: with no count, no warning and no other hint', () => {
     const derived = whole.edges.filter((edge) => edge.semantics === 'derived');
     const twice = { ...whole, edges: [...whole.edges.filter((edge) => edge !== first), ...derived.map(anotherSource)] };

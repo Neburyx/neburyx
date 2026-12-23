@@ -1,5 +1,6 @@
 import { PACK_PATTERN_TEMPLATE_ID } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
+import { AppError } from '../errors.js';
 import { createSourceAccess } from '../investigations/source-access.js';
 import { packPatternsOf } from '../mapping/pack-patterns.js';
 import { communitySeams } from '../seams/community-seams.js';
@@ -18,14 +19,16 @@ function rig(hidden: Hidden) {
   const search = vi.fn(() => Promise.resolve({ sourceId: 'demo' }));
   const more = vi.fn(() => Promise.resolve({ sourceId: 'demo' }));
   // asserted, because a run of these intents calls only these services and the whole set needs a built application
-  const services = { derivedNeighbors: { derive }, templateRuns: { run }, patternRuns: { run }, searching: { search, more }, mapping, views } as unknown as AskRunnerServices;
+  const read = vi.fn(() => Promise.reject(new AppError('NOT_FOUND')));
+  const services = { edges: { read }, derivedNeighbors: { derive }, templateRuns: { run }, patternRuns: { run }, searching: { search, more }, mapping, views } as unknown as AskRunnerServices;
   const runner = createAskRunnerFactory(services)({ principal: principalFixture, traceId: 't' })({ sourceId: 'demo', mask: false });
   const rule = (ruleId: string) => runner.run({ templateId: 'derived-rule-run', params: { ref: REF, ruleId } });
   const pattern = (patternId: string) => runner.run({ templateId: PACK_PATTERN_TEMPLATE_ID, params: { patternId, listVersion: VERSION, ref: REF } });
   const narrowed = { group: 'exact' as const };
   const searched = () => runner.searchNarrowed?.({ params: { text: 'x', entityTypes: ['person', 'vault'] }, narrow: narrowed });
   const resumed = () => runner.resume?.({ templateId: 'search', params: { text: 'x', entityTypes: ['person', 'vault'] }, resume: { group: 'exact', cursor: 'c' }, narrow: narrowed });
-  return { rule, pattern, derive, run, searched, resumed };
+  const support = () => runner.run({ templateId: 'derived-edge-support', params: { ruleId: 'through-item', ends: [REF, { entityType: 'person', stableId: 'p2' }] } });
+  return { rule, pattern, derive, run, searched, resumed, support, read };
 }
 
 describe('an Ask run for a person a type is hidden from', () => {
@@ -36,6 +39,19 @@ describe('an Ask run for a person a type is hidden from', () => {
     expect(hidden).toMatchObject({ status: 'refused' });
     expect(JSON.stringify(hidden)).not.toContain('through-vault');
     expect(derive).not.toHaveBeenCalled();
+  });
+
+  it('reads the evidence of a derived pair through the read the route answers from, so a pair with a hidden support is as one with no chain', async () => {
+    const { support, read } = rig({ entityTypes: ['vault'] });
+    expect(await support()).toMatchObject({ status: 'refused', refusal: { code: 'NOT_FOUND' } });
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ ref: { sourceId: 'demo', derived: expect.objectContaining({ ruleId: 'through-item' }) as unknown } }));
+  });
+
+  it('gives the count of a rule as the route gave it, with no number when it has none', async () => {
+    const { rule, derive } = rig({ entityTypes: ['vault'] });
+    const result = { ruleId: 'through-item', ruleVersion: 1, count: { quality: 'unknown', scope: 'derived:neighbors' }, nodes: [], edges: [], warnings: [] };
+    derive.mockResolvedValueOnce({ ref: { sourceId: 'demo', ...REF }, results: [result] } as never);
+    expect(await rule('through-item')).toMatchObject({ status: 'ok', result: { result: { results: [result] } } });
   });
 
   it('keeps the name and the exact zero of a rule the person holds', async () => {

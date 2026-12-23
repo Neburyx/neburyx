@@ -119,4 +119,15 @@ describe('a read by references for a person a type is hidden from', () => {
     await elements({ sourceId: 'demo', mask: false }, { entities: [person, entity('vault', 'v1')], edges: [], aggregates: [], derived: [] });
     expect(asked).toEqual([read]);
   });
+
+  it('answers a derived reference its read leaves out as missing, with no reason, beside one it answers', async () => {
+    const respond = (call: ExecuteCall): Promise<ExecuteOutcome> => (call.templateId === 'derived-edge-support' && JSON.stringify(call.parameters).includes('p3') ? Promise.resolve({ status: 'rows', rows: [] }) : stored(call));
+    const restricted = await rig({ entityTypes: ['vault'] }, respond);
+    const rule = (to: string) => ({ sourceId: 'demo', derived: { ruleId: 'through-item', from: person, to: entity('person', to) } });
+    const response = await restricted.app.inject({ method: 'POST', url: '/v1/graph/read-refs', payload: { sourceId: 'demo', derived: [rule('p2'), rule('p3')] } });
+    const { edges, missing } = readRefsResponseSchema.parse(response.json());
+    expect(edges.map((edge) => edge.ref)).toEqual([rule('p2')]);
+    expect(missing).toEqual({ entities: [], edges: [rule('p3')] });
+    await restricted.app.close();
+  });
 });

@@ -381,6 +381,8 @@ function aggregateReadOf(template: Template, params: Params, allowlist: SourceAl
 export interface Rendered {
   readonly cypher: string;
   readonly parameters: Params;
+  /** The statement keeps a derived pair only when every support of it can be seen; set for a person something is hidden from. */
+  readonly supportsChecked?: true;
 }
 
 /** Checks the marker parameters against the allowlist and writes the quoted names into the Cypher; every other parameter stays a parameter. */
@@ -432,5 +434,6 @@ export function renderTemplate(template: Template, params: Params, allowlist: So
   const markerNames = new Set([...template.entityParams, ...template.relationshipParams, ...(template.searchBranches === undefined ? [] : [template.searchBranches.param]), ...(template.facetProbes === undefined ? [] : [template.facetProbes.param]), ...(template.degreeCounts === undefined ? [] : [template.degreeCounts.param]), ...(template.expandNeighbors === undefined ? [] : [template.expandNeighbors.relTypesParam, template.expandNeighbors.directionParam]), ...(template.derivedRule === undefined ? [] : [template.derivedRule.ruleParam]), ...(template.derivedSupport === undefined ? [] : [template.derivedSupport.ruleParam]), ...(template.edgeLoad === undefined ? [] : [template.edgeLoad.typeParam, template.edgeLoad.fromParam, template.edgeLoad.toParam]), ...(template.aggregateRead === undefined ? [] : [template.aggregateRead.typeParam])]);
   const kept = Object.entries(params).filter(([key]) => !markerNames.has(key));
   const cap: [string, unknown][] = template.degreeCounts?.form === 'bounded' || template.facetProbes !== undefined || template.sharedAttribute !== undefined || template.linkedEntities !== undefined || template.pattern !== undefined || template.shortestPaths?.count === true ? [['countCap', countCap]] : [];
-  return { cypher, parameters: Object.fromEntries([...kept, ['limit', limit], ...cap, ...gateValuesOf(template, allowlist), ...endTypeOf(template, params, allowlist), ...branchEntityTypesOf(template, params), ...(template.relatedContext === undefined ? [] : [[CONTEXT_BRANCHES, context.branches.map((branch) => ({ hitType: branch.hitType, exactType: branch.exactType, type: branch.type, direction: branch.direction }))] as [string, unknown]])]) };
+  const supportsChecked = allowlist.hidden !== undefined && (template.derivedRule !== undefined || template.derivedSupport !== undefined);
+  return { ...(supportsChecked ? { supportsChecked } : {}), cypher, parameters: Object.fromEntries([...kept, ['limit', limit], ...cap, ...gateValuesOf(template, allowlist), ...endTypeOf(template, params, allowlist), ...branchEntityTypesOf(template, params), ...(template.relatedContext === undefined ? [] : [[CONTEXT_BRANCHES, context.branches.map((branch) => ({ hitType: branch.hitType, exactType: branch.exactType, type: branch.type, direction: branch.direction }))] as [string, unknown]])]) };
 }

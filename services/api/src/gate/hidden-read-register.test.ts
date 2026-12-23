@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { refusalsOf, unrefusedNodes } from '../testing/hidden-read-check.js';
+import { refusalsOf, unrefusedNodes, withoutSupportCheck } from '../testing/hidden-read-check.js';
 import { HIDDEN_LABEL, HIDDEN_READ_REGISTER, HIDDEN_RELATIONSHIP, MATCH_SITES, RELATIONSHIP_ONLY_CASES, restrictedAllowlist, type Proof, type ReadRow } from '../testing/hidden-read-register.js';
 import { defaultCatalog } from './assemble.js';
 import { defaultCatalogTemplates } from './default-catalog.js';
@@ -18,7 +18,7 @@ function statementOf(id: string, params: object, seen = allowlist): string {
   return renderTemplate(template, template.paramsSchema.parse(params), seen, LIMIT, COUNT_CAP).cypher;
 }
 
-const holds = (cypher: string, refusals: number): boolean => unrefusedNodes(cypher, HIDDEN_LABEL).length === 0 && refusalsOf(cypher, HIDDEN_LABEL) === refusals;
+const holds = (cypher: string, refusals: number): boolean => unrefusedNodes(withoutSupportCheck(cypher), HIDDEN_LABEL).length === 0 && refusalsOf(cypher, HIDDEN_LABEL) === refusals;
 
 /** The statement with its `at`th condition of the hidden label made always true. */
 function without(cypher: string, at: number): string {
@@ -73,9 +73,14 @@ describe('the register of every read of the gate', () => {
 
   it.each(cases)('%s, %s: refuses the hidden label on every node before it is chosen, counted or returned', (id, _name, params, refusals) => {
     const cypher = statementOf(id, params);
-    expect(unrefusedNodes(cypher, HIDDEN_LABEL), cypher).toEqual([]);
+    expect(unrefusedNodes(withoutSupportCheck(cypher), HIDDEN_LABEL), cypher).toEqual([]);
     expect(refusalsOf(cypher, HIDDEN_LABEL), cypher).toBe(refusals);
     expect(refusals).toBeGreaterThan(0);
+  });
+
+  it.each(cases)('%s, %s: reads past the hidden label only to judge the supports of a derived pair', (id, _name, params) => {
+    const cypher = statementOf(id, params);
+    expect(withoutSupportCheck(cypher) !== cypher).toBe(id === 'derived-edge-support' || id === 'derived-rule-run');
   });
 
   it.each(cases)('%s, %s: fails with any one of its conditions taken out', (id, _name, params, refusals) => {

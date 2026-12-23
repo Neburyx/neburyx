@@ -153,8 +153,9 @@ function refuseCut(deps: GateDeps, template: Template, read: ExecuteResult): Exe
   return read;
 }
 
-async function finishPage(deps: GateDeps, progress: Progress, request: GateRequest, context: GateContext, validated: Validated, result: ExecuteResult): Promise<GatePage> {
-  const { template, params, binding } = validated;
+async function finishPage(deps: GateDeps, progress: Progress, request: GateRequest, resolved: GateContext, validated: Validated, result: ExecuteResult): Promise<GatePage> {
+  const { template, params, binding, rendered } = validated;
+  const context: GateContext = { ...resolved, supportsChecked: rendered.supportsChecked === true };
   // a system template returns names, counts and flags and never a value (catalog test), so it is not bounded
   const bound = template.scope === 'system' ? undefined : context.budgets.maxValueBytes;
   const items = await inStage(deps, progress, 'normalize', () =>

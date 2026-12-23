@@ -12,6 +12,7 @@ import { createNeo4jExecutor } from '../sources/executor.js';
 import { prepareParameters } from '../sources/parameters.js';
 import { plainRow } from '../sources/plain-values.js';
 import { LOCAL_IDENTITY, memoryAppStore } from '../testing/app-store.js';
+import { DERIVED_CASE_INDEXES, derivedCaseSetup, expectRestrictedRoutes, seedSupports, THROUGH_ITEM, THROUGH_VAULT, type Opening, type Run } from '../testing/derived-restricted-scenario.js';
 import { TEST_REFERENCE_KEYS } from '../testing/gate.js';
 import { HIDDEN_LABEL, HIDDEN_READ_REGISTER, HIDDEN_RELATIONSHIP, RELATIONSHIP_ONLY_CASES, restrictedAllowlist } from '../testing/hidden-read-register.js';
 import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
@@ -144,6 +145,23 @@ const INDEXES = [
 
 const cases = Object.entries(HIDDEN_READ_REGISTER).flatMap(([id, row]) => (row.kind === 'user' ? Object.entries(row.cases).map(([name, [params]]) => ({ id, name: `${id}: ${name}`, params })) : []));
 
+/** The two derived statements keep a pair only when all of its supports can be seen, which is not what is left once the hidden records are gone: they have a case of their own. */
+const DERIVED: ReadonlySet<string> = new Set(['derived-rule-run', 'derived-edge-support']);
+
+interface PathNode {
+  readonly labels: readonly string[];
+  readonly properties: { readonly id: string };
+}
+
+/** The other end and the nodes of each path a derived statement returned. */
+function pathsOfRows(rows: Awaited<ReturnType<typeof recordsOf>>): readonly { readonly end: string; readonly nodes: readonly PathNode[] }[] {
+  return rows.map((row) => {
+    const path = row['p'] as { readonly start: PathNode; readonly segments: readonly { readonly end: PathNode }[] };
+    const nodes = [path.start, ...path.segments.map((segment) => segment.end)];
+    return { end: nodes.at(-1)?.properties.id ?? '', nodes };
+  });
+}
+
 function templateOf(id: string) {
   const template = defaultCatalog().find(id);
   if (template === undefined) throw new Error(`no template ${id}`);
@@ -273,13 +291,66 @@ describe.skipIf(IMAGE === undefined)('the statements of a restricted person on a
     expect(seeking).toBeGreaterThan(0);
   }, READS_LIMIT_MS);
 
+  it('keep a derived pair only when every support of it can be seen, below, at and past the cap, whatever the order the server finds them in', async () => {
+    await seedSupports((cypher, parameters) => session().run(cypher, parameters));
+    const restricted = restrictedAllowlist();
+    const { hidden: _hidden, ...today } = restricted;
+    const ref = (stableId: string) => ({ sourceId: 'demo', entityType: 'person', stableId });
+    const rules = [
+      { ruleId: 'through-item', ends: Object.fromEntries(Object.entries(THROUGH_ITEM).map(([end, kinds]) => [end, { hidden: kinds.includes('h'), tuples: kinds.filter((kind) => kind === '.' || kind === '-').length }])) },
+      { ruleId: 'through-vault', ends: Object.fromEntries(Object.entries(THROUGH_VAULT).map(([end, tuples]) => [end, { hidden: tuples.some((tuple) => tuple.includes('h')), tuples: tuples.length }])) },
+    ];
+    for (const limit of [1, 2, 25]) {
+      for (const { ruleId, ends } of rules) {
+        const established = Object.entries(ends).filter(([, pair]) => !pair.hidden && pair.tuples <= limit);
+        for (const [end, pair] of Object.entries(ends)) {
+          const paths = pathsOfRows(await recordsOf(session(), 'derived-edge-support', { ruleId, ends: [ref('da'), ref(end)] }, restricted, limit));
+          expect(paths.length, `${ruleId} ${end} at ${limit}`).toBe(pair.hidden || pair.tuples > limit ? 0 : pair.tuples);
+          expect(paths.flatMap((path) => path.nodes).filter((found) => found.labels.includes(HIDDEN_LABEL))).toEqual([]);
+        }
+        const listed = pathsOfRows(await recordsOf(session(), 'derived-rule-run', { entityType: 'person', stableId: 'da', ruleId }, restricted, limit));
+        // the ends that are left out take no place: as many as the limit and one more are read of the established ones alone
+        expect(listed.length, `${ruleId} at ${limit}`).toBe(Math.min(established.length, limit + 1));
+        expect(established.map(([end]) => end)).toEqual(expect.arrayContaining(listed.map((path) => path.end)));
+        expect(new Set(listed.map((path) => path.end)).size).toBe(listed.length);
+        expect(listed.flatMap((path) => path.nodes).filter((found) => found.labels.includes(HIDDEN_LABEL))).toEqual([]);
+      }
+    }
+    // without the check the same graph shows the pairs, so the equal answers above are the check's
+    for (const { ruleId, ends } of rules) {
+      const unguarded = pathsOfRows(await recordsOf(session(), 'derived-rule-run', { entityType: 'person', stableId: 'da', ruleId }, today, 25));
+      expect(unguarded.map((path) => path.end).sort()).toEqual(Object.keys(ends).sort());
+    }
+    await session().run('MATCH (n) WHERE n.derivedCase DETACH DELETE n');
+  }, READS_LIMIT_MS);
+
+  it('answer the two derived routes of a restricted person with only the pairs whose every support can be seen, and a count that claims no more', async () => {
+    const query: Run = (cypher, parameters) => session().run(cypher, parameters);
+    for (const index of DERIVED_CASE_INDEXES) await query(index);
+    await seedSupports(query);
+    await query('CALL db.awaitIndexes(120)');
+    const open = async (opening: Opening) => {
+      const { source, policy, declaredTypesOf } = derivedCaseSetup(opening);
+      const mapping = hiddenMapping({ uri, database: 'neo4j', auth: { kind: 'basic', username_env: LOGIN.user, password_env: LOGIN.password }, ...source });
+      const logger = createLogger({ write: () => undefined });
+      const seams = { ...communitySeams(), policy };
+      const executor = createNeo4jExecutor({ sources: mapping.sources, env: { [LOGIN.user]: 'neo4j', [LOGIN.password]: password }, logger });
+      const parts = assembleGate({ mapping, seams, executor, logger, clock: () => Date.now(), declaredTypesOf, referenceKeys: TEST_REFERENCE_KEYS });
+      const app = await buildApp({ webRoot, logger, store: memoryAppStore(), mapping, declaredTypesOf, gate: parts.gate, indexes: parts.indexes, catalog: parts.catalog, seams, referenceKeys: TEST_REFERENCE_KEYS });
+      return { app, close: async () => (await app.close(), await executor.close()) };
+    };
+    await expectRestrictedRoutes(query, open, 'demo');
+    await query('MATCH (n) WHERE n.derivedCase DETACH DELETE n');
+  }, READS_LIMIT_MS);
+
   it('answer for every case of the register, on the first page and after it, what the statements of today answer once the hidden records are gone', async () => {
     const restricted = restrictedAllowlist();
     const { hidden: _hidden, ...today } = restricted;
     const shown = new Map<string, readonly string[]>();
     const unguarded = new Map<string, readonly string[]>();
     const later = new Map<string, { readonly position: CursorPosition; readonly shown: readonly string[]; readonly unguarded: readonly string[] }>();
-    for (const { id, name, params } of cases) {
+    const compared = cases.filter(({ id }) => !DERIVED.has(id));
+    for (const { id, name, params } of compared) {
       shown.set(name, await rowsOf(session(), id, params, restricted));
       unguarded.set(name, await rowsOf(session(), id, params, today));
       const position = await positionAfterOne(session(), id, params, restricted);
@@ -289,7 +360,7 @@ describe.skipIf(IMAGE === undefined)('the statements of a restricted person on a
     const empty: string[] = [];
     const unmoved: string[] = [];
     const movedLater = new Set<string>();
-    for (const { id, name, params } of cases) {
+    for (const { id, name, params } of compared) {
       const without = await rowsOf(session(), id, params, today);
       expect(shown.get(name), name).toEqual(without);
       if (without.length === 0) empty.push(name);
@@ -302,7 +373,7 @@ describe.skipIf(IMAGE === undefined)('the statements of a restricted person on a
       if (next.length > 0 && JSON.stringify(page.unguarded) !== JSON.stringify(next)) movedLater.add(id);
     }
     const paged = [...new Set(cases.filter(({ id }) => templateOf(id).paged && templateOf(id).nextPosition !== undefined).map(({ id }) => id))];
-    process.stderr.write(`hidden reads: ${cases.length} cases, ${empty.length} with no row, ${unmoved.length} that the hidden records did not move; ${later.size} later pages, ${movedLater.size} of ${paged.length} paged templates with a later page the hidden records moved\n`);
+    process.stderr.write(`hidden reads: ${compared.length} cases, ${empty.length} with no row, ${unmoved.length} that the hidden records did not move; ${later.size} later pages, ${movedLater.size} of ${paged.length} paged templates with a later page the hidden records moved\n`);
     // each case reads something, and the hidden records would have changed it: without both, equal answers would prove nothing
     expect({ empty, unmoved }).toEqual({ empty: [], unmoved: [] });
     expect(paged.filter((id) => !movedLater.has(id))).toEqual([]);

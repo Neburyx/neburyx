@@ -10,9 +10,11 @@ import { sourceIdentityOf } from '../registry/identity-hash.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { createExportResponseSchema, errorDetailsSchema, errorResponseSchema, investigationResponseSchema } from '@neburyx/contracts';
-import { el, exportWebRoot, linkRef, startExportRig } from '../testing/export-rig.js';
+import { derivedRef, el, endIdsOf, exportWebRoot, linkRef, SAME_GADGET_RULE, sameGadgetChain, startExportRig } from '../testing/export-rig.js';
+import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
 import { principalFixture } from '../testing/principal-fixture.js';
+import type { ReadLog } from '../gate/read-log.js';
 import { createShownReader } from './shown-reader.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
@@ -138,6 +140,90 @@ describe('exports of a person a type is hidden from', () => {
     const { reads } = await capture(scope, { entities: [el('widget', 'W-1')], edges: [], aggregates: [], derived: [] });
     expect(reads.map((read) => read.templateId)).toEqual(['entity-load-many']);
     expect(JSON.stringify(reads)).not.toMatch(/gadget|MADE_FROM/i);
+    await rig.stop();
+  });
+});
+
+/** A person something is hidden from who holds the rule: the hidden type is one it does not go through. */
+const withSecret = () => ({ entityTypes: new Set(['widget', 'gadget', 'secret']), relationshipTypes: new Set(['MADE_FROM']) });
+/** The support read gives the pair to `W-2` and no row for the pair to `W-3`, as it does for one with a support the person may not see. */
+const leftOutForW3 = (call: ExecuteCall): ExecuteOutcome | undefined => {
+  if (call.templateId !== 'derived-edge-support') return undefined;
+  const [from = '', to = ''] = endIdsOf(call);
+  return { status: 'rows', rows: to === 'W-3' || to === 'W-9' ? [] : [sameGadgetChain(from, to)] };
+};
+const KEPT = derivedRef('same-gadget', 'W-1', 'W-2');
+const LEFT_OUT = derivedRef('same-gadget', 'W-1', 'W-3');
+const ENDS = [el('widget', 'W-1'), el('widget', 'W-2'), el('widget', 'W-3')];
+
+const ruledRig = (person: string) => startExportRig({ policy: restrictingPolicy({ [person]: { entityTypes: ['secret'] } }), declaredTypesOf: withSecret, derived: [SAME_GADGET_RULE], answer: leftOutForW3, widgets: ['W-1', 'W-2', 'W-3'] });
+
+describe('exports of a derived reference that its read leaves out', () => {
+  it.each(['json', 'csv'] as const)('leave it out of a %s export of a view and keep the other', async (format) => {
+    const rig = await ruledRig(LOCAL_IDENTITY.principal.id);
+    const investigation = await rig.open();
+    const fileOfView = async (derived: readonly unknown[]) => {
+      const created = createExportResponseSchema.parse((await rig.create(investigation.id, { kind: 'view', format, entities: ENDS, edges: [], derived })).json());
+      if (!('id' in created)) throw new Error('the export left no file');
+      return textOf(format, (await rig.download(created.id)).rawPayload);
+    };
+    const [both, one, neverThere] = [await fileOfView([KEPT, LEFT_OUT]), await fileOfView([KEPT]), await fileOfView([KEPT, derivedRef('same-gadget', 'W-1', 'W-9')])];
+    expect(one).toContain('same-gadget');
+    // the file is the one without it, and the one of a pair that was never there: no line, count or name of what was left out
+    expect(both).toBe(one);
+    expect(both).toBe(neverThere);
+    await rig.stop();
+  });
+
+  it.each([
+    ['a picture of a view', { kind: 'view', format: 'png', entities: ENDS, edges: [], derived: [KEPT, LEFT_OUT] }],
+    ['a table of relationships', { kind: 'table-csv', format: 'csv', tab: 'relationships', columns: ['from', 'to'], rows: [KEPT, LEFT_OUT], ends: ENDS }],
+  ])('refuse %s that names it, whole', async (_name, body) => {
+    const rig = await ruledRig(LOCAL_IDENTITY.principal.id);
+    const investigation = await rig.open();
+    const response = await rig.create(investigation.id, body);
+    const { code, details } = errorResponseSchema.parse(response.json()).error;
+    expect([response.statusCode, code, errorDetailsSchema.parse(details).reason]).toEqual([400, 'INVALID_REQUEST', 'export-view-changed']);
+    expect(rig.store.exports.rows).toHaveLength(0);
+    await rig.stop();
+  });
+
+  it('refuse an evidence capture that names it as one naming a pair with no chain, with the same events', async () => {
+    const rig = await ruledRig(principalFixture.id);
+    const policy = restrictingPolicy({ [principalFixture.id]: { entityTypes: ['secret'] } });
+    const logger = { warn: () => undefined };
+    const access = createSourceAccess({ mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf: withSecret, logger });
+    const readRefs = createReadRefsService({ gate: rig.gate, access, audit: { record: () => Promise.resolve() }, logger });
+    const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) };
+    const { id } = await rig.open();
+    const stored = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json());
+    const shown = createShownReader({ readRefs, coverage });
+    const logs: ReadLog[] = [];
+    const shownReader = {
+      read: (input: Parameters<typeof shown.read>[0]) => {
+        if (input.readLog !== undefined) logs.push(input.readLog);
+        return shown.read(input);
+      },
+    };
+    const capture = createCaptureReader({ shownReader, investigations: { read: () => Promise.resolve(stored) }, access, databaseOf: sourceDatabaseOf(rig.mapping.sources), clock: Date.now, policyVersion: async () => (await access.requireView({ traceId: 't', principal: principalFixture, sourceId: 'demo' })).policyVersion, sourceIdentityHash: sourceIdentityOf(rig.mapping.sources), principal: principalFixture, traceId: 't', signal: new AbortController().signal });
+    const scope = { investigationId: id, sourceId: 'demo', mask: false };
+    const refused = async (to: typeof LEFT_OUT) => {
+      const before = rig.events.length;
+      await expect(capture(scope, { entities: ENDS, edges: [], aggregates: [], derived: [KEPT, to] })).rejects.toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'export-view-changed' } });
+      const events = rig.events.slice(before).filter((event) => event.action !== 'source.schema_indexes').map((event) => [event.action, event.result, event.detail]);
+      expect(JSON.stringify(events)).not.toContain('W-3');
+      const entries = logs.at(-1)?.entries() ?? [];
+      expect(entries.map((entry) => entry.templateId)).toContain('derived-edge-support');
+      // an entry holds the request and its binding, and nothing of what the read found: no count, mark or hidden name
+      for (const entry of entries) expect(Object.keys(entry).sort()).toEqual(['completedAt', 'params', 'partial', 'policyVersion', 'sourceIdentityHash', 'templateId', 'templateSha256', 'templateVersion']);
+      // without the times, and with the end the caller named in the supports read put aside
+      const log = entries.map(({ completedAt: _at, ...entry }) => (entry.templateId === 'derived-edge-support' ? JSON.stringify(entry).replaceAll(to.derived.to.stableId, 'ASKED') : JSON.stringify(entry))).join('\n');
+      expect(log).not.toMatch(/secret/i);
+      return { events, log };
+    };
+    expect(await refused(LEFT_OUT)).toEqual(await refused(derivedRef('same-gadget', 'W-1', 'W-9')));
+    const { reads } = await capture(scope, { entities: ENDS, edges: [], aggregates: [], derived: [KEPT] });
+    expect(reads.map((read) => read.templateId)).toContain('derived-edge-support');
     await rig.stop();
   });
 });
