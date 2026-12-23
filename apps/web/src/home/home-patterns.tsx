@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { SourceSummary, TemplateListResponse } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import { useRequest, type RequestState } from '../api/use-request.js';
@@ -26,12 +26,27 @@ const Context = createContext<HomePatterns>(HIDDEN);
 
 export const useHomePatterns = (): HomePatterns => useContext(Context);
 
-function Reader({ sourceId, sourceName, choice, children }: { readonly sourceId: string; readonly sourceName: string; readonly choice: SourceChoice | undefined; readonly children: ReactNode }) {
+interface ListedSource {
+  readonly id: string;
+  readonly name: string;
+  readonly choice: SourceChoice | undefined;
+}
+
+interface Read {
+  readonly sourceId: string;
+  readonly list: RequestState<TemplateListResponse>;
+  readonly reload: () => void;
+}
+
+const NOT_READ: Omit<Read, 'sourceId'> = { list: { phase: 'idle' }, reload: () => undefined };
+
+/** Reads the preset list of one source. It draws nothing and has no children, so that a new source gives a new read and leaves the page as it is. */
+function Reader({ sourceId, report }: { readonly sourceId: string; readonly report: (read: Read) => void }) {
   const client = useApiClient();
   const load = useCallback((own: AbortSignal) => boundedRead((signal) => client.listTemplates(sourceId, signal), own), [client, sourceId]);
   const { state, reload } = useRequest(load);
-  const value = useMemo<HomePatterns>(() => ({ kind: 'list', sourceId, sourceName, list: state, reload, choice }), [sourceId, sourceName, state, reload, choice]);
-  return <Context.Provider value={value}>{children}</Context.Provider>;
+  useEffect(() => report({ sourceId, list: state, reload }), [report, sourceId, state, reload]);
+  return null;
 }
 
 /** Reads the preset list of the one source Home's patterns belong to (the source of the held investigation, else the only source, else the one chosen) and shares it, so that one read serves every card. */
@@ -41,30 +56,44 @@ export function HomePatternsProvider({ children }: { readonly children: ReactNod
   const boundId = useStoreSelector(useClientState().investigation, (held) => (held.id === null && held.nodeRefs.length === 0 && held.edgeRefs.length === 0 ? null : held.sourceId));
   const current = items === undefined ? undefined : currentSource(items, boundId);
   const [chosenId, setChosenId] = useState<string | undefined>(undefined);
+  const [read, setRead] = useState<Read | undefined>(undefined);
   const choice = useMemo<SourceChoice | undefined>(() => (items === undefined ? undefined : { sources: items, chosenId, choose: setChosenId }), [items, chosenId]);
-  if (current === undefined || items === undefined || current.kind === 'none') return <Context.Provider value={HIDDEN}>{children}</Context.Provider>;
-  switch (current.kind) {
-    case 'bound':
-    case 'only':
-      return (
-        <Reader key={current.source.id} sourceId={current.source.id} sourceName={current.source.alias} choice={undefined}>
-          {children}
-        </Reader>
-      );
-    case 'bound-unknown':
-      return <Context.Provider value={{ kind: 'not-configured', sourceId: current.sourceId }}>{children}</Context.Provider>;
-    case 'summary': {
-      const chosen = chosenId === undefined ? undefined : items.find((item) => item.id === chosenId);
-      if (chosen === undefined || choice === undefined) return <Context.Provider value={choice === undefined ? HIDDEN : { kind: 'choose', choice }}>{children}</Context.Provider>;
-      return (
-        <Reader key={chosen.id} sourceId={chosen.id} sourceName={sourceNameOf(items, chosen.id)} choice={choice}>
-          {children}
-        </Reader>
-      );
-    }
-    default: {
-      const unreachable: never = current;
-      return unreachable;
+
+  let listed: ListedSource | undefined;
+  let patterns: HomePatterns = HIDDEN;
+  if (current !== undefined && items !== undefined) {
+    switch (current.kind) {
+      case 'bound':
+      case 'only':
+        listed = { id: current.source.id, name: current.source.alias, choice: undefined };
+        break;
+      case 'bound-unknown':
+        patterns = { kind: 'not-configured', sourceId: current.sourceId };
+        break;
+      case 'summary': {
+        const chosen = items.find((item) => item.id === chosenId);
+        if (chosen !== undefined) listed = { id: chosen.id, name: sourceNameOf(items, chosen.id), choice };
+        else if (choice !== undefined) patterns = { kind: 'choose', choice };
+        break;
+      }
+      case 'none':
+        break;
+      default: {
+        const unreachable: never = current;
+        return unreachable;
+      }
     }
   }
+  if (listed !== undefined) {
+    const { list, reload } = read?.sourceId === listed.id ? read : NOT_READ;
+    patterns = { kind: 'list', sourceId: listed.id, sourceName: listed.name, list, reload, choice: listed.choice };
+  }
+
+  // one tree whatever the source is: a page that were mounted again when a source is bound or chosen would end what it has under way
+  return (
+    <Context.Provider value={patterns}>
+      {listed === undefined ? null : <Reader key={listed.id} sourceId={listed.id} report={setRead} />}
+      {children}
+    </Context.Provider>
+  );
 }

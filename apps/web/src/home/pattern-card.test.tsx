@@ -68,6 +68,17 @@ describe('Home: the Start from a pattern card', () => {
     expect(parts.asked).toEqual(['source-a', 'source-b']);
   });
 
+  it('keeps the page as it is when a source is chosen: the chooser keeps the focus and the other parts of Home are not made again', async () => {
+    renderApp('/', home(['source-a', 'source-b'], () => ({ ok: true, value: listOf() })).client);
+    const chooser = await screen.findByRole('combobox', { name: 'Patterns for' });
+    const search = screen.getByRole('searchbox', { name: 'Search text' });
+    await userEvent.setup().selectOptions(chooser, 'source-a');
+    await screen.findByRole('button', { name: 'Run Shared devices' });
+    expect(screen.getByRole('searchbox', { name: 'Search text' })).toBe(search);
+    expect(screen.getByRole('combobox', { name: 'Patterns for' })).toBe(chooser);
+    expect(document.activeElement).toBe(chooser);
+  });
+
   it('uses the source bound to the investigation when there are several, with no chooser', async () => {
     const state = createClientState();
     state.bindSource('source-b');

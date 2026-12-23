@@ -1,7 +1,7 @@
 import { act, configure, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { INVESTIGATION_A, investigationOf, knowing, nodeOf } from '../investigations/test-data.js';
+import { INVESTIGATION_A, investigationOf, knowing, nodeOf, openedOf } from '../investigations/test-data.js';
 import { me, renderApp, source, testReport } from '../test-utils.js';
 
 beforeAll(() => configure({ reactStrictMode: true }));
@@ -91,6 +91,15 @@ describe('the entry action for the demo case on Home', () => {
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Open the demo case · Alpha' }));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]).toMatchObject({ sourceId: 'source-a', entity: { entityType: 'kind-a', stableId: 'A-1' }, caseRef: 'CASE-1' });
+  });
+
+  it('goes to the investigation it had made already, with a second source that leaves Home with no source until that one is shown', async () => {
+    const parts = knowing([A], { ...sourcesOf(demo('source-a'), source('source-b')), openInvestigation: async () => ({ ok: true, value: openedOf(A.investigation, A.node, false) }) });
+    const view = renderApp('/', parts.client);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Open the demo case' }));
+    await waitFor(() => expect(view.router.state.location.pathname).toBe(`/explore/${INVESTIGATION_A}`));
+    expect(parts.calls.getInvestigation).toEqual([INVESTIGATION_A]);
   });
 
   it('puts the source alias after the label for each of several demo sources, whatever its state, and shows none when no source offers one', async () => {
