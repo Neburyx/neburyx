@@ -1511,7 +1511,7 @@ The answer must be JSON (`application/json` or `+json`), at most `maxResultBytes
 | Action | Writer |
 |---|---|
 | `lookup.send` | durable, first record, stored before the request leaves; if it cannot be stored nothing is sent and the answer is `AUDIT_UNAVAILABLE` with `sent: false` |
-| `lookup.outcome` | durable, second record; if it cannot be stored the result is withheld: `AUDIT_UNAVAILABLE` with `sent: true` |
+| `lookup.outcome` | durable, second record; if it cannot be stored the result is withheld: `AUDIT_UNAVAILABLE` with `sent: true`, or with `sent: false` for a send that access was withdrawn from before it left |
 | `lookup.unconfirmed` | queued at once when the `lookup.outcome` record cannot be stored; a `lookup.send` with neither record after 90 seconds reads as unconfirmed |
 | `lookup.approval` | queued, for a refused approval: declined, expired or used up |
 

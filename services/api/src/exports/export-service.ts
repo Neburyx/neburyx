@@ -12,7 +12,7 @@ import { retentionOf } from '../mapping/retention.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { buildSourceProfile } from '../registry/profile.js';
 import { hasRevealPermit, isRevealPermitted } from '../masking/reveal-permit.js';
-import { masksByPolicy, personDecisionOf, type AuditSink, type PolicyProvider, type Principal } from '../seams/seams.js';
+import { personDecisionOf, type AuditSink, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { entitiesCsvOf, relationshipsCsvOf, summaryCsvOf } from './csv.js';
 import { contentTypeOf, exportFilename, tableExportFilename } from './filename.js';
 import { exportHeaderOf } from './header.js';
@@ -365,7 +365,7 @@ export function createExportService(deps: Deps): ExportService {
       if (!person.allowed || !person.capabilities.includes('export')) return refuseDownload(call, refusable, investigation.sourceId, 'export-not-allowed');
       if (decision.policyVersion !== row.policyVersion) return refuseDownload(call, refusable, investigation.sourceId, 'access-changed');
       // a file that was not made masked is not handed to a person the policy masks, unless this request asked for its values and that is on record
-      if (!row.masked && !isRevealPermitted(call.principal, investigation.sourceId, decision.policyVersion) && (await masksByPolicy(deps.policy, call.principal))) {
+      if (!row.masked && decision.maskSensitive && !isRevealPermitted(call.principal, investigation.sourceId, decision.policyVersion)) {
         // one who may still reveal only did not ask: nothing is handed out, and the file is kept for a request that does
         if (decision.mayReveal === true) return refuseUnasked(call, refusable, investigation.sourceId);
         return refuseDownload(call, refusable, investigation.sourceId, 'access-changed');
