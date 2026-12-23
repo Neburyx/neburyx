@@ -312,20 +312,20 @@ describe('a cached preview and the decision it was read under', () => {
     await app.close();
   });
 
-  /** The role policy, but for the next decision asked for a source after `restrict()`, which hides a relationship type. */
+  /** The role policy, but for the view's decision of the next request after `restrict()`, which hides a relationship type: the request's first decision for the source is the masking floor's. */
   function changingOnce() {
     const roles = createRolePolicy();
-    let restrictNext = false;
+    let restrictIn = 0;
     const policy: PolicyProvider = {
       ...roles,
       decideSource: async (asked) => {
         const decision = (await roles.decideSource?.(asked)) ?? communityDecision();
-        const restrict = restrictNext && decision.allowed;
-        restrictNext = false;
+        const restrict = restrictIn === 1 && decision.allowed;
+        restrictIn -= 1;
         return restrict ? { ...decision, restrictedRelationshipTypes: ['KNOWS'] } : decision;
       },
     };
-    return { policy, restrict: () => void (restrictNext = true) };
+    return { policy, restrict: () => void (restrictIn = 2) };
   }
   const HIDDEN_KNOWS: DeclaredTypesOf = () => ({ entityTypes: new Set(), relationshipTypes: new Set(['KNOWS']) });
 
