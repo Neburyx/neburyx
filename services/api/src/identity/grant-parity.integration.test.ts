@@ -114,6 +114,7 @@ const NOT_RUN_HERE: Readonly<Record<string, string>> = {
 const NAMES_NO_SOURCE: Readonly<Record<string, string>> = {
   'POST /v1/auth/logout': 'ends the session',
   'POST /v1/me/password': 'the person’s own password',
+  'POST /v1/auth/links/verify': 'checks the signature and the expiry of a link: the source a link names is not looked up, so the answer is the same whatever the person is granted',
   'GET /v1/me/preferences': 'the person’s own preferences',
   'PUT /v1/me/preferences': 'the person’s own preferences',
   'GET /v1/watchlists': 'the watchlists of the mapping',
