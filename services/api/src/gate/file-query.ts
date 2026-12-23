@@ -3,7 +3,7 @@ import { ASK_ENTITY_TEXT_MAX_LENGTH, ASK_FOLDER_LIMITS, ASK_INTENT_NAME, ASK_SAV
 import { AppError } from '../errors.js';
 import type { NormalizeModel } from './normalize/model.js';
 import type { Rendered } from './render.js';
-import type { Params } from './types.js';
+import type { Params, SourceAllowlist } from './types.js';
 
 export const FILE_QUERY_ID = 'file-query';
 
@@ -21,7 +21,7 @@ export function fileQueryDepsOf(folder: () => AskFolder | undefined, check: File
   return { intent: (sourceId, name) => folder()?.intent(sourceId, name), check };
 }
 
-const refused = (reason: 'file-query-text' | 'file-query-intent' | 'file-query-values' | 'file-query-masked'): AppError => new AppError('INVALID_REQUEST', { reason });
+const refused = (reason: 'file-query-text' | 'file-query-intent' | 'file-query-values' | 'file-query-masked' | 'file-query-restricted'): AppError => new AppError('INVALID_REQUEST', { reason });
 
 const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 
@@ -56,6 +56,11 @@ export function renderFileQuery(deps: FileQueryDeps | undefined, sourceId: strin
   if (deps === undefined) throw refused('file-query-intent');
   if (sha256(intent.query.text) !== intent.query.sha256 || deps.check({ intent: intent.name, query: intent.query.text, parameters: intent.parameters }).length > 0) throw refused('file-query-text');
   return { cypher: intent.query.text, parameters: valuesOf(intent, params['values']) };
+}
+
+/** The gate writes no part of a file query, so it cannot keep what is hidden from a person out of one: none runs for a person something is hidden from. */
+export function refuseRestrictedFileQuery(allowlist: SourceAllowlist): void {
+  if (allowlist.hidden !== undefined) throw refused('file-query-restricted');
 }
 
 /**

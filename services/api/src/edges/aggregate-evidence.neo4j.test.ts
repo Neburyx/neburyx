@@ -48,7 +48,7 @@ const refOf = (type: string): AggregateEdgeRef => ({ sourceId: 'graph', aggregat
 
 function read(type: string) {
   const mapping = { sources: [source()] };
-  return createEdgeReader({ gate: parts.gate, mapping, access: communityAccess(mapping) }).read({ traceId: 'tr-aggregate', principal: LOCAL_PRINCIPAL, ref: refOf(type), mask: false });
+  return createEdgeReader({ gate: parts.gate, access: communityAccess(mapping) }).read({ traceId: 'tr-aggregate', principal: LOCAL_PRINCIPAL, ref: refOf(type), mask: false });
 }
 
 describe(`an aggregate read through the gate, on ${NEO4J_SERIES}`, () => {

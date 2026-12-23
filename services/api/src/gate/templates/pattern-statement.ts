@@ -1,6 +1,6 @@
 import { AppError } from '../../errors.js';
 import { predicateRead } from './predicate-read.js';
-import { quoteName } from '../render.js';
+import { andVisible, quoteName, visibleNode } from '../render.js';
 import type { SourceAllowlist } from '../types.js';
 import { conditionPredicateOf, usable, type ExpandBranch } from './expand-statement.js';
 import type { PatternRequest, PatternStepRequest } from './pattern-request.js';
@@ -67,7 +67,7 @@ function stepRead(allowlist: SourceAllowlist, request: PatternRequest, index: nu
       const relationship = `[r${index}:${typesOf(group.types)}]`;
       const shape = group.direction === 'out' ? `(${from})-${relationship}->(n${index}:${label})` : `(${from})<-${relationship}-(n${index}:${label})`;
       const time = timed && group.observedAt !== undefined ? `, ${instantOf(`r${index}`, quoteName(group.observedAt))} AS t${index}` : '';
-      return `WITH ${imports} MATCH ${shape}${where(conditionsOf(request, index, group.observedAt))} RETURN n${index}, r${index}${time}`;
+      return `WITH ${imports} MATCH ${shape}${where([...visibleNode(`n${index}`, allowlist), ...conditionsOf(request, index, group.observedAt)])} RETURN n${index}, r${index}${time}`;
     }),
   );
 }
@@ -93,7 +93,7 @@ function fanRead(allowlist: SourceAllowlist, request: PatternRequest, index: num
     groupsOf(step).map((group) => {
       const relationship = `[r${index}:${typesOf(group.types)}]`;
       const shape = group.direction === 'out' ? `(${origin})-${relationship}->(n${index}:${label})` : `(${origin})<-${relationship}-(n${index}:${label})`;
-      return `WITH ${origin} MATCH ${shape}${where(fanConditions(request, index, group.observedAt))} RETURN n${index}`;
+      return `WITH ${origin} MATCH ${shape}${where([...visibleNode(`n${index}`, allowlist), ...fanConditions(request, index, group.observedAt)])} RETURN n${index}`;
     }),
   );
 }
@@ -106,7 +106,7 @@ const fannedRead = (allowlist: SourceAllowlist, request: PatternRequest, index: 
 function anchorFanLines(allowlist: SourceAllowlist, request: PatternRequest): string[] {
   if (request.steps[0]?.fan === undefined) return [];
   return [
-    `CALL { WITH a WITH a AS n CALL { ${degreeRead(request, 1)} } WITH hit LIMIT $countCap + 1 RETURN count(*) AS degree0 }`,
+    `CALL { WITH a WITH a AS n CALL { ${degreeRead(allowlist, request, 1)} } WITH hit LIMIT $countCap + 1 RETURN count(*) AS degree0 }`,
     fannedRead(allowlist, request, 1, 'a'),
     'WITH a, degree0 > $countCap AS heavy0, fanned0 >= $steps[0].fan.atLeast AS fanOk0',
   ];
@@ -115,15 +115,17 @@ function anchorFanLines(allowlist: SourceAllowlist, request: PatternRequest): st
 /** The anchor as a skipped supernode, as the list the result names it in. */
 const anchorHeavy = (request: PatternRequest): string => (request.steps[0]?.fan === undefined ? '' : 'CASE WHEN heavy0 THEN [a] ELSE [] END');
 
-/** The relationships a node has over the next step's types, one `MATCH` for each direction the step crosses, each read as a hit: counted with the bound of the count cap, whatever the step's conditions. */
-function degreeRead(request: PatternRequest, next: number): string {
+/** The relationships a node has over the next step's types to a node that may be seen, one `MATCH` for each direction the step crosses, each read as a hit: counted with the bound of the count cap, whatever the step's conditions. */
+function degreeRead(allowlist: SourceAllowlist, request: PatternRequest, next: number): string {
   const step = request.steps[next - 1];
   if (step === undefined) throw new AppError('INVALID_REQUEST');
   const directions = (['out', 'in'] as const).flatMap((direction) => {
     const types = [...new Set(step.branches.filter((branch: ExpandBranch) => branch.direction === direction).map((branch) => branch.type))];
     if (types.length === 0) return [];
     const relationship = `[:${typesOf(types)}]`;
-    return [`WITH n MATCH ${direction === 'out' ? `(n)-${relationship}->()` : `(n)<-${relationship}-()`} RETURN 1 AS hit`];
+    const shown = visibleNode('o', allowlist);
+    const other = shown.length === 0 ? '()' : '(o)';
+    return [`WITH n MATCH ${direction === 'out' ? `(n)-${relationship}->${other}` : `(n)<-${relationship}-${other}`}${where(shown)} RETURN 1 AS hit`];
   });
   return union(directions);
 }
@@ -136,7 +138,7 @@ function stopCondition(request: PatternRequest, type: string): string {
 
 /** The anchor: the first node by element ID of the anchor's type with the stable ID. */
 function anchorLineOf(allowlist: SourceAllowlist, request: PatternRequest): string {
-  return `MATCH (a:${labelOf(allowlist, request.anchor)}) USING INDEX SEEK a:${labelOf(allowlist, request.anchor)}(${stableIdOf(allowlist, request.anchor)}) WHERE a.${stableIdOf(allowlist, request.anchor)} IN [$stableId, $stableInteger] WITH a ORDER BY elementId(a) LIMIT 1`;
+  return `MATCH (a:${labelOf(allowlist, request.anchor)}) USING INDEX SEEK a:${labelOf(allowlist, request.anchor)}(${stableIdOf(allowlist, request.anchor)}) WHERE a.${stableIdOf(allowlist, request.anchor)} IN [$stableId, $stableInteger]${andVisible('a', allowlist)} WITH a ORDER BY elementId(a) LIMIT 1`;
 }
 
 const firstHop = (allowlist: SourceAllowlist, request: PatternRequest): string =>
@@ -147,7 +149,7 @@ function checkBefore(allowlist: SourceAllowlist, request: PatternRequest, index:
   const previous = request.steps[index - 2];
   if (previous === undefined) throw new AppError('INVALID_REQUEST');
   const frontier = `f${index - 1}`;
-  return `CALL { WITH ${frontier} UNWIND ${frontier} AS e WITH DISTINCT e.n${index - 1} AS n CALL { WITH n CALL { ${degreeRead(request, index)} } WITH hit LIMIT $countCap + 1 RETURN count(*) AS degree } ${request.steps[index - 1]?.fan === undefined ? '' : `${fannedRead(allowlist, request, index, 'n')} `}WITH collect({n: n, degree: degree, ${request.steps[index - 1]?.fan === undefined ? '' : 'fanned: fanned, '}stopped: ${stopCondition(request, previous.arrivesAt)}}) AS checked RETURN [c IN checked WHERE c.degree > $countCap | c.n] AS heavy${index}, [c IN checked WHERE c.degree <= $countCap AND NOT c.stopped${request.steps[index - 1]?.fan === undefined ? '' : ` AND c.fanned >= $steps[${index - 1}].fan.atLeast`} | c.n] AS mids${index}, any(c IN checked WHERE c.stopped) AS stopped${index} }`;
+  return `CALL { WITH ${frontier} UNWIND ${frontier} AS e WITH DISTINCT e.n${index - 1} AS n CALL { WITH n CALL { ${degreeRead(allowlist, request, index)} } WITH hit LIMIT $countCap + 1 RETURN count(*) AS degree } ${request.steps[index - 1]?.fan === undefined ? '' : `${fannedRead(allowlist, request, index, 'n')} `}WITH collect({n: n, degree: degree, ${request.steps[index - 1]?.fan === undefined ? '' : 'fanned: fanned, '}stopped: ${stopCondition(request, previous.arrivesAt)}}) AS checked RETURN [c IN checked WHERE c.degree > $countCap | c.n] AS heavy${index}, [c IN checked WHERE c.degree <= $countCap AND NOT c.stopped${request.steps[index - 1]?.fan === undefined ? '' : ` AND c.fanned >= $steps[${index - 1}].fan.atLeast`} | c.n] AS mids${index}, any(c IN checked WHERE c.stopped) AS stopped${index} }`;
 }
 
 /** The part of a later step that is the same for the run and the count: the frontier of the previous step, kept to the nodes its check let through, and the step's own read from each. */

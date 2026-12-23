@@ -56,9 +56,14 @@ describe('opening an entity of one source with another source configured', () =>
     await app.close();
   });
 
-  it('refuses a request that names one source and a reference that names the other, before any read or write', async () => {
+  it.each([
+    ['a reference that names the other', { sourceId: 'south', entityType: 'widget', stableId: 'W-1' }],
+    ['a value of the other', { sourceId: 'south', entityType: 'widget', value: 'W-1' }],
+    ['a reference that names one that is not configured', { sourceId: 'nowhere', entityType: 'widget', stableId: 'W-1' }],
+    ['a value of one that is not configured', { sourceId: 'nowhere', entityType: 'widget', value: 'W-1' }],
+  ])('refuses a request that names one source and %s, before any read or write', async (_name, entity) => {
     const { app, store, executor, post } = await started();
-    const response = await post({ sourceId: 'north', entity: { sourceId: 'south', entityType: 'widget', stableId: 'W-1' } });
+    const response = await post({ sourceId: 'north', entity });
     expect(response.statusCode).toBe(400);
     expect(response.json().error.code).toBe('SOURCE_MISMATCH');
     expect(executor.calls).toEqual([]);
@@ -99,6 +104,23 @@ describe('opening an entity of one source with another source configured', () =>
     expect(again.statusCode).toBe(200);
     expect(openInvestigationResponseSchema.parse(again.json())).toMatchObject({ created: false, investigation: { id: second.investigation.id } });
     expect(store.investigations).toHaveLength(2);
+    await app.close();
+  });
+});
+
+describe('a typed value of another source', () => {
+  const keyed = [...entities, { type: 'contact', label: 'Contact', stable_id: 'number', pii: [{ property: 'number', class: 'phone' }] }];
+  const both = parseMapping(fileOf(north, { ...south, entities: keyed }), 'neburyx.yaml');
+
+  it.each([
+    ['a keyed type', 'contact'],
+    ['a type that is not keyed', 'widget'],
+    ['a type that source does not declare', 'unheard-of'],
+  ])('is refused as a mismatch for %s, masked or not', async (_name, entityType) => {
+    const { app, executor, post } = await started(undefined, both);
+    const answers = await Promise.all([false, true].map((mask) => post({ sourceId: 'north', mask, entity: { sourceId: 'south', entityType, value: '+1-212-555-0100' } })));
+    expect(answers.map((response) => [response.statusCode, response.json().error.code])).toEqual([[400, 'SOURCE_MISMATCH'], [400, 'SOURCE_MISMATCH']]);
+    expect(executor.calls).toEqual([]);
     await app.close();
   });
 });

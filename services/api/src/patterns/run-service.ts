@@ -1,6 +1,5 @@
 import { patternDefinitionSchema, withinMinutesOf, type Count, type PatternRunResponse } from '@neburyx/contracts';
 import { AppError } from '../errors.js';
-import { liveAllowlists } from '../gate/live-allowlists.js';
 import { isNormalizedPattern } from '../gate/normalize/pattern.js';
 import { patternTemplate } from '../gate/templates/pattern.js';
 import { patternNoticesOf, patternCountQualityOf } from '../gate/templates/pattern-notices.js';
@@ -10,7 +9,6 @@ import { continueLimitOf, gateRun, probeEstimateOf } from '../graph/template-run
 import { defaultTemplateProbes, type TemplateProbe } from '../graph/template-probes.js';
 import { expandWindowInstantsOf } from '../graph/expand-window.js';
 import type { SourceAccess } from '../investigations/source-access.js';
-import type { MappingModel } from '../mapping/model.js';
 import type { Principal } from '../seams/seams.js';
 import { validatePattern } from './validate.js';
 
@@ -41,16 +39,13 @@ export interface PatternRunService {
  * the run, one gate call of the `pattern` template. A relative window is read as whole UTC days (as an expansion's is), so that the window, which the cursor of every page binds, is the same for every request of one UTC day. A
  * request with a cursor reads no estimate and is never a heavy stop; the count of its page is a lower bound, never exact, because the total is not known. The answer's count is labelled by what the read did, and its notices are the ones the preview and the compiler follow.
  */
-export function createPatternRunService(deps: { readonly gate: Gate; readonly mapping: MappingModel; readonly access: SourceAccess; readonly now?: () => Date; readonly probes?: ReadonlyMap<string, TemplateProbe> }): PatternRunService {
-  const allowlists = liveAllowlists(deps.mapping);
+export function createPatternRunService(deps: { readonly gate: Gate; readonly access: SourceAccess; readonly now?: () => Date; readonly probes?: ReadonlyMap<string, TemplateProbe> }): PatternRunService {
   const now = deps.now ?? (() => new Date());
   const probes = deps.probes ?? defaultTemplateProbes();
   return {
     async run(call) {
-      await deps.access.require({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: patternTemplate.auditAction, rate: 'count' });
-      const source = deps.mapping.sources.find((candidate) => candidate.id === call.sourceId);
-      const allowlist = allowlists.get(call.sourceId);
-      if (source === undefined || allowlist === undefined) throw new AppError('NOT_FOUND');
+      const { view } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: patternTemplate.auditAction, rate: 'count' });
+      const { source, allowlist } = view;
       const claimed = typeof call.definition === 'object' && call.definition !== null && 'anchorType' in call.definition ? call.definition.anchorType : undefined;
       if (typeof claimed === 'string' && claimed !== call.anchor.entityType) throw new AppError('INVALID_REQUEST');
       const problems = validatePattern(call.definition, source, { mask: call.mask });

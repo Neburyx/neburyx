@@ -167,7 +167,7 @@ describe('every entry point asks the one resolver', () => {
 
   it('the index reader of the gate', async () => {
     const parts = testSourceGate(mapping, { seams: { ...communitySeams(), policy: broken } });
-    expect(await parts.indexes.read({ traceId: 't', principal: signedIn, sourceId: 'demo' })).toBe('unverified');
+    expect(await parts.indexes.read({ traceId: 't', principal: signedIn, sourceId: 'demo' })).toBeUndefined();
     expect(parts.executor.calls).toEqual([]);
   });
 

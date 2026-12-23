@@ -17,8 +17,8 @@ import { createNeo4jExecutor, type Neo4jExecutor } from '../sources/executor.js'
 import { prepareParameters } from '../sources/parameters.js';
 import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS } from '../testing/gate.js';
 import { envFor, NEO4J_SERIES, runAdmin, runAll, sourceFor, startNeo4j, type RunningNeo4j } from '../testing/neo4j-server.js';
-import { communityAccess } from '../testing/source-access.js';
 import { createReadRefsService } from './read-refs-service.js';
+import { communityAccess } from '../testing/source-access.js';
 
 /**
  * The reads of many references in one statement, against a real source: each answers what the single read answers for the same reference, for found, missing, duplicate, integer-valued and masked
@@ -81,7 +81,7 @@ afterAll(async () => {
 
 function service() {
   const mapping = { sources: [source()] };
-  return createReadRefsService({ gate: rig.gate, mapping, access: communityAccess(mapping), audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } });
+  return createReadRefsService({ gate: rig.gate, access: communityAccess(mapping), audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } });
 }
 
 const read = (request: { readonly entities?: unknown[]; readonly edges?: unknown[]; readonly mask?: boolean }) =>

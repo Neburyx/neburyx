@@ -148,7 +148,7 @@ describe('the saved patterns offered to Ask', () => {
   });
 
   it('answers NOT_FOUND, and reads no pattern, for a source the caller may not read and for a source that is not configured', async () => {
-    const denying: SourceAccess = { require: () => Promise.reject(new AppError('NOT_FOUND')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') };
+    const denying: SourceAccess = { require: () => Promise.reject(new AppError('NOT_FOUND')), requireView: () => Promise.reject(new Error('no view is asked for here')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') };
     const denied = rig(denying);
     await denied.save();
     expect((await failureOf(denied.list(OWNER)))?.code).toBe('NOT_FOUND');
@@ -218,7 +218,7 @@ describe('the saved patterns offered to Ask', () => {
     });
 
     it('answers NOT_FOUND for a source the caller may not read or that is not configured', async () => {
-      const denying: SourceAccess = { require: () => Promise.reject(new AppError('NOT_FOUND')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') };
+      const denying: SourceAccess = { require: () => Promise.reject(new AppError('NOT_FOUND')), requireView: () => Promise.reject(new Error('no view is asked for here')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') };
       const denied = rig(denying);
       const row = await denied.save();
       expect((await failureOf(denied.find(OWNER, row.id)))?.code).toBe('NOT_FOUND');

@@ -45,7 +45,7 @@ describe.each(PACKS)(`the type-ahead search of the %s pack on ${NEO4J_SERIES}`, 
     return found;
   }
   const typeahead = (text: string, mask = false) =>
-    createSearchService({ gate: current().gate.gate, indexes: current().gate.indexes, mapping: { sources: [current().target.source] }, access: communityAccess({ sources: [current().target.source] }) }).search({
+    createSearchService({ gate: current().gate.gate, indexes: current().gate.indexes, access: communityAccess({ sources: [current().target.source] }) }).search({
       traceId: 'tr-typeahead-demo',
       principal: LOCAL_PRINCIPAL,
       sourceId: current().target.source.id,

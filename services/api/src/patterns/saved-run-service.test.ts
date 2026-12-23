@@ -12,7 +12,9 @@ import { TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
 import { LINKED_PRESET, linkedRow } from '../testing/linked-entities-fixtures.js';
 import { memoryPatterns, type MemoryPatterns } from '../testing/memory-patterns.js';
 import { PATTERN_ENTITIES, PATTERN_RELATIONSHIPS, oneStepRow } from '../testing/pattern-fixtures.js';
+import { restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
 import { definitionRow, presetRow, savedMappingOf } from '../testing/saved-pattern-fixtures.js';
+import { SHARED_PRESET } from '../testing/shared-attribute-fixtures.js';
 import { previewOrProblems } from './preview.js';
 import { onlineIndexesOf, schemaAnswer, withSchema } from '../testing/search-fixtures.js';
 import { testSourceGate } from '../testing/source-gate.js';
@@ -34,6 +36,8 @@ interface Options {
   readonly deny?: boolean;
   readonly failRecord?: boolean;
   readonly patternRows?: readonly Record<string, unknown>[];
+  /** What the owner's decision restricts, as only a test policy does. */
+  readonly hidden?: Hidden;
 }
 
 let named = 0;
@@ -47,11 +51,15 @@ function rig(options: Options = {}) {
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), answer));
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
-  const seams = { ...defaults, audit: { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) }, readAudit: { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) }, ...(options.deny === true ? { policy: { authorizeSource: () => Promise.resolve({ allowed: false as const, reason: 'no' }) } } : {}) };
-  const parts = testSourceGate(mapping, { executor, seams: { policy: seams.policy, coordinator: defaults.coordinator, audit: seams.audit, readAudit: seams.readAudit } });
-  const real = createSourceAccess({ mapping, seams, logger: { warn: () => undefined } });
+  const restricted = options.hidden === undefined ? {} : { policy: restrictingPolicy({ [OWNER.id]: options.hidden }) };
+  const seams = { ...defaults, ...restricted, audit: { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) }, readAudit: { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) }, ...(options.deny === true ? { policy: { authorizeSource: () => Promise.resolve({ allowed: false as const, reason: 'no' }) } } : {}) };
+  const declaredTypesOf = () => ({ entityTypes: new Set(source.entities.map((entity) => entity.type)), relationshipTypes: new Set(source.relationships.map((row) => row.type)) });
+  const parts = testSourceGate(mapping, { executor, seams: { policy: seams.policy, coordinator: defaults.coordinator, audit: seams.audit, readAudit: seams.readAudit }, declaredTypesOf });
+  const real = createSourceAccess({ mapping, seams, declaredTypesOf, logger: { warn: () => undefined } });
   const counted = { requests: 0 };
   const access: SourceAccess = {
+    requireView: (call) => (call.rate === 'count' && (counted.requests += 1), real.requireView(call)),
+    refuseHidden: () => Promise.reject(new Error('nothing is hidden here')),
     require: (call) => (call.rate === 'count' && (counted.requests += 1), real.require(call)),
     admit: (call) => ((counted.requests += 1), real.admit(call)),
     readable: (call) => real.readable(call),
@@ -59,7 +67,7 @@ function rig(options: Options = {}) {
     sourceVersion: (call) => real.sourceVersion(call),
   };
   const probes = options.probes ?? new Map<string, TemplateProbe>();
-  const patternRuns = createPatternRunService({ gate: parts.gate, mapping, access, now: () => NOW, probes });
+  const patternRuns = createPatternRunService({ gate: parts.gate, access, now: () => NOW, probes });
   const templateRuns = createTemplateRunService({ gate: parts.gate, mapping, access, now: () => NOW, probes });
   const patterns: MemoryPatterns = memoryPatterns();
   const store: Pick<PatternStore, 'readRunnablePattern' | 'recordPatternRun'> = options.failRecord === true ? { readRunnablePattern: patterns.readRunnablePattern, recordPatternRun: () => Promise.reject(new Error('the store is down')) } : patterns;
@@ -86,6 +94,41 @@ const failureOf = async (promise: Promise<unknown>): Promise<AppError | undefine
     return error instanceof AppError ? error : undefined;
   }
 };
+
+describe('a saved pattern run by a person a type is hidden from', () => {
+  const overShops = { anchorType: 'maker', steps: [{ relationshipTypes: ['USES_TOOL'], direction: 'out', arrivesAt: 'tool' }, { relationshipTypes: ['STOCKED_AT'], direction: 'out', arrivesAt: 'shop' }] };
+  const cypherOf = (parts: ReturnType<typeof rig>, templateId: string) => parts.calls(templateId).map((call) => call.cypher).join('\n');
+
+  it.each([
+    ['a definition', { definition: overShops }, { entityTypes: ['shop'] }],
+    ['a preset', { kind: 'preset-run' as const, presetId: SHARED_PRESET.id, templateId: 'shared-attribute', templateVersion: 1, params: {}, definition: null }, { entityTypes: ['tool'] }],
+  ])('says %s that names a hidden type is unavailable and reads nothing', async (_name, saved, hidden) => {
+    const [parts, free] = [rig({ hidden }), rig()];
+    expect(await parts.saveRun(await parts.save(saved))).toMatchObject({ status: 'unavailable' });
+    expect(parts.executor.calls).toEqual([]);
+    // the same pattern reads the source for a person nothing is hidden from
+    await free.saveRun(await free.save(saved)).catch(() => undefined);
+    expect(free.executor.calls).not.toEqual([]);
+  });
+
+  it('runs a definition of visible types, its next page and a continued run, each refusing the hidden label', async () => {
+    const parts = rig({ hidden: { entityTypes: ['shop'] }, patternRows: [oneStepRow('W-1', 'W-2'), oneStepRow('W-1', 'W-3'), oneStepRow('W-1', 'W-4')] });
+    const row = await parts.save();
+    const first = await parts.saveRun(row, { limit: 2 });
+    if (first.status !== 'ok' || !('nextCursor' in first) || first.nextCursor === undefined) throw new Error('the first page has no next one');
+    expect(await parts.saveRun(row, { limit: 2, cursor: first.nextCursor })).toMatchObject({ status: 'ok' });
+    expect(await parts.saveRun(row, { continue: true })).toMatchObject({ status: 'ok' });
+    const statements = parts.calls('pattern').map((call) => call.cypher);
+    expect(statements).toHaveLength(3);
+    for (const cypher of statements) expect(cypher).toContain('NOT n1:`Shop`');
+  });
+
+  it('runs a preset of visible types, refusing the hidden label', async () => {
+    const parts = rig({ hidden: { entityTypes: ['shop'] } });
+    expect(await parts.saveRun(await parts.save(preset()))).toMatchObject({ status: 'ok' });
+    expect(cypherOf(parts, 'linked-entities')).toMatch(/AND NOT \w+:`Shop`/);
+  });
+});
 
 describe('finding the pattern to run', () => {
   it('finds the caller’s own pattern and a shared one, and answers NOT_FOUND for another person’s private pattern, an unknown id and an id that is not a uuid', async () => {

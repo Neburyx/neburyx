@@ -4,7 +4,7 @@ import type { ErrorCode } from '@neburyx/contracts';
 
 export const FALLBACK_AUDIT_ACTION = 'gate.read';
 
-const REFUSED_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['INVALID_REQUEST', 'QUERY_BUDGET_EXCEEDED', 'SOURCE_MISMATCH', 'NOT_FOUND', 'CURSOR_INVALIDATED']);
+const REFUSED_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['INVALID_REQUEST', 'QUERY_BUDGET_EXCEEDED', 'SOURCE_MISMATCH', 'NOT_FOUND', 'CURSOR_INVALIDATED', 'CONFLICT']);
 
 /** A read the gate refused for its indexes made no data read: it is a refusal, not a failure of the source. */
 const INDEX_REFUSALS: ReadonlySet<ErrorReason> = new Set<ErrorReason>(['index-unavailable', 'index-building', 'index-failed', 'index-list-unreadable']);

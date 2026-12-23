@@ -43,7 +43,7 @@ afterAll(async () => {
 
 function read(request: Partial<ReadRefsRequest>) {
   const mapping = { sources: [source()] };
-  const service = createReadRefsService({ gate: parts.gate, mapping, access: communityAccess(mapping), audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } });
+  const service = createReadRefsService({ gate: parts.gate, access: communityAccess(mapping), audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } });
   return service.read({ traceId: 'tr-refs', principal: LOCAL_PRINCIPAL, request: { sourceId: 'graph', entities: [], edges: [], aggregates: [], derived: [], ...request } });
 }
 

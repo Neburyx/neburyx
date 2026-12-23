@@ -1,6 +1,7 @@
 import { AppError, RequestCancelled } from '../errors.js';
 import { currentReadOrigin } from '../seams/read-origin.js';
 import type { Coordinator, ReadLease, ReadOutcome } from '../seams/seams.js';
+import { holdsHidden } from './hidden.js';
 import { exhaustive } from './exhaustive.js';
 import type { ExecuteOutcome, ReadContext, ReadExecutor } from './executor.js';
 import { checkWorkPerson, personOfRead } from '../seams/work-person.js';
@@ -178,6 +179,10 @@ export async function executeRead(
       if (closed !== undefined) shared.closings.push(closed);
       shared.outcome = shared.outcome === undefined || WORSE[ended] > WORSE[shared.outcome] ? ended : shared.outcome;
     } else await releaseWhenClosed(lease, closed === undefined ? [] : [closed], deps.logger, ended);
+  }
+  if ((outcome.status === 'rows' || outcome.status === 'timeout') && holdsHidden(outcome.rows ?? [], context.model.hidden)) {
+    deps.logger.warn({ event: 'gate.hidden_record', templateId: template.id }, 'gate read returned a record its statement should have left out');
+    throw new AppError('INTERNAL_ERROR');
   }
   switch (outcome.status) {
     case 'timeout':

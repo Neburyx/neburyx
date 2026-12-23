@@ -6,7 +6,7 @@ import type { EdgeReader } from '../edges/edge-reader.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import { buildLinkAddress } from '../mapping/link-address.js';
-import { isKeyed, type MappingModel } from '../mapping/model.js';
+import { isKeyed, type SourceModel } from '../mapping/model.js';
 import type { ReferenceKeys } from '../reference/keys.js';
 import { readToken } from '../reference/token.js';
 import type { AuditEvent, AuditResult, AuditSink, Principal } from '../seams/seams.js';
@@ -30,7 +30,6 @@ export interface SourceLinkService {
 }
 
 interface Deps {
-  readonly mapping: MappingModel;
   readonly access: SourceAccess;
   readonly entities: EntityReader;
   readonly edges: EdgeReader;
@@ -80,10 +79,9 @@ export function createSourceLinkService(deps: Deps): SourceLinkService {
     }
   }
 
-  async function entityAddress(request: SourceLinkRequest, ref: Extract<SourceLinkRef, { form: 'entity' }>['ref']): Promise<string> {
-    const source = deps.mapping.sources.find((candidate) => candidate.id === ref.sourceId);
-    const entity = source?.entities.find((candidate) => candidate.type === ref.entityType);
-    if (source === undefined || entity?.link === undefined) throw refused();
+  async function entityAddress(request: SourceLinkRequest, source: SourceModel, ref: Extract<SourceLinkRef, { form: 'entity' }>['ref']): Promise<string> {
+    const entity = source.entities.find((candidate) => candidate.type === ref.entityType);
+    if (entity?.link === undefined) throw refused();
     const keyed = isKeyed(entity);
     if (keyed && (request.mask || entity.link.carriesValue !== true)) throw refused();
     const node = await deps.entities.read({ traceId: request.traceId, principal: request.principal, sourceId: ref.sourceId, entityType: ref.entityType, stableId: ref.stableId, mask: request.mask, ...(request.signal === undefined ? {} : { signal: request.signal }) });
@@ -94,8 +92,8 @@ export function createSourceLinkService(deps: Deps): SourceLinkService {
     return address;
   }
 
-  async function recordAddress(request: SourceLinkRequest, ref: Extract<SourceLinkRef, { form: 'stored' }>['ref'], record: string): Promise<string> {
-    const row = deps.mapping.sources.find((source) => source.id === ref.sourceId)?.relationships.find((candidate) => candidate.type === ref.type && candidate.from === ref.from && candidate.to === ref.to);
+  async function recordAddress(request: SourceLinkRequest, source: SourceModel, ref: Extract<SourceLinkRef, { form: 'stored' }>['ref'], record: string): Promise<string> {
+    const row = source.relationships.find((candidate) => candidate.type === ref.type && candidate.from === ref.from && candidate.to === ref.to);
     if (row?.evidenceLink === undefined) throw refused();
     const detail = await deps.edges.read({ traceId: request.traceId, principal: request.principal, ref, mask: request.mask, ...(request.signal === undefined ? {} : { signal: request.signal }) });
     if (detail.evidence.status !== 'available') throw refused();
@@ -110,11 +108,11 @@ export function createSourceLinkService(deps: Deps): SourceLinkService {
       const { link } = request;
       const sourceId = link.ref.sourceId;
       const detail: AuditEvent['detail'] = { target: link.form === 'entity' ? 'entity' : 'evidence', type: link.form === 'entity' ? link.ref.entityType : link.ref.type };
-      await deps.access.require({ traceId: request.traceId, principal: request.principal, sourceId, auditAction: SOURCE_LINK_AUDIT_ACTION, rate: 'count' });
+      const { view } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId, auditAction: SOURCE_LINK_AUDIT_ACTION, rate: 'count' });
       let address: string;
       try {
         if (isNotAClick(request.headers)) throw refused();
-        address = link.form === 'entity' ? await entityAddress(request, link.ref) : await recordAddress(request, link.ref, request.record ?? '');
+        address = link.form === 'entity' ? await entityAddress(request, view.source, link.ref) : await recordAddress(request, view.source, link.ref, request.record ?? '');
       } catch (error) {
         await recordFailure(request, error, sourceId, detail);
         throw error;

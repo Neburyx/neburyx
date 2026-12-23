@@ -216,6 +216,9 @@ describe('a cached preview and the decision it was read under', () => {
   const grant = (viewSensitive: boolean): Grants => [{ sourceId: 'alpha', viewSensitive }];
   const personOf = (over: Partial<Principal> = {}): Principal => ({ ...LOCAL_PRINCIPAL, role: 'administrator', grantsVersion: 1, grants: grant(true), ...over });
 
+  /** One count for each column the statement returns, which are fewer for a person a type is hidden from. */
+  const countsAskedFor = (cypher: string) => Object.fromEntries([...cypher.matchAll(/AS (c\d+)/g)].map(([, name], index) => [String(name), index + 1]));
+
   async function underRoles(options: { readonly policy?: PolicyProvider; readonly declaredTypesOf?: DeclaredTypesOf } = {}) {
     const [source] = mapping.sources;
     if (source === undefined) throw new Error('the mapping has no source');
@@ -223,7 +226,7 @@ describe('a cached preview and the decision it was read under', () => {
     record.observe(CHECK);
     const who = { person: personOf() };
     const seams: Seams = { ...communitySeams(), policy: options.policy ?? createRolePolicy(), principals: { resolve: () => Promise.resolve(who.person) } };
-    const executor = new TestExecutor(withOnlineIndexes(source, (): Promise<ExecuteOutcome> => Promise.resolve({ status: 'rows', rows: [{ c0: 1, c1: 2, c2: 3 }] })));
+    const executor = new TestExecutor(withOnlineIndexes(source, (call): Promise<ExecuteOutcome> => Promise.resolve({ status: 'rows', rows: [countsAskedFor(call.cypher)] })));
     const parts = testSourceGate(mapping, { executor, seams, declaredTypesOf: options.declaredTypesOf });
     const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, degreeVerdicts: record, declaredTypesOf: options.declaredTypesOf });
     const reads = () => executor.calls.filter((call) => call.templateId.startsWith('degree-preview')).length;
@@ -282,6 +285,28 @@ describe('a cached preview and the decision it was read under', () => {
     expect(await preview()).toBe(200);
     expect(reads()).toBe(2);
     expect(await uncounted()).toBe(1);
+    await app.close();
+  });
+
+  it('serves no kept answer to a view that restricts a type, even when the next decision the request asks for does not', async () => {
+    const roles = createRolePolicy();
+    let restrictNext = false;
+    const changing: PolicyProvider = {
+      ...roles,
+      decideSource: async (asked) => {
+        const decision = (await roles.decideSource?.(asked)) ?? communityDecision();
+        const restrict = restrictNext && decision.allowed;
+        restrictNext = false;
+        return restrict ? { ...decision, restrictedRelationshipTypes: ['KNOWS'] } : decision;
+      },
+    };
+    const { app, reads, preview } = await underRoles({ policy: changing, declaredTypesOf: () => ({ entityTypes: new Set(), relationshipTypes: new Set(['KNOWS']) }) });
+    expect(await preview()).toBe(200);
+    expect(await preview()).toBe(200);
+    expect(reads()).toBe(1);
+    restrictNext = true;
+    expect(await preview()).toBe(200);
+    expect(reads()).toBe(2);
     await app.close();
   });
 });

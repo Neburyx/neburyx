@@ -116,10 +116,10 @@ function rig(pack: Pack = packA): Rig {
   const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: () => clock.now, referenceKeys: TEST_REFERENCE_KEYS });
   const access = createSourceAccess({ mapping, seams, logger: { warn: () => undefined } });
   const entitiesReader = createEntityReader({ gate: parts.gate, mapping, access });
-  const expansions = createExpandService({ gate: parts.gate, mapping, access, entities: entitiesReader, rankedReads: { check: () => Promise.resolve() }, now: () => new Date(clock.now) });
-  const searching = createSearchService({ gate: parts.gate, mapping, access, indexes: parts.indexes, references: TEST_REFERENCE_KEYS, clock: () => clock.now });
+  const expansions = createExpandService({ gate: parts.gate, access, entities: entitiesReader, rankedReads: { check: () => Promise.resolve() }, now: () => new Date(clock.now) });
+  const searching = createSearchService({ gate: parts.gate, access, indexes: parts.indexes, references: TEST_REFERENCE_KEYS, clock: () => clock.now });
   const unused = { run: () => Promise.reject(new Error('not used by a resume')) } as never;
-  const factory = createAskRunnerFactory({ templateRuns: unused, entities: unused, degrees: unused, expansions, derivedNeighbors: unused, edges: unused, searching, paths: unused, savedRuns: unused, fileQueries: unused, mapping });
+  const factory = createAskRunnerFactory({ templateRuns: unused, entities: unused, degrees: unused, expansions, derivedNeighbors: unused, edges: unused, searching, paths: unused, savedRuns: unused, fileQueries: unused, mapping, views: unused });
   return {
     executor,
     hold,
@@ -462,7 +462,7 @@ describe('a second pack with other names', () => {
 describe('a set of services that cannot read the next page of a search group', () => {
   it('has no resume at all, so the runner never offers one it cannot answer', () => {
     const unused = { run: () => Promise.reject(new Error('not used')) } as never;
-    const factory = createAskRunnerFactory({ templateRuns: unused, entities: unused, degrees: unused, expansions: unused, derivedNeighbors: unused, edges: unused, searching: { search: () => Promise.reject(new Error('not used')) }, paths: unused, savedRuns: unused, fileQueries: unused, mapping });
+    const factory = createAskRunnerFactory({ templateRuns: unused, entities: unused, degrees: unused, expansions: unused, derivedNeighbors: unused, edges: unused, searching: { search: () => Promise.reject(new Error('not used')) }, paths: unused, savedRuns: unused, fileQueries: unused, mapping, views: unused });
     expect(factory({ principal: LOCAL_PRINCIPAL, traceId: 't' })({ sourceId: 'demo', mask: false }).resume).toBeUndefined();
   });
 });

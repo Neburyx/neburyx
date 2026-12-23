@@ -34,7 +34,6 @@ async function open(node: GraphNode, mask = false, value = 'ID-1') {
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
   const service = createSourceLinkService({
-    mapping,
     access: createSourceAccess({ mapping, seams: defaults, logger: { warn: () => undefined } }),
     entities: { read: () => Promise.resolve(node) },
     edges: { read: noEdgeRead },

@@ -1,12 +1,10 @@
 import type { Count, GraphEdge, GraphNode, PathsRequest, PathsResponse } from '@neburyx/contracts';
 import { AppError } from '../errors.js';
-import { liveAllowlists } from '../gate/live-allowlists.js';
 import { isNormalizedPaths, type FoundStep } from '../gate/normalize/shortest-paths.js';
 import { shortestPathsTemplate, SHORTEST_PATHS_ID } from '../gate/templates/shortest-paths.js';
 import { PATHS_MAX_HOPS } from '../gate/templates/shortest-paths-statement.js';
 import type { Gate, GateRequest, Params } from '../gate/types.js';
 import type { SourceAccess } from '../investigations/source-access.js';
-import type { MappingModel } from '../mapping/model.js';
 import type { Principal } from '../seams/seams.js';
 import { defaultTemplateProbes, type TemplateProbe } from './template-probes.js';
 import { continueLimitOf, gateRun, probeEstimateOf } from './template-run-service.js';
@@ -38,16 +36,14 @@ function shownBy(paths: readonly (readonly FoundStep[])[], nodes: readonly Graph
   return { nodes: nodes.filter((node) => refs.has(keyOf(node.ref))), edges: edges.filter(walked) };
 }
 
-export function createPathsService(deps: { readonly gate: Gate; readonly mapping: MappingModel; readonly access: SourceAccess; readonly now?: () => Date; readonly probes?: ReadonlyMap<string, TemplateProbe> }): PathsService {
+export function createPathsService(deps: { readonly gate: Gate; readonly access: SourceAccess; readonly now?: () => Date; readonly probes?: ReadonlyMap<string, TemplateProbe> }): PathsService {
   const probe = (deps.probes ?? defaultTemplateProbes()).get(SHORTEST_PATHS_ID);
-  const allowlists = liveAllowlists(deps.mapping);
   const now = deps.now ?? (() => new Date());
   return {
     async find(request) {
       const started = now().getTime();
-      await deps.access.require({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: shortestPathsTemplate.auditAction, rate: 'count' });
-      const [allowlist, source] = [allowlists.get(request.sourceId), deps.mapping.sources.find((candidate) => candidate.id === request.sourceId)];
-      if (allowlist === undefined || source === undefined) throw new AppError('NOT_FOUND');
+      const { view } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: shortestPathsTemplate.auditAction, rate: 'count' });
+      const { source, allowlist } = view;
       const ends = [request.from, request.to].map((end) => ({ sourceId: request.sourceId, entityType: end.entityType, stableId: end.stableId }));
       // a request beyond the bounds is refused by the run's own gate call before anything is read, so no estimate is read for it, and a continue does not shrink it into range
       const beyondBounds = request.maxHops > Math.min(PATHS_MAX_HOPS, source.budgets.maxHops) || request.limit > source.budgets.pathResultsCap || request.limit > source.budgets.maxPage;

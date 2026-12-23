@@ -82,7 +82,7 @@ afterAll(async () => {
   await runAll([() => profiling?.executor.close(), () => rig?.close(), () => server?.stop()]);
 });
 
-const search = (text: string) => createSearchService({ gate: rig.gate, indexes: rig.indexes, mapping: { sources: [source()] }, access: communityAccess({ sources: [source()] }) }).search({ traceId: 'tr-evidence-seek', principal: LOCAL_PRINCIPAL, sourceId: 'graph', text, mask: false });
+const search = (text: string) => createSearchService({ gate: rig.gate, indexes: rig.indexes, access: communityAccess({ sources: [source()] }) }).search({ traceId: 'tr-evidence-seek', principal: LOCAL_PRINCIPAL, sourceId: 'graph', text, mask: false });
 
 describe(`the statement of the evidence read, planned on ${NEO4J_SERIES}`, () => {
   const targets = [
@@ -197,7 +197,7 @@ describe(`the hits of the evidence group, on ${NEO4J_SERIES}`, () => {
 });
 
 const more = (text: string, cursor: string) =>
-  createSearchService({ gate: rig.gate, indexes: rig.indexes, mapping: { sources: [source()] }, access: communityAccess({ sources: [source()] }) }).more({ traceId: 'tr-evidence-more', principal: LOCAL_PRINCIPAL, sourceId: 'graph', text, group: 'evidence', cursor, mask: false });
+  createSearchService({ gate: rig.gate, indexes: rig.indexes, access: communityAccess({ sources: [source()] }) }).more({ traceId: 'tr-evidence-more', principal: LOCAL_PRINCIPAL, sourceId: 'graph', text, group: 'evidence', cursor, mask: false });
 
 describe(`evidence on a relationship row with no stable ID, on ${NEO4J_SERIES}`, () => {
   it('is one aggregate with its members page by page, by element ID as text, none twice, a lower-bound member count while more remain', async () => {

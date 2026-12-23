@@ -12,6 +12,8 @@ interface SchemaReadKey {
   readonly traceId: string;
   readonly sourceId: string;
   readonly policyVersion: string;
+  /** The restriction the listing was made under, as `restrictionKeyOf` writes it: a listing is not shared between two. */
+  readonly view: string;
 }
 
 interface Entry {
@@ -68,7 +70,7 @@ export function createSchemaReadReuse(clock: Clock, reuseMs = SCHEMA_READ_REUSE_
   };
   return {
     async read(key, signal, read, events) {
-      const name = JSON.stringify([key.traceId, key.sourceId, key.policyVersion]);
+      const name = JSON.stringify([key.traceId, key.sourceId, key.policyVersion, key.view]);
       for (;;) {
         const now = clock();
         const found = memo.get(name);

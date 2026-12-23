@@ -43,6 +43,7 @@ export const CONFLICT_ENTRIES: Readonly<Record<ConflictReason, Omit<ErrorEntry, 
   'already-saved': { message: 'You already saved the checked list of this run.', retryable: false },
   'pack-binding-changed': { message: 'The source or its policy changed while this pack was being made, so no pack was kept. Make the pack again.', retryable: false },
   'pack-id-taken': { message: 'That evidence pack could not be stored. Try again.', retryable: true },
+  'read-access-changed': { message: 'Your access changed while this was being read. Try again.', retryable: true },
 };
 
 /** The sentence of each reason of `ACCESS_DENIED`; a changed access is never said in more than that. */
@@ -96,6 +97,7 @@ export const INVALID_REQUEST_ENTRIES: Readonly<Record<InvalidRequestReason, Omit
   'file-query-values': { message: 'The values of this question do not match its query.', retryable: false },
   'file-query-result': { message: 'This query returned something that cannot be drawn on the graph.', retryable: false },
   'file-query-masked': { message: 'This query uses personal data and cannot run while masking is on.', retryable: false },
+  'file-query-restricted': { message: 'This query cannot run with your access to this source.', retryable: false },
   'agent-source-mismatch': { message: 'The source named is not the source of this investigation.', retryable: false },
 };
 

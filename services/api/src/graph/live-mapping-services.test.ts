@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { AppError } from '../errors.js';
-import type { SourceAccess } from '../investigations/source-access.js';
 import { createLiveMapping } from '../mapping/live.js';
 import { parseMapping } from '../mapping/load.js';
 import { createPatternRunService } from '../patterns/run-service.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
+import { communityAccess } from '../testing/source-access.js';
 import { createDerivedNeighborsService } from './derived-neighbors-service.js';
 import { createExpandService } from './expand-service.js';
 import { createPathsService } from './paths-service.js';
@@ -12,7 +12,6 @@ import { createTemplateRunService } from './template-run-service.js';
 
 const MARKER = new Error('reached the gate');
 const gate = { run: () => Promise.reject(MARKER), runMany: () => Promise.reject(MARKER), fileQuery: () => Promise.reject(MARKER) };
-const access = { require: () => Promise.resolve(), admit: () => undefined, readable: () => Promise.resolve([]) } as unknown as SourceAccess;
 const entities = { read: () => Promise.reject(MARKER), readMany: () => Promise.reject(MARKER) } as never;
 const PRINCIPAL = { id: 'p', displayName: 'P', role: 'administrator' } as never;
 const before = () => parseMapping(fileOf(baseSource()), 'before.yaml');
@@ -30,7 +29,7 @@ async function codeOf(run: () => Promise<unknown>): Promise<string> {
 describe('the read services that hold a live mapping', () => {
   it('follow a replaced mapping: an entity type or a source the edit added is accepted by the service and reaches the gate, and before the edit it is refused', async () => {
     const live = createLiveMapping(before());
-    const common = { gate, mapping: live, access } as never;
+    const common = { gate, mapping: live, access: communityAccess(live) } as never;
     const expand = createExpandService({ ...(common as object), entities } as never);
     const derived = createDerivedNeighborsService({ ...(common as object), entities } as never);
     const paths = createPathsService(common);
@@ -48,7 +47,7 @@ describe('the read services that hold a live mapping', () => {
     const codes = async (sourceId: string, entityType: string) => Object.fromEntries(await Promise.all(names.map(async (name) => [name, await codeOf(call(sourceId, entityType)[name])])));
 
     // before the edit: the source it adds is not held, so all five refuse a read of it, and so do the two that check the entity type
-    expect(await codes('second', 'node_a')).toEqual({ expand: 'INVALID_REQUEST', derived: 'NOT_FOUND', paths: 'NOT_FOUND', templates: 'NOT_FOUND', patterns: 'NOT_FOUND' });
+    expect(await codes('second', 'node_a')).toEqual({ expand: 'NOT_FOUND', derived: 'NOT_FOUND', paths: 'NOT_FOUND', templates: 'NOT_FOUND', patterns: 'NOT_FOUND' });
     expect(await codeOf(call('demo', 'node_c').derived)).toBe('NOT_FOUND');
 
     live.replace(after());

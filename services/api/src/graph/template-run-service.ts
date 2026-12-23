@@ -1,6 +1,5 @@
 import { HEAVY_CONTINUE_LIMIT, linkedEntitiesParamsSchema, sharedAttributeParamsSchema, type Count, type TemplateRunNotice, type TemplateRunResponse } from '@neburyx/contracts';
 import { AppError } from '../errors.js';
-import { liveAllowlists } from '../gate/live-allowlists.js';
 import { isNormalizedLinked, type NormalizedLinked } from '../gate/normalize/linked-entities.js';
 import { isNormalizedShared } from '../gate/normalize/shared-attribute.js';
 import { LINKED_ENTITIES_ID, linkedEntitiesTemplate } from '../gate/templates/linked-entities.js';
@@ -154,7 +153,6 @@ async function heavyStopOf(gate: Gate, run: GateRequest, params: Params, probe: 
 }
 
 export function createTemplateRunService(deps: { readonly gate: Gate; readonly mapping: MappingModel; readonly access: SourceAccess; readonly now?: () => Date; readonly probes?: ReadonlyMap<string, TemplateProbe> }): TemplateRunService {
-  const allowlists = liveAllowlists(deps.mapping);
   const now = deps.now ?? (() => new Date());
   const probes = deps.probes ?? defaultTemplateProbes();
   function linkedResponseOf(item: unknown, page: GatePage, resolved: Resolved, params: Record<string, unknown>, allowlist: SourceAllowlist): TemplateRunResponse {
@@ -180,11 +178,12 @@ export function createTemplateRunService(deps: { readonly gate: Gate; readonly m
 
   return {
     async run(request) {
-      const source = deps.mapping.sources.find((candidate) => candidate.id === request.sourceId);
-      const resolved = source === undefined ? undefined : resolveId(source, request.id);
-      await deps.access.require({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: resolved?.auditAction ?? sharedAttributeTemplate.auditAction, rate: 'count' });
-      const allowlist = allowlists.get(request.sourceId);
-      if (source === undefined || allowlist === undefined || resolved === undefined) throw new AppError('NOT_FOUND');
+      const mapped = deps.mapping.sources.find((candidate) => candidate.id === request.sourceId);
+      const auditAction = (mapped === undefined ? undefined : resolveId(mapped, request.id))?.auditAction ?? sharedAttributeTemplate.auditAction;
+      const { view } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction, rate: 'count' });
+      const { source, allowlist } = view;
+      const resolved = resolveId(source, request.id);
+      if (resolved === undefined) throw new AppError('NOT_FOUND');
       const { params, limit: asked } = resolved.templateId === LINKED_ENTITIES_ID ? linkedEntitiesParamsOf(request.params, resolved.preset, allowlist, source, now()) : sharedAttributeParamsOf(request.params, resolved.preset, allowlist, source, now());
       const requested = typeof request.params['limit'] === 'number' ? asked : undefined;
       // a page above the source's `max_page` is refused by the run's own gate call before anything is read, so the estimate is not read first
@@ -207,7 +206,7 @@ export function createTemplateRunService(deps: { readonly gate: Gate; readonly m
       const matches = item.matches.filter((ref) => shown.has(`${ref.entityType}\u0000${ref.stableId}`));
       const cut = page.hasMore || item.bounded || anyDropped(item.dropped);
       const count: Count = { value: matches.length, quality: cut ? 'lowerBound' : 'exact', scope: SCOPE };
-      const mapped = sharedAttributeRequestOf(allowlist, params);
+      const run = sharedAttributeRequestOf(allowlist, params);
       return {
         status: 'ok',
         templateId: resolved.templateId,
@@ -217,7 +216,7 @@ export function createTemplateRunService(deps: { readonly gate: Gate; readonly m
         matchIds: matches,
         nodes: [...item.nodes],
         edges: [...item.edges],
-        notices: noticesOf(item, mapped),
+        notices: noticesOf(item, run),
         warnings: [...item.warnings],
       };
     },

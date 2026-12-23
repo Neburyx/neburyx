@@ -22,12 +22,13 @@ import type { GateParameter, Params, SourceAllowlist, Template } from './types.j
  * `@degreeCounts(kind)` writes the whole statement of a degree read for the entity type the parameter `kind` names (see `Template.degreeCounts`).
  * `@edgeLoad(type)` writes the whole statement of the read of one stored edge (see `Template.edgeLoad`).
  */
-const MARKER = /@(entity|relationship|stableId|searchBranches|facetProbes|degreeCounts|expandNeighbors|relatedContext|derivedRule|derivedSupport|sharedAttribute|linkedEntities|shortestPaths|pattern|edgeLoad|aggregateRead)\(([A-Za-z][A-Za-z0-9]*)\)/g;
+const MARKER = /@(entity|relationship|stableId|searchBranches|facetProbes|degreeCounts|expandNeighbors|relatedContext|derivedRule|derivedSupport|sharedAttribute|linkedEntities|shortestPaths|pattern|edgeLoad|aggregateRead|visible)\(([A-Za-z][A-Za-z0-9]*)\)/g;
 /**
  * The placeholders of a branch text: for a target of an entity type the label of the type and the property (`@label`, `@property`) and, in a search branch, the entity type of the target
  * (`@entityType`, written as the parameter `$branchEntityTypes[<branch position>]`); for a target of a relationship mapping row the relationship type, the labels of its two entity types and the property (`@type`, `@fromLabel`, `@toLabel`, `@property`).
+ * A branch also holds, after a condition of its `WHERE`, the conditions that refuse a hidden label on each node it reads (`@visible` for the node `n`, `@visibleFrom` and `@visibleTo` for the ends `a` and `b`).
  */
-export const BRANCH_MARKER = /@(label|property|entityType|type|fromLabel|toLabel)(?![A-Za-z0-9])/g;
+export const BRANCH_MARKER = /@(label|property|entityType|type|fromLabel|toLabel|visible|visibleFrom|visibleTo)(?![A-Za-z0-9])/g;
 /** A name that cannot sit inside backticks: one with a backtick, a backslash or a control character, such as `a`b`. */
 const UNQUOTABLE = /[`\\\u0000-\u001f\u007f]/;
 
@@ -42,15 +43,23 @@ export function quoteName(name: string): string {
   return `\`${name}\``;
 }
 
+/** The conditions that refuse a hidden label on one node of a statement, none when nothing is hidden. Every statement that reads a node writes them before the node can affect a choice, a count or a limit. */
+export const visibleNode = (variable: string, allowlist: Pick<SourceAllowlist, 'hidden'>): string[] => (allowlist.hidden?.labels ?? []).map((label) => `NOT ${variable}:${quoteName(label)}`);
+
+/** The conditions of `visibleNode` as they follow another condition of a `WHERE`; empty when nothing is hidden, so the statement is as it is for anyone. */
+export const andVisible = (variable: string, allowlist: Pick<SourceAllowlist, 'hidden'>): string => visibleNode(variable, allowlist).map((condition) => ` AND ${condition}`).join('');
+
+const BRANCH_NODES: Readonly<Record<string, string>> = { visible: 'n', visibleFrom: 'a', visibleTo: 'b' };
+
 /** The list parameter the gate fills with the entity type of each search branch, in branch order, from the validated targets; no request or template sets it. */
 export const BRANCH_ENTITY_TYPES = 'branchEntityTypes';
 
-export type MarkerKind = 'entity' | 'relationship' | 'stableId' | 'searchBranches' | 'facetProbes' | 'degreeCounts' | 'expandNeighbors' | 'relatedContext' | 'derivedRule' | 'derivedSupport' | 'sharedAttribute' | 'linkedEntities' | 'shortestPaths' | 'pattern' | 'edgeLoad' | 'aggregateRead';
+export type MarkerKind = 'entity' | 'relationship' | 'stableId' | 'searchBranches' | 'facetProbes' | 'degreeCounts' | 'expandNeighbors' | 'relatedContext' | 'derivedRule' | 'derivedSupport' | 'sharedAttribute' | 'linkedEntities' | 'shortestPaths' | 'pattern' | 'edgeLoad' | 'aggregateRead' | 'visible';
 
 export function markersOf(cypher: string): { readonly kind: MarkerKind; readonly name: string }[] {
   return [...cypher.matchAll(MARKER)].flatMap((match) => {
     const [, kind, name] = match;
-    return (kind === 'entity' || kind === 'relationship' || kind === 'stableId' || kind === 'searchBranches' || kind === 'facetProbes' || kind === 'degreeCounts' || kind === 'expandNeighbors' || kind === 'relatedContext' || kind === 'derivedRule' || kind === 'derivedSupport' || kind === 'sharedAttribute' || kind === 'linkedEntities' || kind === 'shortestPaths' || kind === 'pattern' || kind === 'edgeLoad' || kind === 'aggregateRead') && name !== undefined ? [{ kind, name }] : [];
+    return (kind === 'entity' || kind === 'relationship' || kind === 'stableId' || kind === 'searchBranches' || kind === 'facetProbes' || kind === 'degreeCounts' || kind === 'expandNeighbors' || kind === 'relatedContext' || kind === 'derivedRule' || kind === 'derivedSupport' || kind === 'sharedAttribute' || kind === 'linkedEntities' || kind === 'shortestPaths' || kind === 'pattern' || kind === 'edgeLoad' || kind === 'aggregateRead' || kind === 'visible') && name !== undefined ? [{ kind, name }] : [];
   });
 }
 
@@ -83,6 +92,8 @@ function entityBranchOf(target: { readonly entityType: string; readonly property
   const label = allowlist.entityLabels.get(target.entityType);
   if (label === undefined || (kind === 'search' ? allowlist.searchProperties : allowlist.referenceProperties).get(target.entityType)?.includes(target.property) !== true) throw new AppError('INVALID_REQUEST');
   return text.replace(BRANCH_MARKER, (_whole, placeholder: string) => {
+    const node = BRANCH_NODES[placeholder];
+    if (node !== undefined) return andVisible(node, allowlist);
     if (placeholder !== 'entityType') return quoteName(placeholder === 'label' ? label : target.property);
     if (position === undefined) throw new AppError('INTERNAL_ERROR');
     return `$${BRANCH_ENTITY_TYPES}[${position}]`;
@@ -96,7 +107,10 @@ function evidenceBranchOf(target: { readonly relationshipType: string; readonly 
   const toLabel = allowlist.entityLabels.get(target.to);
   if (row === undefined || fromLabel === undefined || toLabel === undefined || !row.properties.includes(target.property)) throw new AppError('INVALID_REQUEST');
   const names: Record<string, string> = { type: target.relationshipType, fromLabel, toLabel, property: target.property };
-  return text.replace(BRANCH_MARKER, (_whole, placeholder: string) => quoteName(names[placeholder] ?? ''));
+  return text.replace(BRANCH_MARKER, (_whole, placeholder: string) => {
+    const node = BRANCH_NODES[placeholder];
+    return node === undefined ? quoteName(names[placeholder] ?? '') : andVisible(node, allowlist);
+  });
 }
 
 /** The branches of a template that has them: one for each target, checked against the search allowlist, each name quoted by `quoteName`, joined by `UNION`; empty for a template without branches. */
@@ -195,7 +209,7 @@ function facetProbesOf(template: Template, params: Params, allowlist: SourceAllo
   return `${calls.join('\n')}\nRETURN ${list.data.map((_probe, index) => `c${index}`).join(', ')}`;
 }
 
-const ANCHOR = 'MATCH (n:@label) USING INDEX SEEK n:@label(@stableId) WHERE n.@stableId IN [$stableId, $stableInteger] WITH n ORDER BY elementId(n) LIMIT $limit + 1';
+const ANCHOR = 'MATCH (n:@label) USING INDEX SEEK n:@label(@stableId) WHERE n.@stableId IN [$stableId, $stableInteger]@andVisible WITH n ORDER BY elementId(n) LIMIT $limit + 1';
 
 /**
  * The statement of a degree read: the anchor lookup of the entity read (the node found by its label and `stable_id` property, the first by element ID, one row more than asked for to learn whether another
@@ -209,15 +223,22 @@ function degreeCountsOf(template: Template, params: Params, allowlist: SourceAll
   const label = typeof entityType === 'string' ? allowlist.entityLabels.get(entityType) : undefined;
   const stableId = typeof entityType === 'string' ? allowlist.stableIds.get(entityType) : undefined;
   if (typeof entityType !== 'string' || label === undefined || stableId === undefined) throw new AppError('INVALID_REQUEST');
+  // the server's own count of a node's relationships cannot refuse a label and stay bounded, so it is for a person nothing is hidden from
+  if (spec.form === 'cheap' && allowlist.hidden !== undefined) throw new AppError('INVALID_REQUEST');
   const pairs = degreePairsOf(allowlist.relationshipRows, entityType);
   if (pairs.length === 0) {
     if (template.readsNothing?.(params, allowlist) === true) return '';
     throw new AppError('INVALID_REQUEST');
   }
-  const anchor = ANCHOR.replaceAll('@label', () => quoteName(label)).replaceAll('@stableId', () => quoteName(stableId));
-  const patterns = pairs.map((pair) => (pair.direction === 'out' ? `(n)-[:${quoteName(pair.relationshipType)}]->()` : `(n)<-[:${quoteName(pair.relationshipType)}]-()`));
+  // one pass, so a mapped name that holds a placeholder's text is never substituted again
+  const anchor = ANCHOR.replace(/@label|@stableId|@andVisible/g, (marker) => (marker === '@label' ? quoteName(label) : marker === '@stableId' ? quoteName(stableId) : andVisible('n', allowlist)));
+  // the far node is named only when a label of it has to be refused, so the statement is as it is for anyone else
+  const shown = visibleNode('m', allowlist);
+  const far = shown.length === 0 ? '()' : '(m)';
+  const where = shown.length === 0 ? '' : ` WHERE ${shown.join(' AND ')}`;
+  const patterns = pairs.map((pair) => (pair.direction === 'out' ? `(n)-[:${quoteName(pair.relationshipType)}]->${far}` : `(n)<-[:${quoteName(pair.relationshipType)}]-${far}`));
   if (spec.form === 'cheap') return `${anchor}\nRETURN ${patterns.map((pattern, index) => `COUNT { ${pattern} } AS c${index}`).join(', ')}`;
-  const calls = patterns.map((pattern, index) => `CALL { WITH n MATCH ${pattern} WITH 1 AS hit LIMIT $countCap + 1 RETURN count(*) AS c${index} }`);
+  const calls = patterns.map((pattern, index) => `CALL { WITH n MATCH ${pattern}${where} WITH 1 AS hit LIMIT $countCap + 1 RETURN count(*) AS c${index} }`);
   const declared = declarationsOf(pairs, allowlist.degreeProperties?.get(entityType));
   const properties = declared.flatMap((declaration, index) => (declaration === undefined ? [] : [`n.${quoteName(declaration.property)} AS p${index}`, ...(declaration.observedAt === undefined ? [] : [`n.${quoteName(declaration.observedAt)} AS t${index}`])]));
   return `${anchor}\n${calls.join('\n')}\nRETURN ${[...patterns.map((_pattern, index) => `c${index}`), ...properties].join(', ')}`;
@@ -339,11 +360,13 @@ function edgeLoadOf(template: Template, params: Params, allowlist: SourceAllowli
   const toLabel = typeof to === 'string' ? allowlist.entityLabels.get(to) : undefined;
   if (row?.stableId === undefined || fromLabel === undefined || toLabel === undefined) throw new AppError('INVALID_REQUEST');
   const pattern = `(a:${quoteName(fromLabel)})-[r:${quoteName(row.type)}]->(b:${quoteName(toLabel)})`;
+  // both ends are refused a hidden label before an edge of the ID is chosen
+  const shown = `${andVisible('a', allowlist)}${andVisible('b', allowlist)}`;
   if (spec.listParam !== undefined) {
     // one statement for a list of IDs: each ID reads at most two relationships (the second only says that another has the ID) and answers its first by element ID; the hint makes the planner seek the ID in the index whatever the statistics say, and never scan the index or start from an end
-    return `UNWIND range(0, size($${spec.listParam}) - 1) AS i CALL { WITH i MATCH ${pattern} USING INDEX SEEK r:${quoteName(row.type)}(${quoteName(row.stableId)}) WHERE r.${quoteName(row.stableId)} IN [$${spec.listParam}[i].stableId, $${spec.listParam}[i].stableInteger] RETURN r, a, b ORDER BY elementId(r) LIMIT 2 } WITH i, collect([r, a, b]) AS found RETURN i, found[0][0] AS r, found[0][1] AS a, found[0][2] AS b, size(found) > 1 AS dup ORDER BY i LIMIT $limit + 1`;
+    return `UNWIND range(0, size($${spec.listParam}) - 1) AS i CALL { WITH i MATCH ${pattern} USING INDEX SEEK r:${quoteName(row.type)}(${quoteName(row.stableId)}) WHERE r.${quoteName(row.stableId)} IN [$${spec.listParam}[i].stableId, $${spec.listParam}[i].stableInteger]${shown} RETURN r, a, b ORDER BY elementId(r) LIMIT 2 } WITH i, collect([r, a, b]) AS found RETURN i, found[0][0] AS r, found[0][1] AS a, found[0][2] AS b, size(found) > 1 AS dup ORDER BY i LIMIT $limit + 1`;
   }
-  return `MATCH ${pattern} USING INDEX SEEK r:${quoteName(row.type)}(${quoteName(row.stableId)}) WHERE r.${quoteName(row.stableId)} IN [$stableId, $stableInteger] RETURN r, a, b ORDER BY elementId(r) LIMIT $limit + 1`;
+  return `MATCH ${pattern} USING INDEX SEEK r:${quoteName(row.type)}(${quoteName(row.stableId)}) WHERE r.${quoteName(row.stableId)} IN [$stableId, $stableInteger]${shown} RETURN r, a, b ORDER BY elementId(r) LIMIT $limit + 1`;
 }
 
 /** The statement of one aggregate read (see `Template.aggregateRead`): the mapping row that joins the two ends' entity types by the type is looked up in the allowlist, and a request that names none is refused before any read. */
@@ -388,6 +411,8 @@ export function renderTemplate(template: Template, params: Params, allowlist: So
   const edge = edgeLoadOf(template, params, allowlist);
   const aggregate = aggregateReadOf(template, params, allowlist);
   const cypher = template.cypher.replace(MARKER, (_whole, kind: string, name: string) => {
+    // `@visible(n)` follows a condition of the node `n`, and writes nothing for a person nothing is hidden from
+    if (kind === 'visible') return andVisible(name, allowlist);
     if (kind === 'searchBranches') return branches;
     if (kind === 'facetProbes') return probes;
     if (kind === 'degreeCounts') return degrees;

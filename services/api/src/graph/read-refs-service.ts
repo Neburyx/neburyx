@@ -12,7 +12,7 @@ import { EDGE_LOAD_MANY_ID } from '../gate/templates/edge-load-many.js';
 import { ENTITY_LOAD_MANY_ID } from '../gate/templates/entity-load-many.js';
 import type { Gate, GateRequest } from '../gate/types.js';
 import type { SourceAccess } from '../investigations/source-access.js';
-import type { MappingModel, SourceModel } from '../mapping/model.js';
+import type { SourceModel } from '../mapping/model.js';
 import type { AuditSink, Principal } from '../seams/seams.js';
 
 /** The audit action of a read by references; the reads inside it are audited by the gate under their own template's action. */
@@ -38,7 +38,6 @@ export interface ReadRefsService {
 
 interface ReadRefsDeps {
   readonly gate: Gate;
-  readonly mapping: MappingModel;
   readonly access: SourceAccess;
   readonly audit: AuditSink;
   readonly logger: { warn(fields: object, message: string): void };
@@ -198,9 +197,8 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
         ...request.derived.flatMap((ref) => [ref.sourceId, ref.derived.from.sourceId, ref.derived.to.sourceId]),
       ];
       if (named.some((sourceId) => sourceId !== request.sourceId)) throw new AppError('SOURCE_MISMATCH');
-      await deps.access.require({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, auditAction: READ_REFS_AUDIT_ACTION, ...(call.countRate === false ? {} : { rate: 'count' as const }) });
-      const source = deps.mapping.sources.find((candidate) => candidate.id === request.sourceId);
-      if (source === undefined) throw new AppError('NOT_FOUND');
+      const { view } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, auditAction: READ_REFS_AUDIT_ACTION, ...(call.countRate === false ? {} : { rate: 'count' as const }) });
+      const { source } = view;
       const found = await entities(call, source, distinct(request.entities));
       const stored = await storedEdges(call, source, distinct(request.edges));
       const grouped = await aggregates(call, source, distinct(request.aggregates));

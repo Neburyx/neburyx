@@ -233,7 +233,7 @@ describe('the declaration of the prefix template', () => {
   it('is refused when a branch has no limit of its own, and without the enclosing limit or the properties it uses', () => {
     const declared = searchPrefixTemplate.searchBranches;
     if (declared === undefined) throw new Error('the prefix template declares no branches');
-    expect(failure({ searchBranches: { ...declared, value: 'MATCH (n:@label) WHERE n.@property STARTS WITH $text RETURN n, @entityType AS entityType' } })).toBe('the template entity-search-prefix has a branch text with no LIMIT $limit + 1 of its own');
+    expect(failure({ searchBranches: { ...declared, value: 'MATCH (n:@label) WHERE n.@property STARTS WITH $text@visible RETURN n, @entityType AS entityType' } })).toBe('the template entity-search-prefix has a branch text with no LIMIT $limit + 1 of its own');
     expect(failure({ cypher: 'CALL { @searchBranches(targets) } RETURN n' })).toBe('the template entity-search-prefix is paged and its Cypher has no LIMIT $limit + 1');
     expect(failure({ usedProperties: undefined })).toBe('the template entity-search-prefix has search branches and does not name the properties it uses');
   });

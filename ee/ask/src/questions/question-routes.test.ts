@@ -331,7 +331,7 @@ describe('a file-query intent', () => {
     expect(runs).toEqual([]);
   });
 
-  it.each(['file-query-text', 'file-query-intent', 'file-query-values', 'file-query-result', 'file-query-masked'] as const)('gives back the refusal of the gate rule that refused the query (%s), and records it as refused with that reason; the row of the run, which knows no refusal, is failed', async (reason) => {
+  it.each(['file-query-text', 'file-query-intent', 'file-query-values', 'file-query-result', 'file-query-masked', 'file-query-restricted'] as const)('gives back the refusal of the gate rule that refused the query (%s), and records it as refused with that reason; the row of the run, which knows no refusal, is failed', async (reason) => {
     const { route, request, events, rows } = await rig({ ...ask, run: () => ({ status: 'refused', refusal: { code: 'INVALID_REQUEST', reason } }) });
     expect(await refusalOf(route.handler(request(ASK)))).toMatchObject({ code: 'INVALID_REQUEST', reason });
     expect(events[0]).toMatchObject({ result: 'refused' });
@@ -385,6 +385,22 @@ describe('a run that fails without being refused by the gate', () => {
     const refused = await refusalOf(rigged.route.handler(rigged.request(ASK)));
     expect(refused).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     expect(JSON.stringify(refused)).not.toContain('SENTINEL-DRIVER-TEXT');
+  });
+
+  const restricted = (): AskRun => ({ status: 'refused', refusal: { code: 'INVALID_REQUEST', reason: 'file-query-restricted' } });
+
+  it('keeps the refusal of a restricted person\'s query file when the event of the question cannot be written, and records the loss', async () => {
+    const rigged = await rig({ classify: async () => ({ ok: true, intent: 'byId', entities: { id: 'A-1' } }), run: restricted, durable: 'fails' });
+    expect(await refusalOf(rigged.route.handler(rigged.request(ASK)))).toMatchObject({ code: 'INVALID_REQUEST', reason: 'file-query-restricted' });
+    expect(rigged.lost).not.toEqual([]);
+  });
+
+  it('keeps that refusal for a continued run too', async () => {
+    const rigged = await rig({ run: (continuing) => (continuing ? restricted() : { status: 'ok', result: heavyResult() }) });
+    const first = (await rigged.route.handler(rigged.request(ASK))) as { answered: { continueToken: string } };
+    rigged.control.durable = 'fails';
+    const body = { sourceId: SOURCE, intent: 'shared', entities: { id: 'A-1' }, continueToken: first.answered.continueToken };
+    expect(await refusalOf(rigged.continueRoute.handler(rigged.request(body)))).toMatchObject({ code: 'INVALID_REQUEST', reason: 'file-query-restricted' });
   });
 
   it('records a failed continue as ask.continue', async () => {

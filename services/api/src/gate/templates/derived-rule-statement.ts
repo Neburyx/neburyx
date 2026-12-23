@@ -1,6 +1,6 @@
 import { AppError } from '../../errors.js';
 import { predicateRead } from './predicate-read.js';
-import { quoteName } from '../render.js';
+import { andVisible, quoteName, visibleNode } from '../render.js';
 import type { SourceAllowlist } from '../types.js';
 
 type Rule = NonNullable<SourceAllowlist['derivedRules']>[number];
@@ -29,9 +29,11 @@ function chainOf(rule: Rule, allowlist: SourceAllowlist, path: boolean): string 
   return path ? `p = ${pattern}` : pattern;
 }
 
-function conditionOf(rule: Rule): string {
+/** What every end and middle entity of a chain must meet: it may be seen, the other end is not the first, and no middle entity is on the rule's stop-list. */
+function conditionOf(rule: Rule, allowlist: SourceAllowlist): string {
+  const shown = [...middleTypesOf(rule).map((_type, index) => `m${index + 1}`), 'b'].flatMap((node) => visibleNode(node, allowlist));
   const stops = rule.stopListProperty === undefined ? [] : middleTypesOf(rule).map((_type, index) => `coalesce(${predicateRead(`m${index + 1}.${quoteName(rule.stopListProperty ?? '')}`)}, false) <> true`);
-  return ['b <> a', ...stops].join(' AND ');
+  return ['b <> a', ...shown, ...stops].join(' AND ');
 }
 
 /**
@@ -43,9 +45,9 @@ export function derivedRuleStatementOf(allowlist: SourceAllowlist, rule: Rule): 
   const label = allowlist.entityLabels.get(rule.from);
   const stableId = allowlist.stableIds.get(rule.from);
   if (label === undefined || stableId === undefined) throw new AppError('INVALID_REQUEST');
-  const condition = conditionOf(rule);
+  const condition = conditionOf(rule, allowlist);
   return [
-    `MATCH (a:${quoteName(label)}) USING INDEX SEEK a:${quoteName(label)}(${quoteName(stableId)}) WHERE a.${quoteName(stableId)} IN [$stableId, $stableInteger] WITH a ORDER BY elementId(a) LIMIT 1`,
+    `MATCH (a:${quoteName(label)}) USING INDEX SEEK a:${quoteName(label)}(${quoteName(stableId)}) WHERE a.${quoteName(stableId)} IN [$stableId, $stableInteger]${andVisible('a', allowlist)} WITH a ORDER BY elementId(a) LIMIT 1`,
     `CALL { WITH a MATCH ${chainOf(rule, allowlist, false)} WHERE ${condition} RETURN DISTINCT b LIMIT $limit + 1 }`,
     `CALL { WITH a, b MATCH ${chainOf(rule, allowlist, true)} WHERE ${condition} RETURN p LIMIT 1 }`,
     'RETURN p',
@@ -62,11 +64,11 @@ export function derivedSupportStatementOf(allowlist: SourceAllowlist, rule: Rule
   const [fromId, toId] = [allowlist.stableIds.get(rule.from), allowlist.stableIds.get(rule.to)];
   if (fromLabel === undefined || toLabel === undefined || fromId === undefined || toId === undefined) throw new AppError('INVALID_REQUEST');
   const middles = middleTypesOf(rule).map((_type, index) => `m${index + 1}`);
-  const condition = conditionOf(rule);
+  const condition = conditionOf(rule, allowlist);
   const bound = ['a', 'b', ...middles].join(', ');
   return [
-    `MATCH (a:${quoteName(fromLabel)}) USING INDEX SEEK a:${quoteName(fromLabel)}(${quoteName(fromId)}) WHERE a.${quoteName(fromId)} IN [$ends[0].stableId, $ends[0].stableInteger] WITH a ORDER BY elementId(a) LIMIT 1`,
-    `MATCH (b:${quoteName(toLabel)}) USING INDEX SEEK b:${quoteName(toLabel)}(${quoteName(toId)}) WHERE b.${quoteName(toId)} IN [$ends[1].stableId, $ends[1].stableInteger] WITH a, b ORDER BY elementId(b) LIMIT 1`,
+    `MATCH (a:${quoteName(fromLabel)}) USING INDEX SEEK a:${quoteName(fromLabel)}(${quoteName(fromId)}) WHERE a.${quoteName(fromId)} IN [$ends[0].stableId, $ends[0].stableInteger]${andVisible('a', allowlist)} WITH a ORDER BY elementId(a) LIMIT 1`,
+    `MATCH (b:${quoteName(toLabel)}) USING INDEX SEEK b:${quoteName(toLabel)}(${quoteName(toId)}) WHERE b.${quoteName(toId)} IN [$ends[1].stableId, $ends[1].stableInteger]${andVisible('b', allowlist)} WITH a, b ORDER BY elementId(b) LIMIT 1`,
     `CALL { WITH a, b MATCH ${chainOf(rule, allowlist, false)} WHERE ${condition} RETURN DISTINCT ${middles.join(', ')} LIMIT $limit + 1 }`,
     `CALL { WITH ${bound} MATCH ${chainOf(rule, allowlist, true)} RETURN p LIMIT 1 }`,
     'RETURN p',

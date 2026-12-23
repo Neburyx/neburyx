@@ -7317,6 +7317,16 @@
               }
             }
           },
+          "409": {
+            "description": "CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "415": {
             "description": "The body is not JSON",
             "content": {
@@ -7455,7 +7465,7 @@
             }
           },
           "409": {
-            "description": "The cursor is not valid for this request (CURSOR_INVALIDATED): search again",
+            "description": "The cursor is not valid for this request (CURSOR_INVALIDATED): search again. Or CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
             "content": {
               "application/json": {
                 "schema": {
@@ -35010,6 +35020,48 @@
                 "properties": {
                   "code": {
                     "type": "string",
+                    "const": "CONFLICT"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "Your access changed while this was being read. Try again."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "read-access-changed"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
                     "const": "ACCESS_DENIED"
                   },
                   "message": {
@@ -35798,6 +35850,48 @@
                       "reason": {
                         "type": "string",
                         "const": "file-query-masked"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "INVALID_REQUEST"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "This query cannot run with your access to this source."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "file-query-restricted"
                       }
                     },
                     "required": [

@@ -1,6 +1,6 @@
 import type { ExpandFilter, ExpandRank, FilterKind } from '@neburyx/contracts';
 import { AppError } from '../../errors.js';
-import { quoteName } from '../render.js';
+import { andVisible, quoteName, visibleNode } from '../render.js';
 import type { SourceAllowlist } from '../types.js';
 import { predicateRead } from './predicate-read.js';
 import { inWindow, instantOf } from './window-condition.js';
@@ -136,13 +136,13 @@ const rankedValue = (rank: ExpandRank): string => `${rank.on === 'neighbor' ? 'm
 const sortOf = (branch: ExpandBranch, order: Order): string | undefined =>
   order.rank !== undefined ? rankedValue(order.rank) : branch.observedAt === undefined ? undefined : `r.${quoteName(branch.observedAt)}`;
 
-function storedBranch(branch: ExpandBranch, neighborLabel: string, stableId: string, dated: boolean, filters: readonly ExpandFilter[], order: Order, windowed: boolean): string {
+function storedBranch(branch: ExpandBranch, neighborLabel: string, stableId: string, dated: boolean, filters: readonly ExpandFilter[], order: Order, windowed: boolean, shown: readonly string[]): string {
   const id = `r.${quoteName(stableId)}`;
   const given = sortOf(branch, order);
   const sort = given ?? 'null';
   const phase = dated ? PHASE.storedDated : PHASE.storedUndated;
   const [readId, readSort] = [predicateRead(id), given === undefined ? 'null' : predicateRead(given)];
-  const where = [usable(readId), ...(given === undefined ? [] : [dated ? supported(readSort) : `NOT coalesce(${supported(readSort)}, false)`]), ...(branch.excludesLoops ? ['m <> a'] : []), ...conditionsOf(branch, filters, windowed), afterCursor(phase, dated, readSort, `toString(${readId})`, 'type(r)', `'${branch.direction}'`, order)];
+  const where = [usable(readId), ...(given === undefined ? [] : [dated ? supported(readSort) : `NOT coalesce(${supported(readSort)}, false)`]), ...(branch.excludesLoops ? ['m <> a'] : []), ...shown, ...conditionsOf(branch, filters, windowed), afterCursor(phase, dated, readSort, `toString(${readId})`, 'type(r)', `'${branch.direction}'`, order)];
   return [
     `WITH a MATCH ${patternOf(branch, neighborLabel)} WHERE ${where.join(' AND ')}`,
     `WITH a, r, m ORDER BY ${dated ? `${kindRank(sort)}, ${sort} ${order.direction}, ` : ''}toString(${id}) DESC LIMIT $limit + 1`,
@@ -150,10 +150,10 @@ function storedBranch(branch: ExpandBranch, neighborLabel: string, stableId: str
   ].join(' ');
 }
 
-function aggregateBranch(branch: ExpandBranch, neighborLabel: string, neighborStableId: string, dated: boolean, fallbackForId: string | undefined, filters: readonly ExpandFilter[], order: Order, windowed: boolean): string {
+function aggregateBranch(branch: ExpandBranch, neighborLabel: string, neighborStableId: string, dated: boolean, fallbackForId: string | undefined, filters: readonly ExpandFilter[], order: Order, windowed: boolean, shown: readonly string[]): string {
   const observed = branch.observedAt === undefined ? 'null' : `r.${quoteName(branch.observedAt)}`;
   const phase = dated ? PHASE.aggregateDated : PHASE.aggregateUndated;
-  const members = [...(fallbackForId === undefined ? [] : [`NOT ${usable(predicateRead(`r.${quoteName(fallbackForId)}`))}`]), ...(branch.excludesLoops ? ['m <> a'] : []), ...conditionsOf(branch, filters, windowed)];
+  const members = [...(fallbackForId === undefined ? [] : [`NOT ${usable(predicateRead(`r.${quoteName(fallbackForId)}`))}`]), ...(branch.excludesLoops ? ['m <> a'] : []), ...shown, ...conditionsOf(branch, filters, windowed)];
   const id = `coalesce(toString(m.${quoteName(neighborStableId)}), '')`;
   const observedTimes = `${branch.observedAt === undefined ? 'null' : `max(CASE WHEN ${supported(observed)} THEN ${observed} END)`} AS ts, ${branch.observedAt === undefined ? 'null' : `min(CASE WHEN ${supported(observed)} THEN ${observed} END)`} AS first`;
   if (order.rank === undefined) {
@@ -186,18 +186,20 @@ export function expandStatementOf(allowlist: SourceAllowlist, anchorType: string
   const neighborLabel = allowlist.entityLabels.get(neighborType);
   const neighborId = allowlist.stableIds.get(neighborType);
   if (anchorLabel === undefined || anchorId === undefined || neighborLabel === undefined || neighborId === undefined || branches.length === 0) throw new AppError('INVALID_REQUEST');
+  // every node a row can name is refused a hidden label before the rows are ordered or cut
+  const shown = visibleNode('m', allowlist);
   const parts = branches.flatMap((branch) => {
     const dated = rank !== undefined || branch.observedAt !== undefined;
-    if (branch.stableId === undefined) return [...(dated ? [aggregateBranch(branch, neighborLabel, neighborId, true, undefined, filters, order, windowed)] : []), aggregateBranch(branch, neighborLabel, neighborId, false, undefined, filters, order, windowed)];
+    if (branch.stableId === undefined) return [...(dated ? [aggregateBranch(branch, neighborLabel, neighborId, true, undefined, filters, order, windowed, shown)] : []), aggregateBranch(branch, neighborLabel, neighborId, false, undefined, filters, order, windowed, shown)];
     return [
-      ...(dated ? [storedBranch(branch, neighborLabel, branch.stableId, true, filters, order, windowed)] : []),
-      storedBranch(branch, neighborLabel, branch.stableId, false, filters, order, windowed),
-      ...(dated ? [aggregateBranch(branch, neighborLabel, neighborId, true, branch.stableId, filters, order, windowed)] : []),
-      aggregateBranch(branch, neighborLabel, neighborId, false, branch.stableId, filters, order, windowed),
+      ...(dated ? [storedBranch(branch, neighborLabel, branch.stableId, true, filters, order, windowed, shown)] : []),
+      storedBranch(branch, neighborLabel, branch.stableId, false, filters, order, windowed, shown),
+      ...(dated ? [aggregateBranch(branch, neighborLabel, neighborId, true, branch.stableId, filters, order, windowed, shown)] : []),
+      aggregateBranch(branch, neighborLabel, neighborId, false, branch.stableId, filters, order, windowed, shown),
     ];
   });
   return [
-    `MATCH (a:${quoteName(anchorLabel)}) USING INDEX SEEK a:${quoteName(anchorLabel)}(${quoteName(anchorId)}) WHERE a.${quoteName(anchorId)} IN [$stableId, $stableInteger] WITH a ORDER BY elementId(a) LIMIT 1`,
+    `MATCH (a:${quoteName(anchorLabel)}) USING INDEX SEEK a:${quoteName(anchorLabel)}(${quoteName(anchorId)}) WHERE a.${quoteName(anchorId)} IN [$stableId, $stableInteger]${andVisible('a', allowlist)} WITH a ORDER BY elementId(a) LIMIT 1`,
     `OPTIONAL CALL { ${parts.join(' UNION ALL ')} }`,
     `RETURN a, ${(rank === undefined ? COLUMNS : RANKED_COLUMNS).join(', ')} ORDER BY phase, ${order.kind}, ${order.value} ${order.direction}, id DESC, rtype DESC, dir DESC LIMIT $limit + 1`,
   ].join('\n');
@@ -214,18 +216,18 @@ export function expandCountStatementOf(allowlist: SourceAllowlist, anchorType: s
   if (anchorLabel === undefined || anchorId === undefined || neighborLabel === undefined || branches.length === 0 || (filters.length === 0 && !windowed)) throw new AppError('INVALID_REQUEST');
   const parts = branches.map((branch) => {
     if (!windowed) {
-      const where = [...(branch.excludesLoops ? ['m <> a'] : []), ...predicatesOf(filters)];
+      const where = [...(branch.excludesLoops ? ['m <> a'] : []), ...visibleNode('m', allowlist), ...predicatesOf(filters)];
       return `WITH a MATCH ${patternOf(branch, neighborLabel)} WHERE ${where.join(' AND ')} RETURN count(r) AS c`;
     }
     // a windowed count reads every relationship the filters keep, and counts those in the window and, for a type with an observed time, those that have no usable time and are left out
-    const where = [...(branch.excludesLoops ? ['m <> a'] : []), ...predicatesOf(filters)];
+    const where = [...(branch.excludesLoops ? ['m <> a'] : []), ...visibleNode('m', allowlist), ...predicatesOf(filters)];
     const match = `WITH a MATCH ${patternOf(branch, neighborLabel)}${where.length === 0 ? '' : ` WHERE ${where.join(' AND ')}`}`;
     if (branch.observedAt === undefined) return `${match} RETURN count(r) AS c, 0 AS u`;
     const time = quoteName(branch.observedAt);
     return `${match} RETURN count(CASE WHEN ${inWindow('r', time).join(' AND ')} THEN r END) AS c, count(CASE WHEN ${instantOf('r', time)} IS NULL THEN r END) AS u`;
   });
   return [
-    `MATCH (a:${quoteName(anchorLabel)}) USING INDEX SEEK a:${quoteName(anchorLabel)}(${quoteName(anchorId)}) WHERE a.${quoteName(anchorId)} IN [$stableId, $stableInteger] WITH a ORDER BY elementId(a) LIMIT 1`,
+    `MATCH (a:${quoteName(anchorLabel)}) USING INDEX SEEK a:${quoteName(anchorLabel)}(${quoteName(anchorId)}) WHERE a.${quoteName(anchorId)} IN [$stableId, $stableInteger]${andVisible('a', allowlist)} WITH a ORDER BY elementId(a) LIMIT 1`,
     `CALL { ${parts.join(' UNION ALL ')} }`,
     windowed ? 'RETURN sum(c) AS total, sum(u) AS undated' : 'RETURN sum(c) AS total',
   ].join('\n');

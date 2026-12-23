@@ -4,6 +4,7 @@ import { mapPositionReferences } from './cursor/references.js';
 import { AdapterError } from '../sources/errors.js';
 import { COMMUNITY_POLICY_VERSION, type AuditDetail, type PolicyDecision } from '@neburyx/contracts';
 import { sourceDecisionOf } from '../identity/source-decision.js';
+import { restrictionKeyOf, restrictionOf, type Restriction } from '../mapping/narrow.js';
 import { personOfRead } from '../seams/work-person.js';
 import { readAuditOf, type AuditEvent, type ReadRole } from '../seams/seams.js';
 import { auditResultFor, FALLBACK_AUDIT_ACTION } from './audit.js';
@@ -56,13 +57,29 @@ function decisionFor(deps: GateDeps, request: GateRequest): Promise<PolicyDecisi
   return sourceDecisionOf(deps.seams.policy, { principal: request.principal, sourceId: request.sourceId }, deps.declaredTypesOf);
 }
 
-async function resolveContext(deps: GateDeps, request: GateRequest, system: boolean, role: ReadRole): Promise<GateContext> {
+/** A request as the gate itself may make it: the schema listing it reads for a person's read is narrowed as that read is. */
+type InternalRequest = GateRequest & { readonly narrowedBy?: Restriction | undefined };
+
+/** What is hidden from this read: the person's restriction, none for a source diagnostic, whose findings describe the whole source, and for a system read the one the gate made it under. */
+function restrictionFor(deps: GateDeps, request: InternalRequest, system: boolean, decision: PolicyDecision | undefined): Restriction | undefined {
+  if (system) return request.narrowedBy;
+  return deps.catalog.find(request.templateId)?.scope === 'system' ? undefined : restrictionOf(decision);
+}
+
+/** A source refused altogether is left to the authorize stage, which answers it as one that is not there. */
+function refuseAnotherView(request: GateRequest, context: GateContext): void {
+  if (request.plannedFrom === undefined || context.refused === true) return;
+  if (restrictionKeyOf(request.plannedFrom.restriction) !== restrictionKeyOf(context.restriction)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+}
+
+async function resolveContext(deps: GateDeps, request: InternalRequest, system: boolean, role: ReadRole): Promise<GateContext> {
   const budgets = deps.budgetsFor(request.sourceId);
   const principal = system ? request.principal : await personOfRead(request.principal);
   // decided before the validate stage, which refuses a request that could use a masked property as an oracle
   const decision = system ? undefined : await decisionFor(deps, { ...request, principal });
   // a refused decision refuses the read at authorize; until then it is masked
   const policyMasks = decision !== undefined && (!decision.allowed || decision.maskSensitive);
+  const restriction = restrictionFor(deps, request, system, decision);
   return {
     traceId: request.traceId,
     principal,
@@ -70,31 +87,40 @@ async function resolveContext(deps: GateDeps, request: GateRequest, system: bool
     role,
     sourceId: request.sourceId,
     budgets,
-    allowlist: deps.allowlistFor(request.sourceId),
+    allowlist: deps.allowlistFor(request.sourceId, restriction),
+    ...(restriction === undefined ? {} : { restriction }),
     policyVersion: decision?.allowed === true ? decision.policyVersion : COMMUNITY_POLICY_VERSION,
     ...(deps.sourceIdentityHash === undefined ? {} : { sourceIdentityHash: deps.sourceIdentityHash(request.sourceId) }),
     mask: policyMasks || (!system && request.mask === true),
     maskedBy: policyMasks ? 'policy' : 'request',
     ...(decision?.allowed === false ? { refused: true as const } : {}),
-    model: deps.modelFor(request.sourceId),
+    model: deps.modelFor(request.sourceId, restriction),
     deadlineAt: deps.clock() + budgets.requestTimeoutMs,
     ...(request.signal === undefined ? {} : { signal: request.signal }),
   };
 }
 
-function readSchema(runtime: Runtime, request: { readonly traceId: string; readonly sourceId: string; readonly signal?: AbortSignal }, deferred?: Promise<void>[]): Promise<IndexSnapshot | 'unverified'> {
-  return readIndexSnapshot(async (read) => {
+interface SchemaRequest {
+  readonly traceId: string;
+  readonly sourceId: string;
+  readonly signal?: AbortSignal;
+  readonly narrowedBy?: Restriction | undefined;
+}
+
+async function readSchema(runtime: Runtime, { narrowedBy, ...request }: SchemaRequest, deferred?: Promise<void>[]): Promise<IndexSnapshot | 'unverified'> {
+  const snapshot = await readIndexSnapshot(async (read) => {
     try {
-      return await runGate(runtime, { ...read, principal: SYSTEM_PRINCIPAL }, true, 'index', deferred);
+      return await runGate(runtime, { ...read, principal: SYSTEM_PRINCIPAL, narrowedBy }, true, 'index', deferred);
     } finally {
       runtime.schemaReadTally?.settled(read.traceId);
     }
   }, request);
+  return snapshot === 'unverified' || narrowedBy === undefined ? snapshot : { ...snapshot, view: restrictionKeyOf(narrowedBy) };
 }
 
 /** The schema read of the trace and source: one the trace made a short time ago, or a new one, whose event the data read waits for with its own. */
-function sharedSchemaRead(runtime: Runtime, request: { readonly traceId: string; readonly sourceId: string; readonly signal?: AbortSignal }, policyVersion: string, progress: Progress): Promise<IndexSnapshot | 'unverified'> {
-  const key = { traceId: request.traceId, sourceId: request.sourceId, policyVersion };
+function sharedSchemaRead(runtime: Runtime, request: SchemaRequest, policyVersion: string, progress: Progress): Promise<IndexSnapshot | 'unverified'> {
+  const key = { traceId: request.traceId, sourceId: request.sourceId, policyVersion, view: restrictionKeyOf(request.narrowedBy) };
   return runtime.schemaReads.read(key, request.signal, (events) => readSchema(runtime, request, events), (progress.deferred ??= []));
 }
 
@@ -103,9 +129,9 @@ async function guardIndexes(deps: Runtime, request: GateRequest, context: GateCo
   const needs = template.indexNeeds?.(params, context.allowlist) ?? [];
   if (needs.length === 0) return;
   if (request.indexes === 'unverified') return;
-  if (request.indexes !== undefined && 'failure' in request.indexes) throw request.indexes.failure;
-  const given = request.indexes !== undefined && request.indexes.sourceId === request.sourceId ? request.indexes : undefined;
-  const snapshot = given ?? (await sharedSchemaRead(deps, { traceId: request.traceId, sourceId: request.sourceId, ...(request.signal === undefined ? {} : { signal: request.signal }) }, context.policyVersion, progress));
+  const held = request.indexes?.sourceId === request.sourceId && (request.indexes.view ?? '') === restrictionKeyOf(context.restriction) ? request.indexes : undefined;
+  if (held !== undefined && 'failure' in held) throw held.failure;
+  const snapshot = held ?? (await sharedSchemaRead(deps, { traceId: request.traceId, sourceId: request.sourceId, narrowedBy: context.restriction, ...(request.signal === undefined ? {} : { signal: request.signal }) }, context.policyVersion, progress));
   if (snapshot === 'unverified') return;
   const gap = worstGapOf(needs.flatMap((need): IndexGap[] => {
     const found = gapOf(snapshot, need, context.allowlist);
@@ -148,12 +174,14 @@ async function finishPage(deps: GateDeps, progress: Progress, request: GateReque
   });
 }
 
-async function runStages(deps: Runtime, request: GateRequest, system: boolean, role: ReadRole, progress: Progress): Promise<GatePage> {
+async function runStages(deps: Runtime, request: InternalRequest, system: boolean, role: ReadRole, progress: Progress): Promise<GatePage> {
   const context = await inStage(deps, progress, 'resolve', () => resolveContext(deps, request, system, role));
   const validated = await inStage(deps, progress, 'validate', () => {
     const found = findTemplate(deps.catalog, request);
     progress.action = found.auditAction;
     if (found.fileQuery !== undefined) progress.detail = fileQueryAuditDetail(deps.fileQueries, request.sourceId, request.params);
+    // before the request is judged against what the person may see now, which it was not built from
+    refuseAnotherView(request, context);
     return validateRequest(deps.catalog, found, request, context, deps.cursors, deps.references, deps.fileQueries);
   });
   const { template, params, rendered } = validated;
@@ -180,6 +208,7 @@ async function runManyStages(deps: Runtime, requests: readonly GateRequest[], pr
       progress.action = found.auditAction;
       // a file query is run by `fileQuery` alone: its audit event holds the intent and the hash, which a run of several pages would not give
       if (found.fileQuery !== undefined) throw new AppError('INVALID_REQUEST');
+      refuseAnotherView(request, context);
       return validateRequest(deps.catalog, found, request, context, deps.cursors, deps.references, deps.fileQueries);
     }),
   );
@@ -194,7 +223,7 @@ async function runManyStages(deps: Runtime, requests: readonly GateRequest[], pr
     let indexes = first.indexes;
     for (const entry of reads) {
       if (indexes === undefined && (entry.template.indexNeeds?.(entry.params, context.allowlist) ?? []).length > 0) {
-        indexes = await sharedSchemaRead(deps, { traceId: first.traceId, sourceId: first.sourceId, ...(first.signal === undefined ? {} : { signal: first.signal }) }, context.policyVersion, progress);
+        indexes = await sharedSchemaRead(deps, { traceId: first.traceId, sourceId: first.sourceId, narrowedBy: context.restriction, ...(first.signal === undefined ? {} : { signal: first.signal }) }, context.policyVersion, progress);
       }
     }
     if (reads.length === 0) return validated.map(() => ({ rows: [], hasMore: false }));
@@ -227,18 +256,25 @@ async function runManyStages(deps: Runtime, requests: readonly GateRequest[], pr
 
 const stopReason = (failure: AppError | RequestCancelled | undefined): 'cancelled' | 'timeout' | undefined => (failure instanceof RequestCancelled ? 'cancelled' : failure?.code === 'QUERY_TIMEOUT' ? 'timeout' : undefined);
 
-const refusedForMask = (failure: AppError | RequestCancelled | undefined): boolean => failure instanceof AppError && failure.code === 'INVALID_REQUEST' && Object.getOwnPropertyDescriptor(detailsOf(failure) ?? {}, 'reason')?.value === 'file-query-masked';
+/** The rules of a file query the event of its run names: what the mask or the person's access forbids. */
+function refusedByRule(failure: AppError | RequestCancelled | undefined): 'file-query-masked' | 'file-query-restricted' | undefined {
+  if (!(failure instanceof AppError) || failure.code !== 'INVALID_REQUEST') return undefined;
+  const reason: unknown = Object.getOwnPropertyDescriptor(detailsOf(failure) ?? {}, 'reason')?.value;
+  return reason === 'file-query-masked' || reason === 'file-query-restricted' ? reason : undefined;
+}
 
 /**
- * The detail of the event: the reason of a read that was cancelled or timed out, what the template added (a run of a file query: its intent, the hash of its query and, when the mask refused it, that reason) and, for a
+ * The detail of the event: the reason of a read that was cancelled or timed out, what the template added (a run of a file query: its intent, the hash of its query and, when the mask or the person's access refused it, that reason) and, for a
  * read that returned its pages, how many values they hold cut and the limit; a read that failed returned nothing, so it claims no cut.
  */
 function detailOf(progress: Progress, failure: AppError | RequestCancelled | undefined): { readonly detail?: AuditDetail } {
   const reason = stopReason(failure);
   const cut = failure === undefined ? progress.valuesCut : undefined;
+  // a person's restriction refuses a query before its intent is looked at, so the event names the rule even for an intent the folder does not hold
+  if (progress.detail === undefined && refusedByRule(failure) === 'file-query-restricted') return { detail: { fileQuery: {}, reason: 'file-query-restricted' } };
   if (progress.detail === undefined) return cut !== undefined ? { detail: { cut: { values: cut.values, limit: cut.limit } } } : reason === undefined ? {} : { detail: { reason } };
   if (cut !== undefined) return { detail: { fileQuery: { ...progress.detail.fileQuery, cut: { values: cut.values, limit: cut.limit } } } };
-  const said = refusedForMask(failure) ? ('file-query-masked' as const) : reason;
+  const said = refusedByRule(failure) ?? reason;
   return { detail: { ...progress.detail, ...(said === undefined ? {} : { reason: said }) } };
 }
 
@@ -276,7 +312,7 @@ function asAppError(deps: GateDeps, error: unknown, stage: GateStage): AppError 
 
 type Attempt = { readonly status: 'page'; readonly page: GatePage } | { readonly status: 'failure'; readonly failure: AppError | RequestCancelled };
 
-async function attempt(deps: Runtime, request: GateRequest, system: boolean, role: ReadRole, progress: Progress): Promise<Attempt> {
+async function attempt(deps: Runtime, request: InternalRequest, system: boolean, role: ReadRole, progress: Progress): Promise<Attempt> {
   try {
     return { status: 'page', page: await runStages(deps, request, system, role, progress) };
   } catch (error) {
@@ -285,7 +321,7 @@ async function attempt(deps: Runtime, request: GateRequest, system: boolean, rol
 }
 
 /** `deferred`, for the index read a data read makes for itself: the event of a successful read is started and put in the list, and the data read awaits it with its own event. */
-async function runGate(deps: Runtime, request: GateRequest, system: boolean, role: ReadRole, deferred?: Promise<void>[]): Promise<GatePage> {
+async function runGate(deps: Runtime, request: InternalRequest, system: boolean, role: ReadRole, deferred?: Promise<void>[]): Promise<GatePage> {
   const progress: Progress = { stage: 'resolve', action: FALLBACK_AUDIT_ACTION };
   const outcome = await attempt(deps, request, system, role, progress);
   // decided from the catalog entry of the requested template, so it holds whatever stage the run fails in
@@ -371,10 +407,17 @@ export function createGates(gateDeps: GateDeps): { readonly gate: Gate; readonly
       },
     },
     indexes: {
-      async read(request) {
+      async read({ plannedFrom, ...request }) {
         const decision = await sourceDecisionOf(deps.seams.policy, { principal: await personOfRead(request.principal), sourceId: request.sourceId }, deps.declaredTypesOf);
-        if (!decision.allowed) return 'unverified';
-        return readSchema(deps, request);
+        if (!decision.allowed) return undefined;
+        const narrowedBy = restrictionOf(decision);
+        if (plannedFrom !== undefined && restrictionKeyOf(plannedFrom.restriction) !== restrictionKeyOf(narrowedBy)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+        try {
+          return await readSchema(deps, { ...request, narrowedBy });
+        } catch (error) {
+          if (!(error instanceof AppError)) throw error;
+          return { failure: error, sourceId: request.sourceId, ...(narrowedBy === undefined ? {} : { view: restrictionKeyOf(narrowedBy) }) };
+        }
       },
     },
     system: {

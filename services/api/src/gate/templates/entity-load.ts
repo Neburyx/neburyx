@@ -26,13 +26,14 @@ function normalize(rows: readonly Row[], _plan?: Plan, context?: NormalizeContex
 /**
  * Reads the node of one entity type with one stable ID. The ID is matched as the text and, when the text is a canonical 64-bit integer, as that integer too,
  * both as parameters, so a source whose IDs are integers is found and the index on the `stable_id` property is used. The label and the property name are
- * written in by the gate from the mapping. One row is asked for; the gate reads one more to learn whether another node has the ID.
+ * written in by the gate from the mapping, and so is the condition that leaves out a node with a label the person may not see, before the one with the ID is chosen.
+ * One row is asked for; the gate reads one more to learn whether another node has the ID.
  */
 export const entityLoadTemplate: TemplateDefinition = {
   id: ENTITY_LOAD_ID,
   version: '1',
   auditAction: 'entity.load',
-  cypher: 'MATCH (n:@entity(entityType)) USING INDEX SEEK n:@entity(entityType)(@stableId(entityType)) WHERE n.@stableId(entityType) IN [$stableId, $stableInteger] RETURN n ORDER BY elementId(n) LIMIT $limit + 1',
+  cypher: 'MATCH (n:@entity(entityType)) USING INDEX SEEK n:@entity(entityType)(@stableId(entityType)) WHERE n.@stableId(entityType) IN [$stableId, $stableInteger]@visible(n) RETURN n ORDER BY elementId(n) LIMIT $limit + 1',
   paramsSchema: z.strictObject({ entityType: z.string().min(1), stableId: referenceValueSchema }).transform((params) => ({ ...params, stableInteger: integerCandidateOf(params.stableId) })),
   scope: 'user',
   paged: false,

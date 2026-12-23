@@ -229,11 +229,13 @@ describe('the catalog refuses a facet template that breaks the structure', () =>
   });
 
   it.each([
-    ['a node branch with no limit of its own', { node: { ...spec.node, value: 'MATCH (n:@label) WHERE n.@property IN [$text, $textInteger] RETURN n' } }, 'no LIMIT $countCap + 1 of its own'],
-    ['a node branch cut at the page limit and not the count cap', { node: { ...spec.node, value: 'MATCH (n:@label) WHERE n.@property IN [$text, $textInteger] RETURN n LIMIT $limit + 1' } }, 'no LIMIT $countCap + 1 of its own'],
-    ['a node branch that returns another variable', { node: { ...spec.node, text: 'MATCH (m:@label) WHERE m.@property = $text RETURN m LIMIT $countCap + 1' } }, 'does not return the one variable'],
+    ['a node branch with no limit of its own', { node: { ...spec.node, value: 'MATCH (n:@label) WHERE n.@property IN [$text, $textInteger]@visible RETURN n' } }, 'no LIMIT $countCap + 1 of its own'],
+    ['a node branch cut at the page limit and not the count cap', { node: { ...spec.node, value: 'MATCH (n:@label) WHERE n.@property IN [$text, $textInteger]@visible RETURN n LIMIT $limit + 1' } }, 'no LIMIT $countCap + 1 of its own'],
+    ['a node branch that returns another variable', { node: { ...spec.node, text: 'MATCH (m:@label) WHERE m.@property = $text@visible RETURN m LIMIT $countCap + 1' } }, 'does not return the one variable'],
     ['a node branch with an evidence placeholder', { node: { ...spec.node, value: 'MATCH (n:@label) WHERE n.@property IN [$text, $textInteger] AND n.@type = 1 RETURN n LIMIT $limit + 1' } }, 'placeholders of its targets'],
     ['an evidence branch with a missing placeholder', { evidence: { ...spec.evidence, text: 'MATCH (a)-[r:@type]->(b) USING TEXT INDEX r:@type(@property) WHERE r.@property = $text RETURN r LIMIT $limit + 1' } }, 'placeholders of its targets'],
+    ['a node branch with no condition that refuses hidden labels', { node: { ...spec.node, value: spec.node.value.replace('@visible', '') } }, 'placeholders of its targets'],
+    ['an evidence branch that does not refuse hidden labels on one end', { evidence: { ...spec.evidence, value: spec.evidence.value.replace('@visibleTo', '') } }, 'placeholders of its targets'],
     ['an evidence branch that returns the ends too', { evidence: { ...spec.evidence, value: spec.evidence.value.replace('RETURN r LIMIT', 'RETURN r, a, b LIMIT') } }, 'does not return the one variable'],
   ])('has %s', (_name, change, message) => {
     expect(failure({ facetProbes: { ...spec, ...change } })).toContain(message);

@@ -145,8 +145,8 @@ describe('the declaration of the search templates', () => {
   });
 
   it('refuses a branch that does not read after the cursor or does not sort before its limit, and a union that is not sorted', () => {
-    const unsorted = 'MATCH (n:@label) WHERE n.@property = $text AND ($cursor IS NULL OR elementId(n) > $cursor.after) RETURN n, @entityType AS entityType LIMIT $limit + 1';
-    const noCursor = 'MATCH (n:@label) WHERE n.@property = $text WITH n ORDER BY elementId(n) LIMIT $limit + 1 RETURN n, @entityType AS entityType';
+    const unsorted = 'MATCH (n:@label) WHERE n.@property = $text AND ($cursor IS NULL OR elementId(n) > $cursor.after)@visible RETURN n, @entityType AS entityType LIMIT $limit + 1';
+    const noCursor = 'MATCH (n:@label) WHERE n.@property = $text@visible WITH n ORDER BY elementId(n) LIMIT $limit + 1 RETURN n, @entityType AS entityType';
     const message = 'the template entity-search has a branch text that does not read the page after the cursor in ORDER BY elementId(n) LIMIT $limit + 1';
     expect(failure({ ...searchExactTemplate, searchBranches: { ...branches, text: unsorted } })).toBe(message);
     expect(failure({ ...searchExactTemplate, searchBranches: { ...branches, value: noCursor } })).toBe(message);

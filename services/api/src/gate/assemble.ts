@@ -3,7 +3,8 @@ import { AppError } from '../errors.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import type { MappingModel, SourceModel } from '../mapping/model.js';
 import type { Seams } from '../seams/seams.js';
-import { allowlistFromMapping } from './allowlist.js';
+import type { Restriction } from '../mapping/narrow.js';
+import { sourceViewOf, type SourceView } from './source-view.js';
 import { DEFAULT_BUDGETS } from './budgets.js';
 import { defaultCatalog } from './default-catalog.js';
 import type { ReadExecutor } from './executor.js';
@@ -13,8 +14,7 @@ import type { SchemaReadTally } from './schema-read-tally.js';
 import { redactItems } from './redact/index.js';
 import { createCursorCodec, type CursorCodec } from './cursor/codec.js';
 import { deriveReferenceKeys, type ReferenceKeys } from '../reference/keys.js';
-import { normalizeModelOf } from './normalize/model.js';
-import type { Budgets, Clock, Gate, GateLogger, IndexReader, GateObserver, Item, SourceAllowlist, SystemRunner, TemplateCatalog, GateContext } from './types.js';
+import type { Budgets, Clock, Gate, GateLogger, IndexReader, GateObserver, Item, SystemRunner, TemplateCatalog, GateContext } from './types.js';
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
 
 export interface AssembleOptions {
@@ -61,9 +61,15 @@ export function budgetsFrom(source: SourceModel): Budgets {
 export function assembleGate(options: AssembleOptions): { readonly gate: Gate; readonly system: SystemRunner; readonly indexes: IndexReader; readonly catalog: TemplateCatalog } {
   const catalog = options.catalog ?? defaultCatalog();
   const budgets = new Map(options.mapping.sources.map((source) => [source.id, budgetsFrom(source)]));
-  const allowlists = new Map<string, SourceAllowlist>(options.mapping.sources.map((source) => [source.id, allowlistFromMapping(source)]));
+  // made now, so that a name the gate cannot quote stops the start
+  const sources = new Map(options.mapping.sources.map((source) => [source.id, source]));
+  for (const source of sources.values()) sourceViewOf(source, undefined);
+  const viewOf = (sourceId: string, restriction: Restriction | undefined): SourceView => {
+    const found = sources.get(sourceId);
+    if (found === undefined) throw new AppError('NOT_FOUND');
+    return sourceViewOf(found, restriction);
+  };
   const identities = new Map(options.mapping.sources.map((source) => [source.id, identityHashOf(source)]));
-  const models = new Map(options.mapping.sources.map((source) => [source.id, normalizeModelOf(source)]));
   const gates = createGates({
     seams: options.seams,
     catalog,
@@ -80,16 +86,8 @@ export function assembleGate(options: AssembleOptions): { readonly gate: Gate; r
       if (found === undefined) throw new AppError('NOT_FOUND');
       return found;
     },
-    modelFor: (sourceId) => {
-      const found = models.get(sourceId);
-      if (found === undefined) throw new AppError('NOT_FOUND');
-      return found;
-    },
-    allowlistFor: (sourceId) => {
-      const found = allowlists.get(sourceId);
-      if (found === undefined) throw new AppError('NOT_FOUND');
-      return found;
-    },
+    modelFor: (sourceId, restriction) => viewOf(sourceId, restriction).model,
+    allowlistFor: (sourceId, restriction) => viewOf(sourceId, restriction).allowlist,
     redact: options.redact ?? redactItems,
     clock: options.clock ?? Date.now,
     logger: options.logger,

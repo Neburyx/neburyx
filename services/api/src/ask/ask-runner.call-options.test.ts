@@ -2,15 +2,17 @@ import { getEventListeners } from 'node:events';
 import type { AskCallOptions, AskRun } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RequestCancelled } from '../errors.js';
-import type { MappingModel } from '../mapping/model.js';
+import { parseMapping } from '../mapping/load.js';
 import type { AuditEvent, AuditSink, Coordinator, ReadAdmission, ReadOutcome } from '../seams/seams.js';
 import { fakeClock, gateRequest, harness, rowsOf, TestExecutor } from '../testing/gate.js';
 import { principalFixture } from '../testing/principal-fixture.js';
+import { baseSource, fileOf } from '../testing/mapping.js';
+import { wholeViewsOf } from '../testing/source-access.js';
 import { createAskRunnerFactory, type AskRunnerServices } from './ask-runner.js';
 
 const SOURCE = 'demo';
 const PREVIEW = { templateId: 'degree-preview' as const, params: { ref: { entityType: 'node_a', stableId: 'a-1' } } };
-const mapping = { sources: [{ id: SOURCE, derived: [] }] } as unknown as MappingModel;
+const mapping = parseMapping(fileOf(baseSource({ id: SOURCE })), 'neburyx.yaml');
 const never = (): Promise<never> => Promise.reject(new Error('not used'));
 
 /**
@@ -22,6 +24,7 @@ function rig(options: { readonly executor?: TestExecutor; readonly coordinator?:
   const seams = { ...(options.coordinator === undefined ? {} : { coordinator: options.coordinator }), ...(options.readAudit === undefined ? {} : { readAudit: options.readAudit }) };
   const { gate, logs } = harness({ executor, seams, ...(options.clock === undefined ? {} : { clock: options.clock }) });
   const signals: (AbortSignal | undefined)[] = [];
+  // asserted, because these stubs answer only what the runner calls here; the whole set of services needs a built application
   const services = {
     templateRuns: { run: never },
     entities: { read: never },
@@ -41,6 +44,7 @@ function rig(options: { readonly executor?: TestExecutor; readonly coordinator?:
     savedRuns: { find: never, run: never },
     fileQueries: { run: never },
     mapping,
+    views: wholeViewsOf(mapping),
     ...options.services,
   } as unknown as AskRunnerServices;
   const runner = createAskRunnerFactory(services)({ principal: principalFixture, traceId: 'tr-call', ...(options.requestSignal === undefined ? {} : { signal: options.requestSignal }) })({ sourceId: SOURCE, mask: false });

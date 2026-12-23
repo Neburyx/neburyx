@@ -45,7 +45,7 @@ export const SOURCE_UNAVAILABLE_REASONS = ['unreachable', 'authentication', 'ref
 export type SourceUnavailableReason = (typeof SOURCE_UNAVAILABLE_REASONS)[number];
 
 /** Why an update was refused with `CONFLICT`; a `CONFLICT` with no reason means the item was changed elsewhere. */
-export const CONFLICT_REASONS = ['status-change-not-allowed', 'investigation-read-only', 'source-changed', 'pattern-name-taken', 'pattern-changed', 'pattern-unavailable', 'lookup-running', 'lookup-approval-expired', 'lookup-approval-used', 'lookup-changed', 'run-in-progress', 'record-no-longer-valid', 'run-not-ended', 'already-saved', 'pack-id-taken', 'pack-binding-changed'] as const;
+export const CONFLICT_REASONS = ['status-change-not-allowed', 'investigation-read-only', 'source-changed', 'pattern-name-taken', 'pattern-changed', 'pattern-unavailable', 'lookup-running', 'lookup-approval-expired', 'lookup-approval-used', 'lookup-changed', 'run-in-progress', 'record-no-longer-valid', 'run-not-ended', 'already-saved', 'pack-id-taken', 'pack-binding-changed', 'read-access-changed'] as const;
 
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];
 
@@ -65,9 +65,9 @@ export const RANKED_READ_OFFERS = ['narrow-relationship-types', 'unranked-expand
 export type RankedReadOffer = (typeof RANKED_READ_OFFERS)[number];
 
 /** The rules by which the gate refuses a file query of the Ask folder. */
-export const FILE_QUERY_REASONS = ['file-query-text', 'file-query-intent', 'file-query-values', 'file-query-result', 'file-query-masked'] as const;
+export const FILE_QUERY_REASONS = ['file-query-text', 'file-query-intent', 'file-query-values', 'file-query-result', 'file-query-masked', 'file-query-restricted'] as const;
 
-/** Why an `INVALID_REQUEST` is more than a malformed body: an export names more elements than one export holds, or a file query is refused (its text, its intent, its values, its result or the mask). */
+/** Why an `INVALID_REQUEST` is more than a malformed body: an export names more elements than one export holds, or a file query is refused (its text, its intent, its values, its result, the mask or what is hidden from the person). */
 export const INVALID_REQUEST_REASONS = ['export-too-large', 'export-view-changed', 'pack-too-large', 'pattern-limit', 'pattern-personal-condition', ...FILE_QUERY_REASONS, 'continue-invalid', 'ai-notes-full', 'ai-notes-entry-too-large', 'lookup-entity-not-taken', 'lookup-nothing-to-send', 'lookup-approval-invalid', 'agent-source-mismatch', 'view-image-refused', 'password-too-short', 'password-too-long', 'password-too-common', 'code-not-correct', 'password-not-correct', 'enrolment-expired', 'sign-in-failed'] as const;
 
 /** The three limits of one export: entities, stored relationships, and aggregated or derived relationships. */

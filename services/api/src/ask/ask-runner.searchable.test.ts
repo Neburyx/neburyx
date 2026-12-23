@@ -54,7 +54,7 @@ describe('a runner built without the access check', () => {
   it('offers no list of the searchable properties', () => {
     const rigged = narrowingRig(PACK_A);
     const unused = { run: () => Promise.reject(new Error('not used')) } as never;
-    const factory = createAskRunnerFactory({ templateRuns: unused, entities: unused, degrees: unused, expansions: unused, derivedNeighbors: unused, edges: unused, searching: rigged.searching, paths: unused, savedRuns: unused, fileQueries: unused, mapping: mappingOf(PACK_A) });
+    const factory = createAskRunnerFactory({ templateRuns: unused, entities: unused, degrees: unused, expansions: unused, derivedNeighbors: unused, edges: unused, searching: rigged.searching, paths: unused, savedRuns: unused, fileQueries: unused, mapping: mappingOf(PACK_A), views: unused });
     expect(factory({ principal: LOCAL_PRINCIPAL, traceId: 't' })({ sourceId: 'demo', mask: false }).searchableProperties).toBeUndefined();
   });
 });

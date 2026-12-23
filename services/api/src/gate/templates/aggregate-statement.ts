@@ -1,5 +1,5 @@
 import { AppError } from '../../errors.js';
-import { quoteName } from '../render.js';
+import { andVisible, quoteName } from '../render.js';
 import type { SourceAllowlist } from '../types.js';
 import { kindRank, supported, usable } from './expand-statement.js';
 import { predicateRead } from './predicate-read.js';
@@ -36,8 +36,8 @@ export function aggregateStatementOf(allowlist: SourceAllowlist, type: unknown, 
   const members = row.stableId === undefined ? '' : ` WHERE NOT ${usable(predicateRead(`r.${quoteName(row.stableId)}`))}`;
   const pattern = `(a)-[r:${quoteName(row.type)}]->(b)`;
   const anchors = [
-    `MATCH (a:${quoteName(fromLabel)}) USING INDEX SEEK a:${quoteName(fromLabel)}(${quoteName(fromId)}) WHERE a.${quoteName(fromId)} IN [$ends[0].stableId, $ends[0].stableInteger] WITH a ORDER BY elementId(a) LIMIT 1`,
-    `MATCH (b:${quoteName(toLabel)}) USING INDEX SEEK b:${quoteName(toLabel)}(${quoteName(toId)}) WHERE b.${quoteName(toId)} IN [$ends[1].stableId, $ends[1].stableInteger] WITH a, b ORDER BY elementId(b) LIMIT 1`,
+    `MATCH (a:${quoteName(fromLabel)}) USING INDEX SEEK a:${quoteName(fromLabel)}(${quoteName(fromId)}) WHERE a.${quoteName(fromId)} IN [$ends[0].stableId, $ends[0].stableInteger]${andVisible('a', allowlist)} WITH a ORDER BY elementId(a) LIMIT 1`,
+    `MATCH (b:${quoteName(toLabel)}) USING INDEX SEEK b:${quoteName(toLabel)}(${quoteName(toId)}) WHERE b.${quoteName(toId)} IN [$ends[1].stableId, $ends[1].stableInteger]${andVisible('b', allowlist)} WITH a, b ORDER BY elementId(b) LIMIT 1`,
   ];
   const observed = row.observedAt === undefined ? undefined : `r.${quoteName(row.observedAt)}`;
   if (form === 'summary') {

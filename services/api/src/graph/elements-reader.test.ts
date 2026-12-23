@@ -2,20 +2,25 @@ import { MAX_READ_REFS } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { AppError, RequestCancelled } from '../errors.js';
 import type { ShownReader } from '../exports/shown-reader.js';
-import type { MappingModel } from '../mapping/model.js';
+import { parseMapping } from '../mapping/load.js';
 import type { Principal } from '../seams/seams.js';
+import { baseSource, fileOf } from '../testing/mapping.js';
+import { wholeViewsOf } from '../testing/source-access.js';
 import { createElementsReader, createInvestigationIdentity, createSourceElementsReader } from './elements-reader.js';
 
 const principal = { id: 'p', displayName: 'P', role: 'investigator' } as Principal;
 /** A source with a plain type and a keyed one (its stable ID is also a personal field). */
-const MAPPING = { sources: [{ id: 'demo', entities: [{ type: 'widget', stableId: 'widgetId', pii: [] }, { type: 'phone', stableId: 'number', pii: ['number'] }] }] } as unknown as MappingModel;
+const MAPPING = parseMapping(fileOf(baseSource({ id: 'demo', entities: [{ type: 'widget', label: 'Widget', stable_id: 'widgetId' }, { type: 'phone', label: 'Handle', stable_id: 'number', pii: [{ property: 'number', class: 'phone' }] }], relationships: [] })), 'neburyx.yaml');
 const ref = (id: string) => ({ sourceId: 'demo', entityType: 'widget', stableId: id });
 const investigations = (state: 'available' | 'repointed' = 'available', sourceId = 'demo') => ({ read: async () => ({ investigation: { id: 'i', sourceId, sourceState: state } }) as never });
 const EXACT = { value: 0, quality: 'exact', scope: 'coverage' } as const;
 const refs = { entities: [ref('W-1')], edges: [], aggregates: [], derived: [] };
 const scope = { investigationId: 'i', sourceId: 'demo', mask: true };
 const reader = (read: ShownReader['read']) => ({ read });
-const access = (counts: unknown[] = []) => ({ require: (call: unknown) => (counts.push(call), Promise.resolve('none')) });
+const access = (counts: unknown[] = []) => ({
+  require: (call: unknown) => (counts.push(call), Promise.resolve('none')),
+  ...wholeViewsOf(MAPPING),
+});
 
 describe('the reader of the elements of a view', () => {
   it('counts the click once against the rate of the person on the source, before it reads', async () => {
@@ -75,7 +80,7 @@ describe('the reader of the elements of a view', () => {
 describe('the reader of the elements of a source', () => {
   const source = { sourceId: 'demo', mask: false };
   const none = { nodes: [], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: EXACT, uncounted: 0 };
-  const build = (shownReader: ShownReader, counted: unknown[] = []) => createSourceElementsReader({ shownReader, access: access(counted), mapping: MAPPING, principal, traceId: 't', signal: new AbortController().signal });
+  const build = (shownReader: ShownReader, counted: unknown[] = []) => createSourceElementsReader({ shownReader, access: access(counted), principal, traceId: 't', signal: new AbortController().signal });
 
   it('reads through the same shown reader with the mask of the scope and no investigation, counts the call once against the rate of the person, under the action of the read by references', async () => {
     const calls: unknown[] = [];
@@ -112,7 +117,7 @@ describe('the reader of the elements of a source', () => {
   });
 
   it('passes on the refusal of a source the person may not read, and the error of the shown reader, as they are', async () => {
-    const denied = createSourceElementsReader({ shownReader: reader(async () => none), access: { require: async () => Promise.reject(new AppError('NOT_FOUND')) }, mapping: MAPPING, principal, traceId: 't', signal: new AbortController().signal });
+    const denied = createSourceElementsReader({ shownReader: reader(async () => none), access: { require: async () => Promise.reject(new AppError('NOT_FOUND')), requireView: async () => Promise.reject(new AppError('NOT_FOUND')) }, principal, traceId: 't', signal: new AbortController().signal });
     await expect(denied(source, refs)).rejects.toMatchObject({ code: 'NOT_FOUND' });
     const cancelled = build(reader(() => Promise.reject(new RequestCancelled())));
     await expect(cancelled(source, refs)).rejects.toBeInstanceOf(RequestCancelled);

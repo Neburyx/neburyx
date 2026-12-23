@@ -8,7 +8,7 @@ import { sharedAttributeTemplate } from '../gate/templates/shared-attribute.js';
 import type { TemplateRunService } from '../graph/template-run-service.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { StoredReferences } from '../investigations/stored-references.js';
-import type { MappingModel, SourceModel } from '../mapping/model.js';
+import type { MappingModel } from '../mapping/model.js';
 import type { Principal } from '../seams/seams.js';
 import { availabilityOf, startTypeOf } from './availability.js';
 import type { PatternRunService } from './run-service.js';
@@ -56,12 +56,6 @@ export function createSavedPatternRunService(deps: {
   readonly templateRuns: TemplateRunService;
   readonly logger: Pick<FastifyBaseLogger, 'warn'>;
 }): SavedPatternRunService {
-  const sourceOf = (sourceId: string): SourceModel => {
-    const source = deps.mapping.sources.find((candidate) => candidate.id === sourceId);
-    if (source === undefined) throw new AppError('NOT_FOUND');
-    return source;
-  };
-
   return {
     async find({ principal, id }) {
       const row = await deps.store.readRunnablePattern(id, principal.id);
@@ -74,8 +68,8 @@ export function createSavedPatternRunService(deps: {
     },
     async run(call) {
       const { pattern: row, principal } = call;
-      await deps.access.require({ traceId: call.traceId, principal, sourceId: row.sourceId, auditAction: auditActionOf(row) });
-      const source = sourceOf(row.sourceId);
+      const { view } = await deps.access.requireView({ traceId: call.traceId, principal, sourceId: row.sourceId, auditAction: auditActionOf(row) });
+      const { source } = view;
       const availability = availabilityOf(row, source);
       if (availability.status === 'unavailable') {
         deps.access.admit({ traceId: call.traceId, principal, sourceId: row.sourceId });

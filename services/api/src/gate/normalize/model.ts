@@ -56,6 +56,8 @@ export interface NormalizeModel {
   readonly entitiesByType: ReadonlyMap<string, EntityNormalizer>;
   readonly relationships: readonly RelationshipNormalizer[];
   readonly derived: readonly DerivedNormalizer[];
+  /** What no record of an answer may be; absent when nothing is hidden from the person. */
+  readonly hidden?: { readonly labels: ReadonlySet<string>; readonly relationshipTypes: ReadonlySet<string> };
 }
 
 export const EMPTY_MODEL: NormalizeModel = { entitiesByLabel: new Map(), entitiesByType: new Map(), relationships: [], derived: [] };
@@ -97,11 +99,12 @@ export function fitsIdentifier(context: Pick<NormalizeContext, 'suppliedIds'>, t
 
 const unique = (values: readonly string[]): string[] => [...new Set(values)];
 
-export function normalizeModelOf(source: SourceModel): NormalizeModel {
+/** `stopRules` are the derived rules whose stop lists apply, when the source given holds only some of them. */
+export function normalizeModelOf(source: SourceModel, stopRules: SourceModel['derived'] = source.derived): NormalizeModel {
   const entitiesByLabel = new Map<string, EntityNormalizer[]>();
   const entitiesByType = new Map<string, EntityNormalizer>();
   const { styleRules } = source;
-  const stopLists = stopListPropertiesOf(source.derived);
+  const stopLists = stopListPropertiesOf(stopRules);
   for (const entity of source.entities) {
     const normalizer: EntityNormalizer = {
       type: entity.type,

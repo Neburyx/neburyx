@@ -1,6 +1,6 @@
 import { AppError } from '../../errors.js';
 import { predicateRead } from './predicate-read.js';
-import { quoteName } from '../render.js';
+import { andVisible, quoteName, visibleNode } from '../render.js';
 import { inWindow } from './window-condition.js';
 import type { Params, SourceAllowlist } from '../types.js';
 
@@ -24,7 +24,7 @@ export function sharedAttributeRequestOf(allowlist: SourceAllowlist, params: Par
   if (row === undefined) throw new AppError('INVALID_REQUEST');
   const windowed = params['windowFrom'] !== undefined;
   if (windowed && row.observedAt === undefined) throw new AppError('INVALID_REQUEST');
-  const stopListProperties = (allowlist.derivedRules ?? [])
+  const stopListProperties = (allowlist.stopRules ?? allowlist.derivedRules ?? [])
     .filter((rule) => rule.from === anchor && rule.to === anchor && rule.via.length === 3 && rule.via[0] === via && rule.via[1] === attribute && rule.via[2] === via)
     .flatMap((rule) => (rule.stopListProperty === undefined ? [] : [rule.stopListProperty]));
   return { anchor, attribute, via, observedAt: row.observedAt, stopListProperties, windowed };
@@ -50,15 +50,16 @@ function piecesOf(allowlist: SourceAllowlist, request: SharedAttributeRequest): 
   const time = request.observedAt === undefined ? '' : quoteName(request.observedAt);
   const withinWindow = (variable: string): readonly string[] => (request.windowed ? inWindow(variable, time) : []);
   const stopFree = (variable: string): readonly string[] => request.stopListProperties.map((property) => `coalesce(${predicateRead(`${variable}.${quoteName(property)}`)}, false) <> true`);
-  const stopListed = request.stopListProperties.map((property) => `coalesce(${predicateRead(`s.${quoteName(property)}`)}, false) = true`).join(' OR ');
+  const flagged = request.stopListProperties.map((property) => `coalesce(${predicateRead(`s.${quoteName(property)}`)}, false) = true`).join(' OR ');
+  const stopListed = visibleNode('s', allowlist).length === 0 ? flagged : `(${flagged})${andVisible('s', allowlist)}`;
   const skipped =
     request.stopListProperties.length === 0
       ? 'WITH a, false AS skipped'
       : `CALL { WITH a OPTIONAL MATCH (a)-[:${via}]->(s:${attribute}) WHERE ${stopListed} WITH s LIMIT 1 RETURN count(s) > 0 AS skipped }`;
   const head = [
-    `MATCH (a:${anchor}) USING INDEX SEEK a:${anchor}(${quoteName(stableId)}) WHERE a.${quoteName(stableId)} IN [$stableId, $stableInteger] WITH a ORDER BY elementId(a) LIMIT 1`,
+    `MATCH (a:${anchor}) USING INDEX SEEK a:${anchor}(${quoteName(stableId)}) WHERE a.${quoteName(stableId)} IN [$stableId, $stableInteger]${andVisible('a', allowlist)} WITH a ORDER BY elementId(a) LIMIT 1`,
     skipped,
-    `CALL { WITH a MATCH (a)-[ra:${via}]->(x:${attribute})${where([...stopFree('x'), ...withinWindow('ra')])} WITH DISTINCT x LIMIT $countCap + 1 WITH collect(x) AS mine RETURN size(mine) > $countCap AS anchorBounded, mine[..$countCap] AS xs }`,
+    `CALL { WITH a MATCH (a)-[ra:${via}]->(x:${attribute})${where([...visibleNode('x', allowlist), ...stopFree('x'), ...withinWindow('ra')])} WITH DISTINCT x LIMIT $countCap + 1 WITH collect(x) AS mine RETURN size(mine) > $countCap AS anchorBounded, mine[..$countCap] AS xs }`,
   ];
   return { anchor, attribute, via, within: withinWindow, stopFree, head };
 }
@@ -77,7 +78,7 @@ export function sharedAttributeStatementOf(allowlist: SourceAllowlist, request: 
   const { anchor, via, within, head } = piecesOf(allowlist, request);
   return [
     ...head,
-    `CALL { WITH a, xs UNWIND xs AS x MATCH (x)<-[rb:${via}]-(b:${anchor})${where(['b <> a', ...within('rb')])} WITH DISTINCT b, x LIMIT $countCap + 1 WITH collect({b: b, x: x}) AS pairs RETURN size(pairs) > $countCap AS pairsBounded, pairs[..$countCap] AS kept }`,
+    `CALL { WITH a, xs UNWIND xs AS x MATCH (x)<-[rb:${via}]-(b:${anchor})${where(['b <> a', ...visibleNode('b', allowlist), ...within('rb')])} WITH DISTINCT b, x LIMIT $countCap + 1 WITH collect({b: b, x: x}) AS pairs RETURN size(pairs) > $countCap AS pairsBounded, pairs[..$countCap] AS kept }`,
     [
       'CALL { WITH a, kept UNWIND kept AS q WITH a, q.b AS b, collect(q.x) AS xs WHERE size(xs) >= $minShared WITH a, b, xs ORDER BY elementId(b) LIMIT $limit + 1',
       `CALL { WITH a, b, xs UNWIND xs[..${EVIDENCE_NODES_PER_MATCH}] AS x`,
@@ -98,10 +99,10 @@ export function sharedAttributeStatementOf(allowlist: SourceAllowlist, request: 
  */
 export function sharedAttributeCountStatementOf(allowlist: SourceAllowlist, request: SharedAttributeRequest): string {
   const { anchor, attribute, via, within, stopFree, head } = piecesOf(allowlist, request);
-  const shares = `MATCH (b)-[rc:${via}]->(y:${attribute})<-[ra:${via}]-(a)${where([...stopFree('y'), ...within('rc'), ...within('ra')])}`;
+  const shares = `MATCH (b)-[rc:${via}]->(y:${attribute})<-[ra:${via}]-(a)${where([...visibleNode('y', allowlist), ...stopFree('y'), ...within('rc'), ...within('ra')])}`;
   return [
     ...head,
-    `CALL { WITH a, xs UNWIND xs AS x MATCH (x)<-[rb:${via}]-(b:${anchor})${where(['b <> a', ...within('rb')])} WITH DISTINCT a, b CALL { WITH a, b ${shares} WITH DISTINCT y LIMIT $minShared RETURN count(y) AS shared } WITH b, shared WHERE shared >= $minShared WITH b LIMIT $countCap + 1 RETURN count(b) AS matches }`,
+    `CALL { WITH a, xs UNWIND xs AS x MATCH (x)<-[rb:${via}]-(b:${anchor})${where(['b <> a', ...visibleNode('b', allowlist), ...within('rb')])} WITH DISTINCT a, b CALL { WITH a, b ${shares} WITH DISTINCT y LIMIT $minShared RETURN count(y) AS shared } WITH b, shared WHERE shared >= $minShared WITH b LIMIT $countCap + 1 RETURN count(b) AS matches }`,
     'RETURN matches, anchorBounded, skipped',
   ].join('\n');
 }

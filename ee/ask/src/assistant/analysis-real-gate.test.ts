@@ -84,7 +84,7 @@ describe.each(SHAPES)('an analysis step over the real gate and the real investig
     const parts = testSourceGate(mapping, { executor, seams, referenceKeys: TEST_REFERENCE_KEYS, redact: forbidExport });
     const access = communityAccess(mapping);
     const logger = { warn: () => undefined };
-    const readRefs = createReadRefsService({ gate: parts.gate, mapping, access, audit: seams.audit, logger });
+    const readRefs = createReadRefsService({ gate: parts.gate, access, audit: seams.audit, logger });
     const coverageService = createCoverageService({ mapping, access, verdicts: NO_DEGREE_VERDICTS, audit: seams.audit, logger });
     const shownReader = createShownReader({ readRefs, coverage: coverageService });
     const turn = new AbortController();

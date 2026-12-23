@@ -244,9 +244,8 @@ export function createExportService(deps: Deps): ExportService {
   /** A table export: the request is checked before anything is read, every row and every reference it needs is read through the gate in one call, and the file is written from that read alone in the request's order. */
   async function createTable(call: CreateExportCall & { readonly request: TableExportRequest }, source: Omit<KeptSource, 'policyVersion'>): Promise<ExportRecord> {
     const { request } = call;
-    const model = deps.mapping.sources.find((candidate) => candidate.id === source.sourceId);
-    if (model === undefined) throw new AppError('INTERNAL_ERROR');
-    const profile = buildSourceProfile(model);
+    const { view } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION });
+    const profile = buildSourceProfile(view.source);
     const columns = checkedTableColumns(request, profile);
     checkSupporting(request);
     const ends = checkEnds(request, profile);

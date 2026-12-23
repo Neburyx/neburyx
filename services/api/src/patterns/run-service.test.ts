@@ -31,8 +31,8 @@ function rig(options: { readonly now?: () => Date; readonly mapping?: ReturnType
   const seams = options.deny === true ? { ...defaults, policy: { authorizeSource: () => Promise.resolve({ allowed: false as const, reason: 'no' }) } } : defaults;
   const real = createSourceAccess({ mapping, seams, logger: { warn: () => undefined } });
   let requires = 0;
-  const access: typeof real = { ...real, require: (...args: Parameters<typeof real.require>) => ((requires += 1), real.require(...args)) };
-  const service = createPatternRunService({ gate: parts.gate, mapping, access, now: options.now ?? (() => NOW), probes: options.probes ?? new Map() });
+  const access: typeof real = { ...real, requireView: (...args: Parameters<typeof real.requireView>) => ((requires += 1), real.requireView(...args)) };
+  const service = createPatternRunService({ gate: parts.gate, access, now: options.now ?? (() => NOW), probes: options.probes ?? new Map() });
   const run = (over: Partial<PatternRunCall> = {}) => service.run({ traceId: 'tr-run', principal: LOCAL_PRINCIPAL, sourceId: 'demo', definition: definition(), anchor: { entityType: 'maker', stableId: 'W-1' }, mask: false, ...over });
   return { run, executor, requires: () => requires, countReads: () => executor.calls.filter((call) => call.templateId === 'pattern-count'), reads: () => executor.calls.filter((call) => call.templateId === 'pattern' && call.parameters['limit'] !== 1) };
 }

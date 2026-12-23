@@ -50,7 +50,7 @@ describe.each(PACKS)(`the search of the %s pack on ${NEO4J_SERIES}`, (pack) => {
     return found;
   }
   const search = (text: string, mask = false) =>
-    createSearchService({ gate: current().gate.gate, indexes: current().gate.indexes, mapping: { sources: [current().target.source] }, access: communityAccess({ sources: [current().target.source] }) }).search({ traceId: 'tr-search-demo', principal: LOCAL_PRINCIPAL, sourceId: current().target.source.id, text, mask });
+    createSearchService({ gate: current().gate.gate, indexes: current().gate.indexes, access: communityAccess({ sources: [current().target.source] }) }).search({ traceId: 'tr-search-demo', principal: LOCAL_PRINCIPAL, sourceId: current().target.source.id, text, mask });
   const hitsOf = async (text: string, mask = false): Promise<GraphNode[]> => (await search(text, mask)).exact;
 
   function expectedFrom(row: Record<string, unknown>): GraphNode {

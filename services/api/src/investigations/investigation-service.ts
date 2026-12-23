@@ -232,13 +232,16 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
   return {
     async open(call) {
       const { request } = call;
-      const allowedUnder = await deps.access.require({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId });
+      const { policyVersion: allowedUnder, view } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId });
       const source = sourceOf(deps.mapping, request);
+      // for a person something is hidden from, a type they do not see is not found, hidden or undeclared alike, and nothing is looked up or read from a token for it
+      const unseen = view.allowlist.hidden !== undefined && !view.allowlist.entityLabels.has(request.entity.entityType);
       // a reference of a keyed type is a token of this deployment for this source and type before anything is looked up with it, whether or not an earlier investigation is found
-      deps.references.authenticate(request.sourceId, request.entity.entityType, request.entity.stableId);
+      if (!unseen) deps.references.authenticate(request.sourceId, request.entity.entityType, request.entity.stableId);
       // the reuse query runs before the type is checked against the mapping, so a type the mapping does not name must at least be text PostgreSQL holds
       if (!isStorableText(request.entity.entityType)) throw new AppError('INVALID_REQUEST');
       deps.access.admit({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId });
+      if (unseen) await deps.access.refuseHidden({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId });
       const reusable = async (stored: string) => (request.caseRef === undefined ? undefined : deps.store.findReusableInvestigation({ ownerId: call.principal.id, sourceId: request.sourceId, caseRef: request.caseRef, entityType: request.entity.entityType, stableId: stored }));
       // the entity is found under the form it is stored in now, and under the form it had before the mapping changed whether the type is keyed
       let existing: InvestigationRow | undefined;

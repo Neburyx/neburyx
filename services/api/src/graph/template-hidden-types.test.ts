@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
+import { LOCAL_IDENTITY } from '../testing/app-store.js';
+import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
+import { startSearchApp } from '../testing/search-app.js';
+
+const mapping = hiddenMapping({
+  derived: [{ id: 'through-item', from: 'person', to: 'person', via: ['OWNS', 'item', 'OWNS'], rule_version: 1, stop_list_property: 'shared' }],
+});
+
+/** A count probe that finds nothing and a run that finds no anchor: the statements are what the tests read. */
+function source(call: ExecuteCall): Promise<ExecuteOutcome> {
+  if (call.templateId === 'linked-entities-count') return Promise.resolve({ status: 'rows', rows: [{ matches: 0, frontierBounded: false, supernodeSkipped: false }] });
+  if (call.templateId === 'shared-attribute-count') return Promise.resolve({ status: 'rows', rows: [{ matches: 0, anchorBounded: false, skipped: false }] });
+  return Promise.resolve({ status: 'rows', rows: [] });
+}
+
+async function rig(hidden: Hidden) {
+  const app = await startSearchApp({ mapping, declaredTypesOf: DECLARED, policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }), respond: source });
+  let keys = 0;
+  const run = (id: string, params: Record<string, unknown>) => app.app.inject({ method: 'POST', url: `/v1/templates/${id}/run`, headers: { 'idempotency-key': `a-key-of-a-test-run-${String((keys += 1))}` }, payload: { sourceId: 'demo', params: { ref: { entityType: 'person', stableId: 'p1' }, ...params } } });
+  const statementOf = (templateId: string): string => app.executor.calls.find((call) => call.templateId === templateId)?.cypher ?? '';
+  const reads = () => app.executor.calls.filter((call) => call.templateId.startsWith('linked-entities') || call.templateId.startsWith('shared-attribute'));
+  return { ...app, run, statementOf, reads };
+}
+
+const count = (cypher: string, pattern: RegExp): number => cypher.match(pattern)?.length ?? 0;
+const answerOf = (response: { statusCode: number; json: () => { error?: { code: string } } }): unknown => [response.statusCode, response.json().error?.code];
+
+const LINKED = { targetType: 'item', via: ['KNOWS', 'OWNS'], direction: 'out', maxHops: 2 };
+const SHARED = { attributeType: 'item', via: 'OWNS' };
+
+describe('linked entities and shared attributes for a person a type is hidden from', () => {
+  it('refuses a hidden label on every node of a linked-entities run and its count, the heavy-node checks included', async () => {
+    const restricted = await rig({ entityTypes: ['vault'] });
+    await restricted.run('linked-entities', LINKED);
+    const [counted, run] = [restricted.statementOf('linked-entities-count'), restricted.statementOf('linked-entities')];
+    for (const cypher of [counted, run]) {
+      expect(count(cypher, /AND NOT a:`Vault` WITH a ORDER BY/g)).toBe(1);
+      // each first and second step refuses it in its own WHERE, before the cut that follows
+      expect(count(cypher, /MATCH \(a\)-\[r:`\w+`\]->\(n:`\w+`\) WHERE n <> a AND NOT n:`Vault`/g)).toBe(count(cypher, /MATCH \(a\)-\[r:/g));
+      expect(count(cypher, /\(x:`Item`\) WHERE x <> a AND NOT x:`Vault`/g)).toBe(count(cypher, /\[r2:/g));
+      expect(count(cypher, /\(o\) WHERE NOT o:`Vault` WITH 1 AS hit LIMIT \$countCap \+ 1/g)).toBe(2);
+      expect(cypher).not.toContain('->()');
+    }
+    await restricted.app.close();
+  });
+
+  it('refuses a hidden label on every node of a shared-attribute run and its count, the stop-list check included', async () => {
+    const restricted = await rig({ entityTypes: ['vault'] });
+    await restricted.run('shared-attribute', SHARED);
+    const [counted, run] = [restricted.statementOf('shared-attribute-count'), restricted.statementOf('shared-attribute')];
+    for (const cypher of [counted, run]) {
+      expect(cypher).toContain('AND NOT a:`Vault` WITH a ORDER BY');
+      expect(cypher).toMatch(/WHERE \(coalesce\(.*shared.*\) AND NOT s:`Vault` WITH s LIMIT 1/);
+      expect(cypher).toContain('(x:`Item`) WHERE NOT x:`Vault` AND ');
+      expect(cypher).toContain('(b:`Person`) WHERE b <> a AND NOT b:`Vault`');
+    }
+    expect(counted).toContain('WHERE NOT y:`Vault` AND ');
+    await restricted.app.close();
+  });
+
+  it('writes no condition for a person nothing is hidden from', async () => {
+    const free = await rig({});
+    await free.run('linked-entities', LINKED);
+    await free.run('shared-attribute', SHARED);
+    expect(free.reads().length).toBeGreaterThan(2);
+    expect(free.reads().map((call) => call.cypher).join('\n')).not.toMatch(/NOT \w+:|\(o\)/);
+    await free.app.close();
+  });
+
+  it.each([
+    ['a preset of a restricted type', 'own-vault', {}, 'no-such-preset'],
+    ['a restricted anchor type', 'shared-attribute', { ref: { entityType: 'vault', stableId: 'v1' }, ...SHARED }, 'shared-attribute'],
+    ['a restricted target type', 'linked-entities', { ...LINKED, targetType: 'vault', via: ['OPENS'], maxHops: 1 }, 'linked-entities'],
+    ['a restricted attribute type', 'shared-attribute', { attributeType: 'vault', via: 'OPENS' }, 'shared-attribute'],
+  ])('answers %s as an undeclared one, and reads nothing', async (_name, id, params, undeclaredId) => {
+    const restricted = await rig({ entityTypes: ['vault'] });
+    const undeclared = Object.fromEntries(Object.entries(params).map(([key, value]) => [key, key === 'targetType' || key === 'attributeType' ? 'unheard_of' : key === 'ref' ? { entityType: 'unheard_of', stableId: 'v1' } : value]));
+    const answers = [await restricted.run(id, params), await restricted.run(undeclaredId, undeclared)];
+    const [asked, unknown] = answers.map(answerOf);
+    expect(asked).toEqual(unknown);
+    expect(answers[0]?.statusCode).toBeGreaterThanOrEqual(400);
+    expect(restricted.reads()).toEqual([]);
+    await restricted.app.close();
+  });
+
+  it('answers a restricted relationship type as an undeclared one', async () => {
+    const restricted = await rig({ relationshipTypes: ['KNOWS'] });
+    const answers = [await restricted.run('linked-entities', LINKED), await restricted.run('linked-entities', { ...LINKED, via: ['UNHEARD_OF', 'OWNS'] })];
+    expect(answers.map(answerOf)).toEqual([[400, 'INVALID_REQUEST'], [400, 'INVALID_REQUEST']]);
+    expect(restricted.reads()).toEqual([]);
+    await restricted.app.close();
+  });
+});

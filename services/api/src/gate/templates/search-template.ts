@@ -68,8 +68,8 @@ const NODE_BRANCH_RETURN = 'RETURN n, @entityType AS entityType';
 
 /** The branch texts of a target of an entity type: the form a RANGE index or a constraint serves, and the form a TEXT index serves. */
 const NODE_BRANCH = {
-  value: `MATCH (n:@label) WHERE n.@property IN [$text, $textInteger] AND ${keysetOf('n')} WITH n ORDER BY elementId(n) LIMIT $limit + 1 ${NODE_BRANCH_RETURN}`,
-  text: `MATCH (n:@label) WHERE n.@property = $text AND ${keysetOf('n')} WITH n ORDER BY elementId(n) LIMIT $limit + 1 ${NODE_BRANCH_RETURN}`,
+  value: `MATCH (n:@label) WHERE n.@property IN [$text, $textInteger] AND ${keysetOf('n')}@visible WITH n ORDER BY elementId(n) LIMIT $limit + 1 ${NODE_BRANCH_RETURN}`,
+  text: `MATCH (n:@label) WHERE n.@property = $text AND ${keysetOf('n')}@visible WITH n ORDER BY elementId(n) LIMIT $limit + 1 ${NODE_BRANCH_RETURN}`,
 } as const;
 
 /**

@@ -68,8 +68,8 @@ export const searchEvidenceTemplate: TemplateDefinition = {
   searchBranches: {
     param: 'targets',
     allowlist: 'evidence',
-    value: `MATCH (a:@fromLabel)-[r:@type]->(b:@toLabel) USING RANGE INDEX SEEK r:@type(@property) WHERE r.@property IN [$text, $textInteger] AND ${keysetOf('r')} WITH r, a, b ORDER BY elementId(r) LIMIT $limit + 1 RETURN r, a, b`,
-    text: `MATCH (a:@fromLabel)-[r:@type]->(b:@toLabel) USING TEXT INDEX r:@type(@property) WHERE r.@property = $text AND ${keysetOf('r')} WITH r, a, b ORDER BY elementId(r) LIMIT $limit + 1 RETURN r, a, b`,
+    value: `MATCH (a:@fromLabel)-[r:@type]->(b:@toLabel) USING RANGE INDEX SEEK r:@type(@property) WHERE r.@property IN [$text, $textInteger] AND ${keysetOf('r')}@visibleFrom@visibleTo WITH r, a, b ORDER BY elementId(r) LIMIT $limit + 1 RETURN r, a, b`,
+    text: `MATCH (a:@fromLabel)-[r:@type]->(b:@toLabel) USING TEXT INDEX r:@type(@property) WHERE r.@property = $text AND ${keysetOf('r')}@visibleFrom@visibleTo WITH r, a, b ORDER BY elementId(r) LIMIT $limit + 1 RETURN r, a, b`,
   },
   paramsSchema: z.strictObject({ text: searchTextSchema, targets: evidenceTargetsSchema }).transform((params) => ({ ...params, textInteger: integerCandidateOf(params.text) })),
   scope: 'user',

@@ -37,12 +37,12 @@ const FIRST_AFTER_SURROGATES = 0xe000;
  * start of the prefix on every page. The number of entities that share one value is the only part of the read that depends on the data.
  */
 const ORDERED_BRANCH = [
-  `MATCH (n:@label) WHERE $cursor IS NOT NULL AND n.@property = $cursor.value AND elementId(n) > $cursor.after WITH n ORDER BY elementId(n) LIMIT $limit + 1 ${BRANCH_RETURN}`,
-  `MATCH (n:@label) WHERE n.@property > coalesce($cursor.value, $text) AND n.@property < $upper WITH n ORDER BY n.@property, elementId(n) LIMIT $limit + 1 ${BRANCH_RETURN}`,
+  `MATCH (n:@label) WHERE $cursor IS NOT NULL AND n.@property = $cursor.value AND elementId(n) > $cursor.after@visible WITH n ORDER BY elementId(n) LIMIT $limit + 1 ${BRANCH_RETURN}`,
+  `MATCH (n:@label) WHERE n.@property > coalesce($cursor.value, $text) AND n.@property < $upper@visible WITH n ORDER BY n.@property, elementId(n) LIMIT $limit + 1 ${BRANCH_RETURN}`,
 ].join(' UNION ');
 
 /** A target served by a TEXT index alone has no order, so it is read capped on the first page only and has no next page (the answer names it). */
-const UNORDERED_BRANCH = `MATCH (n:@label) WHERE $cursor IS NULL AND ${PREFIX_FILTER} WITH n LIMIT $limit + 1 ${BRANCH_RETURN}`;
+const UNORDERED_BRANCH = `MATCH (n:@label) WHERE $cursor IS NULL AND ${PREFIX_FILTER}@visible WITH n LIMIT $limit + 1 ${BRANCH_RETURN}`;
 
 const LOWEST_COLUMN = 'lowest';
 

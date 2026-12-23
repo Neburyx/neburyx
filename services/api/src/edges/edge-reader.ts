@@ -7,10 +7,10 @@ import { canonicalJson } from '../gate/cursor/binding.js';
 import { AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID, aggregateSampleTemplate } from '../gate/templates/aggregate-evidence.js';
 import { DERIVED_EDGE_SUPPORT_ID, derivedEdgeSupportTemplate } from '../gate/templates/derived-edge-support.js';
 import { EDGE_LOAD_ID, edgeLoadTemplate } from '../gate/templates/edge-load.js';
+import type { SourceView } from '../gate/source-view.js';
 import type { Gate } from '../gate/types.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import { buildLinkAddress } from '../mapping/link-address.js';
-import type { MappingModel } from '../mapping/model.js';
 import type { Principal } from '../seams/seams.js';
 
 interface EdgeReadRequest {
@@ -110,10 +110,19 @@ async function readSupportsThroughGate(gate: Gate, request: EdgeReadRequest, ref
   }
 }
 
-export function createEdgeReader(deps: { readonly gate: Gate; readonly mapping: MappingModel; readonly access: SourceAccess }): EdgeReader {
+export function createEdgeReader(deps: { readonly gate: Gate; readonly access: SourceAccess }): EdgeReader {
+  /** For a person something is hidden from, a reference of a relationship type or end type they do not see answers as an edge that is not there, hidden or undeclared alike. */
+  async function viewFor(request: EdgeReadRequest, auditAction: string, named?: { readonly type: string; readonly ends: readonly string[] }): Promise<SourceView> {
+    const call = { traceId: request.traceId, principal: request.principal, sourceId: request.ref.sourceId, auditAction, ...(request.rate === undefined ? {} : { rate: request.rate }) };
+    const { view } = await deps.access.requireView(call);
+    const unseen = view.allowlist.hidden !== undefined && named !== undefined && (!view.allowlist.relationshipTypes.has(named.type) || named.ends.some((end) => !view.allowlist.entityLabels.has(end)));
+    if (unseen) await deps.access.refuseHidden(call);
+    return view;
+  }
+
   async function readStored(request: EdgeReadRequest & { readonly ref: StoredEdgeRef }): Promise<StoredEdgeDetail> {
     const { ref } = request;
-    await deps.access.require({ traceId: request.traceId, principal: request.principal, sourceId: ref.sourceId, auditAction: edgeLoadTemplate.auditAction, ...(request.rate === undefined ? {} : { rate: request.rate }) });
+    const { source } = await viewFor(request, edgeLoadTemplate.auditAction, { type: ref.type, ends: [ref.from, ref.to] });
     const page = await readThroughGate(deps.gate, request);
     const [item] = page.items;
     if (!isNormalized(item)) throw new AppError('INTERNAL_ERROR');
@@ -121,7 +130,7 @@ export function createEdgeReader(deps: { readonly gate: Gate; readonly mapping: 
     if (edge === undefined || !('stableId' in edge.ref)) throw new AppError('NOT_FOUND');
     const storedEvidence = (isNormalizedEvidence(item) ? item.evidence : []).find((candidate) => 'stored' in candidate.of);
     const records = storedEvidence?.records ?? [];
-    const row = deps.mapping.sources.find((source) => source.id === ref.sourceId)?.relationships.find((candidate) => candidate.type === ref.type && candidate.from === ref.from && candidate.to === ref.to);
+    const row = source.relationships.find((candidate) => candidate.type === ref.type && candidate.from === ref.from && candidate.to === ref.to);
     const linkTemplate = row?.evidenceLink;
     const linkable = (text: string): boolean => linkTemplate !== undefined && storedEvidence?.carriers?.[text]?.includes(linkTemplate.placeholder) === true && buildLinkAddress(linkTemplate, text) !== undefined;
     return {
@@ -139,11 +148,10 @@ export function createEdgeReader(deps: { readonly gate: Gate; readonly mapping: 
 
   async function readDerived(request: EdgeReadRequest & { readonly ref: DerivedEdgeRef }): Promise<DerivedEdgeDetail> {
     const { ref } = request;
-    await deps.access.require({ traceId: request.traceId, principal: request.principal, sourceId: ref.sourceId, auditAction: derivedEdgeSupportTemplate.auditAction, ...(request.rate === undefined ? {} : { rate: request.rate }) });
+    const { source } = await viewFor(request, derivedEdgeSupportTemplate.auditAction);
     const { from, to, ruleId } = ref.derived;
-    const source = deps.mapping.sources.find((candidate) => candidate.id === ref.sourceId);
-    const rule = source?.derived.find((candidate) => candidate.id === ruleId);
-    if (source === undefined || rule === undefined || rule.from !== from.entityType || rule.to !== to.entityType || from.sourceId !== ref.sourceId || to.sourceId !== ref.sourceId || sameEntity(from, to)) throw new AppError('INVALID_REQUEST');
+    const rule = source.derived.find((candidate) => candidate.id === ruleId);
+    if (rule === undefined || rule.from !== from.entityType || rule.to !== to.entityType || from.sourceId !== ref.sourceId || to.sourceId !== ref.sourceId || sameEntity(from, to)) throw new AppError('INVALID_REQUEST');
     // the effective cap of the derived-neighbor read: a source that lowered `max_page` lowers it, a raised one does not raise it
     const page = await readSupportsThroughGate(deps.gate, request, ref, Math.min(DERIVED_NEIGHBOR_CAP, source.budgets.maxPage));
     const [item] = page.items;
@@ -187,11 +195,10 @@ export function createEdgeReader(deps: { readonly gate: Gate; readonly mapping: 
 
   async function readAggregate(request: EdgeReadRequest & { readonly ref: AggregateEdgeRef }): Promise<AggregateEdgeDetail> {
     const { ref } = request;
-    await deps.access.require({ traceId: request.traceId, principal: request.principal, sourceId: ref.sourceId, auditAction: aggregateSampleTemplate.auditAction, ...(request.rate === undefined ? {} : { rate: request.rate }) });
     const { type, from, to } = ref.aggregate;
-    const source = deps.mapping.sources.find((candidate) => candidate.id === ref.sourceId);
-    const row = source?.relationships.find((candidate) => candidate.type === type && candidate.from === from.entityType && candidate.to === to.entityType);
-    if (source === undefined || row === undefined || from.sourceId !== ref.sourceId || to.sourceId !== ref.sourceId) throw new AppError('INVALID_REQUEST');
+    const { source } = await viewFor(request, aggregateSampleTemplate.auditAction, { type, ends: [from.entityType, to.entityType] });
+    const row = source.relationships.find((candidate) => candidate.type === type && candidate.from === from.entityType && candidate.to === to.entityType);
+    if (row === undefined || from.sourceId !== ref.sourceId || to.sourceId !== ref.sourceId) throw new AppError('INVALID_REQUEST');
     // the sample is the size of the effective cap: a source that lowered `max_page` lowers it, a raised one does not raise it
     const sampleSize = Math.min(AGGREGATE_SAMPLE_SIZE, source.budgets.maxPage);
     const sampled = (await readAggregateThroughGate(deps.gate, request, ref, AGGREGATE_SAMPLE_ID, sampleSize)).items[0];

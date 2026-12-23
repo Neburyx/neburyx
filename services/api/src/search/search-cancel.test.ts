@@ -6,8 +6,10 @@ import type { Gate, GatePage, GateRequest } from '../gate/types.js';
 import { gateRequest, harness, LOCAL_PRINCIPAL, TestExecutor } from '../testing/gate.js';
 import { searchMappingOf } from '../testing/search-app.js';
 import { createSearchService } from './search-service.js';
+import { sourceViewOf } from '../gate/source-view.js';
+import { firstSource } from '../testing/mapping.js';
 
-const access = { require: () => Promise.resolve('none'), admit: () => undefined, readable: (call: { readonly sourceIds: readonly string[] }) => Promise.resolve([...call.sourceIds]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') };
+const access = { require: () => Promise.resolve('none'), requireView: () => Promise.resolve({ policyVersion: 'none', view: sourceViewOf(firstSource(mapping), undefined) }), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: (call: { readonly sourceIds: readonly string[] }) => Promise.resolve([...call.sourceIds]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') };
 const EMPTY_PAGE: GatePage = { items: [{ nodes: [], edges: [], dropped: {}, warnings: [] }], hasMore: false };
 const mapping = searchMappingOf();
 const call = { traceId: 'tr-1', principal: LOCAL_PRINCIPAL, sourceId: 'demo', text: 'needle', mask: false };
@@ -19,7 +21,7 @@ function service(run: (request: GateRequest) => Promise<GatePage>, indexes?: { r
     runMany: () => Promise.reject(new Error('not used')),
     fileQuery: () => Promise.reject(new Error('not used')),
   };
-  return { requests, search: createSearchService({ gate, mapping, access, ...(indexes === undefined ? {} : { indexes: { read: (request) => indexes.read(request) } }) }) };
+  return { requests, search: createSearchService({ gate, access, ...(indexes === undefined ? {} : { indexes: { read: (request) => indexes.read(request) } }) }) };
 }
 
 describe('a search whose request carries a signal', () => {

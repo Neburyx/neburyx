@@ -67,6 +67,12 @@ describe('the table of failures in words', () => {
   });
 });
 
+describe('a read the person\'s own access changed under', () => {
+  it('says so and offers to send it again', () => {
+    expect(failureWords(server('CONFLICT', { reason: 'read-access-changed' }), 's')).toEqual({ text: 'Your access changed while this was being read.', action: 'try-again' });
+  });
+});
+
 describe('the scan for codes', () => {
   it('finds a code of the server and a pattern code of two words, in any text', () => {
     expect(codesIn('Could not read (SOURCE_BUSY).')).toEqual(['SOURCE_BUSY']);

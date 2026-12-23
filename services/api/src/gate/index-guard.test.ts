@@ -152,10 +152,20 @@ describe('the reader of indexes', () => {
     expect(parts.executor.calls.map((call) => call.templateId)).toEqual(['schema-indexes']);
   });
 
-  it('reads nothing for a principal the policy refuses and says unverified, so the run that follows is refused by its own rules', async () => {
+  it('reads nothing for a principal the policy refuses and lists nothing, so the run that follows is refused by its own rules', async () => {
     const parts = readerRig({ seams: { policy: { authorizeSource: () => Promise.resolve({ allowed: false as const, reason: 'denied' }) } } });
-    expect(await parts.indexes.read(request())).toBe('unverified');
+    expect(await parts.indexes.read(request())).toBeUndefined();
     expect(parts.executor.calls).toEqual([]);
+  });
+
+  it('leaves the index check to the run when the principal is allowed only after the listing was refused', async () => {
+    let allowed = false;
+    const executor = new TestExecutor((call) => Promise.resolve(call.templateId === 'schema-indexes' ? schemaAnswer([]) : entityRows(WIDGET)));
+    const parts = readerRig({ executor, seams: { policy: { authorizeSource: () => Promise.resolve(allowed ? { allowed: true as const } : { allowed: false as const, reason: 'denied' }) } } });
+    const listing = await parts.indexes.read(request());
+    allowed = true;
+    expect(await codeOf(parts.gate.run(load(listing === undefined ? {} : { indexes: listing })))).toBe('SOURCE_UNAVAILABLE:index-unavailable');
+    expect(executor.calls.map((call) => call.templateId)).toEqual(['schema-indexes']);
   });
 });
 
@@ -163,7 +173,7 @@ describe('a failure of the caller\'s schema read', () => {
   it('fails the run with that same error, after authorization, audited, with no statement at all', async () => {
     const parts = rig(() => schemaAnswer(ONLINE));
     const failure = new AppError('QUERY_TIMEOUT');
-    expect(await codeOf(parts.gate.run(load({ indexes: { failure } })))).toBe('QUERY_TIMEOUT:');
+    expect(await codeOf(parts.gate.run(load({ indexes: { failure, sourceId: source.id } })))).toBe('QUERY_TIMEOUT:');
     expect(ids(parts)).toEqual([]);
     expect(parts.audit.map((event) => event.result)).toEqual(['failed']);
   });

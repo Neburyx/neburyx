@@ -15,9 +15,11 @@ import { SEARCH_FACETS_ID } from '../gate/templates/search-facets.js';
 import { SEARCH_PREFIX_ID } from '../gate/templates/search-prefix.js';
 import { SEARCH_RELATED_ID } from '../gate/templates/search-related.js';
 import { RELATED_CONTEXT_ID } from '../gate/templates/related-context.js';
+import type { SourceView } from '../gate/source-view.js';
+import { restrictionKeyOf } from '../mapping/narrow.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { Gate, GatePage, GateRequest, IndexReader, IndexReadFailure, IndexSnapshot } from '../gate/types.js';
-import { isKeyed, type MappingModel, type SourceModel } from '../mapping/model.js';
+import { isKeyed, type SourceModel } from '../mapping/model.js';
 import type { ReferenceKeys } from '../reference/keys.js';
 import { readToken } from '../reference/token.js';
 import type { Principal } from '../seams/seams.js';
@@ -103,13 +105,15 @@ function onlyProperty(candidates: readonly Candidate[], property: string): Candi
  * The indexes of the request, or the failure of the read: the failure is not thrown here but handed to the gate run, which fails with that same error inside its audited stages
  * (after authorization) and makes no data statement, so the one failure is the one the search answers.
  */
-async function readOrFail(reader: IndexReader | undefined, request: Pick<SearchRequest, 'traceId' | 'principal' | 'sourceId' | 'signal'>): Promise<IndexSnapshot | 'unverified' | IndexReadFailure | undefined> {
+async function readOrFail(reader: IndexReader | undefined, request: Pick<SearchRequest, 'traceId' | 'principal' | 'sourceId' | 'signal'>, view: SourceView): Promise<IndexSnapshot | 'unverified' | IndexReadFailure | undefined> {
   try {
-    return await reader?.read({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, ...(request.signal === undefined ? {} : { signal: request.signal }) });
+    return await reader?.read({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, plannedFrom: view, ...(request.signal === undefined ? {} : { signal: request.signal }) });
   } catch (error) {
     // a cancelled request fails as a whole; it is never handed to a read as the schema's failure
     if (error instanceof RequestCancelled) throw error;
-    if (error instanceof AppError) return { failure: error };
+    // nor is a view that changed, which is the answer of the request even when no read would follow
+    if (error instanceof AppError && error.code === 'CONFLICT') throw error;
+    if (error instanceof AppError) return { failure: error, sourceId: request.sourceId };
     throw error;
   }
 }
@@ -174,6 +178,12 @@ function failureOf(group: SearchFailureGroup, error: unknown): GroupFailure | un
   if (error instanceof RequestCancelled || !(error instanceof AppError) || !isGroupFailureCode(error.code)) return undefined;
   const timeoutMs = error.code === 'QUERY_TIMEOUT' ? timeoutOf(error.details) : undefined;
   return { group, code: error.code, ...(timeoutMs === undefined ? {} : { timeoutMs }) };
+}
+
+/** The failure that answers for the whole search whatever else failed: a refused source, then a view that changed while the reads ran. */
+function standingFailureOf(outcomes: readonly PromiseSettledResult<unknown>[]): unknown {
+  const errors: unknown[] = outcomes.flatMap((outcome) => (outcome.status === 'rejected' ? [outcome.reason as unknown] : []));
+  return errors.find((error) => error instanceof AppError && error.code === 'NOT_FOUND') ?? errors.find((error) => error instanceof AppError && error.code === 'CONFLICT');
 }
 
 /**
@@ -309,15 +319,16 @@ function startsWithOf(source: SourceModel, item: Normalized | undefined, page: G
   };
 }
 
-export function createSearchService(deps: { readonly gate: Gate; readonly mapping: MappingModel; readonly access: SourceAccess; readonly indexes?: IndexReader; readonly references?: ReferenceKeys; readonly clock?: () => number }): SearchService {
+export function createSearchService(deps: { readonly gate: Gate; readonly access: SourceAccess; readonly indexes?: IndexReader; readonly references?: ReferenceKeys; readonly clock?: () => number }): SearchService {
   const clock = deps.clock ?? Date.now;
   /** The next page of the `startsWith` group: planned as the first page was, for the targets of the exact group, from a fresh read of the schema, so the cursor's parameters are the ones it is bound to. */
-  const startsWithMore = async (request: SearchMoreRequest, source: SourceModel): Promise<StartsWithMoreResult> => {
+  const startsWithMore = async (request: SearchMoreRequest, view: SourceView): Promise<StartsWithMoreResult> => {
+    const { source } = view;
     if (request.group !== 'startsWith') throw new AppError('INVALID_REQUEST');
     if (request.mask || request.property !== undefined || (request.exactRefs ?? []).length > 0 || !typeaheadTextSchema.safeParse(request.text).success) throw new AppError('INVALID_REQUEST');
     if ((request.entityTypes ?? []).some((type) => !source.entities.some((entity) => entity.type === type))) throw new AppError('INVALID_REQUEST');
     const candidates = candidatesOf(source, 'exact', false);
-    const snapshot = await readOrFail(candidates.length > 0 ? deps.indexes : undefined, request);
+    const snapshot = await readOrFail(candidates.length > 0 ? deps.indexes : undefined, request, view);
     const planSnapshot = snapshot === undefined || snapshot === 'unverified' || 'failure' in snapshot ? undefined : snapshot;
     const targets = planOf(candidates, planSnapshot).targets.filter((target) => request.entityTypes === undefined || request.entityTypes.includes(target.entityType));
     let page: GatePage;
@@ -332,6 +343,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
         cursor: request.cursor,
         mask: false,
         ...(request.signal === undefined ? {} : { signal: request.signal }),
+        plannedFrom: view,
         ...(snapshot === undefined ? {} : { indexes: snapshot }),
       });
     } catch (error) {
@@ -355,18 +367,32 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
       ...nextOf(page),
     };
   };
-  return {
-    async moreStartsWith(request) {
-      await deps.access.require({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: searchExactTemplate.auditAction, rate: 'count' });
-      const source = deps.mapping.sources.find((candidate) => candidate.id === request.sourceId);
-      if (source === undefined) throw new AppError('NOT_FOUND');
-      return startsWithMore(request, source);
-    },
-
-    async search(request) {
-      await deps.access.require({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: searchExactTemplate.auditAction, rate: 'count' });
-      const source = deps.mapping.sources.find((candidate) => candidate.id === request.sourceId);
-      if (source === undefined) throw new AppError('NOT_FOUND');
+  /**
+   * Runs a search on the view it begins with. Every read of it names that view, and the policy is asked once more before anything is answered, a failure included, so that no result,
+   * note, partial answer or error of a view the person no longer has is sent. A refused source and a change a read has seen are answered as they stand.
+   */
+  const onOneView = async <T>(request: Pick<SearchRequest, 'traceId' | 'principal' | 'sourceId'>, run: (view: SourceView) => Promise<T>): Promise<T> => {
+    const asked = { traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: searchExactTemplate.auditAction };
+    const { view } = await deps.access.requireView({ ...asked, rate: 'count' });
+    const holdToView = async (): Promise<void> => {
+      const { view: now } = await deps.access.requireView(asked);
+      if (restrictionKeyOf(now.restriction) !== restrictionKeyOf(view.restriction)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+    };
+    let answer: T;
+    try {
+      answer = await run(view);
+    } catch (error) {
+      // asking again for a refused source would record its refusal twice
+      if (error instanceof RequestCancelled || (error instanceof AppError && (error.code === 'NOT_FOUND' || error.code === 'CONFLICT'))) throw error;
+      await holdToView();
+      throw error;
+    }
+    await holdToView();
+    return answer;
+  };
+  const reads = {
+    async search(request: SearchRequest, view: SourceView): Promise<SearchResult> {
+      const { source } = view;
       const startedAt = clock();
       // the selection is names of the mapping, checked before any read and put in the order of the mapping and of the modes; absent means all
       const typeahead = request.typeahead === true;
@@ -390,7 +416,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
       if (request.property !== undefined && (onlyMode === 'exact' ? exactCandidates : relatedCandidates).every((candidate) => !typeOn(candidate.type))) throw new AppError('INVALID_REQUEST');
       // the schema is read once for the request, fresh, when there is a property to search; it is a system read and not a group's read
       const reader = exactCandidates.length + relatedCandidates.length + (typeahead ? 0 : evidenceRowsOf(source)) > 0 ? deps.indexes : undefined;
-      const snapshot = await readOrFail(reader, request);
+      const snapshot = await readOrFail(reader, request, view);
       const planSnapshot = snapshot === undefined || snapshot === 'unverified' || 'failure' in snapshot ? undefined : snapshot;
       const exactPlan = planOf(exactCandidates, planSnapshot);
       const relatedPlan = planOf(relatedCandidates, planSnapshot);
@@ -410,6 +436,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
           params,
           limit: cap,
           mask: request.mask,
+          plannedFrom: view,
           ...(notHeld === undefined ? {} : { notHeld }),
           ...(request.signal === undefined ? {} : { signal: request.signal }),
           ...(snapshot === undefined ? {} : { indexes: snapshot }),
@@ -454,6 +481,8 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
       const startsWithOutcome = settled[rest.length];
       const facetsOutcome = settled[rest.length + 1];
       if (startsWithOutcome === undefined || facetsOutcome === undefined) throw new AppError('INTERNAL_ERROR');
+      const standing = standingFailureOf([...Object.values(outcomes), startsWithOutcome, facetsOutcome]);
+      if (standing !== undefined) throw standing;
       // a schema read that failed is the failure of every read that follows it, whichever read it reaches the answer through: the search fails with it even when no group had a first read to carry it
       if (schemaFailed) {
         const rejection = [...rest.map((group) => outcomes[group]), startsWithOutcome, facetsOutcome].find((outcome) => outcome.status === 'rejected');
@@ -549,10 +578,8 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
       };
     },
 
-    async more(request) {
-      await deps.access.require({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: searchExactTemplate.auditAction, rate: 'count' });
-      const source = deps.mapping.sources.find((candidate) => candidate.id === request.sourceId);
-      if (source === undefined) throw new AppError('NOT_FOUND');
+    async more(request: SearchMoreRequest, view: SourceView): Promise<SearchMoreResult> {
+      const { source } = view;
       const { group } = request;
       if (!isPagedGroup(group)) throw new AppError('INVALID_REQUEST');
       if ((request.entityTypes ?? []).some((type) => !source.entities.some((entity) => entity.type === type))) throw new AppError('INVALID_REQUEST');
@@ -575,7 +602,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
       const relatedCandidates = group === 'related' ? narrowTo(candidatesOf(source, 'related', request.mask)) : [];
       if (request.property !== undefined && [...exactCandidates, ...relatedCandidates].every((candidate) => !typeOn(candidate.type))) throw new AppError('INVALID_REQUEST');
       const evidenceRows = group === 'evidence' ? evidenceRowsOf(source) : 0;
-      const snapshot = await readOrFail(exactCandidates.length + relatedCandidates.length + evidenceRows > 0 ? deps.indexes : undefined, request);
+      const snapshot = await readOrFail(exactCandidates.length + relatedCandidates.length + evidenceRows > 0 ? deps.indexes : undefined, request, view);
       const planSnapshot = snapshot === undefined || snapshot === 'unverified' || 'failure' in snapshot ? undefined : snapshot;
       const plan = moreTargetsOf(group, { exact: exactCandidates, related: relatedCandidates }, source, planSnapshot, typeOn);
       const scope = SCOPES[group];
@@ -590,6 +617,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
           limit: Math.min(SEARCH_GROUP_CAP, source.budgets.maxPage),
           cursor: request.cursor,
           mask: request.mask,
+          plannedFrom: view,
           ...(request.signal === undefined ? {} : { signal: request.signal }),
           ...(snapshot === undefined ? {} : { indexes: snapshot }),
         });
@@ -607,9 +635,14 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
       const dropped = droppedOf([item]);
       // an evidence page lists no unreferenced record: an end with no stable ID is left out with its relationship
       const warnings = hits.group === 'evidence' ? warningsOf(dropped) : item.warnings;
-      const withContext = hits.group === 'related' && exactRefs.length > 0 ? await contextOfPage(deps.gate, request, source, snapshot, planSnapshot, hits, exactRefs) : hits;
+      const withContext = hits.group === 'related' && exactRefs.length > 0 ? await contextOfPage(deps.gate, request, view, snapshot, planSnapshot, hits, exactRefs) : hits;
       return { ...withContext, sourceId: request.sourceId, count: countOf(page.held, page, scope, false), dropped, warnings, ...nextOf(page) };
     },
+  };
+  return {
+    search: (request) => onOneView(request, (view) => reads.search(request, view)),
+    more: (request) => onOneView(request, (view) => reads.more(request, view)),
+    moreStartsWith: (request) => onOneView(request, (view) => startsWithMore(request, view)),
   };
 }
 
@@ -622,12 +655,13 @@ type RelatedPage = Extract<PageHits, { group: 'related' }>;
 async function contextOfPage(
   gate: Gate,
   request: SearchMoreRequest,
-  source: SourceModel,
+  view: SourceView,
   snapshot: IndexSnapshot | 'unverified' | IndexReadFailure | undefined,
   planSnapshot: IndexSnapshot | undefined,
   hits: RelatedPage,
   exactRefs: readonly GraphNode['ref'][],
 ): Promise<RelatedPage & { readonly contextFailure?: GroupFailure; readonly context?: { readonly disabledTypes: DisabledType[] } }> {
+  const { source } = view;
   const plan = planContext(source, hits.hits.map((hit) => hit.node), exactRefs.map((ref) => ({ ref })), planSnapshot, Math.min(SEARCH_GROUP_CAP, source.budgets.maxPage));
   if (!contextWillRead(plan)) return { ...hits, ...contextDisabledField(plan) };
   try {
@@ -639,6 +673,7 @@ async function contextOfPage(
       params: contextParamsOf(plan),
       limit: Math.min(SEARCH_GROUP_CAP, source.budgets.maxPage),
       mask: request.mask,
+      plannedFrom: view,
       ...(request.signal === undefined ? {} : { signal: request.signal }),
       ...(snapshot === undefined ? {} : { indexes: snapshot }),
     });

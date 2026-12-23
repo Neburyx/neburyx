@@ -6,7 +6,7 @@ import type { CursorPosition } from './cursor/codec.js';
 import { canonicalJson, filterHashOf } from './cursor/binding.js';
 import { hopCap } from './hops.js';
 import type { CursorBinding, CursorCodec } from './cursor/codec.js';
-import { refuseMaskedFileQuery, renderFileQuery, type FileQueryDeps } from './file-query.js';
+import { refuseMaskedFileQuery, refuseRestrictedFileQuery, renderFileQuery, type FileQueryDeps } from './file-query.js';
 import { renderTemplate, type Rendered } from './render.js';
 import type { GateContext, GateRequest, Params, Template, TemplateCatalog } from './types.js';
 
@@ -115,8 +115,21 @@ export function withPosition(rendered: Rendered, position: CursorPosition | null
   return { ...rendered, parameters: { ...rendered.parameters, cursor: position } };
 }
 
+/** For a person something is hidden from, a request that names a record of a type they do not see, alone or in a list, is answered as one that names no record: a hidden type and one the mapping does not declare alike. */
+function refuseHiddenReference(template: Template, params: unknown, context: GateContext): void {
+  if (context.allowlist.hidden === undefined) return;
+  const name = template.referenceParams?.entityType;
+  const listed = (template.referenceLists ?? []).flatMap((list): unknown[] => {
+    const entries = textAt(params, list);
+    return Array.isArray(entries) ? entries.map((entry: unknown) => textAt(entry, 'entityType')) : [];
+  });
+  const named = [...(name === undefined ? [] : [textAt(params, name)]), ...listed];
+  if (named.some((entityType) => typeof entityType === 'string' && !context.allowlist.entityLabels.has(entityType))) throw new AppError('NOT_FOUND');
+}
+
 export function validateRequest(catalog: TemplateCatalog, template: Template, request: Pick<GateRequest, 'params' | 'limit' | 'cursor'>, context: GateContext, cursors: CursorCodec, references: ReferenceKeys, fileQueries?: FileQueryDeps): Validated {
   if (!catalog.isEnabled(template.id, context.sourceId)) throw new AppError('INVALID_REQUEST');
+  refuseHiddenReference(template, request.params, context);
   const parsed = template.paramsSchema.safeParse(readReferences(template, request.params, context, references));
   if (!parsed.success) throw new AppError('INVALID_REQUEST');
   if (!Number.isInteger(request.limit) || request.limit < 1) throw new AppError('INVALID_REQUEST');
@@ -157,6 +170,7 @@ export function validateRequest(catalog: TemplateCatalog, template: Template, re
   if (request.cursor !== undefined && !template.paged) throw new AppError('INVALID_REQUEST');
   // the row cap of a file query is the source's `max_page`, and the gate's: a limit that is not it is not a request this gate makes
   if (template.fileQuery !== undefined && request.limit !== context.budgets.maxPage) throw new AppError('INVALID_REQUEST');
+  if (template.fileQuery !== undefined) refuseRestrictedFileQuery(context.allowlist);
   const rendered = template.fileQuery === undefined ? renderTemplate(template, parsed.data, context.allowlist, request.limit, context.budgets.countCap) : renderFileQuery(fileQueries, context.sourceId, parsed.data);
   if (context.mask && template.fileQuery !== undefined) refuseMaskedFileQuery(rendered.cypher, context.model);
   if (!template.paged) return { template, params: parsed.data, rendered, binding, held: 0 };

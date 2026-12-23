@@ -53,6 +53,17 @@ function branchEntityTypeOf(call: ExecuteCall, position: string): string {
   return entityType;
 }
 
+const REFUSED_LABEL = / AND NOT ([nab]):`([^`]+)`/g;
+
+/** A branch without the conditions that refuse a hidden label, and whether a stored node passes those it had for one of its variables, so the model leaves hidden records out before a limit, as the server does. */
+function refusalsOf(branch: string): { readonly branch: string; readonly shown: (variable: 'n' | 'a' | 'b', node: StoredNode) => boolean } {
+  const refused = [...branch.matchAll(REFUSED_LABEL)].map((match) => ({ variable: match[1], label: match[2] ?? '' }));
+  return {
+    branch: branch.replace(REFUSED_LABEL, ''),
+    shown: (variable, node) => !refused.some((each) => each.variable === variable && (node.label === each.label || node.alsoLabels?.includes(each.label) === true)),
+  };
+}
+
 const byElementId = (first: { readonly elementId: string }, second: { readonly elementId: string }): number => (first.elementId < second.elementId ? -1 : first.elementId > second.elementId ? 1 : 0);
 
 /**
@@ -110,7 +121,9 @@ function prefixAnswer(inner: string, call: ExecuteCall, stored: readonly StoredN
   const value = typeof cursor === 'object' && cursor !== null && 'value' in cursor && typeof cursor.value === 'string' ? cursor.value : undefined;
   const valueOf = (node: StoredNode, property: string): string => String(node.properties[property]);
   const found = new Map<string, { readonly node: StoredNode; readonly entityTypes: string[]; lowest: string }>();
-  for (const branch of inner.split(' UNION ')) {
+  for (const written of inner.split(' UNION ')) {
+    const { branch, shown } = refusalsOf(written);
+    const visible = stored.filter((node) => shown('n', node));
     const tie = PREFIX_TIE.exec(branch);
     const later = PREFIX_AFTER.exec(branch);
     const first = PREFIX_FIRST.exec(branch);
@@ -122,9 +135,9 @@ function prefixAnswer(inner: string, call: ExecuteCall, stored: readonly StoredN
     const hasLabel = (node: StoredNode): boolean => node.label === label || node.alsoLabels?.includes(label) === true;
     const starts = (node: StoredNode): boolean => hasLabel(node) && typeof node.properties[property] === 'string' && valueOf(node, property).startsWith(text) && valueOf(node, property) !== text;
     let read: StoredNode[];
-    if (tie !== null) read = cursor === null || cursor === undefined ? [] : stored.filter((node) => hasLabel(node) && node.properties[property] === value && after !== undefined && node.elementId > after).sort(byElementId).slice(0, call.rowLimit);
-    else if (later !== null) read = stored.filter((node) => starts(node) && valueOf(node, property) > (value ?? text)).sort((a, b) => (valueOf(a, property) < valueOf(b, property) ? -1 : valueOf(a, property) > valueOf(b, property) ? 1 : byElementId(a, b))).slice(0, call.rowLimit);
-    else read = cursor === null || cursor === undefined ? stored.filter(starts).slice(0, call.rowLimit) : [];
+    if (tie !== null) read = cursor === null || cursor === undefined ? [] : visible.filter((node) => hasLabel(node) && node.properties[property] === value && after !== undefined && node.elementId > after).sort(byElementId).slice(0, call.rowLimit);
+    else if (later !== null) read = visible.filter((node) => starts(node) && valueOf(node, property) > (value ?? text)).sort((a, b) => (valueOf(a, property) < valueOf(b, property) ? -1 : valueOf(a, property) > valueOf(b, property) ? 1 : byElementId(a, b))).slice(0, call.rowLimit);
+    else read = cursor === null || cursor === undefined ? visible.filter(starts).slice(0, call.rowLimit) : [];
     observeBranch(read.length);
     for (const node of read) {
       const matched = valueOf(node, property);
@@ -144,7 +157,8 @@ function prefixAnswer(inner: string, call: ExecuteCall, stored: readonly StoredN
 function nodesOf(inner: string, call: ExecuteCall, stored: readonly StoredNode[], observeBranch: (rows: number) => void): { readonly node: StoredNode; readonly entityTypes: string[] }[] {
   const typesOf = (entityType: string | undefined): string[] => (entityType === undefined ? [] : [entityType]);
   const found = new Map<string, { readonly node: StoredNode; readonly entityTypes: string[] }>();
-  for (const branch of inner.split(' UNION ')) {
+  for (const written of inner.split(' UNION ')) {
+    const { branch, shown } = refusalsOf(written);
     const match = BRANCH.exec(branch);
     if (match === null) throw new Error('a branch is not the search branch');
     const [, label, property, position] = match;
@@ -154,7 +168,7 @@ function nodesOf(inner: string, call: ExecuteCall, stored: readonly StoredNode[]
     const integer = call.parameters['textInteger'];
     const wanted = branch.includes('IN [$text, $textInteger]') ? [text, isTaggedInteger(integer) ? integer.value : undefined] : [text];
     const matches = (value: unknown): boolean => (branch.includes('STARTS WITH') ? typeof value === 'string' && typeof text === 'string' && value.startsWith(text) && value !== text : wanted.includes(value));
-    const read = windowOf(branch, call, stored.filter((node) => (node.label === label || node.alsoLabels?.includes(label ?? '') === true) && typeof node.properties[property ?? ''] === 'string' && matches(node.properties[property ?? ''])));
+    const read = windowOf(branch, call, stored.filter((node) => shown('n', node) && (node.label === label || node.alsoLabels?.includes(label ?? '') === true) && typeof node.properties[property ?? ''] === 'string' && matches(node.properties[property ?? ''])));
     observeBranch(read.length);
     for (const node of read) {
       const known = found.get(node.elementId);
@@ -202,7 +216,8 @@ function evidenceProbeOf(inner: string, call: ExecuteCall, relationships: readon
 function evidenceAnswer(inner: string, call: ExecuteCall, relationships: readonly StoredRelationship[], observeBranch: (rows: number) => void, paged = true): ExecuteOutcome {
   const seen = new Set<string>();
   const found: StoredRelationship[] = [];
-  for (const branch of inner.split(' UNION ')) {
+  for (const written of inner.split(' UNION ')) {
+    const { branch, shown } = refusalsOf(written);
     const valueBranch = EVIDENCE_VALUE_BRANCH.exec(branch);
     const textBranch = EVIDENCE_TEXT_BRANCH.exec(branch);
     const matched = valueBranch ?? textBranch;
@@ -214,7 +229,7 @@ function evidenceAnswer(inner: string, call: ExecuteCall, relationships: readonl
     const read = windowOf(
       branch,
       call,
-      relationships.filter((relationship) => relationship.type === type && relationship.from.label === fromLabel && relationship.to.label === toLabel && relationship.properties[property ?? ''] !== undefined && wanted.includes(relationship.properties[property ?? ''])),
+      relationships.filter((relationship) => shown('a', relationship.from) && shown('b', relationship.to) && relationship.type === type && relationship.from.label === fromLabel && relationship.to.label === toLabel && relationship.properties[property ?? ''] !== undefined && wanted.includes(relationship.properties[property ?? ''])),
     );
     observeBranch(read.length);
     for (const relationship of read) {
@@ -227,8 +242,8 @@ function evidenceAnswer(inner: string, call: ExecuteCall, relationships: readonl
     status: 'rows',
     rows: (paged ? [...found].sort(byElementId).slice(0, call.rowLimit) : found).map((relationship) => ({
       r: { $type: 'relationship', elementId: relationship.elementId, type: relationship.type, startElementId: relationship.from.elementId, endElementId: relationship.to.elementId, properties: relationship.properties },
-      a: plainNode([relationship.from.label], relationship.from.properties, relationship.from.elementId),
-      b: plainNode([relationship.to.label], relationship.to.properties, relationship.to.elementId),
+      a: plainNode([relationship.from.label, ...(relationship.from.alsoLabels ?? [])], relationship.from.properties, relationship.from.elementId),
+      b: plainNode([relationship.to.label, ...(relationship.to.alsoLabels ?? [])], relationship.to.properties, relationship.to.elementId),
     })),
   };
 }

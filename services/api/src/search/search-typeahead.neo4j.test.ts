@@ -80,7 +80,7 @@ afterAll(async () => {
 });
 
 const service = (over: SourceModel = source) =>
-  createSearchService({ gate: over === source ? gate : limitedGate, indexes: over === source ? indexes : limitedIndexes, mapping: { sources: [over] }, access: communityAccess({ sources: [over] }) });
+  createSearchService({ gate: over === source ? gate : limitedGate, indexes: over === source ? indexes : limitedIndexes, access: communityAccess({ sources: [over] }) });
 const typeahead = (text: string, options: { readonly mask?: boolean; readonly over?: SourceModel } = {}) =>
   service(options.over).search({ traceId: 'tr-typeahead', principal: LOCAL_PRINCIPAL, sourceId: (options.over ?? source).id, text, mask: options.mask === true, typeahead: true });
 const prefixIds = async (text: string, entityType?: string): Promise<string[]> =>

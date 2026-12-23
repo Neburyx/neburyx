@@ -434,7 +434,7 @@ export const auditDetailSchema = z.union([
   z.strictObject({ step: assistantStepAuditDetailSchema }),
   z.strictObject({ run: agentRunAuditDetailSchema }),
   z.strictObject({ savedList: savedListAuditDetailSchema }),
-  z.strictObject({ fileQuery: z.strictObject({ intent: z.string().regex(ASK_INTENT_NAME).optional(), queryHash: z.string().regex(/^[0-9a-f]{64}$/).optional(), cut: valuesCutSchema.optional() }), reason: z.enum(['cancelled', 'timeout', 'file-query-masked']).optional() }),
+  z.strictObject({ fileQuery: z.strictObject({ intent: z.string().regex(ASK_INTENT_NAME).optional(), queryHash: z.string().regex(/^[0-9a-f]{64}$/).optional(), cut: valuesCutSchema.optional() }), reason: z.enum(['cancelled', 'timeout', 'file-query-masked', 'file-query-restricted']).optional() }),
   z.strictObject({ cut: valuesCutSchema }),
   // the one raw address the audit log holds, on the sign-ins of the break-glass account
   z.strictObject({ clientAddress: z.union([z.ipv4(), z.ipv6()]) }),
@@ -471,8 +471,8 @@ export type AuditDetail =
       readonly fileQuery?: never;
     }
   | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly ai: AiAuditDetail; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
-  /** A run of a file query of the Ask folder: the intent's name and the SHA-256 of its query (each present only when the folder holds the intent) and, for a read that was cancelled, timed out or refused for the mask, the reason; never an entity value, a query text, a property name or a row. */
-  | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly fileQuery: { readonly intent?: string; readonly queryHash?: string; readonly cut?: ValuesCut }; readonly reason?: 'cancelled' | 'timeout' | 'file-query-masked'; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly target?: never; readonly type?: never; readonly askRun?: never }
+  /** A run of a file query of the Ask folder: the intent's name and the SHA-256 of its query (each present only when the folder holds the intent) and, for a read that was cancelled, timed out or refused for the mask or for what is hidden from the person, the reason; never an entity value, a query text, a property name or a row. */
+  | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly fileQuery: { readonly intent?: string; readonly queryHash?: string; readonly cut?: ValuesCut }; readonly reason?: 'cancelled' | 'timeout' | 'file-query-masked' | 'file-query-restricted'; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly target?: never; readonly type?: never; readonly askRun?: never }
   /** What a question of Ask was: the intent, the outcome or cause, and hashes and counts only. */
   | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly askRun: AskRunAuditDetail; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never }
 

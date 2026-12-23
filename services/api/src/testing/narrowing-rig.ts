@@ -89,9 +89,9 @@ export function narrowingRig(names: NarrowingNames, options: { readonly bulk?: n
   };
   const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: () => 1_000_000, referenceKeys: TEST_REFERENCE_KEYS });
   const access = createSourceAccess({ mapping, seams, logger: { warn: () => undefined } });
-  const searching = createSearchService({ gate: parts.gate, mapping, access, indexes: parts.indexes, references: TEST_REFERENCE_KEYS, clock: () => 1_000_000 });
+  const searching = createSearchService({ gate: parts.gate, access, indexes: parts.indexes, references: TEST_REFERENCE_KEYS, clock: () => 1_000_000 });
   const unused = { run: () => Promise.reject(new Error('not used by a search')) } as never;
-  const factory = createAskRunnerFactory({ templateRuns: unused, entities: unused, degrees: unused, expansions: unused, derivedNeighbors: unused, edges: unused, searching, paths: unused, savedRuns: unused, fileQueries: unused, mapping, access });
+  const factory = createAskRunnerFactory({ templateRuns: unused, entities: unused, degrees: unused, expansions: unused, derivedNeighbors: unused, edges: unused, searching, paths: unused, savedRuns: unused, fileQueries: unused, mapping, access, views: access });
   return {
     events,
     store,

@@ -70,6 +70,7 @@ function runnerFor(traceId: string, signal?: AbortSignal) {
     degrees: { preview: unused },
     expansions: { expand: unused },
     derivedNeighbors: { derive: unused },
+    views: { requireView: unused },
     edges: { read: unused },
     searching: { search: unused },
     paths: { find: unused },

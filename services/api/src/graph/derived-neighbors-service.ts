@@ -1,11 +1,9 @@
 import { DERIVED_NEIGHBOR_CAP, type Count, type DerivedNeighborsResponse, type DerivedNeighborsResult, type GraphEdge, type GraphNode } from '@neburyx/contracts';
 import { AppError } from '../errors.js';
 import type { EntityReader } from '../entities/entity-reader.js';
-import { liveAllowlists } from '../gate/live-allowlists.js';
 import { DERIVED_RULE_RUN_ID, derivedRuleRunTemplate } from '../gate/templates/derived-rule-run.js';
 import type { Gate, GatePage, GateRequest } from '../gate/types.js';
 import type { SourceAccess } from '../investigations/source-access.js';
-import type { MappingModel } from '../mapping/model.js';
 import type { Principal } from '../seams/seams.js';
 import { prunedRunOf } from './derived-prune.js';
 
@@ -46,14 +44,12 @@ function resultOf(rule: { readonly id: string; readonly ruleVersion: number }, p
   return { ruleId: rule.id, ruleVersion: rule.ruleVersion, count: countOf(derivedEdges, page.hasMore), nodes: [...kept.nodes], edges: [...kept.edges], warnings: [...item.warnings] };
 }
 
-export function createDerivedNeighborsService(deps: { readonly gate: Gate; readonly mapping: MappingModel; readonly access: SourceAccess; readonly entities: EntityReader }): DerivedNeighborsService {
-  const allowlists = liveAllowlists(deps.mapping);
+export function createDerivedNeighborsService(deps: { readonly gate: Gate; readonly access: SourceAccess; readonly entities: EntityReader }): DerivedNeighborsService {
   return {
     async derive(request) {
-      await deps.access.require({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: derivedRuleRunTemplate.auditAction, rate: 'count' });
-      const source = deps.mapping.sources.find((candidate) => candidate.id === request.sourceId);
-      const allowlist = allowlists.get(request.sourceId);
-      if (source === undefined || allowlist === undefined || !allowlist.entityLabels.has(request.entityType)) throw new AppError('NOT_FOUND');
+      const { view } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: derivedRuleRunTemplate.auditAction, rate: 'count' });
+      const { source, allowlist } = view;
+      if (!allowlist.entityLabels.has(request.entityType)) throw new AppError('NOT_FOUND');
       const ref = { sourceId: request.sourceId, entityType: request.entityType, stableId: request.stableId };
       const rules = source.derived.filter((rule) => rule.from === request.entityType);
       // a source that lowered `max_page` said how much one read may return, so the cap is the lower of the two; a raised `max_page` does not raise it

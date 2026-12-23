@@ -45,7 +45,7 @@ const refOf = (type: string, stableId: string): StoredEdgeRef => ({ sourceId: 'g
 
 function read(ref: StoredEdgeRef) {
   const mapping = { sources: [source()] };
-  return createEdgeReader({ gate: parts.gate, mapping, access: communityAccess(mapping) }).read({ traceId: 'tr-edge', principal: LOCAL_PRINCIPAL, ref, mask: false });
+  return createEdgeReader({ gate: parts.gate, access: communityAccess(mapping) }).read({ traceId: 'tr-edge', principal: LOCAL_PRINCIPAL, ref, mask: false });
 }
 
 const codeOf = async (promise: Promise<unknown>): Promise<string> => {

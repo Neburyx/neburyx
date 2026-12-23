@@ -75,7 +75,13 @@ const TABLE: { readonly [C in FailureCode]: Entry } = {
   PARTIAL_RESULT: said('Only part of the answer could be read, so it is not complete.', 'close'),
   EVIDENCE_NOT_AVAILABLE: said('The evidence for this is not available.', 'close'),
   CONFLICTED_VIEW_VERSION: said('This view was changed elsewhere. Reload it, then try again.', 'close'),
-  CONFLICT: (failure) => (reasonOf(failure) === 'pattern-name-taken' ? { text: nameTakenSentence, action: 'close' } : { text: 'This was changed elsewhere. Reload it, then try again.', action: 'close' }),
+  CONFLICT: (failure) => {
+    const reason = reasonOf(failure);
+    if (reason === 'pattern-name-taken') return { text: nameTakenSentence, action: 'close' };
+    // the read itself did not finish, so sending it again is the way on
+    if (reason === 'read-access-changed') return { text: 'Your access changed while this was being read.', action: 'try-again' };
+    return { text: 'This was changed elsewhere. Reload it, then try again.', action: 'close' };
+  },
   EXPORT_FAILED: said('The export could not be made.', 'try-again'),
   ASK_UNSUPPORTED: said('This question cannot be answered here.', 'close'),
   ASK_INTENT_INVALID: said('The values of this question were not accepted.', 'close'),

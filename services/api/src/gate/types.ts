@@ -1,3 +1,4 @@
+import type { Restriction } from '../mapping/narrow.js';
 import type { ElementRef } from '@neburyx/contracts';
 import type { ZodType } from 'zod';
 import type { CursorPosition } from './cursor/codec.js';
@@ -22,11 +23,16 @@ type TemplateScope = 'system' | 'user';
 /** The failure of the caller's read of the schema (a timeout, a busy or unavailable source, an answer that cannot be read or is truncated), handed to the run so that the run fails with it and is audited. */
 export interface IndexReadFailure {
   readonly failure: AppError;
+  readonly sourceId: string;
+  /** As `IndexSnapshot.view`: a listing can fail on the indexes of a type another person is shown, so its failure serves only a read under the same restriction. */
+  readonly view?: string;
 }
 
 /** The indexes of one source as one read of its schema found them. */
 export interface IndexSnapshot {
   readonly sourceId: string;
+  /** The restriction the listing was made under, as `restrictionKeyOf` writes it; absent when nothing was hidden. A listing serves only a read under the same one. */
+  readonly view?: string;
   readonly entries: readonly IndexEntry[];
 }
 
@@ -243,6 +249,10 @@ export interface SourceAllowlist {
   readonly evidenceRows: readonly { readonly type: string; readonly from: string; readonly to: string; readonly properties: readonly string[] }[];
   /** The derived rules of the mapping, in its order: the chains a rule run may follow. */
   readonly derivedRules?: readonly { readonly id: string; readonly from: string; readonly to: string; readonly via: readonly string[]; readonly stopListProperty?: string }[];
+  /** The labels no node a statement reads may carry, and the types behind them; absent when nothing is hidden from the person. */
+  readonly hidden?: { readonly labels: readonly string[]; readonly entityTypes: ReadonlySet<string> };
+  /** The derived rules whose stop lists apply: those of the whole mapping, so that hiding a rule keeps its stop list. Absent when nothing is hidden, and `derivedRules` then serves. */
+  readonly stopRules?: SourceAllowlist['derivedRules'];
   /** The relationship rows of the mapping, in its order: the pairs a degree read counts. */
   readonly relationshipRows: readonly { readonly type: string; readonly from: string; readonly to: string; readonly stableId?: string; readonly observedAt?: string; readonly filterable?: readonly string[]; readonly sortable?: readonly string[] }[];
   /** The `filterable` properties of each entity type, by type, in the mapping's order; a type with none is absent. */
@@ -291,7 +301,9 @@ export interface GateRequest {
   readonly cursor?: string;
   /** Asks for the `pii` fields of the result to be masked; absent means no. */
   readonly mask?: boolean;
-  /** The indexes of the source as the caller read them for this request, so that a request that makes several runs reads the schema once; a snapshot of another source is not used; `'unverified'` says the caller tried and the read could not say, so the gate does not read again; an `IndexReadFailure` says the read failed, and the run fails with that same error inside its own audited stages, with no data statement. */
+  /** The view the request was built from, for a request of several reads that must all be of one: a read the policy now restricts otherwise is refused. */
+  readonly plannedFrom?: { readonly restriction?: Restriction | undefined };
+  /** The indexes of the source as the caller read them for this request, so that a request that makes several runs reads the schema once; a snapshot or a failure of another source, or of another restriction, is not used; `'unverified'` says the caller tried and the read could not say, so the gate does not read again; an `IndexReadFailure` says the read failed, and the run fails with that same error inside its own audited stages, with no data statement. */
   readonly indexes?: IndexSnapshot | 'unverified' | IndexReadFailure;
   /** Aborted when the client gives up the request; the gate then stops the read and answers nothing. */
   readonly signal?: AbortSignal;
@@ -316,6 +328,8 @@ export interface GateContext {
   readonly sourceId: string;
   readonly budgets: Budgets;
   readonly allowlist: SourceAllowlist;
+  /** What the person's decision hides on the source; absent when nothing is hidden, and for a system read that no person's read caused. */
+  readonly restriction?: Restriction;
   /** The version of the person's decision on the source; a cursor is bound to it. */
   readonly policyVersion: string;
   /** The identity of the source as the application holds it now; absent where the gate was not given a way to tell. */
@@ -384,10 +398,12 @@ export interface Gate {
 
 /**
  * Reads the indexes of a source as they are now, with the one fixed schema read of the gate's system runner; it runs nothing else, and only for a principal the policy allows on the
- * source, whatever its checks showed. `'unverified'` when no read is made (the principal is refused, and the run that follows is refused by its own rules) or the login may not list indexes. Any other failure of the read is thrown.
+ * source, whatever its checks showed. `plannedFrom` is the view the caller plans its reads from: a policy that no longer answers as it did for it throws `CONFLICT`,
+ * `read-access-changed`. `undefined` when the principal is refused: nothing was listed, and the run that follows decides for itself.
+ * `'unverified'` when the login may not list indexes. Any other failure of the read is answered as `IndexReadFailure`.
  */
 export interface IndexReader {
-  read(request: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string; readonly signal?: AbortSignal }): Promise<IndexSnapshot | 'unverified'>;
+  read(request: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string; readonly signal?: AbortSignal; readonly plannedFrom?: { readonly restriction?: Restriction | undefined } }): Promise<IndexSnapshot | 'unverified' | IndexReadFailure | undefined>;
 }
 
 interface SystemRequest {

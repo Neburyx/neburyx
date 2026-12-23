@@ -9,6 +9,7 @@ import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { redactItems } from '../gate/redact/index.js';
 import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
+import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import { queuedAudit } from './queued-audit.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { AuditEvent, AuditSink, Seams } from '../seams/seams.js';
@@ -109,6 +110,8 @@ export interface ExportRigOptions {
   readonly policy?: PolicyProvider;
   /** A policy of the gate's own, when it is not the application's. */
   readonly gatePolicy?: PolicyProvider;
+  /** The types a policy may name for this mapping. */
+  readonly declaredTypesOf?: DeclaredTypesOf;
   /** Receives every log line of the application under test. */
   readonly logLines?: string[];
   /** The person's grants counter, which the test moves: the application and its gate answer under the version it gives. */
@@ -218,7 +221,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
       context,
     );
   const redact = options.hideNode !== undefined ? hidingRedact(options.hideNode, redactItems) : options.unexportableNode !== undefined ? forbidExport : undefined;
-  const parts = testSourceGate(mapping, { executor, seams: { ...seams, policy: options.gatePolicy ?? seams.policy }, referenceKeys: TEST_REFERENCE_KEYS, ...(redact === undefined ? {} : { redact }), ...(options.fileQueries === undefined ? {} : { fileQueries: options.fileQueries }) });
+  const parts = testSourceGate(mapping, { executor, seams: { ...seams, policy: options.gatePolicy ?? seams.policy }, referenceKeys: TEST_REFERENCE_KEYS, ...(redact === undefined ? {} : { redact }), ...(options.fileQueries === undefined ? {} : { fileQueries: options.fileQueries }), ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }) });
   const directory = join(mkdtempSync(join(tmpdir(), 'nbx-export-rig-')), 'exports');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const files = createExportFileStore(directory);
@@ -241,6 +244,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
     seams: { ...defaults, ...seams, ...(options.caseSummarizer === undefined ? {} : { caseSummarizer: options.caseSummarizer }), ...(options.principals === undefined ? {} : { principals: options.principals }) },
     referenceKeys: TEST_REFERENCE_KEYS,
     exportFiles: files,
+    declaredTypesOf: options.declaredTypesOf,
     ...options.signIn,
     ...(options.extension === undefined ? {} : { extension: options.extension, previewOn: options.previewOn ?? true }),
     ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }),
@@ -260,7 +264,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
     rmSync(directory, { recursive: true, force: true });
   };
   // `store` stays the one in memory, whose extra members the tests of exports read; a store given in the options is the application's own
-  return { app, store: memory, files, directory, events, executor, mapping, open, create, get, download, newKey, stop };
+  return { app, store: memory, files, directory, events, executor, mapping, gate: parts.gate, open, create, get, download, newKey, stop };
 }
 
 export type ExportRig = Awaited<ReturnType<typeof startExportRig>>;

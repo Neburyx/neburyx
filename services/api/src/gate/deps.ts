@@ -1,4 +1,5 @@
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
+import type { Restriction } from '../mapping/narrow.js';
 import type { Seams } from '../seams/seams.js';
 import type { ReferenceKeys } from '../reference/keys.js';
 import type { ReadExecutor } from './executor.js';
@@ -13,8 +14,9 @@ export interface GateDeps {
   readonly catalog: TemplateCatalog;
   readonly executor: ReadExecutor;
   readonly budgetsFor: (sourceId: string) => Budgets;
-  readonly allowlistFor: (sourceId: string) => SourceAllowlist;
-  readonly modelFor: (sourceId: string) => NormalizeModel;
+  /** What the gate validates, writes and reads the answer with: the source's mapping without what the restriction hides. */
+  readonly allowlistFor: (sourceId: string, restriction?: Restriction) => SourceAllowlist;
+  readonly modelFor: (sourceId: string, restriction?: Restriction) => NormalizeModel;
   readonly cursors: CursorCodec;
   /** The keys of the reference tokens of keyed entity types. */
   readonly references: ReferenceKeys;

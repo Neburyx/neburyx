@@ -244,7 +244,7 @@ describe('the declaration of the search branches', () => {
     }
     return 'accepted';
   };
-  const NOT_PLACEHOLDERS = 'the template entity-search has a branch text that does not hold exactly the placeholders of its targets (@label, @property, @entityType)';
+  const NOT_PLACEHOLDERS = 'the template entity-search has a branch text that does not hold exactly the placeholders of its targets (@label, @property, @visible, @entityType)';
 
   it('is accepted as written', () => {
     expect(failure({})).toBe('accepted');
@@ -259,15 +259,16 @@ describe('the declaration of the search branches', () => {
     expect(failure({ cypher: 'CALL { @searchBranches(targets) UNION @searchBranches(targets) } WITH n LIMIT $limit + 1 RETURN n' })).toBe('the template entity-search declares search branches and does not use its branch marker exactly once');
   });
 
-  it('is refused when a branch text holds anything but the two placeholders', () => {
+  it('is refused when a branch text holds anything but its placeholders, or has no condition that refuses hidden labels', () => {
+    expect(failure({ searchBranches: { ...declared, value: declared.value.replace('@visible', '') } })).toBe(NOT_PLACEHOLDERS);
     expect(failure({ searchBranches: { ...declared, value: 'MATCH (n:@label) WHERE n.id = @other RETURN n LIMIT $limit + 1' } })).toBe(NOT_PLACEHOLDERS);
     expect(failure({ searchBranches: { ...declared, text: 'MATCH (n:@label) RETURN n LIMIT $limit + 1' } })).toBe(NOT_PLACEHOLDERS);
     expect(failure({ searchBranches: { ...declared, value: declared.value.replace(", @entityType AS entityType", '') } })).toBe(NOT_PLACEHOLDERS);
   });
 
   it('is refused when a branch text has no limit of its own', () => {
-    expect(failure({ searchBranches: { ...declared, value: 'MATCH (n:@label) WHERE n.@property IN [$text, $textInteger] RETURN n, @entityType AS entityType' } })).toBe('the template entity-search has a branch text with no LIMIT $limit + 1 of its own');
-    expect(failure({ searchBranches: { ...declared, text: 'MATCH (n:@label) WHERE n.@property = $text RETURN n, @entityType AS entityType' } })).toBe('the template entity-search has a branch text with no LIMIT $limit + 1 of its own');
+    expect(failure({ searchBranches: { ...declared, value: 'MATCH (n:@label) WHERE n.@property IN [$text, $textInteger]@visible RETURN n, @entityType AS entityType' } })).toBe('the template entity-search has a branch text with no LIMIT $limit + 1 of its own');
+    expect(failure({ searchBranches: { ...declared, text: 'MATCH (n:@label) WHERE n.@property = $text@visible RETURN n, @entityType AS entityType' } })).toBe('the template entity-search has a branch text with no LIMIT $limit + 1 of its own');
   });
 
   it('is refused without the enclosing limit, and without the properties it uses', () => {

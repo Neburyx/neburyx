@@ -8,6 +8,7 @@ import { parseMapping } from '../mapping/load.js';
 import { principalFixture } from '../testing/principal-fixture.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { createReadRefsService } from './read-refs-service.js';
+import { communityAccess } from '../testing/source-access.js';
 import { createCaptureReader } from './capture-reader.js';
 
 const principal = principalFixture;
@@ -183,7 +184,7 @@ describe('the three limits and the number of reads of a view within them', () =>
       fileQuery: () => Promise.reject(new Error('unused')),
       runMany: (batch: readonly unknown[]) => ((requests += batch.length), Promise.resolve(batch.map(() => ({ items: [], hasMore: false })))),
     } as unknown as Gate;
-    const readRefs = createReadRefsService({ gate, mapping, access: { require: () => Promise.resolve('none') } as never, audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } });
+    const readRefs = createReadRefsService({ gate, access: communityAccess(mapping), audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } });
     const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) } as never;
     return { shown: createShownReader({ readRefs, coverage }), count: () => requests };
   }
@@ -216,7 +217,7 @@ describe('the three limits and the number of reads of a view within them', () =>
     );
     let requests = 0;
     const gate = { run: () => Promise.reject(new Error('unused')), fileQuery: () => Promise.reject(new Error('unused')), runMany: (batch: readonly unknown[]) => ((requests += batch.length), Promise.resolve(batch.map(() => ({ items: [], hasMore: false })))) } as unknown as Gate;
-    const readRefs = createReadRefsService({ gate, mapping: worst, access: { require: () => Promise.resolve('none') } as never, audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } });
+    const readRefs = createReadRefsService({ gate, access: communityAccess(worst), audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } });
     const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) } as never;
     const shown = createShownReader({ readRefs, coverage });
     const entities = many.map((type, i) => entityRef(type, `E-${i}`));

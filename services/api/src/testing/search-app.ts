@@ -58,6 +58,8 @@ export interface SearchAppOptions {
   readonly ownSchema?: boolean;
   readonly policy?: Seams['policy'];
   readonly coordinator?: Seams['coordinator'];
+  /** The types a restricting policy is checked against; only a test gives them. */
+  readonly declaredTypesOf?: AssembleOptions['declaredTypesOf'];
   readonly audit?: Seams['audit'];
   /** Where the event of a read goes; absent, the `audit` member, as in a seam with no queue. */
   readonly readAudit?: Seams['readAudit'];
@@ -92,6 +94,7 @@ export async function startSearchApp(options: SearchAppOptions = {}) {
     executor,
     seams,
     ...(options.redact === undefined ? {} : { redact: options.redact }),
+    ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }),
     ...(options.catalog === undefined ? {} : { catalog: options.catalog }),
     ...(options.fileQueries === undefined ? {} : { fileQueries: options.fileQueries }),
     ...(options.schemaReadReuseMs === undefined ? {} : { schemaReadReuseMs: options.schemaReadReuseMs }),
@@ -100,7 +103,7 @@ export async function startSearchApp(options: SearchAppOptions = {}) {
   });
   const store = memoryAppStore();
   const used = options.between?.(parts) ?? parts;
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line: string) => void lines.push(line) }), store, mapping, seams: { ...defaults, ...seams }, gate: used.gate, indexes: used.indexes, schemaReads, referenceKeys: TEST_REFERENCE_KEYS, ...options.appOptions });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line: string) => void lines.push(line) }), store, mapping, seams: { ...defaults, ...seams }, gate: used.gate, indexes: used.indexes, schemaReads, referenceKeys: TEST_REFERENCE_KEYS, declaredTypesOf: options.declaredTypesOf, ...options.appOptions });
   return { app, executor, events, lines, gate: parts.gate, mapping, store };
 }
 

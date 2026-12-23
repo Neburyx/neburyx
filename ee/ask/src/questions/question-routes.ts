@@ -399,7 +399,12 @@ async function refusedRun(run: Execution, fields: ExtensionRefusalFields, detail
   }
   const rule = fields.code === 'INVALID_REQUEST' ? FILE_QUERY_REASONS.find((reason) => reason === fields.reason) : undefined;
   const outcome = rule === undefined ? ('failed' as const) : ('refused' as const);
-  await writeEvent(run.options, run.request, run.action, outcome, run.sourceId, { ...detail, outcome, cause: rule ?? causeOfCode(fields.code) });
+  try {
+    await writeEvent(run.options, run.request, run.action, outcome, run.sourceId, { ...detail, outcome, cause: rule ?? causeOfCode(fields.code) });
+  } catch (error) {
+    // the refusal of a restricted person's query file reads nothing and stands when its event is lost; `writeEvent` has recorded the loss
+    if (rule !== 'file-query-restricted') throw error;
+  }
   await writeRow(run.options.runs(), logger, { actorId: run.request.principalId, intent: run.intent, outcome: 'failed', rowCount: 0, elapsedMs });
   throw new ExtensionRefusal(fields);
 }

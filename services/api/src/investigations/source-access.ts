@@ -2,7 +2,9 @@ import { COMMUNITY_POLICY_VERSION } from '@neburyx/contracts';
 import type { FastifyBaseLogger } from 'fastify';
 import { AppError } from '../errors.js';
 import { listDecisionOf, sourceDecisionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
+import { sourceViewOf, type SourceView } from '../gate/source-view.js';
 import { entityLoadTemplate } from '../gate/templates/entity-load.js';
+import { restrictionOf } from '../mapping/narrow.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { RequestLimiter } from '../rate/request-limiter.js';
 import type { Principal, Seams } from '../seams/seams.js';
@@ -33,6 +35,10 @@ interface ListAccess {
 export interface SourceAccess {
   /** Answers the version of the decision that allowed it. */
   require(call: SourceAccessCall): Promise<string>;
+  /** `require`, and with it the source as that same decision leaves it, which a service builds its requests from. */
+  requireView(call: SourceAccessCall): Promise<{ readonly policyVersion: string; readonly view: SourceView }>;
+  /** Records a denied read and throws `NOT_FOUND`, for a request that names a type the person may not see: it answers as a record that is not there. */
+  refuseHidden(call: SourceAccessCall): Promise<never>;
   /** Counts one request of the person on the source against its rate, or throws `RATE_LIMITED`. Asked after `require`, so a source the person may not read never answers it. */
   admit(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): void;
   /** A source no longer in the configuration is kept: it is the person's own work and the policy cannot be asked about it. Nothing is audited, because nothing was read. */
@@ -66,8 +72,24 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     }
   }
 
+  async function refuse(call: SourceAccessCall, configured: boolean): Promise<never> {
+    await recordDenied(call, configured);
+    throw new AppError('NOT_FOUND');
+  }
+
+  async function requireView(call: SourceAccessCall): Promise<{ readonly policyVersion: string; readonly view: SourceView }> {
+    const source = deps.mapping.sources.find((candidate) => candidate.id === call.sourceId);
+    const decision = source === undefined ? undefined : await sourceDecisionOf(deps.seams.policy, { principal: call.principal, sourceId: call.sourceId }, deps.declaredTypesOf);
+    if (source === undefined || decision?.allowed !== true) return refuse(call, source !== undefined);
+    if (call.rate === 'count') admit(call);
+    return { policyVersion: decision.policyVersion, view: sourceViewOf(source, restrictionOf(decision)) };
+  }
+
   return {
     admit,
+    requireView,
+    require: async (call) => (await requireView(call)).policyVersion,
+    refuseHidden: (call) => refuse(call, true),
     async list({ principal, sourceIds }) {
       const configured = deps.mapping.sources.map((source) => source.id);
       const { version, versions } = await listDecisionOf(deps.seams.policy, { principal, configured, listed: sourceIds }, deps.declaredTypesOf);
@@ -81,16 +103,6 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
       if (!deps.mapping.sources.some((source) => source.id === sourceId)) return unconfiguredVersion(principal);
       const decision = await sourceDecisionOf(deps.seams.policy, { principal, sourceId }, deps.declaredTypesOf);
       return decision.allowed ? decision.policyVersion : undefined;
-    },
-    async require(call) {
-      const configured = deps.mapping.sources.some((source) => source.id === call.sourceId);
-      const decision = configured ? await sourceDecisionOf(deps.seams.policy, { principal: call.principal, sourceId: call.sourceId }, deps.declaredTypesOf) : undefined;
-      if (decision?.allowed === true) {
-        if (call.rate === 'count') admit(call);
-        return decision.policyVersion;
-      }
-      await recordDenied(call, configured);
-      throw new AppError('NOT_FOUND');
     },
     async readable(call) {
       const decided = await Promise.all(

@@ -10,7 +10,7 @@ import { makeToken } from './token.js';
  * A source or an entity type the mapping does not name is passed on unchanged, for the read to answer as it answers any such request. The refusal of a masked value names the source's
  * types, so a route asks whether the person may read the source before it asks here.
  */
-function canonicalStableId(mapping: MappingModel, keys: ReferenceKeys, place: { readonly sourceId: string; readonly entityType: string }, form: { readonly stableId: string } | { readonly value: string }, mask: boolean): string {
+function canonicalStableId(mapping: Pick<MappingModel, 'sources'>, keys: ReferenceKeys, place: { readonly sourceId: string; readonly entityType: string }, form: { readonly stableId: string } | { readonly value: string }, mask: boolean): string {
   const entity = mapping.sources.find((source) => source.id === place.sourceId)?.entities.find((type) => type.type === place.entityType);
   if ('stableId' in form) return form.stableId;
   if (entity === undefined || !isKeyed(entity)) return form.value;
@@ -18,14 +18,14 @@ function canonicalStableId(mapping: MappingModel, keys: ReferenceKeys, place: { 
   return makeToken(keys, place, form.value);
 }
 
-export function canonicalLookup(mapping: MappingModel, keys: ReferenceKeys, request: EntityLookupRequest): { readonly entityType: string; readonly stableId: string } {
+export function canonicalLookup(mapping: Pick<MappingModel, 'sources'>, keys: ReferenceKeys, request: EntityLookupRequest): { readonly entityType: string; readonly stableId: string } {
   const mask = request.mask === true;
   if ('ref' in request) return { entityType: request.ref.entityType, stableId: canonicalStableId(mapping, keys, { sourceId: request.sourceId, entityType: request.ref.entityType }, request.ref, mask) };
   return { entityType: request.value.entityType, stableId: canonicalStableId(mapping, keys, { sourceId: request.sourceId, entityType: request.value.entityType }, { value: request.value.value }, mask) };
 }
 
 /** An open request with its entity as a reference, whichever form it came in. An entity of another source than the request is passed on as it came: the request is refused for that, and that source's types are not looked at. */
-export function canonicalOpen(mapping: MappingModel, keys: ReferenceKeys, request: OpenInvestigationRequest): ReferenceOpenRequest {
+export function canonicalOpen(mapping: Pick<MappingModel, 'sources'>, keys: ReferenceKeys, request: OpenInvestigationRequest): ReferenceOpenRequest {
   const mask = request.mask === true;
   const { entity } = request;
   if (entity.sourceId !== request.sourceId) return { ...request, entity: { sourceId: entity.sourceId, entityType: entity.entityType, stableId: 'stableId' in entity ? entity.stableId : entity.value } };

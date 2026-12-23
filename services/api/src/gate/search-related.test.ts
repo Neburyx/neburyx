@@ -160,7 +160,7 @@ describe('the declaration of the two search templates', () => {
       return 'accepted';
     };
     expect(failure({})).toBe('accepted');
-    expect(failure({ searchBranches: { ...declared, value: 'MATCH (n:@label) WHERE n.@property IN [$text, $textInteger] RETURN n, @entityType AS entityType' } })).toBe('the template entity-related has a branch text with no LIMIT $limit + 1 of its own');
+    expect(failure({ searchBranches: { ...declared, value: 'MATCH (n:@label) WHERE n.@property IN [$text, $textInteger]@visible RETURN n, @entityType AS entityType' } })).toBe('the template entity-related has a branch text with no LIMIT $limit + 1 of its own');
     expect(failure({ cypher: 'CALL { @searchBranches(targets) } RETURN n' })).toBe('the template entity-related is paged and its Cypher has no LIMIT $limit + 1');
     expect(failure({ usedProperties: undefined })).toBe('the template entity-related has search branches and does not name the properties it uses');
     expect(failure({ indexNeeds: undefined })).toBe('the template entity-related has search branches and does not name the indexes it needs');

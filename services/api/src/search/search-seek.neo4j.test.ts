@@ -78,7 +78,7 @@ afterAll(async () => {
   await runAll([() => profiling?.executor.close(), () => closing?.(), () => server?.stop()]);
 });
 
-const service = () => createSearchService({ gate, indexes, mapping: { sources: [source()] }, access: communityAccess({ sources: [source()] }) });
+const service = () => createSearchService({ gate, indexes, access: communityAccess({ sources: [source()] }) });
 const search = (text: string, mask = false) => service().search({ traceId: 'tr-search-seek', principal: LOCAL_PRINCIPAL, sourceId: 'graph', text, mask });
 const stableIds = async (text: string, entityType?: string): Promise<string[]> => (await search(text)).exact.filter((node) => entityType === undefined || node.ref.entityType === entityType).map((node) => node.ref.stableId);
 const namingLabel = (label: string, from = 0): number => statements.slice(from).filter((statement) => statement.includes(`\`${label}\``)).length;
@@ -270,7 +270,7 @@ describe(`the schema read at the start of each search on ${NEO4J_SERIES}`, () =>
       const started = performance.now();
       const snapshot = await indexes.read({ traceId: 'tr-timing', principal: LOCAL_PRINCIPAL, sourceId: 'graph' });
       times.push(performance.now() - started);
-      expect(snapshot === 'unverified' ? 0 : snapshot.entries.length).toBeGreaterThan(0);
+      expect(typeof snapshot === 'object' && 'entries' in snapshot ? snapshot.entries.length : 0).toBeGreaterThan(0);
     }
     times.sort((a, b) => a - b);
     expect(times[10] ?? Number.POSITIVE_INFINITY).toBeLessThan(500);

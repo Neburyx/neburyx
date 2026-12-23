@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import { MAX_HOPS_CEILING } from '../../mapping/budgets.js';
-import { quoteName } from '../render.js';
+import { andVisible, quoteName, visibleNode } from '../render.js';
 import type { Params, SourceAllowlist } from '../types.js';
 
 /** The most hops a path run reads: the product's ceiling; the source's `max_hops` may lower it (the gate refuses more). */
@@ -50,20 +50,26 @@ function labelAndKeyOf(allowlist: SourceAllowlist, type: string): { readonly lab
 export function shortestPathsStatementOf(allowlist: SourceAllowlist, request: PathsRequest): string {
   const [from, to] = [labelAndKeyOf(allowlist, request.from), labelAndKeyOf(allowlist, request.to)];
   const types = request.via.map((type) => quoteName(type)).join('|');
+  // part of the match, so the search itself leaves a node out and finds the shortest of the paths that remain
+  const shown = visibleNode('x', allowlist);
+  const crossing = shown.length === 0 ? '' : ` WHERE all(x IN nodes(p) WHERE ${shown.join(' AND ')})`;
   return [
-    `MATCH (a:${from.label}) USING INDEX SEEK a:${from.label}(${from.key}) WHERE a.${from.key} IN [$ends[0].stableId, $ends[0].stableInteger] WITH a ORDER BY elementId(a) LIMIT 1`,
-    `OPTIONAL MATCH (b:${to.label}) USING INDEX SEEK b:${to.label}(${to.key}) WHERE b.${to.key} IN [$ends[1].stableId, $ends[1].stableInteger] WITH a, b ORDER BY elementId(b) LIMIT 1`,
-    `OPTIONAL MATCH p = allShortestPaths(${walkOf(request.direction, `[:${types}*1..${request.maxHops}]`)})`,
+    `MATCH (a:${from.label}) USING INDEX SEEK a:${from.label}(${from.key}) WHERE a.${from.key} IN [$ends[0].stableId, $ends[0].stableInteger]${andVisible('a', allowlist)} WITH a ORDER BY elementId(a) LIMIT 1`,
+    `OPTIONAL MATCH (b:${to.label}) USING INDEX SEEK b:${to.label}(${to.key}) WHERE b.${to.key} IN [$ends[1].stableId, $ends[1].stableInteger]${andVisible('b', allowlist)} WITH a, b ORDER BY elementId(b) LIMIT 1`,
+    `OPTIONAL MATCH p = allShortestPaths(${walkOf(request.direction, `[:${types}*1..${request.maxHops}]`)})${crossing}`,
     'RETURN a, b, p LIMIT $limit + 1',
   ].join('\n');
 }
 
-/** The relationships of the listed types at one end, in the direction the search leaves it (`a`) or arrives at it (`b`); the frontier the search has to expand there. */
-function endPatternOf(request: PathsRequest, end: 'a' | 'b'): string {
+/** The relationships of the listed types at one end, in the direction the search leaves it (`a`) or arrives at it (`b`), to a node that may be seen; the frontier the search has to expand there. */
+function endPatternOf(allowlist: SourceAllowlist, request: PathsRequest, end: 'a' | 'b'): string {
   const relationship = `[r:${request.via.map((type) => quoteName(type)).join('|')}]`;
-  if (request.direction === 'both') return `(${end})-${relationship}-()`;
+  const shown = visibleNode('m', allowlist);
+  const far = shown.length === 0 ? '()' : '(m)';
+  const where = shown.length === 0 ? '' : ` WHERE ${shown.join(' AND ')}`;
+  if (request.direction === 'both') return `(${end})-${relationship}-${far}${where}`;
   const leaves = (request.direction === 'out') === (end === 'a');
-  return leaves ? `(${end})-${relationship}->()` : `(${end})<-${relationship}-()`;
+  return leaves ? `(${end})-${relationship}->${far}${where}` : `(${end})<-${relationship}-${far}${where}`;
 }
 
 /**
@@ -73,10 +79,10 @@ function endPatternOf(request: PathsRequest, end: 'a' | 'b'): string {
 export function shortestPathsCountStatementOf(allowlist: SourceAllowlist, request: PathsRequest): string {
   const [from, to] = [labelAndKeyOf(allowlist, request.from), labelAndKeyOf(allowlist, request.to)];
   return [
-    `MATCH (a:${from.label}) USING INDEX SEEK a:${from.label}(${from.key}) WHERE a.${from.key} IN [$ends[0].stableId, $ends[0].stableInteger] WITH a ORDER BY elementId(a) LIMIT 1`,
-    `OPTIONAL MATCH (b:${to.label}) USING INDEX SEEK b:${to.label}(${to.key}) WHERE b.${to.key} IN [$ends[1].stableId, $ends[1].stableInteger] WITH a, b ORDER BY elementId(b) LIMIT 1`,
-    `CALL { WITH a OPTIONAL MATCH ${endPatternOf(request, 'a')} WITH r LIMIT $countCap + 1 RETURN count(r) AS fromDegree }`,
-    `CALL { WITH b OPTIONAL MATCH ${endPatternOf(request, 'b')} WITH r LIMIT $countCap + 1 RETURN count(r) AS toDegree }`,
+    `MATCH (a:${from.label}) USING INDEX SEEK a:${from.label}(${from.key}) WHERE a.${from.key} IN [$ends[0].stableId, $ends[0].stableInteger]${andVisible('a', allowlist)} WITH a ORDER BY elementId(a) LIMIT 1`,
+    `OPTIONAL MATCH (b:${to.label}) USING INDEX SEEK b:${to.label}(${to.key}) WHERE b.${to.key} IN [$ends[1].stableId, $ends[1].stableInteger]${andVisible('b', allowlist)} WITH a, b ORDER BY elementId(b) LIMIT 1`,
+    `CALL { WITH a OPTIONAL MATCH ${endPatternOf(allowlist, request, 'a')} WITH r LIMIT $countCap + 1 RETURN count(r) AS fromDegree }`,
+    `CALL { WITH b OPTIONAL MATCH ${endPatternOf(allowlist, request, 'b')} WITH r LIMIT $countCap + 1 RETURN count(r) AS toDegree }`,
     'RETURN b IS NOT NULL AS toFound, fromDegree, toDegree',
   ].join('\n');
 }

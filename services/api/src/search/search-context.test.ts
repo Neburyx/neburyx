@@ -5,14 +5,19 @@ import { AppError, RequestCancelled } from '../errors.js';
 import { createTemplateCatalog, type TemplateDefinition } from '../gate/catalog.js';
 import { schemaIndexesTemplate } from '../gate/templates/schema-indexes.js';
 import { searchExactTemplate } from '../gate/templates/search-exact.js';
+import { z } from 'zod';
 import { searchFacetsTemplate } from '../gate/templates/search-facets.js';
 import { searchRelatedTemplate } from '../gate/templates/search-related.js';
 import { RELATED_CONTEXT_ID, relatedContextTemplate } from '../gate/templates/related-context.js';
 import type { Gate, GatePage } from '../gate/types.js';
+import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
+import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { createSearchService } from './search-service.js';
 import { contextCalls, postSearch, RELATED_ENTITIES, searchMappingOf, startSearchApp, type SearchAppOptions } from '../testing/search-app.js';
 import { onlineIndexesOf, schemaAnswer, searchModelOf, withSchema, type StoredNode } from '../testing/search-fixtures.js';
+import { sourceViewOf } from '../gate/source-view.js';
+import { firstSource } from '../testing/mapping.js';
 
 const RELATIONSHIPS = [
   { type: 'LINKED', from: 'widget', to: 'widget' },
@@ -57,6 +62,45 @@ const BOTH: readonly Stored[] = [
 const started = (options: SearchAppOptions = {}) => startSearchApp({ mapping, respond: searchModelOf(stored), context: relatedBy(BOTH), ...options });
 const answerOf = (response: { json: () => unknown }): SearchResult => searchResultSchema.parse(response.json());
 const body = { sourceId: 'demo', text: 'X-1' };
+
+const branchesSchema = z.array(z.object({ type: z.string(), direction: z.enum(['out', 'in']) }));
+const refsSchema = z.array(z.object({ stableId: z.string() }));
+
+/** As `relatedBy`, but the row is that of the first branch the request asked for which a relationship serves, as the statement chooses it. */
+function relatedByBranch(relationships: readonly Stored[]): (call: ExecuteCall) => Promise<ExecuteOutcome> {
+  return (call) => {
+    const branches = branchesSchema.parse(call.parameters['contextBranches']);
+    const exact = refsSchema.parse(call.parameters['exact']);
+    const rows = refsSchema.parse(call.parameters['hits']).flatMap((hit, hi) => {
+      for (const [bi, branch] of branches.entries()) {
+        const ei = exact.findIndex((other) => relationships.some((entry) => entry.hit === hit.stableId && entry.exact === other.stableId && entry.type === branch.type && entry.direction === branch.direction));
+        if (ei >= 0) return [{ hi, bi, ei, rtype: branch.type, dir: branch.direction }];
+      }
+      return [];
+    });
+    return Promise.resolve({ status: 'rows', rows });
+  };
+}
+
+describe('the relationship context for a person a relationship type is hidden from', () => {
+  it.each([
+    ['nothing is hidden', [], 'LINKED'],
+    ['the first type is hidden', ['LINKED'], 'OWES'],
+  ])('is chosen among what they may see when %s', async (_name, relationshipTypes, chosen) => {
+    const both = searchMappingOf({ entities: RELATED_ENTITIES, relationships: [...RELATIONSHIPS, { type: 'OWES', from: 'widget', to: 'widget' }] });
+    const { app, executor } = await startSearchApp({
+      mapping: both,
+      respond: searchModelOf(stored),
+      context: relatedByBranch([{ hit: 'W-1', exact: 'X-1', type: 'LINKED', direction: 'out' }, { hit: 'W-1', exact: 'X-1', type: 'OWES', direction: 'out' }]),
+      policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { relationshipTypes } }),
+      declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['LINKED', 'FOR', 'OWES']) }),
+    });
+    const answer = answerOf(await postSearch(app, body));
+    expect(answer.related.hits.find((hit) => hit.node.ref.stableId === 'W-1')?.context?.relationshipType).toBe(chosen);
+    expect(contextCalls(executor).map((call) => call.cypher.includes('`LINKED`'))).toEqual([chosen === 'LINKED']);
+    await app.close();
+  });
+});
 
 describe('the relationship context of a related hit', () => {
   it('holds the type, the direction from the hit and the reference of the exact match, for each hit that has one', async () => {
@@ -235,8 +279,8 @@ describe('a relationship context read that fails', () => {
       runMany: () => Promise.reject(new Error('not used')),
     fileQuery: () => Promise.reject(new Error('not used')),
     };
-    const access = { require: () => Promise.resolve('none'), admit: () => undefined, readable: (call: { readonly sourceIds: readonly string[] }) => Promise.resolve([...call.sourceIds]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') };
-    const service = createSearchService({ gate, mapping, access });
+    const access = { require: () => Promise.resolve('none'), requireView: () => Promise.resolve({ policyVersion: 'none', view: sourceViewOf(firstSource(mapping), undefined) }), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: (call: { readonly sourceIds: readonly string[] }) => Promise.resolve([...call.sourceIds]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') };
+    const service = createSearchService({ gate, access });
     await expect(service.search({ traceId: 'tr-1', principal: LOCAL_PRINCIPAL, sourceId: 'demo', text: 'X-1', mask: false, signal: new AbortController().signal })).rejects.toBeInstanceOf(RequestCancelled);
   });
 });

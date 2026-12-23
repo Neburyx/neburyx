@@ -1,7 +1,6 @@
 import type { Count, ExpandFilter, ExpandPage, ExpandPageWindow, ExpandRank, ExpandResponse, GraphEdge, GraphNode, Window } from '@neburyx/contracts';
 import { AppError } from '../errors.js';
 import type { EntityReader } from '../entities/entity-reader.js';
-import { liveAllowlists } from '../gate/live-allowlists.js';
 import { canonicalJson } from '../gate/cursor/binding.js';
 import type { ExpansionPage } from '../gate/normalize/expansion.js';
 import { EXPAND_COUNT_ID, type ExpandCountItem } from '../gate/templates/expand-count.js';
@@ -9,7 +8,6 @@ import { EXPAND_NEIGHBORS_ID, expandNeighborsTemplate } from '../gate/templates/
 import { expandBranchesOf, undeclaredFilter, undeclaredRank, type ExpandDirection } from '../gate/templates/expand-statement.js';
 import type { Gate, GatePage, GateRequest, SourceAllowlist } from '../gate/types.js';
 import type { SourceAccess } from '../investigations/source-access.js';
-import type { MappingModel } from '../mapping/model.js';
 import { RANKED_READ_MAX_NEIGHBORS } from '../mapping/budgets.js';
 import type { Principal } from '../seams/seams.js';
 import { expandWindowInstantsOf } from './expand-window.js';
@@ -92,15 +90,13 @@ function distinct<T>(values: readonly T[], keyOf: (value: T) => string): T[] {
   });
 }
 
-export function createExpandService(deps: { readonly gate: Gate; readonly mapping: MappingModel; readonly access: SourceAccess; readonly entities: EntityReader; readonly rankedReads: RankedReadGuard; readonly now?: () => Date }): ExpandService {
-  const allowlists = liveAllowlists(deps.mapping);
+export function createExpandService(deps: { readonly gate: Gate; readonly access: SourceAccess; readonly entities: EntityReader; readonly rankedReads: RankedReadGuard; readonly now?: () => Date }): ExpandService {
   const now = deps.now ?? (() => new Date());
   return {
     async expand(request) {
-      await deps.access.require({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: expandNeighborsTemplate.auditAction, rate: 'count' });
-      const source = deps.mapping.sources.find((candidate) => candidate.id === request.sourceId);
-      const allowlist = allowlists.get(request.sourceId);
-      if (source === undefined || allowlist === undefined || !allowlist.entityLabels.has(request.entityType)) throw new AppError('INVALID_REQUEST');
+      const { view } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: expandNeighborsTemplate.auditAction, rate: 'count' });
+      const { source, allowlist } = view;
+      if (!allowlist.entityLabels.has(request.entityType)) throw new AppError('INVALID_REQUEST');
       if (request.neighborTypes.length === 0 || new Set(request.neighborTypes).size !== request.neighborTypes.length) throw new AppError('INVALID_REQUEST');
       if (request.relTypes !== undefined && new Set(request.relTypes).size !== request.relTypes.length) throw new AppError('INVALID_REQUEST');
       if (Object.keys(request.cursors ?? {}).some((type) => !request.neighborTypes.includes(type))) throw new AppError('INVALID_REQUEST');

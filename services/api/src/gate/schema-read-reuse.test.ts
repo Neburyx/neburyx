@@ -172,7 +172,7 @@ describe('a trace reuses its schema read of a source', () => {
   it(`keeps at most ${SCHEMA_READ_ENTRIES} schema reads: a new one drops the oldest, and the next oldest is still reused`, async () => {
     const reuse = createSchemaReadReuse(() => 1_000_000);
     const made: string[] = [];
-    const read = (traceId: string) => reuse.read({ traceId, sourceId: 's', policyVersion: 'none' }, undefined, () => (made.push(traceId), Promise.resolve('unverified')), []);
+    const read = (traceId: string) => reuse.read({ traceId, sourceId: 's', policyVersion: 'none', view: '' }, undefined, () => (made.push(traceId), Promise.resolve('unverified')), []);
     for (let index = 0; index <= SCHEMA_READ_ENTRIES; index += 1) await read(`t${index}`);
     await read('t1');
     await read('t0');

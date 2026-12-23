@@ -64,12 +64,12 @@ export const searchFacetsTemplate: TemplateDefinition = {
   facetProbes: {
     param: 'probes',
     node: {
-      value: 'MATCH (n:@label) WHERE n.@property IN [$text, $textInteger] RETURN n LIMIT $countCap + 1',
-      text: 'MATCH (n:@label) WHERE n.@property = $text RETURN n LIMIT $countCap + 1',
+      value: 'MATCH (n:@label) WHERE n.@property IN [$text, $textInteger]@visible RETURN n LIMIT $countCap + 1',
+      text: 'MATCH (n:@label) WHERE n.@property = $text@visible RETURN n LIMIT $countCap + 1',
     },
     evidence: {
-      value: 'MATCH (a:@fromLabel)-[r:@type]->(b:@toLabel) USING RANGE INDEX SEEK r:@type(@property) WHERE r.@property IN [$text, $textInteger] RETURN r LIMIT $countCap + 1',
-      text: 'MATCH (a:@fromLabel)-[r:@type]->(b:@toLabel) USING TEXT INDEX r:@type(@property) WHERE r.@property = $text RETURN r LIMIT $countCap + 1',
+      value: 'MATCH (a:@fromLabel)-[r:@type]->(b:@toLabel) USING RANGE INDEX SEEK r:@type(@property) WHERE r.@property IN [$text, $textInteger]@visibleFrom@visibleTo RETURN r LIMIT $countCap + 1',
+      text: 'MATCH (a:@fromLabel)-[r:@type]->(b:@toLabel) USING TEXT INDEX r:@type(@property) WHERE r.@property = $text@visibleFrom@visibleTo RETURN r LIMIT $countCap + 1',
     },
   },
   paramsSchema: z.strictObject({ text: searchTextSchema, probes: probesSchema }).transform((params) => ({ ...params, textInteger: integerCandidateOf(params.text) })),

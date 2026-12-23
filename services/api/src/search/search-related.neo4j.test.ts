@@ -102,7 +102,7 @@ afterAll(async () => {
   await runAll([() => profiling?.executor.close(), () => big?.close(), () => small?.close(), () => server?.stop()]);
 });
 
-const service = (rig: Rig, source: SourceModel) => createSearchService({ gate: rig.gate, indexes: rig.indexes, mapping: { sources: [source] }, access: communityAccess({ sources: [source] }) });
+const service = (rig: Rig, source: SourceModel) => createSearchService({ gate: rig.gate, indexes: rig.indexes, access: communityAccess({ sources: [source] }) });
 const search = (text: string, mask = false) => service(big, sourceOf(ENTITIES)).search({ traceId: 'tr-related', principal: LOCAL_PRINCIPAL, sourceId: 'graph', text, mask });
 const relatedIds = async (text: string, entityType?: string): Promise<string[]> => (await search(text)).related.hits.filter((hit) => entityType === undefined || hit.node.ref.entityType === entityType).map((hit) => hit.node.ref.stableId);
 const relatedStatements = (from = 0) => statements.slice(from).filter((statement) => statement.templateId === 'entity-related');

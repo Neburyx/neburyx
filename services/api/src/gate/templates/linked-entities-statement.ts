@@ -1,5 +1,5 @@
 import { AppError } from '../../errors.js';
-import { quoteName } from '../render.js';
+import { andVisible, quoteName, visibleNode } from '../render.js';
 import { inWindow } from './window-condition.js';
 import type { Params, SourceAllowlist } from '../types.js';
 
@@ -85,7 +85,7 @@ export function linkedEntitiesRequestOf(allowlist: SourceAllowlist, params: Para
   if (windowed && used.every((step) => step.observedAt === undefined)) throw new AppError('INVALID_REQUEST');
   const stopListed = new Map<string, readonly string[]>();
   if (hops > 1) {
-    for (const rule of allowlist.derivedRules ?? []) {
+    for (const rule of allowlist.stopRules ?? allowlist.derivedRules ?? []) {
       if (rule.stopListProperty === undefined) continue;
       const relationships = rule.via.filter((_entry, index) => index % 2 === 0);
       const middles = rule.via.filter((_entry, index) => index % 2 === 1);
@@ -120,11 +120,14 @@ function windowOf(request: LinkedEntitiesRequest, step: LinkedStep, relationship
 
 const where = (conditions: readonly string[]): string => (conditions.length === 0 ? '' : ` WHERE ${conditions.join(' AND ')}`);
 
-/** The relationship types a supernode check counts around an intermediate entity: every listed type, in the direction of the run. */
-function degreePatterns(request: LinkedEntitiesRequest): readonly string[] {
+/** The relationship types a supernode check counts around an intermediate entity: every listed type, in the direction of the run, to a node that may be seen. */
+function degreePatterns(allowlist: SourceAllowlist, request: LinkedEntitiesRequest): readonly string[] {
+  const shown = visibleNode('o', allowlist);
+  const [other, condition] = shown.length === 0 ? ['()', ''] : ['(o)', where(shown)];
   return request.via.map((type) => {
     const rel = `[:${quoteName(type)}]`;
-    return request.direction === 'out' ? `(n)-${rel}->()` : request.direction === 'in' ? `(n)<-${rel}-()` : `(n)-${rel}-()`;
+    const pattern = request.direction === 'out' ? `(n)-${rel}->${other}` : request.direction === 'in' ? `(n)<-${rel}-${other}` : `(n)-${rel}-${other}`;
+    return `${pattern}${condition}`;
   });
 }
 
@@ -162,18 +165,18 @@ function partsOf(allowlist: SourceAllowlist, request: LinkedEntitiesRequest): Pa
   const [anchorLabel, targetStableId, anchorStableId] = [allowlist.entityLabels.get(request.anchor), allowlist.stableIds.get(request.target), allowlist.stableIds.get(request.anchor)];
   if (anchorLabel === undefined || targetStableId === undefined || anchorStableId === undefined) throw new AppError('INVALID_REQUEST');
   const nearLabels = [...new Set(request.second.map((step) => `n:${labelOf(allowlist, step.near)}`))].join(' OR ');
-  const counts = degreePatterns(request).map((text, index) => `CALL { WITH n MATCH ${text} WITH 1 AS hit LIMIT $countCap + 1 RETURN count(*) AS c${index} }`);
-  const total = degreePatterns(request).map((_text, index) => `c${index}`).join(' + ');
+  const counts = degreePatterns(allowlist, request).map((text, index) => `CALL { WITH n MATCH ${text} WITH 1 AS hit LIMIT $countCap + 1 RETURN count(*) AS c${index} }`);
+  const total = degreePatterns(allowlist, request).map((_text, index) => `c${index}`).join(' + ');
   return {
-    anchorLine: `MATCH (a:${quoteName(anchorLabel)}) USING INDEX SEEK a:${quoteName(anchorLabel)}(${quoteName(anchorStableId)}) WHERE a.${quoteName(anchorStableId)} IN [$stableId, $stableInteger] WITH a ORDER BY elementId(a) LIMIT 1`,
+    anchorLine: `MATCH (a:${quoteName(anchorLabel)}) USING INDEX SEEK a:${quoteName(anchorLabel)}(${quoteName(anchorStableId)}) WHERE a.${quoteName(anchorStableId)} IN [$stableId, $stableInteger]${andVisible('a', allowlist)} WITH a ORDER BY elementId(a) LIMIT 1`,
     neighbors: (targetOnly) =>
       request.first
         .filter((step) => !targetOnly || step.far === request.target)
-        .map((step) => `WITH a MATCH ${pattern(allowlist, step, 'a', 'r', 'n')}${where(['n <> a', ...windowOf(request, step, 'r')])} RETURN n, r, ${step.far === request.target} AS isTarget`)
+        .map((step) => `WITH a MATCH ${pattern(allowlist, step, 'a', 'r', 'n')}${where(['n <> a', ...visibleNode('n', allowlist), ...windowOf(request, step, 'r')])} RETURN n, r, ${step.far === request.target} AS isTarget`)
         .join(' UNION ALL '),
     nearLabels,
     intermediates: `CALL { WITH nbs UNWIND nbs AS e WITH DISTINCT e.n AS n WHERE ${nearLabels} ${counts.join(' ')} WITH n, ${total} AS degree, ${stopCondition(allowlist, request)} AS stopped RETURN collect(CASE WHEN degree > $countCap THEN n END) AS heavy, collect(CASE WHEN degree <= $countCap AND NOT stopped THEN n END) AS mids, count(CASE WHEN stopped THEN 1 END) > 0 AS stopListed }`,
-    expansions: (returns) => request.second.map((step) => `WITH a, n MATCH ${pattern(allowlist, step, `n:${labelOf(allowlist, step.near)}`, 'r2', 'x')}${where(['x <> a', ...windowOf(request, step, 'r2')])} RETURN ${returns}`).join(' UNION ALL '),
+    expansions: (returns) => request.second.map((step) => `WITH a, n MATCH ${pattern(allowlist, step, `n:${labelOf(allowlist, step.near)}`, 'r2', 'x')}${where(['x <> a', ...visibleNode('x', allowlist), ...windowOf(request, step, 'r2')])} RETURN ${returns}`).join(' UNION ALL '),
     targetStableId,
   };
 }

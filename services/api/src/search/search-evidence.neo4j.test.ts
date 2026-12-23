@@ -72,7 +72,7 @@ afterAll(async () => {
   await runAll([() => big?.close(), () => small?.close(), () => denied?.close(), () => server?.stop()]);
 });
 
-const service = (rig: Rig, source: SourceModel) => createSearchService({ gate: rig.gate, indexes: rig.indexes, mapping: { sources: [source] }, access: communityAccess({ sources: [source] }) });
+const service = (rig: Rig, source: SourceModel) => createSearchService({ gate: rig.gate, indexes: rig.indexes, access: communityAccess({ sources: [source] }) });
 const search = (text: string, mask = false) => service(big, sourceOf(RELATIONSHIPS)).search({ traceId: 'tr-evidence', principal: LOCAL_PRINCIPAL, sourceId: 'graph', text, mask });
 const evidenceStatements = (from = 0) => statements.slice(from).filter((statement) => statement.templateId === 'relationship-evidence');
 const idsOf = async (text: string) => storedHits((await search(text)).evidence.hits).map((hit) => hit.supports.stableId).sort();
@@ -138,7 +138,7 @@ describe(`an unreadable source, on ${NEO4J_SERIES}`, () => {
     const source = sourceOf(RELATIONSHIPS);
     const from = statements.length;
     const access = createSourceAccess({ mapping: { sources: [source] }, seams: { policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'not for this person' }) }, audit: { record: () => Promise.resolve() } }, logger: { warn: () => undefined } });
-    const refused = createSearchService({ gate: denied.gate, indexes: denied.indexes, mapping: { sources: [source] }, access });
+    const refused = createSearchService({ gate: denied.gate, indexes: denied.indexes, access });
     await expect(refused.search({ traceId: 'tr-denied', principal: LOCAL_PRINCIPAL, sourceId: 'graph', text: 'REC-1', mask: false })).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(statements.slice(from)).toEqual([]);
   });

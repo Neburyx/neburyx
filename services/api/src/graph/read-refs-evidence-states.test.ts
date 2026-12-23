@@ -9,6 +9,7 @@ import { plainNode, plainRelationship } from '../testing/normalize-fixtures.js';
 import { onlineIndexesOf, schemaAnswer, withSchema } from '../testing/search-fixtures.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { createReadRefsService } from './read-refs-service.js';
+import { communityAccess } from '../testing/source-access.js';
 
 const mapping = parseMapping(
   fileOf(
@@ -47,7 +48,7 @@ const answer = (call: ExecuteCall): ExecuteOutcome =>
 function started() {
   const executor = new TestExecutor(withSchema(() => schemaAnswer(indexes), async (call) => answer(call)));
   const parts = testSourceGate(mapping, { executor, referenceKeys: TEST_REFERENCE_KEYS });
-  const service = createReadRefsService({ gate: parts.gate, mapping, access: { require: () => Promise.resolve() } as never, audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } });
+  const service = createReadRefsService({ gate: parts.gate, access: communityAccess(mapping), audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } });
   return { service, executor };
 }
 const call = (extra: object = {}) => ({ traceId: 'tr-1', principal: principalFixture, request: { sourceId: 'demo', entities: [], edges: Object.keys(PROPERTIES).map(ref), aggregates: [], derived: [] }, ...extra });

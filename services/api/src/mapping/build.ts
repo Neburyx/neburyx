@@ -63,7 +63,7 @@ const TITLE_PLACEHOLDER = /\{([^{}]*)\}/g;
 /** The binding every preset template has: the entity type a run of the preset starts from. */
 export const PRESET_ANCHOR_BINDING = 'anchor';
 
-const PRESET_BINDINGS: Readonly<Record<PresetTemplate, readonly { readonly key: string; readonly mapped: 'entity' | 'relationship' }[]>> = {
+export const PRESET_BINDINGS: Readonly<Record<PresetTemplate, readonly { readonly key: string; readonly mapped: 'entity' | 'relationship' }[]>> = {
   'shared-attribute': [
     { key: PRESET_ANCHOR_BINDING, mapped: 'entity' },
     { key: 'attribute', mapped: 'entity' },

@@ -1,4 +1,6 @@
 import { searchExactTemplate } from '../gate/templates/search-exact.js';
+import { derivedRuleRunTemplate } from '../gate/templates/derived-rule-run.js';
+import { patternTemplate } from '../gate/templates/pattern.js';
 import { askNarrowedSearchInputSchema, askResumeInputSchema, ASK_TEMPLATE_PARAMS, FILE_QUERY_RESULT_ID, PACK_PATTERN_TEMPLATE_ID, packPatternParamsSchema, SAVED_PATTERN_TEMPLATE_ID, parseExtensionRefusal, storedSavedPatternParamsSchema, type AskCallOptions, type AskNarrowedScope, type AskNarrowedSearchRun, type AskSearchableRun, type AskResumeInput, type AskResumeResult, type AskSearchNarrow, type AskResumeRun, type AskRun, type AskRunOptions, type AskRunner, type AskRunInput, type AskRunResult, type AskRunScope, type ExtensionRefusalFields, type FileQueryResult } from '@neburyx/contracts';
 import type { EdgeReader } from '../edges/edge-reader.js';
 import type { EntityReader } from '../entities/entity-reader.js';
@@ -8,7 +10,7 @@ import type { DerivedNeighborsService } from '../graph/derived-neighbors-service
 import type { ExpandService } from '../graph/expand-service.js';
 import type { PathsService } from '../graph/paths-service.js';
 import type { TemplateRunService } from '../graph/template-run-service.js';
-import type { MappingModel } from '../mapping/model.js';
+import type { MappingModel, SourceModel } from '../mapping/model.js';
 import { packPatternsOf } from '../mapping/pack-patterns.js';
 import type { PatternRunService } from '../patterns/run-service.js';
 import type { SavedPatternRunService } from '../patterns/saved-run-service.js';
@@ -37,6 +39,8 @@ export interface AskRunnerServices {
   readonly mapping: MappingModel;
   /** The access check of the caller for a source: a runner built without it offers no list of the searchable properties. */
   readonly access?: Pick<SourceAccess, 'require'>;
+  /** The source as the caller sees it, for a run that names a rule or a pattern of the mapping before it reaches a service. */
+  readonly views: Pick<SourceAccess, 'requireView'>;
 }
 
 /** What a run is for: who asked, the trace of the request and its abort signal, which are the request's own. */
@@ -165,6 +169,7 @@ export function createAskRunnerFactory(services: AskRunnerServices): (context: A
       }
       const { params, narrow } = parsed.data;
       try {
+        const { view } = await services.views.requireView({ traceId: context.traceId, principal: context.principal, sourceId: scope.sourceId, auditAction: searchExactTemplate.auditAction });
         const result = await services.searching.search({
           traceId: context.traceId,
           principal: context.principal,
@@ -177,7 +182,7 @@ export function createAskRunnerFactory(services: AskRunnerServices): (context: A
           ...(narrow.property === undefined ? {} : { property: narrow.property }),
           ...(call.signal === undefined ? {} : { signal: call.signal }),
         });
-        return settled<AskNarrowedSearchRun>(call, { status: 'ok', result: { narrowed: narrowedScopeOf(services.mapping, scope, params.entityTypes, narrow), result } });
+        return settled<AskNarrowedSearchRun>(call, { status: 'ok', result: { narrowed: narrowedScopeOf(view.source, scope.mask, params.entityTypes, narrow), result } });
       } catch (error) {
         const refusal = refusalOfError(error);
         if (refusal === undefined) throw error;
@@ -219,16 +224,16 @@ async function resumeOf(services: AskRunnerServices, more: NonNullable<AskRunner
     return { templateId: 'expand', result };
   }
   const { narrow } = asked;
+  const view = narrow === undefined ? undefined : (await services.views.requireView({ traceId: base.traceId, principal: base.principal, sourceId: base.sourceId, auditAction: searchExactTemplate.auditAction })).view;
   const result = await more({ ...base, text: asked.params.text, entityTypes: asked.params.entityTypes, group: asked.resume.group, cursor: asked.resume.cursor, ...(narrow?.property === undefined ? {} : { property: narrow.property }) });
-  return { templateId: 'search-more', result, ...(narrow === undefined ? {} : { narrowed: narrowedScopeOf(services.mapping, { sourceId: base.sourceId, mask: base.mask }, asked.params.entityTypes, narrow) }) };
+  return { templateId: 'search-more', result, ...(narrow === undefined || view === undefined ? {} : { narrowed: narrowedScopeOf(view.source, base.mask, asked.params.entityTypes, narrow) }) };
 }
 
 /** What the search was narrowed to, as its answer states it: the group, the property, and the entity types it searched (those of the input that hold the property, or any property of the group, in the mapping's order); the evidence group is not read by entity type. */
-function narrowedScopeOf(mapping: MappingModel, scope: AskRunScope, entityTypes: readonly string[], narrow: AskSearchNarrow): AskNarrowedScope {
+function narrowedScopeOf(source: SourceModel, mask: boolean, entityTypes: readonly string[], narrow: AskSearchNarrow): AskNarrowedScope {
   const { group, property } = narrow;
-  const source = mapping.sources.find((candidate) => candidate.id === scope.sourceId);
   const listOf = (type: SearchableType): readonly string[] => (group === 'exact' ? type.exact : group === 'related' ? type.related : []);
-  const searched = source === undefined ? [] : searchableOf(source, scope.mask).filter((type) => entityTypes.includes(type.entityType) && (property === undefined ? listOf(type).length > 0 : listOf(type).includes(property)));
+  const searched = searchableOf(source, mask).filter((type) => entityTypes.includes(type.entityType) && (property === undefined ? listOf(type).length > 0 : listOf(type).includes(property)));
   return { group, ...(property === undefined ? {} : { property }), entityTypes: searched.map((type) => type.entityType) };
 }
 
@@ -271,9 +276,10 @@ async function runOf(services: AskRunnerServices, base: Base, asked: AskRunInput
       if (!parsed.success) return undefined;
       const { patternId, listVersion, ref, limit } = parsed.data;
       // the pattern is read from the live mapping: a list that is not the one the run is bound to is refused, and the pattern runs as the gate's own form of it, never as text the caller sent
-      const list = packPatternsOf(services.mapping.sources.find((source) => source.id === base.sourceId));
-      if (list.version !== listVersion) throw new AppError('CONFLICT', { reason: 'pattern-changed' });
-      const pattern = list.patterns.find((entry) => entry.id === patternId);
+      // the version is that of the list as it is offered, which holds every pattern of the source; the pattern that runs is the one the person may see, so a hidden one is not found
+      if (packPatternsOf(services.mapping.sources.find((source) => source.id === base.sourceId)).version !== listVersion) throw new AppError('CONFLICT', { reason: 'pattern-changed' });
+      const { view } = await services.views.requireView({ traceId: base.traceId, principal: base.principal, sourceId: base.sourceId, auditAction: patternTemplate.auditAction });
+      const pattern = packPatternsOf(view.source).patterns.find((entry) => entry.id === patternId);
       if (pattern === undefined) throw new AppError('NOT_FOUND');
       if (pattern.anchorType !== ref.entityType) throw new AppError('INVALID_REQUEST');
       const signal = base.signal === undefined ? {} : { signal: base.signal };
@@ -306,7 +312,9 @@ async function runOf(services: AskRunnerServices, base: Base, asked: AskRunInput
       const parsed = ASK_TEMPLATE_PARAMS['derived-rule-run'].safeParse(asked.params);
       if (!parsed.success) return undefined;
       const { ref, ruleId } = parsed.data;
-      const rule = services.mapping.sources.find((source) => source.id === base.sourceId)?.derived.find((candidate) => candidate.id === ruleId);
+      // a rule that goes through a hidden type is not one of the person's view, so it is named in no answer, an exact zero included
+      const { view } = await services.views.requireView({ traceId: base.traceId, principal: base.principal, sourceId: base.sourceId, auditAction: derivedRuleRunTemplate.auditAction });
+      const rule = view.source.derived.find((candidate) => candidate.id === ruleId);
       if (rule === undefined) return undefined;
       const answer = await services.derivedNeighbors.derive({ ...base, ...ref });
       const kept = answer.results.filter((result) => result.ruleId === ruleId);

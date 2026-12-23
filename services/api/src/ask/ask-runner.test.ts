@@ -1,23 +1,26 @@
 import { parseExtensionRefusal, type AskRun } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { AppError, RequestCancelled } from '../errors.js';
-import type { MappingModel } from '../mapping/model.js';
+import { parseMapping } from '../mapping/load.js';
 import { principalFixture } from '../testing/principal-fixture.js';
 import { createAskRunnerFactory, refusalOfError, type AskRunnerServices } from './ask-runner.js';
+import { baseSource, fileOf } from '../testing/mapping.js';
+import { wholeViewsOf } from '../testing/source-access.js';
 
 const SOURCE = 'demo';
-const mapping = { sources: [{ id: SOURCE, derived: [{ id: 'rule_one', ruleVersion: 3, from: 'node_a', to: 'node_a' }] }] } as unknown as MappingModel;
+const mapping = parseMapping(fileOf(baseSource({ id: SOURCE, derived: [{ id: 'rule_one', from: 'node_a', to: 'node_a', via: ['LINKS', 'node_b', 'LINKS'], rule_version: 3 }] })), 'neburyx.yaml');
 const REF = { entityType: 'node_a', stableId: 'a-1' };
 const signal = new AbortController().signal;
 
 /** Services that record how they were called and answer a marked result, so what the runner passes and what it returns can be read. */
-function rig(overrides: Partial<Record<keyof Omit<AskRunnerServices, 'mapping'>, unknown>> = {}) {
+function rig(overrides: Partial<Record<keyof Omit<AskRunnerServices, 'mapping' | 'views'>, unknown>> = {}) {
   const calls: { service: string; request: Record<string, unknown> }[] = [];
   const answering = (service: string, answer: unknown) =>
     vi.fn(async (request: Record<string, unknown>) => {
       calls.push({ service, request });
       return answer;
     });
+  // asserted, because these stubs answer only what the runner calls here; the whole set of services needs a built application
   const services = {
     templateRuns: { run: overrides.templateRuns ?? answering('templateRuns', { status: 'ok', templateId: 'shared-attribute' }) },
     entities: { read: overrides.entities ?? answering('entities', { ref: { sourceId: SOURCE, ...REF } }) },
@@ -29,6 +32,7 @@ function rig(overrides: Partial<Record<keyof Omit<AskRunnerServices, 'mapping'>,
     paths: { find: overrides.paths ?? answering('paths', { status: 'ok', paths: [], nodes: [], edges: [], capReached: false, partial: false, elapsedMs: 1, warnings: [] }) },
     fileQueries: { run: overrides.fileQueries ?? answering('fileQueries', { status: 'ok', intent: 'byName', count: { quality: 'exact', value: 0, scope: 'rows' }, nodes: [], edges: [], notices: [], warnings: [] }) },
     mapping,
+    views: wholeViewsOf(mapping),
   } as unknown as AskRunnerServices;
   const runnerFor = (scope = { sourceId: SOURCE, mask: true }) => createAskRunnerFactory(services)({ principal: principalFixture, traceId: 'tr-1', signal })(scope);
   return { calls, runnerFor };
@@ -69,6 +73,7 @@ describe('a run that the gate or the services refuse', () => {
     ['parameters the service refuses', new AppError('INVALID_REQUEST'), { code: 'ASK_INTENT_INVALID' }],
     ['a file query that the gate refuses for its text', new AppError('INVALID_REQUEST', { reason: 'file-query-text' }), { code: 'INVALID_REQUEST', reason: 'file-query-text' }],
     ['a file query that the gate refuses for the mask', new AppError('INVALID_REQUEST', { reason: 'file-query-masked' }), { code: 'INVALID_REQUEST', reason: 'file-query-masked' }],
+    ['a file query that the gate refuses for what is hidden from the person', new AppError('INVALID_REQUEST', { reason: 'file-query-restricted' }), { code: 'INVALID_REQUEST', reason: 'file-query-restricted' }],
     ['a file query that the gate refuses for its result', new AppError('INVALID_REQUEST', { reason: 'file-query-result' }), { code: 'INVALID_REQUEST', reason: 'file-query-result' }],
     ['a reason that is not a file query\'s', new AppError('INVALID_REQUEST', { reason: 'export-too-large' }), { code: 'ASK_INTENT_INVALID' }],
   ])('comes back as the refusal of %s, with the code and details the manual route gives and no result', async (_name, error, refusal) => {

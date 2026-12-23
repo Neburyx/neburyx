@@ -235,7 +235,7 @@ describe('the summary of an export is never less masked than the file', () => {
       files: rig.files,
       reader: { read: (call) => (asked.push(call), Promise.resolve(served)) },
       mapping: rig.mapping,
-      access: { require: () => Promise.resolve('none'), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },
+      access: { require: () => Promise.resolve('none'), requireView: () => Promise.reject(new Error('no view is asked for here')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },
       policy: { authorizeSource: () => Promise.resolve({ allowed: true }) },
       audit: { record: () => Promise.resolve() },
       refusalAudit: { record: () => Promise.resolve() },

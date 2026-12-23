@@ -35,8 +35,8 @@ const SEARCH_SORT = 'elementId';
 /** The sort the prefix search's cursor binds: the matched value of the target, then the element ID. */
 const PREFIX_SORT = 'matchedValue';
 /** The parts of an ordered prefix branch: the rest of the entities that share the last value, in element ID order, and the values after it, in the order the index serves; each cut at one more than the page. */
-const PREFIX_TIE_PART = /\$cursor\s+IS\s+NOT\s+NULL\s+AND\s+n\.@property\s*=\s*\$cursor\.value\s+AND\s+elementId\(n\)\s*>\s*\$cursor\.after\s+WITH\s+n\s+ORDER\s+BY\s+elementId\(n\)\s+LIMIT\s+\$limit\s*\+\s*1(?![\w$])/;
-const PREFIX_VALUE_PART = /n\.@property\s*>\s*coalesce\(\$cursor\.value,\s*\$text\)\s+AND\s+n\.@property\s*<\s*\$upper\s+WITH\s+n\s+ORDER\s+BY\s+n\.@property,\s*elementId\(n\)\s+LIMIT\s+\$limit\s*\+\s*1(?![\w$])/;
+const PREFIX_TIE_PART = /\$cursor\s+IS\s+NOT\s+NULL\s+AND\s+n\.@property\s*=\s*\$cursor\.value\s+AND\s+elementId\(n\)\s*>\s*\$cursor\.after@visible\s+WITH\s+n\s+ORDER\s+BY\s+elementId\(n\)\s+LIMIT\s+\$limit\s*\+\s*1(?![\w$])/;
+const PREFIX_VALUE_PART = /n\.@property\s*>\s*coalesce\(\$cursor\.value,\s*\$text\)\s+AND\s+n\.@property\s*<\s*\$upper@visible\s+WITH\s+n\s+ORDER\s+BY\s+n\.@property,\s*elementId\(n\)\s+LIMIT\s+\$limit\s*\+\s*1(?![\w$])/;
 /** A branch of a target with no ordered index: first page only, capped and unsorted. */
 const PREFIX_UNORDERED = /^MATCH\s+\(n:@label\)\s+WHERE\s+\$cursor\s+IS\s+NULL\s+AND\b/;
 const PREFIX_STATEMENT_ORDER = /ORDER\s+BY\s+lowest,\s*elementId\(n\)\s+LIMIT\s+\$limit\s*\+\s*1(?![\w$])/;
@@ -77,7 +77,7 @@ function checkMarkers(definition: TemplateDefinition, shape: Shape): void {
   const degree = markersOf(definition.cypher).filter((marker) => marker.kind === 'degreeCounts');
   // a degree statement reads the entity type's label and stable ID property, so its parameter counts as used by an entity marker and a stable id marker
   const used = [
-    ...markersOf(definition.cypher).filter((marker) => marker.kind !== 'searchBranches' && marker.kind !== 'facetProbes' && marker.kind !== 'degreeCounts' && marker.kind !== 'expandNeighbors' && marker.kind !== 'relatedContext' && marker.kind !== 'edgeLoad' && marker.kind !== 'derivedRule' && marker.kind !== 'derivedSupport' && marker.kind !== 'sharedAttribute' && marker.kind !== 'linkedEntities' && marker.kind !== 'shortestPaths' && marker.kind !== 'pattern' && marker.kind !== 'aggregateRead'),
+    ...markersOf(definition.cypher).filter((marker) => marker.kind !== 'searchBranches' && marker.kind !== 'facetProbes' && marker.kind !== 'degreeCounts' && marker.kind !== 'expandNeighbors' && marker.kind !== 'relatedContext' && marker.kind !== 'edgeLoad' && marker.kind !== 'derivedRule' && marker.kind !== 'derivedSupport' && marker.kind !== 'sharedAttribute' && marker.kind !== 'linkedEntities' && marker.kind !== 'shortestPaths' && marker.kind !== 'pattern' && marker.kind !== 'aggregateRead' && marker.kind !== 'visible'),
     ...markersOf(definition.cypher).filter((marker) => marker.kind === 'derivedRule').flatMap(() => (definition.derivedRule === undefined ? [] : [{ kind: 'entity' as const, name: definition.derivedRule.entityTypeParam }, { kind: 'stableId' as const, name: definition.derivedRule.entityTypeParam }])),
     ...markersOf(definition.cypher)
       .filter((marker) => marker.kind === 'sharedAttribute')
@@ -206,10 +206,10 @@ function checkFacetProbes(definition: TemplateDefinition, shape: Shape): void {
   if (shape.properties.has('countCap')) throw new CatalogError(definition.id, 'has the gate-filled parameter countCap in its parameter schema');
 }
 
-const ENTITY_PLACEHOLDERS: readonly string[] = ['label', 'property'];
+const ENTITY_PLACEHOLDERS: readonly string[] = ['label', 'property', 'visible'];
 /** A search branch of an entity target also returns the target's entity type, so the normalizer resolves a node whose labels match two types as the type that matched it. */
 const SEARCH_ENTITY_PLACEHOLDERS: readonly string[] = [...ENTITY_PLACEHOLDERS, 'entityType'];
-const EVIDENCE_PLACEHOLDERS: readonly string[] = ['type', 'fromLabel', 'toLabel', 'property'];
+const EVIDENCE_PLACEHOLDERS: readonly string[] = ['type', 'fromLabel', 'toLabel', 'property', 'visibleFrom', 'visibleTo'];
 
 const PROFILE_PREFIX = 'PROFILE ';
 

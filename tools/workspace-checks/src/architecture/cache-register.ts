@@ -15,6 +15,7 @@ const TESTS_ONLY = 'built by tests only';
 const CACHE_REGISTER: Readonly<Record<string, string>> = {
   'services/api/src/graph/degree-cache.ts entries': `${VERSIONED}: the role and the version of the source are in the key, and a restricted type gives no key`,
   'services/api/src/gate/schema-read-reuse.ts memo': `${VERSIONED}: the version of the source is in the key`,
+  'services/api/src/gate/source-view.ts views': `${VERSIONED}: the restriction of the decision is in the key, and a view holds the mapping only, nothing read`,
   'ee/ask/src/assistant/screening-store.ts held': 'each result holds the version it was made under; refusing one made under another is not done yet',
 
   'services/api/src/gate/schema-read-tally.ts counters': `${INFRASTRUCTURE}: counts of schema reads by trace`,

@@ -677,6 +677,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   if (options.gate !== undefined) {
     const referenceKeys = options.referenceKeys ?? deriveReferenceKeys(randomBytes(32));
+    /** The mapping a typed value is read with: the source as the person sees it, so how a value is taken does not tell that a type hidden from them is keyed. A reference needs none. */
+    const seenBy = async (traceId: string, principal: Principal, sourceId: string): Promise<Pick<MappingModel, 'sources'>> => ({ sources: [(await access.requireView({ traceId, principal, sourceId })).view.source] });
     const entities = createEntityReader({ gate: options.gate, mapping, access });
     app.get('/v1/entities/:sourceId/:entityType/:stableId', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
       const path = entityPathSchema.safeParse(request.params);
@@ -733,7 +735,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return lookupDenyResponseSchema.parse({ denied: true });
     });
 
-    const edges = createEdgeReader({ gate: options.gate, mapping, access });
+    const edges = createEdgeReader({ gate: options.gate, access });
     app.get('/v1/edges/:ref', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
       const path = edgePathSchema.safeParse(request.params);
       const query = entityQuerySchema.safeParse(request.query);
@@ -744,7 +746,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return edgeDetailSchema.parse(detail);
     });
 
-    const sourceLinks = createSourceLinkService({ mapping, access, entities, edges, audit: readAuditOf(options.seams ?? communitySeams()), references: referenceKeys, logger: options.logger });
+    const sourceLinks = createSourceLinkService({ access, entities, edges, audit: readAuditOf(options.seams ?? communitySeams()), references: referenceKeys, logger: options.logger });
     app.get('/v1/source-links/:ref', { exposeHeadRoute: false, config: { permission: 'principal', navigation: true } }, async (request, reply) => {
       const path = sourceLinkPathSchema.safeParse(request.params);
       const query = sourceLinkQuerySchema.safeParse(request.query);
@@ -767,14 +769,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = entityLookupRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      // the mapping refuses a masked raw value by the source's types, so the access check, with its one denied event, comes first
-      if (body.data.mask === true && 'value' in body.data) await access.require({ traceId: request.id, principal: principal, sourceId: body.data.sourceId });
-      const lookup = canonicalLookup(mapping, referenceKeys, body.data);
+      // a typed value is read with the source as the person sees it, so the access check, with its one denied event, comes before the mapping says anything about the value
+      const read = 'value' in body.data ? await seenBy(request.id, principal, body.data.sourceId) : mapping;
+      const lookup = canonicalLookup(read, referenceKeys, body.data);
       const node = await entities.read({ traceId: request.id, principal: principal, sourceId: body.data.sourceId, ...lookup, mask: body.data.mask === true, rate: 'count', signal: signalOf(request) });
       return nodeSchema.parse(node);
     });
 
-    const searching = createSearchService({ gate: options.gate, mapping, access, references: referenceKeys, ...(options.indexes === undefined ? {} : { indexes: options.indexes }) });
+    const searching = createSearchService({ gate: options.gate, access, references: referenceKeys, ...(options.indexes === undefined ? {} : { indexes: options.indexes }) });
     app.post('/v1/search/entities', { config: { permission: 'principal' } }, async (request) => {
       const body = searchRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
@@ -795,7 +797,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
     const degreeCache = options.degreeVerdicts === undefined ? undefined : { store: createDegreeCache(options.degreeCache), versionOf: (principal: Principal, sourceId: string) => cacheableVersionOf((options.seams ?? communitySeams()).policy, { principal, sourceId }, options.declaredTypesOf) };
     const auditSink = readAuditOf(options.seams ?? communitySeams());
-    const degrees = createDegreePreviewService({ gate: options.gate, mapping, access, entities, verdicts: options.degreeVerdicts ?? NO_DEGREE_VERDICTS, ...(degreeCache === undefined ? {} : { cache: { ...degreeCache, audit: auditSink, logger: options.logger } }) });
+    const degrees = createDegreePreviewService({ gate: options.gate, access, entities, verdicts: options.degreeVerdicts ?? NO_DEGREE_VERDICTS, ...(degreeCache === undefined ? {} : { cache: { ...degreeCache, audit: auditSink, logger: options.logger } }) });
     app.post('/v1/graph/preview-expansion', { config: { permission: 'principal' } }, async (request) => {
       const body = degreePreviewRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
@@ -804,7 +806,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return degreePreviewSchema.parse(preview);
     });
 
-    const derivedNeighbors = createDerivedNeighborsService({ gate: options.gate, mapping, access, entities });
+    const derivedNeighbors = createDerivedNeighborsService({ gate: options.gate, access, entities });
     app.post('/v1/graph/derived-neighbors', { config: { permission: 'principal' } }, async (request) => {
       const body = derivedNeighborsRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
@@ -813,7 +815,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return derivedNeighborsResponseSchema.parse(answer);
     });
 
-    const paths = createPathsService({ gate: options.gate, mapping, access, ...(options.templateRunClock === undefined ? {} : { now: options.templateRunClock }), ...(options.templateProbes === undefined ? {} : { probes: options.templateProbes }) });
+    const paths = createPathsService({ gate: options.gate, access, ...(options.templateRunClock === undefined ? {} : { now: options.templateRunClock }), ...(options.templateProbes === undefined ? {} : { probes: options.templateProbes }) });
     app.post('/v1/graph/paths', { config: { permission: 'principal' } }, async (request) => {
       const body = pathsRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
@@ -853,7 +855,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return reply.code(answer.statusCode).send(answer.body);
     });
 
-    const patternRuns = createPatternRunService({ gate: options.gate, mapping, access, ...(options.templateRunClock === undefined ? {} : { now: options.templateRunClock }), ...(options.templateProbes === undefined ? {} : { probes: options.templateProbes }) });
+    const patternRuns = createPatternRunService({ gate: options.gate, access, ...(options.templateRunClock === undefined ? {} : { now: options.templateRunClock }), ...(options.templateProbes === undefined ? {} : { probes: options.templateProbes }) });
     app.post('/v1/patterns/run', { config: { permission: 'principal' } }, async (request, reply) => {
       const body = patternRunRequestSchema.safeParse(request.body);
       const key = idempotencyKeyOf(request.headers['idempotency-key']);
@@ -873,7 +875,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return reply.code(answer.statusCode).send(answer.body);
     });
 
-    const readRefs = createReadRefsService({ gate: options.gate, mapping, access, audit: auditSink, logger: options.logger });
+    const readRefs = createReadRefsService({ gate: options.gate, access, audit: auditSink, logger: options.logger });
     app.post('/v1/graph/read-refs', { config: { permission: 'principal' } }, async (request) => {
       const body = readRefsRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
@@ -991,7 +993,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       });
     }
 
-    const expansions = createExpandService({ gate: options.gate, mapping, access, entities, rankedReads: createRankedReadGuard({ degrees, audit: auditSink, logger: options.logger }), ...(options.templateRunClock === undefined ? {} : { now: options.templateRunClock }) });
+    const expansions = createExpandService({ gate: options.gate, access, entities, rankedReads: createRankedReadGuard({ degrees, audit: auditSink, logger: options.logger }), ...(options.templateRunClock === undefined ? {} : { now: options.templateRunClock }) });
     app.post('/v1/graph/expand', { config: { permission: 'principal' } }, async (request) => {
       const body = expandRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
@@ -1006,14 +1008,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     askPatternLists.current = createAskPatternLister({ store: options.store, mapping, access });
     askPatternFinders.current = createAskPatternFinder({ store: options.store, mapping, access });
     const fileQueries = createFileQueryRunner({ gate: options.gate });
-    askRunners.current = (context) => createAskRunnerFactory({ templateRuns, entities, degrees, expansions, derivedNeighbors, edges, searching, paths, savedRuns, patternRuns, fileQueries, mapping, access })(context);
+    askRunners.current = (context) => createAskRunnerFactory({ templateRuns, entities, degrees, expansions, derivedNeighbors, edges, searching, paths, savedRuns, patternRuns, fileQueries, mapping, access, views: access })(context);
 
     const storedReferences = createStoredReferences(mapping, referenceKeys);
     const listCursors = options.cursors ?? createCursorCodec({ key: fallbackKeyMaterial, clock: Date.now });
     const investigations = createInvestigationService({ cursors: listCursors, store: options.store, entities, mapping, access, references: storedReferences, audit: privilegedAuditOf(options.seams ?? communitySeams()) });
     captureReaders.current = (context) => createCaptureReader({ shownReader: exportShownReader, investigations, access, databaseOf: sourceDatabaseOf(mapping.sources), clock: Date.now, policyVersion: (sourceId) => sourceVersionOf(runSeams.policy, { principal: context.principal, sourceId }, options.declaredTypesOf), sourceIdentityHash: sourceIdentityOf(mapping.sources), ...context });
     elementReaders.current = (context) => createElementsReader({ shownReader: summaryShownReader, investigations, access, ...context });
-    elementReaders.source = (context) => createSourceElementsReader({ shownReader: summaryShownReader, access, mapping, ...context });
+    elementReaders.source = (context) => createSourceElementsReader({ shownReader: summaryShownReader, access, ...context });
     investigationChecks.current = (context) => createInvestigationCheck({ investigations, ...context });
     investigationIdentities.current = (context) => createInvestigationIdentity({ investigations, sourceIdentityHash: sourceIdentityOf(mapping.sources), ...context });
     investigationAnchors.current = ({ principal }) => async (investigationId, sourceId) => {
@@ -1055,8 +1057,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = openInvestigationRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      if (body.data.mask === true && 'value' in body.data.entity) await access.require({ traceId: request.id, principal: principal, sourceId: body.data.sourceId });
-      const answer = await investigations.open({ traceId: request.id, principal: principal, request: canonicalOpen(mapping, referenceKeys, body.data), signal: signalOf(request) });
+      const read = 'value' in body.data.entity && body.data.entity.sourceId === body.data.sourceId ? await seenBy(request.id, principal, body.data.sourceId) : mapping;
+      const answer = await investigations.open({ traceId: request.id, principal: principal, request: canonicalOpen(read, referenceKeys, body.data), signal: signalOf(request) });
       return reply
         .code(answer.created ? 201 : 200)
         .header('etag', `"${answer.body.investigation.version}"`)
