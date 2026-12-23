@@ -75,9 +75,12 @@ function watchingLink(page: Page) {
   const checks: Promise<{ readonly asked: unknown; readonly answered: unknown }>[] = [];
   const opens: unknown[] = [];
   const order: ('checked' | 'opened')[] = [];
-  page.on('response', (response) => void (new URL(response.url()).pathname === '/v1/auth/links/verify' && order.push('checked')));
   // a check the page gave up, as one is when masking comes on while it runs, never finishes and has no answer
-  page.on('requestfinished', (request) => void (new URL(request.url()).pathname === '/v1/auth/links/verify' && checks.push(request.response().then(async (response) => ({ asked: request.postDataJSON(), answered: await response?.json() })))));
+  page.on('requestfinished', (request) => {
+    if (new URL(request.url()).pathname !== '/v1/auth/links/verify') return;
+    order.push('checked');
+    checks.push(request.response().then(async (response) => ({ asked: request.postDataJSON(), answered: await response?.json() })));
+  });
   page.on('request', (request) => void (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/investigations' && (opens.push(request.postDataJSON()), order.push('opened'))));
   return { checks, opens, order };
 }
