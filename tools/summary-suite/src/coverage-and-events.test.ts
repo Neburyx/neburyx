@@ -22,6 +22,9 @@ describe('the coverage line is the server\'s', () => {
   it('gives an unknown count no number', async () => {
     const outcome = await startRig({ replies: [replyOf(good)] }).summarize(view({ notRetrieved: { quality: 'unknown', scope: 'coverage' } }));
     expect(outcome.status === 'ok' && outcome.coverage.retrieval).toBe('2 shown · more not yet retrieved');
+    // what a re-read gives a person a type is hidden from: no number, and every entity still to be counted
+    const uncounted = await startRig({ replies: [replyOf(good)] }).summarize(view({ notRetrieved: { quality: 'unknown', scope: 'not yet retrieved' }, uncounted: 2 }));
+    expect(uncounted.status === 'ok' && uncounted.coverage.retrieval).toBe('2 shown · more not yet retrieved (2 entities not yet counted)');
   });
 
   it('gives a lower bound its label', async () => {

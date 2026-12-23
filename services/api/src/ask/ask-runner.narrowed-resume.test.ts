@@ -34,7 +34,7 @@ describe.each([['the first pack', PACK_A], ['a second pack with other names', PA
     const restricted = narrowingRig(names, { mapping, bulk: BULK, restricted: restrictedTo(names) });
     const run = await restricted.runnerOf().resume(resumeOf(names, 'exact', cursor, narrow));
     expect(run).toEqual({ status: 'refused', refusal: { code: 'ASK_INTENT_INVALID' } });
-    expect(restricted.dataStatements()).toEqual([]);
+    expect(restricted.executor.calls).toEqual([]);
   });
 
   it('keeps the property: the page holds only entities matching it, and says what it was narrowed to', async () => {

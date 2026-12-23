@@ -1,3 +1,4 @@
+import type { DegreeVerdicts } from '../source-test/usability.js';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -115,6 +116,8 @@ export interface ExportRigOptions {
   readonly gatePolicy?: PolicyProvider;
   /** The types a policy may name for this mapping. */
   readonly declaredTypesOf?: DeclaredTypesOf;
+  /** With it the application keeps degree previews, which coverage is then counted from. */
+  readonly degreeVerdicts?: DegreeVerdicts;
   /** Receives every log line of the application under test. */
   readonly logLines?: string[];
   /** The person's grants counter, which the test moves: the application and its gate answer under the version it gives. */
@@ -248,6 +251,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
     referenceKeys: TEST_REFERENCE_KEYS,
     exportFiles: files,
     declaredTypesOf: options.declaredTypesOf,
+    ...(options.degreeVerdicts === undefined ? {} : { degreeVerdicts: options.degreeVerdicts }),
     ...options.signIn,
     ...(options.extension === undefined ? {} : { extension: options.extension, previewOn: options.previewOn ?? true }),
     ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }),

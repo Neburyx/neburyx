@@ -2,14 +2,17 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createCaptureRoute, readPack } from '@neburyx/ee-evidence';
+import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/testing';
 import { afterAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { createSourceAccess } from '../investigations/source-access.js';
 import { createReadRefsService } from '../graph/read-refs-service.js';
 import { createCaptureReader, sourceDatabaseOf } from '../graph/capture-reader.js';
 import { sourceIdentityOf } from '../registry/identity-hash.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
-import { createExportResponseSchema, errorDetailsSchema, errorResponseSchema, investigationResponseSchema } from '@neburyx/contracts';
+import { createExportResponseSchema, errorDetailsSchema, errorResponseSchema, evidencePackCreatedSchema, investigationResponseSchema } from '@neburyx/contracts';
 import { derivedRef, el, endIdsOf, exportWebRoot, linkRef, SAME_GADGET_RULE, sameGadgetChain, startExportRig } from '../testing/export-rig.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
@@ -275,26 +278,42 @@ describe('exports and evidence of a person a relationship type is hidden from, o
     expect((await countedExport(HIDDEN_LINKS, table('property:widgetId'))).file).not.toContain('4182');
   });
 
-  it('captures nothing of it as evidence', async () => {
-    const captured = async (hidden: Hidden) => {
-      const rig = await counted(hidden);
-      const policy = restrictingPolicy({ [principalFixture.id]: hidden });
-      const logger = { warn: () => undefined };
-      const access = createSourceAccess({ mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger });
-      const readRefs = createReadRefsService({ gate: rig.gate, access, audit: { record: () => Promise.resolve() }, logger });
-      const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) };
-      const { id } = await rig.open();
-      const stored = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json());
-      const capture = createCaptureReader({ shownReader: createShownReader({ readRefs, coverage }), investigations: { read: () => Promise.resolve(stored) }, access, databaseOf: sourceDatabaseOf(rig.mapping.sources), clock: Date.now, policyVersion: async () => (await access.requireView({ traceId: 't', principal: principalFixture, sourceId: 'demo' })).policyVersion, sourceIdentityHash: sourceIdentityOf(rig.mapping.sources), principal: principalFixture, traceId: 't', signal: new AbortController().signal });
-      const read = await capture({ investigationId: id, sourceId: 'demo', mask: false }, { entities: [el('widget', 'W-1')], edges: [], aggregates: [], derived: [] });
-      await rig.stop();
-      return JSON.stringify(read);
-    };
-    // the rig's investigations belong to the local person, so both policies restrict that person and the capture's own
-    expect(await captured(HIDDEN_LINKS)).not.toMatch(/4182|madeCount/);
-    expect(await captured({})).toContain('4182');
+  it('writes nothing of it into the files of an evidence pack, and states no number for what is not retrieved', async () => {
+    const [restricted, free] = [await packOf(HIDDEN_LINKS), await packOf({})];
+    expect([...restricted.files.keys()]).toEqual([...free.files.keys()]);
+    for (const [name, text] of restricted.files) expect(text, name).not.toMatch(/madeCount|[^0-9a-f]4182[^0-9a-f]/);
+    expect(free.files.get('elements.jsonl')).toContain('4182');
+    expect(restricted.completeness.notRetrieved).toEqual({ quality: 'unknown', scope: 'not yet retrieved' });
+    expect(free.completeness.notRetrieved).toMatchObject({ value: expect.any(Number) as unknown });
   });
 });
+
+const manifestSchema = z.object({ completeness: z.object({ notRetrieved: z.unknown() }) });
+
+/** The files of the pack the capture route stores of one widget whose degree was previewed just before, each as text. */
+async function packOf(hidden: Hidden) {
+  const store = createStubEvidencePackStore();
+  const capture = createCaptureRoute({ current: () => ({ ready: true, store, signer: testSigner }), audit: () => ({ record: () => Promise.resolve() }) });
+  const rig = await startExportRig({
+    policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }),
+    declaredTypesOf,
+    degreeVerdicts: NO_DEGREE_VERDICTS,
+    widgetMapping: DEGREE,
+    widgetProps: () => ({ madeCount: 4182 }),
+    extension: { name: 'evidence', routeGroups: [{ routes: [capture] }] },
+    answer: (call) => (call.templateId.startsWith('degree-preview') ? { status: 'rows', rows: [Object.fromEntries([...call.cypher.matchAll(/AS ([cp]\d+)/g)].map(([, name]) => [String(name), 9]))] } : undefined),
+  });
+  const investigation = await rig.open();
+  const headers = { 'content-type': 'application/json' };
+  const previewed = await rig.app.inject({ method: 'POST', url: '/v1/graph/preview-expansion', headers, payload: JSON.stringify({ sourceId: 'demo', ref: { entityType: 'widget', stableId: 'W-1' } }) });
+  expect(previewed.statusCode, previewed.body).toBe(200);
+  const captured = await rig.app.inject({ method: 'POST', url: `/v1/investigations/${investigation.id}/evidence-packs`, headers: { ...headers, 'idempotency-key': 'capture-key-00000001-abc' }, payload: JSON.stringify({ entities: [el('widget', 'W-1')], edges: [] }) });
+  expect(captured.statusCode, captured.body).toBe(201);
+  const pack = await store.read(evidencePackCreatedSchema.parse(captured.json()).packId);
+  const files = new Map(readPack(pack?.bytes ?? new Uint8Array()).files.filter((file) => file.name !== 'SHA256SUMS.sig').map((file) => [file.name, Buffer.from(file.bytes).toString('utf8')]));
+  await rig.stop();
+  return { files, completeness: manifestSchema.parse(JSON.parse(files.get('manifest.json') ?? '{}')).completeness };
+}
 
 /** A coverage service that holds a preview of nine relationships for every entity, kept under a version the person still has. */
 function coverageWithKeptPreviews(mapping: MappingModel, access: SourceAccess) {

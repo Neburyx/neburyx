@@ -3,10 +3,10 @@ import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
 import { postSearch, startSearchApp } from '../testing/search-app.js';
 
-/** `owned` is a number the customer keeps of what a person owns, hidden items included, and the mapping searches, references, filters and ranks by it. */
+/** `owned` is a number the customer keeps of what a person owns, hidden items included, and `ownedAt` when; the mapping searches, references, filters and ranks by both. */
 const mapping = hiddenMapping({
   entities: [
-    { type: 'person', label: 'Person', stable_id: 'id', search: ['id', 'owned'], reference: ['owned', 'batchRef'], filterable: ['owned', 'state'], sortable: ['owned', 'state'], degree: [{ type: 'OWNS', direction: 'out', property: 'owned' }] },
+    { type: 'person', label: 'Person', stable_id: 'id', search: ['id', 'owned', 'ownedAt'], reference: ['owned', 'batchRef'], filterable: ['owned', 'ownedAt', 'state'], sortable: ['owned', 'ownedAt', 'state'], degree: [{ type: 'OWNS', direction: 'out', property: 'owned', observed_at: 'ownedAt' }] },
     { type: 'item', label: 'Item', stable_id: 'id' },
     { type: 'vault', label: 'Vault', stable_id: 'id' },
   ],
@@ -36,25 +36,31 @@ describe('search, type-ahead and filtering by a person a type is hidden from, ov
     for (const app of [restricted, free]) expect((await postSearch(app.app, { sourceId: 'demo', ...body })).statusCode).toBe(200);
     expect(restricted.asked()).not.toContain('owned');
     expect(restricted.asked()).toContain('4182');
+    expect(free.asked()).toContain('ownedAt');
     expect(free.asked()).toContain('owned');
     await Promise.all([restricted.app.close(), free.app.close()]);
   });
 
+  const filtered = (property: string) => ({ filters: [{ on: 'neighbor', property, op: 'eq', value: { kind: 'text', value: '4182' } }] });
+  const ranked = (property: string) => ({ rank: { on: 'neighbor', property, order: 'desc' } });
+
   it.each([
-    ['filtered', { filters: [{ on: 'neighbor', property: 'owned', op: 'eq', value: { kind: 'text', value: '4182' } }] }],
-    ['ranked', { rank: { on: 'neighbor', property: 'owned', order: 'desc' } }],
-  ])('refuses an expansion %s by it as by a property the mapping does not list, before any statement', async (_name, extra) => {
+    ['filtered by the degree', filtered, 'owned'],
+    ['ranked by the degree', ranked, 'owned'],
+    ['filtered by its date', filtered, 'ownedAt'],
+    ['ranked by its date', ranked, 'ownedAt'],
+  ])('refuses an expansion %s as by a property the mapping does not list, before any read', async (_name, extra, degreeProperty) => {
     const restricted = await rig(HIDDEN);
     const answer = async (property: string) => {
-      const response = await restricted.app.inject({ method: 'POST', url: '/v1/graph/expand', payload: { ...expand, ...JSON.parse(JSON.stringify(extra).replaceAll('owned', property)) } as Record<string, unknown> });
+      const response = await restricted.app.inject({ method: 'POST', url: '/v1/graph/expand', payload: { ...expand, ...extra(property) } });
       return [response.statusCode, (response.json() as { error?: { code: string } }).error?.code];
     };
-    expect(await answer('owned')).toEqual([400, 'INVALID_REQUEST']);
+    expect(await answer(degreeProperty)).toEqual([400, 'INVALID_REQUEST']);
     expect(await answer('unheardOf')).toEqual([400, 'INVALID_REQUEST']);
-    expect(restricted.asked()).toBe('[]');
+    expect(restricted.executor.calls).toEqual([]);
     const free = await rig({});
-    await free.app.inject({ method: 'POST', url: '/v1/graph/expand', payload: { ...expand, ...extra } });
-    expect(free.asked()).toContain('owned');
+    await free.app.inject({ method: 'POST', url: '/v1/graph/expand', payload: { ...expand, ...extra(degreeProperty) } });
+    expect(free.asked()).toContain(degreeProperty);
     await Promise.all([restricted.app.close(), free.app.close()]);
   });
 });

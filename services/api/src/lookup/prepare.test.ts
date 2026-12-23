@@ -269,6 +269,7 @@ describe('a lookup payload of a person a type is hidden from', () => {
       restricted: { mapping: degreeMapping, policy: restrictingPolicy({ [ME]: { entityTypes: hidden } }), declaredTypesOf: () => ({ entityTypes: new Set(['node_a', 'node_b']), relationshipTypes: new Set(['LINKS']) }) },
     });
     const response = await prepare(rig);
+    await rig.app.close();
     expect(response.statusCode, response.body).toBe(200);
     return lookupPrepareResponseSchema.parse(bodyOf(response));
   };

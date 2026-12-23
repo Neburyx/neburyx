@@ -183,9 +183,11 @@ describe('the heavy-operation stop of a pattern run by a person a type is hidden
     const owner = (await free.store.localPrincipal()).id;
     const restricted = await started({ answer, sharing: free.store, declaredTypesOf, policy: restrictingPolicy({ [owner]: { entityTypes: ['handle'] } }) });
     const response = await post(restricted, id, { anchor: ANCHOR });
-    const reads = restricted.executor.calls.map((call) => call.templateId).filter((templateId) => templateId.startsWith('pattern'));
+    const statements = restricted.executor.calls.filter((call) => call.templateId.startsWith('pattern'));
     await Promise.all([free.app.close(), restricted.app.close()]);
-    return { answer: response.json() as { status?: string; estimate?: unknown }, reads };
+    // the estimate and the run are written from the restricted view, not only refused by the service before them
+    for (const { cypher } of statements) expect(cypher).toContain(':`Handle`');
+    return { answer: response.json() as { status?: string; estimate?: unknown }, reads: statements.map((call) => call.templateId) };
   }
 
   it('runs at the threshold of permitted matches and stops at one more', async () => {

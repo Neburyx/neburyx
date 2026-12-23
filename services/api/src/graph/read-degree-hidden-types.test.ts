@@ -16,7 +16,7 @@ import { sharedRow } from '../testing/shared-attribute-fixtures.js';
 /** `owned` is a number the customer keeps of what a maker links to, hidden items included: the maker type is titled by it and filtered on it too. */
 const mapping = linkedMappingOf({
   entities: [
-    { type: 'maker', label: 'Maker', stable_id: 'makerId', title: '{makerId} ({owned})', search: ['makerId'], filterable: ['owned'], degree: [{ type: 'LINKS', direction: 'out', property: 'owned', observed_at: 'ownedAt' }] },
+    { type: 'maker', label: 'Maker', stable_id: 'makerId', title: '{makerId} ({owned})', search: ['makerId'], filterable: ['owned', 'ownedAt'], degree: [{ type: 'LINKS', direction: 'out', property: 'owned', observed_at: 'ownedAt' }] },
     { type: 'tool', label: 'Tool', stable_id: 'toolId' },
     { type: 'shop', label: 'Shop', stable_id: 'shopId' },
   ],
@@ -24,10 +24,12 @@ const mapping = linkedMappingOf({
     { type: 'LINKS', from: 'maker', to: 'maker', stable_id: 'linkId', observed_at: 'seenAt' },
     { type: 'USES_TOOL', from: 'maker', to: 'tool', stable_id: 'useId' },
     { type: 'STOCKED_AT', from: 'tool', to: 'shop' },
+    // no stable ID, so its relationships between two ends are read as one aggregate
+    { type: 'MET', from: 'maker', to: 'maker' },
   ],
   patterns: [],
 });
-const declaredTypesOf = () => ({ entityTypes: new Set(['maker', 'tool', 'shop']), relationshipTypes: new Set(['LINKS', 'USES_TOOL', 'STOCKED_AT']) });
+const declaredTypesOf = () => ({ entityTypes: new Set(['maker', 'tool', 'shop']), relationshipTypes: new Set(['LINKS', 'USES_TOOL', 'STOCKED_AT', 'MET']) });
 
 const COUNT = 4182;
 
@@ -96,7 +98,7 @@ const run = (url: string, params: Record<string, unknown>): Read => ({ method: '
 const graph = (url: string, payload: Record<string, unknown>): Read => ({ method: 'POST', url, payload: { sourceId: 'demo', ...payload } });
 
 const stored = { sourceId: 'demo', type: 'LINKS', from: 'maker', to: 'maker', stableId: 'L-1' };
-const aggregate = { sourceId: 'demo', aggregate: { type: 'LINKS', from: { sourceId: 'demo', ...person('A-1') }, to: { sourceId: 'demo', ...person('A-2') } } };
+const aggregate = { sourceId: 'demo', aggregate: { type: 'MET', from: { sourceId: 'demo', ...person('A-1') }, to: { sourceId: 'demo', ...person('A-2') } } };
 
 const READS: readonly (readonly [string, Read])[] = [
   ['a search', graph('/v1/search/entities', { text: 'A-1' })],
@@ -110,6 +112,8 @@ const READS: readonly (readonly [string, Read])[] = [
   ["an aggregate edge's details", { method: 'GET', url: `/v1/edges/${encodeURIComponent(edgeRefSegmentOf(aggregate))}` }],
 ];
 
+const TITLES_ONLY: ReadonlySet<string> = new Set(["a stored edge's details", "an aggregate edge's details"]);
+
 let keys = 0;
 
 async function answerTo(hidden: Hidden, read: Read) {
@@ -120,16 +124,28 @@ async function answerTo(hidden: Hidden, read: Read) {
   return response.body;
 }
 
+const endSchema = z.object({ title: z.string() });
+const aggregateSchema = z.object({ semantics: z.string(), from: endSchema, to: endSchema });
 const foundSchema = z.object({ exact: z.array(z.unknown()), exactUnreferenced: z.array(z.unknown()) });
 
 describe('a read by a person a type is hidden from, of records that hold a precomputed degree', () => {
-  it.each(READS)('answers %s with nothing of it, where a person nothing is hidden from gets it', async (_name, read) => {
+  it.each(READS)('answers %s with nothing of it, where a person nothing is hidden from gets it', async (name, read) => {
     const restricted = await answerTo({ entityTypes: ['shop'] }, read);
     expect(restricted).not.toContain(String(COUNT));
     expect(restricted).not.toContain('2026-01-02');
     expect(restricted).not.toContain('owned');
     expect(restricted).toContain('A-1');
-    expect(await answerTo({}, read)).toContain(String(COUNT));
+    const free = await answerTo({}, read);
+    expect(free).toContain(String(COUNT));
+    // an edge's details hold the titles of its ends and none of their properties
+    expect(free.includes('2026-01-02')).toBe(!TITLES_ONLY.has(name));
+  });
+
+  it('titles the ends of an aggregate relationship by their stable IDs', async () => {
+    const [, read] = READS.find(([name]) => name === "an aggregate edge's details") ?? ['', graph('', {})];
+    const detail = aggregateSchema.parse(JSON.parse(await answerTo({ entityTypes: ['shop'] }, read)));
+    expect(detail.semantics).toBe('aggregate');
+    expect([detail.from.title, detail.to.title]).toEqual(['A-1', 'A-2']);
   });
 
   it('keeps a hit that has no reference free of it too', async () => {

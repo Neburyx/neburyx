@@ -127,8 +127,10 @@ export async function patternApp(options: PatternAppOptions = {}) {
     ...(options.deny === true ? { policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } } : {}),
   };
   // the gate of a signed-in person is given their policy, or it reads their grants version as one nothing stands behind
-  const parts = testSourceGate(mapping, { executor, ...(person === undefined && options.declaredTypesOf === undefined ? {} : { seams }), ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }) });
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line: string) => void options.logLines?.push(line) }), store, mapping, declaredTypesOf: options.declaredTypesOf, gate: parts.gate, indexes: parts.indexes, seams, catalog: parts.catalog, ...(options.patternHistory === undefined ? {} : { patternHistory: options.patternHistory }), ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }), referenceKeys: TEST_KEYS, ...(options.extension === undefined ? {} : { extension: options.extension, previewOn: options.previewOn ?? true }), ...(options.cursors === undefined ? {} : { cursors: options.cursors }), ...(options.probes === undefined ? {} : { templateProbes: options.probes }), ...(options.now === undefined ? {} : { templateRunClock: options.now }) });
+  const declared = options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf };
+  const defaults = communitySeams();
+  const parts = testSourceGate(mapping, { executor, seams: person === undefined ? { policy: seams.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit } : seams, ...declared });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line: string) => void options.logLines?.push(line) }), store, mapping, gate: parts.gate, indexes: parts.indexes, seams, catalog: parts.catalog, ...(options.patternHistory === undefined ? {} : { patternHistory: options.patternHistory }), ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }), referenceKeys: TEST_KEYS, ...declared, ...(options.extension === undefined ? {} : { extension: options.extension, previewOn: options.previewOn ?? true }), ...(options.cursors === undefined ? {} : { cursors: options.cursors }), ...(options.probes === undefined ? {} : { templateProbes: options.probes }), ...(options.now === undefined ? {} : { templateRunClock: options.now }) });
   return { app, store, audit, executor };
 }
 

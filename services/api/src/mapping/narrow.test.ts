@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sourceViewOf } from '../gate/source-view.js';
+import { patternRequestOf } from '../gate/templates/pattern-request.js';
 import { hiddenMapping } from '../testing/hidden-types-fixtures.js';
 import { firstSource } from '../testing/mapping.js';
 import { narrowSource } from './narrow.js';
@@ -154,6 +155,13 @@ describe('what acts on a precomputed degree property, in a narrowed source', () 
     expect(model.entitiesByType.get('item')?.stopList).toEqual(['shared']);
   });
 
+  it('takes it out of the stop list a pattern run passes through an entity type under, and keeps the other property of that list', () => {
+    const through = { anchorType: 'person', steps: [{ relationshipTypes: ['OWNS'], direction: 'out', arrivesAt: 'item' }, { relationshipTypes: ['OWNS'], direction: 'in', arrivesAt: 'person' }] };
+    const stopsOf = (hidden: Parameters<typeof sourceViewOf>[1]) => patternRequestOf(sourceViewOf(degreed, hidden).allowlist, through).stopListed.get('item');
+    expect(stopsOf(restriction)).toEqual(['shared']);
+    expect(stopsOf(undefined)).toEqual(['owned', 'shared']);
+  });
+
   it('names it in no analysis, screening or identifier-value declaration', () => {
     const item = narrowSource(degreed, restriction).source.entities.find((entity) => entity.type === 'item');
     expect(item?.identifierValueProperty).toBeUndefined();
@@ -170,6 +178,37 @@ describe('what acts on a precomputed degree property, in a narrowed source', () 
     expect(view.styleRules.map((rule) => rule.id)).toEqual(['heavy', 'flagged']);
     expect(view.derived).toHaveLength(3);
     expect(model.entitiesByType.get('item')?.stopList).toEqual(['owned', 'shared']);
+  });
+});
+
+describe('the properties of an intermediary that hold a precomputed degree, in a narrowed source', () => {
+  /** `person` declares the degree under the two names, and `transfer`, an intermediary, names the same properties of its own records as its value, time or unit. */
+  const transferred = (degree: { readonly property: string; readonly observed_at: string }) =>
+    firstSource(
+      hiddenMapping({
+        entities: [
+          { type: 'person', label: 'Person', stable_id: 'id', degree: [{ type: 'SENT', direction: 'out', ...degree }] },
+          { type: 'transfer', label: 'Transfer', stable_id: 'id', filterable: ['moved', 'movedAt', 'currency'], intermediary: { first_leg: 'SENT', second_leg: 'PAID', value_property: 'moved', time_property: 'movedAt', unit_property: 'currency' } },
+          { type: 'vault', label: 'Vault', stable_id: 'id' },
+        ],
+        relationships: [
+          { type: 'SENT', from: 'person', to: 'transfer', stable_id: 'sentId' },
+          { type: 'PAID', from: 'transfer', to: 'person', stable_id: 'paidId' },
+        ],
+        derived: [],
+        patterns: [],
+        style_rules: [],
+        demo_case: undefined,
+      }),
+    );
+
+  it.each([
+    ['its value, which takes the unit with it', { property: 'moved', observed_at: 'seen' }, { timeProperty: 'movedAt' }],
+    ['its time', { property: 'total', observed_at: 'movedAt' }, { valueProperty: 'moved', unit: { kind: 'property', property: 'currency' } }],
+    ['its unit', { property: 'currency', observed_at: 'seen' }, { valueProperty: 'moved', timeProperty: 'movedAt' }],
+  ])('names no degree property as %s', (_name, degree, kept) => {
+    const view = narrowSource(transferred(degree), { entityTypes: ['vault'], relationshipTypes: [] }).source;
+    expect(view.entities.find((entity) => entity.type === 'transfer')?.intermediary).toEqual({ firstLeg: 'SENT', secondLeg: 'PAID', ...kept });
   });
 });
 

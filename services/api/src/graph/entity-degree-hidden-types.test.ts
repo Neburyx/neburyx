@@ -94,6 +94,29 @@ describe('an entity read by a person a type is hidden from', () => {
   });
 });
 
+describe('a degree declared only on a type that is hidden', () => {
+  /** `vault` alone declares the degree; `person` and `item`, whose label is another, hold properties of the same two names, which a node of both labels would carry. */
+  const declaredOnVault = hiddenMapping({
+    entities: [
+      { type: 'person', label: 'Person', stable_id: 'id', filterable: ['openers', 'openersAt'] },
+      { type: 'member', label: 'Person', stable_id: 'memberId' },
+      { type: 'item', label: 'Item', stable_id: 'id', filterable: ['openers', 'openersAt'] },
+      { type: 'vault', label: 'Vault', stable_id: 'id', degree: [{ type: 'OPENS', direction: 'in', property: 'openers', observed_at: 'openersAt' }] },
+    ],
+  });
+
+  it.each(['person', 'member', 'item'])('is given to nobody the type is hidden from, on %s', async (entityType) => {
+    const app = await startSearchApp({ mapping: declaredOnVault, declaredTypesOf: DECLARED, policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['vault'] } }), respond: record({ openers: 4182, openersAt: '2026-01-02' }) });
+    const response = await app.app.inject({ method: 'GET', url: `/v1/entities/demo/${entityType}/p1` });
+    await app.app.close();
+    expect(response.statusCode, response.body).toBe(200);
+    expect(keysOf(response.json())).not.toContain('openers');
+    expect(keysOf(response.json())).not.toContain('openersAt');
+    expect(response.body).not.toContain('4182');
+    expect(response.body).not.toContain('2026-01-02');
+  });
+});
+
 describe('the source link of an entity that holds a precomputed degree, for a person a type is hidden from', () => {
   const redirect = async (more: Record<string, unknown>) => {
     const app = await startSearchApp({ mapping: mappingWith({ link: 'https://records.invalid/person/{id}', ...more }), declaredTypesOf: DECLARED, policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['vault'] } }), respond: record(counted) });

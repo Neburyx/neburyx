@@ -78,8 +78,8 @@ function shapeOf(source: SourceModel) {
  * exists, and the pack's first shared-attribute pattern matches the selected start and one other start through one shared element. Everything else the source is asked for answers nothing.
  */
 /** `compose` sees the lifecycle's members and runs as they are composed, after the rig takes them: a test hook of the extension's own. */
-/** `gate` sets the gate's own options: the schema read reuse and the count of schema reads, which a canary switches off. */
-export async function packRig(pack: Pack, env: Readonly<Record<string, string>> = {}, hold?: Promise<void>, compose?: (deps: AgentRunDeps, runs: RunsOf) => void, gate: Pick<SearchAppOptions, 'schemaReadReuseMs' | 'schemaReadTally'> = {}) {
+/** `gate` sets the gate's own options: the schema read reuse and the count of schema reads, which a canary switches off, and a policy that restricts the person. */
+export async function packRig(pack: Pack, env: Readonly<Record<string, string>> = {}, hold?: Promise<void>, compose?: (deps: AgentRunDeps, runs: RunsOf) => void, gate: Pick<SearchAppOptions, 'schemaReadReuseMs' | 'schemaReadTally' | 'policy' | 'declaredTypesOf'> = {}) {
   const model = await countingModel();
   const durable: AuditEvent[] = [];
   const memory = createMemoryAgentRunStore();
