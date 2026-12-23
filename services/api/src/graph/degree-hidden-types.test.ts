@@ -108,3 +108,65 @@ describe('the degree preview of a person a type is hidden from', () => {
     await restricted.app.close();
   });
 });
+
+/** A source that counts `of(cap)` for every pair; a degree property, where a statement reads one, holds a number far over it. */
+function counting(of: (cap: number) => number) {
+  return (call: ExecuteCall): Promise<ExecuteOutcome> => {
+    const columns = [...call.cypher.matchAll(/AS ([cp]\d+)/g)].map(([, name]) => String(name));
+    const cap = Number(call.parameters['countCap'] ?? 0);
+    return Promise.resolve({ status: 'rows', rows: [Object.fromEntries(columns.map((name) => [name, name.startsWith('p') ? 4182 : of(cap)]))] });
+  };
+}
+
+/** A check that found every degree count of the source cheap. */
+const ALL_CHEAP = { isCheap: () => true, revisionOf: () => 1 };
+
+interface Counted {
+  readonly count: { readonly value?: number; readonly quality: string; readonly observedAt?: string };
+}
+interface Preview {
+  readonly total: Counted['count'];
+  readonly byType: readonly Counted[];
+  readonly byNeighborType: readonly (Counted & { readonly entityType: string })[];
+}
+
+async function previewOfCounts(hidden: Hidden, of: (cap: number) => number, options: { readonly mask?: boolean } = {}) {
+  const app = await startSearchApp({ mapping, declaredTypesOf: DECLARED, policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }), respond: counting(of), appOptions: { degreeVerdicts: ALL_CHEAP } });
+  const response = await app.app.inject({ method: 'POST', url: '/v1/graph/preview-expansion', payload: { sourceId: 'demo', ref: { entityType: 'person', stableId: 'p1' }, ...(options.mask === true ? { mask: true } : {}) } });
+  await app.app.close();
+  expect(response.statusCode, response.body).toBe(200);
+  const calls = app.executor.calls.filter((call) => call.templateId.startsWith('degree-preview'));
+  return { preview: response.json() as Preview, templates: calls.map((call) => call.templateId), cap: Number(calls[0]?.parameters['countCap'] ?? 0) };
+}
+
+const HIDDEN: readonly Hidden[] = [{ entityTypes: ['vault'] }, { relationshipTypes: ['OPENS'] }];
+
+describe('the form and the quality of the counts of a person a type is hidden from', () => {
+  it.each([false, true])('runs the cheap form for a person nothing is hidden from, where a check found it cheap (masked: %s)', async (mask) => {
+    expect((await previewOfCounts({}, () => 7, { mask })).templates).toEqual(['degree-preview-cheap']);
+  });
+
+  it.each(HIDDEN)('runs the bounded form whatever a check found, masked or not (%o)', async (hidden) => {
+    for (const mask of [false, true]) expect((await previewOfCounts(hidden, () => 7, { mask })).templates).toEqual(['degree-preview-bounded']);
+  });
+
+  it.each(HIDDEN)('counts zero, one under the cap and the cap as exact, and one more as at least the cap, with no estimate or date (%o)', async (hidden) => {
+    const { cap } = await previewOfCounts(hidden, () => 0);
+    expect(cap).toBeGreaterThan(1);
+    for (const [found, value, quality] of [[0, 0, 'exact'], [cap - 1, cap - 1, 'exact'], [cap, cap, 'exact'], [cap + 1, cap, 'lowerBound']] as const) {
+      const { preview } = await previewOfCounts(hidden, () => found);
+      expect(preview.byType.map((entry) => [entry.count.value, entry.count.quality])).toEqual(preview.byType.map(() => [value, quality]));
+      expect([preview.total.value, preview.total.quality]).toEqual([value * preview.byType.length, quality]);
+      expect(JSON.stringify(preview)).not.toMatch(/estimated|observedAt|4182/);
+    }
+  });
+
+  it('leaves the count of a neighbor type unknown where its pair has several permitted neighbor types', async () => {
+    const { preview } = await previewOfCounts({ relationshipTypes: ['OPENS'] }, () => 3);
+    const by = new Map(preview.byNeighborType.map((entry) => [entry.entityType, entry.count]));
+    expect([by.get('item')?.quality, by.get('vault')?.quality, by.get('person')?.quality]).toEqual(['unknown', 'unknown', 'exact']);
+    expect(by.get('item')?.value).toBeUndefined();
+    const narrowed = (await previewOfCounts({ entityTypes: ['vault'] }, () => 3)).preview;
+    expect(narrowed.byNeighborType.find((entry) => entry.entityType === 'item')?.count).toMatchObject({ value: 3, quality: 'exact' });
+  });
+});
