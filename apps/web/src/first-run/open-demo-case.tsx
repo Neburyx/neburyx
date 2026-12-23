@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useApiClient } from '../api/client-context.js';
 import { linkFor } from '../investigations/deep-link.js';
@@ -14,7 +14,7 @@ import { isViewOnly } from '../shell/person.js';
 let pending: AbortController | undefined;
 
 /** Opens the demo case by going to the address of its deep link, so it takes the path every entity opens by; a reference a path cannot carry is opened through the body of the open request instead. */
-export function OpenDemoCase({ entry, label, offered, className }: { readonly entry: DemoCaseEntry; readonly label: string; readonly offered: number; readonly className: string }) {
+export function OpenDemoCase({ entry, label, offered, className, icon }: { readonly entry: DemoCaseEntry; readonly label: string; readonly offered: number; readonly className: string; readonly icon?: ReactNode }) {
   const navigate = useNavigate();
   const client = useApiClient();
   const state = useClientState();
@@ -50,6 +50,7 @@ export function OpenDemoCase({ entry, label, offered, className }: { readonly en
   return (
     <>
       <button type="button" className={className} onClick={open}>
+        {icon}
         {demoCaseLabel(label, entry, offered)}
       </button>
       {problem === undefined ? null : <p role="alert">{problem}</p>}

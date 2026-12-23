@@ -134,3 +134,18 @@
 .empty-state-actions a.secondary:hover {
   background: var(--color-surface-muted);
 }
+
+/* the first run frame draws its two actions taller than the product's buttons, each with an icon; the sides and the border make 20 px */
+.first-run .empty-state-actions > button.primary,
+.first-run .empty-state-actions > a.secondary {
+  height: var(--first-run-button-height);
+  padding: 0 calc(var(--space-20) - var(--border-width));
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-medium);
+}
+
+.first-run .empty-state-actions .icon {
+  width: var(--space-16);
+  height: var(--space-16);
+  background: currentColor;
+}

@@ -46,6 +46,9 @@ describe('the First run page with one demo source', () => {
     expect(within(region).getByText('Open the synthetic demo graph, or connect your own read-only Neo4j.')).toBeTruthy();
     expect(within(region).getByRole('button', { name: 'Open demo case' }).className).toBe('primary');
     expect(within(region).getByRole('link', { name: 'Connect your Neo4j' }).className).toBe('secondary');
+    // the frame's icons, hidden from the accessible names above
+    expect(within(region).getByRole('button', { name: 'Open demo case' }).querySelector('.icon-investigations[aria-hidden="true"]')).toBeTruthy();
+    expect(within(region).getByRole('link', { name: 'Connect your Neo4j' }).querySelector('.icon-sources[aria-hidden="true"]')).toBeTruthy();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 

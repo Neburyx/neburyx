@@ -15,7 +15,25 @@ describe('the button of the Assistant’s closed page', () => {
     expect(sheet('tokens.css')).toContain('--assistant-locked-button-height: 37px;');
   });
 
-  it('leaves the shared rule, which the first run page draws, at the product’s button height', () => {
+  it('leaves the shared rule of the empty state at the product’s button height', () => {
     expect(bodyOf(sheet('first-run.css'), '.empty-state-actions a.secondary')).toContain('height: var(--button-height);');
+  });
+});
+
+describe('the two actions of the first run page', () => {
+  it('have the height, sides and type of their frame, on that page only', () => {
+    const body = bodyOf(sheet('first-run.css'), '.first-run .empty-state-actions > button.primary,\n.first-run .empty-state-actions > a.secondary');
+    expect(body).toContain('height: var(--first-run-button-height);');
+    expect(body).toContain('padding: 0 calc(var(--space-20) - var(--border-width));');
+    expect(body).toContain('font-size: var(--font-size-body);');
+    expect(body).toContain('font-weight: var(--font-weight-medium);');
+    expect(sheet('tokens.css')).toContain('--first-run-button-height: 44px;');
+  });
+
+  it('draw their icons at 16 px in the colour of their label', () => {
+    const body = bodyOf(sheet('first-run.css'), '.first-run .empty-state-actions .icon');
+    expect(body).toContain('width: var(--space-16);');
+    expect(body).toContain('height: var(--space-16);');
+    expect(body).toContain('background: currentColor;');
   });
 });
