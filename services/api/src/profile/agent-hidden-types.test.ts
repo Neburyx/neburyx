@@ -1,3 +1,4 @@
+import { agentRunResultResponseSchema, entityViewKey } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { parseMapping } from '../mapping/load.js';
 import { packRig } from '../testing/agent-pack-rig.js';
@@ -17,15 +18,19 @@ function hiddenTypeOf(pack: Pack) {
   return { hidden, declared };
 }
 
-/** The text of every statement of one finished run, the schema read apart. */
+/** One finished run: what it states it did and found, and the text of every statement it sent, the schema read apart. */
 async function statementsOf(pack: Pack, restriction: Parameters<typeof packRig>[4]) {
   const rig = await packRig(pack, {}, undefined, undefined, restriction);
   const runId = await rig.begin();
-  const state = (await rig.ended(runId)).state;
+  const { state, usage } = await rig.ended(runId);
+  const result = agentRunResultResponseSchema.parse((await rig.result(runId)).json());
+  const repeated = result.leads.find((lead) => lead.reason === 'repeated-structure');
+  const found = entityViewKey({ sourceId: rig.source.id, entityType: rig.shape.anchor.type, stableId: 'S-2' });
+  const figures = { steps: usage.steps.used, rows: usage.rows.used, lead: repeated?.count, namesTheOtherStart: repeated?.references.includes(found) };
   const statements = rig.app.executor.calls.filter((call) => call.templateId !== 'schema-indexes').map((call) => call.cypher);
   const reads = [...rig.gateCalls];
   await rig.stop();
-  return { state, statements, reads };
+  return { state, figures, statements, reads };
 }
 
 describe.each(PACKS.map((pack) => [pack] as const))('an agent run for a person a type is hidden from, on the %s pack', (pack) => {
@@ -34,7 +39,14 @@ describe.each(PACKS.map((pack) => [pack] as const))('an agent run for a person a
     const excluded = new RegExp(`NOT \\w+:\`${hidden.label}\``);
     const restricted = await statementsOf(pack, { policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: [hidden.type] } }), declaredTypesOf: () => declared });
     const free = await statementsOf(pack, {});
-    expect(restricted.state).toBe(free.state);
+    expect([restricted.state, free.state]).toEqual(['finished', 'finished']);
+    // the seeded pattern's one match, of two starts and what they share, is found and counted
+    expect(restricted.figures.steps).toBeGreaterThan(0);
+    expect(restricted.figures.rows).toBeGreaterThan(0);
+    expect(restricted.figures).toMatchObject({ lead: { value: 3 }, namesTheOtherStart: true });
+    // the plan takes no step towards the hidden type, so it may take fewer; what it finds is the same
+    expect(restricted.figures.steps).toBeLessThanOrEqual(free.figures.steps);
+    expect({ ...restricted.figures, steps: undefined }).toStrictEqual({ ...free.figures, steps: undefined });
     expect(restricted.reads).toContain('shared-attribute');
     expect(restricted.statements.length).toBeGreaterThan(0);
     expect(restricted.statements.filter((statement) => !excluded.test(statement))).toEqual([]);

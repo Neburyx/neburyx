@@ -46,6 +46,16 @@ describe.each(PACKS)('the counts the server writes for the model, with the names
     expect(degreeCountsOf(degree(1000, 'lowerBound'), names)).toContain('all relationship ends ≥ 1,000 · lower bound');
   });
 
+  it('writes no figure for what of a view or a degree is unknown', () => {
+    const view = viewCoverageOf(reading({ notRetrieved: { quality: 'unknown', scope: 'coverage' }, uncounted: 2 }), names).text;
+    expect(view).toContain(' · more not yet retrieved (2 entities not yet counted)');
+    expect(view).not.toMatch(/\d not yet retrieved/);
+    const unknown = { quality: 'unknown' as const, scope: 'test' };
+    const run = askRunResultSchema.parse({ templateId: 'degree-preview', result: { ref: node(one, 'A').ref, total: unknown, byType: [], byNeighborType: [{ entityType: other, count: unknown }], warnings: [], pageSize: 25, heavyOpThreshold: 1000 } });
+    const line = degreeCountsOf(run, names) ?? '';
+    expect(line).toBe(`relationship ends by the type at the other end: ${second} count unknown · all relationship ends count unknown`);
+  });
+
   it('adds no phrase of absence to the line of a degree read, which states its count', () => {
     const line = assembleResults([{ tool: 'degree-preview', result: degree(10) }], undefined, names).assembled.lines.get('s1') ?? '';
     expect(line).toContain('all relationship ends 10 (exact)');

@@ -76,7 +76,9 @@ function problemsOf(fields: readonly string[], rows: readonly CountRow[]): { rea
 }
 
 const textOf = (file: string): string => readFileSync(new URL(file.startsWith('ee/') ? `../../../${file}` : `./${file}`, import.meta.url), 'utf8');
-const holds = ({ file, text }: Proof): boolean => textOf(file).includes(text);
+/** True when the source declares the name, as a function, a value, a type or a member: a mention in a comment or in other code is not a declaration. */
+const declaresSymbol = (source: string, name: string): boolean => new RegExp(`^\\s*(?:(?:export\\s+)?(?:async\\s+)?(?:function|const|class|interface|type)\\s+${name}\\b|${name}\\s*[(:])`, 'm').test(source);
+const holds = ({ file, text }: Proof): boolean => declaresSymbol(textOf(file), text);
 
 /** True when the source declares a test whose title holds the text: the title follows `it(` or the cases of an `it.each`, never a `describe`. */
 function declaresTest(source: string, title: string): boolean {
@@ -181,13 +183,15 @@ describe('the register of numbers in responses', () => {
     expect(counted.length).toBeGreaterThan(0);
     expect(counted.map((row) => row.by).filter((proof) => !holds(proof))).toEqual([]);
     expect(counted.flatMap((row) => testsOf(row.test)).filter(({ file, text }) => !declaresTest(textOf(file), text))).toEqual([]);
-    for (const row of TEXT_FIGURES) expect(row.counted && textOf(row.by.file).includes(`function ${row.fields[0] ?? ''}`), row.fields[0]).toBe(true);
+    for (const row of TEXT_FIGURES) expect(row.counted && declaresSymbol(textOf(row.by.file), row.fields[0] ?? ''), row.fields[0]).toBe(true);
   });
 
   it('fails on a field with no row and on a row whose field or symbol is gone', () => {
     const rows: CountRow[] = [{ counted: false, reason: 'a version', fields: ['A.version', 'A.gone'] }];
     expect(problemsOf(['A.version', 'A.newCount'], rows)).toEqual({ unregistered: ['A.newCount'], twice: [], stale: ['A.gone'] });
     expect(holds({ file: 'graph/coverage-service.ts', text: 'aFunctionThatWasRenamed' })).toBe(false);
+    const commented = ['// gone() is no longer here', ' * function gone', 'const kept = gone;', 'export function still(): void {}'].join('\n');
+    expect([declaresSymbol(commented, 'gone'), declaresSymbol(commented, 'still')]).toEqual([false, true]);
     const source = ["describe('a group title', () => {", "  it('a test title', () => {});", "  it.each([1])('a case title %s', () => {});", '  it.each([', '    [2],', "  ])('a title after its cases', () => {});", '  describe.each([', '    [3],', "  ])('a group after its cases', () => {});", '});'].join('\n');
     expect(['a test title', 'a case title', 'a title after its cases', 'a group title', 'a group after its cases', 'gone'].map((title) => declaresTest(source, title))).toEqual([true, true, true, false, false, false]);
     expect(staleFileFields(['manifest.json:counts.gone', '# coverage: N shown', 'column:gone_count'], new Set(), [], new Set())).toEqual(['manifest.json:counts.gone', '# coverage: N shown', 'column:gone_count']);
