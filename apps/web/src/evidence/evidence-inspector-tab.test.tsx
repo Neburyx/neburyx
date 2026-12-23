@@ -12,10 +12,10 @@ const tab = () => screen.getByRole('tab', { name: 'Evidence' });
 const rowNames = (): string[] => screen.queryAllByRole('button').filter((button) => button.classList.contains('relationship-row')).map((button) => button.getAttribute('aria-label') ?? '');
 
 describe('the inspector Evidence tab', () => {
-  it('is registered after Properties', () => {
+  it('is registered after Relationships', () => {
     const rig = evidenceRig();
     select(rig.state, 'n1');
-    expect(screen.getAllByRole('tab').map((entry) => entry.textContent)).toEqual(['Overview', 'Relationships', 'Properties', 'Evidence']);
+    expect(screen.getAllByRole('tab').map((entry) => entry.textContent)).toEqual(['Overview', 'Properties', 'Relationships', 'Evidence']);
     rig.unbind();
   });
 

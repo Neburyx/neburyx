@@ -54,7 +54,7 @@ test.describe('the inspector', () => {
     await selectFirst(page);
     await expect(inspector(page)).toBeVisible();
     await expect(inspector(page).getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
-    await expect(inspector(page).getByRole('tab')).toHaveText(['Overview', 'Relationships', 'Properties']);
+    await expect(inspector(page).getByRole('tab')).toHaveText(['Overview', 'Properties', 'Relationships']);
     await page.keyboard.press('Escape');
     await expect(canvasOf(page)).toBeFocused();
     await expect(inspector(page)).toBeVisible();

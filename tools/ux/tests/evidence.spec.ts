@@ -87,7 +87,7 @@ test.describe('the relationship evidence panel', () => {
     const at = await screenOf(page, 'led-1');
     await page.mouse.click(at.x, at.y);
     await expect(inspector(page)).toBeVisible();
-    await expect(inspector(page).getByRole('tab')).toHaveText(['Overview', 'Relationships', 'Properties', 'Evidence']);
+    await expect(inspector(page).getByRole('tab')).toHaveText(['Overview', 'Properties', 'Relationships', 'Evidence']);
     await inspector(page).getByRole('tab', { name: 'Evidence' }).click();
     const row = inspector(page).getByRole('button', { name: /^SENDS,/ });
     await row.click();

@@ -13,6 +13,8 @@ import { cutOf, cutText, TITLE_CUT_LINE, titleCutLabelOf } from '../cut/cut-labe
 
 const HEADER_ACTIONS: readonly string[] = ['expand', 'pin', 'hide'];
 const HIDE_ACTION = 'hide';
+const EXPAND_ACTION = 'expand';
+const PIN_ACTION = 'pin';
 /** The node menu's items that the header's controls already are. */
 const HEADER_MENU_ITEMS: readonly string[] = ['expand-neighbors', 'pin-position', 'hide-from-view', 'open-source-record'];
 
@@ -36,7 +38,7 @@ export function InspectorHeader({ node, keyOf, typeName, closeLabel, onClose }: 
   const menuItems = useMenuItems('node');
   const controls = useRef<HTMLDivElement>(null);
   useFocusKeptIn(controls, actions);
-  useStoreSelector(state.presentation.view, (current) => current.pins);
+  const pins = useStoreSelector(state.presentation.view, (current) => current.pins);
   const [note, setNote] = useState<{ readonly key: string; readonly text: string } | undefined>(undefined);
   const entityType = profile?.entityTypes.find((entry) => entry.type === node.ref.entityType);
   const stateProperty = entityType?.stateProperty ?? undefined;
@@ -72,25 +74,31 @@ export function InspectorHeader({ node, keyOf, typeName, closeLabel, onClose }: 
         </p>
       )}
       <div ref={controls} className="inspector-actions">
-        {buttons.map((action) => (
-          <button
-            key={action.id}
-            type="button"
-            className="inspector-action"
-            onClick={() => {
-              const text = action.run([keyOf]);
-              setNote(typeof text === 'string' && text !== '' ? { key: keyOf, text } : undefined);
-              if (action.id === HIDE_ACTION) focusCanvas();
-            }}
-          >
-            {action.icon}
-            {typeof action.label === 'function' ? action.label([keyOf], state) : action.label}
-          </button>
-        ))}
+        {buttons.map((action) => {
+          const label = typeof action.label === 'function' ? action.label([keyOf], state) : action.label;
+          const filled = action.id === EXPAND_ACTION;
+          return (
+            <button
+              key={action.id}
+              type="button"
+              className={filled ? 'primary inspector-expand' : 'inspector-icon-action'}
+              aria-label={filled ? undefined : label}
+              title={filled ? undefined : label}
+              data-pinned={action.id === PIN_ACTION ? pins.has(keyOf) : undefined}
+              onClick={() => {
+                const text = action.run([keyOf]);
+                setNote(typeof text === 'string' && text !== '' ? { key: keyOf, text } : undefined);
+                if (action.id === HIDE_ACTION) focusCanvas();
+              }}
+            >
+              {filled ? label : action.icon}
+            </button>
+          );
+        })}
         {hasMenu ? (
           <button
             type="button"
-            className="inspector-action inspector-more"
+            className="inspector-icon-action inspector-more"
             aria-label={MORE_ACTIONS}
             aria-haspopup="menu"
             onClick={(event) => {

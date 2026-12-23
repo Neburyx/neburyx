@@ -31,6 +31,27 @@ describe('the inspector header', () => {
     expect(inInspector().queryByRole('button', { name: 'Group' })).toBeNull();
   });
 
+  it('draws Expand filled, and Pin and Hide as icons that keep their names', () => {
+    const rig = inspectorRig({ actions: [action('expand', 'Expand', spy()), action('pin', 'Pin', spy()), action('hide', 'Hide', spy())] });
+    select(rig.state, 'n1');
+    expect(inInspector().getByRole('button', { name: 'Expand' }).className).toContain('primary');
+    for (const name of ['Pin', 'Hide']) {
+      const button = inInspector().getByRole('button', { name });
+      expect(button.textContent).toBe('');
+      expect(button.getAttribute('title')).toBe(name);
+    }
+  });
+
+  it('marks the pin button of a pinned entity', async () => {
+    const state = createClientState();
+    const rig = inspectorRig({ state, actions: [action('pin', 'Pin', spy())] });
+    select(rig.state, 'n1');
+    const pin = inInspector().getByRole('button', { name: 'Pin' });
+    expect(pin.getAttribute('data-pinned')).toBe('false');
+    act(() => state.presentation.pin([keyOf('n1')]));
+    expect(pin.getAttribute('data-pinned')).toBe('true');
+  });
+
   it('reads a label that is a function from the entity and the state', () => {
     const rig = inspectorRig({ actions: [{ id: 'pin', label: (selection) => `Pin ${selection.length}`, icon: null, run: spy() }] });
     select(rig.state, 'n1');

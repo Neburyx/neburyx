@@ -1760,8 +1760,8 @@
 }
 
 .legend-close.inspector-captioned-close {
-  /* a header with a caption above its title is no plain heading row: its cross stays where it stood, at the top of the block */
-  height: var(--legend-close-size);
+  /* the cross stands on the title's row, under the caption, as the frames draw it */
+  margin-top: calc(var(--line-height-legend) + var(--space-12));
 }
 
 .legend-close .icon {
@@ -2254,11 +2254,17 @@ button.primary.status-banner-danger:not(:disabled) {
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
-  padding: var(--space-16);
+  padding: calc(var(--space-16) - var(--border-width));
   color: var(--color-text-strong);
   font-size: var(--font-size-small);
   line-height: var(--line-height-legend);
   overflow-wrap: anywhere;
+}
+
+.inspector-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
 }
 
 .inspector-heading {
@@ -2273,10 +2279,10 @@ button.primary.status-banner-danger:not(:disabled) {
 }
 
 .inspector-caption {
-  margin: 0;
-  color: var(--color-flyout-hint);
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-semibold);
+  margin: 0 0 var(--space-12);
+  color: var(--color-workspace-muted);
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-medium);
   text-transform: uppercase;
 }
 
@@ -2297,27 +2303,56 @@ button.primary.status-banner-danger:not(:disabled) {
   margin: 0;
 }
 
+.inspector-status-value {
+  font-weight: var(--font-weight-medium);
+}
+
 .inspector-status-caption {
-  color: var(--color-flyout-hint);
+  color: var(--color-workspace-muted);
 }
 
 .inspector-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-8);
+  align-items: center;
+  gap: var(--space-10);
 }
 
-.inspector-action {
+button.primary.inspector-expand {
+  height: var(--header-button-height);
+  margin-right: var(--space-6);
+  font-weight: var(--font-weight-medium);
+}
+
+.inspector-icon-action {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-8);
-  border: var(--border-width) solid var(--color-control-border);
+  justify-content: center;
+  width: var(--inspector-icon-button);
+  height: var(--inspector-icon-button);
+  padding: 0;
+  border: none;
   border-radius: var(--radius-tag);
-  background: var(--color-surface);
-  color: var(--color-text-strong);
+  background: none;
+  color: var(--color-workspace-muted);
   font: inherit;
+  font-weight: var(--font-weight-semibold);
   cursor: pointer;
+}
+
+.inspector-icon-action .icon {
+  width: var(--inspector-icon-size);
+  height: var(--inspector-icon-size);
+  background: currentcolor;
+}
+
+.inspector-icon-action:hover {
+  background: var(--color-surface-muted);
+}
+
+.inspector-icon-action[data-pinned='true'] {
+  background: var(--color-accent-surface);
+  color: var(--color-accent);
 }
 
 .inspector-note {
@@ -2326,23 +2361,24 @@ button.primary.status-banner-danger:not(:disabled) {
 
 .inspector-tabs {
   display: flex;
-  gap: var(--space-12);
-  border-bottom: var(--border-width) solid var(--color-border);
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding-bottom: var(--space-6);
+  border-bottom: var(--border-width) solid var(--color-workspace-border);
 }
 
 .inspector-tab {
   padding: var(--space-4) 0;
   border: none;
-  border-bottom: var(--border-width) solid transparent;
   background: none;
-  color: var(--color-text-muted);
+  color: var(--color-workspace-muted);
   font: inherit;
   cursor: pointer;
 }
 
 .inspector-tab[aria-selected='true'] {
-  border-bottom-color: var(--color-focus);
-  color: var(--color-text-strong);
+  color: var(--color-accent);
+  font-weight: var(--font-weight-semibold);
 }
 
 .inspector-body,
@@ -2452,26 +2488,27 @@ button.primary.status-banner-danger:not(:disabled) {
 .inspector-rows {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-8);
   margin: 0;
 }
 
 .inspector-row {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-8);
+  gap: var(--space-8) var(--space-12);
 }
 
 .inspector-row dt {
-  color: var(--color-text-muted);
+  flex: 0 0 var(--inspector-label-width);
+  min-width: 0;
+  color: var(--color-workspace-muted);
+  overflow-wrap: anywhere;
 }
 
 .inspector-row dd {
   flex: 1;
   margin: 0;
   min-width: 0;
-  text-align: right;
 }
 
 .inspector-section-title {

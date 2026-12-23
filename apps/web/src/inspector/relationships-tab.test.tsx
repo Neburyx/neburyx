@@ -8,9 +8,9 @@ import { aggregateEdge, answerPreview, derivedEdge, openRelationships, openTab, 
 const selected = (rig: Awaited<ReturnType<typeof openRelationships>>): string[] => [...rig.state.presentation.view.getState().selection];
 
 describe('the Relationships tab: rows and selection', () => {
-  it('is drawn between Overview and Properties', async () => {
+  it('is drawn after Properties', async () => {
     await openRelationships([]);
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Relationships', 'Properties']);
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Properties', 'Relationships']);
   });
 
   it('lists one row for each drawn relationship of the entity, the other end only (the group heading names the type) with the type in its accessible name, and no other', async () => {

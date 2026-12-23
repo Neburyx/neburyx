@@ -1,4 +1,5 @@
 .evidence-panel {
+  --inspector-label-width: var(--evidence-label-width);
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
