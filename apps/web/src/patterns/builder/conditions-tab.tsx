@@ -239,7 +239,7 @@ export function ConditionsTab({ profile, step, steps, index, previous, mask, mas
         const mine = rows.map((row, at) => ({ row, at })).filter(({ row }) => row.on === side.on);
         const full = countOn(rows, side.on) >= PATTERN_LIMITS.conditionsPerElement && offered[side.on].length > 0;
         return (
-          <div key={side.on} className="patterns-field" role="group" aria-label={side.group}>
+          <div key={side.on} className="patterns-field condition-group" role="group" aria-label={side.group}>
             <span className="supernode-label">{side.group}</span>
             {mine.map(({ row, at }) => rowView(row, at))}
             {full ? <p className="pattern-help">{groupFull(side.label)}</p> : null}

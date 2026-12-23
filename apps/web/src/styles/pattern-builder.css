@@ -109,8 +109,13 @@
 }
 
 .pattern-editor-actions .primary .ui-icon {
-  margin-left: var(--space-4);
   vertical-align: middle;
+}
+
+/* a heading over its conditions, not the label of one field */
+.patterns-field.condition-group > .supernode-label {
+  color: var(--color-text-strong);
+  font-weight: var(--font-weight-semibold);
 }
 
 .pattern-chain {
