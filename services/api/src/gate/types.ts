@@ -290,10 +290,10 @@ export interface Budgets {
   readonly maxValueBytes: number;
 }
 
-/** What a request's reads were planned from: what is hidden from the person and, where the plan depends on it, whether the policy masks their values. */
+/** What a request's reads were planned from: what is hidden from the person and, where the plan depends on it, whether their values are masked. */
 export interface PlannedFrom {
   readonly restriction?: Restriction | undefined;
-  readonly maskSensitive?: boolean;
+  readonly mask?: boolean;
 }
 
 export interface GateRequest {

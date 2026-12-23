@@ -1,3 +1,4 @@
+import type { PolicyDecision } from '@neburyx/contracts';
 import type { Principal } from '../seams/seams.js';
 
 /** The one source and policy version a stored reveal covers. */
@@ -24,6 +25,11 @@ export function hasRevealPermit(principal: Principal): boolean {
 export function isRevealPermitted(principal: Principal, sourceId: string, policyVersion: string): boolean {
   const permit = permits.get(principal);
   return permit?.sourceId === sourceId && permit.policyVersion === policyVersion;
+}
+
+/** Whether a read of a source is given without the policy's mask: the decision lets the person reveal, the request says `mask` false in so many words, and the reveal is on record. */
+export function isRevealed(decision: PolicyDecision, principal: Principal, sourceId: string, mask: boolean | undefined): boolean {
+  return decision.allowed && decision.mayReveal === true && mask === false && isRevealPermitted(principal, sourceId, decision.policyVersion);
 }
 
 /** The same person read again, holding what `from` holds. Only for a reading that has shown their access to be unchanged. */

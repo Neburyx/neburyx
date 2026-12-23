@@ -75,8 +75,8 @@ function previewOf(request: DegreePreviewRequest, source: SourceModel, pairs: re
 export function createDegreePreviewService(deps: { readonly gate: Gate; readonly access: SourceAccess; readonly entities: EntityReader; readonly verdicts: DegreeVerdicts; readonly cache?: { readonly store: DegreeCache; readonly versionOf: CacheVersionOf; readonly audit: AuditSink; readonly logger: { warn(fields: object, message: string): void } } }): DegreePreviewService {
   return {
     async preview(request) {
-      const { view, maskSensitive } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: degreePreviewBoundedTemplate.auditAction, rate: 'count' });
-      const planned = { restriction: view.restriction, maskSensitive };
+      const { view, masksValues } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: degreePreviewBoundedTemplate.auditAction, rate: 'count' });
+      const planned = { restriction: view.restriction, mask: masksValues(request.mask) };
       if (request.plannedFrom !== undefined && changed(request.plannedFrom, planned)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
       const { source } = view;
       if (!source.entities.some((entity) => entity.type === request.entityType)) throw new AppError('NOT_FOUND');
@@ -101,7 +101,7 @@ export function createDegreePreviewService(deps: { readonly gate: Gate; readonly
 
 /** Whether the person's access is no longer what a caller planned from. */
 function changed(from: PlannedFrom, now: PlannedFrom): boolean {
-  return (from.maskSensitive !== undefined && from.maskSensitive !== now.maskSensitive) || restrictionKeyOf(from.restriction) !== restrictionKeyOf(now.restriction);
+  return (from.mask !== undefined && from.mask !== now.mask) || restrictionKeyOf(from.restriction) !== restrictionKeyOf(now.restriction);
 }
 
 /** An entity type with no mapped relationship has nothing to count, but the node must exist, which the entity read tells. */

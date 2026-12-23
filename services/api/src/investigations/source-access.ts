@@ -6,6 +6,7 @@ import { sourceViewOf, type SourceView } from '../gate/source-view.js';
 import { entityLoadTemplate } from '../gate/templates/entity-load.js';
 import { restrictionOf } from '../mapping/narrow.js';
 import type { MappingModel } from '../mapping/model.js';
+import { isRevealed } from '../masking/reveal-permit.js';
 import type { RequestLimiter } from '../rate/request-limiter.js';
 import type { Principal, Seams } from '../seams/seams.js';
 
@@ -36,7 +37,12 @@ export interface SourceAccess {
   /** Answers the version of the decision that allowed it. */
   require(call: SourceAccessCall): Promise<string>;
   /** `require`, and with it the source as that same decision leaves it, which a service builds its requests from, and whether that decision masks personal data whatever the request asks. */
-  requireView(call: SourceAccessCall): Promise<{ readonly policyVersion: string; readonly view: SourceView; readonly maskSensitive: boolean }>;
+  requireView(call: SourceAccessCall): Promise<{
+    readonly policyVersion: string;
+    readonly view: SourceView;
+    /** Whether a read of this request masks the person's values, as the gate will decide it, given what the request itself asks. */
+    readonly masksValues: (asked: boolean) => boolean;
+  }>;
   /** Records a denied read and throws `NOT_FOUND`, for a request that names a type the person may not see: it answers as a record that is not there. */
   refuseHidden(call: SourceAccessCall): Promise<never>;
   /** Counts one request of the person on the source against its rate, or throws `RATE_LIMITED`. Asked after `require`, so a source the person may not read never answers it. */
@@ -77,12 +83,13 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     throw new AppError('NOT_FOUND');
   }
 
-  async function requireView(call: SourceAccessCall): Promise<{ readonly policyVersion: string; readonly view: SourceView; readonly maskSensitive: boolean }> {
+  async function requireView(call: SourceAccessCall): ReturnType<SourceAccess['requireView']> {
     const source = deps.mapping.sources.find((candidate) => candidate.id === call.sourceId);
     const decision = source === undefined ? undefined : await sourceDecisionOf(deps.seams.policy, { principal: call.principal, sourceId: call.sourceId }, deps.declaredTypesOf);
     if (source === undefined || decision?.allowed !== true) return refuse(call, source !== undefined);
     if (call.rate === 'count') admit(call);
-    return { policyVersion: decision.policyVersion, view: sourceViewOf(source, restrictionOf(decision)), maskSensitive: decision.maskSensitive };
+    const masksValues = (asked: boolean): boolean => asked || (decision.maskSensitive && !isRevealed(decision, call.principal, call.sourceId, asked));
+    return { policyVersion: decision.policyVersion, view: sourceViewOf(source, restrictionOf(decision)), masksValues };
   }
 
   return {

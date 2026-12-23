@@ -158,7 +158,7 @@ A read that needs several indexes that are not online names the least recoverabl
 | `pack-id-taken` | none | That evidence pack could not be stored. Try again. | `true` |
 | `read-access-changed` | none | Your access changed while this was being read. Try again. | `true` |
 
-The lookup reasons are described in [external-lookup.md](external-lookup.md) and the pack reasons in [evidence-packs.md](evidence-packs.md). `read-access-changed` answers a request during which what the person may see on the source changed: a search or its next page, an expansion, a degree preview, a path search, or a run of a template or a pattern. For an expansion, a change in whether the person's values are masked counts too. No result, note or partial answer comes with it.
+The lookup reasons are described in [external-lookup.md](external-lookup.md) and the pack reasons in [evidence-packs.md](evidence-packs.md). `read-access-changed` answers a request during which what the person may see on the source changed: a search or its next page, an expansion, a degree preview, a path search, or a run of a template or a pattern. For an expansion or a degree preview, a change in whether the person's values are masked counts too. No result, note or partial answer comes with it.
 
 A reason of `SOURCE_UNAVAILABLE` is not valid on `CONFLICT`, and a reason of `CONFLICT` is not valid on `SOURCE_UNAVAILABLE`.
 

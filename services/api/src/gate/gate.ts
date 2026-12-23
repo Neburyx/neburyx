@@ -5,7 +5,7 @@ import { AdapterError } from '../sources/errors.js';
 import { COMMUNITY_POLICY_VERSION, type AuditDetail, type PolicyDecision } from '@neburyx/contracts';
 import { sourceDecisionOf } from '../identity/source-decision.js';
 import { restrictionKeyOf, restrictionOf, type Restriction } from '../mapping/narrow.js';
-import { isRevealPermitted } from '../masking/reveal-permit.js';
+import { isRevealed } from '../masking/reveal-permit.js';
 import { personOfRead } from '../seams/work-person.js';
 import { readAuditOf, type AuditEvent, type ReadRole } from '../seams/seams.js';
 import { auditResultFor, FALLBACK_AUDIT_ACTION } from './audit.js';
@@ -70,8 +70,8 @@ function restrictionFor(deps: GateDeps, request: InternalRequest, system: boolea
 /** A source refused altogether is left to the authorize stage, which answers it as one that is not there. */
 function refuseAnotherView(request: GateRequest, context: GateContext): void {
   if (request.plannedFrom === undefined || context.refused === true) return;
-  const { restriction, maskSensitive } = request.plannedFrom;
-  const remasked = maskSensitive !== undefined && maskSensitive !== (context.maskedBy === 'policy');
+  const { restriction, mask } = request.plannedFrom;
+  const remasked = mask !== undefined && mask !== context.mask;
   if (remasked || restrictionKeyOf(restriction) !== restrictionKeyOf(context.restriction)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
 }
 
@@ -85,7 +85,7 @@ async function resolveContext(deps: GateDeps, request: InternalRequest, system: 
   const restriction = restrictionFor(deps, request, system, decision);
   // a person who may reveal is masked until they ask otherwise in so many words and the reveal is on record
   const mayReveal = decision?.allowed === true && decision.mayReveal === true;
-  const revealed = mayReveal && request.mask === false && isRevealPermitted(principal, request.sourceId, decision.policyVersion);
+  const revealed = decision !== undefined && isRevealed(decision, principal, request.sourceId, request.mask);
   return {
     traceId: request.traceId,
     principal,

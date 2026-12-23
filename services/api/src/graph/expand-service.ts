@@ -100,10 +100,10 @@ export function createExpandService(deps: { readonly gate: Gate; readonly access
   const now = deps.now ?? (() => new Date());
   return {
     async expand(request) {
-      const { view, maskSensitive } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: expandNeighborsTemplate.auditAction, rate: 'count' });
+      const { view, masksValues } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: expandNeighborsTemplate.auditAction, rate: 'count' });
       const { source, allowlist } = view;
       // every read of the request is made as it was planned, or refused
-      const planned = { restriction: view.restriction, maskSensitive };
+      const planned = { restriction: view.restriction, mask: masksValues(request.mask) };
       if (!allowlist.entityLabels.has(request.entityType)) throw new AppError('INVALID_REQUEST');
       if (request.neighborTypes.length === 0 || new Set(request.neighborTypes).size !== request.neighborTypes.length) throw new AppError('INVALID_REQUEST');
       if (request.relTypes !== undefined && new Set(request.relTypes).size !== request.relTypes.length) throw new AppError('INVALID_REQUEST');
@@ -136,7 +136,7 @@ export function createExpandService(deps: { readonly gate: Gate; readonly access
         };
       });
       // a filter or a ranking by a masked property is refused by the gate, so no degree is read for one
-      const masked = (request.mask || maskSensitive) && reading.some((plan) => usesMasked(source, plan.neighborType, request));
+      const masked = planned.mask && reading.some((plan) => usesMasked(source, plan.neighborType, request));
       // a ranking matches every relationship of the types it reads before it cuts, on every page, so it is decided before any ranking statement runs, from the degree read through the gate
       if (request.rank !== undefined && !masked) {
         const pairs = distinct<RankedReadPair>(

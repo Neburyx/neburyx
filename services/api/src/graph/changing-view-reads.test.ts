@@ -180,3 +180,15 @@ describe('masking that changes between the plan of a ranked expansion by a perso
     await app.app.close();
   });
 });
+
+describe('a person who may reveal and has not asked to', () => {
+  it('is answered an expansion and a degree preview, both masked', async () => {
+    const both = { maskSensitive: true, mayReveal: true };
+    const app = await deciding(both, both);
+    const { answer } = await app.sent(expansion);
+    expect(answer.statusCode, answer.body).toBe(200);
+    const preview = await app.app.inject({ method: 'POST', url: '/v1/graph/preview-expansion', payload: { sourceId: 'demo', ref } });
+    expect(preview.statusCode, preview.body).toBe(200);
+    await app.app.close();
+  });
+});

@@ -14,7 +14,7 @@ export function wholeViewsOf(mapping: MappingModel): Pick<SourceAccess, 'require
   return {
     requireView: ({ sourceId }) => {
       const source = mapping.sources.find((candidate) => candidate.id === sourceId);
-      return source === undefined ? Promise.reject(new AppError('NOT_FOUND')) : Promise.resolve({ policyVersion: 'none', view: sourceViewOf(source, undefined), maskSensitive: false });
+      return source === undefined ? Promise.reject(new AppError('NOT_FOUND')) : Promise.resolve({ policyVersion: 'none', view: sourceViewOf(source, undefined), masksValues: (asked) => asked });
     },
   };
 }
