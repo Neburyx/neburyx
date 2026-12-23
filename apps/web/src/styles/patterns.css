@@ -4,11 +4,19 @@
   flex-direction: column;
   gap: var(--space-12);
   padding: var(--space-16);
-  max-height: 100%;
+  /* the floating panel sets only a largest height, so a percentage would not bind: without the limit here this box never scrolls and a pinned footer in it never sticks */
+  max-height: calc(var(--floating-panel-height-limit, calc(var(--full-height) - var(--header-height) - 2 * var(--space-16))) - 2 * var(--border-width));
   box-sizing: border-box;
+  /* inside the host's rounded border, so a footer at the foot does not paint over the corners */
+  border-radius: calc(var(--radius-host-panel) - var(--border-width));
   overflow-y: auto;
   color: var(--color-text-strong);
   font-size: var(--font-size-body);
+}
+
+/* a control the keyboard reaches is brought up above the pinned footer, not under it */
+.patterns-panel:has(.run-footer, .pattern-editor-actions) {
+  scroll-padding-bottom: calc(var(--button-height) + 2 * var(--space-12) + var(--border-width));
 }
 
 .patterns-cards {

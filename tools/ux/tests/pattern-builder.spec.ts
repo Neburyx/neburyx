@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { boxOf } from './support/regions.ts';
 import { openOneEntity } from './support/workspace.ts';
-import { buildStepThroughUi, stepPanel } from './support/pattern-editor.ts';
+import { buildStepThroughUi, buildTwoSteps, openPatternList, stepPanel } from './support/pattern-editor.ts';
 
 const SOURCE = 'banking-demo';
 
@@ -252,5 +253,42 @@ test.describe('conditions and a window in the builder', () => {
     await expect(banner).toHaveCount(0);
     await expect(builderOf(page).getByLabel('Starting entity type')).toHaveValue(/account/i);
     await expect(builderOf(page).getByRole('group', { name: 'Path' })).toHaveText(before ?? '');
+  });
+});
+
+test.describe('the footer of a pattern screen in a window too short for it', () => {
+  test.use({ viewport: { width: 1280, height: 560 } });
+
+  test('stays at the foot of the panel while the builder and the preview scroll above it, and covers nothing', async ({ page }) => {
+    await openOneEntity(page, SOURCE, 'AC-1');
+    await openPatternList(page);
+    await buildTwoSteps(page);
+    // whichever boxes of the panel scroll: the footer is judged by what is seen
+    const boxes = page.locator('aside.floating-panel').locator('.panel-content, .patterns-panel');
+    const builder = builderOf(page);
+    const cancel = builder.getByRole('button', { name: 'Cancel' });
+    const preview = builder.getByRole('button', { name: 'Preview' });
+    const scrollTo = (end: boolean) => boxes.evaluateAll((elements, toEnd) => elements.forEach((element) => (element.scrollTop = toEnd ? element.scrollHeight : 0)), end);
+
+    expect(await boxes.evaluateAll((elements) => elements.some((element) => element.scrollHeight > element.clientHeight)), 'the panel has more than it can show').toBe(true);
+    await scrollTo(false);
+    await expect(cancel).toBeInViewport({ ratio: 1 });
+    await expect(preview).toBeInViewport({ ratio: 1 });
+
+    // a control the keyboard reaches is brought up above the footer, not left under it
+    const arrives = stepOf(page, 2).getByLabel('Arrives at');
+    await arrives.focus();
+    expect((await boxOf(arrives)).y + (await boxOf(arrives)).height).toBeLessThanOrEqual((await boxOf(preview)).y);
+
+    await scrollTo(true);
+    const checked = builder.getByText(/^Checked by the source at/);
+    await expect(checked).toBeInViewport({ ratio: 1 });
+    expect((await boxOf(checked)).y + (await boxOf(checked)).height).toBeLessThanOrEqual((await boxOf(preview)).y);
+
+    await preview.click();
+    const run = panelOf(page).getByRole('button', { name: 'Run pattern' });
+    await expect(panelOf(page).getByText('Follows USES_DEVICE outgoing to a device.')).toBeVisible();
+    await scrollTo(false);
+    await expect(run).toBeInViewport({ ratio: 1 });
   });
 });
