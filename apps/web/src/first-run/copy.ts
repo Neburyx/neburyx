@@ -26,7 +26,7 @@ export const SETUP_COPY = {
 export const STEPS_COPY = {
   label: 'Getting started',
   steps: [
-    { title: 'Map your schema in YAML', text: 'Describe the labels and indexed properties you investigate.' },
+    { title: 'Map your schema in YAML', text: 'Describe the labels and indexed properties you want to investigate.' },
     { title: 'Search or open a deep link', text: 'Start with a configured ID or jump straight to an entity.' },
     { title: 'Expand safely and verify relationships', text: 'Follow relationships and inspect the evidence. Your source stays unchanged.' },
   ],

@@ -128,6 +128,12 @@ test.describe('First run in a browser', () => {
     await expect(page.locator('main')).not.toContainText(/edition/i);
   });
 
+  test('fits the window with no scrolling', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('region', { name: 'Getting started' })).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0);
+  });
+
   test('draws the focus outline on Open demo case, Connect your Neo4j and Copy, in reading order', async ({ page }) => {
     await page.goto('/');
     const focus = await tokenColour(page, '--color-focus');

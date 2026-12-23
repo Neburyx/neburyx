@@ -60,7 +60,7 @@ describe('the First run page with one demo source', () => {
     expect(within(note).getByText('Connect through your YAML configuration, then test the read-only source.')).toBeTruthy();
     const steps = within(screen.getByRole('region', { name: 'Getting started' })).getAllByRole('listitem');
     expect(steps.map((step) => [step.querySelector('h3')?.textContent, step.querySelector('p')?.textContent])).toEqual([
-      ['Map your schema in YAML', 'Describe the labels and indexed properties you investigate.'],
+      ['Map your schema in YAML', 'Describe the labels and indexed properties you want to investigate.'],
       ['Search or open a deep link', 'Start with a configured ID or jump straight to an entity.'],
       ['Expand safely and verify relationships', 'Follow relationships and inspect the evidence. Your source stays unchanged.'],
     ]);
