@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
+import { MAX_LINK_ADDRESS_LENGTH } from '@neburyx/contracts';
 import { PlainPage } from '../sign-in/auth-page.js';
 import { PageFrame } from '../shell/page-shell.js';
 import type { ApiClient, ApiFailure } from '../api/client.js';
@@ -19,8 +20,8 @@ type Refusal = keyof typeof LINK_REFUSED;
 type FollowOutcome = OpenEntityOutcome | { readonly kind: 'refused'; readonly outcome: Refusal };
 
 interface Flight {
-  readonly key: string;
-  readonly principalId: string;
+  /** The link and everything its open depends on: another of any of them is another open. */
+  readonly identity: string;
   readonly controller: AbortController;
   readonly outcome: Promise<FollowOutcome>;
 }
@@ -65,6 +66,8 @@ function RefusedLink({ outcome }: { readonly outcome: Refusal }) {
 
 /** Whether an address says it is signed, as far as it can be read. */
 function namesSigning(search: string): boolean {
+  // the bound of a link comes before anything of it is decoded
+  if (search.length > MAX_LINK_ADDRESS_LENGTH) return false;
   const query = new URLSearchParams(search);
   return query.has('expires') || query.has('signature');
 }
@@ -152,10 +155,11 @@ export function DeepLinkPage({ client }: { readonly client: ApiClient }) {
     const run = (runs.current += 1);
     let current = true;
     const setStatus = (next: Status): void => setTracked({ key, status: next });
-    if (flight.current?.key !== key || flight.current.principalId !== principalId || flight.current.controller.signal.aborted) {
+    const identity = JSON.stringify([key, principalId, settings, viewOnly, check]);
+    if (flight.current?.identity !== identity || flight.current.controller.signal.aborted) {
       flight.current?.controller.abort();
       const controller = new AbortController();
-      flight.current = { key, principalId, controller, outcome: follow({ client, state, link, context: { principalId, viewOnly }, check }, controller.signal) };
+      flight.current = { identity, controller, outcome: follow({ client, state, link, context: { principalId, viewOnly }, check }, controller.signal) };
     }
     const { controller, outcome } = flight.current;
     setStatus(OPENING);

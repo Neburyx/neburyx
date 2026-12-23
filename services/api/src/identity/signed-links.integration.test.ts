@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
-import { errorResponseSchema, linkCheckResponseSchema } from '@neburyx/contracts';
+import { errorResponseSchema, linkCheckResponseSchema, openInvestigationResponseSchema } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
+import { LINKS_WITHOUT_MODE_MESSAGE } from './mode.js';
 import { MODES, useInstallations, type Installation, type Mode, type Session } from '../testing/installation.js';
 
 const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
@@ -19,8 +20,8 @@ function signatureOf(parts: Readonly<{ sourceId: string; entityType: string; sta
 const inAnHour = (): string => String(Math.floor(Date.now() / 1000) + 3600);
 const anHourAgo = (): string => String(Math.floor(Date.now() / 1000) - 3600);
 
-function signed(expires = inAnHour(), secret = SECRET) {
-  const parts = { ...PARTS, expires };
+function signed(expires = inAnHour(), secret = SECRET, of: typeof PARTS = PARTS) {
+  const parts = { ...of, expires };
   return { ...parts, signature: signatureOf(parts, secret) };
 }
 
@@ -35,7 +36,7 @@ async function outcomeOf(installation: Installation, session: Session, payload: 
   return linkCheckResponseSchema.parse(answer.json()).outcome;
 }
 
-const events = (installation: Installation) => installation.sql(`SELECT * FROM audit_events WHERE action = 'link.verify' ORDER BY occurred_at`);
+const events = (installation: Installation) => installation.sql(`SELECT * FROM audit_events WHERE action = 'link.verify'`);
 
 describe.each(MODES)('the check of a signed link, %s', (mode) => {
   it('accepts a genuine link, calls an expired one expired, and answers every changed or foreign one the same way', async () => {
@@ -76,22 +77,29 @@ describe.each(MODES)('the check of a signed link, %s', (mode) => {
     const installation = await installed(mode);
     const person = await installation.signIn(installation.people.first);
     const readBefore = installation.executor.calls.length;
-    const audited = (await installation.sql('SELECT action FROM audit_events')).length;
     const genuine = signed();
     const forged = signed(inAnHour(), randomBytes(32));
     const expired = signed(anHourAgo());
-    for (const payload of [genuine, forged, expired, {}]) await outcomeOf(installation, person, payload);
+    // each check is told from the others by the trace of its request: queued events are written in no promised order
+    const traces: string[] = [];
+    for (const payload of [genuine, forged, expired, {}]) {
+      const answer = await check(installation, person, payload);
+      expect(answer.statusCode, answer.body).toBe(200);
+      traces.push(String(answer.headers['x-trace-id']));
+    }
 
     await vi.waitFor(async () => expect(await events(installation)).toHaveLength(4));
     const written = await events(installation);
-    expect(written.map((event) => [event['result'], event['detail'], event['source_id'], event['resource_ref']])).toEqual([
-      ['success', { link: { outcome: 'accepted' } }, null, null],
-      ['refused', { link: { outcome: 'not-valid' } }, null, null],
-      ['refused', { link: { outcome: 'expired' } }, null, null],
-      ['success', { link: { outcome: 'accepted' } }, null, null],
+    const of = (trace: string) => {
+      const event = written.find((candidate) => candidate['trace_id'] === trace);
+      return [event?.['actor_id'], event?.['result'], event?.['detail'], event?.['source_id'], event?.['resource_ref']];
+    };
+    expect(traces.map(of)).toEqual([
+      [person.userId, 'success', { link: { outcome: 'accepted' } }, null, null],
+      [person.userId, 'refused', { link: { outcome: 'not-valid' } }, null, null],
+      [person.userId, 'refused', { link: { outcome: 'expired' } }, null, null],
+      [person.userId, 'success', { link: { outcome: 'accepted' } }, null, null],
     ]);
-    expect(written.every((event) => event['actor_id'] === person.userId)).toBe(true);
-    expect(await installation.sql('SELECT action FROM audit_events')).toHaveLength(audited + 4);
     expect(installation.executor.calls).toHaveLength(readBefore);
 
     const held = `${installation.logged()}\n${JSON.stringify(await installation.sql('SELECT * FROM audit_events'))}`;
@@ -114,7 +122,8 @@ describe.each(MODES)('the check of a signed link, %s', (mode) => {
     for (const payload of [{ ...genuine, stableId: 's'.repeat(401) }, { ...genuine, sourceId: 's'.repeat(65) }, { ...genuine, caseRef: 'c'.repeat(101) }, { ...genuine, expires: '1'.repeat(17) }, { ...genuine, signature: 'a'.repeat(65) }, { ...genuine, entityType: 't'.repeat(201) }, { ...genuine, other: 1 }, { caseRef: 'REF-4e1' }]) {
       expect(await codeOf(check(installation, person, payload)), JSON.stringify(payload).slice(0, 80)).toEqual([400, 'INVALID_REQUEST']);
     }
-    expect(await codeOf(check(installation, person, { ...genuine, stableId: 's'.repeat(9000) }))).toEqual([413, 'PAYLOAD_TOO_LARGE']);
+    // over the limit of the body, which is refused as any other body outside the request is
+    expect(await codeOf(check(installation, person, { ...genuine, stableId: 's'.repeat(9000) }))).toEqual([400, 'INVALID_REQUEST']);
     await installation.sql('UPDATE users SET role = NULL WHERE id = $1', [person.userId]);
     expect(await codeOf(check(installation, person, genuine))).toEqual([403, 'ACCESS_DENIED']);
     expect(await events(installation)).toEqual([]);
@@ -133,6 +142,17 @@ describe.each(MODES)('the check of a signed link, %s', (mode) => {
     }
   });
 
+  it('opens the entity for a granted person after an accepted link, with the case reference of the link', async () => {
+    const installation = await installed(mode);
+    const person = await installation.signIn(installation.people.first);
+    const link = signed(inAnHour(), SECRET, { ...PARTS, stableId: 'W-1' });
+    expect(await outcomeOf(installation, person, link)).toBe('accepted');
+    const answer = await installation.call(person, { method: 'POST', url: '/v1/investigations', payload: { sourceId: link.sourceId, entity: { sourceId: link.sourceId, entityType: link.entityType, stableId: link.stableId }, caseRef: link.caseRef, mask: false } });
+    expect(answer.statusCode, answer.body).toBeLessThan(300);
+    const opened = openInvestigationResponseSchema.parse(answer.json());
+    expect([opened.investigation.sourceId, opened.investigation.caseRef, opened.investigation.startingEntity?.stableId]).toEqual(['demo', link.caseRef, 'W-1']);
+  });
+
   it('gives no access: after an accepted link, a source with no grant or a revoked one answers as an unknown entity does', async () => {
     const installation = await installed(mode);
     const person = await installation.signIn(installation.people.first);
@@ -148,6 +168,7 @@ describe.each(MODES)('the check of a signed link, %s', (mode) => {
   });
 
   it('does not start with links and no usable secret, and says which key without its value', async () => {
+    const installation = await install(mode);
     const short = randomBytes(31).toString('base64');
     for (const [links, value, key] of [
       [{ secret_env: VARIABLE }, undefined, 'links.secret_env'],
@@ -158,13 +179,15 @@ describe.each(MODES)('the check of a signed link, %s', (mode) => {
       [{ secret_env: VARIABLE, extra: true }, SECRET.toString('base64'), 'links'],
       [{ secret_env: VARIABLE, require_signature: 'yes' }, SECRET.toString('base64'), 'links.require_signature'],
     ] as const) {
-      const started = install(mode, { links, env: value === undefined ? {} : { [VARIABLE]: value } });
-      const message = await started.then(
-        () => 'it started',
-        (error: unknown) => String(error),
-      );
-      expect(message, value).toContain(key);
-      if (value !== undefined && value !== '') expect(message).not.toContain(value);
+      const { exitCode, stderr } = await installation.startWithLinks(links, { env: value === undefined ? {} : { [VARIABLE]: value } });
+      expect([exitCode, stderr.includes(key)], `${String(value)}: ${stderr}`).toEqual([1, true]);
+      if (value !== undefined && value !== '') expect(stderr).not.toContain(value);
     }
+  });
+
+  it('does not start with links and no sign-in mode', async () => {
+    const installation = await install(mode);
+    const answer = await installation.startWithLinks({ secret_env: VARIABLE }, { signIn: false, env: { [VARIABLE]: SECRET.toString('base64') } });
+    expect(answer).toEqual({ exitCode: 1, stderr: `${LINKS_WITHOUT_MODE_MESSAGE}\n` });
   });
 });

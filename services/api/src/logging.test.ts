@@ -124,6 +124,15 @@ describe('values that must stay out of the logs', () => {
     expect(logLines().map((line) => line.route)).toEqual(['/v1/test/echo', '/v1/test/query']);
   });
 
+  it('has the page of a signed link send its address with no later request, and logs none of it', async () => {
+    const server = await app();
+    const address = `/demo/entity/widget/${ACCOUNT}?caseRef=${NATIONAL_ID}&expires=1767312000&signature=${TOKEN}`;
+    const response = await server.inject({ method: 'GET', url: address, headers: { referer: `https://neburyx.example.test${address}` } });
+    expect([response.statusCode, response.headers['referrer-policy']]).toEqual([200, 'no-referrer']);
+    expectNoneOf([ACCOUNT, NATIONAL_ID, TOKEN, '1767312000']);
+    expect(completedLines()).toHaveLength(1);
+  });
+
   it('redacts a body, query, headers and error that a handler logs by mistake', async () => {
     const server = await app();
     await server.inject({

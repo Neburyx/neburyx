@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { aiStatusResponseSchema, meResponseSchema } from '@neburyx/contracts';
-import { expectFocusVisible } from './support/controls.ts';
+import { expectFocusVisible, lookOf, tokenLength } from './support/controls.ts';
 import { expectInsideViewport } from './support/regions.ts';
 import { canvasOf } from './support/workspace.ts';
 
@@ -96,6 +96,8 @@ test.describe('AI features for a Viewer', () => {
     await expect(page.getByRole('textbox')).toHaveCount(0);
     await expectInsideViewport(page, { card: page.locator('.assistant-locked-card') });
     expect(await fitsAcross(page)).toBe(true);
+    // the size and type of its frame, taller than the product's other buttons
+    expect(await lookOf(back(page), ['height', 'font-size', 'padding-left', 'padding-right'])).toEqual({ height: '37px', 'font-size': await tokenLength(page, '--font-size-body'), 'padding-left': '14px', 'padding-right': '14px' });
     await back(page).focus();
     // the ring is drawn for focus the keyboard moved, so it leaves the link and comes back by key
     await page.keyboard.press('Shift+Tab');

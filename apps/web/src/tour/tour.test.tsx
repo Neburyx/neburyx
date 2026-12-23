@@ -5,7 +5,7 @@ import type { PreferencesResponse, OpenInvestigationRequest, PreferencesWriteReq
 import type { ApiClient, ApiResult } from '../api/client.js';
 import { clientWith, me, renderApp, source } from '../test-utils.js';
 import { DEMO_OPEN_FAILED, DEMO_OPENING, PROMPT_NOT_FOUND } from '../investigations/messages.js';
-import { investigationOf, INVESTIGATION_A, knowing, nodeOf } from '../investigations/test-data.js';
+import { investigationOf, INVESTIGATION_A, knowing, nodeOf, openedOf } from '../investigations/test-data.js';
 import { TOUR_STEPS } from './tour-copy.js';
 import { endTour, tourState } from './tour-store.js';
 
@@ -205,6 +205,57 @@ describe('the tour moves on', () => {
     await waitFor(() => expect(tourState.getState().mode).toBe('off'));
     expect(asked?.aborted).toBe(true);
     expect(puts).toEqual([]);
+  });
+
+  /** Starts the tour on Home and presses Next on an open that answers when the test says so. */
+  async function opening() {
+    const releases: (() => void)[] = [];
+    const signals: (AbortSignal | undefined)[] = [];
+    const prefs = demoOpening([A], { openInvestigation: (_request, signal) => (signals.push(signal), new Promise((resolve) => releases.push(() => resolve({ ok: true, value: openedOf(A.investigation, A.node, true) })))) });
+    const view = renderApp('/', prefs.client);
+    await startFromHelp();
+    await userEvent.click(within(await dialog(1)).getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(releases).toHaveLength(1));
+    return { view, releases, signals, puts: prefs.puts };
+  }
+
+  it('gives the keyboard the way out while the demo case opens', async () => {
+    await opening();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Skip tour' })));
+  });
+
+  it('cancels the open at once when the tour is skipped, and shows nothing of a late answer', async () => {
+    const { view, releases, signals } = await opening();
+    await userEvent.click(screen.getByRole('button', { name: 'Skip tour' }));
+    expect(signals[0]?.aborted).toBe(true);
+    await act(async () => releases[0]?.());
+    expect(view.router.state.location.pathname).toBe('/');
+    expect(view.state.investigation.getState().id).toBeNull();
+  });
+
+  it.each([
+    ['masking changes', (view: Awaited<ReturnType<typeof opening>>['view']) => act(() => view.state.setMask(true))],
+    ['the application is left', (view: Awaited<ReturnType<typeof opening>>['view']) => view.unmount()],
+  ])('cancels the open when %s, and shows nothing of a late answer', async (_name, happens) => {
+    const { view, releases, signals } = await opening();
+    happens(view);
+    expect(signals[0]?.aborted).toBe(true);
+    await act(async () => releases[0]?.());
+    expect(view.state.investigation.getState().id).toBeNull();
+    await waitFor(() => expect(tourState.getState().mode).toBe('off'));
+  });
+
+  it('gives way to a demo case opened from the page, and applies no late answer of its own', async () => {
+    const { view, releases, signals } = await opening();
+    await userEvent.click(screen.getByRole('button', { name: 'Open the demo case' }));
+    await waitFor(() => expect(releases).toHaveLength(2));
+    expect(signals[0]?.aborted).toBe(true);
+    expect(tourState.getState().mode).toBe('off');
+    await act(async () => releases[0]?.());
+    expect(view.router.state.location.pathname).toBe('/');
+    await act(async () => releases[1]?.());
+    await waitFor(() => expect(view.router.state.location.pathname).toBe(`/explore/${INVESTIGATION_A}`));
+    expect(screen.queryByRole('dialog', { name: /^Guided tour/ })).toBeNull();
   });
 
   it('keeps the waiting line on the bare Explore page, which has no investigation', async () => {

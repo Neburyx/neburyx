@@ -10,6 +10,16 @@ import { answeredData, useShellData } from '../shell/shell-data.js';
 import { useClientState } from '../state/context.js';
 import type { DemoCaseEntry } from './demo-case.js';
 
+/** The demo open that is waiting, shared by every way of asking for one, so the newest is the one that counts and an earlier answer is never applied after it. */
+let pending: AbortController | undefined;
+
+/** Ends the demo open that is waiting and gives the controller of a new one. */
+export function newDemoOpen(): AbortController {
+  pending?.abort();
+  pending = new AbortController();
+  return pending;
+}
+
 /**
  * Opens a demo case as any entity is opened, with no deep link: the product names it itself, so there is no link to check. Goes to the investigation that is
  * shown, and gives the sentence that says why when nothing could be opened.
@@ -31,7 +41,8 @@ export function useDemoCaseOpen(): (entry: DemoCaseEntry, signal: AbortSignal) =
         const held = state.investigation.getState().id;
         void navigate(held === null ? '/' : `${EXPLORE_PATH}/${held}`);
       } else if (answer.kind === 'shown') {
-        void navigate(exploreAddressOf(answer.id), { state: { resumed: answer.created === false } });
+        // the tour tells its demo case from any other investigation by this mark
+        void navigate(exploreAddressOf(answer.id), { state: { resumed: answer.created === false, demoCase: true } });
       } else {
         return `${DEMO_OPEN_FAILED} ${answer.failure.code === 'NOT_FOUND' ? PROMPT_NOT_FOUND : failureText(answer.failure)}`;
       }

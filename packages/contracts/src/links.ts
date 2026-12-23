@@ -21,7 +21,9 @@ export const signedLinkSchema = z
     expires: z.string().max(MAX_LINK_EXPIRES_LENGTH).optional(),
     signature: z.string().max(MAX_LINK_SIGNATURE_LENGTH).optional(),
   })
-  .refine((link) => link.expires !== undefined || link.signature !== undefined);
+  .refine((link) => link.expires !== undefined || link.signature !== undefined)
+  // the generated schema does not carry the refinement, so it says the same itself
+  .meta({ anyOf: [{ required: ['expires'] }, { required: ['signature'] }] });
 
 /** `POST /v1/auth/links/verify`: empty for a link with no signature, so nothing of such a link is sent. */
 export const linkCheckRequestSchema = z.union([z.strictObject({}), signedLinkSchema]);

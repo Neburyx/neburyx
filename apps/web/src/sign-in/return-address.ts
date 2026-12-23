@@ -4,6 +4,7 @@ import { DEEP_LINK_ROUTE } from '../investigations/deep-link.js';
 const RETURN_KEY = 'neburyx-return';
 const ENDED_KEY = 'neburyx-session-ended';
 const REFERRAL_KEY = 'neburyx-referral';
+const REFERRAL_PARAMETER = 'referral';
 const STAYS = 'stays';
 
 /** The pages a person can be sent back to. An address of the server, or of a page that takes a one-time link, is not among them. */
@@ -31,10 +32,21 @@ function inTab<T>(use: (storage: Storage) => T): T | undefined {
   }
 }
 
+/** The value of a return from single sign-on that a deep link asked for: the start page with that parameter exactly once. */
+export function referralOf(pathname: string, search: string): string | null {
+  const values = pathname === '/' ? new URLSearchParams(search).getAll(REFERRAL_PARAMETER) : [];
+  return values.length === 1 ? (values[0] ?? null) : null;
+}
+
 /** Keeps the page a signed-out person asked for until they have signed in. */
 export function keepReturn(address: string): void {
+  // a return from the provider that found no session is not a page somebody asked for: what was kept for the next try stays
+  const [path = '', query = ''] = address.split('#', 1)[0]?.split('?') ?? [];
+  if (path === '/' && new URLSearchParams(query).has(REFERRAL_PARAMETER)) return;
   inTab((storage) => {
     const page = ownPath(address);
+    // another page takes the place of a link that a sign-in was asked for
+    storage.removeItem(REFERRAL_KEY);
     if (page === undefined) storage.removeItem(RETURN_KEY);
     else storage.setItem(RETURN_KEY, page);
   });
@@ -64,15 +76,20 @@ export function returnToAsk(): string | undefined {
   const page = keptReturn();
   if (page === undefined || !isLink(page)) return page;
   const referral = newReferral();
-  inTab((storage) => storage.setItem(REFERRAL_KEY, referral));
-  return `/?referral=${referral}`;
+  // the value and the address are one entry, so a value never brings back another address
+  const held = inTab((storage) => {
+    storage.setItem(REFERRAL_KEY, `${referral} ${page}`);
+    return true;
+  });
+  return held === true ? `/?${REFERRAL_PARAMETER}=${referral}` : undefined;
 }
 
 /** The address kept with this value, given once; the start page for any other value. */
 export function takeReferred(referral: string): string {
-  const held = inTab((storage) => storage.getItem(REFERRAL_KEY));
-  const address = takeReturn();
-  return held === referral ? address : '/';
+  const [value, page] = (inTab((storage) => storage.getItem(REFERRAL_KEY)) ?? '').split(' ');
+  takeReturn();
+  const address = ownPath(page);
+  return value === referral && address !== undefined && isLink(address) ? address : '/';
 }
 
 /** Marks that the session of this tab ended, so that sign-in says so. `stays`: sign-in shows even if the server still names a person. */

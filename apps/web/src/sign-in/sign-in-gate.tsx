@@ -6,7 +6,7 @@ import { LOCAL_SIGN_IN_PATH, SIGN_IN_PATH } from '../session/sign-in-path.js';
 import { SessionWatch } from '../session/session-watch.js';
 import { AuthFailure, AuthPage } from './auth-page.js';
 import { SIGN_IN_COPY } from './copy.js';
-import { forgetSessionEnded, keepReturn, keptIsLink, sessionEndedMark, staysSignedOut, takeReferred, takeReturn } from './return-address.js';
+import { forgetSessionEnded, keepReturn, keptIsLink, referralOf, sessionEndedMark, staysSignedOut, takeReferred, takeReturn } from './return-address.js';
 import { NoRolePage, NoSourcePage } from './denied-pages.js';
 import { SignInPage } from './sign-in-page.js';
 import { ssoProblemOf } from './sso-sign-in.js';
@@ -55,11 +55,13 @@ export function SignInGate({ children, load = loadAfresh }: { readonly children:
   // a sign-in at the provider comes back to the page itself, so what was kept for afterwards is forgotten once the person is there
   const arrived = answered?.identityMode === 'sso' && !onSignInPage;
   // a sign-in asked for by a deep link comes back to the start page with the value of its attempt, and goes on to the link from here
-  const referral = location.pathname === '/' ? new URLSearchParams(location.search).get('referral') : null;
+  const referral = referralOf(location.pathname, location.search);
   const referred = useRef<{ readonly referral: string; readonly to: string } | undefined>(undefined);
   useEffect(() => {
     if (!arrived) return;
     if (referral === null) {
+      // the return is over: the same value met again gives nothing back
+      referred.current = undefined;
       takeReturn();
       return;
     }

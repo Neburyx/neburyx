@@ -1,4 +1,4 @@
-import { signedLinkSchema, type ExtensionCommandDeployment, type IdentityMode } from '@neburyx/contracts';
+import { MAX_LINK_ADDRESS_LENGTH, signedLinkSchema, type ExtensionCommandDeployment, type IdentityMode } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createLinkCommand } from './link-command.js';
 import { checkSignedLink } from './signed-link.js';
@@ -77,6 +77,8 @@ describe('neburyx link', () => {
     { what: 'an ID with a control character', args: ['demo', 'widget', 'a\u0001'] },
     { what: 'an ID too long for a path', args: ['demo', 'widget', 'a'.repeat(401)] },
     { what: 'an empty ID', args: ['demo', 'widget', ''] },
+    { what: 'half a surrogate pair in an ID', args: ['demo', 'widget', 'a\ud800'] },
+    { what: 'half a surrogate pair in a case reference', args: [...PARTS, '--case-ref', '\udc00'] },
     { what: 'an empty case reference', args: [...PARTS, '--case-ref', ''] },
     { what: 'a case reference of 101 characters', args: [...PARTS, '--case-ref', 'a'.repeat(101)] },
     ...['0', '-1', '1.5', '8761', '024', 'soon', ''].map((hours) => ({ what: `${JSON.stringify(hours)} hours`, args: [...PARTS, `--expires-in=${hours}`] })),
@@ -88,6 +90,15 @@ describe('neburyx link', () => {
     expect(result.stderr).toMatch(/^[^\n]+\n$/);
     expect(result.stderr).not.toContain(SECRET.toString('base64'));
     expect(result.stderr).not.toContain('signature=');
+  });
+
+  it('prints an address as long as the reader takes, and refuses one a character longer', async () => {
+    const withOrigin = (origin: string) => run(PARTS, deploymentOf('sso', { publicOrigin: origin, links: { secretEnv: VARIABLE } }));
+    const spare = MAX_LINK_ADDRESS_LENGTH - (await run(PARTS)).stdout.trim().length;
+    const longest = `https://${'a'.repeat(spare)}${ORIGIN.slice('https://'.length)}`;
+    expect((await withOrigin(longest)).stdout.trim()).toHaveLength(MAX_LINK_ADDRESS_LENGTH);
+    const result = await withOrigin(`${longest}a`);
+    expect([result.code, result.stdout, result.stderr]).toEqual([1, '', `the link would be longer than ${String(MAX_LINK_ADDRESS_LENGTH)} characters\n`]);
   });
 
   it.each([[[]], [['demo', 'widget']], [[...PARTS, 'more']], [[...PARTS, '--forever']], [[...PARTS, '--case-ref']]])('answers the wrong arguments %j with its usage', async (args) => {

@@ -149,6 +149,55 @@ describe('following a link where people sign in', () => {
   });
 });
 
+describe('what an open depends on', () => {
+  it('starts the check and the open again when masking changes during the check, and applies only the second', async () => {
+    const releases: (() => void)[] = [];
+    const signals: AbortSignal[] = [];
+    const { client, opens } = signedIn((_request, signal) => {
+      if (signal !== undefined) signals.push(signal);
+      return new Promise((resolve) => releases.push(() => resolve(answered('accepted'))));
+    });
+    const view = renderApp(deepLinkPath(SIGNED), client);
+    await waitFor(() => expect(releases).toHaveLength(1));
+    act(() => view.state.setMask(true));
+    await waitFor(() => expect(releases).toHaveLength(2));
+    expect(signals[0]?.aborted).toBe(true);
+    await act(async () => releases[0]?.());
+    expect(opens).toEqual([]);
+    await act(async () => releases[1]?.());
+    await screen.findByRole('heading', { name: 'kind-a A-1', level: 1 });
+    expect(opens.map((request) => request.mask)).toEqual([true]);
+  });
+
+  it('cancels the open that is running when masking changes, and shows nothing of its late answer', async () => {
+    const releases: (() => void)[] = [];
+    const signals: (AbortSignal | undefined)[] = [];
+    const { client } = knowing([A], {
+      getMe: async () => ({ ok: true, value: me({ identityMode: 'sso' }) }),
+      verifyLink: async () => answered('accepted'),
+      openInvestigation: (_request, signal) => (signals.push(signal), new Promise((resolve) => releases.push(() => resolve({ ok: true, value: openedOf(A.investigation, A.node, true) })))),
+    });
+    const view = renderApp(deepLinkPath(SIGNED), client);
+    await waitFor(() => expect(releases).toHaveLength(1));
+    act(() => view.state.setMask(true));
+    await waitFor(() => expect(releases).toHaveLength(2));
+    expect(signals[0]?.aborted).toBe(true);
+    await act(async () => releases[0]?.());
+    expect(view.state.investigation.getState().id).toBeNull();
+    expect(view.router.state.location.pathname).not.toBe(`/explore/${INVESTIGATION_A}`);
+  });
+});
+
+describe('pasted text that cannot be written into an address', () => {
+  it.each(['/source-a/entity/kind\ud800/A-1', '/source-a/entity/kind-a/A-1?caseRef=\udc00', '/source-a/entity/kind-a/A-1?expires=1&signature=a\ud800'])('is not a link: %j', (text) => {
+    expect(readDeepLink(text, ORIGIN)).toEqual({ ok: false, reason: 'malformed' });
+  });
+
+  it('keeps a whole surrogate pair', () => {
+    expect(readDeepLink('/source-a/entity/kind-a/A-1?caseRef=\ud83d\ude00', ORIGIN)).toMatchObject({ ok: true });
+  });
+});
+
 describe('a refused link', () => {
   const refused = () => screen.findByRole('heading', { name: LINK_REFUSED['not-valid'].title, level: 1 });
   const DAMAGED = '/source-a/entity/kind-a/A-1?expires=1&expires=2';

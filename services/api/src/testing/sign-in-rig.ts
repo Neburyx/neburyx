@@ -186,10 +186,17 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
       }
     };
 
+    /** Starts the application over the same database with another mapping file, and gives what that start says; one that did start is stopped. */
+    const startWith = async (other: string, more: Readonly<Record<string, string>> = {}) => {
+      const { result, stderr } = await startApi({ ...env, ...more, NEBURYX_CONFIG: other }, undefined, { ...BUILD, logger, ...io });
+      if (result.exitCode === 0) await stopApi(result);
+      return { exitCode: result.exitCode, stderr };
+    };
+
     const counted = () => (throttle?.contents() ?? []).map((store) => store.size);
     const later = (ms: number) => void (movedMs += ms);
 
-    return { database, account, command, commandWith, commandAsking, inLine, browser, sql, sessions, events, restart, counted, later, logged: () => logged, app: () => server.app };
+    return { database, account, command, commandWith, commandAsking, inLine, browser, sql, sessions, events, restart, startWith, counted, later, logged: () => logged, app: () => server.app };
   }
 
   return { mappingFile, running, opened };

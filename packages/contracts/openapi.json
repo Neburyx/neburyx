@@ -193,7 +193,7 @@
             }
           },
           "400": {
-            "description": "A body outside the request: INVALID_REQUEST",
+            "description": "A body outside the request or over the limit: INVALID_REQUEST",
             "content": {
               "application/json": {
                 "schema": {
@@ -221,16 +221,6 @@
               }
             },
             "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
-          },
-          "413": {
-            "description": "The body is over the limit (PAYLOAD_TOO_LARGE)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           },
           "415": {
             "description": "The media type of the body is not supported (UNSUPPORTED_MEDIA_TYPE)",
@@ -13581,7 +13571,19 @@
               "entityType",
               "stableId"
             ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "anyOf": [
+              {
+                "required": [
+                  "expires"
+                ]
+              },
+              {
+                "required": [
+                  "signature"
+                ]
+              }
+            ]
           }
         ]
       },

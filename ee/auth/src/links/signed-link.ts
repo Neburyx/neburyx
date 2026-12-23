@@ -29,11 +29,14 @@ const macOf = (parts: LinkParts, secret: Buffer): Buffer => createHmac('sha256',
 
 export const signatureOf = (parts: LinkParts, secret: Buffer): string => macOf(parts, secret).toString('base64url');
 
+/** Whether no part holds what a signed link may not: a control character or half of a surrogate pair. */
+export const isSignable = ({ sourceId, entityType, stableId, caseRef = '' }: Omit<LinkParts, 'expires'>): boolean => [sourceId, entityType, stableId, caseRef].every((value) => !NOT_SIGNABLE.test(value));
+
 /** Whether a link was signed with this secret and has not run out. The signature is judged first, so only a genuine link is ever called expired. */
 export function checkSignedLink(link: SignedLink, secret: Buffer, at: Date): LinkOutcome {
   const { sourceId, entityType, stableId, caseRef, expires, signature } = link;
   if (expires === undefined || signature === undefined || !SIGNATURE.test(signature) || !DECIMAL.test(expires) || !Number.isSafeInteger(Number(expires))) return 'not-valid';
-  if ([sourceId, entityType, stableId, caseRef ?? ''].some((value) => NOT_SIGNABLE.test(value))) return 'not-valid';
+  if (!isSignable({ sourceId, entityType, stableId, caseRef })) return 'not-valid';
   if (!timingSafeEqual(macOf({ sourceId, entityType, stableId, caseRef, expires }, secret), Buffer.from(signature, 'base64url'))) return 'not-valid';
   return at.getTime() >= Number(expires) * 1000 ? 'expired' : 'accepted';
 }

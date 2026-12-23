@@ -242,8 +242,12 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
       return { id, login, password, key, printed: run.stdout, issued, signIn };
     };
 
+    let variants = 0;
     return {
       ...running,
+      /** Starts again with this `links` block in place of the one installed, without a sign-in mode when `signIn` is false. */
+      startWithLinks: (block: object, { env: more = {}, signIn = true }: { readonly env?: Readonly<Record<string, string>>; readonly signIn?: boolean } = {}) =>
+        running.startWith(rig.mappingFile(`${name}-links-${(variants += 1)}`, { ...(signIn ? { auth } : {}), server: { public_url: publicUrl, ...(onLoopback ? {} : { trusted_proxies: ['127.0.0.1'] }) }, sources: [declared, ...moreSources], links: block }), more),
       get app() {
         return live();
       },

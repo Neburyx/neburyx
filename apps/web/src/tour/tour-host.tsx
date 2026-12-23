@@ -3,12 +3,13 @@ import { useLocation, useNavigate } from 'react-router';
 import { useApiClient } from '../api/client-context.js';
 import { useCanvasCommands } from '../canvas/canvas-commands.js';
 import { demoCasesOf } from '../first-run/demo-case.js';
-import { useDemoCaseOpen } from '../first-run/use-demo-case-open.js';
+import { newDemoOpen, useDemoCaseOpen } from '../first-run/use-demo-case-open.js';
 import { DEMO_OPENING } from '../investigations/messages.js';
+import { isViewOnly } from '../shell/person.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
 import { EXPLORE_PATH } from '../shell/navigation.js';
 import { useCurrentSource } from '../shell/use-current-source.js';
-import { useClientState } from '../state/context.js';
+import { useClientState, useSessionMask } from '../state/context.js';
 import { elementKey } from '../state/keys.js';
 import { useStoreSelector } from '../state/store.js';
 import { entityBox, keepWorkBox, scopeBox, searchBox, type Box } from './anchors.js';
@@ -26,7 +27,7 @@ function isInvestigationPath(pathname: string): boolean {
 
 /**
  * The guided tour: the overlay, the walk from Home into the demo case, the stored choice and the automatic start.
- * It reads the page and navigates; it never calls a read of the graph, an expansion or a save of its own.
+ * The one thing it reads from a source is the demo case it opens; it never expands or saves.
  */
 export function TourHost() {
   const client = useApiClient();
@@ -42,6 +43,10 @@ export function TourHost() {
   const expected = useRef<string>(HOME);
   const openDemoCase = useDemoCaseOpen();
   const opening = useRef<AbortController | undefined>(undefined);
+  const mask = useSessionMask();
+  const me = answeredData(shell.me);
+  const principalId = me?.principal.id;
+  const viewOnly = isViewOnly(me);
   const started = useRef(false);
   const seen = useRef(pathname);
   const pathRef = useRef(pathname);
@@ -62,6 +67,8 @@ export function TourHost() {
         expected.current = pathRef.current;
       }
       if (was !== 'off' && now === 'off') {
+        // a tour that ends while its demo case is opening takes the open with it, at once
+        opening.current?.abort();
         const target = returnTo.current;
         returnTo.current = null;
         if (target instanceof HTMLElement && target.isConnected && (document.activeElement === document.body || document.activeElement === null || document.activeElement.closest('.tour-layer') !== null)) target.focus();
@@ -115,8 +122,8 @@ export function TourHost() {
       return;
     }
     if (mode === 'opening') {
-      // the demo case was shown (the open answers with `resumed`); a held open lands on the investigation already open, which is not the tour's
-      const shown = typeof (stateRef.current as { resumed?: unknown } | null | undefined)?.resumed === 'boolean';
+      // only the demo case is the tour's: a held open lands on the investigation already open, and another open lands on its own
+      const shown = (stateRef.current as { demoCase?: unknown } | null | undefined)?.demoCase === true;
       if (isInvestigationPath(pathname) && shown) {
         expected.current = pathname;
         showStep(1);
@@ -126,10 +133,8 @@ export function TourHost() {
     if (pathname !== expected.current) endTour();
   }, [pathname]);
 
-  // a tour that ends, or moves on, while its demo case is opening takes the open with it
-  useEffect(() => {
-    if (state.mode === 'off') opening.current?.abort();
-  }, [state.mode]);
+  // leaving the application, or a change of what the open depends on, ends it
+  useEffect(() => () => opening.current?.abort(), [mask, principalId, viewOnly]);
 
   const step = state.mode === 'step' ? state.step : -1;
   const startKey = sourceId === undefined || starting === null || starting === undefined ? undefined : elementKey({ sourceId, entityType: starting.entityType, stableId: starting.stableId });
@@ -171,9 +176,13 @@ export function TourHost() {
       waitForInvestigation();
       return;
     }
-    openingDemo();
-    const controller = new AbortController();
+    const controller = newDemoOpen();
     opening.current = controller;
+    // an open that is ended, by another one or a change, leaves no tour waiting for it
+    controller.signal.addEventListener('abort', () => {
+      if (tourState.getState().mode === 'opening') endTour();
+    });
+    openingDemo();
     void openDemoCase(demo, controller.signal).then((failed) => {
       if (failed !== undefined && !controller.signal.aborted && tourState.getState().mode === 'opening') demoNotOpened(failed);
     });
@@ -188,7 +197,7 @@ export function TourHost() {
   };
 
   if (state.mode === 'waiting') return <TourWaiting onSkip={skip} />;
-  if (state.mode === 'opening') return <TourWaiting text={DEMO_OPENING} onSkip={skip} />;
+  if (state.mode === 'opening') return <TourWaiting text={DEMO_OPENING} takesFocus onSkip={skip} />;
   if (state.mode !== 'step') return null;
   return <TourOverlay step={state.step} problem={state.problem} measure={measure} onSkip={skip} onBack={back} onNext={next} />;
 }

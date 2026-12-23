@@ -43,7 +43,7 @@ function Message({ id, text }: { readonly id: string; readonly text: string | un
   );
 }
 
-/** The two ways to name a link: paste it, or type its parts. Each form uses only its own fields and goes to the route of the link it makes. */
+/** The two ways to name a link: paste it, or type its parts. Each form uses only its own fields. */
 export function OpenDeepLinkPrompt() {
   const navigate = useNavigate();
   const client = useApiClient();

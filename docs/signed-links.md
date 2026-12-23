@@ -2,7 +2,7 @@
 
 A deep link is an address of the application that opens one entity. Another system, such as a referral or case tool, can sign the links it makes, so that the person who follows one opens what that system named and nothing else.
 
-A signature says who made a link and that it has not been changed. **It gives no access.** The person signs in, and the open is checked against their role, their grants and the policy as every open is. A genuine link to a source the person may not read answers as a link to something that does not exist.
+A signature says that whoever made a link holds the secret and that the link has not been changed since. It does not say which of the holders that was. **It gives no access.** The person signs in, and the open is checked against their role, their grants and the policy as every open is. A genuine link to a source the person may not read answers as a link to something that does not exist.
 
 A link works until its expiry, for anyone who has it and may read the source, as often as they follow it. There is no way to withdraw one link; changing the secret stops them all.
 
@@ -28,7 +28,7 @@ The application does not start when `links` is set without `auth.mode`, when the
 
 ## Refuse unsigned links
 
-By default a link with no signature and no expiry still opens, so that the links the application and your people already use keep working. While that is so, anyone can take the signature off a link and change it: what the signature protects is the trust in a link that still has one. To accept only signed links:
+By default a link with no signature and no expiry still opens, so that the links the application and your people already use keep working. While that is so, anyone can take both the signature and the expiry off a link and change what is left: what the signature protects is the trust in a link that still has one. A link with only one of the two is not valid either way. To accept only signed links:
 
 ```yaml
 links:
@@ -47,6 +47,17 @@ A link with no signature then says that it is not valid, whether it is followed 
 - `caseRef` is optional. An empty one is not allowed: leave the parameter out.
 - `expires` is the Unix time in seconds at which the link stops working, in decimal digits with no sign and no leading zero.
 - `signature` is 43 characters, described below.
+
+The application reads a link only within these bounds, so a signer keeps to them:
+
+| Part | Bound |
+|---|---|
+| Source | The ID as the mapping file names it: up to 64 characters |
+| Entity type | Up to 200 characters |
+| Stable ID | Up to 400 UTF-16 code units (400 characters of the Basic Multilingual Plane) |
+| Case reference | 1 to 100 characters |
+| Expiry | Up to 16 digits |
+| Whole address, with the scheme and host | Up to 8192 characters |
 
 Encode the source, the entity type, the stable ID and each parameter value once, as `encodeURIComponent` does. A `+` is a plus sign, not a space. In the path, a value made only of dots and tildes gets a `~` in front (`..` is written `~..`); the signature covers the value itself, without that `~`.
 
@@ -97,7 +108,7 @@ It runs like the other host commands, with `DATABASE_URL`, `NEBURYX_CONFIG` and 
 
 Before anything is read, the application checks the link. An expired link says that it has expired; a link that was changed, copied in part or signed with another secret says that it is not valid. Neither names what the link pointed to. Only a genuine link is ever called expired. A link with no signature and no expiry opens as before, unless `require_signature` is `true`. An address with the shape of a link that cannot be read, such as one with a parameter twice, says that it is not valid where people sign in.
 
-Each check writes one audit event, `link.verify`, that holds the outcome and nothing of the link ([Audit events](audit-events.md)).
+Each check is recorded as one queued audit event, `link.verify`, that holds the outcome and nothing of the link: it is written shortly afterwards and the answer does not wait for it ([Audit events](audit-events.md)).
 
 ## Signing in first
 
@@ -105,4 +116,4 @@ A person who is not signed in sees why sign-in appeared and arrives at the link 
 
 ## Keep the secret and the links out of logs
 
-The application logs no request address. A reverse proxy in front of it may log addresses, and the address of a signed link holds its signature: **set the proxy to leave the query out of its logs**.
+The application logs no request address, and its pages tell the browser to send their address to nobody as a referrer. A reverse proxy in front of it may log addresses, and the address of a signed link holds its signature: **set the proxy to leave the query out of its logs, both of the request address and of the `Referer` header**.

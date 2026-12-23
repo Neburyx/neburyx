@@ -107,6 +107,7 @@ function openSavedLayout(state: ClientState, read: InvestigationResponse, save: 
 /** Opens an investigation by its ID: shows what the session holds without a read, else reads the investigation and, when its source is as it was, the items of its draft: its first entity when the draft is no more than that, otherwise every item the draft names, in bounded calls. */
 export async function openById(client: ApiClient, state: ClientState, id: string, context: OpenContext, signal?: AbortSignal): Promise<OpenOutcome> {
   if (state.investigation.getState().id !== id && !(await draftSyncOf(state, client).settle(signal))) return { kind: 'held' };
+  if (signal?.aborted === true) return { kind: 'failed', failure: { code: 'ABORTED' } };
   const held = state.resume(id);
   if (held !== undefined) return { kind: 'shown', id, activation: held };
   const presence = savedListPresenceOf(state);
@@ -169,6 +170,7 @@ async function openUnsaved(client: ApiClient, state: ClientState, request: OpenE
 /** Opens an entity as an investigation: the entity the answer carries is shown, so the page that follows reads nothing. A person who can save nothing is shown the entity unsaved. */
 export async function openEntity(client: ApiClient, state: ClientState, request: OpenEntityRequest, context: OpenContext, signal?: AbortSignal): Promise<OpenEntityOutcome> {
   if (!(await draftSyncOf(state, client).settle(signal))) return { kind: 'held' };
+  if (signal?.aborted === true) return { kind: 'failed', failure: { code: 'ABORTED' } };
   if (context.viewOnly === true) return openUnsaved(client, state, request, context, signal);
   const started = savedListPresenceOf(state).readStarted();
   const mask = state.maskFor(request.sourceId);

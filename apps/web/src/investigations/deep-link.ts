@@ -32,6 +32,8 @@ const FOREIGN: ReadLink = { ok: false, reason: 'foreign' };
 
 /** A segment of dots, written plainly or escaped, which a browser removes from an address: one that holds it is not the address it shows. */
 const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
+/** With the `u` flag a whole pair is one code point, so only a half matches. */
+const UNPAIRED_SURROGATE = /\p{Surrogate}/u;
 
 /** Whether a path has the shape of a deep link, whatever its parts hold. */
 function isReferral(path: string): boolean {
@@ -73,6 +75,8 @@ export function readDeepLink(text: string, origin: string): ReadLink {
   if (trimmed.includes('\\') || trimmed.startsWith('//')) return FOREIGN;
   // before anything is decoded
   if (trimmed.length > MAX_LINK_ADDRESS_LENGTH) return MALFORMED;
+  // half of a surrogate pair cannot be written into an address again
+  if (UNPAIRED_SURROGATE.test(trimmed)) return MALFORMED;
   let local = trimmed;
   if (SCHEME.test(trimmed)) {
     let address: URL;

@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
-import { linkPathOf, MAX_LINK_ADDRESS_LENGTH, signedLinkSchema, type ExtensionCommand, type ExtensionCommandDeployment } from '@neburyx/contracts';
-import { checkSignedLink, readLinkSecret, signatureOf } from './signed-link.js';
+import { canCarryInPath, linkPathOf, MAX_LINK_ADDRESS_LENGTH, signedLinkSchema, type ExtensionCommand, type ExtensionCommandDeployment } from '@neburyx/contracts';
+import { isSignable, readLinkSecret, signatureOf } from './signed-link.js';
 
 const DEFAULT_HOURS = 24;
 const LONGEST_HOURS = 8760;
@@ -48,12 +48,12 @@ function addressOf(wanted: Wanted, deployment: ExtensionCommandDeployment, env: 
 
   const expires = String(Math.floor(at.getTime() / 1000) + Number(hours) * 3600);
   const parts = { sourceId, entityType, stableId, ...(caseRef === undefined ? {} : { caseRef }), expires };
-  const link = { ...parts, signature: signatureOf(parts, secret) };
   const unfit = { refusal: 'a link cannot carry this stable ID or case reference: a stable ID has no control character and fits in a path, and a case reference has 1 to 100 characters' };
-  // what the command prints is what the check accepts, so the check's own rules decide what a link can carry
-  if (!signedLinkSchema.safeParse(link).success || checkSignedLink(link, secret, at) !== 'accepted') return unfit;
-  const path = linkPathOf(link);
-  return path.length > MAX_LINK_ADDRESS_LENGTH ? unfit : { address: `${origin}${path}` };
+  // nothing is signed before the check of a link and the reader of an address would take every part of it
+  if (!signedLinkSchema.safeParse(parts).success || !isSignable(parts) || !canCarryInPath(stableId)) return unfit;
+  const address = `${origin}${linkPathOf({ ...parts, signature: signatureOf(parts, secret) })}`;
+  // the reader bounds the whole address it is given, not the path alone
+  return address.length > MAX_LINK_ADDRESS_LENGTH ? { refusal: `the link would be longer than ${String(MAX_LINK_ADDRESS_LENGTH)} characters` } : { address };
 }
 
 /** `neburyx link`: prints one signed deep link. It reads no source and gives no access, so it records no event. */

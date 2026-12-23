@@ -457,6 +457,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.setNotFoundHandler(async (request, reply) => {
     const servesPage = (request.method === 'GET' || request.method === 'HEAD') && !isApiPath(request.url);
     if (!servesPage) return sendApiError(reply, request, 'NOT_FOUND');
+    // the address of a page can be a signed link, which no later request of that page may carry, with or without a sign-in mode
+    void reply.header('referrer-policy', 'no-referrer');
     if (entryPage === undefined) return reply.sendFile('index.html');
     // kept in no cache and with no validator, so a deployment whose sign-in mode changed is never answered from an older copy
     return reply.header('cache-control', 'no-store').type('text/html; charset=utf-8').send(entryPage);

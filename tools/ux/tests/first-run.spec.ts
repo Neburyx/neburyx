@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { lookOf, tokenColour, focusWidth } from './support/controls.ts';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { lookOf, tokenColour, tokenLength, focusWidth } from './support/controls.ts';
 import { canvasOf } from './support/workspace.ts';
 
 test.use({ baseURL: 'http://127.0.0.1:4175' });
@@ -132,6 +132,40 @@ test.describe('First run in a browser', () => {
     await page.goto('/');
     await expect(page.getByRole('region', { name: 'Getting started' })).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0);
+  });
+
+  test('draws its actions, marks and icons at the sizes of its frame', async ({ page }) => {
+    await page.goto('/');
+    /** What the browser drew: the box of an element, and for an icon whether it has a picture to draw. */
+    const drawn = async (element: Locator) => element.evaluate((node) => {
+      const { width, height } = node.getBoundingClientRect();
+      const mask = getComputedStyle(node).maskImage;
+      return { width, height, ...(mask === 'none' ? {} : { picture: mask.startsWith('url(') }) };
+    });
+    const square = (side: number) => ({ width: side, height: side, picture: true });
+    const demo = page.getByRole('button', { name: 'Open demo case' });
+    const connect = page.getByRole('link', { name: 'Connect your Neo4j' });
+    const body = await tokenLength(page, '--font-size-body');
+    for (const action of [demo, connect]) expect(await lookOf(action, ['height', 'font-size'])).toEqual({ height: '44px', 'font-size': body });
+    expect(await lookOf(connect, ['font-weight', 'border-top-color'])).toEqual({ 'font-weight': '500', 'border-top-color': await tokenColour(page, '--color-border') });
+    expect(await drawn(demo.locator('.icon'))).toEqual(square(15));
+    expect(await drawn(connect.locator('.icon'))).toEqual(square(16));
+
+    expect(await lookOf(page.getByRole('heading', { name: 'No investigations yet' }), ['font-size', 'line-height'])).toEqual({ 'font-size': '32px', 'line-height': '40px' });
+    expect(await drawn(page.locator('.empty-state-icon'))).toMatchObject({ width: 64, height: 64 });
+    expect(await drawn(page.locator('.empty-state-icon .icon'))).toEqual(square(30));
+
+    const copy = page.getByRole('button', { name: 'Copy' });
+    expect(await drawn(copy)).toEqual({ width: 24, height: 24 });
+    expect(await lookOf(copy, ['border-top-width'])).toEqual({ 'border-top-width': '0px' });
+    expect(await drawn(copy.locator('.icon'))).toEqual(square(16));
+
+    const steps = page.getByRole('region', { name: 'Getting started' }).locator('.icon');
+    await expect(steps).toHaveCount(3);
+    for (const icon of await steps.all()) {
+      expect(await drawn(icon)).toEqual(square(20));
+      expect(await lookOf(icon, ['background-color'])).toEqual({ 'background-color': await tokenColour(page, '--color-accent') });
+    }
   });
 
   test('draws the focus outline on Open demo case, Connect your Neo4j and Copy, in reading order', async ({ page }) => {

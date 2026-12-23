@@ -374,6 +374,59 @@ describe('a deep link followed by somebody signed out', () => {
     expect(view.asked.checks).toEqual([]);
   });
 
+  it('opens nothing when the same value is met again while the application stays open', async () => {
+    keepReturn(LINK);
+    const back = (await askedReturn()) ?? '';
+    const view = arrivedAt(back);
+    await screen.findByRole('heading', { level: 1, name: 'This link has expired' });
+    await act(async () => view.router.navigate(back));
+    await waitFor(() => expect(view.router.state.location.search).toBe(''));
+    expect(view.router.state.location.pathname).toBe('/');
+    expect(view.asked.checks).toHaveLength(1);
+  });
+
+  it('brings back neither link for the value of an attempt that another link has since replaced', async () => {
+    keepReturn(LINK);
+    const back = (await askedReturn()) ?? '';
+    keepReturn('/source-a/entity/kind-a/K-2');
+    const view = arrivedAt(back);
+    await waitFor(() => expect(view.router.state.location.search).toBe(''));
+    expect(view.router.state.location.pathname).toBe('/');
+    expect(view.asked.checks).toEqual([]);
+  });
+
+  it('opens no link for a return that carries the value twice', async () => {
+    keepReturn(LINK);
+    const back = (await askedReturn()) ?? '';
+    const view = arrivedAt(`${back}&${back.slice(2)}`);
+    await waitFor(() => expect(keptReturn()).toBeUndefined());
+    expect(view.router.state.location.pathname).toBe('/');
+    expect(view.asked.checks).toEqual([]);
+  });
+
+  it('keeps the link for the next attempt when the return finds no session', async () => {
+    keepReturn(LINK);
+    const refused = (await askedReturn()) ?? '';
+    const signedOutView = renderApp(refused, fakeClient({ getMe: signedOut, openSignIn: ssoFacts }));
+    expect(await screen.findByText('Sign in to open this link.')).toBeTruthy();
+    expect(signedOutView.router.state.location.pathname).toBe('/signin');
+    expect(keptReturn()).toBe(LINK);
+    signedOutView.unmount();
+
+    const again = arrivedAt((await askedReturn()) ?? '');
+    await screen.findByRole('heading', { level: 1, name: 'This link has expired' });
+    expect(`${again.router.state.location.pathname}${again.router.state.location.search}`).toBe(LINK);
+  });
+
+  it('asks to come back with no value where the tab cannot keep one', async () => {
+    keepReturn(LINK);
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    expect(await askedReturn()).toBeUndefined();
+    write.mockRestore();
+  });
+
   it('stays on the start page where the tab refuses its storage', async () => {
     const refuse = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new DOMException('refused', 'SecurityError');

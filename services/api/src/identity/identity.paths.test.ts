@@ -70,10 +70,22 @@ afterAll(async () => {
   if (failed.length > 0) throw new AggregateError(failed, 'the test left something behind');
 });
 
-/** The source answers nothing, so a link that passed its check ends on the page of a failed open, at the address followed. */
-async function arrivesAtLink(page: Page, link: string): Promise<void> {
+/** What a page asks for a link: the answers of its checks and the bodies of its opens. */
+function watchingLink(page: Page) {
+  const checks: Promise<unknown>[] = [];
+  const opens: unknown[] = [];
+  page.on('response', (response) => void (new URL(response.url()).pathname === '/v1/auth/links/verify' && checks.push(response.json())));
+  page.on('request', (request) => void (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/investigations' && opens.push(request.postDataJSON())));
+  return { checks, opens };
+}
+
+/** The source answers nothing, so a link whose check accepted it ends on the page of a failed open, at the address followed. */
+async function arrivesAtLink(page: Page, link: string, asked: ReturnType<typeof watchingLink>): Promise<void> {
   await browserExpect(heading(page, 'The link could not be opened')).toBeVisible();
   expect(page.url()).toBe(link);
+  expect(await Promise.all(asked.checks)).toEqual([{ outcome: 'accepted' }]);
+  const [, sourceId, entityType, stableId, , caseRef] = LINKED;
+  expect(asked.opens).toEqual([{ sourceId, entity: { sourceId, entityType, stableId }, caseRef, mask: false }]);
 }
 
 const linkNotice = (page: Page) => page.getByText('Sign in to open this link.');
@@ -124,6 +136,7 @@ describe('in user-based mode, in a real browser', () => {
     await page.keyboard.press('Enter');
     await browserExpect(page.getByRole('heading', { name: 'Your account is ready' })).toBeVisible();
     let linked: string | undefined;
+    const asked = watchingLink(page);
     if (followed) {
       app.command('grant', ADA.login, 'demo');
       linked = app.command(...LINKED).trim();
@@ -145,7 +158,7 @@ describe('in user-based mode, in a real browser', () => {
       await browserExpect(heading(page, NO_SOURCE)).toBeVisible();
       await browserExpect(page.getByRole('navigation')).toHaveCount(0);
     } else {
-      await arrivesAtLink(page, linked);
+      await arrivesAtLink(page, linked, asked);
     }
     expect(await rows(app.database.ownerUrl, "SELECT login_name, role FROM users WHERE login_name = 'ada.example'")).toEqual([{ login_name: ADA.login, role: 'investigator' }]);
     return { app, page };
@@ -254,12 +267,13 @@ describe('in single sign-on mode, against Keycloak, in a real browser', () => {
     const linked = app.command(...LINKED).trim();
     const started: string[] = [];
     other.on('request', (request) => new URL(request.url()).pathname === '/v1/auth/oidc/login' && started.push(request.postData() ?? ''));
+    const asked = watchingLink(other);
 
     await other.goto(linked);
     await browserExpect(linkNotice(other)).toBeVisible();
     await atProvider(other, INES);
 
-    await arrivesAtLink(other, linked);
+    await arrivesAtLink(other, linked, asked);
     expect(started.join('')).toMatch(/^\{"returnPath":"\/\?referral=[A-Za-z0-9_-]{22}"\}$/);
   });
 

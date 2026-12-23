@@ -137,11 +137,16 @@ export function TourOverlay({ step, problem, measure, onSkip, onBack, onNext }: 
 }
 
 /** The one line shown while the tour waits: for the demo case it is opening, or for an investigation on an install with no demo case. */
-export function TourWaiting({ text = TOUR_COPY.waiting, onSkip }: { readonly text?: string; readonly onSkip: () => void }) {
+export function TourWaiting({ text = TOUR_COPY.waiting, takesFocus = false, onSkip }: { readonly text?: string; readonly takesFocus?: boolean; readonly onSkip: () => void }) {
+  const skip = useRef<HTMLButtonElement>(null);
+  // the step the person was on is gone, so the keyboard is given what is left of the tour
+  useEffect(() => {
+    if (takesFocus) skip.current?.focus();
+  }, [takesFocus]);
   return (
     <div className="tour-waiting" role="status">
       <span>{text}</span>
-      <button type="button" className="link" onClick={onSkip}>
+      <button ref={skip} type="button" className="link" onClick={onSkip}>
         {TOUR_COPY.skip}
       </button>
     </div>

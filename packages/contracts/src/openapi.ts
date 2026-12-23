@@ -253,8 +253,7 @@ export function buildOpenApiDocument(
           requestBody: { required: true, content: jsonBody('LinkCheckRequest') },
           responses: {
             '200': { description: 'accepted, expired (only for a genuine signature) or not-valid', content: jsonBody('LinkCheckResponse') },
-            '400': { description: 'A body outside the request: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
-            '413': { description: 'The body is over the limit (PAYLOAD_TOO_LARGE)', content: jsonBody('ErrorResponse') },
+            '400': { description: 'A body outside the request or over the limit: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
             '415': { description: 'The media type of the body is not supported (UNSUPPORTED_MEDIA_TYPE)', content: jsonBody('ErrorResponse') },
           },
         },
