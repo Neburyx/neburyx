@@ -6,6 +6,7 @@ import { exportFileSchema, exportSchema, type CaseSummarizer, type CaseSummaryEx
 import { renderForExport, sealToken } from '@neburyx/ee-ask';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
+import { sourceVersionOf } from '../identity/source-decision.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { principalFixture } from '../testing/principal-fixture.js';
 import { createExportService } from './export-service.js';
@@ -280,7 +281,7 @@ describe('the AI summary of a person since made a Viewer, who keeps their grant 
     const counted: CaseSummarizer = { ...summarizer(), renderForExport: (input) => (rendered.push(input.actorId), renderForExport(keys, input, Date.now())) };
     const rig = await startExportRig({ extension: { name: 'summary', routeGroups: [] }, previewOn: true, caseSummarizer: counted, principals: { resolve: async () => principal() }, policy: roles });
     const { id } = await rig.open();
-    const token = tokenOf(id);
+    const token = tokenOf(id, { policyVersion: await sourceVersionOf(roles, { principal: principal(), sourceId: 'demo' }) });
     const key = rig.newKey();
     const asked = { ...two, summaryToken: token };
     const made = [await rig.create(id, asked, key), await rig.create(id, { ...asked, format: 'csv' })];

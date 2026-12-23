@@ -342,15 +342,18 @@ export function createExportService(deps: Deps): ExportService {
         return refuseDownload(call, refusable, investigation.sourceId, 'export-source-changed');
       }
 
-      const decision = await sourceDecisionOf(deps.policy, { principal: call.principal, sourceId: investigation.sourceId }, deps.declaredTypesOf);
-      if (investigation.ownerId !== call.principal.id || !decision.allowed) return refuseDownload(call, refusable, investigation.sourceId, 'access-changed');
-      // a person who has lost the Export capability since the file was made may not take it; whatever the policy throws is answered as one fault
-      const person = await Promise.resolve()
-        .then(() => personDecisionOf(deps.policy, { principal: call.principal }))
+      // whatever the policy throws is answered as one fault: it may not choose this answer
+      const { decision, person } = await Promise.resolve()
+        .then(async () => ({
+          decision: await sourceDecisionOf(deps.policy, { principal: call.principal, sourceId: investigation.sourceId }, deps.declaredTypesOf),
+          person: await personDecisionOf(deps.policy, { principal: call.principal }),
+        }))
         .catch(() => {
           deps.logger.warn({ event: 'identity.capability_check_failed' }, 'what the person may do could not be read; the request is not run');
           throw new AppError('INTERNAL_ERROR');
         });
+      if (investigation.ownerId !== call.principal.id || !decision.allowed) return refuseDownload(call, refusable, investigation.sourceId, 'access-changed');
+      // a person who has lost the Export capability since the file was made may not take it
       if (!person.allowed || !person.capabilities.includes('export')) return refuseDownload(call, refusable, investigation.sourceId, 'export-not-allowed');
       // a file that was not made masked is not handed to a person the policy now masks
       const unmasked = !row.masked && (await masksByPolicy(deps.policy, call.principal));

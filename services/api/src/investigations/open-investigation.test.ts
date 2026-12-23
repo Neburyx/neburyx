@@ -259,7 +259,7 @@ describe('POST /v1/investigations for a person who cannot save', () => {
       principals: { resolve: async () => person(options.role === undefined ? 'viewer' : options.role) },
       audit: { record: async (event: AuditEvent) => { events.push(event); if (options.auditFails === true) throw new Error('the store is down'); } },
     };
-    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { executor }).gate, seams });
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { executor, seams }).gate, seams });
     const response = await app.inject({ method: 'POST', url: '/v1/investigations', payload: body({ caseRef: 'CASE-1' }) });
     await app.close();
     return { response, store, executor, events };
@@ -276,7 +276,7 @@ describe('POST /v1/investigations for a person who cannot save', () => {
     const store = memoryAppStore();
     const executor = new TestExecutor(withOnlineIndexes(demo, () => Promise.resolve(entityRows(WIDGET))));
     const seams = { ...communitySeams(), policy: createRolePolicy(), principals: { resolve: async () => person(role.now) } };
-    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { executor }).gate, seams });
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { executor, seams }).gate, seams });
     const open = () => app.inject({ method: 'POST', url: '/v1/investigations', payload: body({ caseRef: 'CASE-1' }) });
     expect((await open()).statusCode).toBeLessThan(300);
     expect(store.investigations).toHaveLength(1);
