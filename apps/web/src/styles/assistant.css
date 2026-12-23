@@ -2158,3 +2158,10 @@
   margin: 0;
   color: var(--color-text-muted);
 }
+
+/* this page's frame draws its button larger than the empty state's shared one; the sides and the border make 15 px to the text */
+.assistant-locked-card .empty-state-actions a.secondary {
+  height: var(--assistant-locked-button-height);
+  padding: 0 var(--space-14);
+  font-size: var(--font-size-body);
+}
