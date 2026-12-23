@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { MeResponse } from '@neburyx/contracts';
@@ -80,6 +80,16 @@ describe('the workspace of a person who can save nothing', () => {
     ]);
     for (const row of menuRows()) await user.click(row);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('draws the chip of the Viewer state in the accent colors, and the chip of a closed investigation as before', async () => {
+    await workspace(VIEWER);
+    await screen.findByText('Your changes are not saved.');
+    expect(document.querySelector('.status-banner-chip')?.classList.contains('status-banner-chip--accent')).toBe(true);
+    cleanup();
+    await workspace(INVESTIGATOR, { status: 'closed' });
+    await screen.findByText(CLOSED_HEADLINE);
+    expect(document.querySelector('.status-banner-chip')?.classList.contains('status-banner-chip--accent')).toBe(false);
   });
 
   it.each(['closed', 'archived'] as const)('keeps its own banner on a %s investigation and offers no Reopen', async (status) => {

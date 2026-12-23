@@ -17,6 +17,8 @@ export interface BannerState {
   readonly id: string;
   readonly tone: BannerTone;
   readonly chip: string;
+  /** Draws the chip of a state banner in the accent colors, as the frames draw a state that comes from who the person is. */
+  readonly accentChip?: boolean;
   readonly headline: string;
   readonly text: string;
   readonly sideLabel?: string;

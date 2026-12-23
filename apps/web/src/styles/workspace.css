@@ -2161,6 +2161,11 @@
   color: var(--color-state-banner-text);
 }
 
+.status-banner--state.status-banner--neutral .status-banner-chip--accent {
+  background: var(--color-accent-surface);
+  color: var(--color-accent);
+}
+
 .status-banner--state .status-banner-message {
   display: flex;
   flex-direction: column;

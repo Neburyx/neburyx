@@ -105,6 +105,23 @@ async function choose(page: Page, name: string): Promise<void> {
   await page.keyboard.press('Enter');
 }
 
+async function boxOf(target: Locator): Promise<{ readonly x: number; readonly y: number; readonly width: number; readonly height: number }> {
+  const box = await target.boundingBox();
+  if (box === null) throw new Error('NOT_DRAWN');
+  return box;
+}
+
+test('the Evidence packs card of a Viewer is drawn at the size of the frame, with its rule well under it', async ({ page }) => {
+  await asViewer(page);
+  await page.goto('/investigations?tab=evidence');
+  const title = page.getByText('Evidence packs are not available to your role', { exact: true });
+  await expect(title).toBeVisible();
+  const card = await boxOf(page.getByRole('status').filter({ has: title }));
+  const headline = await boxOf(title);
+  const rule = await boxOf(page.getByText('An evidence pack is a signed', { exact: false }));
+  expect([card.height, headline.y - card.y, rule.y - (card.y + card.height)].map(Math.round)).toEqual([114, 25, 24]);
+});
+
 test.describe('the workspace of a Viewer on their own investigation', () => {
   test.beforeEach(async ({ page }) => {
     await asViewer(page);
@@ -123,6 +140,10 @@ test.describe('the workspace of a Viewer on their own investigation', () => {
     await expect(tip(page)).toBeVisible();
     await expect(tip(page)).toContainText('Viewers can explore, but cannot export.');
     await expectInsideViewport(page, { tooltip: tip(page) }, { bottom: true });
+    // frame 58 and N6a: 250 x 52, three under the button and fourteen past its right edge
+    const button = await boxOf(exporting(page));
+    const shown = await boxOf(tip(page));
+    expect([shown.y - (button.y + button.height), shown.x + shown.width - (button.x + button.width), shown.width, shown.height].map(Math.round)).toEqual([3, 14, 250, 52]);
     await tip(page).hover();
     await expect(tip(page)).toBeVisible();
     await page.mouse.move(0, 0);

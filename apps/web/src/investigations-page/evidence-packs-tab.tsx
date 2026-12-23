@@ -49,12 +49,23 @@ function Lock() {
   );
 }
 
+/** The lock of the role card, with a keyhole. */
+function RoleLock() {
+  return (
+    <svg aria-hidden="true" className="evidence-packs-lock evidence-packs-role-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="16" r="1" />
+      <rect x="3" y="10" width="18" height="12" rx="2" />
+      <path d="M7 10V7a5 5 0 0 1 10 0v3" />
+    </svg>
+  );
+}
+
 export function EvidencePacksRolePanel() {
   return (
     <div className="investigations-views">
       <div className="evidence-packs-role" role="status">
         <p className="evidence-packs-role-title">
-          <Lock />
+          <RoleLock />
           {EVIDENCE_ROLE_TITLE}
         </p>
         <p className="evidence-packs-role-text">{EVIDENCE_ROLE_TEXT}</p>

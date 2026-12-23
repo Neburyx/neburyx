@@ -543,6 +543,7 @@
   --color-tooltip-border: #cad0da;
   --shadow-tooltip: 0 6px 8px rgba(0, 0, 0, 0.14);
   --color-tooltip-dark-text: #dfe3ee;
+  --color-export-tip-text: #d5d9e2;
   --shadow-tooltip-dark: 0 4px 12px rgba(0, 0, 0, 0.18);
   --assistant-popout-tip-top: 47px;
   --color-assistant-note-border: #cad0da;
