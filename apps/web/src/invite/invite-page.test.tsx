@@ -59,6 +59,11 @@ const alerts = () => screen.getAllByRole('alert').map((region) => region.textCon
 /** The lines under the fields, which are announced without being alerts. */
 const described = (field: HTMLElement) => (field.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
 const form = () => screen.findByRole('button', { name: 'Finish' });
+/**
+ * Focus that the page moves in an effect, after what a test has just waited for is drawn. The wait for that drawing ends with a zero
+ * timer, and React runs the effect from `setImmediate`: on a busy machine the timer comes first, so focus is waited for, not read.
+ */
+const focusOn = (element: () => Element) => waitFor(() => expect(document.activeElement).toBe(element()));
 
 async function fill(user: ReturnType<typeof userEvent.setup>, given = PASSWORD, again = given) {
   await user.type(password(), given);
@@ -79,7 +84,7 @@ describe('the invite page', () => {
     expect(router.state.location.hash).toBe('');
     expect(router.state.historyAction).toBe('REPLACE');
     expect(client.openLink).toHaveBeenCalledWith({ token: TOKEN }, expect.anything());
-    expect(document.activeElement).toBe(password());
+    await focusOn(password);
   });
 
   it('shows no title and no badge until the facts say which organization it is, then names it', async () => {
@@ -142,7 +147,7 @@ describe('the invite page', () => {
     expect(screen.queryByLabelText('Password')).toBeNull();
     expect(document.body.textContent).not.toContain('JBSW');
     const signIn = screen.getByRole('button', { name: 'Sign in' });
-    expect(document.activeElement).toBe(signIn);
+    await focusOn(() => signIn);
     await user.click(signIn);
     expect(load).toHaveBeenCalledWith('/');
   });

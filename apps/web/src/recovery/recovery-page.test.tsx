@@ -66,6 +66,11 @@ const alerts = () => screen.getAllByRole('alert').map((region) => region.textCon
 const described = (field: HTMLElement) => (field.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
 const ready = () => screen.findByRole('button', { name: 'Reset password' });
 const readyAuthenticator = () => screen.findByRole('button', { name: 'Save new authenticator' });
+/**
+ * Focus that the page moves in an effect, after what a test has just waited for is drawn. The wait for that drawing ends with a zero
+ * timer, and React runs the effect from `setImmediate`: on a busy machine the timer comes first, so focus is waited for, not read.
+ */
+const focusOn = (element: () => Element) => waitFor(() => expect(document.activeElement).toBe(element()));
 
 async function fillPassword(user: ReturnType<typeof userEvent.setup>, first = PASSWORD, second = first, typed = '123456') {
   await user.click(digit(1));
@@ -89,7 +94,7 @@ describe('a password-reset link', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Reset your password');
     expect(screen.getByText('An administrator sent you this link. It works once and expires in 72 hours.')).toBeTruthy();
     expect(screen.queryByRole('img', { name: 'QR code of the authenticator key' })).toBeNull();
-    expect(document.activeElement).toBe(digit(1));
+    await focusOn(() => digit(1));
     expect(client.openLink).toHaveBeenCalledWith({ token: TOKEN }, expect.any(AbortSignal));
     expect(client.finishLink).not.toHaveBeenCalled();
   });
@@ -248,7 +253,7 @@ describe('an authenticator-reset link', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Set up a new authenticator');
     expect(screen.getByRole('img', { name: 'QR code of the authenticator key' })).toBeTruthy();
     expect(screen.getByText('JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP')).toBeTruthy();
-    expect(document.activeElement).toBe(currentPassword());
+    await focusOn(currentPassword);
   });
 
   it('sends the current password, the new code and the ticket, and says it was replaced', async () => {
