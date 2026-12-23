@@ -1,4 +1,4 @@
-import type { CoverageEntity, CoverageResponse } from '@neburyx/contracts';
+import { COVERAGE_SCOPE, type CoverageEntity, type CoverageResponse } from '@neburyx/contracts';
 import { recordDelivery } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
 import { degreePreviewBoundedTemplate } from '../gate/templates/degree-preview.js';
@@ -38,6 +38,11 @@ export function createCoverageService(deps: CoverageDeps): CoverageService {
       const { view } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: degreePreviewBoundedTemplate.auditAction, ...(call.countRate === false ? {} : { rate: 'count' as const }) });
       const { source } = view;
       if (call.entities.some((entity) => !source.entities.some((known) => known.type === entity.ref.entityType))) throw new AppError('NOT_FOUND');
+      // a count made from whole previews includes what is hidden from this person, and one kept from before the restriction still does
+      if (view.allowlist.hidden !== undefined) {
+        await recordRead(deps, call);
+        return { notRetrieved: { quality: 'unknown', scope: COVERAGE_SCOPE }, uncounted: call.entities.length };
+      }
       const cache = deps.cache;
       const revision = deps.verdicts.revisionOf(call.sourceId);
       const policyVersion = await cache?.versionOf(call.principal, call.sourceId);

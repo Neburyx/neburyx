@@ -16,6 +16,12 @@ import { restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures
 import { principalFixture } from '../testing/principal-fixture.js';
 import type { ReadLog } from '../gate/read-log.js';
 import { createShownReader } from './shown-reader.js';
+import { createElementsReader } from '../graph/elements-reader.js';
+import { createCoverageService } from '../graph/coverage-service.js';
+import type { DegreeCache } from '../graph/degree-cache.js';
+import { NO_DEGREE_VERDICTS } from '../source-test/usability.js';
+import type { SourceAccess } from '../investigations/source-access.js';
+import type { MappingModel } from '../mapping/model.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -287,5 +293,45 @@ describe('exports and evidence of a person a relationship type is hidden from, o
     // the rig's investigations belong to the local person, so both policies restrict that person and the capture's own
     expect(await captured(HIDDEN_LINKS)).not.toMatch(/4182|madeCount/);
     expect(await captured({})).toContain('4182');
+  });
+});
+
+/** A coverage service that holds a preview of nine relationships for every entity, kept under a version the person still has. */
+function coverageWithKeptPreviews(mapping: MappingModel, access: SourceAccess) {
+  const store = { getForCoverage: () => ({ total: { value: 9, quality: 'exact' as const, scope: 'degree' } }) } as unknown as DegreeCache;
+  return createCoverageService({ mapping, access, verdicts: NO_DEGREE_VERDICTS, audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined }, cache: { store, versionOf: () => Promise.resolve('v1') } });
+}
+
+describe('what is not yet retrieved, for a person a type is hidden from', () => {
+  it.each([['a view as JSON', view('json')], ['a view as CSV', view('csv')], ['a table', table('property:widgetId')]])('is unknown, with no number, in %s', async (_name, body) => {
+    const { file } = await countedExport(HIDDEN_LINKS, body);
+    expect(file).toContain('more not yet retrieved (1 entity not yet counted)');
+    expect(file).not.toMatch(/\d not yet retrieved/);
+  });
+
+  it('is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept', async () => {
+    const read = async (hidden: Hidden) => {
+      const rig = await counted(hidden);
+      const policy = restrictingPolicy({ [principalFixture.id]: hidden });
+      const logger = { warn: () => undefined };
+      const access = createSourceAccess({ mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger });
+      const readRefs = createReadRefsService({ gate: rig.gate, access, audit: { record: () => Promise.resolve() }, logger });
+      const shownReader = createShownReader({ readRefs, coverage: coverageWithKeptPreviews(rig.mapping, access) });
+      const { id } = await rig.open();
+      const stored = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json());
+      const investigations = { read: () => Promise.resolve(stored) };
+      const call = { principal: principalFixture, traceId: 't', signal: new AbortController().signal };
+      const scope = { investigationId: id, sourceId: 'demo', mask: false };
+      const refs = { entities: [el('widget', 'W-1')], edges: [], aggregates: [], derived: [] };
+      const capture = createCaptureReader({ shownReader, investigations, access, databaseOf: sourceDatabaseOf(rig.mapping.sources), clock: Date.now, policyVersion: async () => (await access.requireView({ traceId: 't', principal: principalFixture, sourceId: 'demo' })).policyVersion, sourceIdentityHash: sourceIdentityOf(rig.mapping.sources), ...call });
+      const captured = (await capture(scope, refs)).reading;
+      const summarized = await createElementsReader({ shownReader, investigations, access, ...call })(scope, refs);
+      await rig.stop();
+      return [captured, summarized].map(({ notRetrieved, uncounted }) => ({ notRetrieved, uncounted }));
+    };
+    const unknown = { notRetrieved: { quality: 'unknown', scope: 'not yet retrieved' }, uncounted: 1 };
+    expect(await read(HIDDEN_LINKS)).toEqual([unknown, unknown]);
+    const kept = { notRetrieved: { value: 9, quality: 'exact', scope: 'not yet retrieved' }, uncounted: 0 };
+    expect(await read({})).toEqual([kept, kept]);
   });
 });
