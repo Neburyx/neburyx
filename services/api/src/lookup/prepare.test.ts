@@ -6,12 +6,13 @@ import type { InvestigationRow } from '../db/investigations-repository.js';
 import { contentHashOf, initialDraftDocuments } from '../investigations/draft.js';
 import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
+import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import { identityHashOf } from '../registry/identity-hash.js';
-import type { AuditEvent, AuditSink } from '../seams/seams.js';
+import type { AuditEvent, AuditSink, Seams } from '../seams/seams.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { LOCAL_IDENTITY, memoryAppStore, type MemoryAppStore } from '../testing/app-store.js';
-import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
+import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { TestExecutor } from '../testing/gate.js';
 import { LOOKUP_HOST, destinationOf, lookupFileText, makeLookupFile, removeLookupFolders } from '../testing/lookup.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
@@ -50,7 +51,7 @@ const NAME = 'Ana Distinct Value';
 const CODE = 'CODE-91357';
 const SECRET_VALUES = [NAME, CODE];
 
-const registry = (...destinations: Record<string, unknown>[]) => loadLookupConfig(makeLookupFile(lookupFileText(...destinations)), mapping);
+const registry = (of: typeof mapping, ...destinations: Record<string, unknown>[]) => loadLookupConfig(makeLookupFile(lookupFileText(...destinations)), of);
 const withThree = () => destinationOf({ fields: [
   { entityType: 'node_a', property: 'name', parameter: 'subject_name' },
   { entityType: 'node_a', property: 'code', parameter: 'subject_code' },
@@ -71,16 +72,30 @@ function seeded(over: Partial<InvestigationRow> = {}): MemoryAppStore {
 
 const NODE = plainNode(['NodeA'], { id: 'A-1', name: NAME, code: CODE, status: 'open' });
 
-async function started(options: { store?: MemoryAppStore; answer?: ReturnType<typeof entityRows>; destinations?: Record<string, unknown>[]; running?: ReturnType<typeof createLookupRunning>; hidden?: readonly string[] } = {}) {
+interface Started {
+  store?: MemoryAppStore;
+  answer?: ReturnType<typeof entityRows>;
+  destinations?: Record<string, unknown>[];
+  running?: ReturnType<typeof createLookupRunning>;
+  /** The entity types hidden from the person. */
+  hidden?: readonly string[];
+  /** A mapping and the policy of the application and its gate, for a case about what a restricted person is sent. */
+  restricted?: { readonly mapping: typeof mapping; readonly policy: Seams['policy']; readonly declaredTypesOf: DeclaredTypesOf };
+}
+
+async function started(options: Started = {}) {
+  const used = options.restricted?.mapping ?? mapping;
+  const hiding = options.hidden === undefined ? undefined : { policy: restrictingPolicy({ [ME]: { entityTypes: options.hidden } }), declaredTypesOf: () => ({ entityTypes: new Set(['node_a', 'node_b']), relationshipTypes: new Set<string>() }) };
+  const restricted = options.restricted ?? hiding;
+  const rules = restricted === undefined ? {} : { policy: restricted.policy };
+  const declared = restricted === undefined ? {} : { declaredTypesOf: restricted.declaredTypesOf };
   const lines: string[] = [];
   const events: AuditEvent[] = [];
   const audit: AuditSink = { record: (event) => { events.push(event); return Promise.resolve(); } };
   const executor = new TestExecutor(withOnlineIndexes(demo as NonNullable<typeof demo>, () => Promise.resolve(options.answer ?? entityRows(NODE))));
-  const restricted = options.hidden === undefined ? {} : { policy: restrictingPolicy({ [ME]: { entityTypes: options.hidden } }) };
-  const declared = options.hidden === undefined ? {} : { declaredTypesOf: () => ({ entityTypes: new Set(['node_a', 'node_b']), relationshipTypes: new Set<string>() }) };
-  const gate = testSourceGate(mapping, { executor, seams: { ...communitySeams(), ...restricted, audit, readAudit: audit }, ...declared }).gate;
+  const gate = testSourceGate(used, { executor, seams: { ...communitySeams(), ...rules, audit, readAudit: audit }, ...declared }).gate;
   const store = options.store ?? seeded();
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping, gate, seams: { ...communitySeams(), ...restricted, audit }, ...declared, lookup: registry(...(options.destinations ?? [withThree()])), ...(options.running === undefined ? {} : { lookupRunning: options.running }) });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping: used, gate, seams: { ...communitySeams(), ...rules, audit }, ...declared, lookup: registry(used, ...(options.destinations ?? [withThree()])), ...(options.running === undefined ? {} : { lookupRunning: options.running }) });
   return { app, store, executor, events, lines };
 }
 
@@ -225,5 +240,43 @@ describe('POST /v1/lookup/prepare for a person with a hidden type', () => {
     const [narrowed, whole] = [await prepare(await started({ hidden: ['node_b'] })), await prepare(await started())];
     expect(narrowed.statusCode).toBe(200);
     expect(lookupPrepareResponseSchema.parse(bodyOf(narrowed)).payload).toEqual(lookupPrepareResponseSchema.parse(bodyOf(whole)).payload);
+  });
+});
+
+/** `owned` is a number the customer keeps of what a record links to, hidden items included, and the destination asks for it with the rest. */
+const degreeMapping = parseMapping(
+  fileOf(
+    baseSource({
+      id: 'demo',
+      entities: [
+        { type: 'node_a', label: 'NodeA', stable_id: 'id', filterable: ['status', 'owned'], degree: [{ type: 'LINKS', direction: 'out', property: 'owned' }] },
+        { type: 'node_b', label: 'NodeB', stable_id: 'key' },
+      ],
+      relationships: [{ type: 'LINKS', from: 'node_a', to: 'node_b' }],
+    }),
+  ),
+  'neburyx.yaml',
+);
+
+describe('a lookup payload of a person a type is hidden from', () => {
+  const asked = () => destinationOf({ fields: [{ entityType: 'node_a', property: 'status', parameter: 'subject_status' }, { entityType: 'node_a', property: 'owned', parameter: 'subject_owned' }] });
+  const prepared = async (hidden: readonly string[]) => {
+    const [source] = degreeMapping.sources;
+    const rig = await started({
+      store: seeded({ sourceIdentityHash: identityHashOf(source as NonNullable<typeof source>) }),
+      answer: entityRows(plainNode(['NodeA'], { id: 'A-1', status: 'open', owned: 4182 })),
+      destinations: [asked()],
+      restricted: { mapping: degreeMapping, policy: restrictingPolicy({ [ME]: { entityTypes: hidden } }), declaredTypesOf: () => ({ entityTypes: new Set(['node_a', 'node_b']), relationshipTypes: new Set(['LINKS']) }) },
+    });
+    const response = await prepare(rig);
+    expect(response.statusCode, response.body).toBe(200);
+    return lookupPrepareResponseSchema.parse(bodyOf(response));
+  };
+
+  it('holds no precomputed degree, which is listed as not sent, where a person nothing is hidden from is offered it', async () => {
+    const restricted = await prepared(['node_b']);
+    expect(restricted.payload).toEqual([{ parameter: 'subject_status', value: 'open' }]);
+    expect(restricted.notSent).toEqual([{ parameter: 'subject_owned', reason: 'not-available' }]);
+    expect((await prepared([])).payload).toContainEqual({ parameter: 'subject_owned', value: '4182' });
   });
 });

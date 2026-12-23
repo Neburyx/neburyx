@@ -1,3 +1,4 @@
+import { sourceLinkSegmentOf } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
@@ -89,5 +90,19 @@ describe('an entity read by a person a type is hidden from', () => {
     const { body, node } = await read({ relationshipTypes: ['OWNS'] }, counted);
     expect(keysOf(node)).not.toContain('owned');
     expect(body).not.toContain('4182');
+  });
+});
+
+describe('the source link of an entity that holds a precomputed degree, for a person a type is hidden from', () => {
+  const redirect = async (more: Record<string, unknown>) => {
+    const app = await startSearchApp({ mapping: mappingWith({ link: 'https://records.invalid/person/{id}', ...more }), declaredTypesOf: DECLARED, policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['vault'] } }), respond: record(counted) });
+    const response = await app.app.inject({ method: 'GET', url: `/v1/source-links/${encodeURIComponent(sourceLinkSegmentOf({ form: 'entity', ref: { sourceId: 'demo', entityType: 'person', stableId: 'p1' } }))}` });
+    await app.app.close();
+    return [response.statusCode, response.headers['location'], response.body];
+  };
+
+  it('redirects as for a type with no degree declaration', async () => {
+    expect(await redirect({})).toEqual(await redirect({ degree: undefined }));
+    expect((await redirect({})).slice(0, 2)).toEqual([302, 'https://records.invalid/person/p1']);
   });
 });

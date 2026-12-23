@@ -227,3 +227,65 @@ describe('exports of a derived reference that its read leaves out', () => {
     await rig.stop();
   });
 });
+
+/** `madeCount` is a number the customer keeps of what a widget was made from, hidden relationships included. */
+const DEGREE = { degree: [{ type: 'MADE_FROM', direction: 'out', property: 'madeCount' }], filterable: ['madeCount'] };
+const counted = (hidden: Hidden) => startExportRig({ policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }), declaredTypesOf, widgetMapping: DEGREE, widgetProps: () => ({ madeCount: 4182 }) });
+
+/** The file of one export of a widget, or the refusal of it. */
+async function countedExport(hidden: Hidden, body: Readonly<Record<string, unknown>> & { readonly format: 'json' | 'csv' }) {
+  const rig = await counted(hidden);
+  const investigation = await rig.open();
+  const response = await rig.create(investigation.id, body);
+  let answer: { readonly file?: string; readonly status: number; readonly code?: unknown };
+  if (response.statusCode >= 400) answer = { status: response.statusCode, code: errorResponseSchema.parse(response.json()).error.code };
+  else {
+    const created = createExportResponseSchema.parse(response.json());
+    if (!('id' in created)) throw new Error('the export left no file');
+    // a table's CSV file is the text itself, where a view's is a ZIP of them
+    answer = { status: response.statusCode, file: textOf(body['kind'] === 'view' ? body.format : 'json', (await rig.download(created.id)).rawPayload) };
+  }
+  await rig.stop();
+  return answer;
+}
+
+const table = (column: string) => ({ kind: 'table-csv', format: 'csv' as const, tab: 'entities', columns: ['entity', column], rows: [el('widget', 'W-1')] });
+const view = (format: 'json' | 'csv') => ({ kind: 'view', format, entities: [el('widget', 'W-1')], edges: [] });
+const HIDDEN_LINKS = { relationshipTypes: ['MADE_FROM'] };
+
+describe('exports and evidence of a person a relationship type is hidden from, of a widget that holds a precomputed degree', () => {
+  it.each(['json', 'csv'] as const)('writes nothing of it into a %s export of a view', async (format) => {
+    const [restricted, free] = [await countedExport(HIDDEN_LINKS, view(format)), await countedExport({}, view(format))];
+    expect(restricted.status).toBe(201);
+    expect(restricted.file).not.toMatch(/4182|madeCount/);
+    expect(free.file).toContain('4182');
+  });
+
+  it('refuses a table column named after it as one no type has, and writes a table without it', async () => {
+    const [named, unheard, free] = [await countedExport(HIDDEN_LINKS, table('property:madeCount')), await countedExport(HIDDEN_LINKS, table('property:unheardOf')), await countedExport({}, table('property:madeCount'))];
+    expect(named).toEqual(unheard);
+    expect(named.status).toBe(400);
+    expect(free.file).toContain('4182');
+    expect((await countedExport(HIDDEN_LINKS, table('property:widgetId'))).file).not.toContain('4182');
+  });
+
+  it('captures nothing of it as evidence', async () => {
+    const captured = async (hidden: Hidden) => {
+      const rig = await counted(hidden);
+      const policy = restrictingPolicy({ [principalFixture.id]: hidden });
+      const logger = { warn: () => undefined };
+      const access = createSourceAccess({ mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger });
+      const readRefs = createReadRefsService({ gate: rig.gate, access, audit: { record: () => Promise.resolve() }, logger });
+      const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) };
+      const { id } = await rig.open();
+      const stored = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json());
+      const capture = createCaptureReader({ shownReader: createShownReader({ readRefs, coverage }), investigations: { read: () => Promise.resolve(stored) }, access, databaseOf: sourceDatabaseOf(rig.mapping.sources), clock: Date.now, policyVersion: async () => (await access.requireView({ traceId: 't', principal: principalFixture, sourceId: 'demo' })).policyVersion, sourceIdentityHash: sourceIdentityOf(rig.mapping.sources), principal: principalFixture, traceId: 't', signal: new AbortController().signal });
+      const read = await capture({ investigationId: id, sourceId: 'demo', mask: false }, { entities: [el('widget', 'W-1')], edges: [], aggregates: [], derived: [] });
+      await rig.stop();
+      return JSON.stringify(read);
+    };
+    // the rig's investigations belong to the local person, so both policies restrict that person and the capture's own
+    expect(await captured(HIDDEN_LINKS)).not.toMatch(/4182|madeCount/);
+    expect(await captured({})).toContain('4182');
+  });
+});
