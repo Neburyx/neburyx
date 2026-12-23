@@ -173,6 +173,30 @@ describe('a saved run by a person a type is hidden from, with a condition on a p
   });
 });
 
+describe('the heavy-operation stop of a pattern run by a person a type is hidden from', () => {
+  const declaredTypesOf = () => ({ entityTypes: new Set(['maker', 'tool', 'shop', 'handle']), relationshipTypes: new Set(PATTERN_RELATIONSHIPS.map((row) => row.type)) });
+
+  async function probed(matches: number) {
+    const answer = (call: ExecuteCall): Promise<ExecuteOutcome> => (call.templateId === 'pattern-count' ? Promise.resolve({ status: 'rows', rows: [{ matches, bounded: false, stopListed: false, supernodes: 0 }] }) : answerRows(call));
+    const free = await started({ answer });
+    const id = await saved(free, { kind: 'definition', definition: DEFINITION });
+    const owner = (await free.store.localPrincipal()).id;
+    const restricted = await started({ answer, sharing: free.store, declaredTypesOf, policy: restrictingPolicy({ [owner]: { entityTypes: ['handle'] } }) });
+    const response = await post(restricted, id, { anchor: ANCHOR });
+    const reads = restricted.executor.calls.map((call) => call.templateId).filter((templateId) => templateId.startsWith('pattern'));
+    await Promise.all([free.app.close(), restricted.app.close()]);
+    return { answer: response.json() as { status?: string; estimate?: unknown }, reads };
+  }
+
+  it('runs at the threshold of permitted matches and stops at one more', async () => {
+    const at = await probed(500);
+    expect([at.answer.status, at.reads]).toEqual(['ok', ['pattern-count', 'pattern']]);
+    const over = await probed(501);
+    expect(over.answer).toMatchObject({ status: 'heavy', estimate: { value: 500, quality: 'lowerBound' } });
+    expect(over.reads).toEqual(['pattern-count']);
+  });
+});
+
 describe('an idempotent saved run', () => {
   it('answers the first answer again for the same key and body, with the replay header, reads once and records one run', async () => {
     const context = await started();

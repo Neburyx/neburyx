@@ -94,6 +94,38 @@ describe('linked entities and shared attributes for a person a type is hidden fr
   });
 });
 
+describe('the heavy-operation stop of a person a type is hidden from', () => {
+  /** A count probe that answers `matches`, or fails, and a run that finds no anchor. */
+  async function probed(matches: number | 'fails') {
+    const respond = (call: ExecuteCall): Promise<ExecuteOutcome> => {
+      if (!call.templateId.endsWith('-count')) return Promise.resolve({ status: 'rows', rows: [] });
+      if (matches === 'fails') return Promise.resolve({ status: 'unavailable', reason: 'unreachable' });
+      return Promise.resolve({ status: 'rows', rows: [{ matches, frontierBounded: false, supernodeSkipped: false, anchorBounded: false, skipped: false }] });
+    };
+    const app = await startSearchApp({ mapping, declaredTypesOf: DECLARED, policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['vault'] } }), respond });
+    const run = async (id: string, params: Record<string, unknown>) => (await app.app.inject({ method: 'POST', url: `/v1/templates/${id}/run`, headers: { 'idempotency-key': `a-key-of-a-test-run-${id}` }, payload: { sourceId: 'demo', params: { ref: { entityType: 'person', stableId: 'p1' }, ...params } } })).json() as { status?: string; estimate?: unknown; threshold?: number; error?: { code: string } };
+    const statements = () => app.executor.calls.map((call) => call.templateId).filter((templateId) => templateId.startsWith('linked-entities') || templateId.startsWith('shared-attribute'));
+    return { ...app, run, statements };
+  }
+
+  it.each([['linked-entities', LINKED], ['shared-attribute', SHARED]] as const)('runs a %s read at the threshold of permitted matches and stops it at one more', async (id, params) => {
+    const at = await probed(500);
+    expect((await at.run(id, params)).status).not.toBe('heavy');
+    expect(at.statements()).toEqual([`${id}-count`, id]);
+    const over = await probed(501);
+    expect(await over.run(id, params)).toMatchObject({ status: 'heavy', threshold: 500, estimate: { value: 500, quality: 'lowerBound' } });
+    expect(over.statements()).toEqual([`${id}-count`]);
+    await Promise.all([at.app.close(), over.app.close()]);
+  });
+
+  it.each([['linked-entities', LINKED], ['shared-attribute', SHARED]] as const)('ends a %s request whose probe fails, with no run', async (id, params) => {
+    const failed = await probed('fails');
+    expect((await failed.run(id, params)).error?.code).toBe('SOURCE_UNAVAILABLE');
+    expect(failed.statements()).toEqual([`${id}-count`]);
+    await failed.app.close();
+  });
+});
+
 /** `ownerTally` is where the customer keeps what an item is owned by, hidden items included, and the derived rule stops on it too. */
 const degreeStopMapping = hiddenMapping({
   entities: [

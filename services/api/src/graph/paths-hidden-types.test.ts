@@ -49,6 +49,17 @@ describe('shortest paths for a person a type is hidden from', () => {
     await restricted.app.close();
   });
 
+  it.each([[250, 250], [251, 250]])('searches at the threshold of permitted relationships at the two ends and stops at one more (%i + %i)', async (fromDegree, toDegree) => {
+    const app = await startSearchApp({ mapping, declaredTypesOf: DECLARED, policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['vault'] } }), respond: (call) => Promise.resolve(call.templateId === 'shortest-paths-count' ? { status: 'rows', rows: [{ toFound: true, fromDegree, toDegree }] } : { status: 'rows', rows: [] }) });
+    const response = await app.app.inject({ method: 'POST', url: '/v1/graph/paths', payload: { sourceId: 'demo', from: { entityType: 'person', stableId: 'p1' }, to: { entityType: 'person', stableId: 'p2' }, relTypes: ['KNOWS', 'OWNS'], maxHops: 3, limit: 5 } });
+    const run = app.executor.calls.some((call) => call.templateId === 'shortest-paths');
+    if (fromDegree + toDegree > 500) {
+      expect(response.json()).toMatchObject({ status: 'heavy', estimate: { value: 500, quality: 'lowerBound' } });
+      expect(run).toBe(false);
+    } else expect(run).toBe(true);
+    await app.app.close();
+  });
+
   it('writes no condition for a person nothing is hidden from', async () => {
     const free = await rig({});
     expect((await free.find()).statusCode).toBe(200);

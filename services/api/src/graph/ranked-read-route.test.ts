@@ -6,9 +6,11 @@ import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { EXPAND_NEIGHBORS_ID } from '../gate/templates/expand-neighbors.js';
 import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
+import type { MappingModel } from '../mapping/model.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { AuditEvent, Seams } from '../seams/seams.js';
-import { memoryAppStore } from '../testing/app-store.js';
+import { LOCAL_IDENTITY, memoryAppStore } from '../testing/app-store.js';
+import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { entityRows } from '../testing/entity-fixtures.js';
 import { TestExecutor } from '../testing/gate.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
@@ -43,27 +45,33 @@ const degreesOf = (linked: number, seen: number): ExecuteOutcome => ({ status: '
 interface Options {
   readonly degrees?: ExecuteOutcome;
   readonly refusalEventFails?: boolean;
+  readonly mapping?: MappingModel;
+  /** A relationship type hidden from the person. */
+  readonly hidden?: string;
 }
 
 async function started(options: Options = {}) {
-  const [source] = mapping.sources;
+  const used = options.mapping ?? mapping;
+  const [source] = used.sources;
   if (source === undefined) throw new Error('the mapping has no source');
   const answer = (call: ExecuteCall): Promise<ExecuteOutcome> => {
     if (call.templateId === 'entity-load') return Promise.resolve(entityRows(plainNode(['Hub'], { hubId: 'H-1' })));
-    if (call.templateId === 'degree-preview-cheap') return Promise.resolve(options.degrees ?? degreesOf(10, 10));
+    if (call.templateId.startsWith('degree-preview')) return Promise.resolve(options.degrees ?? degreesOf(10, 10));
     return Promise.resolve({ status: 'rows', rows: pageRows });
   };
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), answer));
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
+  const { hidden } = options;
   const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
-    policy: defaults.policy,
+    policy: hidden === undefined ? defaults.policy : restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { relationshipTypes: [hidden] } }),
     coordinator: defaults.coordinator,
     audit: { record: (event) => (events.push(event), Promise.resolve()) },
     readAudit: { record: (event) => (options.refusalEventFails === true && event.result === 'refused' && event.resourceType === 'ranked-read-too-costly' ? Promise.reject(new Error('the store is down')) : (events.push(event), Promise.resolve())) },
   };
-  const parts = testSourceGate(mapping, { executor, seams });
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, degreeVerdicts: { isCheap: () => true, revisionOf: () => 0 } });
+  const declaredTypesOf = () => ({ entityTypes: new Set(['hub', 'leaf']), relationshipTypes: new Set(['LINKED', 'SEEN', 'NEAR']) });
+  const parts = testSourceGate(used, { executor, seams, declaredTypesOf });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping: used, gate: parts.gate, seams, declaredTypesOf, degreeVerdicts: { isCheap: () => true, revisionOf: () => 0 } });
   return { app, executor, events };
 }
 
@@ -169,5 +177,59 @@ describe('a ranking over a node with too many relationships', () => {
     expect(response.statusCode).toBe(503);
     expect(errorBodySchema.parse(response.json()).error.code).toBe('AUDIT_UNAVAILABLE');
     await app.close();
+  });
+});
+
+/** `SEEN` is hidden from the person, and holds far more than the bound of 100: what it holds must never add to their sum. */
+const bounded = parseMapping(
+  fileOf(
+    sourceOf({
+      relationships: [
+        { type: 'LINKED', from: 'hub', to: 'leaf', stable_id: 'relId', observed_at: 'seenAt', filterable: ['score'], sortable: ['points'] },
+        { type: 'SEEN', from: 'hub', to: 'leaf' },
+        { type: 'NEAR', from: 'hub', to: 'leaf' },
+      ],
+      budgets: { ranked_read_max_neighbors: 100 },
+    }),
+  ),
+  'neburyx.yaml',
+);
+
+describe('a ranking by a person a relationship type is hidden from', () => {
+  /** The columns of the bounded count of the two permitted pairs, in the order of the mapping. */
+  const permitted = (linked: number, near: number): ExecuteOutcome => degreesOf(linked, near);
+  const restricted = (degrees: ExecuteOutcome, extra: Partial<Options> = {}) => started({ mapping: bounded, hidden: 'SEEN', degrees, ...extra });
+
+  it.each([[99, 0], [100, 0], [60, 40]])('runs under the read budget at %i + %i permitted relationships, with a bound of 100', async (linked, near) => {
+    const { app, executor } = await restricted(permitted(linked, near));
+    expect((await post(app, request())).statusCode).toBe(200);
+    expect(executor.calls.map((call) => call.templateId).filter((id) => id.startsWith('degree-preview'))).toEqual(['degree-preview-bounded']);
+    expect(expandCalls(executor)).toHaveLength(1);
+    expect(executor.calls.map((call) => call.cypher).join('\n')).not.toContain('SEEN');
+    await app.close();
+  });
+
+  it.each([
+    ['narrow-relationship-types', 101, 0],
+    ['narrow-relationship-types', 70, 70],
+    ['unranked-expand', 101, 101],
+  ])('is refused with the offer %s at %i + %i permitted relationships', async (offer, linked, near) => {
+    const { app, executor } = await restricted(permitted(linked, near));
+    const response = await post(app, request());
+    expect(response.statusCode).toBe(422);
+    expect(errorBodySchema.parse(response.json()).error).toMatchObject({ code: 'QUERY_BUDGET_EXCEEDED', details: { reason: 'ranked-read-too-costly', offer } });
+    expect(expandCalls(executor)).toHaveLength(0);
+    await app.close();
+  });
+
+  it('runs under the read budget when the degree read fails, and ends when its event cannot be stored', async () => {
+    const failed = await restricted({ status: 'unavailable', reason: 'unreachable' });
+    expect((await post(failed.app, request())).statusCode).toBe(200);
+    expect(expandCalls(failed.executor)).toHaveLength(1);
+    const unstored = await restricted(permitted(101, 0), { refusalEventFails: true });
+    const response = await post(unstored.app, request());
+    expect([response.statusCode, errorBodySchema.parse(response.json()).error.code]).toEqual([503, 'AUDIT_UNAVAILABLE']);
+    await failed.app.close();
+    await unstored.app.close();
   });
 });
