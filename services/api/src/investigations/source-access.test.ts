@@ -231,7 +231,8 @@ describe('asking the policy first without replacing the gate', () => {
       return sourceId === 'open';
     });
     expect((await parts.post(request('open'))).statusCode).toBe(201);
-    expect(readsAtAsk, 'the service, the entity reader and the gate each ask, all before the read').toEqual([0, 0, 0]);
+    expect(readsAtAsk.slice(0, 3), 'the service, the entity reader and the gate each ask, all before the read').toEqual([0, 0, 0]);
+    expect(readsAtAsk, 'and the service asks once more before it keeps anything').toHaveLength(4);
     expect(entityCalls(parts.executor.calls)).toHaveLength(1);
     await parts.app.close();
   });

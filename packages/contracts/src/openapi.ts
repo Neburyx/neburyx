@@ -1055,6 +1055,7 @@ export function buildOpenApiDocument(
             '201': { description: 'A new investigation and its draft', headers: { ETag: { description: "The investigation's version as a strong tag", schema: { type: 'string' } } }, content: jsonBody('OpenInvestigationResponse') },
             '400': { description: 'The body or the query is not valid, the entity type is not in the mapping, or the entity names another source than the request', content: jsonBody('ErrorResponse') },
             '404': { description: 'No configured source has this id, the person may not read it (one answer for these), or the source holds no such entity', content: jsonBody('ErrorResponse') },
+            '409': { description: 'CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again', content: jsonBody('ErrorResponse') },
             '415': { description: 'The body is not JSON', content: jsonBody('ErrorResponse') },
             '429': { description: 'Too many requests from this person to this source in the last minute: nothing was read; details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait', headers: RETRY_AFTER_HEADER, content: jsonBody('ErrorResponse') },
             '500': { description: 'The investigation could not be written', content: jsonBody('ErrorResponse') },

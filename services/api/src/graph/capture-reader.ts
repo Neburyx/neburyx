@@ -32,6 +32,9 @@ interface CaptureReaderDeps {
 
 const readOf = (entry: ReadLogEntry): CapturedRead => ({ templateId: entry.templateId, templateVersion: entry.templateVersion, templateSha256: entry.templateSha256, params: entry.params, completedAt: entry.completedAt, partial: entry.partial });
 
+/** A read of the reading that found the person's view or masking changed, under whatever policy version. */
+const isViewChange = (error: unknown): boolean => error instanceof AppError && error.code === 'CONFLICT' && (error.details as { readonly reason?: string } | undefined)?.reason === 'read-access-changed';
+
 export const sourceDatabaseOf = (sources: readonly SourceModel[]) => (sourceId: string): string | undefined => sources.find((source) => source.id === sourceId)?.database;
 
 /**
@@ -66,7 +69,7 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
       });
     } catch (error) {
       // the binding is judged first here too: a read refused because the decision changed under the capture is a changed binding
-      if (!(error instanceof RequestCancelled) && (await deps.policyVersion(scope.sourceId).catch(() => undefined)) !== policyVersion) throw new AppError('CONFLICT', { reason: 'pack-binding-changed' });
+      if (!(error instanceof RequestCancelled) && (isViewChange(error) || (await deps.policyVersion(scope.sourceId).catch(() => undefined)) !== policyVersion)) throw new AppError('CONFLICT', { reason: 'pack-binding-changed' });
       if (error instanceof ReadLogFull) {
         throw new AppError('INVALID_REQUEST', { reason: 'pack-too-large', maxEntities: DEFAULT_SHOWN_LIMITS.maxEntities, maxRelationships: DEFAULT_SHOWN_LIMITS.maxRelationships, maxAggregates: DEFAULT_SHOWN_LIMITS.maxAggregates, exceeded: 'aggregates' });
       }

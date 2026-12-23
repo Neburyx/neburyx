@@ -7,7 +7,7 @@ export interface HeaderFacts {
   readonly notRetrieved: Count;
   readonly uncounted: number;
   readonly maskedFields: number;
-  /** Whether the request asked for masking. */
+  /** Whether the file was read with masking on. */
   readonly requested: boolean;
   readonly omitted: boolean;
   /** The line a table export adds: the tab and how many rows the file lists. */

@@ -1,12 +1,14 @@
 import { COVERAGE_SCOPE, type CoverageEntity, type CoverageResponse } from '@neburyx/contracts';
 import { recordDelivery } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
+import { viewChanged } from '../gate/planned-from.js';
 import { degreePreviewBoundedTemplate } from '../gate/templates/degree-preview.js';
+import type { PlannedFrom } from '../gate/types.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { AuditSink, Principal } from '../seams/seams.js';
 import type { DegreeVerdicts } from '../source-test/usability.js';
 import { notRetrievedOf, uncountedOf } from './coverage-sum.js';
-import type { CacheVersionOf, DegreeCache } from './degree-cache.js';
+import type { DegreeCache } from './degree-cache.js';
 
 export interface CoverageCall {
   readonly traceId: string;
@@ -16,6 +18,8 @@ export interface CoverageCall {
   readonly entities: readonly CoverageEntity[];
   /** False when the caller has already counted the request it is part of. */
   readonly countRate?: boolean;
+  /** The view a caller planned from: a decision that no longer answers as it did for it throws `CONFLICT`. */
+  readonly plannedFrom?: PlannedFrom;
 }
 
 export interface CoverageService {
@@ -27,7 +31,7 @@ interface CoverageDeps {
   readonly verdicts: DegreeVerdicts;
   readonly audit: AuditSink;
   readonly logger: { warn(fields: object, message: string): void };
-  readonly cache?: { readonly store: DegreeCache; readonly versionOf: CacheVersionOf };
+  readonly cache?: { readonly store: DegreeCache };
 }
 
 export function createCoverageService(deps: CoverageDeps): CoverageService {
@@ -35,7 +39,9 @@ export function createCoverageService(deps: CoverageDeps): CoverageService {
     async coverage(call) {
       if (call.entities.some((entity) => entity.ref.sourceId !== call.sourceId)) throw new AppError('SOURCE_MISMATCH');
       if (new Set(call.entities.map((entity) => `${entity.ref.entityType}\u0000${entity.ref.stableId}`)).size !== call.entities.length) throw new AppError('INVALID_REQUEST');
-      const { view } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: degreePreviewBoundedTemplate.auditAction, ...(call.countRate === false ? {} : { rate: 'count' as const }) });
+      const { policyVersion, view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: degreePreviewBoundedTemplate.auditAction, ...(call.countRate === false ? {} : { rate: 'count' as const }) });
+      const mask = masksValues(call.mask);
+      if (call.plannedFrom !== undefined && viewChanged(call.plannedFrom, { restriction: view.restriction, mask })) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
       const { source } = view;
       if (call.entities.some((entity) => !source.entities.some((known) => known.type === entity.ref.entityType))) throw new AppError('NOT_FOUND');
       // a count made from whole previews includes what is hidden from this person, and one kept from before the restriction still does
@@ -45,11 +51,10 @@ export function createCoverageService(deps: CoverageDeps): CoverageService {
       }
       const cache = deps.cache;
       const revision = deps.verdicts.revisionOf(call.sourceId);
-      const policyVersion = await cache?.versionOf(call.principal, call.sourceId);
       const parts = call.entities.map((entity) => ({
         loadedRelationships: entity.loadedRelationships,
         loadedQuality: entity.loadedQuality,
-        preview: policyVersion === undefined ? undefined : cache?.store.getForCoverage({ sourceId: call.sourceId, configHash: source.configHash, principalId: call.principal.id, role: call.principal.role, policyVersion, entityType: entity.ref.entityType, stableId: entity.ref.stableId, mask: call.mask, verdictRevision: revision }),
+        preview: cache?.store.getForCoverage({ sourceId: call.sourceId, configHash: source.configHash, principalId: call.principal.id, role: call.principal.role, policyVersion, entityType: entity.ref.entityType, stableId: entity.ref.stableId, mask, verdictRevision: revision }),
       }));
       const response = { notRetrieved: notRetrievedOf(parts), uncounted: uncountedOf(parts) };
       await recordRead(deps, call);

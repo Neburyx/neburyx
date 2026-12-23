@@ -5,6 +5,7 @@ import { AdapterError } from '../sources/errors.js';
 import { COMMUNITY_POLICY_VERSION, type AuditDetail, type PolicyDecision } from '@neburyx/contracts';
 import { sourceDecisionOf } from '../identity/source-decision.js';
 import { restrictionKeyOf, restrictionOf, type Restriction } from '../mapping/narrow.js';
+import { viewChanged } from './planned-from.js';
 import { isRevealed } from '../masking/reveal-permit.js';
 import { personOfRead } from '../seams/work-person.js';
 import { readAuditOf, type AuditEvent, type ReadRole } from '../seams/seams.js';
@@ -70,9 +71,7 @@ function restrictionFor(deps: GateDeps, request: InternalRequest, system: boolea
 /** A source refused altogether is left to the authorize stage, which answers it as one that is not there. */
 function refuseAnotherView(request: GateRequest, context: GateContext): void {
   if (request.plannedFrom === undefined || context.refused === true) return;
-  const { restriction, mask } = request.plannedFrom;
-  const remasked = mask !== undefined && mask !== context.mask;
-  if (remasked || restrictionKeyOf(restriction) !== restrictionKeyOf(context.restriction)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+  if (viewChanged(request.plannedFrom, context)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
 }
 
 async function resolveContext(deps: GateDeps, request: InternalRequest, system: boolean, role: ReadRole): Promise<GateContext> {

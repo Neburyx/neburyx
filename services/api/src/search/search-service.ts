@@ -16,7 +16,7 @@ import { SEARCH_PREFIX_ID } from '../gate/templates/search-prefix.js';
 import { SEARCH_RELATED_ID } from '../gate/templates/search-related.js';
 import { RELATED_CONTEXT_ID } from '../gate/templates/related-context.js';
 import type { SourceView } from '../gate/source-view.js';
-import { restrictionKeyOf } from '../mapping/narrow.js';
+import { viewChanged } from '../gate/planned-from.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { Gate, GatePage, GateRequest, IndexReader, IndexReadFailure, IndexSnapshot, PlannedFrom } from '../gate/types.js';
 import { isKeyed, type SourceModel } from '../mapping/model.js';
@@ -325,7 +325,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly access
   const startsWithMore = async (request: SearchMoreRequest, view: SourceView, planned: PlannedFrom): Promise<StartsWithMoreResult> => {
     const { source } = view;
     if (request.group !== 'startsWith') throw new AppError('INVALID_REQUEST');
-    if (request.mask || request.property !== undefined || (request.exactRefs ?? []).length > 0 || !typeaheadTextSchema.safeParse(request.text).success) throw new AppError('INVALID_REQUEST');
+    if (planned.mask === true || request.property !== undefined || (request.exactRefs ?? []).length > 0 || !typeaheadTextSchema.safeParse(request.text).success) throw new AppError('INVALID_REQUEST');
     if ((request.entityTypes ?? []).some((type) => !source.entities.some((entity) => entity.type === type))) throw new AppError('INVALID_REQUEST');
     const candidates = candidatesOf(source, 'exact', false);
     const snapshot = await readOrFail(candidates.length > 0 ? deps.indexes : undefined, request, view);
@@ -341,7 +341,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly access
         params: { text: request.text, targets },
         limit: Math.min(SEARCH_GROUP_CAP, source.budgets.maxPage),
         cursor: request.cursor,
-        mask: false,
+        mask: request.mask,
         ...(request.signal === undefined ? {} : { signal: request.signal }),
         plannedFrom: planned,
         ...(snapshot === undefined ? {} : { indexes: snapshot }),
@@ -377,7 +377,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly access
     const planned = { restriction: view.restriction, mask: masksValues(request.mask) };
     const holdToView = async (): Promise<void> => {
       const now = await deps.access.requireView(asked);
-      if (restrictionKeyOf(now.view.restriction) !== restrictionKeyOf(planned.restriction) || now.masksValues(request.mask) !== planned.mask) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+      if (viewChanged(planned, { restriction: now.view.restriction, mask: now.masksValues(request.mask) })) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
     };
     let answer: T;
     try {
@@ -405,14 +405,16 @@ export function createSearchService(deps: { readonly gate: Gate; readonly access
       const typeOn = (type: string): boolean => types.length === 0 || types.includes(type);
       const narrowedScope = request.narrowed === true || request.property !== undefined;
       if (narrowedScope && (typeahead || modes.length !== 1)) throw new AppError('INVALID_REQUEST');
+      // what is searched follows the masking the read will have, which the request alone does not tell; the gate is still asked with what the request says
+      const masked = planned.mask === true;
       const askedStartsWith = request.startsWith === true;
-      if (askedStartsWith && (typeahead || request.mask || narrowedScope || !typeaheadTextSchema.safeParse(request.text).success)) throw new AppError('INVALID_REQUEST');
+      if (askedStartsWith && (typeahead || masked || narrowedScope || !typeaheadTextSchema.safeParse(request.text).success)) throw new AppError('INVALID_REQUEST');
       const [onlyMode] = modes;
       if (request.property !== undefined && onlyMode !== 'exact' && onlyMode !== 'related') throw new AppError('INVALID_REQUEST');
       const narrowTo = (candidates: Candidate[], group: 'exact' | 'related'): Candidate[] => (request.property === undefined || onlyMode !== group ? candidates : onlyProperty(candidates, request.property));
-      const exactCandidates = narrowTo(candidatesOf(source, 'exact', request.mask), 'exact');
+      const exactCandidates = narrowTo(candidatesOf(source, 'exact', masked), 'exact');
       // the related group belongs to the Search results page: a type-ahead request does not read it
-      const relatedCandidates = request.typeahead === true ? [] : narrowTo(candidatesOf(source, 'related', request.mask), 'related');
+      const relatedCandidates = request.typeahead === true ? [] : narrowTo(candidatesOf(source, 'related', masked), 'related');
       // a property that is on no list of the group for the types searched (or is personal data while masked) is refused before any read, whatever the reason
       if (request.property !== undefined && (onlyMode === 'exact' ? exactCandidates : relatedCandidates).every((candidate) => !typeOn(candidate.type))) throw new AppError('INVALID_REQUEST');
       // the schema is read once for the request, fresh, when there is a property to search; it is a system read and not a group's read
@@ -599,8 +601,8 @@ export function createSearchService(deps: { readonly gate: Gate; readonly access
       // the page is planned as the first page was, from a fresh read of the schema: the same masking, the same properties and the same forms, so its parameters are the ones the cursor is bound to
       if (request.property !== undefined && group !== 'exact' && group !== 'related') throw new AppError('INVALID_REQUEST');
       const narrowTo = (candidates: Candidate[]): Candidate[] => (request.property === undefined ? candidates : onlyProperty(candidates, request.property));
-      const exactCandidates = group === 'exact' ? narrowTo(candidatesOf(source, 'exact', request.mask)) : [];
-      const relatedCandidates = group === 'related' ? narrowTo(candidatesOf(source, 'related', request.mask)) : [];
+      const exactCandidates = group === 'exact' ? narrowTo(candidatesOf(source, 'exact', planned.mask === true)) : [];
+      const relatedCandidates = group === 'related' ? narrowTo(candidatesOf(source, 'related', planned.mask === true)) : [];
       if (request.property !== undefined && [...exactCandidates, ...relatedCandidates].every((candidate) => !typeOn(candidate.type))) throw new AppError('INVALID_REQUEST');
       const evidenceRows = group === 'evidence' ? evidenceRowsOf(source) : 0;
       const snapshot = await readOrFail(exactCandidates.length + relatedCandidates.length + evidenceRows > 0 ? deps.indexes : undefined, request, view);

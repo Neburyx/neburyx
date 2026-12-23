@@ -186,7 +186,7 @@ describe('the three limits and the number of reads of a view within them', () =>
     } as unknown as Gate;
     const readRefs = createReadRefsService({ gate, access: communityAccess(mapping), audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } });
     const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) } as never;
-    return { shown: createShownReader({ readRefs, coverage }), count: () => requests };
+    return { shown: createShownReader({ access: communityAccess(mapping), readRefs, coverage }), count: () => requests };
   }
   const entityRef = (type: string, id: string) => ({ sourceId: 'demo', entityType: type, stableId: id });
 
@@ -219,7 +219,7 @@ describe('the three limits and the number of reads of a view within them', () =>
     const gate = { run: () => Promise.reject(new Error('unused')), fileQuery: () => Promise.reject(new Error('unused')), runMany: (batch: readonly unknown[]) => ((requests += batch.length), Promise.resolve(batch.map(() => ({ items: [], hasMore: false })))) } as unknown as Gate;
     const readRefs = createReadRefsService({ gate, access: communityAccess(worst), audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } });
     const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) } as never;
-    const shown = createShownReader({ readRefs, coverage });
+    const shown = createShownReader({ access: communityAccess(worst), readRefs, coverage });
     const entities = many.map((type, i) => entityRef(type, `E-${i}`));
     const edges = many.map((type, i) => ({ sourceId: 'demo', type: `REL_${type}`, from: type, to: many[(i + 1) % many.length] ?? type, stableId: `L-${i}` }));
     const aggregates = Array.from({ length: 100 }, (_unused, i) => ({ sourceId: 'demo', aggregate: { type: `REL_${many[i]}`, from: entityRef(many[i] ?? 'type0', `F-${i}`), to: entityRef(many[(i + 1) % many.length] ?? 'type0', `T-${i}`) } }));

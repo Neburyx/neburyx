@@ -74,12 +74,6 @@ export async function sourceVersionOf(policy: PolicyProvider, request: SourceAut
   return decision.policyVersion;
 }
 
-/** The version a result read for a person on a source may be kept and served under: none without a decision, nor under one that restricts a type, whose reads a later decision could not be told apart from. */
-export async function cacheableVersionOf(policy: PolicyProvider, request: SourceAuthorizationRequest, declaredTypesOf?: DeclaredTypesOf): Promise<string | undefined> {
-  const decision = await sourceDecisionOf(policy, request, declaredTypesOf);
-  return decision.allowed && decision.restrictedEntityTypes.length === 0 && decision.restrictedRelationshipTypes.length === 0 ? decision.policyVersion : undefined;
-}
-
 /**
  * The decisions a list over several sources is made under. `version` is what its pages are bound to: a digest of the person's version and of each configured source they may read with its version, so that a change of any
  * of those decisions, a source gained or lost among them, is a different version. It is `none` for the Community policy alone. `versions` holds the sources the person may read; under the Community policy, whose answers

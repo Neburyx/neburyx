@@ -5,8 +5,11 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { ExportRequest } from '@neburyx/contracts';
 import { AppError, RequestCancelled } from '../errors.js';
+import type { SourceAccess } from '../investigations/source-access.js';
+import type { MappingModel } from '../mapping/model.js';
 import { exportWebRoot, startExportRig } from '../testing/export-rig.js';
 import { principalFixture } from '../testing/principal-fixture.js';
+import { wholeViewsOf } from '../testing/source-access.js';
 import { createExportService } from './export-service.js';
 import type { ShownReader } from './shown-reader.js';
 
@@ -15,7 +18,13 @@ afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 const EMPTY = { nodes: [], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, uncounted: 0, notRetrieved: { value: 0, quality: 'exact' as const, scope: 'not yet retrieved' } };
 const request: ExportRequest = { kind: 'view', format: 'json', entities: [], edges: [], aggregates: [], derived: [] };
 
-async function service(read: ShownReader['read'], audit: { record(event: { action: string; result: string }): Promise<void> } = { record: () => Promise.resolve() }, refusalAudit: { record(event: { action: string; result: string }): Promise<void> } = { record: () => Promise.resolve() }) {
+/** The views of a person nothing is hidden from, whom the policy masks when `masks`. */
+const maskingViewsOf = (mapping: MappingModel, masks: boolean): SourceAccess['requireView'] => (call) =>
+  wholeViewsOf(mapping)
+    .requireView(call)
+    .then((held) => ({ ...held, masksValues: (asked: boolean) => masks || asked }));
+
+async function service(read: ShownReader['read'], audit: { record(event: { action: string; result: string }): Promise<void> } = { record: () => Promise.resolve() }, refusalAudit: { record(event: { action: string; result: string }): Promise<void> } = { record: () => Promise.resolve() }, masks = false) {
   const rig = await startExportRig();
   const opened = await rig.open();
   const exports = createExportService({
@@ -23,7 +32,7 @@ async function service(read: ShownReader['read'], audit: { record(event: { actio
     files: rig.files,
     reader: { read },
     mapping: rig.mapping,
-    access: { require: () => Promise.resolve('none'), requireView: () => Promise.reject(new Error('no view is asked for here')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },
+    access: { require: () => Promise.resolve('none'), requireView: maskingViewsOf(rig.mapping, masks), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },
     policy: { authorizeSource: () => Promise.resolve({ allowed: true }) },
     audit,
     refusalAudit,
@@ -42,7 +51,7 @@ describe('an export whose policy version cannot be resolved', () => {
       files: rig.files,
       reader: { read: (call) => (reads.push(call), Promise.resolve(EMPTY)) },
       mapping: rig.mapping,
-      access: { require: () => Promise.resolve('none'), requireView: () => Promise.reject(new Error('no view is asked for here')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },
+      access: { require: () => Promise.resolve('none'), requireView: wholeViewsOf(rig.mapping).requireView, refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },
       policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) },
       audit: { record: () => Promise.resolve() },
       refusalAudit: { record: () => Promise.resolve() },
@@ -144,7 +153,7 @@ describe('a file made from a read in which a policy masks a property', () => {
     ['csv', true],
   ] as const)('keeps the masked value, the policy marker and the count in the stored %s file when the flag is %s', async (format, flag) => {
     const asked: unknown[] = [];
-    const { exports, rig, id } = await service((call) => (asked.push(call), Promise.resolve(policyRead())));
+    const { exports, rig, id } = await service((call) => (asked.push(call), Promise.resolve(policyRead())), undefined, undefined, true);
     await exports.create({ traceId: 't', principal: principalFixture, investigationId: id, request: { ...request, format, ...(flag === undefined ? {} : { mask: flag }) } });
     const [row] = rig.store.exports.rows;
     const bytes = await rig.files.read(row?.storageKey ?? '');

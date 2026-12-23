@@ -3,8 +3,10 @@ import { AppError, RequestCancelled } from '../errors.js';
 import { canonicalJson } from '../gate/cursor/binding.js';
 import { DEFAULT_BUDGETS } from '../gate/budgets.js';
 import type { ReadLog } from '../gate/read-log.js';
+import type { PlannedFrom } from '../gate/types.js';
 import type { CoverageService } from '../graph/coverage-service.js';
-import type { ReadRefsService } from '../graph/read-refs-service.js';
+import { READ_REFS_AUDIT_ACTION, type ReadRefsService } from '../graph/read-refs-service.js';
+import type { SourceAccess } from '../investigations/source-access.js';
 import type { Principal } from '../seams/seams.js';
 import { MAX_EXPORT_AGGREGATES, MAX_EXPORT_ENTITIES, MAX_EXPORT_RELATIONSHIPS } from './limits.js';
 
@@ -27,6 +29,8 @@ interface ShownReadCall extends ShownReference {
   readonly evidenceStates?: (state: CapturedEdgeEvidence) => void;
   /** The reason a view over a limit is refused with; absent, the export's. */
   readonly tooLargeReason?: 'export-too-large' | 'pack-too-large';
+  /** The view and the masking a caller planned from; absent, the reading takes them as it begins. */
+  readonly plannedFrom?: PlannedFrom & { readonly mask: boolean };
 }
 
 interface ShownRead {
@@ -68,6 +72,7 @@ export interface ShownReader {
 }
 
 interface Deps {
+  readonly access: Pick<SourceAccess, 'requireView'>;
   readonly readRefs: ReadRefsService;
   readonly coverage: CoverageService;
   readonly limits?: ShownReaderLimits;
@@ -113,6 +118,10 @@ function loadedCounts(nodes: readonly GraphNode[], edges: readonly GraphEdge[]):
 
 export function createShownReader(deps: Deps): ShownReader {
   const limits = deps.limits ?? DEFAULT_SHOWN_LIMITS;
+  const bindingOf = async (call: ShownReadCall): Promise<PlannedFrom & { readonly mask: boolean }> => {
+    const { view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: READ_REFS_AUDIT_ACTION });
+    return { restriction: view.restriction, mask: masksValues(call.mask === true) };
+  };
 
   return {
     async read(call) {
@@ -125,10 +134,15 @@ export function createShownReader(deps: Deps): ShownReader {
         throw new AppError('INVALID_REQUEST', { reason: call.tooLargeReason ?? 'export-too-large', maxEntities: limits.maxEntities, maxRelationships: limits.maxRelationships, maxAggregates: limits.maxAggregates, exceeded });
       }
 
+      // the whole reading is of one view and one masking: every batch and every coverage chunk is held to it, so no answer mixes two decisions
+      const plannedFrom = call.plannedFrom ?? (await bindingOf(call));
       const deadline = AbortSignal.timeout(limits.requestTimeoutMs);
       const signal = call.signal === undefined ? deadline : AbortSignal.any([call.signal, deadline]);
       const timedOut = (): AppError => new AppError('QUERY_TIMEOUT', { timeoutMs: limits.requestTimeoutMs });
+      const givenUp = (): boolean => call.signal?.aborted === true;
       const guarded = async <T>(work: () => Promise<T>): Promise<T> => {
+        // a client that has given up starts no further read
+        if (givenUp()) throw new RequestCancelled();
         if (deadline.aborted && call.signal?.aborted !== true) throw timedOut();
         try {
           return await work();
@@ -154,6 +168,7 @@ export function createShownReader(deps: Deps): ShownReader {
             principal: call.principal,
             signal,
             countRate: false,
+            plannedFrom,
             ...(call.readLog === undefined ? {} : { readLog: call.readLog }),
             ...(call.evidenceStates === undefined ? {} : { evidenceStates: call.evidenceStates }),
             request: { sourceId: call.sourceId, ...(call.mask === undefined ? {} : { mask: call.mask }), entities: parts.entities[index] ?? [], edges: parts.edges[index] ?? [], aggregates: parts.aggregates[index] ?? [], derived: parts.derived[index] ?? [] },
@@ -177,7 +192,7 @@ export function createShownReader(deps: Deps): ShownReader {
         const wanted = loadedCounts(exportable, relationships);
         const answers: Count[] = [];
         for (const chunk of chunks(wanted, limits.coverageChunk)) {
-          const answered = await guarded(() => deps.coverage.coverage({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, mask: call.mask === true, entities: chunk, countRate: false }));
+          const answered = await guarded(() => deps.coverage.coverage({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, mask: call.mask === true, entities: chunk, countRate: false, plannedFrom }));
           answers.push(answered.notRetrieved);
           uncounted += answered.uncounted;
         }

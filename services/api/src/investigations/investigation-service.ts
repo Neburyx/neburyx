@@ -2,6 +2,8 @@ import { type AuditTransaction, type ChatInvestigation, CHAT_INVESTIGATION_IDS_M
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { AppError } from '../errors.js';
+import { viewChanged } from '../gate/planned-from.js';
+import type { PlannedFrom } from '../gate/types.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
 import type { InvestigationRow, InvestigationStore, ListedInvestigation } from '../db/investigations-repository.js';
 import type { EntityReader } from '../entities/entity-reader.js';
@@ -134,13 +136,21 @@ function answerOf(investigation: Investigation, created: boolean, entity: GraphN
   return { investigation: { ...investigation, sourceState }, created: false, draft };
 }
 
+type Planned = PlannedFrom & { readonly mask: boolean };
+
+/** The view an opening is planned from, and the check that the person still has it, which throws `CONFLICT` when they do not. */
+interface HeldView {
+  readonly plannedFrom: Planned;
+  hold(): Promise<void>;
+}
+
 export function createInvestigationService(deps: InvestigationServiceDeps): InvestigationService {
-  const readEntity = (call: OpenCall) => deps.entities.read({ traceId: call.traceId, principal: call.principal, sourceId: call.request.sourceId, entityType: call.request.entity.entityType, stableId: call.request.entity.stableId, mask: call.request.mask === true, ...(call.signal === undefined ? {} : { signal: call.signal }) });
+  const readEntity = (call: OpenCall, plannedFrom: Planned) => deps.entities.read({ traceId: call.traceId, principal: call.principal, sourceId: call.request.sourceId, entityType: call.request.entity.entityType, stableId: call.request.entity.stableId, mask: call.request.mask === true, plannedFrom, ...(call.signal === undefined ? {} : { signal: call.signal }) });
 
   /** What follows the type's name in a generated title: the stable ID of a type that is not keyed, and for a keyed type the node's masked display title, so that neither the value nor its token is in a title. */
-  async function titleSubjectOf(call: OpenCall, type: EntityModel, entity: GraphNode): Promise<string> {
+  async function titleSubjectOf(call: OpenCall, type: EntityModel, entity: GraphNode, plannedFrom: Planned): Promise<string> {
     if (!isKeyed(type)) return call.request.entity.stableId;
-    return call.request.mask === true ? entity.display.title : (await deps.entities.read({ traceId: call.traceId, principal: call.principal, sourceId: call.request.sourceId, entityType: call.request.entity.entityType, stableId: call.request.entity.stableId, mask: true, ...(call.signal === undefined ? {} : { signal: call.signal }) })).display.title;
+    return call.request.mask === true ? entity.display.title : (await deps.entities.read({ traceId: call.traceId, principal: call.principal, sourceId: call.request.sourceId, entityType: call.request.entity.entityType, stableId: call.request.entity.stableId, mask: true, plannedFrom: { restriction: plannedFrom.restriction, mask: true }, ...(call.signal === undefined ? {} : { signal: call.signal }) })).display.title;
   }
 
   /** The version a draft save stores with its counts: the writer's version of the source, or a value no decision has for a writer who may not read it, whose counts are then never shown. */
@@ -153,17 +163,20 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     return { version, notes, basedOnViewId };
   }
 
-  async function create(call: OpenCall, source: SourceModel, type: EntityModel, countsPolicyVersion: string): Promise<OpenAnswer> {
+  async function create(call: OpenCall, source: SourceModel, type: EntityModel, countsPolicyVersion: string, held: HeldView): Promise<OpenAnswer> {
     const { request } = call;
-    const entity = await readEntity(call);
+    const entity = await readEntity(call, held.plannedFrom);
     const stored = deps.references.toStored(request.sourceId, request.entity.entityType, request.entity.stableId);
     const documents = initialDraftDocuments({ entityType: request.entity.entityType, stableId: stored });
+    const subject = await titleSubjectOf(call, type, entity, held.plannedFrom);
+    // asked after the last read of the source and before anything is kept or answered
+    await held.hold();
     const { row, created } = await deps.store.createInvestigation({
       id: uuidv7(),
       sourceId: request.sourceId,
       sourceIdentityHash: identityHashOf(source),
       ownerId: call.principal.id,
-      title: defaultTitle(storableOf(type.display.name ?? type.label), storableOf(await titleSubjectOf(call, type, entity)), MAX_TITLE_LENGTH),
+      title: defaultTitle(storableOf(type.display.name ?? type.label), storableOf(subject), MAX_TITLE_LENGTH),
       caseRef: request.caseRef ?? null,
       startingEntityType: request.entity.entityType,
       startingStableId: stored,
@@ -232,7 +245,17 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
   return {
     async open(call) {
       const { request } = call;
-      const { policyVersion: allowedUnder, view } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId });
+      const asked = { traceId: call.traceId, principal: call.principal, sourceId: request.sourceId };
+      const { policyVersion: allowedUnder, view, masksValues } = await deps.access.requireView(asked);
+      // every read of the source is of this view and masking, and the decision is asked once more before the answer
+      const plannedFrom = { restriction: view.restriction, mask: masksValues(request.mask === true) };
+      const held: HeldView = {
+        plannedFrom,
+        hold: async () => {
+          const now = await deps.access.requireView(asked);
+          if (viewChanged(plannedFrom, { restriction: now.view.restriction, mask: now.masksValues(request.mask === true) })) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+        },
+      };
       const source = sourceOf(deps.mapping, request);
       // for a person something is hidden from, a type they do not see is not found, hidden or undeclared alike, and nothing is looked up or read from a token for it
       const unseen = view.allowlist.hidden !== undefined && !view.allowlist.entityLabels.has(request.entity.entityType);
@@ -249,16 +272,18 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         existing = await reusable(stored);
         if (existing !== undefined) break;
       }
-      if (existing === undefined) return create(call, source, entityTypeOf(source, request), allowedUnder);
+      if (existing === undefined) return create(call, source, entityTypeOf(source, request), allowedUnder, held);
       const investigation = shown(deps.mapping, deps.references, existing);
       // an investigation whose source now points at another database is returned as it is: nothing is read from the new database under the old investigation, and the mapping that replaced the old one need not hold the type
       if (investigation.sourceState !== 'available') return { created: false, body: answerOf(investigation, false, undefined, await draftOf(existing, call.principal.id)) };
       entityTypeOf(source, request);
-      const entity = await readEntity(call);
+      const entity = await readEntity(call, plannedFrom);
       const type = entityTypeOf(source, request);
       // a generated title that held the value is shown as the masked display title once the node is loaded
-      const title = isKeyed(type) && investigation.title === (type.display.name ?? type.label) ? defaultTitle(type.display.name ?? type.label, await titleSubjectOf(call, type, entity), MAX_TITLE_LENGTH) : investigation.title;
-      return { created: false, body: answerOf({ ...investigation, title }, false, entity, await draftOf(existing, call.principal.id)) };
+      const title = isKeyed(type) && investigation.title === (type.display.name ?? type.label) ? defaultTitle(type.display.name ?? type.label, await titleSubjectOf(call, type, entity, plannedFrom), MAX_TITLE_LENGTH) : investigation.title;
+      const draft = await draftOf(existing, call.principal.id);
+      await held.hold();
+      return { created: false, body: answerOf({ ...investigation, title }, false, entity, draft) };
     },
     async list({ principal, limit = DEFAULT_INVESTIGATION_LIST_LIMIT, cursor, status, deleted = false, sourceId, text }) {
       if (status !== undefined && deleted) throw new AppError('INVALID_REQUEST');

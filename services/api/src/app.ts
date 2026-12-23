@@ -70,7 +70,7 @@ import { createCursorCodec, type CursorCodec } from './gate/cursor/codec.js';
 import { createViewService } from './investigations/view-service.js';
 import { createOwnedViewService } from './investigations/owned-view-service.js';
 import { createStoredReferences } from './investigations/stored-references.js';
-import { cacheableVersionOf, personAnswerOf, sourceVersionOf, type DeclaredTypesOf } from './identity/source-decision.js';
+import { personAnswerOf, sourceVersionOf, type DeclaredTypesOf } from './identity/source-decision.js';
 import { createSourceAccess } from './investigations/source-access.js';
 import { createRequestLimiter, type RequestLimiter } from './rate/request-limiter.js';
 import { defaultCatalog } from './gate/default-catalog.js';
@@ -824,7 +824,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return searchMoreAnswerSchema.parse(group === 'startsWith' ? await searching.moreStartsWith(asked) : await searching.more(asked));
     });
 
-    const degreeCache = options.degreeVerdicts === undefined ? undefined : { store: createDegreeCache(options.degreeCache), versionOf: (principal: Principal, sourceId: string) => cacheableVersionOf((options.seams ?? communitySeams()).policy, { principal, sourceId }, options.declaredTypesOf) };
+    const degreeCache = options.degreeVerdicts === undefined ? undefined : { store: createDegreeCache(options.degreeCache) };
     const auditSink = readAuditOf(options.seams ?? communitySeams());
     const degrees = createDegreePreviewService({ gate: options.gate, access, entities, verdicts: options.degreeVerdicts ?? NO_DEGREE_VERDICTS, ...(degreeCache === undefined ? {} : { cache: { ...degreeCache, audit: auditSink, logger: options.logger } }) });
     app.post('/v1/graph/preview-expansion', { config: { permission: 'principal' } }, async (request) => {
@@ -915,8 +915,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     });
 
     const coverage = createCoverageService({ access, verdicts: options.degreeVerdicts ?? NO_DEGREE_VERDICTS, audit: auditSink, logger: options.logger, ...(degreeCache === undefined ? {} : { cache: degreeCache }) });
-    const exportShownReader = createShownReader({ readRefs, coverage });
-    const summaryShownReader = createShownReader({ readRefs, coverage, limits: { ...DEFAULT_SHOWN_LIMITS, maxEntities: Number.MAX_SAFE_INTEGER, maxRelationships: Number.MAX_SAFE_INTEGER, maxAggregates: Number.MAX_SAFE_INTEGER } });
+    const exportShownReader = createShownReader({ access, readRefs, coverage });
+    const summaryShownReader = createShownReader({ access, readRefs, coverage, limits: { ...DEFAULT_SHOWN_LIMITS, maxEntities: Number.MAX_SAFE_INTEGER, maxRelationships: Number.MAX_SAFE_INTEGER, maxAggregates: Number.MAX_SAFE_INTEGER } });
     app.post('/v1/graph/coverage', { config: { permission: 'principal' } }, async (request) => {
       const body = coverageRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');

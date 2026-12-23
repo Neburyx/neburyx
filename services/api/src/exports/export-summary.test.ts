@@ -9,6 +9,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { sourceVersionOf } from '../identity/source-decision.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { principalFixture } from '../testing/principal-fixture.js';
+import { wholeViewsOf } from '../testing/source-access.js';
 import { createExportService } from './export-service.js';
 import type { ShownReader } from './shown-reader.js';
 import { el, exportWebRoot, startExportRig, type ExportRig } from '../testing/export-rig.js';
@@ -235,7 +236,7 @@ describe('the summary of an export is never less masked than the file', () => {
       files: rig.files,
       reader: { read: (call) => (asked.push(call), Promise.resolve(served)) },
       mapping: rig.mapping,
-      access: { require: () => Promise.resolve('none'), requireView: () => Promise.reject(new Error('no view is asked for here')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },
+      access: { require: () => Promise.resolve('none'), requireView: (call) => wholeViewsOf(rig.mapping).requireView(call).then((held) => ({ ...held, masksValues: (values: boolean) => values || served.maskedFields > 0 })), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },
       policy: { authorizeSource: () => Promise.resolve({ allowed: true }) },
       audit: { record: () => Promise.resolve() },
       refusalAudit: { record: () => Promise.resolve() },

@@ -108,28 +108,28 @@ interface BuiltTable {
   readonly rows: number;
 }
 
-function tableHeader(request: TableExportRequest, read: TableRead, shown: number, rows: number, sourceId: string, exportedAt: Date) {
-  return exportHeaderOf({ source: sourceId, exportedAt, shown, notRetrieved: read.notRetrieved, uncounted: read.uncounted, maskedFields: read.maskedFields, requested: request.mask === true, omitted: false, table: tableLineOf(request.tab, rows) });
+function tableHeader(request: TableExportRequest, read: TableRead, masked: boolean, shown: number, rows: number, sourceId: string, exportedAt: Date) {
+  return exportHeaderOf({ source: sourceId, exportedAt, shown, notRetrieved: read.notRetrieved, uncounted: read.uncounted, maskedFields: read.maskedFields, requested: masked, omitted: false, table: tableLineOf(request.tab, rows) });
 }
 
 /** The Entities file, or `undefined` when a support end named as loaded is not an end of a read support. */
-function entitiesFile(request: TableExportRequest, read: TableRead, columns: readonly TableColumn[], profile: SourceProfile, sourceName: string, exportedAt: Date): BuiltTable | undefined {
+function entitiesFile(request: TableExportRequest, read: TableRead, masked: boolean, columns: readonly TableColumn[], profile: SourceProfile, sourceName: string, exportedAt: Date): BuiltTable | undefined {
   const refs = entityRefsOf(request);
   const nodes = inRequestOrder(refs, read.nodes);
   if (nodes === undefined) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
   const computed = computedColumnsOf(nodes, read.edges, request.supporting?.loaded ?? []);
   if (computed === undefined) return undefined;
-  const header = tableHeader(request, read, nodes.length, nodes.length, profile.sourceId, exportedAt);
+  const header = tableHeader(request, read, masked, nodes.length, nodes.length, profile.sourceId, exportedAt);
   return { bytes: entitiesTableFileOf(header, columns, nodes, { profile, sourceName, ...computed }), rows: nodes.length };
 }
 
 /** The Relationships file, or `undefined` when the read ends are not exactly the ends of the read relationships. */
-function relationshipsFile(request: TableExportRequest, read: TableRead, columns: readonly TableColumn[], profile: SourceProfile, sourceName: string, exportedAt: Date): BuiltTable | undefined {
+function relationshipsFile(request: TableExportRequest, read: TableRead, masked: boolean, columns: readonly TableColumn[], profile: SourceProfile, sourceName: string, exportedAt: Date): BuiltTable | undefined {
   const edges = edgesInRequestOrder(request, read.edges);
   if (edges === undefined) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
   const ends = endsOfRead(edges, read.nodes);
   if (ends === undefined) return undefined;
-  const header = tableHeader(request, read, ends.size, edges.length, profile.sourceId, exportedAt);
+  const header = tableHeader(request, read, masked, ends.size, edges.length, profile.sourceId, exportedAt);
   return { bytes: relationshipsTableFileOf(header, columns, edges, ends, { profile, sourceName }), rows: edges.length };
 }
 
@@ -253,7 +253,9 @@ export function createExportService(deps: Deps): ExportService {
   /** A table export: the request is checked before anything is read, every row and every reference it needs is read through the gate in one call, and the file is written from that read alone in the request's order. */
   async function createTable(call: CreateExportCall & { readonly request: TableExportRequest }, source: Omit<KeptSource, 'policyVersion'>): Promise<ExportRecord> {
     const { request } = call;
-    const { view } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION });
+    const { view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION });
+    // the columns are planned from this decision, so the file is read under it
+    const plannedFrom = { restriction: view.restriction, mask: masksValues(request.mask === true) };
     const profile = buildSourceProfile(view.source);
     const columns = checkedTableColumns(request, profile);
     checkSupporting(request);
@@ -262,14 +264,14 @@ export function createExportService(deps: Deps): ExportService {
     await deps.access.require({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION, rate: 'count' });
     const policyVersion = await versionOf(call.principal, source.sourceId);
     const references = request.tab === 'relationships' ? { entities: ends, ...edgeRefsByKind(request) } : { entities: entityRefsOf(request), edges: request.supporting?.edges ?? [], aggregates: request.supporting?.aggregates ?? [], derived: [] };
-    const read = await deps.reader.read({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, ...(request.mask === undefined ? {} : { mask: request.mask }), ...references, ...(call.signal === undefined ? {} : { signal: call.signal }) });
+    const read = await deps.reader.read({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, ...(request.mask === undefined ? {} : { mask: request.mask }), plannedFrom, ...references, ...(call.signal === undefined ? {} : { signal: call.signal }) });
     // the file is exactly the listed table, so a row or a reference the read did not give back refuses it whole rather than leaving something out
     if (read.omitted || read.unresolved) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
     // a stored support's ends are known only from its read; one that touches no listed entity stops the request before anything is written, and the refusal names no entity
     if (request.tab === 'entities' && !touchesListed(entityRefsOf(request), read.edges)) return refuseTable(call, source.sourceId, 'support-not-listed');
     const sourceName = await sourceNameOf(source.sourceId);
     const exportedAt = now();
-    const built = request.tab === 'entities' ? entitiesFile(request, read, columns, profile, sourceName, exportedAt) : relationshipsFile(request, read, columns, profile, sourceName, exportedAt);
+    const built = request.tab === 'entities' ? entitiesFile(request, read, plannedFrom.mask, columns, profile, sourceName, exportedAt) : relationshipsFile(request, read, plannedFrom.mask, columns, profile, sourceName, exportedAt);
     // the ends the browser named only batch the read or pick out the loaded ones: the relationships as read decide them, and any difference stops the request before anything is written
     if (built === undefined) return refuseTable(call, source.sourceId, 'ends-not-matching');
     return keep(call, { ...source, policyVersion }, {
@@ -277,7 +279,7 @@ export function createExportService(deps: Deps): ExportService {
       format: 'csv',
       bytes: built.bytes,
       filename: tableExportFilename(exportedAt),
-      masked: request.mask === true || read.maskedFields > 0,
+      masked: plannedFrom.mask,
       maskedFields: read.maskedFields,
       detail: { format: 'csv', kind: 'table-csv', tab: request.tab, rows: built.rows, columns: columns.length, entities: read.nodes.length, relationships: read.edges.length, maskedFields: read.maskedFields },
     });
@@ -292,17 +294,19 @@ export function createExportService(deps: Deps): ExportService {
       const sourceId = stored.investigation.sourceId;
       const { request } = call;
       if (request.kind === 'table-csv') return createTable({ ...call, request }, { sourceId, sourceIdentityHash: stored.investigation.sourceIdentityHash });
-      await deps.access.require({ traceId: call.traceId, principal: call.principal, sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION, rate: 'count' });
+      const { view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION, rate: 'count' });
+      // every read of the file is held to this view and masking, and the file says and keeps what it was read with
+      const plannedFrom = { restriction: view.restriction, mask: masksValues(request.mask === true) };
       const policyVersion = await versionOf(call.principal, sourceId);
 
       const { format } = request;
-      const read = await deps.reader.read({ traceId: call.traceId, principal: call.principal, sourceId, ...(request.mask === undefined ? {} : { mask: request.mask }), entities: request.entities, edges: request.edges, aggregates: request.aggregates, derived: request.derived, ...(call.signal === undefined ? {} : { signal: call.signal }) });
+      const read = await deps.reader.read({ traceId: call.traceId, principal: call.principal, sourceId, ...(request.mask === undefined ? {} : { mask: request.mask }), plannedFrom, entities: request.entities, edges: request.edges, aggregates: request.aggregates, derived: request.derived, ...(call.signal === undefined ? {} : { signal: call.signal }) });
 
       const exportedAt = now();
       if (format === 'png') {
         // the browser draws from its own view, so a view in which the read left something out would show more than a file would
         if (read.omitted || read.unresolved) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
-        const header = exportHeaderOf({ source: sourceId, exportedAt, shown: read.nodes.length, notRetrieved: read.notRetrieved, uncounted: read.uncounted, maskedFields: read.maskedFields, requested: request.mask === true, omitted: false });
+        const header = exportHeaderOf({ source: sourceId, exportedAt, shown: read.nodes.length, notRetrieved: read.notRetrieved, uncounted: read.uncounted, maskedFields: read.maskedFields, requested: plannedFrom.mask, omitted: false });
         await record({ traceId: call.traceId, principal: call.principal, sourceId, action: EXPORT_CREATE_AUDIT_ACTION, detail: { format, entities: read.nodes.length, relationships: read.edges.length, maskedFields: read.maskedFields } });
         return { format, filename: exportFilename(format, exportedAt), header };
       }
@@ -319,9 +323,9 @@ export function createExportService(deps: Deps): ExportService {
       return keep(call, { sourceId, sourceIdentityHash: stored.investigation.sourceIdentityHash, policyVersion }, {
         kind: 'view',
         format,
-        bytes: exportBytesOf(format, sourceId, exportedAt, request.mask === true, read, included?.section),
+        bytes: exportBytesOf(format, sourceId, exportedAt, plannedFrom.mask, read, included?.section),
         filename: exportFilename(format, exportedAt),
-        masked: request.mask === true || read.maskedFields > 0,
+        masked: plannedFrom.mask,
         maskedFields: read.maskedFields,
         detail: { format, entities: read.nodes.length, relationships: read.edges.length, maskedFields: read.maskedFields, ...(included === undefined ? {} : { summary: { runId: included.runId, kept: included.kept, dropped: included.dropped } }) },
       });

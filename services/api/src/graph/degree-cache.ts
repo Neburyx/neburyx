@@ -31,9 +31,6 @@ export interface DegreeCacheKey {
   readonly verdictRevision: number;
 }
 
-/** The version a count of the source may be kept and served under, or `undefined` when none may. */
-export type CacheVersionOf = (principal: Principal, sourceId: string) => Promise<string | undefined>;
-
 export interface DegreeCache {
   /** The preview for a preview request: served only within the lifetime of its read, whatever its use by coverage. */
   get(key: DegreeCacheKey): DegreePreview | undefined;

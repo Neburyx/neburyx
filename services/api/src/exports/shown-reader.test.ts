@@ -4,6 +4,8 @@ import { AppError, RequestCancelled } from '../errors.js';
 import type { CoverageCall, CoverageService } from '../graph/coverage-service.js';
 import type { ReadRefsCall, ReadRefsService } from '../graph/read-refs-service.js';
 import { principalFixture } from '../testing/principal-fixture.js';
+import { searchMappingOf } from '../testing/search-app.js';
+import { wholeViewsOf } from '../testing/source-access.js';
 import { createShownReader, DEFAULT_SHOWN_LIMITS, type ShownReaderLimits } from './shown-reader.js';
 
 const scope = 'not yet retrieved';
@@ -51,7 +53,7 @@ function rig(options: { readonly nodes?: (id: string) => GraphNode | undefined; 
       return Promise.resolve({ notRetrieved: options.coverage?.(call) ?? { value: 2, quality: 'exact', scope }, uncounted: options.uncounted?.(call) ?? 0 });
     },
   };
-  const reader = createShownReader({ readRefs, coverage, limits: { ...DEFAULT_SHOWN_LIMITS, ...options.limits } });
+  const reader = createShownReader({ access: wholeViewsOf(searchMappingOf()), readRefs, coverage, limits: { ...DEFAULT_SHOWN_LIMITS, ...options.limits } });
   const run = (entities: readonly string[], more: { readonly edges?: readonly string[]; readonly aggregates?: readonly string[]; readonly derived?: readonly string[]; readonly signal?: AbortSignal; readonly mask?: boolean } = {}) =>
     reader.read({ traceId: 't', principal: principalFixture, sourceId: 'demo', entities: entities.map(ref), edges: (more.edges ?? []).map(storedRef), aggregates: (more.aggregates ?? []).map(aggregateRef), derived: (more.derived ?? []).map(derivedRef), ...(more.signal === undefined ? {} : { signal: more.signal }), ...(more.mask === undefined ? {} : { mask: more.mask }) });
   return { run, reads, asked };

@@ -259,19 +259,17 @@ describe('the sweep can fail', () => {
   });
 
   it('sees the request hook missing even though the gate still masks', async () => {
-    const headerOfGadgets = async (app: PolicyProvider, beforeDownload: () => void = () => undefined): Promise<string> => {
-      const rig = await startExportRig({ policy: app, gatePolicy: maskingPolicy() });
-      const investigation = await rig.open();
-      const created = await rig.create(investigation.id, { kind: 'view', format: 'json', entities: [el('gadget', 'GT-1')] });
-      beforeDownload();
-      const file = await rig.download((created.json() as { readonly id: string }).id);
+    // a check of a definition reads nothing from the source, so what it says of a condition on a masked property is the hook's doing alone
+    const statusOf = async (app: PolicyProvider): Promise<string> => {
+      const rig = await startExportRig({ policy: app, gatePolicy: maskingPolicy(), gadgetMapping: { filterable: ['region'], pii: [{ property: 'region', class: 'text' }] } });
+      const condition = { op: 'eq', on: 'neighbor', property: 'region', value: { kind: 'text', value: 'a' } };
+      const definition = { anchorType: 'widget', steps: [{ relationshipTypes: ['MADE_FROM'], direction: 'out', arrivesAt: 'gadget', conditions: [condition] }] };
+      const response = await rig.app.inject({ method: 'POST', url: '/v1/patterns/validate', payload: { sourceId: 'demo', definition } });
       await rig.stop();
-      return (JSON.parse(file.body) as { readonly header: { readonly masking: unknown } }).header.masking as string;
+      return (response.json() as { readonly status: string }).status;
     };
-    expect(await headerOfGadgets(maskingPolicy())).not.toBe('off');
-    // the hook asks what the person may do; the decision on the source, which the reads are planned and made under, still masks, and lets the file out once it no longer does
-    let masking = true;
-    expect(await headerOfGadgets({ ...maskingPolicy(() => masking), decidePerson: maskingPolicy(() => false).decidePerson }, () => (masking = false))).toBe('off');
+    expect(await statusOf(maskingPolicy())).toBe('invalid');
+    expect(await statusOf({ ...maskingPolicy(), decidePerson: maskingPolicy(() => false).decidePerson })).toBe('ok');
   });
 });
 

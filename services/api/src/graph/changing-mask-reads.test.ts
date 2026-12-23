@@ -1,17 +1,21 @@
-import { communityDecision, edgeRefSegmentOf, errorResponseSchema, searchResultSchema, type AggregateEdgeRef } from '@neburyx/contracts';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { communityDecision, coverageResponseSchema, edgeRefSegmentOf, errorResponseSchema, searchResultSchema, type AggregateEdgeRef } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID } from '../gate/templates/aggregate-evidence.js';
+import { makeToken } from '../reference/token.js';
 import type { Seams } from '../seams/seams.js';
 import { NO_DEGREE_VERDICTS } from '../source-test/usability.js';
 import { plainNode } from '../testing/entity-fixtures.js';
-import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
-import { searchMappingOf, startSearchApp } from '../testing/search-app.js';
+import { TEST_REFERENCE_KEYS } from '../testing/gate.js';
+import { searchMappingOf, startSearchApp, type SearchAppOptions } from '../testing/search-app.js';
 
 const mapping = searchMappingOf({
   entities: [
-    { type: 'person', label: 'Person', stable_id: 'id', search: ['id', 'code'], pii: ['nickname'] },
+    { type: 'person', label: 'Person', stable_id: 'id', search: ['id', 'code', 'nickname'], reference: ['nickname', 'alias'], pii: ['nickname'] },
     { type: 'item', label: 'Item', stable_id: 'id' },
+    // its stable ID is personal data, so its title is read a second time, masked
+    { type: 'holder', label: 'Holder', stable_id: 'holderRef', pii: ['holderRef'] },
   ],
   relationships: [
     { type: 'KNOWS', from: 'person', to: 'person', stable_id: 'knowId' },
@@ -21,16 +25,20 @@ const mapping = searchMappingOf({
   budgets: { max_page: 2 },
 });
 
-const person = (n: number) => plainNode(['Person'], { id: `p${String(n)}`, code: 'needle', nickname: 'Nick' }, `4:p:${String(n)}`);
+const person = (n: number) => plainNode(['Person'], { id: `p${String(n)}`, code: 'needle', nickname: 'needle', alias: 'needle' }, `4:p:${String(n)}`);
+const holder = plainNode(['Holder'], { holderRef: 'h1' }, '4:h:1');
 const item = plainNode(['Item'], { id: 'i1' }, '4:i:1');
 const rows = (found: readonly Record<string, unknown>[]): Promise<ExecuteOutcome> => Promise.resolve({ status: 'rows', rows: [...found] });
 
 function source(call: ExecuteCall): Promise<ExecuteOutcome> {
   if (call.templateId.startsWith('degree-preview')) return rows([Object.fromEntries([...call.cypher.matchAll(/AS ([cp]\d+)/g)].map(([, name]) => [String(name), 0]))]);
-  if (call.templateId === 'entity-load') return rows([{ n: person(1) }]);
+  if (call.templateId === 'entity-load') return rows([{ n: call.parameters['stableId'] === 'h1' ? holder : person(1) }]);
   if (call.templateId === AGGREGATE_SAMPLE_ID) return rows([{ a: person(1), b: item, sample: [{ t: { $type: 'dateTime', value: '2026-01-01T10:00:00Z' } }] }]);
   if (call.templateId === AGGREGATE_SUMMARY_ID) return rows([{ members: 1, first: null, last: null }]);
-  if (call.templateId === 'entity-search') return rows([person(1), person(2), person(3)].slice(0, call.rowLimit).map((n) => ({ n })));
+  const page = (from: number) => [person(from), person(from + 1), person(from + 2)].slice(0, call.rowLimit);
+  if (call.templateId === 'entity-search') return rows(page(1).map((n) => ({ n })));
+  if (call.templateId === 'entity-related') return rows(page(4).map((n) => ({ n })));
+  if (call.templateId === 'entity-search-prefix') return rows(page(7).map((n) => ({ n, matched: 'needle', entityTypes: ['person'] })));
   return rows([]);
 }
 
@@ -39,6 +47,10 @@ interface Access {
   readonly version: number;
   readonly masks: boolean;
   readonly mayReveal: boolean;
+  /** What the decision on the person says of masking, when it is not what the one on the source says. */
+  readonly personMasks?: boolean;
+  /** The entity types the decision on the source hides. */
+  readonly hides?: readonly string[];
 }
 /** What the policy answers to the nth question of a request about the source. For a masked person the first is the masking floor's and the second the one the route plans from; for any other the first is the plan's. */
 type Answers = (question: number) => Access;
@@ -46,28 +58,65 @@ type Answers = (question: number) => Access;
 const reveals = (version: number): Access => ({ version, masks: true, mayReveal: true });
 const masks = (version: number): Access => ({ version, masks: true, mayReveal: false });
 const open = (version: number): Access => ({ version, masks: false, mayReveal: false });
+/** Masked on this source and by no decision on the person, so the masking floor leaves the request as it was sent. */
+const sourceOnly = (version: number): Access => ({ version, masks: true, mayReveal: false, personMasks: false });
 const always = (access: Access): Answers => () => access;
 const from = (k: number, then: Access, before: Access): Answers => (question) => (question >= k ? then : before);
+const only = (k: number, then: Access, before: Access): Answers => (question) => (question === k ? then : before);
+
+const declaredTypesOf = () => ({ entityTypes: new Set(['person', 'item', 'holder']), relationshipTypes: new Set(['KNOWS', 'USES']) });
 
 async function started(cached = false) {
   let asked = 0;
+  let persons = 0;
   let answers: Answers = always(open(1));
-  const personOf = ({ version, masks: maskSensitive }: Access) => ({ ...communityDecision(), policyVersion: `investigator.g${String(version)}`, maskSensitive });
+  // the question a decision on the person opened, which its decision on the source answers: reads that run at once would otherwise be given halves of two answers
+  const opened = new AsyncLocalStorage<number>();
+  // the reads of the gate of a request, counted, and the one the decision is another for while it runs
+  const reading = new AsyncLocalStorage<number>();
+  let reads = 0;
+  let changed: { readonly read: number; readonly to: Access } | undefined;
+  let turning: { readonly read: number; readonly to: Access } | undefined;
+  const done = <T>(read: number, answer: Promise<T>): Promise<T> => answer.finally(() => {
+    if (turning?.read === read) answers = always(turning.to);
+  });
+  const answeredAt = (question: number): Access => (changed !== undefined && reading.getStore() === changed.read ? changed.to : answers(question));
+  const personOf = ({ version, masks: onSource, personMasks }: Access) => ({ ...communityDecision(), policyVersion: `investigator.g${String(version)}`, maskSensitive: personMasks ?? onSource });
   const policy: Seams['policy'] = {
     authorizeSource: () => Promise.resolve({ allowed: true }),
-    decidePerson: () => Promise.resolve(personOf(answers(asked + 1))),
+    decidePerson: () => {
+      // the first of a request is the masking floor's own, which asks nothing of the source
+      const question = Math.max(1, persons);
+      persons += 1;
+      opened.enterWith(question);
+      return Promise.resolve(personOf(answeredAt(question)));
+    },
     decideSource: () => {
-      const access = answers((asked += 1));
+      const question = opened.getStore() ?? 1;
+      asked = Math.max(asked, question);
+      const access = answeredAt(question);
       const policyVersion = `investigator.g${String(access.version)}.s${access.mayReveal ? '1' : '0'}.m${access.masks ? '1' : '0'}`;
-      return Promise.resolve({ ...personOf(access), policyVersion, sensitiveGrant: access.mayReveal, mayReveal: access.mayReveal });
+      return Promise.resolve({ ...personOf(access), restrictedEntityTypes: [...(access.hides ?? [])], policyVersion, maskSensitive: access.masks, sensitiveGrant: access.mayReveal, mayReveal: access.mayReveal });
     },
   };
-  const app = await startSearchApp({ mapping, policy, respond: source, ...(cached ? { appOptions: { degreeVerdicts: NO_DEGREE_VERDICTS } } : {}) });
-  const sent = async (send: Request, given: Answers) => {
+  const between: NonNullable<SearchAppOptions['between']> = ({ gate, indexes }) => ({
+    indexes,
+    gate: {
+      run: (request) => reading.run((reads += 1), () => done(reading.getStore() ?? 0, gate.run(request))),
+      runMany: (requests) => reading.run((reads += 1), () => done(reading.getStore() ?? 0, gate.runMany(requests))),
+      fileQuery: (request) => gate.fileQuery(request),
+    },
+  });
+  const app = await startSearchApp({ mapping, policy, respond: source, between, declaredTypesOf, appOptions: { declaredTypesOf, ...(cached ? { degreeVerdicts: NO_DEGREE_VERDICTS } : {}) } });
+  const sent = async (send: Request, given: Answers, during?: { readonly read: number; readonly to: Access }, after?: { readonly read: number; readonly to: Access }) => {
     asked = 0;
+    persons = 0;
+    reads = 0;
+    changed = during;
+    turning = after;
     answers = given;
     const response = await send(app.app);
-    return { response, questions: asked };
+    return { response, questions: asked, reads };
   };
   return { ...app, sent };
 }
@@ -79,6 +128,8 @@ const ref = { entityType: 'person', stableId: 'p1' };
 const at = (entityType: string, stableId: string) => ({ sourceId: 'demo', entityType, stableId });
 const AGGREGATE: AggregateEdgeRef = { sourceId: 'demo', aggregate: { type: 'USES', from: at('person', 'p1'), to: at('item', 'i1') } };
 const post = (url: string, payload: object): Request => (app) => app.inject({ method: 'POST', url, payload });
+const STORED = { sourceId: 'demo', type: 'KNOWS', from: 'person', to: 'person', stableId: 'k1' };
+const DERIVED = { sourceId: 'demo', derived: { ruleId: 'mutual', from: at('person', 'p1'), to: at('person', 'p2') } };
 
 /** The requests that make more than one read, or answer from a kept read, each given the `mask` member it sends. */
 const requestsOf = (mask: { readonly mask?: false }): readonly (readonly [string, Request])[] => [
@@ -87,7 +138,8 @@ const requestsOf = (mask: { readonly mask?: false }): readonly (readonly [string
   ['the derived neighbors and the lookup of their anchor', post('/v1/graph/derived-neighbors', { sourceId: 'demo', ref, ...mask })],
   ['a read of references', post('/v1/graph/read-refs', { sourceId: 'demo', entities: [at('person', 'p1')], edges: [], aggregates: [AGGREGATE], derived: [], ...mask })],
   ['an aggregate relationship', (app) => app.inject({ method: 'GET', url: `/v1/edges/${encodeURIComponent(edgeRefSegmentOf(AGGREGATE))}${mask.mask === false ? '?mask=false' : ''}` })],
-  ['a search', post('/v1/search/entities', { sourceId: 'demo', text: 'needle', ...mask })],
+  ['a search, with the context of its related hits', post('/v1/search/entities', { sourceId: 'demo', text: 'needle', ...mask })],
+  ['a read of a stored relationship and a derived one', post('/v1/graph/read-refs', { sourceId: 'demo', entities: [], edges: [STORED], aggregates: [], derived: [DERIVED], ...mask })],
 ];
 
 /** Answered only to a person who is not masked. */
@@ -149,13 +201,91 @@ describe('a person whose access does not change', () => {
   });
 });
 
+/** The first page of a search, and the request for the next page of one of its groups. */
+async function nextPageOf(app: Awaited<ReturnType<typeof started>>, group: 'exact' | 'related' | 'startsWith', given: Access, mask: { readonly mask?: false } = { mask: false }): Promise<Request> {
+  const first = await app.sent(post('/v1/search/entities', { sourceId: 'demo', text: 'needle', ...(group === 'startsWith' ? { startsWith: true } : {}), ...mask }), always(given));
+  const answered = searchResultSchema.parse(first.response.json());
+  const cursor = group === 'exact' ? answered.exactNextCursor : group === 'related' ? answered.related.nextCursor : answered.startsWith?.nextCursor;
+  if (cursor === undefined) throw new Error(`there is no second page of the ${group} group`);
+  // a page of the related group pairs its records with the exact matches held, which is one more read
+  const held = group === 'related' ? { exactRefs: [at('person', 'p1')] } : {};
+  return post('/v1/search/entities/more', { sourceId: 'demo', text: 'needle', group, cursor, ...held, ...mask });
+}
+
 describe('the next page of a search while the reveal changes', () => {
-  it('is refused as changed at every question after the one it is planned from, and answered when nothing changes', async () => {
+  it.each(['exact', 'related', 'startsWith'] as const)('of the %s group is refused as changed at every question after the one it is planned from, and answered when nothing changes', async (group) => {
     const app = await started();
-    const first = await app.sent(post('/v1/search/entities', { sourceId: 'demo', text: 'needle', mask: false }), always(reveals(1)));
-    const cursor = searchResultSchema.parse(first.response.json()).exactNextCursor;
-    if (cursor === undefined) throw new Error('there is no second page');
-    await refusedAfterThePlan(app, post('/v1/search/entities/more', { sourceId: 'demo', text: 'needle', group: 'exact', cursor, mask: false }), reveals(1), masks(1));
+    const more = await nextPageOf(app, group, reveals(1));
+    await refusedAfterThePlan(app, more, reveals(1), masks(1));
+    if (group === 'related') expect(app.executor.calls.map((call) => call.templateId)).toContain('entity-related-context');
+    await app.app.close();
+  });
+});
+
+/** Every read of the gate the request makes is refused when the decision is another while that read alone runs, so the checks around it cannot stand in for its binding. */
+async function refusedAtEachReadAlone(app: Awaited<ReturnType<typeof started>>, send: Request): Promise<void> {
+  const usual = await app.sent(send, always(reveals(1)));
+  expect(usual.response.statusCode, usual.response.body).toBeLessThan(300);
+  expect(usual.reads).toBeGreaterThan(0);
+  for (let read = 1; read <= usual.reads; read += 1) {
+    const { response } = await app.sent(send, always(reveals(1)), { read, to: masks(1) });
+    expect([response.statusCode, response.statusCode === 409 ? errorResponseSchema.parse(response.json()).error : response.body], `read ${String(read)}`).toMatchObject([409, CHANGED]);
+  }
+}
+
+describe('a decision that changes for one read alone', () => {
+  it.each([...requestsOf({ mask: false }), ['a search with its type-ahead group', TYPEAHEAD] as const])('refuses %s as changed', async (_request, send) => {
+    const app = await started();
+    await refusedAtEachReadAlone(app, send);
+    await app.app.close();
+  });
+
+  it.each(['exact', 'related', 'startsWith'] as const)('refuses the next page of the %s group as changed', async (group) => {
+    const app = await started();
+    await refusedAtEachReadAlone(app, await nextPageOf(app, group, reveals(1)));
+    await app.app.close();
+  });
+});
+
+/** The properties the reads of a search named in their targets and probes. */
+const searched = (calls: readonly ExecuteCall[]): string => calls.filter((call) => call.templateId.startsWith('entity-') || call.templateId === 'search-facets').map((call) => `${call.cypher} ${JSON.stringify(call.parameters)}`).join('\n');
+
+describe('a search of a person masked on the source and not by the masking floor', () => {
+  it('leaves the masked property out and counts the other targets', async () => {
+    const app = await started();
+    const { response } = await app.sent(post('/v1/search/entities', { sourceId: 'demo', text: 'needle', mask: false }), always(sourceOnly(1)));
+    expect(response.statusCode, response.body).toBe(200);
+    const answered = searchResultSchema.parse(response.json());
+    expect(answered.counts.exact).toMatchObject({ value: 2, quality: 'lowerBound' });
+    expect(answered.related.hits.length).toBeGreaterThan(0);
+    expect(searched(app.executor.calls)).not.toContain('nickname');
+    await app.app.close();
+  });
+
+  it.each(['exact', 'related'] as const)('answers the next page of the %s group the same way', async (group) => {
+    const app = await started();
+    const more = await nextPageOf(app, group, sourceOnly(1));
+    const { response } = await app.sent(more, always(sourceOnly(1)));
+    expect(response.statusCode, response.body).toBe(200);
+    expect(searched(app.executor.calls)).not.toContain('nickname');
+    await app.app.close();
+  });
+
+  it('refuses the type-ahead group before any read', async () => {
+    const app = await started();
+    const { response } = await app.sent(TYPEAHEAD, always(sourceOnly(1)));
+    expect(response.statusCode, response.body).toBe(400);
+    expect(app.executor.calls).toEqual([]);
+    await app.app.close();
+  });
+
+  it('refuses the next page of the type-ahead group before any read', async () => {
+    const app = await started();
+    const more = await nextPageOf(app, 'startsWith', open(1));
+    const reads = app.executor.calls.length;
+    const { response } = await app.sent(more, always(sourceOnly(1)));
+    expect(response.statusCode, response.body).toBe(400);
+    expect(app.executor.calls).toHaveLength(reads);
     await app.app.close();
   });
 });
@@ -180,10 +310,9 @@ describe('a degree preview answered from the cache while the reveal changes', ()
   });
 
   it.each([
-    // the third question is the cache's own, for the version the answer is kept under, and the fourth the one asked of a kept answer
-    ['withdrawn before the kept answer is looked up', from(3, masks(1), reveals(1))],
-    ['withdrawn after the kept answer is looked up', from(4, masks(1), reveals(1))],
-    ['moved to another policy version', from(4, reveals(2), reveals(1))],
+    // the third question is the one asked of a kept answer
+    ['withdrawn', from(3, masks(1), reveals(1))],
+    ['moved to another policy version', from(3, reveals(2), reveals(1))],
     ['planned masked and holding afterwards', (question: number) => (question === 2 ? reveals(2) : reveals(1))],
   ])('is refused as changed, with no read, when the reveal is %s', async (_name, answers) => {
     const app = await primed();
@@ -192,6 +321,133 @@ describe('a degree preview answered from the cache while the reveal changes', ()
     expect(response.statusCode, response.body).toBe(409);
     expect(errorResponseSchema.parse(response.json()).error).toMatchObject(CHANGED);
     expect(degreeReads(app.executor.calls)).toBe(reads);
+    await app.app.close();
+  });
+});
+
+describe('a degree preview and the coverage counted from it, kept under one version and one masking', () => {
+  const preview = post('/v1/graph/preview-expansion', { sourceId: 'demo', ref });
+  const coverage = (mask: boolean) => post('/v1/graph/coverage', { sourceId: 'demo', entities: [{ ref: at('person', 'p1'), loadedRelationships: 0, loadedQuality: 'exact' }], mask });
+  const degreeReads = (calls: readonly ExecuteCall[]) => calls.filter((call) => call.templateId.startsWith('degree-preview')).length;
+  const uncounted = (response: { json(): unknown }) => coverageResponseSchema.parse(response.json()).uncounted;
+
+  it('is not served once the version has moved, though the masking has not', async () => {
+    const app = await started(true);
+    for (const version of [1, 2]) await app.sent(preview, always(masks(version)));
+    const reads = degreeReads(app.executor.calls);
+    const { response } = await app.sent(preview, from(3, masks(2), masks(1)));
+    expect(response.statusCode, response.body).toBe(409);
+    expect(errorResponseSchema.parse(response.json()).error).toMatchObject(CHANGED);
+    expect(degreeReads(app.executor.calls)).toBe(reads);
+    await app.app.close();
+  });
+
+  it('is not kept when the version moves while it is read', async () => {
+    const app = await started(true);
+    const moved = await app.sent(preview, from(4, masks(2), masks(1)));
+    expect(moved.response.statusCode, moved.response.body).toBe(200);
+    const reads = degreeReads(app.executor.calls);
+    await app.sent(preview, always(masks(1)));
+    expect(degreeReads(app.executor.calls)).toBe(reads + 1);
+    await app.app.close();
+  });
+
+  it('is counted for a request that asks for values under the masking the read had', async () => {
+    const app = await started(true);
+    await app.sent(post('/v1/graph/preview-expansion', { sourceId: 'demo', ref, mask: false }), always(sourceOnly(1)));
+    const { response } = await app.sent(coverage(false), always(sourceOnly(1)));
+    expect(response.statusCode, response.body).toBe(200);
+    expect(uncounted(response)).toBe(0);
+    await app.app.close();
+  });
+
+  it('is counted under the version that authorized the count and no other', async () => {
+    const app = await started(true);
+    await app.sent(preview, always(masks(1)));
+    expect(uncounted((await app.sent(coverage(true), always(masks(1)))).response)).toBe(0);
+    // the decision that authorizes this count is of another version, whatever is answered to a later question
+    const { response } = await app.sent(coverage(true), only(2, masks(2), masks(1)));
+    expect(uncounted(response)).toBe(1);
+    await app.app.close();
+  });
+});
+
+const HOLDER = makeToken(TEST_REFERENCE_KEYS, { sourceId: 'demo', entityType: 'holder' }, 'h1');
+const openingOf = (entityType: string, stableId: string, mask: { readonly mask?: false }, caseRef?: string): Request => post('/v1/investigations', { sourceId: 'demo', entity: at(entityType, stableId), ...mask, ...(caseRef === undefined ? {} : { caseRef }) });
+
+describe.each([
+  ['an entity', 'person', 'p1'],
+  ['an entity whose title is read a second time', 'holder', HOLDER],
+])('opening an investigation on %s while the reveal is withdrawn', (_name, entityType, stableId) => {
+  // the route asks what the person may do before the floor does, so the decision the opening is planned from is the third question
+  const AFTER_THE_PLAN = 4;
+
+  it('creates nothing at any question after the plan', async () => {
+    const app = await started();
+    const send = openingOf(entityType, stableId, { mask: false });
+    const usual = await app.sent(send, always(reveals(1)));
+    expect(usual.response.statusCode, usual.response.body).toBe(201);
+    expect(usual.questions).toBeGreaterThanOrEqual(AFTER_THE_PLAN);
+    for (let question = AFTER_THE_PLAN; question <= usual.questions; question += 1) {
+      const { response } = await app.sent(send, from(question, masks(1), reveals(1)));
+      expect(response.statusCode, `question ${String(question)} ${response.body}`).toBe(409);
+      expect(errorResponseSchema.parse(response.json()).error).toMatchObject(CHANGED);
+    }
+    expect(app.store.investigations).toHaveLength(1);
+    await app.app.close();
+  });
+
+  it('refuses it as changed when the reveal is withdrawn while its entity is read, and keeps nothing', async () => {
+    const app = await started();
+    const { response } = await app.sent(openingOf(entityType, stableId, { mask: false }), always(reveals(1)), { read: 1, to: masks(1) });
+    expect(response.statusCode, response.body).toBe(409);
+    expect(app.store.investigations).toEqual([]);
+    await app.app.close();
+  });
+
+  it('refuses it as changed when a type becomes hidden while any of its reads runs, the masked title read too', async () => {
+    const app = await started();
+    const send = openingOf(entityType, stableId, { mask: false });
+    const { reads } = await app.sent(send, always(reveals(1)));
+    expect(reads).toBe(entityType === 'holder' ? 2 : 1);
+    for (let read = 1; read <= reads; read += 1) {
+      const { response } = await app.sent(send, always(reveals(1)), { read, to: { ...reveals(1), hides: ['item'] } });
+      expect(response.statusCode, `read ${String(read)} ${response.body}`).toBe(409);
+      expect(errorResponseSchema.parse(response.json()).error).toMatchObject(CHANGED);
+    }
+    expect(app.store.investigations).toHaveLength(1);
+    await app.app.close();
+  });
+
+  it.each([
+    ['creates none', undefined, 201],
+    ['answers nothing of the one it would reuse', 'CASE-2', 200],
+  ])('%s when the reveal is withdrawn once its last read of the source is done', async (_name, caseRef, answered) => {
+    const app = await started();
+    const send = openingOf(entityType, stableId, { mask: false }, caseRef);
+    if (caseRef !== undefined) await app.sent(send, always(reveals(1)));
+    const usual = await app.sent(send, always(reveals(1)));
+    expect(usual.response.statusCode, usual.response.body).toBe(answered);
+    const kept = app.store.investigations.length;
+    const { response } = await app.sent(send, always(reveals(1)), undefined, { read: usual.reads, to: masks(1) });
+    expect(response.statusCode, response.body).toBe(409);
+    expect(errorResponseSchema.parse(response.json()).error).toMatchObject(CHANGED);
+    expect(app.store.investigations).toHaveLength(kept);
+    await app.app.close();
+  });
+
+  it('answers nothing of an investigation it would reuse', async () => {
+    const app = await started();
+    const send = openingOf(entityType, stableId, { mask: false }, 'CASE-1');
+    expect((await app.sent(send, always(reveals(1)))).response.statusCode).toBe(201);
+    const usual = await app.sent(send, always(reveals(1)));
+    expect(usual.response.statusCode, usual.response.body).toBe(200);
+    for (let question = AFTER_THE_PLAN; question <= usual.questions; question += 1) {
+      const { response } = await app.sent(send, from(question, masks(1), reveals(1)));
+      expect(response.statusCode, `question ${String(question)} ${response.body}`).toBe(409);
+      expect(errorResponseSchema.parse(response.json()).error).toMatchObject(CHANGED);
+    }
+    expect(app.store.investigations).toHaveLength(1);
     await app.app.close();
   });
 });

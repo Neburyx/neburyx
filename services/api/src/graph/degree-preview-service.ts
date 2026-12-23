@@ -5,13 +5,13 @@ import type { EntityReader } from '../entities/entity-reader.js';
 import { entityLoadTemplate } from '../gate/templates/entity-load.js';
 import { DEGREE_PREVIEW_BOUNDED_ID, DEGREE_PREVIEW_CHEAP_ID, degreePreviewBoundedTemplate, type DegreeItem, type DegreeValue } from '../gate/templates/degree-preview.js';
 import { degreePairsOf, type DegreePair } from '../gate/templates/degree-pairs.js';
+import { viewChanged } from '../gate/planned-from.js';
 import type { Gate, PlannedFrom } from '../gate/types.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { SourceModel } from '../mapping/model.js';
-import { restrictionKeyOf } from '../mapping/narrow.js';
 import type { AuditSink, Principal } from '../seams/seams.js';
 import type { DegreeVerdicts } from '../source-test/usability.js';
-import type { CacheVersionOf, DegreeCache, DegreeCacheKey } from './degree-cache.js';
+import type { DegreeCache, DegreeCacheKey } from './degree-cache.js';
 import { sumOf } from './degree-sum.js';
 import { neighborCountsOf, SCOPE_SUFFIX } from './neighbor-counts.js';
 
@@ -72,38 +72,33 @@ function previewOf(request: DegreePreviewRequest, source: SourceModel, pairs: re
   };
 }
 
-export function createDegreePreviewService(deps: { readonly gate: Gate; readonly access: SourceAccess; readonly entities: EntityReader; readonly verdicts: DegreeVerdicts; readonly cache?: { readonly store: DegreeCache; readonly versionOf: CacheVersionOf; readonly audit: AuditSink; readonly logger: { warn(fields: object, message: string): void } } }): DegreePreviewService {
+export function createDegreePreviewService(deps: { readonly gate: Gate; readonly access: SourceAccess; readonly entities: EntityReader; readonly verdicts: DegreeVerdicts; readonly cache?: { readonly store: DegreeCache; readonly audit: AuditSink; readonly logger: { warn(fields: object, message: string): void } } }): DegreePreviewService {
   return {
     async preview(request) {
-      const { view, masksValues } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: degreePreviewBoundedTemplate.auditAction, rate: 'count' });
+      const asked = { traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: degreePreviewBoundedTemplate.auditAction };
+      const { policyVersion, view, masksValues } = await deps.access.requireView({ ...asked, rate: 'count' });
       const planned = { restriction: view.restriction, mask: masksValues(request.mask) };
-      if (request.plannedFrom !== undefined && changed(request.plannedFrom, planned)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+      if (request.plannedFrom !== undefined && viewChanged(request.plannedFrom, planned)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
       const { source } = view;
       if (!source.entities.some((entity) => entity.type === request.entityType)) throw new AppError('NOT_FOUND');
       const pairs = degreePairsOf(source.relationships, request.entityType);
       const revision = deps.verdicts.revisionOf(request.sourceId);
-      // nothing is kept or served for a person something is hidden from: the version is asked apart from the view, and the two could be of different decisions
-      const policyVersion = view.allowlist.hidden === undefined ? await deps.cache?.versionOf(request.principal, request.sourceId) : undefined;
-      const key: DegreeCacheKey | undefined = policyVersion === undefined ? undefined : { sourceId: request.sourceId, configHash: source.configHash, principalId: request.principal.id, role: request.principal.role, policyVersion, entityType: request.entityType, stableId: request.stableId, mask: request.mask, verdictRevision: revision };
+      // nothing is kept or served for a person something is hidden from; a count is kept and served under the version and the masking it was authorized with
+      const key: DegreeCacheKey | undefined = deps.cache === undefined || view.allowlist.hidden !== undefined ? undefined : { sourceId: request.sourceId, configHash: source.configHash, principalId: request.principal.id, role: request.principal.role, policyVersion, entityType: request.entityType, stableId: request.stableId, mask: planned.mask, verdictRevision: revision };
       const held = key === undefined ? undefined : deps.cache?.store.get(key);
       if (deps.cache !== undefined && held !== undefined) {
         // a served answer skips the gate, so the decision is asked again here, as the gate asks it for a read, and the gate's audit event is kept
-        const now = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: degreePreviewBoundedTemplate.auditAction });
-        if (changed(planned, { restriction: now.view.restriction, mask: now.masksValues(request.mask) })) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+        const now = await deps.access.requireView(asked);
+        if (now.policyVersion !== policyVersion || viewChanged(planned, { restriction: now.view.restriction, mask: now.masksValues(request.mask) })) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
         await recordHit(deps.cache, request, pairs.length === 0 ? entityLoadTemplate.auditAction : degreePreviewBoundedTemplate.auditAction);
         return held;
       }
       const answered = pairs.length === 0 ? await emptyPreview(deps.entities, { ...request, plannedFrom: planned }, source.budgets.defaultPage, source.budgets.heavyOpThreshold) : await countedPreview(deps, { ...request, plannedFrom: planned }, source, pairs, view.allowlist.hidden !== undefined);
-      // an answer read under a verdict that has since changed is returned to its caller and not kept
-      if (key !== undefined && deps.verdicts.revisionOf(request.sourceId) === revision) deps.cache?.store.set(key, answered);
+      // an answer read under a verdict or a policy version that has since changed is returned to its caller and not kept
+      if (key !== undefined && deps.verdicts.revisionOf(request.sourceId) === revision && (await deps.access.requireView(asked)).policyVersion === policyVersion) deps.cache?.store.set(key, answered);
       return answered;
     },
   };
-}
-
-/** Whether the person's access is no longer what a caller planned from. */
-function changed(from: PlannedFrom, now: PlannedFrom): boolean {
-  return (from.mask !== undefined && from.mask !== now.mask) || restrictionKeyOf(from.restriction) !== restrictionKeyOf(now.restriction);
 }
 
 /** An entity type with no mapped relationship has nothing to count, but the node must exist, which the entity read tells. */

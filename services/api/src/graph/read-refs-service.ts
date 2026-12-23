@@ -1,4 +1,5 @@
 import { AGGREGATE_MEMBERS_SCOPE, DERIVED_NEIGHBOR_CAP, MAX_READ_REFS, NO_STABLE_ID, type AggregateEdgeRef, type CapturedEdgeEvidence, type DerivedEdgeRef, type EdgeRef, type ElementRef, type GraphEdge, type GraphNode, type ReadRefsRequest, type ReadRefsResponse, type StoredEdgeRef } from '@neburyx/contracts';
+import { viewChanged } from '../gate/planned-from.js';
 import type { ReadLog } from '../gate/read-log.js';
 import { recordDelivery } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
@@ -16,7 +17,7 @@ import type { SourceModel } from '../mapping/model.js';
 import type { AuditSink, Principal } from '../seams/seams.js';
 
 /** The audit action of a read by references; the reads inside it are audited by the gate under their own template's action. */
-const READ_REFS_AUDIT_ACTION = 'graph.read_refs';
+export const READ_REFS_AUDIT_ACTION = 'graph.read_refs';
 
 export interface ReadRefsCall {
   readonly traceId: string;
@@ -30,6 +31,8 @@ export interface ReadRefsCall {
   readonly readLog?: ReadLog;
   /** Told the evidence state of each stored edge the read returned, for a capture: the records come with the same read, so nothing more is read. */
   readonly evidenceStates?: (state: CapturedEdgeEvidence) => void;
+  /** The view a caller planned from, as for the several calls of one reading: a decision that no longer answers as it did for it throws `CONFLICT`. */
+  readonly plannedFrom?: PlannedFrom;
 }
 
 /** A call with what its reads were planned from: each is made under the same view and masking, or refused, so one answer is never of two. */
@@ -202,7 +205,9 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
       if (named.some((sourceId) => sourceId !== request.sourceId)) throw new AppError('SOURCE_MISMATCH');
       const { view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, auditAction: READ_REFS_AUDIT_ACTION, ...(call.countRate === false ? {} : { rate: 'count' as const }) });
       const { source } = view;
-      const planned: PlannedCall = { ...call, plannedFrom: { restriction: view.restriction, mask: masksValues(request.mask === true) } };
+      const own = { restriction: view.restriction, mask: masksValues(request.mask === true) };
+      if (call.plannedFrom !== undefined && viewChanged(call.plannedFrom, own)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+      const planned: PlannedCall = { ...call, plannedFrom: own };
       const found = await entities(planned, source, distinct(request.entities));
       const stored = await storedEdges(planned, source, distinct(request.edges));
       const grouped = await aggregates(planned, source, distinct(request.aggregates));

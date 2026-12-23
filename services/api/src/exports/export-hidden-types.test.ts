@@ -141,7 +141,7 @@ describe('exports of a person a type is hidden from', () => {
     const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) };
     const { id } = await rig.open();
     const stored = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json());
-    const capture = createCaptureReader({ shownReader: createShownReader({ readRefs, coverage }), investigations: { read: () => Promise.resolve(stored) }, access, databaseOf: sourceDatabaseOf(rig.mapping.sources), clock: Date.now, policyVersion: async () => (await access.requireView({ traceId: 't', principal: principalFixture, sourceId: 'demo' })).policyVersion, sourceIdentityHash: sourceIdentityOf(rig.mapping.sources), principal: principalFixture, traceId: 't', signal: new AbortController().signal });
+    const capture = createCaptureReader({ shownReader: createShownReader({ access, readRefs, coverage }), investigations: { read: () => Promise.resolve(stored) }, access, databaseOf: sourceDatabaseOf(rig.mapping.sources), clock: Date.now, policyVersion: async () => (await access.requireView({ traceId: 't', principal: principalFixture, sourceId: 'demo' })).policyVersion, sourceIdentityHash: sourceIdentityOf(rig.mapping.sources), principal: principalFixture, traceId: 't', signal: new AbortController().signal });
     const scope = { investigationId: id, sourceId: 'demo', mask: false };
     for (const elements of [HIDDEN_VIEW, UNDECLARED_VIEW]) {
       await expect(capture(scope, { ...elements, aggregates: [], derived: [] })).rejects.toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'export-view-changed' } });
@@ -206,7 +206,7 @@ describe('exports of a derived reference that its read leaves out', () => {
     const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) };
     const { id } = await rig.open();
     const stored = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json());
-    const shown = createShownReader({ readRefs, coverage });
+    const shown = createShownReader({ access, readRefs, coverage });
     const logs: ReadLog[] = [];
     const shownReader = {
       read: (input: Parameters<typeof shown.read>[0]) => {
@@ -319,7 +319,7 @@ async function packOf(hidden: Hidden) {
 function coverageWithKeptPreviews(mapping: MappingModel, access: SourceAccess) {
   const preview: DegreePreview = { ref: { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }, total: { value: 9, quality: 'exact', scope: 'degree' }, byType: [], byNeighborType: [], warnings: [], pageSize: 25, heavyOpThreshold: 1000 };
   const store: DegreeCache = { get: () => undefined, getForCoverage: () => preview, set: () => undefined, size: () => 1 };
-  return createCoverageService({ mapping, access, verdicts: NO_DEGREE_VERDICTS, audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined }, cache: { store, versionOf: () => Promise.resolve('v1') } });
+  return createCoverageService({ mapping, access, verdicts: NO_DEGREE_VERDICTS, audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined }, cache: { store } });
 }
 
 describe('what is not yet retrieved, for a person a type is hidden from', () => {
@@ -336,7 +336,7 @@ describe('what is not yet retrieved, for a person a type is hidden from', () => 
       const logger = { warn: () => undefined };
       const access = createSourceAccess({ mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger });
       const readRefs = createReadRefsService({ gate: rig.gate, access, audit: { record: () => Promise.resolve() }, logger });
-      const shownReader = createShownReader({ readRefs, coverage: coverageWithKeptPreviews(rig.mapping, access) });
+      const shownReader = createShownReader({ access, readRefs, coverage: coverageWithKeptPreviews(rig.mapping, access) });
       const { id } = await rig.open();
       const stored = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json());
       const investigations = { read: () => Promise.resolve(stored) };
