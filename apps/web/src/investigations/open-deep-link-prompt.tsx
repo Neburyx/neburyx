@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
-import { MAX_CASE_REF_LENGTH, MAX_REFERENCE_VALUE_CHARACTERS, MAX_STABLE_ID_LENGTH } from '@neburyx/contracts';
+import { LINK_SOURCE_ID, MAX_CASE_REF_LENGTH, MAX_REFERENCE_VALUE_CHARACTERS, MAX_STABLE_ID_LENGTH } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import { failureText } from '../failure-notice.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
 import { exploreAddressOf } from '../shell/navigation.js';
 import { useClientState, useMaskSettings } from '../state/context.js';
-import { characters, deepLinkPath, readDeepLink, SOURCE_ID } from './deep-link.js';
+import { characters, deepLinkPath, readDeepLink } from './deep-link.js';
 import { openEntity } from './open-flow.js';
 import { PROMPT_GIVE_ENTITY_TYPE, PROMPT_GIVE_SOURCE, PROMPT_GIVE_STABLE_ID, PROMPT_LABELS, PROMPT_MASKED_VALUE, PROMPT_NOT_A_LINK, PROMPT_NOT_FOUND, PROMPT_NOT_OF_THIS_APP, PROMPT_OPEN, PROMPT_SOURCE_SHAPE, promptTooLong } from './messages.js';
 import { isViewOnly } from '../shell/person.js';
@@ -23,7 +23,7 @@ function problemWith(parts: Parts): string | undefined {
   if (parts.sourceId === '') return PROMPT_GIVE_SOURCE;
   if (parts.entityType === '') return PROMPT_GIVE_ENTITY_TYPE;
   if (parts.stableId === '') return PROMPT_GIVE_STABLE_ID;
-  if (!SOURCE_ID.test(parts.sourceId)) return PROMPT_SOURCE_SHAPE;
+  if (!LINK_SOURCE_ID.test(parts.sourceId)) return PROMPT_SOURCE_SHAPE;
   if (characters(parts.entityType) > MAX_STABLE_ID_LENGTH) return promptTooLong('entity type', MAX_STABLE_ID_LENGTH);
   // a value is counted in UTF-16 code units, as the contract counts it
   if (parts.stableId.length > MAX_REFERENCE_VALUE_CHARACTERS) return promptTooLong('stable ID', MAX_REFERENCE_VALUE_CHARACTERS);

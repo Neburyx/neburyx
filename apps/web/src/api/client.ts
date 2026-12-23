@@ -1,5 +1,5 @@
 import { readTurnStream, type TurnStep } from './turn-stream.js';
-import {
+import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   canCarryInPath,
   coverageResponseSchema,
   draftWriteResponseSchema,
@@ -301,6 +301,8 @@ export interface ApiClient {
   lookupEntity(request: EntityLookupRequest, signal?: AbortSignal): Promise<ApiResult<GraphNode>>;
   /** Opens an entity as an investigation: creates one, or resumes the caller's own for the same case reference. */
   openInvestigation(request: OpenInvestigationRequest, signal?: AbortSignal): Promise<ApiResult<OpenInvestigationResponse>>;
+  /** Asks whether a deep link may be opened, before anything is read for it. Only where a sign-in mode is set. */
+  verifyLink(request: LinkCheckRequest, signal?: AbortSignal): Promise<ApiResult<LinkCheckResponse>>;
   getInvestigation(id: string, signal?: AbortSignal): Promise<ApiResult<InvestigationResponse>>;
   /** Replaces the caller's draft of an investigation when `version` is the draft's version; a stale one is refused as `CONFLICTED_VIEW_VERSION`. */
   saveDraft(id: string, version: number, draft: DraftWriteRequest, options?: { readonly signal?: AbortSignal; readonly keepalive?: boolean }): Promise<ApiResult<DraftWriteResponse>>;
@@ -537,7 +539,7 @@ function proofKeeper(transport: Fetcher) {
 }
 
 /** The routes that answer before anyone is known. */
-const ASKED_BY_ANYONE = /^\/v1\/(me$|auth\/)/;
+const ASKED_BY_ANYONE = /^\/v1\/(me$|auth\/(?!links\/verify$))/;
 
 /** The requests that wait for the first decision. A request that is stopped while it waits is let go of at once and never goes out. */
 function waitingRoom() {
@@ -834,6 +836,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
       const result = await request(fetcher, path, nodeSchema, signal);
       return result.ok && !sameRef(result.value.ref, ref) ? failed('SCHEMA_MISMATCH') : result;
     },
+    verifyLink: (body, signal) => request(fetcher, '/v1/auth/links/verify', linkCheckResponseSchema, signal, 'POST', body),
     openInvestigation: async (open, signal) => {
       const result = await request(fetcher, '/v1/investigations', openInvestigationResponseSchema, signal, 'POST', open);
       if (!result.ok) return result;

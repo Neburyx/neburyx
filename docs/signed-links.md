@@ -1,0 +1,80 @@
+# Signed deep links
+
+A deep link is an address of the application that opens one entity. Another system, such as a referral or case tool, can sign the links it makes, so that the person who follows one opens what that system named and nothing else.
+
+A signature says who made a link and that it has not been changed. **It gives no access.** The person signs in, and the open is checked against their role, their grants and the policy as every open is. A genuine link to a source the person may not read answers as a link to something that does not exist.
+
+A link works until its expiry, for anyone who has it and may read the source, as often as they follow it. There is no way to withdraw one link; changing the secret stops them all.
+
+## Turn it on
+
+Signed links need a sign-in mode (`auth.mode`, see [Set up sign-in](identity.md)).
+
+1. Make a secret of 32 random bytes or more, in base64:
+
+   ```bash
+   openssl rand -base64 32
+   ```
+
+2. Give it to the application in an environment variable, and to the system that signs the links.
+3. Name the variable in the mapping file:
+
+   ```yaml
+   links:
+     secret_env: NEBURYX_LINK_SECRET
+   ```
+
+The application does not start when `links` is set without `auth.mode`, when the block has no `secret_env` or another key, or when the variable is unset or does not hold 32 bytes or more in base64.
+
+## The address
+
+```
+/<source>/entity/<entity type>/<stable ID>?caseRef=<case reference>&expires=<seconds>&signature=<signature>
+```
+
+- `caseRef` is optional. An empty one is not allowed: leave the parameter out.
+- `expires` is the Unix time in seconds at which the link stops working, in decimal digits with no sign and no leading zero.
+- `signature` is 43 characters, described below.
+
+Encode the source, the entity type, the stable ID and each parameter value once, as `encodeURIComponent` does. A `+` is a plus sign, not a space. In the path, a value made only of dots and tildes gets a `~` in front (`..` is written `~..`); the signature covers the value itself, without that `~`.
+
+## What is signed
+
+The signature is HMAC-SHA-256, keyed with the bytes the base64 secret stands for, over the UTF-8 text made of `neburyx-link-v1` followed by five fields in this order: source, entity type, stable ID, case reference, expiry. Each field is written as its length **in bytes** in UTF-8, a colon, and the value. A link with no case reference has an empty field, written `0:`. The result is written as base64url without padding.
+
+Values are signed as they are: nothing is trimmed, and Unicode is not normalized. A value of a signed link holds no control character and no half of a surrogate pair.
+
+## Example
+
+The values are made up, and the secret is for this example only.
+
+| | |
+|---|---|
+| Secret (base64) | `c3ludGhldGljLWV4YW1wbGUtc2VjcmV0LTMyLWJ5dGU=` |
+| Source | `claims` |
+| Entity type | `Kund:in` |
+| Stable ID | `Zoë/42` |
+| Case reference | none |
+| Expiry | `1893456000` |
+
+The signed text is:
+
+```
+neburyx-link-v16:claims7:Kund:in7:Zoë/420:10:1893456000
+```
+
+The address is:
+
+```
+/claims/entity/Kund%3Ain/Zo%C3%AB%2F42?expires=1893456000&signature=-hj3Lyme3v0j4HWU4FSLPX0xo2CsfkybBnr2O3GbMjk
+```
+
+## What the application answers
+
+Before anything is read, the application checks the link. An expired link says that it has expired; a link that was changed, copied in part or signed with another secret says that it is not valid. Neither names what the link pointed to. Only a genuine link is ever called expired. A link with no signature and no expiry opens as before.
+
+Each check writes one audit event, `link.verify`, that holds the outcome and nothing of the link ([Audit events](audit-events.md)).
+
+## Keep the secret and the links out of logs
+
+The application logs no request address. A reverse proxy in front of it may log addresses, and the address of a signed link holds its signature: **set the proxy to leave the query out of its logs**.

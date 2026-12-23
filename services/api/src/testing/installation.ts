@@ -106,7 +106,7 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
     chmodSync(keyFile, 0o600);
   });
 
-  return async function install(mode: Mode, { onLoopback = false, auth: more = {}, breakGlass = false, moreEntities = [], moreSources = [] }: { readonly onLoopback?: boolean; readonly auth?: Readonly<Record<string, unknown>> & { readonly mode?: never }; readonly breakGlass?: boolean; readonly moreEntities?: readonly Declared[]; readonly moreSources?: readonly Declared[] } = {}) {
+  return async function install(mode: Mode, { onLoopback = false, auth: more = {}, breakGlass = false, moreEntities = [], moreSources = [], links, env = {} }: { readonly links?: object; readonly env?: Readonly<Record<string, string>>; readonly onLoopback?: boolean; readonly auth?: Readonly<Record<string, unknown>> & { readonly mode?: never }; readonly breakGlass?: boolean; readonly moreEntities?: readonly Declared[]; readonly moreSources?: readonly Declared[] } = {}) {
     if (work === undefined) throw new Error('the installation is used inside a test');
     const provider = mode === 'sso' ? await startTestIdp({ redirectUris: [SECURE_ORIGIN, ORIGIN].map((origin) => `${origin}/v1/auth/oidc/callback`) }) : undefined;
     let stopping: Promise<void> | undefined;
@@ -128,7 +128,7 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
         ? { mode, sign_in_limits: { per_address: 1000 }, ...(breakGlass ? { totp_key_env: TOTP_KEY_ENV } : {}), sso: { issuer: idp().issuer, client_id: CLIENT_ID, client_secret_env: 'OIDC_CLIENT_SECRET', roles: { investigator: [TEST_GROUPS.investigator] } }, ...more }
         : { ...USER_BASED, sign_in_limits: { per_address: 1000 }, ...more };
     const declared = { ...SOURCE, entities: [...ENTITIES, ...moreEntities] };
-    const file = rig.mappingFile(name, { auth, server: { public_url: publicUrl, ...(onLoopback ? {} : { trusted_proxies: ['127.0.0.1'] }) }, sources: [declared, ...moreSources] });
+    const file = rig.mappingFile(name, { auth, server: { public_url: publicUrl, ...(onLoopback ? {} : { trusted_proxies: ['127.0.0.1'] }) }, sources: [declared, ...moreSources], ...(links === undefined ? {} : { links }) });
     const mapping = parseMapping(fileOf(declared, ...moreSources), 'neburyx.yaml');
     const [source] = mapping.sources;
     if (source === undefined) throw new Error('the mapping has a source');
@@ -146,6 +146,7 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
         DEMO_USER: 'synthetic',
         DEMO_PASSWORD: 'synthetic',
         OIDC_CLIENT_SECRET: CLIENT_SECRET,
+        ...env,
       },
       io: { openSourceGate, tasks: [], startupProblem: () => undefined, pingIntervalMs: 3_600_000 },
     });

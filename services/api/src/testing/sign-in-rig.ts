@@ -73,7 +73,7 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
     }
   });
 
-  function mappingFile(name: string, settings: { readonly auth?: object; readonly server?: { readonly public_url: string; readonly trusted_proxies?: readonly string[] }; readonly sources?: readonly unknown[] }): string {
+  function mappingFile(name: string, settings: { readonly auth?: object; readonly server?: { readonly public_url: string; readonly trusted_proxies?: readonly string[] }; readonly sources?: readonly unknown[]; readonly links?: object }): string {
     const path = join(folder, `${name}.yaml`);
     writeFileSync(path, stringify({ sources: [], ...settings }, { aliasDuplicateObjects: false }));
     if (settings.server?.public_url === SECURE_ORIGIN) behindProxy.add(path);

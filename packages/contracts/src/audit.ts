@@ -1,3 +1,4 @@
+import { linkOutcomeSchema, type LinkOutcome } from './links.js';
 import type { Socket } from 'node:net';
 import { z } from 'zod';
 import { ASK_INTENT_NAME } from './ask-folder.js';
@@ -409,6 +410,7 @@ export const retentionAuditDetailSchema = z.union([
 export const auditDetailSchema = z.union([
   z.strictObject({ retention: retentionAuditDetailSchema }),
   z.strictObject({ roleChange: roleChangeAuditDetailSchema }),
+  z.strictObject({ link: z.strictObject({ outcome: linkOutcomeSchema }) }),
   z.strictObject({ membershipChange: membershipChangeAuditDetailSchema }),
   z.strictObject({ grantChange: grantChangeAuditDetailSchema }),
   z.strictObject({ sensitiveAccess: sensitiveAccessAuditDetailSchema }),
@@ -450,6 +452,8 @@ export const auditDetailSchema = z.union([
 ]);
 
 export type AuditDetail =
+  /** How the check of a deep link went: the outcome only, never the link. */
+  | { readonly link: { readonly outcome: LinkOutcome }; readonly grantChange?: never; readonly roleChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly retention?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** What the retention removed: a month, counts and a code only. */
   | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly retention: z.infer<typeof retentionAuditDetailSchema>; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** What a change of a person's grants was and the version of their grants after it: a code and a count, never a person or a source name. */

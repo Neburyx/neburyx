@@ -86,6 +86,7 @@ nav:
       - Configuration: configuration.md
       - Set up sign-in: identity.md
       - Give people access to sources: grants.md
+      - Signed deep links: signed-links.md
       - Watchlists: watchlists.md
       - External lookup: external-lookup.md
       - Audit events: audit-events.md

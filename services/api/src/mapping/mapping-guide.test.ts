@@ -44,6 +44,7 @@ const TABLES: readonly (readonly [string, z.ZodType])[] = [
   ['ai', child(mappingFileSchema, 'ai')],
   ['sign-in', child(mappingFileSchema, 'auth')],
   ['sso', child(child(mappingFileSchema, 'auth'), 'sso')],
+  ['links', child(mappingFileSchema, 'links')],
   ['source', SOURCE],
   ['auth', child(SOURCE, 'auth')],
   ['vocabulary', child(SOURCE, 'vocabulary')],

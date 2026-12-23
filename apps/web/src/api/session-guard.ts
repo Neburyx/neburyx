@@ -33,8 +33,8 @@ export interface SessionGuard {
   replacing<T>(change: () => Promise<T>): Promise<T>;
 }
 
-/** The routes that say for themselves who the person is. */
-const OWN_ANSWERS = /^\/v1\/(me$|auth\/)/;
+/** The routes that say for themselves who the person is. The check of a deep link is asked with the session, like any read. */
+const OWN_ANSWERS = /^\/v1\/(me$|auth\/(?!links\/verify$))/;
 
 /** Where the person's password is changed, which replaces the session every other request is made with. */
 export const PASSWORD_PATH = '/v1/me/password';

@@ -96,6 +96,7 @@ Each table lists every key the product accepts at that level. "Required" means t
 | `ai` | no | The older switch of the AI preview, which decides the Enterprise edition and audit together with `NEBURYX_PROFILE=enterprise`; the AI features do not need it |
 | `auth` | no | How a person is identified. It belongs to the deployment, not to a source |
 | `server` | no | The address browsers use and the proxies in front of the application. Read only with a sign-in mode set |
+| `links` | no | [Signed deep links](signed-links.md). Allowed only with a sign-in mode set |
 
 ### Retention
 
@@ -192,6 +193,15 @@ sources: []
 ```
 
 The mode is fixed at the first start of the server: it is stored in the application database, and a server whose mapping names another mode does not start. To turn sign-in on, use a fresh application database. Do not remove the `auth` block and run a release that predates this check, which would not compare the mode. A change to the block applies after a restart.
+
+### The links section
+
+The top-level `links` block turns on [signed deep links](signed-links.md). It needs `auth.mode`.
+
+<!-- keys: links -->
+| Key | Required | What it does |
+|---|---|---|
+| `secret_env` | yes | The environment variable that holds the secret another system signs links with: 32 random bytes or more in base64 |
 
 ### The server section
 

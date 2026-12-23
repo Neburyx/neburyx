@@ -16,6 +16,10 @@ export const LINK_NOT_FOUND_TEXT = 'No entity was found at this link among the s
 export const LINK_UNKNOWN_TYPE_TITLE = 'This source has no such entity type';
 export const linkUnknownTypeText = (sourceName: string): string => `${sourceName} has no entity type of the name this link gives.`;
 export const LINK_FAILED_TITLE = 'The link could not be opened';
+export const LINK_REFUSED = {
+  expired: { title: 'This link has expired', text: 'Links to an investigation stop working after a time. Ask the person who sent it for a new link, or open the investigation from your list.' },
+  'not-valid': { title: 'This link is not valid', text: 'It may have been changed or copied only in part. Ask the person who sent it for the link again, or open the investigation from your list.' },
+} as const;
 export const PROMPT_OPEN = 'Open';
 export const PROMPT_NOT_OF_THIS_APP = 'That is not a link of this app: paste a link or a path that starts with a slash.';
 export const PROMPT_NOT_A_LINK = 'That is not a valid link: it names a source, an entity type and an ID, and at most a case reference.';

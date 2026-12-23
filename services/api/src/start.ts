@@ -17,7 +17,7 @@ import { deriveSigningKey } from './ask/signing-key.js';
 import { createCursorCodec } from './gate/cursor/codec.js';
 import { isInContainer, warnIfExposed } from './exposure.js';
 import { IdentityModeMismatchError, IdentityStartError } from './identity/errors.js';
-import { identityModeOf, SIGN_IN_NOT_IN_BUILD_MESSAGE, signInSettingsOf } from './identity/mode.js';
+import { identityModeOf, LINKS_WITHOUT_MODE_MESSAGE, SIGN_IN_NOT_IN_BUILD_MESSAGE, signInSettingsOf } from './identity/mode.js';
 import { identityServerOf, LOOPBACK_PUBLISH_MESSAGE } from './identity/start-settings.js';
 import type { ServerSettings } from './identity/server-settings.js';
 import { MappingError } from './mapping/diagnostics.js';
@@ -246,6 +246,10 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     io.stderr.write(`${SIGN_IN_NOT_IN_BUILD_MESSAGE}\n`);
     return { exitCode: 1 };
   }
+  if (identityMode === 'none' && mapping.links !== undefined) {
+    io.stderr.write(`${LINKS_WITHOUT_MODE_MESSAGE}\n`);
+    return { exitCode: 1 };
+  }
 
   let lookup: LookupRegistry = EMPTY_LOOKUP;
   if (config.lookupConfig !== undefined) {
@@ -368,7 +372,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     try {
       identity.attachLogger?.(io.logger);
       const settings = signInSettingsOf(mapping);
-      const signIn = settings === undefined ? undefined : { ...settings, publicOrigin: read.origin, ...(mapping.auth?.organization === undefined ? {} : { organization: mapping.auth.organization }), ...(mapping.auth?.session === undefined ? {} : { session: mapping.auth.session }), ...(mapping.auth?.lockout === undefined ? {} : { lockout: mapping.auth.lockout }), ...(mapping.auth?.sign_in_limits === undefined ? {} : { limits: mapping.auth.sign_in_limits }), ...(mapping.auth?.totp_key_env === undefined ? {} : { totpKeyEnv: mapping.auth.totp_key_env }), ...(mapping.auth?.break_glass?.allowed_cidrs === undefined ? {} : { breakGlass: { allowedCidrs: mapping.auth.break_glass.allowed_cidrs } }) };
+      const signIn = settings === undefined ? undefined : { ...settings, publicOrigin: read.origin, ...(mapping.auth?.organization === undefined ? {} : { organization: mapping.auth.organization }), ...(mapping.auth?.session === undefined ? {} : { session: mapping.auth.session }), ...(mapping.auth?.lockout === undefined ? {} : { lockout: mapping.auth.lockout }), ...(mapping.auth?.sign_in_limits === undefined ? {} : { limits: mapping.auth.sign_in_limits }), ...(mapping.auth?.totp_key_env === undefined ? {} : { totpKeyEnv: mapping.auth.totp_key_env }), ...(mapping.auth?.break_glass?.allowed_cidrs === undefined ? {} : { breakGlass: { allowedCidrs: mapping.auth.break_glass.allowed_cidrs } }), ...(mapping.links === undefined ? {} : { links: mapping.links }) };
       const outcome = await identity.configure?.({}, env, { sourceIds: mapping.sources.map((source) => source.id), ...(signIn === undefined ? {} : { signIn }) });
       if (outcome !== undefined && !outcome.ok) {
         for (const problem of outcome.problems) io.stderr.write(`invalid configuration: ${problem}\n`);

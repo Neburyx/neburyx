@@ -10,6 +10,8 @@ import { breakGlassSubcommand } from './break-glass/command.js';
 import { breakGlassStartProblems } from './break-glass/start-check.js';
 import { countBreakGlassFailure } from './break-glass/alert.js';
 import { createAllowlist } from './break-glass/allowlist.js';
+import { readLinkSecret } from './links/signed-link.js';
+import { linkVerifyRoute } from './links/verify-route.js';
 import { heedingUnlock } from './break-glass/unlock-mark.js';
 import { openPool } from './database.js';
 import type { LocalAccounts } from './local-sign-in/accounts.js';
@@ -68,6 +70,7 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
   const challenges = createMemoryLoginChallenges();
   let mode: 'sso' | 'user_based' | undefined;
   let startKey: Buffer | undefined;
+  let linkSecret: Buffer | undefined;
 
   const settled = (): Configured => {
     if (configured === undefined) throw new Error('the sign-in code was not configured');
@@ -148,7 +151,8 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
     } };
     return { local, https, sessionToken: checks.sessionToken, personOf: store.lookup, audit: signInRefusalAudit, onUnrecorded };
   });
-  const keptRoutes = [signOut, redeem, ...localSignIn, passwordChange];
+  const linkVerify = linkVerifyRoute(() => ({ secret: linkSecret, audit, now: () => new Date(), onUnrecorded: () => logger?.warn({ event: 'identity.audit_failed' }, 'a check of a link could not be recorded') }));
+  const keptRoutes = [signOut, redeem, ...localSignIn, passwordChange, linkVerify];
   // the application reads the routes when it is built, after `configure` has added those of the mode
   const signInRoutes: SignInRoute[] = [...keptRoutes];
 
@@ -177,6 +181,9 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
       // optional with single sign-on, where only the break-glass account keeps an authenticator
       const totpKey = signIn.totpKeyEnv === undefined ? undefined : readTotpKey(signIn.totpKeyEnv, env);
       if (signIn.totpKeyEnv !== undefined && totpKey === undefined) return { ok: false, problems: ['the variable auth.totp_key_env names must hold 32 bytes in base64'] };
+      const secret = signIn.links === undefined ? undefined : readLinkSecret(signIn.links.secretEnv, env);
+      if (signIn.links !== undefined && secret === undefined) return { ok: false, problems: ['the variable links.secret_env names must hold at least 32 bytes in base64'] };
+      linkSecret = secret;
       mode = signIn.mode;
       startKey = totpKey;
       // with no key there is no account to open, and a sign-in is still refused at the same cost as any

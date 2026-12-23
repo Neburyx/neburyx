@@ -1,3 +1,4 @@
+import type { LinkSettings } from '@neburyx/contracts';
 import type { AiSettings, IdentityMode, SsoSettings, FilterKind, IconKey, PatternDefinition, PiiClass, PresetTemplate, ScreeningRoles, StyleOperator, StyleTone, StyleValue } from '@neburyx/contracts';
 import { buildLinkAddress } from './link-address.js';
 
@@ -247,6 +248,8 @@ export interface MappingModel {
   readonly auth?: AuthSettings;
   /** The `server` block as written; read where a sign-in mode is set. */
   readonly server?: unknown;
+  /** Signed deep links: allowed only with a sign-in mode. */
+  readonly links?: LinkSettings;
   /** Absent only in a model that was not loaded from a file; read it with `retentionOf`. */
   readonly retention?: RetentionModel;
 }

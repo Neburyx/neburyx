@@ -299,7 +299,9 @@ const authSettingsSchema = z.strictObject({ break_glass: breakGlassSchema.option
   if (auth.mode !== 'sso' && auth.break_glass !== undefined) context.addIssue({ code: 'custom', path: ['break_glass'], message: 'is allowed only when mode is sso' });
 });
 
-export const mappingFileSchema = z.strictObject({ sources: z.array(sourceSchema), retention: retentionSchema.optional(), ai: aiSettingsSchema.optional(), auth: authSettingsSchema.optional(), server: z.unknown().optional() });
+const linksSettingsSchema = z.strictObject({ secret_env: envName });
+
+export const mappingFileSchema = z.strictObject({ sources: z.array(sourceSchema), retention: retentionSchema.optional(), ai: aiSettingsSchema.optional(), auth: authSettingsSchema.optional(), server: z.unknown().optional(), links: linksSettingsSchema.optional() });
 
 export type RawMappingFile = z.infer<typeof mappingFileSchema>;
 export type RawSource = z.infer<typeof sourceSchema>;

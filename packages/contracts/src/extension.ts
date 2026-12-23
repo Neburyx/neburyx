@@ -11,6 +11,7 @@ import type { ASK_TEMPLATE_IDS, PACK_PATTERN_TEMPLATE_ID, SAVED_PATTERN_TEMPLATE
 import { errorDetailsSchema, EVIDENCE_UNAVAILABLE_REASONS, RATE_LIMITED_REASONS, SOURCE_UNAVAILABLE_REASONS, type AccessDeniedReason } from './error-codes.js';
 import type { AuditEvent, AuditSink } from './audit.js';
 import type { IdentityMode, SignInSettings } from './sign-in.js';
+import type { LinkSettings } from './links.js';
 import type { EvidencePackStore } from './evidence-store.js';
 import type { CapturedView } from './evidence-capture.js';
 import type { PresetTemplate } from './mapping.js';
@@ -515,9 +516,9 @@ export interface ConfigureContext {
   readonly typeDescriptions?: Readonly<Record<string, TypeDescriptions>>;
   /**
    * Given to the sign-in code alone: the mode and provider the mapping names, the origin browsers use, as `server.public_url` gave it, the organization's name,
-   * the `auth.session`, `auth.lockout` and `auth.sign_in_limits` blocks as written, the allowlist of `auth.break_glass` and the name of the variable `auth.totp_key_env` gives.
+   * the `auth.session`, `auth.lockout` and `auth.sign_in_limits` blocks as written, the allowlist of `auth.break_glass`, the name of the variable `auth.totp_key_env` gives and the `links` block.
    */
-  readonly signIn?: SignInSettings & { readonly publicOrigin: string; readonly organization?: string; readonly session?: unknown; readonly lockout?: unknown; readonly limits?: unknown; readonly totpKeyEnv?: string; readonly breakGlass?: { readonly allowedCidrs?: readonly string[] } };
+  readonly signIn?: SignInSettings & { readonly publicOrigin: string; readonly organization?: string; readonly session?: unknown; readonly lockout?: unknown; readonly limits?: unknown; readonly totpKeyEnv?: string; readonly breakGlass?: { readonly allowedCidrs?: readonly string[] }; readonly links?: LinkSettings };
 }
 
 export interface ConfigureWarning {

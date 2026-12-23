@@ -1,0 +1,142 @@
+import { createHmac, randomBytes } from 'node:crypto';
+import { errorResponseSchema, linkCheckResponseSchema } from '@neburyx/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import { MODES, useInstallations, type Installation, type Mode, type Session } from '../testing/installation.js';
+
+const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
+
+const VARIABLE = 'NEBURYX_TEST_LINK_SECRET';
+const SECRET = randomBytes(32);
+const VERIFY = '/v1/auth/links/verify';
+const PARTS = { sourceId: 'demo', entityType: 'widget', stableId: 'LINKED-9q7', caseRef: 'REF-4e1' };
+
+/** The signature as another system would make it, from the documented text alone. */
+function signatureOf(parts: Readonly<{ sourceId: string; entityType: string; stableId: string; caseRef?: string; expires: string }>, secret: Buffer = SECRET): string {
+  const text = [parts.sourceId, parts.entityType, parts.stableId, parts.caseRef ?? '', parts.expires].map((field) => `${Buffer.byteLength(field)}:${field}`).join('');
+  return createHmac('sha256', secret).update(`neburyx-link-v1${text}`).digest('base64url');
+}
+
+const inAnHour = (): string => String(Math.floor(Date.now() / 1000) + 3600);
+const anHourAgo = (): string => String(Math.floor(Date.now() / 1000) - 3600);
+
+function signed(expires = inAnHour(), secret = SECRET) {
+  const parts = { ...PARTS, expires };
+  return { ...parts, signature: signatureOf(parts, secret) };
+}
+
+const installed = (mode: Mode) => install(mode, { links: { secret_env: VARIABLE }, env: { [VARIABLE]: SECRET.toString('base64') } });
+
+const check = (installation: Installation, session: Session | undefined, payload: object, headers?: Readonly<Record<string, string>>) =>
+  installation.call(session, { method: 'POST', url: VERIFY, payload, ...(headers === undefined ? {} : { headers }) });
+
+async function outcomeOf(installation: Installation, session: Session, payload: object): Promise<string> {
+  const answer = await check(installation, session, payload);
+  expect(answer.statusCode, answer.body).toBe(200);
+  return linkCheckResponseSchema.parse(answer.json()).outcome;
+}
+
+const events = (installation: Installation) => installation.sql(`SELECT * FROM audit_events WHERE action = 'link.verify' ORDER BY occurred_at`);
+
+describe.each(MODES)('the check of a signed link, %s', (mode) => {
+  it('accepts a genuine link, calls an expired one expired, and answers every changed or foreign one the same way', async () => {
+    const installation = await installed(mode);
+    const person = await installation.signIn(installation.people.first);
+    const genuine = signed();
+    expect(await outcomeOf(installation, person, genuine)).toBe('accepted');
+    expect(await outcomeOf(installation, person, {})).toBe('accepted');
+    expect(await outcomeOf(installation, person, signed(anHourAgo()))).toBe('expired');
+
+    const { caseRef: _caseRef, ...withoutCaseRef } = genuine;
+    const { signature: _signature, ...withoutSignature } = genuine;
+    const { expires: _expires, ...withoutExpiry } = genuine;
+    const refused = [
+      { ...genuine, sourceId: 'second' },
+      { ...genuine, entityType: 'gizmo' },
+      { ...genuine, stableId: 'LINKED-9q8' },
+      { ...genuine, caseRef: 'REF-4e2' },
+      { ...genuine, expires: String(Number(genuine.expires) + 1) },
+      { ...genuine, signature: signatureOf({ ...PARTS, stableId: 'other', expires: genuine.expires }) },
+      withoutCaseRef,
+      withoutSignature,
+      withoutExpiry,
+      signed(inAnHour(), randomBytes(32)),
+      // forged and past its expiry: not told apart from any other forgery
+      signed(anHourAgo(), randomBytes(32)),
+    ];
+    const bodies = new Set<string>();
+    for (const payload of refused) {
+      const answer = await check(installation, person, payload);
+      expect(answer.statusCode, answer.body).toBe(200);
+      bodies.add(answer.body);
+    }
+    expect([...bodies]).toEqual(['{"outcome":"not-valid"}']);
+  });
+
+  it('reads no source, records one event per check with the outcome alone, and writes no part of a link to a log or an event', async () => {
+    const installation = await installed(mode);
+    const person = await installation.signIn(installation.people.first);
+    const readBefore = installation.executor.calls.length;
+    const audited = (await installation.sql('SELECT action FROM audit_events')).length;
+    const genuine = signed();
+    const forged = signed(inAnHour(), randomBytes(32));
+    const expired = signed(anHourAgo());
+    for (const payload of [genuine, forged, expired, {}]) await outcomeOf(installation, person, payload);
+
+    await vi.waitFor(async () => expect(await events(installation)).toHaveLength(4));
+    const written = await events(installation);
+    expect(written.map((event) => [event['result'], event['detail'], event['source_id'], event['resource_ref']])).toEqual([
+      ['success', { link: { outcome: 'accepted' } }, null, null],
+      ['refused', { link: { outcome: 'not-valid' } }, null, null],
+      ['refused', { link: { outcome: 'expired' } }, null, null],
+      ['success', { link: { outcome: 'accepted' } }, null, null],
+    ]);
+    expect(written.every((event) => event['actor_id'] === person.userId)).toBe(true);
+    expect(await installation.sql('SELECT action FROM audit_events')).toHaveLength(audited + 4);
+    expect(installation.executor.calls).toHaveLength(readBefore);
+
+    const held = `${installation.logged()}\n${JSON.stringify(await installation.sql('SELECT * FROM audit_events'))}`;
+    for (const value of [PARTS.stableId, PARTS.caseRef, genuine.signature, forged.signature, expired.signature, genuine.expires, SECRET.toString('base64'), SECRET.toString('base64url')]) {
+      expect(held).not.toContain(value);
+    }
+  });
+
+  it('judges nothing for a request with no session, no proof or no role, or one outside its bounds', async () => {
+    const installation = await installed(mode);
+    const person = await installation.signIn(installation.people.first);
+    const genuine = signed();
+    const codeOf = async (sent: ReturnType<typeof check>) => {
+      const answer = await sent;
+      return [answer.statusCode, errorResponseSchema.parse(answer.json()).error.code];
+    };
+    expect(await codeOf(check(installation, undefined, genuine))).toEqual([401, 'UNAUTHENTICATED']);
+    expect(await codeOf(check(installation, person, genuine, { 'x-neburyx-proof': 'not-the-proof' }))).toEqual([403, 'ACCESS_DENIED']);
+    expect(await codeOf(check(installation, person, genuine, { origin: 'https://elsewhere.example' }))).toEqual([403, 'ACCESS_DENIED']);
+    for (const payload of [{ ...genuine, stableId: 's'.repeat(401) }, { ...genuine, sourceId: 's'.repeat(65) }, { ...genuine, caseRef: 'c'.repeat(101) }, { ...genuine, expires: '1'.repeat(17) }, { ...genuine, signature: 'a'.repeat(65) }, { ...genuine, entityType: 't'.repeat(201) }, { ...genuine, other: 1 }, { caseRef: 'REF-4e1' }]) {
+      expect(await codeOf(check(installation, person, payload)), JSON.stringify(payload).slice(0, 80)).toEqual([400, 'INVALID_REQUEST']);
+    }
+    expect(await codeOf(check(installation, person, { ...genuine, stableId: 's'.repeat(9000) }))).toEqual([413, 'PAYLOAD_TOO_LARGE']);
+    await installation.sql('UPDATE users SET role = NULL WHERE id = $1', [person.userId]);
+    expect(await codeOf(check(installation, person, genuine))).toEqual([403, 'ACCESS_DENIED']);
+    expect(await events(installation)).toEqual([]);
+  });
+
+  it('does not start with links and no usable secret, and says which key without its value', async () => {
+    const short = randomBytes(31).toString('base64');
+    for (const [links, value, key] of [
+      [{ secret_env: VARIABLE }, undefined, 'links.secret_env'],
+      [{ secret_env: VARIABLE }, '', 'links.secret_env'],
+      [{ secret_env: VARIABLE }, short, 'links.secret_env'],
+      [{ secret_env: VARIABLE }, `%${SECRET.toString('base64')}`, 'links.secret_env'],
+      [{}, SECRET.toString('base64'), 'links.secret_env'],
+      [{ secret_env: VARIABLE, extra: true }, SECRET.toString('base64'), 'links'],
+    ] as const) {
+      const started = install(mode, { links, env: value === undefined ? {} : { [VARIABLE]: value } });
+      const message = await started.then(
+        () => 'it started',
+        (error: unknown) => String(error),
+      );
+      expect(message, value).toContain(key);
+      if (value !== undefined && value !== '') expect(message).not.toContain(value);
+    }
+  });
+});

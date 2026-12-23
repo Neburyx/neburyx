@@ -26,6 +26,7 @@ function recording(client: ApiClient) {
     getMe: (signal) => (calls.push('getMe'), client.getMe(signal)),
     getSignInFacts: (signal) => client.getSignInFacts(signal),
     signOut: () => client.signOut(),
+    verifyLink: (body, signal) => client.verifyLink(body, signal),
     changePassword: (body) => client.changePassword(body),
     openSignIn: (signal) => client.openSignIn(signal),
     signInWithPassword: (body, signal) => client.signInWithPassword(body, signal),

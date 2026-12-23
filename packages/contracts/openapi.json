@@ -155,6 +155,96 @@
         }
       }
     },
+    "/v1/auth/links/verify": {
+      "post": {
+        "operationId": "verifyDeepLink",
+        "summary": "Check a deep link before it is opened",
+        "description": "Registered only where a sign-in mode is set. For a signed link the request holds its parts, decoded, with expires and signature; for a link with neither it is an empty object. It says whether the link is authentic and current. It reads no source and gives no access: the open that follows is checked as every open is. The body is at most 8 KiB.",
+        "parameters": [
+          {
+            "name": "x-neburyx-proof",
+            "in": "header",
+            "required": true,
+            "description": "The proof of the session the browser holds",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkCheckRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "accepted, expired (only for a genuine signature) or not-valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkCheckResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A body outside the request: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request names nobody (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+          },
+          "413": {
+            "description": "The body is over the limit (PAYLOAD_TOO_LARGE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The media type of the body is not supported (UNSUPPORTED_MEDIA_TYPE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/oidc/login": {
       "post": {
         "operationId": "startSingleSignOn",
@@ -13447,6 +13537,70 @@
             "additionalProperties": false
           }
         ]
+      },
+      "LinkCheckRequest": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "sourceId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+              },
+              "entityType": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "stableId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              },
+              "caseRef": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "expires": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "signature": {
+                "type": "string",
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "sourceId",
+              "entityType",
+              "stableId"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "LinkCheckResponse": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "expired",
+              "not-valid"
+            ]
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "additionalProperties": false
       },
       "RedeemLinkRequest": {
         "anyOf": [
