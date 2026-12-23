@@ -62,6 +62,10 @@ export interface AssembledText {
   readonly rankedValues?: ReadonlyMap<string, readonly RankedProperty[]>;
   /** The key and the text of every value sent for each element, cited or not, as structured pairs (the title under `SENSITIVE_TITLE_KEY`): what a classifier of a stored answer reads, so that it parses no line. */
   readonly sentValues?: ReadonlyMap<string, readonly SentValue[]>;
+  /** The sent values that are scores of an analysis and no value of the source, each as the element's key and the measure with a null character between. */
+  readonly scored?: ReadonlySet<string>;
+  /** What the lines write of the source beside the sent values: the names of `namesOfElement`, and the types a count of a read is by. */
+  readonly dataNames?: ReadonlySet<string>;
   /** The cut facts of the elements whose title the gate cut, by key; none for an element that was whole. */
   readonly cutFacts?: ReadonlyMap<string, CutFacts>;
   /** The keys of the elements whose first sent value is their display title, held under `SENSITIVE_TITLE_KEY`: a property of that name is a property and is no title. */
@@ -132,6 +136,13 @@ const ORDERED: ReadonlySet<string> = new Set(['number', 'date', 'dateTime', 'loc
 
 /** The keys of the properties that hold a value, a masked form included. */
 export const valueKeysOf = (properties: readonly GraphProperty[]): string[] => properties.filter((property) => property.value !== undefined).map((property) => property.key);
+
+/** What a line writes of an element beside its values: its type, a relationship's ends, the name of every property, with or without a value, and the rule that derived it. */
+export const namesOfElement = (element: GraphNode | GraphEdge): readonly string[] => [
+  ...('display' in element ? [element.display.type] : [element.type, element.from.entityType, element.from.stableId, element.to.entityType, element.to.stableId]),
+  ...element.properties.map((property) => property.key),
+  ...('derivation' in element && element.derivation !== undefined ? [element.derivation.ruleId] : []),
+];
 
 /** A count as a ready phrase with its quality, so the model copies a label and computes none. */
 export function countPhrase(count: Count): string {
@@ -204,6 +215,7 @@ export function assembleText(reading: SummaryReading): AssembledText {
   const relationshipEnds = new Map<string, readonly (readonly [string, string])[]>();
   const sentValues = new Map<string, readonly SentValue[]>();
   const titledKeys = new Set<string>();
+  const dataNames = new Set([...reading.nodes, ...reading.edges].flatMap(namesOfElement));
   const cutFacts = new Map<string, CutFacts>();
   const counts: HostCount[] = [];
   const nodes = [...reading.nodes].sort((a, b) => canonicalText(a.ref).localeCompare(canonicalText(b.ref)));
@@ -248,5 +260,5 @@ export function assembleText(reading: SummaryReading): AssembledText {
   });
   if (edges.length === 0) out.push('(none)');
   if (reading.unresolved > 0) out.push(`${reading.unresolved} references could not be read.`);
-  return { text: out.join('\n'), keys, lines, counts, carriesPropertyValues, propertyKeys, relationshipEnds, rankedValues, sentValues, titledKeys, ...(cutFacts.size === 0 ? {} : { cutFacts }) };
+  return { text: out.join('\n'), keys, lines, counts, carriesPropertyValues, propertyKeys, relationshipEnds, rankedValues, sentValues, titledKeys, dataNames, ...(cutFacts.size === 0 ? {} : { cutFacts }) };
 }

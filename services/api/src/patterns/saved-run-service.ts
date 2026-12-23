@@ -11,6 +11,7 @@ import type { StoredReferences } from '../investigations/stored-references.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { Principal } from '../seams/seams.js';
 import { availabilityOf, startTypeOf } from './availability.js';
+import { isWithheld } from './withheld.js';
 import type { PatternRunService } from './run-service.js';
 
 interface SavedPatternRunCall {
@@ -70,6 +71,8 @@ export function createSavedPatternRunService(deps: {
       const { pattern: row, principal } = call;
       const { view } = await deps.access.requireView({ traceId: call.traceId, principal, sourceId: row.sourceId, auditAction: auditActionOf(row) });
       const { source } = view;
+      // another person's withheld pattern is not there for this person; their own says why it cannot run, and nothing is read
+      if (row.ownerId !== principal.id && isWithheld(row, view)) throw new AppError('NOT_FOUND');
       const availability = availabilityOf(row, source);
       if (availability.status === 'unavailable') {
         deps.access.admit({ traceId: call.traceId, principal, sourceId: row.sourceId });

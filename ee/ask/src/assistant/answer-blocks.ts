@@ -1,4 +1,5 @@
 import type { AssistantBlocks } from '@neburyx/contracts';
+import { holdsName } from '../case-summary/withheld-names.js';
 import { labelsHold } from './table.js';
 import { withinTotals, type KeptBlock } from './blocks.js';
 import type { Provenance } from './sensitive-items.js';
@@ -38,7 +39,7 @@ export function combineOutcomes(outcomes: readonly JudgedBlock[], basis: AnswerB
   const kept: KeptBlock[] = outcomes.map((outcome): KeptBlock => {
     if (outcome.kind === 'table') return { kind: 'table', table: outcome.table, summary: outcome.coverage.summary };
     if (!('list' in outcome)) return { kind: 'sentences', sentences: outcome.sentences };
-    const labelHolds = outcome.label !== undefined && (LIST_HEADINGS.has(outcome.label.trim().toLowerCase()) || labelsHold([outcome.label], basis.checkedText.text));
+    const labelHolds = outcome.label !== undefined && !holdsName(outcome.label, basis.checkedText.withheld) && (LIST_HEADINGS.has(outcome.label.trim().toLowerCase()) || labelsHold([outcome.label], basis.checkedText.text));
     if (outcome.label !== undefined && !labelHolds) labelsRemoved += 1;
     return { kind: 'list', ...(labelHolds && outcome.label !== undefined ? { label: outcome.label } : {}), items: outcome.sentences };
   });

@@ -262,12 +262,26 @@ export interface ExtensionRequest {
   /** The entity types each relationship type of a source joins, as the mapping declares them: names only. Absent, nothing says which types a relationship joins, and a read that needs it is not made. */
   readonly relationshipEnds?: (sourceId: string) => readonly RelationshipEnds[];
   /**
+   * What of a source is hidden from the caller, or undefined when nothing is. A route offers nothing that names a hidden type, and a model's draft that names one is not delivered. When the application cannot tell what the caller may see,
+   * every type of the source is hidden. Never sent to a model. Absent, nothing is hidden.
+   */
+  readonly hiddenTypes?: (sourceId: string) => HiddenTypes | undefined;
+  /**
    * The members of this request that reach the gate, built again for the same caller with another trace ID and abort signal: for work that outlives the request, such as an agent run, whose reads carry the run's trace and stop on the run's
    * signal, never the request's. Each of them reads the person's role and grants anew when it is called, and refuses when they cannot be read. Absent, such work cannot read.
    */
   readonly gateFor?: (context: { readonly traceId: string; readonly signal: AbortSignal }) => RequestGate;
   /** Counts the reads of a source's schema the gate makes in a trace, from now until the count is released. Absent, nothing is counted. */
   readonly schemaReadsFor?: (traceId: string) => SchemaReadCount;
+}
+
+/** The types of a source that are hidden from a person, by name, and every word the mapping calls one of them by: its type, its label and its display name. */
+export interface HiddenTypes {
+  readonly entityTypes: readonly string[];
+  readonly relationshipTypes: readonly string[];
+  readonly names: readonly string[];
+  /** What the person's view declares, the derived rules by id: what names something outside it, hidden or declared nowhere, is not offered. */
+  readonly shown: { readonly entityTypes: readonly string[]; readonly relationshipTypes: readonly string[]; readonly derivedRules: readonly string[] };
 }
 
 /** The schema reads of one trace since it was counted: `undefined` when the application could not count them, never a low number; released when the work that asked is done. */
@@ -346,7 +360,7 @@ export interface RelationshipEnds {
 export interface TypeDescriptions {
   /** `keyed`: the identifier of an element of the type is a token the server made (its stable ID is also a personal field), so a typed value cannot stand for one. */
   readonly entityTypes: readonly { readonly type: string; readonly label: string; readonly displayName: string; readonly description?: string; readonly keyed?: boolean; /** The label and unit the mapping gives a property, by property name. */ readonly propertyDisplay?: Readonly<Record<string, { readonly label?: string; readonly unit?: string }>> }[];
-  readonly relationshipTypes: readonly { readonly type: string; readonly description?: string }[];
+  readonly relationshipTypes: readonly { readonly type: string; readonly description?: string; /** The label and unit the mapping gives a property, by property name. */ readonly propertyDisplay?: Readonly<Record<string, { readonly label?: string; readonly unit?: string }>> }[];
 }
 
 /** The investigation and source a view belongs to and whether the personal data of its nodes is masked. */

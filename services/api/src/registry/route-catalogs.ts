@@ -1,0 +1,50 @@
+import type { ExtensionRequest, HiddenTypes } from '@neburyx/contracts';
+import type { SourceView } from '../gate/source-view.js';
+import type { DeclaredTypesOf } from '../identity/source-decision.js';
+import type { MappingModel, SourceModel } from '../mapping/model.js';
+import { packPatternsOf } from '../mapping/pack-patterns.js';
+import { analysisRolesOf, relationshipEndsOf, screeningRolesOf } from '../mapping/roles.js';
+import type { PolicyProvider, Principal } from '../seams/seams.js';
+import { typeDescriptionsOf } from './profile.js';
+import { describedView } from './readable-sources.js';
+
+/** What a route of an extension may offer about a source: the names and descriptions of its types, roles, patterns and relationship ends, and what of the source is hidden from the person. */
+export type RouteCatalogs = Required<Pick<ExtensionRequest, 'typeDescriptions' | 'screeningRoles' | 'analysisRoles' | 'packPatterns' | 'relationshipEnds' | 'hiddenTypes'>>;
+
+/** The types of the source that the view does not hold; with no view, all of them. A relationship type is hidden when no relationship of that type is left. */
+function hiddenTypesOf(source: SourceModel, view: SourceView | undefined): HiddenTypes | undefined {
+  if (view !== undefined && view.restriction === undefined) return undefined;
+  const seenEntities = new Set(view?.source.entities.map((entity) => entity.type));
+  const seenRelationships = new Set(view?.source.relationships.map((relationship) => relationship.type));
+  const entities = source.entities.filter((entity) => !seenEntities.has(entity.type));
+  const relationshipTypes = [...new Set(source.relationships.map((relationship) => relationship.type))].filter((type) => !seenRelationships.has(type));
+  const names = [...entities.flatMap((entity) => [entity.type, entity.label, ...(entity.display.name === undefined ? [] : [entity.display.name])]), ...relationshipTypes];
+  const shown = { entityTypes: [...seenEntities].filter((type) => type !== undefined), relationshipTypes: [...seenRelationships].filter((type) => type !== undefined), derivedRules: view?.source.derived.map((rule) => rule.id) ?? [] };
+  return { entityTypes: entities.map((entity) => entity.type), relationshipTypes, names: [...new Set(names)], shown };
+}
+
+/**
+ * The catalogs of one request, made from the person's view of each source as the request begins, so that nothing a route offers names a type the person may not see. A source the person may not read, and one the policy cannot answer for,
+ * gives nothing, as a source that is not configured does.
+ */
+export async function routeCatalogsFor(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf?: DeclaredTypesOf): Promise<RouteCatalogs> {
+  const views = new Map<string, SourceView>();
+  await Promise.all(
+    mapping.sources.map(async ({ id }) => {
+      const view = await describedView(policy, mapping, principal, id, declaredTypesOf).catch(() => undefined);
+      if (view !== undefined) views.set(id, view);
+    }),
+  );
+  const seen = (sourceId: string): SourceModel | undefined => views.get(sourceId)?.source;
+  return {
+    typeDescriptions: (sourceId) => typeDescriptionsOf(seen(sourceId)),
+    screeningRoles: (sourceId) => screeningRolesOf(seen(sourceId)),
+    analysisRoles: (sourceId) => analysisRolesOf(seen(sourceId)),
+    packPatterns: (sourceId) => packPatternsOf(seen(sourceId)),
+    relationshipEnds: (sourceId) => relationshipEndsOf(seen(sourceId)),
+    hiddenTypes: (sourceId) => {
+      const source = mapping.sources.find((candidate) => candidate.id === sourceId);
+      return source === undefined ? undefined : hiddenTypesOf(source, views.get(sourceId));
+    },
+  };
+}

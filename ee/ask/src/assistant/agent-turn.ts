@@ -17,13 +17,14 @@ import { analysisReadOf, starterReadOf, type StarterRead } from './starter-read.
 import { afterReads, toolRegistryOf, type LoopOutcome, type ResumeState } from './turn-outcome.js';
 import type { PlanStep } from './plan-token.js';
 import type { Tool } from './tool-registry.js';
-import { runToolStep, type StepOptions, type StepResult, type StepScope } from './tool-step.js';
+import { runToolStep, toldValuesOf, type StepOptions, type StepResult, type StepScope } from './tool-step.js';
 import { productOutcomeOf } from './step-outcome.js';
 import { screeningOfferOf, type ScreeningTurnOptions } from './screening-offer.js';
 import { shareSteps, stepsOf } from './steps.js';
 import { noDescriptionSentence, undescribedNamesOf } from './type-lines.js';
 import { noteCheckRefused, type CheckRefusedReason, noteModelAnswer, noteTurn, notePropertyValuesSent, noteReplaying, noteStep, startModelCall } from './turn-audit.js';
 import type { ViewInstructions } from './view-instructions.js';
+import { holdsName } from '../case-summary/withheld-names.js';
 
 const AGENT_AUDIT_ACTION = 'assistant.agent';
 export const AGENT_PROMPT_ID = 'assistant.agent';
@@ -87,7 +88,7 @@ export interface AgentTurnOptions {
   /** The chat model of one turn, with the audit under it; undefined when the provider is not usable. */
   readonly model: (context: () => AuditedCallContext, trace: ChatCallHook['trace']) => Promise<AgentChatModel | undefined>;
   readonly modelRef: () => string | undefined;
-  readonly instructions: (sourceId: string) => ViewInstructions | undefined;
+  readonly instructions: (sourceId: string, hiddenNames?: readonly string[]) => ViewInstructions | undefined;
   readonly settings: (sourceId: string) => AgentTurnSettings | undefined;
   readonly checks: CheckRunner;
   /** The durable writer the step events are stored on; a caller that gives none records no step events. The application always gives it. */
@@ -146,7 +147,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
   /** The loop itself; `track` tells, when the turn ends, which screenings it ran. */
   const run = async (input: AgentTurnInput, track: { ids: () => readonly string[] }): Promise<LoopOutcome | undefined> => {
     const { scope } = input;
-    const instructions = options.instructions(scope.sourceId);
+    const instructions = options.instructions(scope.sourceId, scope.request.hiddenTypes?.(scope.sourceId)?.names);
     const modelRef = options.modelRef();
     const settings = options.settings(scope.sourceId);
     if (instructions === undefined || modelRef === undefined || settings === undefined) return undefined;
@@ -216,7 +217,9 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
 
     const done: PlanStep[] = [];
     const apply = (tool: Tool, values: Readonly<Record<string, string>>, step: StepResult, confirmed = false): string => {
-      done.push({ tool: tool.name, values, ...(confirmed ? { confirmed: true as const } : {}) });
+      // values the person may not be told are kept in no read and no plan of the turn: such a step was refused, and is replayed as one with no values
+      const told = toldValuesOf({ tool, values }, readScope);
+      done.push({ tool: tool.name, values: told ?? {}, ...(confirmed ? { confirmed: true as const } : {}) });
       switch (step.status) {
         case 'view':
           view ??= { reading: step.reading, assembled: assembleText(step.reading) };
@@ -236,9 +239,13 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
             control.stop = true;
             return 'The values did not fit; the turn ends.';
           }
-          put(step.refused.cause === 'nothing-found' ? readOfNothing(tool.kind === 'pattern' ? 'pattern' : 'intent', tool.name, values) : readNotRead('intent', tool.name));
-          if (step.refused.cause === 'nothing-found') reads.push({ tool: tool.name, ...(tool.label === undefined ? {} : { label: tool.label }) });
-          return step.refused.cause === 'nothing-found' ? 'Nothing was found.' : 'Not read.';
+          if (step.refused.cause !== 'nothing-found' || told === undefined) {
+            put(readNotRead('intent', tool.name));
+            return 'Not read.';
+          }
+          put(readOfNothing(tool.kind === 'pattern' ? 'pattern' : 'intent', tool.name, told));
+          reads.push({ tool: tool.name, ...(tool.label === undefined ? {} : { label: tool.label }) });
+          return 'Nothing was found.';
         case 'heavy':
           done.pop();
           ended = { kind: 'waiting', wait: { request: { tool, values }, answer: step.answer }, steps: [...done], counters: { steps: Math.max(1, stepsUsed()), rows, spentSteps: stepsUsed(), spentRows: rowsUsed(), starterSteps: reads.filter((read) => read.starter !== undefined).length, starterRows: starterSpent().rows, calls: callsNow() }, reads: entries, fromView: input.route === 'view' };
@@ -462,7 +469,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
           const wider = withEndsCited(block.draft.rows, basis.assembled);
           const draft = { ...block.draft, rows: wider.rows };
           for (const [row, count] of wider.added) citesAdded.set(JSON.stringify([row.cells, row.cites]), count);
-          const labelNote = refusedLabelNote(draft.columns, basis.checkedText.text, [user, ...readResults]);
+          const labelNote = refusedLabelNote(draft.columns, basis.checkedText.text, [user, ...readResults], basis.checkedText.withheld);
           if (labelNote !== undefined) labelNotes.push(labelNote);
           const judgedRows = await judgeTableRows({ rows: draft.rows.map(rowSentenceOf), columns: draft.columns, checks: options.checks, judge: judgeCheck, text: basis.checkedText, timeoutMs: settings.timeoutMs, signal, drop: (row) => row.cites.some((key) => !basis.assembled.keys.has(key)) });
           if ('refused' in judgedRows) return checkCouldNotRun(judgedRows.refused);
@@ -508,7 +515,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       // an answer the checks accepted whole ends the run: the model has nothing more to say that is shown, so no call acknowledges it
       const whole = combined !== undefined && removed === 0 && combined.leftOut === 0 && combined.itemsCut === 0 && combined.labelsRemoved === 0 && !verdictFound;
       const cutItems = combined?.itemsCut ?? 0;
-      const told = feedback({ kept: kept - cutItems, removed: removed + (combined?.leftOut ?? 0) + (combined?.itemsCut ?? 0) + (combined?.labelsRemoved ?? 0), verdictFound, rejected, form: formOf(inputs), keptOf: { sentences: keptSentences, items: keptItems - cutItems, rows: keptRows }, ...((combined?.labelsRemoved ?? 0) > 0 ? { labelRemoved: true } : {}) });
+      const told = feedback({ kept: kept - cutItems, removed: removed + (combined?.leftOut ?? 0) + (combined?.itemsCut ?? 0) + (combined?.labelsRemoved ?? 0), verdictFound, rejected: rejected.filter((sentence) => !holdsName(sentence.text, basis.checkedText.withheld)), form: formOf(inputs), keptOf: { sentences: keptSentences, items: keptItems - cutItems, rows: keptRows }, ...((combined?.labelsRemoved ?? 0) > 0 ? { labelRemoved: true } : {}) });
       const reply = [told, ...new Set(labelNotes)].join('\n');
       return whole ? { accepted: true, value: reply } : refuse(reply);
     };

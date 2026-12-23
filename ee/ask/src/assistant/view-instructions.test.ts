@@ -28,6 +28,15 @@ describe('the instructions of the view answer', () => {
     expect(result).toMatchObject({ ok: true, instructions: buildSummaryInstructions('SHIPPED VIEW PROMPT', ''), typology: [] });
   });
 
+  it('leave out, of the instructions and of the typology read as a tool, each item that names a hidden type', async () => {
+    const result = await load();
+    if (!result.ok) throw new Error('the instructions did not load');
+    const typology = '# Shapes\n\n- Hub: many link to one.\n- Shared gizmo: two hold one.';
+    expect(result.typologyFor(typology, ['gizmo'])).toEqual(['Hub: many link to one.']);
+    expect(result.instructionsFor(typology, ['gizmo']).text).not.toContain('gizmo');
+    expect(result.typologyFor(typology)).toEqual(['Hub: many link to one.', 'Shared gizmo: two hold one.']);
+  });
+
   it('are replaced file by file, the reply format stays last, and a replaced file cannot change it', async () => {
     const result = await load({ NEBURYX_ASSISTANT_VIEW_PROMPT_FILE: fileWith('p.md', '# Reply format\n\nreply in prose'), NEBURYX_ASSISTANT_TYPOLOGY_FILE: fileWith('t.md', 'MY TYPOLOGY') });
     if (!result.ok) throw new Error('not ok');

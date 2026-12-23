@@ -4,7 +4,9 @@ import type { ExecuteCall } from '../gate/executor.js';
 import { createAskRunnerFactory } from '../ask/ask-runner.js';
 import { createSourceAccess } from '../investigations/source-access.js';
 import { parseMapping } from '../mapping/load.js';
+import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import { communitySeams } from '../seams/community-seams.js';
+import { restrictingPolicy, type Hidden } from './hidden-types-fixtures.js';
 import type { AuditEvent, Principal, Seams } from '../seams/seams.js';
 import { createSearchService } from '../search/search-service.js';
 import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS, TestExecutor } from './gate.js';
@@ -73,7 +75,14 @@ export interface NarrowingRig {
   readonly templatesRun: () => string[];
 }
 
-export function narrowingRig(names: NarrowingNames, options: { readonly bulk?: number; readonly omit?: readonly string[]; readonly unindexed?: readonly string[]; readonly mapping?: ReturnType<typeof mappingOf>; readonly locked?: boolean } = {}): NarrowingRig {
+const declaredBy =
+  (mapping: ReturnType<typeof mappingOf>): DeclaredTypesOf =>
+  (sourceId) => {
+    const source = mapping.sources.find((candidate) => candidate.id === sourceId);
+    return { entityTypes: new Set(source?.entities.map((entity) => entity.type)), relationshipTypes: new Set(source?.relationships.map((relationship) => relationship.type)) };
+  };
+
+export function narrowingRig(names: NarrowingNames, options: { readonly bulk?: number; readonly omit?: readonly string[]; readonly unindexed?: readonly string[]; readonly mapping?: ReturnType<typeof mappingOf>; readonly locked?: boolean; readonly hidden?: Hidden } = {}): NarrowingRig {
   const mapping = options.mapping ?? mappingOf(names);
   const model = searchModelOf(nodesOf(names, options.bulk ?? 0).filter((node) => !(options.omit ?? []).includes(String(node.properties[node.label === names.label ? names.id : names.otherId]))));
   const indexes = () => schemaAnswer(mapping.sources.flatMap((source) => onlineIndexesOf(source)).filter((row, place, all) => all.findIndex((other) => other.name === row.name && other.property === row.property) === place && !(row.name === names.label && (options.unindexed ?? []).includes(row.property))));
@@ -81,14 +90,15 @@ export function narrowingRig(names: NarrowingNames, options: { readonly bulk?: n
   const events: AuditEvent[] = [];
   const store = { down: false };
   const defaults = communitySeams();
+  const restricted = options.hidden === undefined ? undefined : { policy: restrictingPolicy({ [LOCAL_PRINCIPAL.id]: options.hidden }), declaredTypesOf: declaredBy(mapping) };
   const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
-    policy: { ...defaults.policy, authorizeSource: (request) => (request.sourceId === 'locked' ? Promise.resolve({ allowed: false, reason: 'not the caller\'s' }) : defaults.policy.authorizeSource(request)) },
+    policy: restricted?.policy ?? { ...defaults.policy, authorizeSource: (request) => (request.sourceId === 'locked' ? Promise.resolve({ allowed: false, reason: 'not the caller\'s' }) : defaults.policy.authorizeSource(request)) },
     coordinator: defaults.coordinator,
     audit: { record: (event) => (events.push(event), Promise.resolve()) },
     readAudit: { record: (event) => (store.down ? Promise.reject(new Error('the store is down')) : (events.push(event), Promise.resolve())) },
   };
-  const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: () => 1_000_000, referenceKeys: TEST_REFERENCE_KEYS });
-  const access = createSourceAccess({ mapping, seams, logger: { warn: () => undefined } });
+  const parts = assembleGate({ mapping, seams, ...(restricted === undefined ? {} : { declaredTypesOf: restricted.declaredTypesOf }), executor, logger: { warn: () => undefined }, clock: () => 1_000_000, referenceKeys: TEST_REFERENCE_KEYS });
+  const access = createSourceAccess({ mapping, seams, declaredTypesOf: restricted?.declaredTypesOf, logger: { warn: () => undefined } });
   const searching = createSearchService({ gate: parts.gate, access, indexes: parts.indexes, references: TEST_REFERENCE_KEYS, clock: () => 1_000_000 });
   const unused = { run: () => Promise.reject(new Error('not used by a search')) } as never;
   const factory = createAskRunnerFactory({ templateRuns: unused, entities: unused, degrees: unused, expansions: unused, derivedNeighbors: unused, edges: unused, searching, paths: unused, savedRuns: unused, fileQueries: unused, mapping, access, views: access });

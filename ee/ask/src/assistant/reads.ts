@@ -7,7 +7,7 @@ type Answered = Extract<AskAnswer, { answered: unknown }>['answered'];
 const SUBJECT_MAX_CHARACTERS = 400;
 const PATTERN_PARAMETER = 'pattern';
 
-/** The subject of a read: the values the gate accepted for the tool's parameters, as Ask's "Understood as" line shows them (a saved pattern's own name is the tool, not a value), or nothing when there are none. */
+/** The subject of a read: the values of the tool's parameters as Ask's "Understood as" line shows them (a saved pattern's own name is the tool, not a value), or nothing when there are none. */
 export function subjectOf(values: Readonly<Record<string, string>>): string | undefined {
   const text = Object.entries(values)
     .filter(([name]) => name !== PATTERN_PARAMETER)

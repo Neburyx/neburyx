@@ -26,7 +26,7 @@ export function LookupHost({ client, store }: { readonly client: ApiClient; read
       key={keyOf(request)}
       client={client}
       request={request}
-      destinations={destinationsFor(known, request.ref.entityType)}
+      destinations={destinationsFor(known, request.sourceId, request.ref.entityType)}
       finish={(panel) => {
         // a dialog that was dropped (another investigation, another page) has no result to publish, even if its request settles before it is unmounted
         const dropped = store.dialog.getState() !== request;

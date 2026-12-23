@@ -69,6 +69,8 @@ interface PatternListQuery {
 /** A listed pattern: the row and its creator's current display name. */
 export interface ListedPatternRow extends PatternRow {
   readonly ownerName: string;
+  /** Where the row stands in the order of the list, for a page that ends at it. */
+  readonly position: PatternListPosition;
 }
 
 interface PatternListResult {
@@ -257,7 +259,7 @@ async function listPatterns(pool: pg.Pool, query: PatternListQuery): Promise<Pat
   );
   const page = found.rows.slice(0, query.limit);
   const last = page.at(-1);
-  return { rows: page.map((record) => ({ ...patternRowOf(record), ownerName: record.display_name })), next: found.rows.length > query.limit && last !== undefined ? { updatedKey: last.updated_key, id: last.id } : undefined };
+  return { rows: page.map((record) => ({ ...patternRowOf(record), ownerName: record.display_name, position: { updatedKey: record.updated_key, id: record.id } })), next: found.rows.length > query.limit && last !== undefined ? { updatedKey: last.updated_key, id: last.id } : undefined };
 }
 
 async function listOwnPatterns(pool: pg.Pool, query: PatternListQuery): Promise<PatternListResult> {
@@ -269,7 +271,7 @@ async function listOwnPatterns(pool: pg.Pool, query: PatternListQuery): Promise<
   );
   const page = found.rows.slice(0, query.limit);
   const last = page.at(-1);
-  return { rows: page.map((record) => ({ ...patternRowOf(record), ownerName: record.display_name })), next: found.rows.length > query.limit && last !== undefined ? { updatedKey: last.updated_key, id: last.id } : undefined };
+  return { rows: page.map((record) => ({ ...patternRowOf(record), ownerName: record.display_name, position: { updatedKey: record.updated_key, id: record.id } })), next: found.rows.length > query.limit && last !== undefined ? { updatedKey: last.updated_key, id: last.id } : undefined };
 }
 
 async function readPattern(pool: pg.Pool, id: string, ownerId: string): Promise<PatternRow | undefined> {

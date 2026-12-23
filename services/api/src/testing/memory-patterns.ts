@@ -34,7 +34,7 @@ export function memoryPatterns(options: MemoryPatternOptions = {}): MemoryPatter
   const stamp = (): string => new Date(Date.UTC(2026, 10, 12, 10, 0, 0) + writes++ * 1000).toISOString();
   const keyOf = (row: PatternRow): PatternListPosition => ({ updatedKey: row.updatedAt.replace('Z', '000Z'), id: row.id });
   const list = (query: Parameters<PatternStore['listPatterns']>[0], ownOnly: boolean): ReturnType<PatternStore['listPatterns']> => {
-    const shown = (row: PatternRow): ListedPatternRow => ({ ...row, ownerName: names.get(row.ownerId) ?? '' });
+    const shown = (row: PatternRow): ListedPatternRow => ({ ...row, ownerName: names.get(row.ownerId) ?? '', position: keyOf(row) });
     const ordered = patternRows
       .filter((row) => row.sourceId === query.sourceId && !deleted.has(row.id) && (row.ownerId === query.ownerId || (!ownOnly && row.visibility === 'shared')))
       .sort((a, b) => (keyOf(a).updatedKey === keyOf(b).updatedKey ? (a.id < b.id ? 1 : -1) : keyOf(a).updatedKey < keyOf(b).updatedKey ? 1 : -1))

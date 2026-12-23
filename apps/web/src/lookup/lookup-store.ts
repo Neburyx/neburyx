@@ -3,7 +3,10 @@ import type { ApiClient } from '../api/client.js';
 import { createStore, readable, type ReadableStore } from '../state/store.js';
 import type { PanelState } from './lookup-flow.js';
 
-export type Destinations = { readonly status: 'unknown' } | { readonly status: 'failed' } | { readonly status: 'ready'; readonly value: LookupDestinationsResponse };
+export type Destinations =
+  | { readonly status: 'unknown' }
+  | { readonly status: 'failed'; readonly sourceId: string }
+  | { readonly status: 'ready'; readonly sourceId: string; readonly value: LookupDestinationsResponse };
 
 export interface DialogOpening {
   readonly investigationId: string;
@@ -19,12 +22,14 @@ export interface LookupStore {
   readonly destinations: ReadableStore<Destinations>;
   readonly dialog: ReadableStore<DialogOpening | undefined>;
   readonly panel: ReadableStore<PanelState | undefined>;
-  /** Reads the destinations the operator authorized once; a read in flight is shared, a failed one leaves the item hidden and is read again by the next call, and a list read is never replaced under an open dialog. */
-  loadDestinations(client: ApiClient): Promise<void>;
-  /** Reads the list again where a lookup is started, so a changed configuration is seen without a reload; a failed read keeps the list as it was, and nothing is replaced while a dialog is open. */
-  refreshDestinations(client: ApiClient): Promise<void>;
+  /** Reads the destinations of a source once; a read in flight is shared, and a failed one leaves the item hidden and is read again by the next call. The list held is that of one source: asking for another drops it. */
+  loadDestinations(client: ApiClient, sourceId: string): Promise<void>;
+  /** Reads the list again where a lookup is started, so a changed configuration or access is seen without a reload; a failed read drops the list and the dialog made from it, and a list that offers the dialog's element something else closes the dialog. */
+  refreshDestinations(client: ApiClient, sourceId: string): Promise<void>;
   /** For a menu that opens: reads the list again unless a read is in flight or the last one is under 30 seconds old, so a destination added since is listed at the next opening without a read at every opening. */
-  revalidateDestinations(client: ApiClient): Promise<void>;
+  revalidateDestinations(client: ApiClient, sourceId: string): Promise<void>;
+  /** Drops the list, and the answer of any read on its way: the session it was read for is over. */
+  forgetDestinations(): void;
   open(request: DialogOpening): void;
   close(): void;
   showPanel(state: PanelState): void;
@@ -41,33 +46,77 @@ export function createLookupStore(now: () => number = Date.now): LookupStore {
   let loading: Promise<void> | undefined;
   let refreshing: Promise<void> | undefined;
   let readAt: number | undefined;
+  /** The source the list is for, and a count that moves whenever what is held is dropped: an answer of an earlier count is never shown. */
+  let wanted: string | undefined;
+  let held = 0;
+  /** The number of the newest read: an older one that answers after it was sent changes nothing. */
+  let sent = 0;
+  const forget = (): void => {
+    held += 1;
+    loading = undefined;
+    refreshing = undefined;
+    readAt = undefined;
+    destinations.setState({ status: 'unknown' });
+  };
+  const turnTo = (sourceId: string): void => {
+    if (wanted === sourceId) return;
+    wanted = sourceId;
+    forget();
+  };
+  const read = (client: ApiClient, sourceId: string, settle: (answer: Awaited<ReturnType<ApiClient['lookupDestinations']>>, newest: boolean) => void): Promise<void> => {
+    const asked = held;
+    const mine = (sent += 1);
+    return client.lookupDestinations(sourceId).then((answer) => {
+      if (asked === held) settle(answer, mine === sent);
+    });
+  };
+  const refresh = (client: ApiClient, sourceId: string): Promise<void> => {
+    turnTo(sourceId);
+    refreshing ??= read(client, sourceId, (answer, newest) => {
+      refreshing = undefined;
+      if (!newest) return;
+      readAt = answer.ok ? now() : undefined;
+      if (!answer.ok) {
+        destinations.setState({ status: 'failed', sourceId });
+        dialog.setState(undefined);
+        return;
+      }
+      const open = dialog.getState();
+      const offered = (): string => (open === undefined ? '' : JSON.stringify(destinationsFor(destinations.getState(), open.sourceId, open.ref.entityType)));
+      const before = offered();
+      destinations.setState({ status: 'ready', sourceId, value: answer.value });
+      // a dialog that offers other destinations or fields than the list now does could send what is no longer allowed
+      if (offered() !== before) dialog.setState(undefined);
+    });
+    return refreshing;
+  };
   return {
     destinations: readable(destinations),
     dialog: readable(dialog),
     panel: readable(panel),
-    loadDestinations(client) {
+    loadDestinations(client, sourceId) {
+      turnTo(sourceId);
       if (destinations.getState().status === 'ready') return Promise.resolve();
-      loading ??= client.lookupDestinations().then((read) => {
+      if (refreshing !== undefined) return refreshing;
+      loading ??= read(client, sourceId, (answer, newest) => {
         loading = undefined;
-        if (read.ok) readAt = now();
-        destinations.setState(read.ok ? { status: 'ready', value: read.value } : { status: 'failed' });
+        if (!newest) return;
+        if (answer.ok) readAt = now();
+        destinations.setState(answer.ok ? { status: 'ready', sourceId, value: answer.value } : { status: 'failed', sourceId });
       });
       return loading;
     },
-    refreshDestinations(client) {
-      refreshing ??= client.lookupDestinations().then((read) => {
-        refreshing = undefined;
-        if (!read.ok) return;
-        readAt = now();
-        if (dialog.getState() === undefined) destinations.setState({ status: 'ready', value: read.value });
-      });
-      return refreshing;
-    },
-    revalidateDestinations(client) {
+    refreshDestinations: refresh,
+    revalidateDestinations(client, sourceId) {
+      turnTo(sourceId);
       if (refreshing !== undefined) return refreshing;
       if (loading !== undefined) return loading;
       if (readAt !== undefined && now() - readAt < DESTINATIONS_STALE_MS) return Promise.resolve();
-      return this.refreshDestinations(client);
+      return refresh(client, sourceId);
+    },
+    forgetDestinations() {
+      wanted = undefined;
+      forget();
     },
     open: (request) => dialog.setState(request),
     close: () => dialog.setState(undefined),
@@ -76,6 +125,6 @@ export function createLookupStore(now: () => number = Date.now): LookupStore {
   };
 }
 
-export function destinationsFor(known: Destinations, entityType: string): readonly LookupDestination[] {
-  return known.status === 'ready' && known.value.configured ? known.value.destinations.filter((destination) => destination.entityTypes.includes(entityType)) : [];
+export function destinationsFor(known: Destinations, sourceId: string | null, entityType: string): readonly LookupDestination[] {
+  return known.status === 'ready' && known.sourceId === sourceId && known.value.configured ? known.value.destinations.filter((destination) => destination.entityTypes.includes(entityType)) : [];
 }

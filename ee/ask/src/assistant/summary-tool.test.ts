@@ -1,6 +1,6 @@
 import type { CaseSummarizer, CaseSummaryInput, CaseSummaryOutcome } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
-import { removeAskFolders } from '../testing/ask-folder.js';
+import { removeAskFolders, hiddenBeside } from '../testing/ask-folder.js';
 import { BODY, VIEW_BODY, answerOf, nodeOf, ok, rig, routeAsk } from '../testing/assistant-rig.js';
 import { buildToolRegistry, SUMMARY_TOOL } from './tool-registry.js';
 import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
@@ -59,6 +59,16 @@ describe('a turn that drafts the AI case summary', () => {
     expect(seen[0]?.maxCalls).toBe(4);
     expect(readsOf(answer).find((entry) => entry['kind'] === 'ai-summary')).toMatchObject({ tool: 'ai-summary', read: true, rows: 2, quality: 'exact', partial: false });
     expect(answer).toMatchObject({ status: 'answered', blocks: [{ kind: 'sentences', sentences: [{ cites: ['r1', 'r2'] }] }] });
+  });
+
+  it('gives the summarizer the names of the hidden types of the person, and no name when nothing is hidden', async () => {
+    const seen: CaseSummaryInput[] = [];
+    for (const hidden of [hiddenBeside({ entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'] }), undefined]) {
+      const r = await turn(sentences({ text: 'Account A-1 is linked to Account A-2.', cites: ['a1'] }));
+      await answerOf(r.route.handler(r.request(VIEW_BODY, { caseSummarizer: summarizer(draft(), seen), hiddenTypes: () => hidden, typeDescriptions: () => ({ entityTypes: [], relationshipTypes: [] }) })));
+    }
+    expect(seen.map((input) => input.hiddenNames)).toEqual([['gizmo'], undefined]);
+    expect(seen.map((input) => input.typeDescriptions)).toEqual([{ entityTypes: [], relationshipTypes: [] }, { entityTypes: [], relationshipTypes: [] }]);
   });
 
   it('counts every call the summarizer made in the turn\'s calls', async () => {

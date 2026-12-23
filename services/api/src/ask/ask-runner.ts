@@ -38,7 +38,7 @@ export interface AskRunnerServices {
   readonly fileQueries: { run(request: FileQueryRequest): Promise<FileQueryResult> };
   readonly mapping: MappingModel;
   /** The access check of the caller for a source: a runner built without it offers no list of the searchable properties. */
-  readonly access?: Pick<SourceAccess, 'require'>;
+  readonly access?: Pick<SourceAccess, 'requireView'>;
   /** The source as the caller sees it, for a run that names a rule or a pattern of the mapping before it reaches a service. */
   readonly views: Pick<SourceAccess, 'requireView'>;
 }
@@ -149,10 +149,8 @@ export function createAskRunnerFactory(services: AskRunnerServices): (context: A
     },
     ...(access === undefined ? {} : { searchableProperties: async (): Promise<AskSearchableRun> => {
       try {
-        await access.require({ traceId: context.traceId, principal: context.principal, sourceId: scope.sourceId, auditAction: searchExactTemplate.auditAction });
-        const source = services.mapping.sources.find((candidate) => candidate.id === scope.sourceId);
-        if (source === undefined) throw new AppError('NOT_FOUND');
-        return { status: 'ok', types: searchableOf(source, scope.mask).map((type) => ({ entityType: type.entityType, exact: [...type.exact], related: [...type.related] })) };
+        const { view } = await access.requireView({ traceId: context.traceId, principal: context.principal, sourceId: scope.sourceId, auditAction: searchExactTemplate.auditAction });
+        return { status: 'ok', types: searchableOf(view.source, scope.mask).map((type) => ({ entityType: type.entityType, exact: [...type.exact], related: [...type.related] })) };
       } catch (error) {
         const refusal = refusalOfError(error);
         if (refusal === undefined) throw error;
@@ -276,10 +274,11 @@ async function runOf(services: AskRunnerServices, base: Base, asked: AskRunInput
       if (!parsed.success) return undefined;
       const { patternId, listVersion, ref, limit } = parsed.data;
       // the pattern is read from the live mapping: a list that is not the one the run is bound to is refused, and the pattern runs as the gate's own form of it, never as text the caller sent
-      // the version is that of the list as it is offered, which holds every pattern of the source; the pattern that runs is the one the person may see, so a hidden one is not found
-      if (packPatternsOf(services.mapping.sources.find((source) => source.id === base.sourceId)).version !== listVersion) throw new AppError('CONFLICT', { reason: 'pattern-changed' });
+      // the list is the one the person is offered, made from their view, so a hidden pattern is not in it and a change to one is no change to their list
       const { view } = await services.views.requireView({ traceId: base.traceId, principal: base.principal, sourceId: base.sourceId, auditAction: patternTemplate.auditAction });
-      const pattern = packPatternsOf(view.source).patterns.find((entry) => entry.id === patternId);
+      const offered = packPatternsOf(view.source);
+      if (offered.version !== listVersion) throw new AppError('CONFLICT', { reason: 'pattern-changed' });
+      const pattern = offered.patterns.find((entry) => entry.id === patternId);
       if (pattern === undefined) throw new AppError('NOT_FOUND');
       if (pattern.anchorType !== ref.entityType) throw new AppError('INVALID_REQUEST');
       const signal = base.signal === undefined ? {} : { signal: base.signal };

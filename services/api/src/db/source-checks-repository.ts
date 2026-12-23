@@ -109,6 +109,10 @@ export interface QualifyingCheck {
   readonly report: SourceTestReport;
 }
 
+export interface LatestCheck extends QualifyingCheck {
+  readonly id: string;
+}
+
 /**
  * The newest check of each source that counts for the running process: it reached the source, carries the source's current identity hash and config hash,
  * and was stored at or after `since`. One query for all sources; it reads Postgres only.
@@ -139,10 +143,10 @@ export async function latestQualifyingChecks(db: pg.Pool, sources: readonly Chec
  * The newest check of each source made for the connection and the mapping it has now, whether or not it reached the source and whenever it was stored.
  * One query for all sources; it reads Postgres only. A row this version cannot read is left out and reported.
  */
-export async function latestChecksFor(db: pg.Pool, sources: readonly CheckedSource[], onUnreadable?: (sourceId: string, checkedAt: string) => void): Promise<QualifyingCheck[]> {
+export async function latestChecksFor(db: pg.Pool, sources: readonly CheckedSource[], onUnreadable?: (sourceId: string, checkedAt: string) => void): Promise<LatestCheck[]> {
   if (sources.length === 0) return [];
-  const result = await db.query<{ source_id: string; checked_at: Date; report: unknown }>(
-    `SELECT DISTINCT ON (c.source_id) c.source_id, c.checked_at, c.report
+  const result = await db.query<{ id: string; source_id: string; checked_at: Date; report: unknown }>(
+    `SELECT DISTINCT ON (c.source_id) c.id, c.source_id, c.checked_at, c.report
        FROM source_checks c
        JOIN unnest($1::text[], $2::text[], $3::text[]) AS s(id, identity_hash, config_hash)
          ON s.id = c.source_id AND c.identity_hash = s.identity_hash AND c.config_hash = s.config_hash
@@ -151,7 +155,7 @@ export async function latestChecksFor(db: pg.Pool, sources: readonly CheckedSour
   );
   return result.rows.flatMap((row) => {
     try {
-      return [{ sourceId: row.source_id, checkedAt: row.checked_at.toISOString(), report: readStoredReport(row.report) }];
+      return [{ id: row.id, sourceId: row.source_id, checkedAt: row.checked_at.toISOString(), report: readStoredReport(row.report) }];
     } catch {
       onUnreadable?.(row.source_id, row.checked_at.toISOString());
       return [];

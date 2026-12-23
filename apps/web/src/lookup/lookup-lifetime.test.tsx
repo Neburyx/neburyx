@@ -12,6 +12,9 @@ import { createLookupStore } from './lookup-store.js';
 import { deferred, refusal } from './lookup-test-rig.js';
 import { ClientStateProvider } from '../state/context.js';
 
+/** The source of the investigation the harness shows. */
+const SOURCE = shownState('open').investigation.getState().sourceId ?? '';
+
 afterEach(cleanup);
 
 const held: PanelState = {
@@ -57,7 +60,7 @@ describe('what a lookup holds, and where it is held', () => {
     const { state, store } = setup();
     const before = JSON.stringify([state.visibleGraph().nodes.length, state.presentation.view.getState().selection]);
     act(() => {
-      store.open({ investigationId: ID, sourceId: 'a', ref: { entityType: 'x', stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null });
+      store.open({ investigationId: ID, sourceId: SOURCE, ref: { entityType: 'x', stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null });
       store.showPanel(held);
     });
     expect(JSON.stringify([state.visibleGraph().nodes.length, state.presentation.view.getState().selection])).toBe(before);
@@ -89,6 +92,29 @@ describe('what a lookup holds, and where it is held', () => {
     expect(store.panel.getState()).toBeUndefined();
   });
 
+  it('drops the destinations with the dialog and the result when the session is over, and reads them again only when asked', async () => {
+    const state = shownState('open');
+    const store = createLookupStore();
+    let over: (() => void) | undefined;
+    const reads = vi.fn(async () => ({ ok: true as const, value: configured(REGISTRY) }));
+    const client = fakeClient({
+      lookupDestinations: reads as never,
+      sessionLost: (listener) => {
+        over = () => listener('ended' as never);
+        return () => (over = undefined);
+      },
+    });
+    const stop = bindLookupLifetime(state, navigation().api, client, store);
+    await act(async () => undefined);
+    act(() => store.showPanel(held));
+    act(() => over?.());
+    expect(store.destinations.getState()).toEqual({ status: 'unknown' });
+    expect(store.panel.getState()).toBeUndefined();
+    expect(reads).toHaveBeenCalledTimes(1);
+    stop();
+    expect(over).toBeUndefined();
+  });
+
   it('publishes no result for a dialog that was dropped before its send settled', async () => {
     const state = shownState('open');
     const store = createLookupStore();
@@ -104,8 +130,8 @@ describe('what a lookup holds, and where it is held', () => {
         <LookupHost client={client} store={store} />
       </ClientStateProvider>,
     );
-    await act(async () => store.loadDestinations(client));
-    act(() => store.open({ investigationId: ID, sourceId: 'a', ref: { entityType: 'Registrant', stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null }));
+    await act(async () => store.loadDestinations(client, SOURCE));
+    act(() => store.open({ investigationId: ID, sourceId: SOURCE, ref: { entityType: 'Registrant', stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null }));
     const send = await screen.findByRole('button', { name: 'Send to lookup.example.test' });
     await waitFor(() => expect(send.hasAttribute('disabled')).toBe(false));
     fireEvent.click(send);
@@ -130,7 +156,7 @@ describe('what a lookup holds, and where it is held', () => {
     );
     const sourceId = state.investigation.getState().sourceId ?? '';
     const locks = state.answerLocks.getState();
-    await act(async () => store.loadDestinations(client));
+    await act(async () => store.loadDestinations(client, sourceId));
     act(() => store.open({ investigationId: ID, sourceId, ref: { entityType: 'Registrant', stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null }));
     const send = await screen.findByRole('button', { name: 'Send to lookup.example.test' });
     await waitFor(() => expect(send.hasAttribute('disabled')).toBe(false));
@@ -169,7 +195,7 @@ describe('what a lookup holds, and where it is held', () => {
     await act(async () => undefined);
     expect(store.destinations.getState().status).toBe('failed');
     await act(async () => state.forget(ID));
-    await act(async () => store.loadDestinations(client));
+    await act(async () => store.loadDestinations(client, SOURCE));
     expect(store.destinations.getState().status).toBe('ready');
   });
 

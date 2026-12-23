@@ -7,10 +7,13 @@ import { elementKey } from '../state/keys.js';
 import { commandItem, show, withBuiltIns } from '../workspace/context-menu-kit.js';
 import { configured, COMPANY, NOT_CONFIGURED, REGISTRY } from './lookup-fixtures.js';
 import { registerLookupMenu } from './lookup-menu.js';
-import { createLookupStore } from './lookup-store.js';
+import { createLookupStore, destinationsFor } from './lookup-store.js';
 import type { LookupDestinationsResponse } from '@neburyx/contracts';
 
 afterEach(cleanup);
+
+/** The source of the investigation the harness shows. */
+const SOURCE = shownState('open').investigation.getState().sourceId ?? '';
 
 /** The entity type of the entity the investigation shows. */
 const TYPE = shownState('open').visibleGraph().nodes[0]?.ref.entityType ?? '';
@@ -24,7 +27,7 @@ async function open(response: LookupDestinationsResponse | 'unread', surface: 'i
   registry.register('node', { ...commandItem('open-source-marker', { group: 40, order: 30 }), label: 'Open source record' });
   const client = response === 'unread' ? fakeClient() : takes(response);
   registerLookupMenu(registry, store, client);
-  if (response !== 'unread') await store.loadDestinations(client);
+  if (response !== 'unread') await store.loadDestinations(client, SOURCE);
   const state = shownState('open');
   const subject = state.visibleGraph().nodes[0]?.ref;
   if (subject === undefined) throw new Error('the investigation shows no entity');
@@ -73,8 +76,8 @@ describe('Look up outside… in the menus', () => {
     expect(labels()).not.toContain('Look up outside…');
     cleanup();
     const store = createLookupStore();
-    await store.loadDestinations(fakeClient());
-    expect(store.destinations.getState()).toEqual({ status: 'failed' });
+    await store.loadDestinations(fakeClient(), SOURCE);
+    expect(store.destinations.getState()).toEqual({ status: 'failed', sourceId: SOURCE });
   });
 
   it('opens the dialog for the element, with the mask of the session', async () => {
@@ -90,7 +93,7 @@ describe('Look up outside… in the menus', () => {
     const store = createLookupStore();
     const registry = withBuiltIns();
     registerLookupMenu(registry, store, client);
-    await store.loadDestinations(client);
+    await store.loadDestinations(client, SOURCE);
     const state = shownState('open');
     const subject = state.visibleGraph().nodes[0]?.ref;
     if (subject === undefined) throw new Error('the investigation shows no entity');
@@ -103,17 +106,83 @@ describe('Look up outside… in the menus', () => {
     expect(known.status === 'ready' && known.value.destinations.map((entry) => entry.host)).toEqual([COMPANY.host]);
   });
 
-  it('keeps the list it has when the read at the start fails, and opens no dialog for a type that is no longer taken', async () => {
+  it('drops the list when the read at the start fails, and opens no dialog for a type that is no longer taken', async () => {
     let served: 'fail' | LookupDestinationsResponse = 'fail';
     const client = fakeClient({ lookupDestinations: async () => (served === 'fail' ? ({ ok: false, failure: { code: 'INTERNAL_ERROR', message: 'x', retryable: false, traceId: 't' } } as never) : { ok: true, value: served }) });
     const store = createLookupStore();
-    await store.loadDestinations(fakeClient({ lookupDestinations: async () => ({ ok: true, value: configured({ ...REGISTRY, entityTypes: [TYPE] }) }) }));
-    await store.refreshDestinations(client);
-    expect(store.destinations.getState().status).toBe('ready');
+    await store.loadDestinations(fakeClient({ lookupDestinations: async () => ({ ok: true, value: configured({ ...REGISTRY, entityTypes: [TYPE] }) }) }), SOURCE);
+    await store.refreshDestinations(client, SOURCE);
+    expect(store.destinations.getState()).toEqual({ status: 'failed', sourceId: SOURCE });
     served = configured({ ...REGISTRY, entityTypes: ['another-type'] });
-    await store.refreshDestinations(client);
+    await store.refreshDestinations(client, SOURCE);
     const known = store.destinations.getState();
     expect(known.status === 'ready' && known.value.destinations[0]?.entityTypes).toEqual(['another-type']);
+  });
+
+  it('never shows the answer of one source for another, nor an answer that arrives after the list was dropped', async () => {
+    const answers = new Map<string, () => void>();
+    const client = fakeClient({
+      lookupDestinations: (sourceId) =>
+        new Promise((resolve) => answers.set(sourceId, () => resolve({ ok: true, value: configured({ ...REGISTRY, id: sourceId, entityTypes: [TYPE] }) }))),
+    });
+    const store = createLookupStore();
+    const first = store.loadDestinations(client, 'one');
+    const second = store.loadDestinations(client, 'two');
+    answers.get('two')?.();
+    await second;
+    answers.get('one')?.();
+    await first;
+    const known = store.destinations.getState();
+    expect(known.status === 'ready' && [known.sourceId, known.value.destinations[0]?.id]).toEqual(['two', 'two']);
+    expect(destinationsFor(known, 'one', TYPE)).toEqual([]);
+    const third = store.refreshDestinations(client, 'two');
+    store.forgetDestinations();
+    answers.get('two')?.();
+    await third;
+    expect(store.destinations.getState()).toEqual({ status: 'unknown' });
+  });
+
+  it.each([
+    ['the newer read answers first', [1, 0]],
+    ['the older read answers first', [0, 1]],
+  ])('shows what the newer read of one source says when %s', async (_name, order) => {
+    const answers: (() => void)[] = [];
+    const client = fakeClient({
+      lookupDestinations: () =>
+        new Promise((resolve) => {
+          const id = `read-${String(answers.length)}`;
+          answers.push(() => resolve({ ok: true, value: configured({ ...REGISTRY, id, entityTypes: [TYPE] }) }));
+        }),
+    });
+    const store = createLookupStore();
+    const reads = [store.loadDestinations(client, SOURCE), store.refreshDestinations(client, SOURCE)];
+    for (const index of order) answers[index]?.();
+    await Promise.all(reads);
+    const known = store.destinations.getState();
+    expect(known.status === 'ready' && known.value.destinations[0]?.id).toBe('read-1');
+  });
+
+  it('drops the list and the dialog made from it when a read fails while the dialog is open', async () => {
+    const store = createLookupStore();
+    await store.loadDestinations(takes(configured({ ...REGISTRY, entityTypes: [TYPE] })), SOURCE);
+    store.open({ investigationId: ID, sourceId: SOURCE, ref: { entityType: TYPE, stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null });
+    await store.refreshDestinations(fakeClient({ lookupDestinations: async () => ({ ok: false, failure: { code: 'INTERNAL_ERROR', message: 'x', retryable: false, traceId: 't' } }) as never }), SOURCE);
+    expect(store.destinations.getState()).toEqual({ status: 'failed', sourceId: SOURCE });
+    expect(store.dialog.getState()).toBeUndefined();
+  });
+
+  it.each([
+    ['closes the dialog when the new list offers its element nothing', configured({ ...REGISTRY, entityTypes: ['another-type'] }), false],
+    ['closes the dialog when the new list offers its element something else', configured({ ...COMPANY, entityTypes: [TYPE] }), false],
+    ['keeps the dialog when the new list offers its element the same', configured({ ...REGISTRY, entityTypes: [TYPE] }, { ...COMPANY, entityTypes: ['another-type'] }), true],
+  ])('shows a list read while the dialog is open, and %s', async (_name, next, stays) => {
+    const store = createLookupStore();
+    await store.loadDestinations(takes(configured({ ...REGISTRY, entityTypes: [TYPE] })), SOURCE);
+    store.open({ investigationId: ID, sourceId: SOURCE, ref: { entityType: TYPE, stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null });
+    await store.refreshDestinations(takes(next), SOURCE);
+    const known = store.destinations.getState();
+    expect(known.status === 'ready' && known.value).toEqual(next);
+    expect(store.dialog.getState() !== undefined).toBe(stays);
   });
 
   it('opens no dialog when the investigation was left while the list was being read again', async () => {
@@ -128,7 +197,7 @@ describe('Look up outside… in the menus', () => {
     const state = shownState('open');
     const subject = state.visibleGraph().nodes[0]?.ref;
     if (subject === undefined) throw new Error('the investigation shows no entity');
-    await store.loadDestinations(fakeClient({ lookupDestinations: async () => ({ ok: true, value: configured({ ...REGISTRY, entityTypes: [TYPE] }) }) }));
+    await store.loadDestinations(fakeClient({ lookupDestinations: async () => ({ ok: true, value: configured({ ...REGISTRY, entityTypes: [TYPE] }) }) }), SOURCE);
     show(state, {}, registry);
     act(() => state.presentation.setOpenMenu({ kind: 'node', key: elementKey(subject), x: 40, y: 40, leaveOut: [] }));
     await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Look up outside…' }));
@@ -146,7 +215,7 @@ describe('Look up outside… in the menus', () => {
       const store = createLookupStore(() => clock);
       const registry = withBuiltIns();
       registerLookupMenu(registry, store, client);
-      await store.loadDestinations(client);
+      await store.loadDestinations(client, SOURCE);
       const state = shownState('open');
       const subject = state.visibleGraph().nodes[0]?.ref;
       if (subject === undefined) throw new Error('the investigation shows no entity');

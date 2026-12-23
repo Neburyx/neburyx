@@ -1,7 +1,7 @@
 import { assistantStepMembersSchema, assistantTurnAnswerSchema } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
-import { removeAskFolders } from '../testing/ask-folder.js';
+import { hiddenBeside, removeAskFolders } from '../testing/ask-folder.js';
 import { VIEW_BODY, answerOf, offerOf, ok, okResult, rig, routeAsk, type Rig, type RigOptions } from '../testing/assistant-rig.js';
 
 afterAll(removeAskFolders);
@@ -150,6 +150,38 @@ describe('the steps a streamed turn reports', () => {
     expect(phases(events)).toEqual(['routing', 'reading-view', 'answering']);
     expect(answer).toMatchObject({ status: 'unavailable' });
     expect(t.events.filter((event) => event.action === 'assistant.turn.closed')).toHaveLength(1);
+  });
+
+  describe('with a type hidden from the person', () => {
+    const hidden = { hiddenTypes: () => hiddenBeside({ entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'] }) };
+    /** As the gate: a record of a type the person's view does not hold, hidden or unknown, is one that is not found. */
+    const gate = (_continuing: boolean, asked: unknown) => {
+      return /gizmo|nothing/.test(JSON.stringify(asked)) ? { status: 'refused' as const, refusal: { code: 'NOT_FOUND' as const } } : { status: 'ok' as const, result: okResult() };
+    };
+    const entity = (entityType: string) => ok(JSON.stringify({ tool: 'entity', values: { entityType, stableId: 'Z-9' } }));
+
+    it('tells no value of a read the model asked for that names one, streamed or not, and tells a hidden and an unknown type alike', async () => {
+      const told: unknown[] = [];
+      for (const entityType of ['gizmo', 'nothing']) {
+        const options = loopOptions({ step: sequence(entity(entityType), DONE), run: gate });
+        const { events, answer } = await streamed(options, {}, hidden);
+        expect(events.filter((event) => event.members['tool'] === 'entity')).toHaveLength(1);
+        expect(answer).toMatchObject({ reads: expect.arrayContaining([{ tool: 'entity', kind: 'intent', read: false }]) });
+        expect(JSON.stringify([events, answer])).not.toMatch(new RegExp(`${entityType}|Z-9`));
+        const plain = await rig(options);
+        expect(JSON.stringify(await answerOf(plain.route.handler(plain.request(VIEW_BODY, hidden))))).not.toMatch(new RegExp(`${entityType}|Z-9`));
+        told.push(events.map((event) => event.members));
+      }
+      expect(told[0]).toEqual(told[1]);
+      const { events } = await streamed(loopOptions({ step: sequence(entity('widget'), DONE), run: gate }), {}, hidden);
+      expect(events.find((event) => event.members['tool'] === 'entity')?.members).toMatchObject({ subject: 'widget, Z-9' });
+    });
+
+    it('tells no read of an intent the router names that the source does not offer the person', async () => {
+      const { events, answer } = await streamed({ reply: routeAsk('gizmoLinks', { id: 'A-1' }), run: gate }, {}, hidden);
+      expect(JSON.stringify([events, answer])).not.toContain('gizmoLinks');
+      expect(phases(events)).toEqual(['routing']);
+    });
   });
 
   it('ends a refused turn with its answer and no read step', async () => {

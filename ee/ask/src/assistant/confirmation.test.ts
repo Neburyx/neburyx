@@ -1,7 +1,7 @@
 import { ASSISTANT_CONFIRMATION_INVALID_SENTENCE, ASSISTANT_LIMIT_SENTENCES, ExtensionRefusal, askRunResultSchema, parseAuditDetail, type AssistantTurnAnswer } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
-import { removeAskFolders } from '../testing/ask-folder.js';
+import { removeAskFolders, hiddenBeside } from '../testing/ask-folder.js';
 import { BODY, VIEW_BODY, answerOf, heavyResult, nodeOf, offerOf, ok, okResult, rig, routeAsk, zeroResult, type Rig, type RigOptions } from '../testing/assistant-rig.js';
 import { createMemoryAssistantPendingStore } from './pending-store.js';
 import { createMemoryAssistantThreadStore } from './thread-store.js';
@@ -55,6 +55,32 @@ describe('a heavy step of the loop waits for the analyst', () => {
     expect([...pending.rows.values()]).toMatchObject([{ status: 'waiting', investigationId: BODY.investigationId, sourceId: BODY.sourceId }]);
     expect(closings(r)).toMatchObject([{ outcome: 'confirmation', route: 'ask' }]);
     expect(events(r)).toEqual([expect.objectContaining({ cause: 'shown', intent: 'byId' })]);
+  });
+
+  it('refuses to run a waiting step whose intent the person may no longer use', async () => {
+    const { r, first } = await waiting();
+    const hiddenTypes = () => (hiddenBeside({ entityTypes: ['widget'], relationshipTypes: [], names: ['widget'] }));
+    const answer = await answerOf(r.route.handler(r.request({ ...BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } }, { hiddenTypes })));
+    expect(answer).toMatchObject({ status: 'confirmation-invalid' });
+    expect(r.runs).toHaveLength(3);
+  });
+
+  it('keeps no value the person may not be told in the signed plan, and replays that step as not read', async () => {
+    const template = { parameters: ['id'], template: 'shared-attribute', settings: { ref: { entityType: 'widget', stableId: '$id' }, attributeType: 'shape', via: 'USES_SHAPE' } };
+    const hiddenTypes = () => hiddenBeside({ entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'] });
+    const entity = ok(JSON.stringify({ tool: 'entity', values: { entityType: 'gizmo', stableId: 'Z-9' } }));
+    const read = runOf();
+    const run = (continuing: boolean, asked: unknown) => (JSON.stringify(asked).includes('gizmo') ? { status: 'refused' as const, refusal: { code: 'NOT_FOUND' as const } } : read(continuing, asked));
+    const pending = createMemoryAssistantPendingStore();
+    const r = await rig({ reply: SHARED, step: sequence(entity, byId('A-9'), DONE), answer: GOOD, pending, run, intents: { shared: template, byId: template } });
+    const first = await answerOf(r.route.handler(r.request(BODY, { hiddenTypes })));
+    if (first.status !== 'confirmation') throw new Error(`not waiting: ${first.status}`);
+    const signed = Buffer.from(first.plan.split('.')[1] ?? '', 'base64url').toString('utf8');
+    expect(signed).toContain('"tool":"entity"');
+    expect(signed).not.toMatch(/gizmo|Z-9/);
+    const answer = await answerOf(r.route.handler(r.request({ ...BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } }, { hiddenTypes })));
+    expect(answer).toMatchObject({ status: 'answered', reads: expect.arrayContaining([{ tool: 'entity', kind: 'intent', read: false }]) });
+    expect(JSON.stringify([first, answer])).not.toMatch(/gizmo|Z-9/);
   });
 
   it('waits for the analyst for a first read that is heavy, with the step it would read and nothing read', async () => {
@@ -441,14 +467,27 @@ describe('the text a decision keeps in the thread', () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
   };
   const heldIn = (threads: ReturnType<typeof createMemoryAssistantThreadStore>) => [...threads.threads.values()].flatMap((thread) => thread.turns);
-  async function waitingIn(threads: ReturnType<typeof createMemoryAssistantThreadStore>) {
-    const r = await rig({ reply: SHARED, step: sequence(byId('A-2'), byId('A-9'), DONE), answer: GOOD, pending: createMemoryAssistantPendingStore(), run: runOf(), threadStore: threads, records: immediate });
+  async function waitingIn(threads: ReturnType<typeof createMemoryAssistantThreadStore>, over: Partial<RigOptions> = {}) {
+    const r = await rig({ reply: SHARED, step: sequence(byId('A-2'), byId('A-9'), DONE), answer: GOOD, pending: createMemoryAssistantPendingStore(), run: runOf(), threadStore: threads, records: immediate, ...over });
     const first = await answerOf(r.route.handler(r.request(BASE, { principalId: PERSON })));
     if (first.status !== 'confirmation') throw new Error('not waiting');
     await drain();
     return { r, first };
   }
   const decideIn = (r: Rig, first: Extract<AssistantTurnAnswer, { status: 'confirmation' }>, decision: 'confirm' | 'cancel') => answerOf(r.route.handler(r.request({ ...BASE, confirmation: { pendingId: first.pendingId, plan: first.plan, decision } }, { principalId: PERSON })));
+
+  it('keeps, in the resumed turn, a name of a hidden type that the person wrote in an earlier question of the thread, and removes one they did not', async () => {
+    for (const [asked, status] of [['What is listed?', true], ['What is linked?', false]] as const) {
+      const threads = createMemoryAssistantThreadStore();
+      await threads.append({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'view', outcome: 'answered', questionHash: 'a'.repeat(64), entities: [], citationRefs: [], steps: 0, question: asked, maskOn: false, sensitivityVersion: 'sv1:a' }, 0);
+      // both intents are template intents: a file query is not offered to a person with anything hidden
+      const template = { parameters: ['id'], template: 'shared-attribute', settings: { ref: { entityType: 'widget', stableId: '$id' }, attributeType: 'shape', via: 'USES_SHAPE' } };
+      const { r, first } = await waitingIn(threads, { intents: { shared: template, byId: template } });
+      const hiddenTypes = () => (hiddenBeside({ entityTypes: [], relationshipTypes: [], names: ['listed'] }));
+      const answer = await answerOf(r.route.handler(r.request({ ...BASE, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } }, { principalId: PERSON, hiddenTypes })));
+      expect(JSON.stringify(answer).includes('A-2 are listed'), asked).toBe(status);
+    }
+  });
 
   it('keeps no text for the waiting turn, the typed question and the answer for the resumed turn when it is kept, and nothing for a cancelled decision', async () => {
     const threads = createMemoryAssistantThreadStore();

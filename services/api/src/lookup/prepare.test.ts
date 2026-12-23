@@ -10,6 +10,7 @@ import { identityHashOf } from '../registry/identity-hash.js';
 import type { AuditEvent, AuditSink } from '../seams/seams.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { LOCAL_IDENTITY, memoryAppStore, type MemoryAppStore } from '../testing/app-store.js';
+import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
 import { TestExecutor } from '../testing/gate.js';
 import { LOOKUP_HOST, destinationOf, lookupFileText, makeLookupFile, removeLookupFolders } from '../testing/lookup.js';
@@ -70,14 +71,16 @@ function seeded(over: Partial<InvestigationRow> = {}): MemoryAppStore {
 
 const NODE = plainNode(['NodeA'], { id: 'A-1', name: NAME, code: CODE, status: 'open' });
 
-async function started(options: { store?: MemoryAppStore; answer?: ReturnType<typeof entityRows>; destinations?: Record<string, unknown>[]; running?: ReturnType<typeof createLookupRunning> } = {}) {
+async function started(options: { store?: MemoryAppStore; answer?: ReturnType<typeof entityRows>; destinations?: Record<string, unknown>[]; running?: ReturnType<typeof createLookupRunning>; hidden?: readonly string[] } = {}) {
   const lines: string[] = [];
   const events: AuditEvent[] = [];
   const audit: AuditSink = { record: (event) => { events.push(event); return Promise.resolve(); } };
   const executor = new TestExecutor(withOnlineIndexes(demo as NonNullable<typeof demo>, () => Promise.resolve(options.answer ?? entityRows(NODE))));
-  const gate = testSourceGate(mapping, { executor, seams: { ...communitySeams(), audit, readAudit: audit } }).gate;
+  const restricted = options.hidden === undefined ? {} : { policy: restrictingPolicy({ [ME]: { entityTypes: options.hidden } }) };
+  const declared = options.hidden === undefined ? {} : { declaredTypesOf: () => ({ entityTypes: new Set(['node_a', 'node_b']), relationshipTypes: new Set<string>() }) };
+  const gate = testSourceGate(mapping, { executor, seams: { ...communitySeams(), ...restricted, audit, readAudit: audit }, ...declared }).gate;
   const store = options.store ?? seeded();
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping, gate, seams: { ...communitySeams(), audit }, lookup: registry(...(options.destinations ?? [withThree()])), ...(options.running === undefined ? {} : { lookupRunning: options.running }) });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping, gate, seams: { ...communitySeams(), ...restricted, audit }, ...declared, lookup: registry(...(options.destinations ?? [withThree()])), ...(options.running === undefined ? {} : { lookupRunning: options.running }) });
   return { app, store, executor, events, lines };
 }
 
@@ -194,5 +197,33 @@ describe('POST /v1/lookup/prepare', () => {
     expect(queued).toHaveLength(1);
     expect(queued[0]).toMatchObject({ result: 'refused', resourceType: 'lookup-approval' });
     expect(queued[0]?.detail).toEqual({ lookup: { phase: 'approval', reason: 'used-up' } });
+  });
+});
+
+describe('POST /v1/lookup/prepare for a person with a hidden type', () => {
+  const takingBoth = () => destinationOf({ fields: [{ entityType: 'node_a', property: 'name', parameter: 'subject_name' }, { entityType: 'node_b', property: 'key', parameter: 'subject_key' }] });
+  const ask = (entityType: string) => ({ ref: { entityType, stableId: 'beta-1' } });
+
+  it.each([
+    ['no destination takes it', undefined],
+    ['a destination takes it', takingBoth()],
+  ])('answers a hidden type as one the source does not declare where %s, with one denied event, no read and no approval', async (_name, destination) => {
+    const options = { hidden: ['node_b'], ...(destination === undefined ? {} : { destinations: [destination] }) };
+    const [hidden, undeclared] = [await started(options), await started(options)];
+    const approvals = [vi.spyOn(hidden.store, 'addLookupApproval'), vi.spyOn(undeclared.store, 'addLookupApproval')];
+    const [asked, unknown] = [await prepare(hidden, ask('node_b')), await prepare(undeclared, ask('node_z'))];
+    expect(asked.statusCode).toBe(404);
+    expect(withoutTrace(asked)).toBe(withoutTrace(unknown));
+    for (const rig of [hidden, undeclared]) {
+      expect(rig.events.map((event) => [event.action, event.result])).toEqual([['lookup.approval', 'denied']]);
+      expect(rig.executor.calls).toEqual([]);
+    }
+    for (const made of approvals) expect(made).not.toHaveBeenCalled();
+  });
+
+  it('answers a visible type as for a person with nothing hidden', async () => {
+    const [narrowed, whole] = [await prepare(await started({ hidden: ['node_b'] })), await prepare(await started())];
+    expect(narrowed.statusCode).toBe(200);
+    expect(lookupPrepareResponseSchema.parse(bodyOf(narrowed)).payload).toEqual(lookupPrepareResponseSchema.parse(bodyOf(whole)).payload);
   });
 });

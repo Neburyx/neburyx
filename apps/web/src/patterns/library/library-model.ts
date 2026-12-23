@@ -20,11 +20,13 @@ export interface LibraryRow {
   readonly reasons: Reasons;
 }
 
-const patternOf = (item: ListedPattern, presets: readonly Preset[] | undefined): string =>
-  item.kind === 'preset-run' ? presets?.find((preset) => preset.id === item.presetId)?.name ?? item.presetId : LIBRARY_COPY.builtInInTheApp;
+const patternOf = (item: ListedPattern, presets: readonly Preset[] | undefined): string => {
+  if (item.kind === 'withheld') return LIBRARY_COPY.noValue;
+  return item.kind === 'preset-run' ? presets?.find((preset) => preset.id === item.presetId)?.name ?? item.presetId : LIBRARY_COPY.builtInInTheApp;
+};
 
 const parametersOf = (item: ListedPattern, presets: readonly Preset[] | undefined, nameOf: (type: string) => string): string => {
-  if (item.kind === 'definition') return savedSummary(item, presets, nameOf);
+  if (item.kind !== 'preset-run') return savedSummary(item, presets, nameOf);
   const preset = presets?.find((candidate) => candidate.id === item.presetId);
   return paramValuesOf(preset ?? { labels: [] }, item.params);
 };

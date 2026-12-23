@@ -46,7 +46,7 @@ import { SAVED_COPY, UNAVAILABLE_TEXT, isRoleRefusal, refusalText } from './save
 import { ViewerSaveOff } from './saved/viewer-save-off.js';
 import { SavedPresetRun } from './saved/saved-run-area.js';
 import { createSavedRunStore } from './saved/saved-run-store.js';
-import { kindLineOf } from './saved/saved-model.js';
+import { isReadable, kindLineOf, type ReadablePattern } from './saved/saved-model.js';
 import { boundedRead } from '../api/read-wait.js';
 
 type Reason = Extract<ListedPattern['availability'], { status: 'unavailable' }>['reasons'][number];
@@ -54,7 +54,7 @@ type Reason = Extract<ListedPattern['availability'], { status: 'unavailable' }>[
 const stepOfReason = (reason: Reason): number | undefined => (reason.path?.[0] === 'steps' && typeof reason.path[1] === 'number' ? reason.path[1] : undefined);
 
 /** What the editor says of a saved pattern it was opened from, in the words of the saved list. */
-function editingViewOf(item: ListedPattern, whole: boolean): EditingView {
+function editingViewOf(item: ReadablePattern, whole: boolean): EditingView {
   const reasons = item.availability.status === 'unavailable' ? item.availability.reasons : [];
   const stepNotes = new Map<number, string[]>();
   for (const reason of reasons) {
@@ -113,7 +113,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
   // the builder is a second view of the panel; the list stays mounted, hidden, so its form is as it was on the way back
   const [view, setView] = useState<'list' | 'builder' | 'run' | 'saved-preset'>('list');
   // the saved pattern whose run the run view shows, and the store of the saved run of a built-in pattern
-  const [savedItem, setSavedItem] = useState<ListedPattern | undefined>(undefined);
+  const [savedItem, setSavedItem] = useState<ReadablePattern | undefined>(undefined);
   // the draft the editor handed to the preview, and what the screen of the run says under the heading
   const [previewing, setPreviewing] = useState<PatternDefinition | undefined>(undefined);
   // the built-in definition whose run the run view shows, and the one a copy in the builder was made from
@@ -148,7 +148,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
   const presetView = useStoreSelector(presetStore, (current) => current);
   const timeoutMs = sourceId === null ? undefined : answeredData(shell.sources)?.items.find((item) => item.id === sourceId)?.timeoutMs;
   const [builder, setBuilder] = useState<BuilderState>(INITIAL);
-  const [editing, setEditing] = useState<{ readonly item: ListedPattern; readonly whole: boolean; readonly baseline: string } | undefined>(undefined);
+  const [editing, setEditing] = useState<{ readonly item: ReadablePattern; readonly whole: boolean; readonly baseline: string } | undefined>(undefined);
   const drafted = builder.draft.anchorType !== undefined;
   const mounted = useRef(false);
   useEffect(() => {
@@ -191,6 +191,15 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
     setPreviewing(undefined);
     setView('list');
   };
+  // what is open of a pattern the list now gives as withheld holds types the person may no longer be told: it is dropped, and the list has the row that can only be deleted
+  useEffect(() => {
+    const open = savedItem?.id ?? editing?.item.id;
+    if (open === undefined || saved.state.phase !== 'ready' || !saved.state.items.some((item) => item.id === open && !isReadable(item))) return;
+    setEditing(undefined);
+    setBuilder(INITIAL);
+    backToList();
+    setNotice({ text: SAVED_COPY.unavailable, tone: 'problem' });
+  }, [saved.state, savedItem, editing]);
   const editingView = useMemo(
     () => (editing !== undefined ? editingViewOf(editing.item, editing.whole) : copiedFrom === undefined ? undefined : ({ title: SHELL_COPY.newPattern, notes: [`Copy of ${copiedFrom.name} · not saved`], loose: [], stepNotes: new Map() } satisfies EditingView)),
     [editing, copiedFrom],
@@ -201,6 +210,8 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
   }, [role, view]);
   const change = (item: ListedPattern): void => {
     if (role !== 'writer') return;
+    // a withheld pattern holds nothing to open: its row offers only Delete
+    if (!isReadable(item)) return;
     setCopiedFrom(undefined);
     const opened = fromDefinition(item.kind === 'definition' ? item.definition : undefined);
     setBuilder({ draft: opened.draft });
@@ -210,7 +221,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
     setView('builder');
   };
   // Edit on the run of a saved pattern: the person's own pattern opens for a change; another person's opens as a draft of the person's own
-  const editSaved = (item: ListedPattern): void => {
+  const editSaved = (item: ReadablePattern): void => {
     if (role !== 'writer') return;
     if (item.ownedByYou) return change(item);
     setCopiedFrom(undefined);
@@ -260,11 +271,16 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
     }
     saved.reload();
     // by the time the copy answers the role may have gone, so the decision is the current one
-    entrances.current.change({ ...copied.value, ownedByYou: true, owner: { name: principalName }, availability: { status: 'available' } } as ListedPattern);
+    entrances.current.change({ ...copied.value, ownedByYou: true, owner: { name: principalName }, availability: { status: 'available' } } as ReadablePattern);
   };
   const presetOf = useRef<string | undefined>(undefined);
   const runSaved = (item: ListedPattern): void => {
     setNotice(undefined);
+    if (!isReadable(item)) {
+      setSavedItem(undefined);
+      setNotice({ text: SAVED_COPY.unavailable, tone: 'problem' });
+      return;
+    }
     setSavedItem(item);
     if (item.kind === 'preset-run') {
       // the result of the same saved run stays under a next run that gives none; another pattern starts clean
@@ -461,7 +477,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
               sourceName={sourceName}
               mask={mask}
               store={presetStore}
-              target={saved.state.phase === 'ready' ? (saved.state.items.find((item) => item.id === savedItem.id) ?? savedItem) : savedItem}
+              target={saved.state.phase === 'ready' ? (saved.state.items.filter(isReadable).find((item) => item.id === savedItem.id) ?? savedItem) : savedItem}
               presets={templateData?.presets}
               profile={profile}
               timeoutMs={timeoutMs}
@@ -545,7 +561,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
                 ? {}
                 : {
                     saved: {
-                      item: saved.state.phase === 'ready' ? (saved.state.items.find((candidate) => candidate.id === savedItem.id) ?? savedItem) : savedItem,
+                      item: saved.state.phase === 'ready' ? (saved.state.items.filter(isReadable).find((candidate) => candidate.id === savedItem.id) ?? savedItem) : savedItem,
                       onBack: backToList,
                       onStale: saved.reload,
                       onRan: saved.markRun,

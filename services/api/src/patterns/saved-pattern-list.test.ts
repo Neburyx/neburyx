@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { patternListResponseSchema, type SavedPattern } from '@neburyx/contracts';
+import { patternListResponseSchema } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createCursorCodec } from '../gate/cursor/codec.js';
 import type { Principal } from '../seams/seams.js';
@@ -35,7 +35,7 @@ describe('GET /v1/patterns', () => {
     expect(new Set(page.items.map((item) => item.kind))).toEqual(new Set(['definition', 'preset-run']));
     expect(page.nextCursor).not.toBeNull();
     const second = patternListResponseSchema.parse((await get(context, `?sourceId=demo&limit=25&cursor=${encodeURIComponent(page.nextCursor ?? '')}`)).json());
-    expect(second.items.map((item: SavedPattern) => item.name)).toEqual(['p4', 'p3', 'p2', 'p1', 'p0']);
+    expect(second.items.map((item) => item.name)).toEqual(['p4', 'p3', 'p2', 'p1', 'p0']);
     expect(second.nextCursor).toBeNull();
     expect(context.executor.calls).toEqual([]);
     await context.app.close();

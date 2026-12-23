@@ -833,6 +833,13 @@ A policy decision may name entity types and relationship types of a source that 
 - The index listing is read for the names of the view, and serves only reads under the same restriction. A degree preview's answer is not kept.
 - A row that still holds a hidden node or relationship fails the whole read with `INTERNAL_ERROR`: nothing is made from its rows.
 
+What the product says about a source is made from the same view, also where nothing is read from it:
+
+- **Listings.** The mapping summary of `GET /v1/sources` counts what the person may see, a demo case of a hidden type is not named, and the state's reason is written again from the findings they may see. The profile holds the view's types, rules, presets, definitions, style rules and mapping excerpt, and its `ETag` is that of the profile served. `GET /v1/templates` lists the view's presets and built-in definitions.
+- **Source test.** The whole source is checked and the whole report is stored; the answer holds the findings, verdicts and counts of the view.
+- **Patterns and coverage.** A definition is validated and previewed against the view, and a coverage request that names a hidden type is answered as for a type the source does not declare. A saved pattern that names something hidden is withheld: see [saved patterns](api-conventions.md#saved-patterns).
+- **Lookups.** `GET /v1/lookup/destinations` takes the `sourceId`, and lists only the fields of the types the person sees there; a destination with none left is not listed. Preparing a lookup for a hidden type is answered as for a type the source does not declare.
+
 **Interpolation.** Every value is a Cypher parameter. Labels, relationship types and property names are never taken from a request. A request names an entity type, relationship type or property of the mapping, and the gate writes the label or name from the validated mapping allowlist (`gate/render.ts`, `gate/allowlist.ts`), backtick-quoted, after checking that it can be quoted (non-empty; no backtick, backslash or control character; otherwise `SourceGateError` when the source gate is built). A name not in the allowlist is `INVALID_REQUEST`. A template's Cypher may hold only fixed markers that the gate fills this way: `@entity(param)`, `@relationship(param)`, `@stableId(param)`, statement markers such as `@searchBranches`, `@expandNeighbors`, `@sharedAttribute`, `@linkedEntities`, `@shortestPaths`, `@pattern`, and branch placeholders such as `@label` and `@property`. Any other `@` fails the catalog. Request text is never part of a statement. See [what a statement may contain](architecture-checks.md#what-a-statement-may-contain).
 
 ### System reads
@@ -1486,7 +1493,7 @@ All `permission: principal`.
 
 | Route | Does |
 |---|---|
-| `GET /v1/lookup/destinations` | `{configured, destinations[]}`: label, host, kind, whether the address is internal, entity types, parameter names. Never a URL path, credential or value |
+| `GET /v1/lookup/destinations?sourceId` | `{configured, destinations[]}` for the types the caller sees on that source: label, host, kind, whether the address is internal, entity types, parameter names. Never a URL path, credential or value |
 | `POST /v1/lookup/prepare` | Body: investigation, destination, entity `ref`, `mask`. Reads the entity through the gate as the caller may see it and answers the destination, the entity label, the parameter names and values, the fields not sent, `approvalToken`, `approvalId`, `approvalMinutes` (15). Nothing leaves |
 | `POST /v1/lookup/send` | Body: `approvalToken`, `mask`. Sends |
 | `POST /v1/lookup/deny` | Uses the approval up; `{denied: true}`; nothing leaves |
@@ -1649,6 +1656,12 @@ Answers are `{answered: {intent, entities, outcome, result, summary?, continueTo
 **Continue.** The token is `<expiry ms>.<64 hex>`: an HMAC (the application's `signText`) over the person, source, intent, a fingerprint of the intent's definition, the entities, the mask, the investigation and the expiry. It lasts 15 minutes, can be used again within that time, and is compared in constant time. An invalid or expired token, another person, source, intent, entities or mask, or a changed definition, is `INVALID_REQUEST` with reason `continue-invalid`. A continue makes no model call.
 
 **Restricted types and file queries.** For a person the access policy hides an entity type or a relationship type of a source from, no file query of that source is rendered or sent (`file-query-restricted`): the gate writes no part of a file query, so it cannot keep hidden types out of one.
+
+**Restricted types and what a model is told.** The catalogs a question, the assistant and an agent run work from are made from the person's view: the type names and descriptions, the roles, the pack patterns and the version of their list, the relationship ends, the searchable properties, the screening offers and the tools with their labels and parameters. An intent, a rule or a pattern that needs something hidden is answered as one the source does not declare, and a run works over the visible types only.
+
+A model can still write the name of a hidden type from its own general knowledge. A drafted sentence, list item, column label or table row that holds such a name (a whole word or phrase, singular or plural, whatever its case or word separators) is removed. A name is kept only where the person typed it, in this message or earlier in the thread, or where they can see it: in the data of the answer, or in their own type catalog as a display name, a property label or a unit (a relationship type is shown under its own name). Removing it then would tell a hidden type from one that does not exist. The catalog is made from the person's view, so it holds no name, label or unit of a hidden type. Text that the product adds, its prompt and the operator's typology among it, is no reason to keep a name.
+
+What the operator wrote for what the person sees (the descriptions of visible types, `classification.md` and watchlist metadata) is sent and served as written. A heading, list item or paragraph of the typology that names a hidden type is left out whole. Removing a name does not catch a rewording of it, so an operator should not write restricted details in that text. A type named by a common word can cost a sentence that meant the common word.
 
 **Masking and file queries.** With masking on and any property of the source marked `pii`, a file query whose text uses such a property, or might, is refused before the source is read (`file-query-masked`); the check reads the query text only and refuses when it cannot tell (`packages/contracts/src/masked-query.ts`).
 
@@ -2562,7 +2575,7 @@ Columns. **Caller**: the `config: { permission }` the route declares in code. `p
 | Method | Path | Purpose | Caller | Guards and notes |
 |---|---|---|---|---|
 | POST | `/v1/lookup/deny` | Decline a prepared lookup | `principal` |  |
-| GET | `/v1/lookup/destinations` | The outside lookup destinations the operator configured | `principal` |  |
+| GET | `/v1/lookup/destinations` | The outside lookup destinations the operator configured, for the types the caller sees on a source | `principal` | `sourceId` required |
 | POST | `/v1/lookup/prepare` | Prepare an outside lookup; returns exactly what would be sent, with an approval token | `principal` |  |
 | POST | `/v1/lookup/send` | Send a prepared lookup after the person confirmed | `principal` |  |
 | GET | `/v1/watchlists` | The approved watchlists (summaries only, never entries) | `principal` |  |

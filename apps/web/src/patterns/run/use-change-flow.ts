@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ListedPattern, PatternDefinition, SavedPattern } from '@neburyx/contracts';
+import type { PatternDefinition, SavedPattern } from '@neburyx/contracts';
 import type { ApiClient, ApiResult } from '../../api/client.js';
 import { useReloadMeWhenProvided } from '../../shell/shell-data.js';
 import { saveAsCopy, saveChanges } from '../saved/change-actions.js';
 import { SAVED_COPY, isNameTaken, isRoleRefusal, refusalText } from '../saved/saved-copy.js';
+import type { ReadablePattern } from '../saved/saved-model.js';
 import type { Notice } from '../saved/use-row-actions.js';
 
 export interface ChangeFlow {
@@ -20,10 +21,10 @@ export interface ChangeFlow {
 interface Inputs {
   readonly client: ApiClient;
   readonly sourceId: string;
-  readonly item: ListedPattern | undefined;
+  readonly item: ReadablePattern | undefined;
   readonly definition: PatternDefinition;
   readonly anchor: { readonly entityType: string; readonly stableId: string } | undefined;
-  readonly onDone: (notice: Notice, item: ListedPattern, saved: SavedPattern) => void;
+  readonly onDone: (notice: Notice, item: ReadablePattern, saved: SavedPattern) => void;
   /** The list is out of date: the pattern changed or went. */
   readonly onStale: () => void;
 }
@@ -40,7 +41,7 @@ export function useChangeFlow({ client, sourceId, item, definition, anchor, onDo
     return () => abort.current?.abort();
   }, []);
 
-  const perform = async (target: ListedPattern, call: (signal: AbortSignal | undefined) => Promise<ApiResult<SavedPattern>>, done: string): Promise<void> => {
+  const perform = async (target: ReadablePattern, call: (signal: AbortSignal | undefined) => Promise<ApiResult<SavedPattern>>, done: string): Promise<void> => {
     if (working.current) return;
     working.current = true;
     const signal = abort.current?.signal;

@@ -18,6 +18,7 @@ export function savedSummary(item: ListedPattern, presets: readonly Preset[] | u
     const parsed = patternDefinitionSchema.safeParse(item.definition);
     return parsed.success ? pathSummary(parsed.data, nameOf) : '';
   }
+  if (item.kind === 'withheld') return '';
   const preset = presets?.find((candidate) => candidate.id === item.presetId);
   const params = paramsInWords(preset ?? { labels: [] }, item.params, preset === undefined ? undefined : windowOf?.(preset));
   return [preset === undefined ? '' : presetSummary(preset, nameOf), params].filter((part) => part !== '').join(' · ');

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import type { ListedPattern, SourceProfile, TemplateListResponse } from '@neburyx/contracts';
+import type { SourceProfile, TemplateListResponse } from '@neburyx/contracts';
 import type { ApiClient } from '../../api/client.js';
 import { heavyDecisionOfRun } from '../../api/heavy-estimate.js';
 import { continueWith } from '../../banner/copy.js';
@@ -18,11 +18,11 @@ import { StartEntityField } from '../start-entity.js';
 import { SAVED_COPY } from './saved-copy.js';
 import { ViewerSaveOff } from './viewer-save-off.js';
 import { labelOf } from '../form-model.js';
-import { definitionStartType } from './saved-model.js';
+import { definitionStartType, type ReadablePattern } from './saved-model.js';
 import type { SavedAsk, SavedHeavy, SavedRunStore, SavedRunView } from './saved-run-store.js';
 
 /** The type of entity a saved pattern starts from: its definition's start type, or the type its built-in pattern is bound to. */
-function startTypeOf(item: ListedPattern, presets: TemplateListResponse['presets'] | undefined): string | undefined {
+function startTypeOf(item: ReadablePattern, presets: TemplateListResponse['presets'] | undefined): string | undefined {
   return item.kind === 'definition' ? definitionStartType(item.definition) : presets?.find((preset) => preset.id === item.presetId)?.bind.anchor;
 }
 
@@ -33,7 +33,7 @@ interface Props {
   readonly mask: boolean;
   readonly store: SavedRunStore;
   /** The saved run of a built-in pattern. */
-  readonly target: ListedPattern;
+  readonly target: ReadablePattern;
   readonly presets: TemplateListResponse['presets'] | undefined;
   readonly profile: SourceProfile | undefined;
   readonly timeoutMs: number | undefined;

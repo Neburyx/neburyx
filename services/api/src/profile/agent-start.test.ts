@@ -8,7 +8,9 @@ import { createAgentRunStartRoute, createEnterpriseExtension, createMemoryAgentR
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
+import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import type { PolicyProvider } from '../seams/seams.js';
+import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { grantedOn, maskingPolicy, revealingPolicy } from '../testing/masking-policy.js';
 import { exportWebRoot, gadget, startExportRig, widget } from '../testing/export-rig.js';
@@ -53,6 +55,8 @@ interface RigOptions {
   readonly patterns?: readonly Readonly<Record<string, unknown>>[];
   /** A policy in place of the one that only allows or denies. */
   readonly policy?: PolicyProvider;
+  /** The types a policy may name for the mapping. */
+  readonly declaredTypesOf?: DeclaredTypesOf;
   /** Who the application says a person is, and whom work that outlives a request reads again. */
   readonly principals?: PrincipalResolver;
   /** The application's own writer refuses the events of these actions. */
@@ -84,7 +88,7 @@ async function agentRig(options: RigOptions = {}) {
   extension.attachDurableAudit?.(sink);
   const wrapped = extension.routeGroups.map((group) => ({ routes: group.routes.map((route) => options.wrapRoute?.(route) ?? route) }));
   const mounted = options.wrapRoute === undefined ? extension : new Proxy(extension, { get: (target, name) => (name === 'routeGroups' ? wrapped : Reflect.get(target, name, target)) });
-  const rig = await startExportRig({ extension: mounted, previewOn: true, directAudit: true, ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.patterns === undefined ? {} : { patterns: options.patterns }), ...(options.policy === undefined ? {} : { policy: options.policy }), ...(options.principals === undefined ? {} : { principals: options.principals }), ...(options.failAudit === undefined ? {} : { failAudit: options.failAudit }), ...(options.name === undefined ? {} : { name: options.name }), ...(options.answer === undefined ? {} : { answer: options.answer }), ...(options.deny === undefined ? {} : { deny: options.deny }), ...(options.grantsVersion === undefined ? {} : { grantsVersion: options.grantsVersion }), ...(options.principalId === undefined ? {} : { principal: () => { const id = options.principalId?.(); return id === undefined ? {} : { id }; } }) });
+  const rig = await startExportRig({ extension: mounted, previewOn: true, directAudit: true, ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.patterns === undefined ? {} : { patterns: options.patterns }), ...(options.policy === undefined ? {} : { policy: options.policy }), ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }), ...(options.principals === undefined ? {} : { principals: options.principals }), ...(options.failAudit === undefined ? {} : { failAudit: options.failAudit }), ...(options.name === undefined ? {} : { name: options.name }), ...(options.answer === undefined ? {} : { answer: options.answer }), ...(options.deny === undefined ? {} : { deny: options.deny }), ...(options.grantsVersion === undefined ? {} : { grantsVersion: options.grantsVersion }), ...(options.principalId === undefined ? {} : { principal: () => { const id = options.principalId?.(); return id === undefined ? {} : { id }; } }) });
   const investigation = await rig.open();
   const url = `/v1/agent/investigations/${investigation.id}/runs`;
   const start = (payload: unknown = { sourceId: SOURCE, selection: [W1] }, key: string | null = newKey(), id = investigation.id) =>
@@ -780,6 +784,37 @@ describe('the pack\'s patterns in a run', () => {
     await rig.ended(runId);
     expect(patternSteps(rig, runId)).toEqual([]);
     await rig.stop();
+  });
+});
+
+describe('a run by a person a type is hidden from', () => {
+  const PRESET = { id: 'shared', name: 'Shared made', template: 'shared-attribute', bind: { anchor: 'widget', attribute: 'gadget', via: 'MADE_FROM' } };
+  const roles = { widgetMapping: { analysis_role: 'actor' }, gadgetMapping: { analysis_role: 'identifier' } } as const;
+
+  /** A run over the preset that names the gadget, and everything a person or a record is told of it. */
+  async function runBy(hidden: readonly string[]) {
+    const rig = await agentRig({ ...roles, patterns: [PRESET], policy: restrictingPolicy({ [LOCAL_PRINCIPAL.id]: { entityTypes: hidden } }), declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']) }) });
+    const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
+    const { state } = await rig.ended(runId);
+    const read = async (path: string): Promise<string> => {
+      const answer = await rig.rig.app.inject({ url: `${rig.url}/${runId}${path}` });
+      expect(answer.statusCode, answer.body).toBe(200);
+      return answer.body;
+    };
+    const said = [await read(''), await read('/result'), await read('/checked-list'), JSON.stringify(runEvents(rig, runId))].join('\n');
+    const patterns = runEvents(rig, runId).filter((event) => parseAuditDetail(event.detail).step?.tool.startsWith('pack_pattern_') === true);
+    const calls = rig.model.calls();
+    await rig.stop();
+    return { state, said, patterns: patterns.length, calls };
+  }
+
+  it('completes on the visible types with no model, and its status, checked list, result and record name nothing hidden', async () => {
+    const cut = await runBy(['gadget']);
+    expect(cut).toMatchObject({ state: 'finished', patterns: 0, calls: 0 });
+    expect(cut.said).not.toMatch(/gadget|MADE_FROM|Shared made/iu);
+    const whole = await runBy([]);
+    expect(whole).toMatchObject({ state: 'finished', patterns: 1, calls: 0 });
+    expect(whole.said).toMatch(/gadget|MADE_FROM|Shared made/iu);
   });
 });
 

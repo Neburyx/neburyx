@@ -50,6 +50,18 @@ describe.each([['the first pack', PACK_A], ['a second pack with other names', PA
   });
 });
 
+describe('the searchable properties for a person with a hidden type', () => {
+  it('are those of the types they may see, and no hidden type is named', async () => {
+    const mapping = mappingOf(PACK_A);
+    const rigged = narrowingRig(PACK_A, { hidden: { entityTypes: [PACK_A.otherType] } });
+    const run = await rigged.runnerOf().searchableProperties();
+    expect(run).toMatchObject({ status: 'ok', types: [{ entityType: PACK_A.type }] });
+    expect(run.status === 'ok' && run.types.length).toBe(1);
+    expect(JSON.stringify(run)).not.toContain(PACK_A.otherType);
+    expect(mapping.sources[0]?.entities.map((entity) => entity.type)).toContain(PACK_A.otherType);
+  });
+});
+
 describe('a runner built without the access check', () => {
   it('offers no list of the searchable properties', () => {
     const rigged = narrowingRig(PACK_A);

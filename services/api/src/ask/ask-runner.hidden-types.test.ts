@@ -2,6 +2,8 @@ import { PACK_PATTERN_TEMPLATE_ID } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { AppError } from '../errors.js';
 import { createSourceAccess } from '../investigations/source-access.js';
+import type { SourceModel } from '../mapping/model.js';
+import { narrowSource } from '../mapping/narrow.js';
 import { packPatternsOf } from '../mapping/pack-patterns.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
@@ -10,6 +12,8 @@ import { createAskRunnerFactory, type AskRunnerServices } from './ask-runner.js'
 
 const mapping = hiddenMapping();
 const VERSION = packPatternsOf(mapping.sources[0]).version;
+/** The version of the list a person with this much hidden is offered. */
+const offeredTo = (hidden: Hidden): string => packPatternsOf(narrowSource(mapping.sources[0] as SourceModel, { entityTypes: hidden.entityTypes ?? [], relationshipTypes: hidden.relationshipTypes ?? [] }).source).version;
 const REF = { entityType: 'person', stableId: 'p1' };
 
 function rig(hidden: Hidden) {
@@ -23,7 +27,7 @@ function rig(hidden: Hidden) {
   const services = { edges: { read }, derivedNeighbors: { derive }, templateRuns: { run }, patternRuns: { run }, searching: { search, more }, mapping, views } as unknown as AskRunnerServices;
   const runner = createAskRunnerFactory(services)({ principal: principalFixture, traceId: 't' })({ sourceId: 'demo', mask: false });
   const rule = (ruleId: string) => runner.run({ templateId: 'derived-rule-run', params: { ref: REF, ruleId } });
-  const pattern = (patternId: string) => runner.run({ templateId: PACK_PATTERN_TEMPLATE_ID, params: { patternId, listVersion: VERSION, ref: REF } });
+  const pattern = (patternId: string, listVersion = offeredTo(hidden)) => runner.run({ templateId: PACK_PATTERN_TEMPLATE_ID, params: { patternId, listVersion, ref: REF } });
   const narrowed = { group: 'exact' as const };
   const searched = () => runner.searchNarrowed?.({ params: { text: 'x', entityTypes: ['person', 'vault'] }, narrow: narrowed });
   const resumed = () => runner.resume?.({ templateId: 'search', params: { text: 'x', entityTypes: ['person', 'vault'] }, resume: { group: 'exact', cursor: 'c' }, narrow: narrowed });
@@ -67,6 +71,13 @@ describe('an Ask run for a person a type is hidden from', () => {
     expect(run).not.toHaveBeenCalled();
     expect(await pattern('own-item')).toMatchObject({ status: 'ok' });
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a list that is not the one the person is offered as changed, and runs nothing', async () => {
+    const { pattern, run } = rig({ entityTypes: ['vault'] });
+    expect(offeredTo({ entityTypes: ['vault'] })).not.toBe(VERSION);
+    for (const stale of [VERSION, 'patterns:old']) expect(await pattern('own-item', stale)).toMatchObject({ status: 'refused', refusal: { code: 'CONFLICT' } });
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('states of a narrowed search and of its next page only the types of the person\'s view', async () => {

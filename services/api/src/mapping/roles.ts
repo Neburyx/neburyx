@@ -56,6 +56,10 @@ export function stopListPropertiesOf(rules: readonly { readonly via: readonly st
 export const relationshipEndsOf = (source: Pick<SourceModel, 'relationships'> | undefined): readonly RelationshipEnds[] =>
   (source?.relationships ?? []).map((relationship) => ({ type: relationship.type, from: relationship.from, to: relationship.to, ...(relationship.observedAt === undefined ? {} : { timed: true as const }) }));
 
+/** Whether the source declares a relationship for both legs of the role at its entity type; a view that hides one does not. */
+const hasBothLegs = (source: Pick<SourceModel, 'relationships'>, role: IntermediaryRole): boolean =>
+  source.relationships.some((row) => row.type === role.firstLeg && row.to === role.entityType) && source.relationships.some((row) => row.type === role.secondLeg && row.from === role.entityType);
+
 /** The analysis roles of a source in the shape the extension seam carries them (`AnalysisRoles`): from the accessors above, empty lists when the mapping declares none, never a default. */
 export function analysisRolesOf(source: SourceModel | undefined): AnalysisRoles {
   if (source === undefined) return { actors: [], identifiers: [], relationships: [], intermediaries: [] };
@@ -79,7 +83,7 @@ export function analysisRolesOf(source: SourceModel | undefined): AnalysisRoles 
         },
       ];
     }),
-    intermediaries: intermediaryRoles(source).map((role) => ({
+    intermediaries: intermediaryRoles(source).filter((role) => hasBothLegs(source, role)).map((role) => ({
       entityType: role.entityType,
       firstLeg: role.firstLeg,
       secondLeg: role.secondLeg,

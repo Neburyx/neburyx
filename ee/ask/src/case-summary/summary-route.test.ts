@@ -1,4 +1,4 @@
-import type { ExtensionRequest } from '@neburyx/contracts';
+import type { CaseSummaryInput, ExtensionRequest } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createSummaryRoute } from './summary-route.js';
 
@@ -44,5 +44,30 @@ describe('a case summary with no decision on the source', () => {
 
     await expect(held.run()).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(held.outcomes).toEqual(['read-failed']);
+  });
+});
+
+describe('the case summary of a person with a hidden type', () => {
+  it('gives the summarizer the names of the hidden types beside what the gate returned, and no name when nothing is hidden', async () => {
+    const seen: CaseSummaryInput[] = [];
+    const reading = { nodes: [], edges: [], unresolved: 0, omitted: false, notRetrieved: { quality: 'exact', value: 0, scope: 'coverage' }, uncounted: 0 };
+    for (const hidden of [{ entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'] }, undefined]) {
+      const request = {
+        principalId: '01939999-0000-7000-8000-0000000000aa',
+        principalRole: 'investigator',
+        traceId: 'tr-1',
+        signal: new AbortController().signal,
+        body: { investigationId: INVESTIGATION, sourceId: 'demo', entities: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }], edges: [], aggregates: [], derived: [] },
+        policyVersion: () => Promise.resolve('p1'),
+        hiddenTypes: () => hidden,
+        typeDescriptions: (sourceId: string) => ({ entityTypes: [{ type: 'widget', label: sourceId, displayName: 'Shown widget' }], relationshipTypes: [] }),
+        readElements: () => Promise.resolve(reading),
+        caseSummarizer: { maxElements: 10, availability: () => ({ available: true }), summarize: (input: CaseSummaryInput) => (seen.push(input), Promise.resolve({ status: 'timeLimit', calls: 0 })) },
+      } as unknown as ExtensionRequest;
+      await createSummaryRoute().handler(request);
+    }
+    expect(seen.map((input) => input.hiddenNames)).toEqual([['gizmo'], undefined]);
+    expect(seen.map((input) => input.typeDescriptions?.entityTypes)).toEqual(Array(2).fill([{ type: 'widget', label: 'demo', displayName: 'Shown widget' }]));
+    expect(seen.map((input) => input.reading)).toEqual([reading, reading]);
   });
 });

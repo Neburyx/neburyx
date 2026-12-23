@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { LookupDestination } from '@neburyx/contracts';
+import type { SourceModel } from '../mapping/model.js';
+import { declaredProperties } from '../mapping/projection.js';
 
 export interface LookupField {
   readonly entityType: string;
@@ -26,8 +28,11 @@ export interface LookupRegistry {
   readonly configured: boolean;
   readonly destinations: () => readonly LookupDestinationConfig[];
   readonly get: (id: string) => LookupDestinationConfig | undefined;
-  /** What a user may see of the destinations: never a URL path, query, credential or property name. */
-  readonly summaries: () => readonly LookupDestination[];
+  /**
+   * What a user may see of the destinations for one source, as their view of it declares: only the fields whose entity type and property that view names are told, and a destination with none left is not listed. Never a URL path, query,
+   * credential or property name.
+   */
+  readonly summaries: (source: SourceModel) => readonly LookupDestination[];
 }
 
 type Entry = Omit<LookupDestinationConfig, 'digest'>;
@@ -49,19 +54,27 @@ const unique = (values: readonly string[]): string[] => [...new Set(values)];
 export function createLookupRegistry(entries: readonly Entry[]): LookupRegistry {
   const destinations: readonly LookupDestinationConfig[] = Object.freeze(entries.map((entry) => Object.freeze({ ...entry, fields: Object.freeze([...entry.fields]), digest: digestOf(entry) })));
   const byId = new Map(destinations.map((destination) => [destination.id, destination]));
-  const summaries: readonly LookupDestination[] = Object.freeze(
-    destinations.map((destination) => ({
-      id: destination.id,
-      label: destination.label,
-      host: destination.host,
-      kind: destination.kind,
-      internalNetwork: destination.allowPrivateAddress,
-      entityTypes: unique(destination.fields.map((field) => field.entityType)),
-      parameterNames: unique(destination.fields.map((field) => field.parameter)),
-      fieldsByType: unique(destination.fields.map((field) => field.entityType)).map((entityType) => ({ entityType, parameterNames: unique(destination.fields.filter((field) => field.entityType === entityType).map((field) => field.parameter)) })),
-    })),
-  );
-  return Object.freeze({ configured: destinations.length > 0, destinations: () => destinations, get: (id: string) => byId.get(id), summaries: () => summaries });
+  const summaries = (source: SourceModel): readonly LookupDestination[] => {
+    const declared = new Map(source.entities.map((entity) => [entity.type, declaredProperties(entity)]));
+    return destinations.flatMap((destination) => {
+      const fields = destination.fields.filter((field) => declared.get(field.entityType)?.has(field.property) === true);
+      if (fields.length === 0) return [];
+      const entityTypes = unique(fields.map((field) => field.entityType));
+      return [
+        {
+          id: destination.id,
+          label: destination.label,
+          host: destination.host,
+          kind: destination.kind,
+          internalNetwork: destination.allowPrivateAddress,
+          entityTypes,
+          parameterNames: unique(fields.map((field) => field.parameter)),
+          fieldsByType: entityTypes.map((entityType) => ({ entityType, parameterNames: unique(fields.filter((field) => field.entityType === entityType).map((field) => field.parameter)) })),
+        },
+      ];
+    });
+  };
+  return Object.freeze({ configured: destinations.length > 0, destinations: () => destinations, get: (id: string) => byId.get(id), summaries });
 }
 
 export const EMPTY_LOOKUP: LookupRegistry = createLookupRegistry([]);

@@ -20,8 +20,8 @@ function once(body: unknown, status = 200): { readonly fetcher: Fetcher; readonl
 describe('the outside lookup calls', () => {
   it('reads the destinations with a GET', async () => {
     const run = once({ configured: false, destinations: [] });
-    expect(await createApiClient(run.fetcher).lookupDestinations()).toEqual({ ok: true, value: NOT_CONFIGURED });
-    expect(run.seen).toMatchObject([{ path: '/v1/lookup/destinations' }]);
+    expect(await createApiClient(run.fetcher).lookupDestinations('a b')).toEqual({ ok: true, value: NOT_CONFIGURED });
+    expect(run.seen).toMatchObject([{ path: '/v1/lookup/destinations?sourceId=a%20b' }]);
   });
 
   it('prepares with the investigation, the destination and the element, and sends the mask only as given', async () => {

@@ -8,6 +8,7 @@ import { endsTitleCut, endTitle, nodeTitle, shownEndTitle, shownNodeTitle } from
 import { execute, patternOf, refusal, type Execution } from '../questions/question-routes.js';
 import { summarizeRun } from '../questions/run-summary.js';
 import { rebuildNotesFor } from '../case-summary/notes-read-route.js';
+import { tellableValues } from './permitted-folder.js';
 import { notePropertyValuesSent, noteStep, noteSummaryCalls } from './turn-audit.js';
 import { stepsOf } from './steps.js';
 import { assembleText } from '../case-summary/assemble.js';
@@ -18,7 +19,7 @@ type Answered = Extract<AskAnswer, { answered: unknown }>['answered'];
 type Refused = Extract<AskAnswer, { refused: unknown }>['refused'];
 
 /** What one step of the loop is run against: the request, the gate's capabilities and the options of Ask's routes, and the view the person had on screen. */
-export type StepScope = Omit<Pick<Execution, 'request' | 'capabilities' | 'options' | 'sourceId' | 'mask' | 'investigationId' | 'patterns' | 'action'>, 'options'> & { readonly options: Execution['options'] & { readonly typology?: (sourceId: string) => readonly string[] | undefined; readonly notesMaxRefs?: () => number | undefined }; readonly viewElementKeys: readonly string[]; readonly form?: 'table'; readonly askedTypes?: readonly string[]; readonly contextTypes?: readonly string[] };
+export type StepScope = Omit<Pick<Execution, 'request' | 'capabilities' | 'options' | 'sourceId' | 'mask' | 'investigationId' | 'patterns' | 'action'>, 'options'> & { readonly options: Execution['options'] & { readonly typology?: (sourceId: string, hiddenNames?: readonly string[]) => readonly string[] | undefined; readonly notesMaxRefs?: () => number | undefined }; readonly viewElementKeys: readonly string[]; readonly form?: 'table'; readonly askedTypes?: readonly string[]; readonly contextTypes?: readonly string[]; readonly askedBefore?: readonly string[] };
 
 export type StepResult =
   | { readonly status: 'answered'; readonly answer: Answered; readonly rows: number }
@@ -129,7 +130,7 @@ async function readSummary(scope: StepScope, options: StepOptions): Promise<Step
   noteStep();
   let outcome;
   try {
-    outcome = await summarizer.summarize({ actorId: scope.request.principalId, actorRole: role, traceId: scope.request.traceId, policyVersion, request: { investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask, entities: [...entities], edges: [...edges], aggregates: [...aggregates], derived: [...derived] }, reading, maxCalls: budget, ...(options.deadline === undefined ? {} : { deadline: options.deadline }) }, scope.request.signal);
+    outcome = await summarizer.summarize({ actorId: scope.request.principalId, actorRole: role, traceId: scope.request.traceId, policyVersion, request: { investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask, entities: [...entities], edges: [...edges], aggregates: [...aggregates], derived: [...derived] }, reading, hiddenNames: scope.request.hiddenTypes?.(scope.sourceId)?.names, typeDescriptions: scope.request.typeDescriptions?.(scope.sourceId), maxCalls: budget, ...(options.deadline === undefined ? {} : { deadline: options.deadline }) }, scope.request.signal);
   } catch (error) {
     if (isAuditUnavailableError(error)) throw error;
     if (error instanceof SummaryHandled) {
@@ -167,6 +168,12 @@ async function run(execution: Execution): Promise<StepResult> {
   }
 }
 
+/** The values of a request for a read as the person may be told them whatever the gate answers: undefined when one names, as a type or a derived rule, what their view does not hold. */
+export function toldValuesOf({ tool, values }: ToolRequest, scope: StepScope): ToolRequest['values'] | undefined {
+  const folder = tool.kind === 'template' ? withTemplateTools(scope.options.folder()) : scope.options.folder();
+  return tellableValues(folder?.intent(scope.sourceId, tool.name), values, scope.request.hiddenTypes?.(scope.sourceId));
+}
+
 /**
  * Runs one accepted request for a tool through the gate and returns what it read. A folder intent and a saved pattern run exactly as Ask runs them (the same binding, the same gate, the audit event and the
  * deterministic summary); the view is read again as the view route reads it. The values reach the source only as parameters. A refusal of the gate or a failure of the read is thrown for the turn to answer; a turn
@@ -195,9 +202,9 @@ export async function runToolStep(requested: ToolRequest, scope: StepScope, opti
     steps.reading(tool.name, undefined, undefined, tool.kind);
     await steps.settled();
     noteStep();
-    return { status: 'typology', lines: scope.options.typology?.(scope.sourceId) ?? [] };
+    return { status: 'typology', lines: scope.options.typology?.(scope.sourceId, scope.request.hiddenTypes?.(scope.sourceId)?.names) ?? [] };
   }
-  steps.reading(tool.name, tool.kind === 'intent' ? tool.label : undefined, values, tool.kind);
+  steps.reading(tool.name, tool.kind === 'intent' ? tool.label : undefined, toldValuesOf(requested, scope), tool.kind);
   await steps.settled();
   const common = { request: scope.request, capabilities: scope.capabilities, options: scope.options, sourceId: scope.sourceId, mask: scope.mask, continuing: options.continuing === true, action: scope.action, ...(scope.investigationId === undefined ? {} : { investigationId: scope.investigationId }) };
   if (tool.kind === 'pattern') {

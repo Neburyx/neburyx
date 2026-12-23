@@ -15,8 +15,13 @@ export const nameFits = (name: string): boolean => {
 };
 
 
+/** A listed pattern that still says what it holds. A withheld one gives only its name and why it cannot run, and it can only be deleted. */
+export type ReadablePattern = Exclude<ListedPattern, { readonly kind: 'withheld' }>;
+
+export const isReadable = (item: ListedPattern): item is ReadablePattern => item.kind !== 'withheld';
+
 /** What kind of pattern a row is, in a line: built in this panel, or the name of the built-in pattern it was saved from. */
-export function kindLineOf(item: ListedPattern, presets: readonly TemplateListResponse['presets'][number][] | undefined): string {
+export function kindLineOf(item: ReadablePattern, presets: readonly TemplateListResponse['presets'][number][] | undefined): string {
   if (item.kind === 'definition') return SAVED_COPY.builtInKind;
   return `${presets?.find((preset) => preset.id === item.presetId)?.name ?? item.presetId} · v${item.templateVersion}`;
 }
@@ -36,6 +41,7 @@ export interface RowControls {
 
 export function controlsOf(item: ListedPattern): RowControls {
   const own = item.ownedByYou;
+  if (!isReadable(item)) return { run: false, rename: false, copy: false, delete: own, share: false, unshare: false, change: false };
   return { run: item.availability.status === 'available', rename: own, copy: true, delete: own, share: own && item.visibility === 'private', unshare: own && item.visibility === 'shared', change: own && item.kind === 'definition' };
 }
 
@@ -54,11 +60,11 @@ export type AnchorChange = { readonly send: false } | { readonly send: true; rea
  * What a change of a saved pattern says about the starting entity it holds: nothing while the start type and the choice to ask each time are as stored (the stored entity stays, loaded or not), and otherwise the entity chosen now,
  * or `null` to ask each time.
  */
-export function anchorChange(stored: ListedPattern, definition: PatternDefinition, asks: boolean, chosen: Anchor | undefined): AnchorChange {
+export function anchorChange(stored: ReadablePattern, definition: PatternDefinition, asks: boolean, chosen: Anchor | undefined): AnchorChange {
   const typeChanged = stored.kind !== 'definition' || definitionStartType(stored.definition) !== definition.anchorType;
   if (!typeChanged && asks === stored.askForStartingEntity) return { send: false };
   return { send: true, anchor: asks || chosen === undefined ? null : chosen };
 }
 
 /** Whether the person must choose a starting entity for a change: the pattern asks for one already, or its start type changed, and none is chosen. */
-export const needsEntity = (stored: ListedPattern, definition: PatternDefinition): boolean => stored.askForStartingEntity || stored.kind !== 'definition' || definitionStartType(stored.definition) !== definition.anchorType;
+export const needsEntity = (stored: ReadablePattern, definition: PatternDefinition): boolean => stored.askForStartingEntity || stored.kind !== 'definition' || definitionStartType(stored.definition) !== definition.anchorType;

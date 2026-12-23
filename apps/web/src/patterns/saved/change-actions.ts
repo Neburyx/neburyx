@@ -1,12 +1,12 @@
-import { PATTERN_LIMITS, type ListedPattern, type PatternDefinition, type SavedPattern } from '@neburyx/contracts';
+import { PATTERN_LIMITS, type PatternDefinition, type SavedPattern } from '@neburyx/contracts';
 import type { ApiClient, ApiResult } from '../../api/client.js';
 import { isNameTaken } from './saved-copy.js';
-import { anchorChange } from './saved-model.js';
+import { anchorChange, type ReadablePattern } from './saved-model.js';
 
 type Anchor = { readonly entityType: string; readonly stableId: string };
 
 /** The edited definition under the version the person read: the name and the visibility stay, and the starting entity is sent only when the start type or the choice to ask each time changed. */
-export function saveChanges(client: ApiClient, item: ListedPattern, definition: PatternDefinition, anchor: Anchor | undefined, signal: AbortSignal | undefined): Promise<ApiResult<SavedPattern>> {
+export function saveChanges(client: ApiClient, item: ReadablePattern, definition: PatternDefinition, anchor: Anchor | undefined, signal: AbortSignal | undefined): Promise<ApiResult<SavedPattern>> {
   const moved = anchorChange(item, definition, item.askForStartingEntity, anchor);
   return client.changePattern(item.id, { expectedVersion: item.version, definition, ...(moved.send ? { anchor: moved.anchor } : {}) }, signal);
 }
@@ -20,7 +20,7 @@ export function copyName(name: string, copy: number): string {
 }
 
 /** The edited definition as a new private pattern named "<name> (copy)", "(copy 2)" and so on: the first name the source does not already have for the person. */
-export async function saveAsCopy(client: ApiClient, sourceId: string, item: ListedPattern, definition: PatternDefinition, anchor: Anchor | undefined, signal: AbortSignal | undefined): Promise<ApiResult<SavedPattern>> {
+export async function saveAsCopy(client: ApiClient, sourceId: string, item: ReadablePattern, definition: PatternDefinition, anchor: Anchor | undefined, signal: AbortSignal | undefined): Promise<ApiResult<SavedPattern>> {
   const held = item.askForStartingEntity || anchor === undefined ? undefined : anchor;
   let last: ApiResult<SavedPattern> | undefined;
   for (let copy = 1; copy <= COPY_TRIES; copy += 1) {

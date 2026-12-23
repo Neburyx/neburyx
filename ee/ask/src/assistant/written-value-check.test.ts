@@ -1,6 +1,7 @@
 import { ExtensionRefusal, type AskAnswer } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
-import { removeAskFolders } from '../testing/ask-folder.js';
+import { refusalOfValues } from '../questions/written-values.js';
+import { removeAskFolders, hiddenBeside } from '../testing/ask-folder.js';
 import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
 import { answerOf, offerOf, ok, okResult as okResultOf, rig, routeAsk } from '../testing/assistant-rig.js';
 
@@ -18,6 +19,47 @@ const askOf = (answer: Awaited<ReturnType<typeof answerOf>>): AskAnswer => {
   if (answer.status !== 'answered' || answer.route !== 'ask' || !('answer' in answer)) throw new Error(`not an ask answer: ${answer.status}`);
   return answer.answer;
 };
+
+describe('a written value of a person with a hidden type', () => {
+  const TYPE_NAMES = { entityTypes: [{ type: 'widget', label: 'widget', displayName: 'widget' }], relationshipTypes: [] };
+  const HIDDEN = hiddenBeside({ entityTypes: ['gadget'], relationshipTypes: [], names: ['gadget'] });
+  const check = async (needed: string, value: string, hidden = HIDDEN, descriptions = TYPE_NAMES) => {
+    const reads: string[] = [];
+    const answer = await refusalOfValues({
+      sourceId: 'demo',
+      mask: false,
+      signal: new AbortController().signal,
+      intent: 'shared',
+      values: [{ role: 'id', value, needed }],
+      descriptions,
+      hidden,
+      readSource: (_scope, refs) => {
+        reads.push(...refs.entities.map((ref) => `${ref.entityType}/${ref.stableId}`));
+        return Promise.resolve({ nodes: [], edges: [], unresolved: refs.entities.length, omitted: false, notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 });
+      },
+    });
+    return { answer, reads };
+  };
+
+  it('is looked up among the types they see, so an element of a hidden type is as one that does not exist', async () => {
+    const { answer, reads } = await check('widget', 'K-1');
+    expect(answer).toMatchObject({ refused: { cause: 'value-not-fit', valueNotFit: { kind: 'not-found', needed: 'widget' } } });
+    expect(reads).toEqual(['widget/K-1']);
+    expect(JSON.stringify(answer)).not.toContain('gadget');
+  });
+
+  it('is not checked when its role needs a hidden type: nothing is read and nothing is named', async () => {
+    expect(await check('gadget', 'K-1')).toEqual({ answer: undefined, reads: [] });
+  });
+
+  it('is not checked when the role needs a type nothing declares either, also with every type hidden', async () => {
+    const all = hiddenBeside({ entityTypes: ['widget', 'gadget', 'maker', 'shape', 'gizmo'], relationshipTypes: [], names: ['widget'] });
+    const none = { entityTypes: [], relationshipTypes: [] };
+    expect(await check('widget', 'K-1', all, none)).toEqual({ answer: undefined, reads: [] });
+    expect(await check('nothing', 'K-1', all, none)).toEqual({ answer: undefined, reads: [] });
+    expect(await check('nothing', 'K-1')).toEqual({ answer: undefined, reads: [] });
+  });
+});
 
 describe('a written value on the ask route', () => {
   it.each([

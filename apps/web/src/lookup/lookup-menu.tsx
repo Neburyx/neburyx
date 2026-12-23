@@ -21,29 +21,32 @@ export function registerLookupMenu(registry: MenuRegistry, store: LookupStore, c
     state: (context): MenuItemState => {
       const known = store.destinations.getState();
       const ref = refOf(context.key);
-      if (known.status !== 'ready' || ref === undefined) return 'hidden';
+      if (known.status !== 'ready' || ref === undefined || known.sourceId !== context.state.investigation.getState().sourceId) return 'hidden';
       if (!known.value.configured) return 'disabled';
-      return destinationsFor(known, ref.entityType).length > 0 ? 'enabled' : 'hidden';
+      return destinationsFor(known, ref.sourceId, ref.entityType).length > 0 ? 'enabled' : 'hidden';
     },
     watches: store.destinations,
-    onMenuOpen: () => void store.revalidateDestinations(client),
+    onMenuOpen: (context) => {
+      const sourceId = context.state.investigation.getState().sourceId;
+      if (sourceId !== null) void store.revalidateDestinations(client, sourceId);
+    },
     disabledNote: () => ({ tag: LOOKUP_COPY.notSetUpTag, reason: LOOKUP_COPY.notSetUpReason }),
     run: (context) => {
       const ref = refOf(context.key);
-      const investigationId = context.state.investigation.getState().id;
-      if (ref === undefined || investigationId === null) return;
+      const { id: investigationId, sourceId } = context.state.investigation.getState();
+      if (ref === undefined || investigationId === null || sourceId === null) return;
       const mask = context.state.mask.getState();
       const title = context.state.visibleGraph().nodes.find((node) => elementKey(node.ref) === context.key)?.display.title ?? '';
       const kind = context.profile?.entityTypes.find((type) => type.type === ref.entityType)?.displayName ?? ref.entityType;
       newest += 1;
       const mine = newest;
-      void store.refreshDestinations(client).then(() => {
+      void store.refreshDestinations(client, sourceId).then(() => {
         // the investigation the lookup was started on must still be the one shown, and this must still be the newest start
         if (mine !== newest || context.state.investigation.getState().id !== investigationId) return;
         // the menu has given the focus back to its trigger by now, so the trigger is read here
         const returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        if (destinationsFor(store.destinations.getState(), ref.entityType).length === 0) return;
-        store.open({ investigationId, sourceId: ref.sourceId, ref: { entityType: ref.entityType, stableId: ref.stableId }, mask, subject: { title, kind }, returnTo });
+        if (destinationsFor(store.destinations.getState(), sourceId, ref.entityType).length === 0) return;
+        store.open({ investigationId, sourceId, ref: { entityType: ref.entityType, stableId: ref.stableId }, mask, subject: { title, kind }, returnTo });
       });
     },
   });

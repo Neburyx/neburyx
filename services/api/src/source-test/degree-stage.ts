@@ -13,7 +13,7 @@ const SEVERITY: Readonly<Record<DegreeType['result'], number>> = { cheap: 0, 'co
 const COULD_NOT_CHECK = (entityType: string, why: string): string => `Degree counts could not be checked for ${entityType}: ${why}`;
 
 /** The one sentence a type that is not `cheap` adds to the warnings. */
-function warningOf(entry: DegreeType): string | undefined {
+export function degreeWarningOf(entry: DegreeType): string | undefined {
   switch (entry.basis) {
     case 'degree-operator':
       return undefined;
@@ -117,6 +117,6 @@ export async function checkDegrees(source: SourceModel, run: CheckRun, traceId: 
   }
   const types = [...byType.values()];
   if (types.length === 0) return NOT_RUN_DEGREES;
-  const warnings = types.flatMap((entry) => warningOf(entry) ?? []);
+  const warnings = types.flatMap((entry) => degreeWarningOf(entry) ?? []);
   return { status: warnings.length === 0 ? 'pass' : 'warn', foundOn, types, warnings };
 }

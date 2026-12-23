@@ -75,7 +75,7 @@ The result is shown as outside material. It is never treated as an instruction, 
 
 ## Audit and the list
 
-The audit record holds metadata only (the destination, the field names, the payload hash, sizes and the outcome), never a value. `GET /v1/lookup/destinations` returns the destinations the operator authorized, with their label, host, kind, whether the address is on an internal network, the entity types, the parameter names, and the parameter names of each entity type (`fieldsByType`, in the destination's order; an entity type the destination takes no field for has no entry). It never returns a URL path, a credential or a value.
+The audit record holds metadata only (the destination, the field names, the payload hash, sizes and the outcome), never a value. `GET /v1/lookup/destinations?sourceId=…` returns the destinations the operator authorized, with the fields of the types the person sees on that source (a destination with none left is not listed). Each has its label, host, kind, whether the address is on an internal network, the entity types, the parameter names, and the parameter names of each entity type (`fieldsByType`, in the destination's order; an entity type the destination takes no field for has no entry). It never returns a URL path, a credential or a value.
 
 ## Other vendors
 

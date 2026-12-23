@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { MappingError } from './diagnostics.js';
 import { parseMapping } from './load.js';
-import { actorEntityTypes, identifierValueRoles, intermediaryRoles } from './roles.js';
+import { narrowSource } from './narrow.js';
+import { actorEntityTypes, analysisRolesOf, identifierValueRoles, intermediaryRoles } from './roles.js';
 
 interface Names {
   readonly party: string;
@@ -50,6 +51,17 @@ describe.each(SHAPES)('intermediary and actor roles, %s', (_label, n) => {
     ]);
     expect(actorEntityTypes(source ?? { entities: [] }).map((entity) => entity.type)).toEqual([n.party]);
     expect(identifierValueRoles(source ?? { entities: [] })).toEqual([{ entityType: n.ident, property: 'number', piiClass: 'phone' }]);
+  });
+
+  it.each([
+    ['its first leg', { entityTypes: [], relationshipTypes: [n.first] }],
+    ['its second leg', { entityTypes: [], relationshipTypes: [n.second] }],
+    ['the type at the far end of both', { entityTypes: [n.party], relationshipTypes: [] }],
+  ])('is not given an intermediary role by a view that hides %s', (_hidden, restriction) => {
+    const source = load(sourceOf(n, LEGS(n)));
+    if (source === undefined) throw new Error('no source');
+    expect(analysisRolesOf(source).intermediaries).toMatchObject([{ entityType: n.link, firstLeg: n.first, secondLeg: n.second }]);
+    expect(analysisRolesOf(narrowSource(source, restriction).source).intermediaries).toEqual([]);
   });
 
   it('lists an identifier with no value property as having no value role, and keeps the hash of a mapping with no new role', () => {

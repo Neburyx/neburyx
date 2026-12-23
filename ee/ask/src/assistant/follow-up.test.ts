@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ASK_CONTINUE_LIFETIME_MS, ASSISTANT_CHOICE_INVALID_SENTENCE, ASSISTANT_VIEW_KEYS_MAX, ExtensionRefusal, assistantTurnAnswerSchema, type AssistantChoice, type AssistantThreadTurnWrite, type RecordJob, type RecordQueue } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
-import { removeAskFolders } from '../testing/ask-folder.js';
+import { removeAskFolders, hiddenBeside } from '../testing/ask-folder.js';
 import { BODY, VIEW_KEYS, answerOf, okResult, heavyResult, nodeOf, ok, rig, routeAsk, type Rig, type RigOptions } from '../testing/assistant-rig.js';
 import { estimateTokens } from '../case-summary/assemble.js';
 import { issueContinueToken } from '../questions/continue-token.js';
@@ -468,6 +468,15 @@ describe('choosing a candidate', () => {
 
     await t.send('and now?');
     expect(routerValues(t.rig, 1)).toMatch(/2\. ask "shared"; ran for id = c\d+; cited/);
+  });
+
+  it('refuses a choice offered before the type it asks about was hidden, and reads nothing', async () => {
+    const { t, choices } = await asked_();
+    const reads = t.rig.elementReads.length;
+    const hiddenTypes = () => (hiddenBeside({ entityTypes: ['widget'], relationshipTypes: [], names: ['widget'] }));
+    const answer = await answerOf(t.rig.route.handler(t.rig.request({ sourceId: 'demo', investigationId: INVESTIGATION, viewElementKeys: [], choice: choices[0] }, { principalId: PERSON, hiddenTypes })));
+    expect(answer).toEqual({ status: 'choice-invalid', sentence: ASSISTANT_CHOICE_INVALID_SENTENCE });
+    expect([ranFor(t.rig).length, t.rig.elementReads.length]).toEqual([0, reads]);
   });
 
   it.each([

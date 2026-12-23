@@ -15,6 +15,9 @@ export const lookupDestinationSchema = z.strictObject({
   fieldsByType: z.array(z.strictObject({ entityType: z.string().min(1), parameterNames: z.array(z.string().min(1)).min(1) })),
 });
 
+/** The source whose destinations are asked for: they are listed as the caller's view of that source allows. */
+export const lookupDestinationsQuerySchema = z.strictObject({ sourceId: z.string().min(1) });
+
 export const lookupDestinationsResponseSchema = z.strictObject({
   configured: z.boolean(),
   destinations: z.array(lookupDestinationSchema),

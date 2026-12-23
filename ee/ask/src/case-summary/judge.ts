@@ -2,10 +2,11 @@ import { JUDGE_MODULE, checkedTextOf as checkedTextOfLibrary, parseJudged, type 
 import { SENSITIVE_TITLE_KEY, type EdgeRef, type SummarySentence } from '@neburyx/contracts';
 import { SAYS_CUT, cutsOf, type AssembledText } from './assemble.js';
 import { judgeSentences } from './checks.js';
+import { holdsName } from './withheld-names.js';
 
 /** The check of the sentences of a reply, run by the check runner: inline when short, in a worker when long. */
 /** The text the checks read, with the cut texts of its elements: what `withCutsSaid` reads after the library has judged. */
-export type CutAwareText = CheckedText & { readonly cuts?: ReadonlyMap<string, readonly string[]> };
+export type CutAwareText = CheckedText & { readonly cuts?: ReadonlyMap<string, readonly string[]>; /** The names of hidden types this draft may not use (`withheldNamesOf`). */ readonly withheld?: readonly string[] | undefined };
 
 /**
  * The library cannot tell a value the gate cut to its byte limit from a whole one, so the product holds the rule: a kept sentence that states the text of a cut value of an element it cites must say that it is cut (the word
@@ -57,8 +58,15 @@ export function withPartsCited(judged: Judged, text: CheckedText, options: { rea
   return { ...judged, kept, removed: judged.removed + rejected.length, rejected: [...judged.rejected, ...rejected] };
 }
 
-/** The outcome of a judging, with `withPartsCited` and `withCutsSaid` applied to what it kept. */
-export const judgedWithCuts = (outcome: CheckOutcome<Judged>, text: CheckedText, options: { readonly tableRows?: boolean } = {}): CheckOutcome<Judged> => (outcome.status === 'refused' ? outcome : { status: 'done', value: withCutsSaid(withPartsCited(outcome.value, text, options), text) });
+/** A sentence that names a hidden type is removed as an unsupported one is, and is not listed among those rejected: what the model is told of removals then repeats no name, and gives no reason that only a hidden type has. */
+function withoutWithheld(judged: Judged, text: CheckedText): Judged {
+  const { withheld } = text as CutAwareText;
+  const kept = judged.kept.filter((sentence) => !holdsName(sentence.text, withheld));
+  return kept.length === judged.kept.length ? judged : { ...judged, kept, removed: judged.removed + judged.kept.length - kept.length };
+}
+
+/** The outcome of a judging, with `withPartsCited`, `withCutsSaid` and the removal of hidden names applied to what it kept. */
+export const judgedWithCuts = (outcome: CheckOutcome<Judged>, text: CheckedText, options: { readonly tableRows?: boolean } = {}): CheckOutcome<Judged> => (outcome.status === 'refused' ? outcome : { status: 'done', value: withoutWithheld(withCutsSaid(withPartsCited(outcome.value, text, options), text), text) });
 
 export const judgeCheck: HeavyCheck<JudgeInput, Judged> = { name: 'judge-sentences', inline: (input) => judgeSentences(input.sentences, input.text, { tableRows: input.tableRows === true }), module: JUDGE_MODULE, parse: parseJudged };
 

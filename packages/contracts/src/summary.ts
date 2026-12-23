@@ -3,6 +3,7 @@ import { aggregateEdgeRefSchema, derivedEdgeRefSchema } from './edge-detail.js';
 import { storedEdgeRefSchema } from './graph.js';
 import { countSchema, edgeRefSchema, edgeSchema, elementRefSchema, nodeSchema } from './graph.js';
 import { investigationSaveSchema } from './investigations.js';
+import type { TypeDescriptions } from './extension.js';
 import type { roleSchema } from './me.js';
 
 const text = z.string().min(1);
@@ -119,6 +120,10 @@ export interface CaseSummaryInput {
   readonly request: SummaryRequest;
   /** What the gate returned for the references of the request, read again for this person. */
   readonly reading: SummaryReading;
+  /** The names of types that are hidden from the person: a drafted sentence that uses one is removed, unless the person can see the word anyway, in the data read or in their type catalog. Never sent to a model. */
+  readonly hiddenNames?: readonly string[] | undefined;
+  /** The person's type catalog of the source: its display names, relationship types, property labels and units count as words the person sees. Never sent to a model. */
+  readonly typeDescriptions?: TypeDescriptions | undefined;
   /** The most model calls this draft may make, when the caller has a limit of its own to keep (a turn of the assistant); the summarizer makes no more than the smaller of this and its own limit. */
   readonly maxCalls?: number;
   /** The time limit of the caller's own (a turn of the assistant): a draft that ends with it ends as `timeLimit`, not as a cancel by the client. */

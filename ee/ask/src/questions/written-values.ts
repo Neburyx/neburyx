@@ -1,4 +1,4 @@
-import { ASK_SUMMARY_MAX_SENTENCE_LENGTH, MAX_READ_REFS, valueNotFitSentence, type AskAnswer, type AskEntities, type AskIntent, type AskValueNotFitKind, type ElementRefs, type ExtensionRequest, type SummaryReading, type TypeDescriptions } from '@neburyx/contracts';
+import { ASK_SUMMARY_MAX_SENTENCE_LENGTH, MAX_READ_REFS, valueNotFitSentence, type AskAnswer, type AskEntities, type AskIntent, type AskValueNotFitKind, type ElementRefs, type ExtensionRequest, type HiddenTypes, type SummaryReading, type TypeDescriptions } from '@neburyx/contracts';
 import { roleEntityType } from '../assistant/clarification.js';
 
 /** A value the person wrote for a role of an intent, and the entity type that role needs. */
@@ -117,6 +117,8 @@ export interface IntentValuesInput {
   readonly descriptions?: TypeDescriptions | undefined;
   /** The read of elements for a route with no investigation; absent (an edition without it), the values are not checked. */
   readonly readSource: ExtensionRequest['readSourceElements'];
+  /** What of the source is hidden from the person: a value whose role needs a hidden type is not looked up. */
+  readonly hidden?: HiddenTypes | undefined;
 }
 
 /** What the mapping says of the types a lookup touches: their order, the ones whose identifiers are tokens, and how each is named for a person. */
@@ -130,10 +132,13 @@ function typeInfoOf(descriptions: TypeDescriptions | undefined, needed: readonly
 }
 
 /** The refusal for the first of the values that does not fit, or undefined; a read that fails rejects, for the caller to answer as it answers any read of the turn. */
-export async function refusalOfValues(input: { readonly sourceId: string; readonly mask: boolean; readonly signal: AbortSignal; readonly intent: string; readonly values: readonly { readonly role: string; readonly value: string; readonly needed: string }[]; readonly descriptions?: TypeDescriptions | undefined; readonly readSource: NonNullable<ExtensionRequest['readSourceElements']> }): Promise<AskAnswer | undefined> {
-  if (input.values.length === 0) return undefined;
-  const info = typeInfoOf(input.descriptions, input.values.map((entry) => entry.needed));
-  const values = input.values.map((entry) => ({ ...entry, neededLabel: info.label(entry.needed) }));
+export async function refusalOfValues(input: { readonly sourceId: string; readonly mask: boolean; readonly signal: AbortSignal; readonly intent: string; readonly values: readonly { readonly role: string; readonly value: string; readonly needed: string }[]; readonly descriptions?: TypeDescriptions | undefined; readonly hidden?: HiddenTypes | undefined; readonly readSource: NonNullable<ExtensionRequest['readSourceElements']> }): Promise<AskAnswer | undefined> {
+  // for a person something is hidden from, only a type of their view is read and named: a hidden one and one nothing declares are alike
+  const { hidden } = input;
+  const seen = input.values.filter((entry) => hidden === undefined || hidden.shown.entityTypes.includes(entry.needed));
+  if (seen.length === 0) return undefined;
+  const info = typeInfoOf(input.descriptions, seen.map((entry) => entry.needed));
+  const values = seen.map((entry) => ({ ...entry, neededLabel: info.label(entry.needed) }));
   const misfit = firstMisfit(await lookupWrittenValues({ sourceId: input.sourceId, types: info.types, keyed: info.keyed, values, read: (refs) => input.readSource({ sourceId: input.sourceId, mask: input.mask, signal: input.signal }, refs) }));
   return misfit === undefined ? undefined : valueNotFitAnswer(misfit, input.intent);
 }
@@ -150,5 +155,5 @@ export async function checkIntentValues(input: IntentValuesInput): Promise<AskAn
     const needed = value === undefined ? undefined : roleEntityType(intent, role);
     return value === undefined || needed === undefined ? [] : [{ role, value, needed }];
   });
-  return refusalOfValues({ sourceId: input.sourceId, mask: input.mask, signal: input.signal, intent: intent.name, values, descriptions: input.descriptions, readSource });
+  return refusalOfValues({ sourceId: input.sourceId, mask: input.mask, signal: input.signal, intent: intent.name, values, descriptions: input.descriptions, hidden: input.hidden, readSource });
 }

@@ -1,11 +1,12 @@
 import type { Listed } from '../summary/core.js';
 import { tableTitle, ASSISTANT_CITATION_TITLE_MAX, ASSISTANT_READ_FINDING_MAX, ASSISTANT_TABLE_ROWS_MAX, type AssistantTable, type AskRunResult, type GraphEdge, type GraphNode, type GraphProperty, type SummaryReading, type AssistantFailureKind, type AssistantTurnAnswer, type SummarySentence, type EdgeRef, type ElementRef } from '@neburyx/contracts';
 import type { CheckedText, HostCount, HostTypology, RankedProperty, ReadPart } from '@neburyx-kit/grounded-answers';
-import { type AssembledText, type CutFacts, countLabelOf, cutMark, type TypedRemainder, edgeDetailOf, propertiesOf, rankedOf, sentValuesOf, valueKeysOf, type SentValue } from '../case-summary/assemble.js';
+import { type AssembledText, type CutFacts, countLabelOf, cutMark, type TypedRemainder, edgeDetailOf, namesOfElement, propertiesOf, rankedOf, sentValuesOf, valueKeysOf, type SentValue } from '../case-summary/assemble.js';
 import { retrievalLine, viewCoverageOf } from '../case-summary/coverage.js';
 import type { DraftedOrAlternative } from '../case-summary/draft.js';
 import type { ShownEnds } from '../summary/core.js';
-import { checkedTextOf } from '../case-summary/judge.js';
+import { checkedTextOf, type CutAwareText } from '../case-summary/judge.js';
+import { dataOf, withheldNamesOf } from '../case-summary/withheld-names.js';
 import { ASSISTANT_CHECKS } from './check-options.js';
 import { provenanceOf, type Provenance } from './sensitive-items.js';
 import { listedElements } from '../summary/index.js';
@@ -157,11 +158,13 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
   // an element the view already holds keeps the view's key and its one line
   const seen = new Map<string, string>([...(view?.keys ?? [])].map(([key, held]) => [refId(held.ref as never), key]));
   let carriesPropertyValues = view?.carriesPropertyValues ?? false;
+  const dataNames = new Set(view?.dataNames);
   let number = 0;
   // a value a starter read masked has no text, and its line says so; a value of any other read that has none is not shown
   let marksMasked = false;
   const propertyPart = (listed: { readonly node?: GraphNode | undefined }): string => {
     const properties = listed.node === undefined ? undefined : propertiesOf(listed.node.properties, marksMasked);
+    for (const name of listed.node === undefined ? [] : namesOfElement(listed.node)) dataNames.add(name);
     if (properties === undefined || properties.text === '') return '';
     carriesPropertyValues ||= properties.carriesValue;
     return ` | ${properties.text}`;
@@ -169,6 +172,7 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
   // what follows a relationship's ends in the line: how the source holds it, its times, its member count and its properties, as the view writes them
   const edgePart = (listed: { readonly edge?: GraphEdge | undefined }, key: string): string => {
     if (listed.edge === undefined) return '';
+    for (const name of namesOfElement(listed.edge)) dataNames.add(name);
     const detail = edgeDetailOf(listed.edge, marksMasked);
     carriesPropertyValues ||= detail.carriesValue;
     if (detail.count !== undefined) counts.push({ key, ...detail.count });
@@ -196,6 +200,7 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     if (facts !== undefined) cutFacts.set(key, facts);
     lines.set(key, 'entityType' in element ? `${key}: ${type}: ${title}` : `${key}: ${title}`);
     if ('entityType' in element) {
+      dataNames.add(type);
       sentValues.set(key, sentValuesOf([], title, facts?.titleCut));
       titledKeys.add(key);
     }
@@ -213,6 +218,7 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     readElements.set(`s${readIndex + 1}`, listedKeys);
     // the line of an element and what the checks hold of its values, written from what the read listed under the title the key already has
     const write = (key: string, listed: Listed, title: string): void => {
+      if ('entityType' in listed.element) dataNames.add(listed.type);
       lines.set(key, 'entityType' in listed.element ? `${key}: ${listed.type}: ${title}${(listed.node?.display.truncated ?? listed.titleCut) === undefined ? '' : ` ${cutMark((listed.node?.display.truncated ?? listed.titleCut)?.limit ?? 0)}`}${propertyPart(listed)}` : `${key}: ${title}${edgePart(listed, key)}`);
       if (listed.edge !== undefined) relationshipEnds.set(key, [[listed.edge.from.entityType, listed.edge.from.stableId], [listed.edge.to.entityType, listed.edge.to.stableId]]);
       const held = listed.node ?? listed.edge;
@@ -231,6 +237,7 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     const extend = (key: string, listed: Listed): void => {
       const held = listed.node ?? listed.edge;
       if (held === undefined) return;
+      for (const name of namesOfElement(held)) dataNames.add(name);
       const segment = listed.node !== undefined ? propertiesOf(listed.node.properties, true).text : edgeDetailOf(listed.edge as GraphEdge, true).parts.join(' | ');
       const line = lines.get(key) ?? '';
       if (segment !== '' && !line.includes(segment)) lines.set(key, `${line} | read by key: ${segment}`);
@@ -320,6 +327,10 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     if (read.result?.templateId === 'file-query' && read.result.result.count.quality !== 'exact') counts.push({ key: `s${index + 1}`, label: countLabelOf(read.result.result.count), ...(inexact === undefined || inexact === 'unknown' ? {} : { phrase: inexact.phrase }) });
     const remainder = read.result === undefined ? undefined : remainderOf(read.result);
     if (remainder !== undefined) statedRemainders.set(`s${index + 1}`, remainder);
+    // the types a degree preview counts by are shown to the person, whether an element of them is listed or not
+    if (read.result?.templateId === 'degree-preview') {
+      for (const entry of read.result.result.byNeighborType) dataNames.add(names?.get(entry.entityType) ?? entry.entityType);
+    }
     if (read.starter !== undefined) counts.push(...starterCounts(read.starter, `s${index + 1}`));
     if (read.starter?.kind === 'analysis') readParts.set(`s${index + 1}`, read.starter.examined);
   });
@@ -362,7 +373,7 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
       }
     }
   }
-  return { assembled: { text: [...lines.values()].join('\n'), keys, lines, counts, readLineKeys: [...reads.map((_, index) => `s${index + 1}`), ...findingKeys], statedRemainders, ...(readParts.size === 0 ? {} : { readParts }), typology, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, ...(cutFacts.size === 0 ? {} : { cutFacts }), titledKeys }, readKeys: [...readKeys, ...findingKeys], noteLines, noteElements };
+  return { assembled: { text: [...lines.values()].join('\n'), keys, lines, counts, scored, dataNames, readLineKeys: [...reads.map((_, index) => `s${index + 1}`), ...findingKeys], statedRemainders, ...(readParts.size === 0 ? {} : { readParts }), typology, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, ...(cutFacts.size === 0 ? {} : { cutFacts }), titledKeys }, readKeys: [...readKeys, ...findingKeys], noteLines, noteElements };
 }
 
 const NOTES_HEADING = "Sentences written by a model: the AI notes the person copied into this investigation's draft, or an AI case summary drafted for this turn (each lists the elements it rests on; cite those elements, or its a key, and never copy a name, a figure or a claim from it that the elements do not state)";
@@ -378,7 +389,7 @@ export interface AnswerBasis {
   /** The text of the line `c1`, when the turn has a view: what its citation shows. */
   readonly viewCoverage?: string;
   readonly typeLines: ReturnType<typeof typeLinesOf>;
-  readonly checkedText: CheckedText;
+  readonly checkedText: CutAwareText;
 }
 
 /** What an answer is checked against: the lines the reads returned, the coverage the server writes for them, the type descriptions in play and the text the checks read; undefined when the reads returned nothing to cite. */
@@ -393,7 +404,8 @@ export function answerBasisOf(input: Pick<ToolAnswerInput, 'reads' | 'view' | 's
   if (assembled.keys.size === 0 && readKeys.length === 0) return undefined;
   const coverage = [...(input.view === undefined ? [] : [`view: ${retrievalLine(input.view.reading)}`]), ...input.reads.map((read, index) => `read ${index + 1}, ${read.tool}: ${findingOf(read, names)}`)].join('; ');
   const typeLines = typeLinesOf(input.scope.request.typeDescriptions?.(input.scope.sourceId), assembled, input.message, input.scope.askedTypes, input.scope.contextTypes);
-  const checkedText = checkedTextOf(assembled, undefined, descriptionsOf(typeLines), ASSISTANT_CHECKS);
+  const hidden = input.scope.request.hiddenTypes?.(input.scope.sourceId);
+  const checkedText = { ...checkedTextOf(assembled, undefined, descriptionsOf(typeLines), ASSISTANT_CHECKS), withheld: hidden === undefined ? undefined : withheldNamesOf(hidden.names, [input.message, ...(input.scope.askedBefore ?? []), ...dataOf(assembled, input.scope.request.typeDescriptions?.(input.scope.sourceId))]) };
   return { assembled, readKeys, noteLines, noteElements, coverage, ...(viewCoverage === undefined ? {} : { viewCoverage: viewCoverage.text }), typeLines, checkedText };
 }
 

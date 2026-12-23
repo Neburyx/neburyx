@@ -54,7 +54,7 @@ describe('the lookup setting', () => {
       expect(errors).toEqual([]);
       expect(lines.join('')).not.toContain('lookup.configured');
       if ('app' in result) {
-        const response = await result.app.inject({ method: 'GET', url: '/v1/lookup/destinations' });
+        const response = await result.app.inject({ method: 'GET', url: '/v1/lookup/destinations?sourceId=demo' });
         expect(response.statusCode).toBe(200);
         expect(response.headers['cache-control']).toBe('no-store');
         expect(response.json()).toEqual({ configured: false, destinations: [] });
@@ -91,12 +91,12 @@ describe('the lookup setting', () => {
     const everything = lines.join('') + errors.join('');
     for (const hidden of [LOOKUP_HOST, '10.1.2.3', 'secret-path', '/v1/check', SENTINEL_KEY, 'subject_name', 'node_a']) expect(everything).not.toContain(hidden);
     if ('app' in result) {
-      const response = await result.app.inject({ method: 'GET', url: '/v1/lookup/destinations' });
+      const response = await result.app.inject({ method: 'GET', url: '/v1/lookup/destinations?sourceId=demo' });
       const body = lookupDestinationsResponseSchema.parse(response.json());
       expect(body.configured).toBe(true);
       expect(body.destinations.map((destination) => [destination.id, destination.host, destination.internalNetwork])).toEqual([['outside-one', LOOKUP_HOST, false], ['inside', '10.1.2.3', true]]);
       for (const hidden of ['secret-path', '/v1/check', SENTINEL_KEY, '"name"', '"code"']) expect(response.body).not.toContain(hidden);
-      expect((await result.app.inject({ method: 'GET', url: '/v1/lookup/destinations?id=x' })).statusCode).toBe(400);
+      expect((await result.app.inject({ method: 'GET', url: '/v1/lookup/destinations?sourceId=demo&id=x' })).statusCode).toBe(400);
       await result.app.close();
     }
   });

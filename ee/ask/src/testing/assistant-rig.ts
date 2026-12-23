@@ -9,6 +9,7 @@ import { createFixtureProvider, replyKey, type FixtureReply, type FixtureReplies
 import { loadAskFolder } from '../folder/load.js';
 import { buildAssistantInstructions } from '../assistant/instructions.js';
 import { ROUTER_PROMPT_ID, ROUTER_PROMPT_VERSION, createAssistantRouter } from '../assistant/router.js';
+import { overPermittedFolder } from '../assistant/permitted-folder.js';
 import { createAssistantTurnRoute } from '../assistant/turn-route.js';
 import { createRefusalRecorder, type RefusalRecorder } from '../audit-refusal.js';
 import { AGENT_PROMPT_ID, AGENT_PROMPT_VERSION, createAgentTurn } from '../assistant/agent-turn.js';
@@ -185,6 +186,8 @@ export interface RigOptions {
   readonly maxCalls?: number;
   /** The lines of the typology the loop may offer as a tool; absent, none. */
   readonly typology?: readonly string[];
+  /** Told the hidden names each time the loop asks for its instructions or the lines of the typology. */
+  readonly instructionsAsked?: (hiddenNames: readonly string[] | undefined) => void;
   /** The calls of a turn the router may spend (it repeats a reply that is not a route when there is room); absent, it makes one call. */
   readonly routerMaxCalls?: number;
   /** The limit of the view answer alone; the router keeps its own. */
@@ -332,7 +335,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       : createAgentTurn({
           model: (context, trace) => Promise.resolve(agentOptions === undefined ? undefined : auditChatModel(agentOptions.model, libraryHookOf({ audit: adapter, now: () => new Date(NOW).toISOString(), newEventId: () => crypto.randomUUID(), hook: { context, promptId: agentOptions.promptId ?? AGENT_PROMPT_ID, promptVersion: AGENT_PROMPT_VERSION, modelRef: 'configured-model', ...(trace === undefined ? {} : { trace }) } }))),
           modelRef: () => 'configured-model',
-          instructions: () => buildSummaryInstructions('You answer from what was read. SENTINEL-AGENT-PROMPT', ''),
+          instructions: (_sourceId, hiddenNames) => (options.instructionsAsked?.(hiddenNames), buildSummaryInstructions('You answer from what was read. SENTINEL-AGENT-PROMPT', '')),
           settings: () => ({ maxCalls: agentOptions?.maxCalls ?? options.maxCalls ?? 8, maxSteps: options.loopSteps ?? 4, maxInputTokens: agentOptions?.maxInputTokens ?? options.maxInputTokens ?? 25_000, ...(options.loopRows === undefined ? {} : { rowsAllowed: options.loopRows }), timeoutMs: 10_000 }),
           checks: options.checks ?? inlineChecks(),
           ...(agentOptions.noLedger === true ? {} : { durable: () => sink }),
@@ -341,7 +344,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
           ...(agentOptions.starter === undefined ? {} : { starter: agentOptions.starter }),
           ...(agentOptions.onRun === undefined ? {} : { onRun: agentOptions.onRun }),
         });
-  const route = createAssistantTurnRoute({ durable: () => sink, ...(agentTurn === undefined ? {} : { agentTurn: () => agentTurn }), ...(options.typology === undefined ? {} : { typology: () => options.typology }), ...(options.summaryKeys === undefined ? {} : { summaryKeys: () => options.summaryKeys }),  totalTimeoutMs: () => options.totalTimeoutMs ?? 180_000, turnDeadline: () => expiry.signal, ...(viewAnswer === undefined ? {} : { viewAnswer: () => viewAnswer, overview: () => overviewAnswer }), ...(options.pending === undefined ? {} : { pending: () => options.pending }), ...(options.runStore === undefined ? {} : { runs: () => options.runStore, runSettings: () => (settings.ok ? settings.settings : undefined) }), ...(options.threadStore === undefined ? {} : { threads: () => options.threadStore, contextTurns: () => (settings.ok ? settings.settings.contextTurns : undefined), contextTextTokens: () => (settings.ok && settings.settings.contextText ? textBudgetOf(settings.settings.maxInputTokens) : undefined) }), ...(options.records === undefined ? {} : { records: () => options.records }), ...(options.refusals === undefined ? {} : { refusals: options.refusals }), router: () => router, maxMessageWords: () => options.maxMessageWords ?? 1000, folder: () => folder, logger: () => (options.logs === undefined ? undefined : { warn: (fields, message) => void options.logs?.push({ fields, message }) }), now: () => clock.now });
+  const route = overPermittedFolder(() => folder, (cut) => createAssistantTurnRoute({ durable: () => sink, ...(agentTurn === undefined ? {} : { agentTurn: () => agentTurn }), ...(options.typology === undefined ? {} : { typology: (_sourceId: string, hiddenNames?: readonly string[]) => (options.instructionsAsked?.(hiddenNames), options.typology) }), ...(options.summaryKeys === undefined ? {} : { summaryKeys: () => options.summaryKeys }),  totalTimeoutMs: () => options.totalTimeoutMs ?? 180_000, turnDeadline: () => expiry.signal, ...(viewAnswer === undefined ? {} : { viewAnswer: () => viewAnswer, overview: () => overviewAnswer }), ...(options.pending === undefined ? {} : { pending: () => options.pending }), ...(options.runStore === undefined ? {} : { runs: () => options.runStore, runSettings: () => (settings.ok ? settings.settings : undefined) }), ...(options.threadStore === undefined ? {} : { threads: () => options.threadStore, contextTurns: () => (settings.ok ? settings.settings.contextTurns : undefined), contextTextTokens: () => (settings.ok && settings.settings.contextText ? textBudgetOf(settings.settings.maxInputTokens) : undefined) }), ...(options.records === undefined ? {} : { records: () => options.records }), ...(options.refusals === undefined ? {} : { refusals: options.refusals }), router: () => router, maxMessageWords: () => options.maxMessageWords ?? 1000, folder: cut, logger: () => (options.logs === undefined ? undefined : { warn: (fields, message) => void options.logs?.push({ fields, message }) }), now: () => clock.now }));
   const request = (body: unknown = BODY, over: Partial<ExtensionRequest> = {}): ExtensionRequest => ({
     principalId: 'p-1',
     principalRole: 'investigator',

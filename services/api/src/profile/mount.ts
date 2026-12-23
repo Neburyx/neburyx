@@ -16,6 +16,7 @@ import { communityAskClassifier, communityCaseSummarizer } from '../seams/commun
 import { masksByPolicy, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { confirmedStream, createStreamWriter, wantsStream } from './stream.js';
 import { sourceDecisionOf, sourceVersionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
+import type { RouteCatalogs } from '../registry/route-catalogs.js';
 
 /** What a download route hands over, whatever its own schema allows: bytes, a plain file name and a media type, so no header is made from anything else. */
 const downloadFileSchema = z.strictObject({ bytes: z.instanceof(Uint8Array), filename: z.string().regex(/^[A-Za-z0-9._-]{1,128}$/), mediaType: z.string().regex(/^[a-z]+\/[a-z0-9.+-]+$/) });
@@ -77,17 +78,13 @@ export interface ExtensionMount {
   readonly askPatternsFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['askPatterns'];
   /** One saved pattern by its id, for one request; absent, a run that names a pattern is refused. */
   readonly askPatternFindFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['askPatternFind'];
-  /** The descriptions of the types of a source, read from the live mapping. */
-  readonly typeDescriptions?: ExtensionRequest['typeDescriptions'];
+  /** The type names, roles, patterns and relationship ends the routes are handed, made from what the caller may see; absent, a route is handed none. */
+  readonly catalogsFor?: (principal: Principal) => Promise<RouteCatalogs>;
   readonly sensitiveKeys?: ExtensionRequest['sensitiveKeys'];
   readonly sensitivityVersion?: ExtensionRequest['sensitivityVersion'];
   readonly mappingVersion?: ExtensionRequest['mappingVersion'];
-  readonly screeningRoles?: ExtensionRequest['screeningRoles'];
   /** The approved lists for one request, with the request's signal; absent, the extension has none. */
   readonly watchlistsFor?: (context: { readonly signal: AbortSignal }) => ExtensionRequest['watchlists'];
-  readonly analysisRoles?: ExtensionRequest['analysisRoles'];
-  readonly packPatterns?: ExtensionRequest['packPatterns'];
-  readonly relationshipEnds?: ExtensionRequest['relationshipEnds'];
   /** The signal that is aborted when the client gives up the request. */
   readonly signalOf?: (request: FastifyRequest) => AbortSignal;
   /** Aborts the signal of a request, as a client that gives up does; used when a stream outlives its limit. */
@@ -163,6 +160,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               }
             }
           }
+          const catalogs = await mount.catalogsFor?.(principal);
           /** The members that reach the gate or read the caller's records, bound to this caller and to a trace and a signal: the request's own, or those of work that outlives it (`gateFor`). */
           const gateOf = (principal: Principal, traceId: string, signal: AbortSignal | undefined): RequestGate => {
             const askSourceReadable = mount.askSourceReadableFor?.({ principal, traceId });
@@ -240,15 +238,11 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               ...(mount.signText === undefined ? {} : { signText: mount.signText }),
               ...gate,
               ...(readCapture === undefined ? {} : { readCapture }),
-              ...(mount.typeDescriptions === undefined ? {} : { typeDescriptions: mount.typeDescriptions }),
               ...(mount.sensitiveKeys === undefined ? {} : { sensitiveKeys: mount.sensitiveKeys }),
               ...(mount.sensitivityVersion === undefined ? {} : { sensitivityVersion: mount.sensitivityVersion }),
               ...(mount.mappingVersion === undefined ? {} : { mappingVersion: mount.mappingVersion }),
-              ...(mount.screeningRoles === undefined ? {} : { screeningRoles: mount.screeningRoles }),
               ...(watchlists === undefined ? {} : { watchlists }),
-              ...(mount.analysisRoles === undefined ? {} : { analysisRoles: mount.analysisRoles }),
-              ...(mount.packPatterns === undefined ? {} : { packPatterns: mount.packPatterns }),
-              ...(mount.relationshipEnds === undefined ? {} : { relationshipEnds: mount.relationshipEnds }),
+              ...catalogs,
               gateFor: ({ traceId, signal }) => gateForWork(traceId, signal),
               ...(mount.schemaReadsFor === undefined ? {} : { schemaReadsFor: mount.schemaReadsFor }),
               ...(chatInvestigations === undefined ? {} : { chatInvestigations }),

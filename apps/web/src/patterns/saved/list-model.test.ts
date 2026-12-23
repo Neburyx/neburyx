@@ -45,3 +45,10 @@ describe('the chain of a saved pattern with the extension’s fields', () => {
     expect(pathSummary({ anchorType: 'kind-a', steps: [{ relationshipTypes: ['USES'], direction: 'out', arrivesAt: 'kind-b' }] }, nameOf)).toBe('Kind A → USES → Kind B');
   });
 });
+
+describe('the chain of a pattern that names something the person may no longer be told', () => {
+  it('is empty, since it holds no definition', () => {
+    const gone = { kind: 'withheld' } as ListedPattern;
+    expect(savedSummary(gone, undefined, nameOf)).toBe('');
+  });
+});

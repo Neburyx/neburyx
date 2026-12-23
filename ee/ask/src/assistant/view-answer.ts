@@ -9,7 +9,8 @@ import { ASSISTANT_TABLE_ROWS_MAX, tableTitle } from '@neburyx/contracts';
 import { noteOfTable, unitsOfTable } from './blocks.js';
 import { exactSetCount, judgeTableRows, rowsPhrase, subjectPluralOf, subjectTypeOf, TABLE_NOTE, tableFactsOf, typeOfKey, withEndsCited } from './table.js';
 import { draftSummary, type DraftedOrAlternative } from '../case-summary/draft.js';
-import { CheckedTextRefused, checkedTextOf, judgeCheck, judgedWithCuts } from '../case-summary/judge.js';
+import { CheckedTextRefused, checkedTextOf, judgeCheck, judgedWithCuts, type CutAwareText } from '../case-summary/judge.js';
+import { dataOf, withheldNamesOf } from '../case-summary/withheld-names.js';
 import { MAX_SUMMARY_SENTENCES } from '../case-summary/instructions.js';
 import { rejudge, type KeptSentence } from '../case-summary/rejudge.js';
 import { canonicalText } from '../questions/canonical.js';
@@ -45,7 +46,7 @@ interface ViewPrompt {
 export interface ViewAnswerOptions {
   readonly model: AuditedModelCall;
   readonly prompt?: ViewPrompt;
-  readonly instructions: (sourceId: string) => ViewInstructions | undefined;
+  readonly instructions: (sourceId: string, hiddenNames?: readonly string[]) => ViewInstructions | undefined;
   readonly checks: CheckRunner;
   readonly settings: () => ViewAnswerSettings | undefined;
   readonly now?: () => number;
@@ -81,6 +82,10 @@ export interface ViewInput {
   readonly context?: string;
   /** What the mapping says the types of the source mean; the ones that matter to this call reach it as `m` lines. Absent, the values are as they were. */
   readonly typeDescriptions?: TypeDescriptions;
+  /** The names of types that are hidden from the person, which the draft may not use unless the person wrote them or the data they see holds them. */
+  readonly hiddenNames?: readonly string[] | undefined;
+  /** The questions of the person's earlier turns, read when a type is hidden from them. */
+  readonly askedBefore?: readonly string[];
   /** The names of types the router said the message also asks the meaning of. */
   readonly askedTypes?: readonly string[];
   /** The form of the answer the router chose: `table` only when its reply said so. */
@@ -197,7 +202,7 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
     const { progress } = input;
     let counts: { readonly kept: number; readonly dropped: number } | undefined;
     const outcome = (rest: ViewResult): ViewOutcome => ({ ...rest, calls: progress.calls, read: progress.read, readStarted: progress.readStarted, ...(counts === undefined ? {} : { summary: counts }) });
-    const instructions = options.instructions(input.sourceId);
+    const instructions = options.instructions(input.sourceId, input.hiddenNames);
     const settings = options.settings();
     const promptId = options.prompt?.id ?? VIEW_PROMPT_ID;
     const auditAction = options.prompt?.action ?? VIEW_AUDIT_ACTION;
@@ -256,9 +261,10 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
     const allowed = settings.maxCalls - input.callsUsed;
     if (allowed < 1) return outcome({ status: 'stopped', because: 'calls' });
     const typeLines = typeLinesOf(input.typeDescriptions, assembled, input.message, input.askedTypes, input.contextTypes);
-    let checkedText: CheckedText;
+    const values = valuesOf(input.message, assembled.text + typeLines.section + selectedSectionOf(input.selection, input.sourceId, assembled), section + (input.form === 'table' ? TABLE_NOTE : ''));
+    let checkedText: CutAwareText;
     try {
-      checkedText = checkedTextOf(assembled, undefined, descriptionsOf(typeLines));
+      checkedText = { ...checkedTextOf(assembled, undefined, descriptionsOf(typeLines)), withheld: withheldNamesOf(input.hiddenNames, [input.message, ...(input.askedBefore ?? []), ...dataOf(assembled, input.typeDescriptions)]) };
     } catch (error) {
       // evidence the library refuses is answered as any failure of the check is: unavailable, with no sentence and no word of its cause
       if (error instanceof CheckedTextRefused) return outcome({ status: 'failed', kind: 'service' });
@@ -277,7 +283,7 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
         call: options.model,
         context: { action: auditAction, actorId: input.actorId, actorRole: input.actorRole, traceId: input.traceId, ...auditInvestigationOf(input.investigationId), sourceId: input.sourceId },
         instructions: sent.text,
-        values: valuesOf(input.message, assembled.text + typeLines.section + selectedSectionOf(input.selection, input.sourceId, assembled), section + (input.form === 'table' ? TABLE_NOTE : '')),
+        values,
         prompt: { id: promptId, version: promptVersion },
         alternative: (text: string) => noDescriptionReplyOf(text, typeLines) !== undefined,
         noDescription: (names: readonly string[]) => {

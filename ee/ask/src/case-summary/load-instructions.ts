@@ -2,6 +2,7 @@ import { ASK_FOLDER_LIMITS } from '@neburyx/contracts';
 import { fileURLToPath } from 'node:url';
 import { readText } from '../folder/load.js';
 import { buildSummaryInstructions, type SummaryInstructions } from './instructions.js';
+import { withoutPassagesNaming } from './withheld-names.js';
 
 const SHIPPED_DIRECTORY = fileURLToPath(new URL('../../prompts/', import.meta.url));
 
@@ -16,7 +17,7 @@ export type InstructionsLoad =
       /** The instructions with the typology of the operator's file when one is named, and none otherwise. */
       readonly instructions: SummaryInstructions;
       /** The instructions for a source whose Ask folder holds the given typology text; the operator's file, when one is named, takes its place. */
-      readonly instructionsFor: (sourceTypology: string) => SummaryInstructions;
+      readonly instructionsFor: (sourceTypology: string, hiddenNames?: readonly string[]) => SummaryInstructions;
     }
   | { readonly ok: false; readonly problems: readonly string[] };
 
@@ -45,10 +46,10 @@ export async function typologyOverrideOf(env: LoadOptions['env'], setting: strin
 }
 
 /** The instructions of each typology text, built once: a source with no typology of its own shares the one with none. */
-export function instructionsBuilder(prompt: string, override: string | undefined): (sourceTypology: string) => SummaryInstructions {
+export function instructionsBuilder(prompt: string, override: string | undefined): (sourceTypology: string, hiddenNames?: readonly string[]) => SummaryInstructions {
   const built = new Map<string, SummaryInstructions>();
-  return (sourceTypology) => {
-    const typology = override ?? sourceTypology;
+  return (sourceTypology, hiddenNames) => {
+    const typology = withoutPassagesNaming(override ?? sourceTypology, hiddenNames);
     const found = built.get(typology) ?? buildSummaryInstructions(prompt, typology);
     built.set(typology, found);
     return found;

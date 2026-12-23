@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { type SummaryInstructions } from '../case-summary/instructions.js';
 import { instructionsBuilder, textOf, typologyOverrideOf } from '../case-summary/load-instructions.js';
+import { withoutPassagesNaming } from '../case-summary/withheld-names.js';
 
 const SHIPPED_DIRECTORY = fileURLToPath(new URL('../../prompts/', import.meta.url));
 
@@ -21,9 +22,9 @@ export type ViewInstructionsLoad =
       readonly instructions: ViewInstructions;
       readonly typology: readonly string[];
       /** The instructions for a source whose Ask folder holds the given typology text; the operator's file, when one is named, takes its place. */
-      readonly instructionsFor: (sourceTypology: string) => ViewInstructions;
+      readonly instructionsFor: (sourceTypology: string, hiddenNames?: readonly string[]) => ViewInstructions;
       /** The items of the typology of that source, the operator's file's when one is named. */
-      readonly typologyFor: (sourceTypology: string) => readonly string[];
+      readonly typologyFor: (sourceTypology: string, hiddenNames?: readonly string[]) => readonly string[];
     }
   | { readonly ok: false; readonly problems: readonly string[] };
 
@@ -41,6 +42,6 @@ export async function loadViewInstructions(options: LoadOptions = {}): Promise<V
   const problems = [prompt, typology].filter((found): found is string => typeof found === 'string');
   if (typeof prompt === 'string' || typeof typology === 'string') return { ok: false, problems };
   const instructionsFor = instructionsBuilder(prompt.text, typology?.text);
-  const typologyFor = (sourceTypology: string): readonly string[] => typologyLinesOf(typology?.text ?? sourceTypology);
+  const typologyFor = (sourceTypology: string, hiddenNames?: readonly string[]): readonly string[] => typologyLinesOf(withoutPassagesNaming(typology?.text ?? sourceTypology, hiddenNames));
   return { ok: true, instructions: instructionsFor(''), typology: typologyFor(''), instructionsFor, typologyFor };
 }

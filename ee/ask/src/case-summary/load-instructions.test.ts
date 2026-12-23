@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +31,19 @@ describe('loading the shipped summary files', () => {
       expect(loaded.instructions.text).not.toContain('# Shapes of');
       expect(loaded.instructions.sha256).toMatch(/^[0-9a-f]{64}$/);
     }
+  });
+
+  it('leave out of the typology each item that names a hidden type, and hash what is left', async () => {
+    const loaded = await loadSummaryInstructions();
+    if (!loaded.ok) throw new Error('the shipped instructions did not load');
+    const typology = readFileSync(PACK_TYPOLOGY, 'utf8');
+    const whole = loaded.instructionsFor(typology);
+    const narrowed = loaded.instructionsFor(typology, ['device']);
+    expect(whole.text).toContain('Shared device or address');
+    expect(narrowed.text).not.toContain('Shared device or address');
+    expect(narrowed.text).toContain('Fan-in');
+    expect(narrowed.sha256).not.toBe(whole.sha256);
+    expect(loaded.instructionsFor(typology, []).sha256).toBe(whole.sha256);
   });
 
   it.each([

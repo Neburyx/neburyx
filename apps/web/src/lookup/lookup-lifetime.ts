@@ -9,7 +9,7 @@ interface Navigation {
 
 /**
  * Ties what a lookup holds to where it was made: the dialog and the result are dropped when another investigation is shown, when none is shown, when the page changes and when the source shown turns masked,
- * so nothing of an outside result outlives the screen it was shown on, or the access it was read with. The destinations are read the first time an investigation is shown. The function returned stops watching and drops what is held.
+ * so nothing of an outside result outlives the screen it was shown on, or the access it was read with. The destinations of an investigation's source are read when it is shown, and are dropped with the session. The function returned stops watching and drops what is held.
  */
 export function bindLookupLifetime(state: ClientState, navigation: Navigation, client: ApiClient, store: LookupStore): () => void {
   let shown = state.investigation.getState().id;
@@ -18,12 +18,16 @@ export function bindLookupLifetime(state: ClientState, navigation: Navigation, c
     store.close();
     store.closePanel();
   };
+  const load = (): void => {
+    const { id, sourceId } = state.investigation.getState();
+    if (id !== null && sourceId !== null) void store.loadDestinations(client, sourceId);
+  };
   const onInvestigation = (): void => {
     const id = state.investigation.getState().id;
     if (id === shown) return;
     shown = id;
     drop();
-    if (id !== null) void store.loadDestinations(client);
+    load();
   };
   const onNavigation = (next: { readonly location: { readonly pathname: string } }): void => {
     if (next.location.pathname === path) return;
@@ -38,8 +42,12 @@ export function bindLookupLifetime(state: ClientState, navigation: Navigation, c
   };
   // leaving the document drops it too, so the page cannot come back from the back-forward cache with an outside result in it
   window.addEventListener('pagehide', drop);
-  const stops = [state.investigation.subscribe(onInvestigation), state.mask.subscribe(onMask), navigation.subscribe(onNavigation), () => window.removeEventListener('pagehide', drop)];
-  if (shown !== null) void store.loadDestinations(client);
+  const sessionOver = client.sessionLost(() => {
+    drop();
+    store.forgetDestinations();
+  });
+  const stops = [state.investigation.subscribe(onInvestigation), state.mask.subscribe(onMask), navigation.subscribe(onNavigation), sessionOver, () => window.removeEventListener('pagehide', drop)];
+  load();
   return () => {
     for (const stop of stops) stop();
     drop();

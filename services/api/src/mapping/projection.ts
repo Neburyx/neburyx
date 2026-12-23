@@ -20,3 +20,21 @@ export function entityProjection(entity: Pick<EntityModel, 'stableId' | 'titlePr
 export function relationshipProjection(relationship: Pick<RelationshipModel, 'stableId' | 'observedAt' | 'evidence' | 'filterable'>): string[] {
   return unique([...(relationship.stableId === undefined ? [] : [relationship.stableId]), ...(relationship.observedAt === undefined ? [] : [relationship.observedAt]), ...relationship.evidence, ...relationship.filterable]);
 }
+
+/** Every property name the mapping gives an entity type, the places a property can be named: a name outside them is not a mapped property. */
+export function declaredProperties(entity: EntityModel): ReadonlySet<string> {
+  return new Set([
+    entity.stableId,
+    ...entity.titleProperties,
+    ...entity.search,
+    ...entity.reference,
+    ...entity.pii,
+    ...entity.filterable,
+    ...(entity.sortable ?? []),
+    ...Object.keys(entity.kinds ?? {}),
+    ...Object.keys(entity.propertyDisplay ?? {}),
+    ...entity.display.keyProperties,
+    ...(entity.display.stateProperty === undefined ? [] : [entity.display.stateProperty]),
+    ...(entity.identifierValueProperty === undefined ? [] : [entity.identifierValueProperty]),
+  ]);
+}

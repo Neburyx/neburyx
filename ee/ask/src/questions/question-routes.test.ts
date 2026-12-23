@@ -6,8 +6,9 @@ import { ASK_REFUSAL_SENTENCES, ExtensionRefusal, type AskClassification, type A
 import { afterAll, describe, expect, it } from 'vitest';
 import { AuditUnavailableError } from '@neburyx/ee-ai-runtime';
 import { createRefusalRecorder } from '../audit-refusal.js';
+import { overPermittedFolder } from '../assistant/permitted-folder.js';
 import { loadAskFolder } from '../folder/load.js';
-import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
+import { makeAskFolder, removeAskFolders, hiddenBeside } from '../testing/ask-folder.js';
 import { bookkeepingCauses, createAskContinueRoute, createAskQuestionRoute, type QuestionRouteOptions } from './question-routes.js';
 import type { RunRecord, RunStore } from './run-store.js';
 
@@ -126,7 +127,8 @@ async function rig(options: { patterns?: readonly AskPatternOffer[]; intents?: u
     body,
     ...over,
   });
-  return { route: createAskQuestionRoute(routeOptions), continueRoute: createAskContinueRoute(routeOptions), events, rows, runs, lookups, classified, signals, logs, lost, durable, control, request };
+  const over = (create: typeof createAskQuestionRoute): ExtensionRoute => overPermittedFolder(() => folder, (cut) => create({ ...routeOptions, folder: cut }));
+  return { route: over(createAskQuestionRoute), continueRoute: over(createAskContinueRoute), events, rows, runs, lookups, classified, signals, logs, lost, durable, control, request };
 }
 
 const ASK = { sourceId: SOURCE, question: QUESTION };
@@ -1005,5 +1007,46 @@ describe('the refusals that are bookkeeping and the answers that are not', () =>
     expect(refused).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     expect(rigged.lost).toMatchObject([{ action: 'ask.continue', result: 'refused' }]);
     expect(rigged.logs.filter((line) => (line.fields as { event?: string }).event === 'ai.audit_refused')).toHaveLength(1);
+  });
+});
+
+describe('a person with a hidden type', () => {
+  const HIDDEN = hiddenBeside({ entityTypes: ['widget'], relationshipTypes: [], names: ['widget', 'Widget'] });
+  const hiddenTypes = () => HIDDEN;
+  const through = (via: string) => ({ parameters: ['id'], template: 'shared-attribute', settings: { ref: { entityType: 'maker', stableId: '$id' }, attributeType: 'shape', via } });
+
+  it('gets no intent that names one and no query of the folder, each as an intent the folder does not have', async () => {
+    for (const intent of ['shared', 'byId']) {
+      const { route, request, runs, events } = await rig({ classify: async () => ({ ok: true, intent, entities: { id: 'A-1' } }) });
+      expect(await route.handler(request(ASK, { hiddenTypes }))).toEqual({ refused: { cause: 'unknown-intent', sentence: ASK_REFUSAL_SENTENCES['unknown-intent'] } });
+      expect(runs).toEqual([]);
+      expect(detailOf(events[0])).toMatchObject({ outcome: 'refused', cause: 'unknown-intent' });
+      expect(JSON.stringify([detailOf(events[0])['intent'], detailOf(events[0])['querySha256']])).toBe('[null,null]');
+    }
+  });
+
+  it('leaves out a relationship type that is hidden, and runs an intent that names none', async () => {
+    const intents = { kept: through('USES_SHAPE'), gone: through('OWNS') };
+    const hidden = () => (hiddenBeside({ entityTypes: [], relationshipTypes: ['OWNS'], names: ['OWNS'] }));
+    const run = async (intent: string) => {
+      const rigged = await rig({ intents, classify: async () => ({ ok: true, intent, entities: { id: 'A-1' } }) });
+      await rigged.route.handler(rigged.request(ASK, { hiddenTypes: hidden }));
+      return rigged.runs.length;
+    };
+    expect([await run('kept'), await run('gone')]).toEqual([1, 0]);
+  });
+
+  it('cannot continue an intent that was offered before the type was hidden', async () => {
+    const rigged = await rig({ run: (continuing) => ({ status: 'ok', result: continuing ? okResult() : heavyResult() }) });
+    const first = (await rigged.route.handler(rigged.request(ASK))) as { answered: { continueToken: string } };
+    const body = { sourceId: SOURCE, intent: 'shared', entities: { id: 'A-1' }, continueToken: first.answered.continueToken };
+    expect(await refusalOf(rigged.continueRoute.handler(rigged.request(body, { hiddenTypes })))).toMatchObject({ code: 'INVALID_REQUEST', reason: 'continue-invalid' });
+    expect(rigged.runs).toHaveLength(1);
+  });
+
+  it('has the folder of today when nothing is hidden', async () => {
+    const { route, request, runs } = await rig({ classify: async () => ({ ok: true, intent: 'byId', entities: { id: 'A-1' } }) });
+    await route.handler(request(ASK, { hiddenTypes: () => undefined }));
+    expect(runs).toHaveLength(1);
   });
 });

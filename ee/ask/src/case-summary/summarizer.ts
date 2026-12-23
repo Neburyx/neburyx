@@ -7,6 +7,7 @@ import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { canonicalText } from '../questions/canonical.js';
 import { citationsOf, retrievalLine, summaryLine } from './coverage.js';
 import { checkedTextOf, judgeCheck, judgedWithCuts, plainSentences } from './judge.js';
+import { dataOf, withheldNamesOf } from './withheld-names.js';
 import { draftSummary, type Checked } from './draft.js';
 import type { SummaryInstructions } from './instructions.js';
 import { storableMarkOf, templatesOf } from './notes-convert.js';
@@ -40,7 +41,7 @@ export interface ReplyObservation {
 interface SummarizerOptions {
   readonly settings: SummarySettings;
   /** The instructions of a summary: one for every source, or for each source its own (the typology text belongs to the source's pack). */
-  readonly instructions: SummaryInstructions | ((sourceId: string) => SummaryInstructions);
+  readonly instructions: SummaryInstructions | ((sourceId: string, hiddenNames?: readonly string[]) => SummaryInstructions);
   readonly model: () => AuditedModelCall | undefined;
   readonly audit: () => AuditSink | undefined;
   readonly tokenKeys: () => TokenKeys | undefined;
@@ -84,7 +85,7 @@ const resultOf = (outcome: CaseSummaryOutcome): AuditResult => (outcome.status =
 /** Drafts the summary of a read view: measures the text against the size guard, then calls the model within the operator's limits. */
 export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer {
   const { settings } = options;
-  const instructionsOf = (sourceId: string): SummaryInstructions => (typeof options.instructions === 'function' ? options.instructions(sourceId) : options.instructions);
+  const instructionsOf = (sourceId: string, hiddenNames: readonly string[] | undefined): SummaryInstructions => (typeof options.instructions === 'function' ? options.instructions(sourceId, hiddenNames) : options.instructions);
   const checks = options.checks ?? createCheckRunner();
   const observeReply = (written: readonly SummarySentence[], judged: Judged): void => {
     if (options.observe === undefined) return;
@@ -95,10 +96,10 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
       // an observer that fails changes nothing of the click
     }
   };
-  type Who = { readonly actorId: string; readonly actorRole: CaseSummaryInput['actorRole']; readonly traceId: string; readonly request: CaseSummaryInput['request'] };
+  type Who = { readonly actorId: string; readonly actorRole: CaseSummaryInput['actorRole']; readonly traceId: string; readonly request: CaseSummaryInput['request']; readonly hiddenNames?: CaseSummaryInput['hiddenNames'] };
   /** Queues the run row of a click, with an id made here before any call, and answers what ends it: the run row first, then the closing event. The records are written after the click has gone on, and a failure to write one never fails the click. */
   async function openRun(input: Who) {
-    const instructions = instructionsOf(input.request.sourceId);
+    const instructions = instructionsOf(input.request.sourceId, input.hiddenNames);
     const runs = options.runs();
     if (runs === undefined) throw new AuditUnavailableError();
     // the application queues the writes and counts and logs a failure of one; a store used without a queue that fails does not fail the click
@@ -169,7 +170,7 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
     async summarize(input: CaseSummaryInput, signal: AbortSignal): Promise<CaseSummaryOutcome> {
       const call = options.model();
       if (call === undefined || options.tokenKeys() === undefined) throw new Error('the case summarizer was asked while it is not available');
-      const instructions = instructionsOf(input.request.sourceId);
+      const instructions = instructionsOf(input.request.sourceId, input.hiddenNames);
       const run = await openRun(input);
       const { runId, runs, stored, finalize, publish, write } = run;
       const prepared = prepareSummary(input.reading, instructions.text, settings.maxInputTokens);
@@ -182,7 +183,7 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
       let lastChecked: Checked | undefined;
       try {
         // built inside the failure boundary: evidence the library refuses ends the request as any unexpected failure does
-        const checkedText = checkedTextOf(prepared.assembled, instructions.text);
+        const checkedText = { ...checkedTextOf(prepared.assembled, instructions.text), withheld: withheldNamesOf(input.hiddenNames, dataOf(prepared.assembled, input.typeDescriptions)) };
         const drafted = await draftSummary({
           call,
           context: { runId, action: SUMMARY_AUDIT_ACTION, actorId: input.actorId, actorRole: input.actorRole, traceId: input.traceId, ...auditInvestigationOf(input.request.investigationId), sourceId: input.request.sourceId },

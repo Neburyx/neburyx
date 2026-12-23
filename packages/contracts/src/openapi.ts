@@ -459,12 +459,14 @@ export function buildOpenApiDocument(
       '/v1/lookup/destinations': {
         get: {
           operationId: 'listLookupDestinations',
-          summary: 'The outside lookup destinations the operator authorized',
+          summary: 'The outside lookup destinations the operator authorized, for one source',
           description:
-            'Returns whether the operator configured outside lookup and, for each destination, its ID, label, host, kind, whether it is on the internal network, the entity types it takes and the parameter names it receives; never a URL path, query, credential or property name. With no configuration it returns configured false and no destination: nothing can be sent.',
+            'Returns whether the operator configured outside lookup and, for each destination, its ID, label, host, kind, whether it is on the internal network, the entity types it takes and the parameter names it receives; never a URL path, query, credential or property name. The entity types and parameter names are those of the fields the caller’s view of the source declares; a destination with no such field is not listed. With no configuration it returns configured false and no destination: nothing can be sent.',
+          parameters: [{ name: 'sourceId', in: 'query', required: true, schema: { type: 'string', minLength: 1 } }],
           responses: {
             '200': { description: 'The authorized destinations', content: jsonBody('LookupDestinationsResponse') },
-            '400': { description: 'A query parameter was sent: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
+            '400': { description: 'sourceId is missing or empty, or another query parameter was sent: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
+            '404': { description: 'The source is not configured or the caller may not read it: NOT_FOUND', content: jsonBody('ErrorResponse') },
             '500': { description: 'INTERNAL_ERROR', content: jsonBody('ErrorResponse') },
           },
         },

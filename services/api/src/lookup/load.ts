@@ -1,6 +1,7 @@
 import { isIP } from 'node:net';
 import { parseDocument } from 'yaml';
-import type { EntityModel, MappingModel } from '../mapping/model.js';
+import type { MappingModel } from '../mapping/model.js';
+import { declaredProperties } from '../mapping/projection.js';
 import { addressClass } from './address.js';
 import { LookupConfigError } from './error.js';
 import { readLookupFile } from './file.js';
@@ -27,30 +28,12 @@ type Plain = Readonly<Record<string, unknown>>;
 const isPlain = (value: unknown): value is Plain => typeof value === 'object' && value !== null && !Array.isArray(value);
 const CONTROL = /[\u0000-\u001f\u007f]/u;
 
-/** Every property name the mapping gives an entity type, the places a property can be named: a name outside them is not a mapped property. */
-function mappedProperties(entity: EntityModel): ReadonlySet<string> {
-  return new Set([
-    entity.stableId,
-    ...entity.titleProperties,
-    ...entity.search,
-    ...entity.reference,
-    ...entity.pii,
-    ...entity.filterable,
-    ...(entity.sortable ?? []),
-    ...Object.keys(entity.kinds ?? {}),
-    ...Object.keys(entity.propertyDisplay ?? {}),
-    ...entity.display.keyProperties,
-    ...(entity.display.stateProperty === undefined ? [] : [entity.display.stateProperty]),
-    ...(entity.identifierValueProperty === undefined ? [] : [entity.identifierValueProperty]),
-  ]);
-}
-
 function mappedTypes(mapping: MappingModel): ReadonlyMap<string, ReadonlySet<string>> {
   const types = new Map<string, Set<string>>();
   for (const source of mapping.sources) {
     for (const entity of source.entities) {
       const known = types.get(entity.type) ?? new Set<string>();
-      for (const property of mappedProperties(entity)) known.add(property);
+      for (const property of declaredProperties(entity)) known.add(property);
       types.set(entity.type, known);
     }
   }

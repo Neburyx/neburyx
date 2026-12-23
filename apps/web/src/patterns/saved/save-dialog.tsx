@@ -1,15 +1,15 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { PATTERN_LIMITS, type ListedPattern, type PatternDefinition, type SavedPattern } from '@neburyx/contracts';
+import { PATTERN_LIMITS, type PatternDefinition, type SavedPattern } from '@neburyx/contracts';
 import type { ApiClient } from '../../api/client.js';
 import { usePatternRoleWhenProvided, useReloadMeWhenProvided } from '../../shell/shell-data.js';
 import { Dialog } from '../../views/dialog.js';
 import { pathSummary } from './path-summary.js';
 import type { SummaryLine } from './preset-summary.js';
 import { SAVED_COPY, isNameTaken, isRoleRefusal, nameLimitText, refusalText } from './saved-copy.js';
-import { nameFits } from './saved-model.js';
+import { nameFits, type ReadablePattern } from './saved-model.js';
 import type { Notice } from './use-row-actions.js';
 
-export type SaveMode = { readonly kind: 'new' } | { readonly kind: 'change'; readonly item: ListedPattern };
+export type SaveMode = { readonly kind: 'new' } | { readonly kind: 'change'; readonly item: ReadablePattern };
 
 type SaveSubject =
   | { readonly kind: 'definition'; readonly definition: PatternDefinition }

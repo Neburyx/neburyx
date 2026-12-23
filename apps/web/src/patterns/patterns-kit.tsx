@@ -23,6 +23,7 @@ import type { Evidence } from '../evidence/evidence.js';
 import { createEvidence } from '../evidence/evidence.js';
 import { storedEvidenceKind } from '../evidence/stored-evidence.js';
 import { registerPatternsTool } from './patterns-tool.js';
+import type { ReadablePattern } from './saved/saved-model.js';
 
 type Preset = TemplateListResponse['presets'][number];
 
@@ -79,7 +80,7 @@ export const failure = (code: string, details?: Record<string, unknown>): ApiFai
 const SAVED_TIME = '2026-11-12T10:00:00.000Z';
 
 /** A saved pattern as the list shows it: a built pattern of the person's own, private, never run, able to run; a field can be overridden, and `kind: 'preset-run'` makes a saved run of a built-in pattern. The contract's schema checks it. */
-export const listed = (overrides: { readonly id: string; readonly name: string } & Record<string, unknown>): ListedPattern => {
+export const listed = (overrides: { readonly id: string; readonly name: string } & Record<string, unknown>): ReadablePattern => {
   const common = {
     sourceId: 'a',
     askForStartingEntity: false,
@@ -94,8 +95,12 @@ export const listed = (overrides: { readonly id: string; readonly name: string }
     availability: { status: 'available' },
   };
   const own = overrides['kind'] === 'preset-run' ? { kind: 'preset-run', presetId: 'shared-devices', templateId: 'shared-attribute', templateVersion: 1, params: {} } : { kind: 'definition', definition: { anchorType: 'kind-a', steps: [{ relationshipTypes: ['link-a'], direction: 'out', arrivesAt: 'kind-b' }] } };
-  return listedPatternSchema.parse({ ...common, ...own, ...overrides });
+  return listedPatternSchema.parse({ ...common, ...own, ...overrides }) as ReadablePattern;
 };
+
+/** A pattern of the person's own as the list shows it when it names something the person may no longer be told: its name, and why it cannot run. */
+export const withheld = (id: string, name: string): ListedPattern =>
+  listedPatternSchema.parse({ id, sourceId: 'a', name, kind: 'withheld', visibility: 'private', lastRunAt: null, createdAt: SAVED_TIME, updatedAt: SAVED_TIME, version: 1, owner: { name: 'Me' }, ownedByYou: true, availability: { status: 'unavailable', reasons: [{ code: 'unknown-entity-type', path: ['steps', 0, 'arrivesAt'] }] } });
 
 /** What the saved-pattern routes were asked, in order, with the method that asked. */
 interface PatternCall {

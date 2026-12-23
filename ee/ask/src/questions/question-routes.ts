@@ -323,7 +323,7 @@ async function refusalForUnfitValues(run: Execution, bindings: NonNullable<Prepa
   // a role that names a type the mapping does not have is not a value to look up: the gate refuses the type as it always did
   const values = bindings.filter((binding) => !(run.keyedRoles ?? []).includes(binding.role) && (mapped === undefined || mapped.length === 0 || mapped.includes(binding.ref.entityType))).map((binding) => ({ role: binding.role, value: binding.ref.stableId, needed: binding.ref.entityType }));
   if (readSource === undefined) return undefined;
-  return refusalOfValues({ sourceId: run.sourceId, mask: run.mask, signal: request.signal, intent: run.intent, values, descriptions, readSource });
+  return refusalOfValues({ sourceId: run.sourceId, mask: run.mask, signal: request.signal, intent: run.intent, values, descriptions, hidden: request.hiddenTypes?.(run.sourceId), readSource });
 }
 
 export async function execute(run: Execution): Promise<AskAnswer> {

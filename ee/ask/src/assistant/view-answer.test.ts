@@ -4,6 +4,7 @@ import { createCheckRunner, type CheckRunner } from '@neburyx-kit/grounded-answe
 import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
 import { createMemoryAssistantRunStore } from './run-store.js';
 import { estimateTokens } from '../case-summary/assemble.js';
+import { hiddenBeside } from '../testing/ask-folder.js';
 import { VIEW_BODY, VIEW_KEYS, answerOf, expandResult, fileQueryResult, ok, refusalOf, rig } from '../testing/assistant-rig.js';
 
 const tableBlockOf = (answer: { readonly blocks: AssistantBlocks }) => {
@@ -602,6 +603,16 @@ describe('the form of the view answer is the router\'s to choose', () => {
     const formed = await rig({ reply: ok('{"route":"view","form":"table"}'), view: GOOD });
     await answerOf(formed.route.handler(formed.request(VIEW_BODY)));
     expect(viewCall(formed)?.instructions).toBe(viewCall(plain)?.instructions);
+  });
+
+  it('keeps a sentence that uses the name the mapping shows for the type of an element in view, when a hidden type has that name', async () => {
+    const named = 'Account A-1 is also in view.';
+    const answered = async (displayName: string) => {
+      const t = await rig({ view: reply([{ text: named, cites: ['n1'] }]), types: ['widget'], displayNames: { widget: displayName } });
+      return JSON.stringify(await answerOf(t.route.handler(t.request(VIEW_BODY, { hiddenTypes: () => hiddenBeside({ entityTypes: [], relationshipTypes: [], names: ['also'] }) }))));
+    };
+    expect(await answered('Also known')).toContain(named);
+    expect(await answered('Depot')).not.toContain(named);
   });
 
   it('keeps the form of the answer to sentences on the ask route', async () => {

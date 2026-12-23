@@ -90,10 +90,26 @@ export const patternAvailabilitySchema = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('unavailable'), reasons: z.array(patternUnavailableReasonSchema).min(1).max(MAX_PATTERN_PROBLEMS) }),
 ]);
 
+/** A pattern the caller may no longer be told the content of: its name, so that they can delete it, and why it cannot run. It holds no definition, preset, template, parameter or starting entity. */
+const withheldPatternSchema = z.strictObject({
+  id: z.uuid(),
+  sourceId: text,
+  name: text,
+  kind: z.literal('withheld'),
+  visibility: z.enum(SAVED_PATTERN_VISIBILITIES),
+  lastRunAt: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  version: z.number().int().min(1),
+  ...listedOwner,
+  availability: patternAvailabilitySchema.options[1],
+});
+
 /** A pattern as the list shows it: a saved pattern, its creator's name and whether it is the caller's own, and whether it can run now. The save, change, copy and delete answers carry none of these (a pattern just saved is the caller's own and available by construction). */
 export const listedPatternSchema = z.discriminatedUnion('kind', [
   savedPatternSchema.options[0].extend({ ...listedOwner, availability: patternAvailabilitySchema }),
   savedPatternSchema.options[1].extend({ ...listedOwner, availability: patternAvailabilitySchema }),
+  withheldPatternSchema,
 ]);
 
 export const patternListResponseSchema = z.strictObject({ items: z.array(listedPatternSchema), nextCursor: z.string().nullable() });

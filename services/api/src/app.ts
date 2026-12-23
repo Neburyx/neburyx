@@ -3,7 +3,7 @@ import type { Socket } from 'node:net';
 import { basename } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import { entryPageOf } from './identity/entry-page.js';
-import { type ExtensionCursorBinding, EVIDENCE_PACK_CAPTURE_URL, EVIDENCE_PACK_INVESTIGATION_LIST_URL, EVIDENCE_PACK_LIST_MAX_LIMIT, EVIDENCE_PACK_LIST_URL, evidencePackListQuerySchema, INVESTIGATION_LABEL_IDS_MAX, EVIDENCE_PACK_DOWNLOAD_URL, EVIDENCE_PACK_READ_URL, evidencePackReadParamsSchema, evidencePackReadQuerySchema, type EvidencePackStatus, type AuditCounts, type ErrorCode, type ProfileExtension, aiStatusResponseSchema, evidencePackStatusSchema, lookupDestinationsResponseSchema, lookupDenyRequestSchema, lookupDenyResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, lookupSendRequestSchema, lookupSendResponseSchema, preferencesResponseSchema, preferencesWriteRequestSchema, deleteInvestigationResponseSchema, deleteViewRequestSchema, pathsRequestSchema, pathsResponseSchema, deleteViewResponseSchema, restoreInvestigationRequestSchema, MAX_DRAFT_DOCUMENT_BYTES, readRefsRequestSchema, readRefsResponseSchema, exportRequestSchema, exportSchema, createExportResponseSchema, draftWriteRequestSchema, draftWriteResponseSchema, renameRequestSchema, renameResponseSchema, statusChangeRequestSchema, statusChangeResponseSchema, derivedNeighborsRequestSchema, derivedNeighborsResponseSchema, templateListQuerySchema, patternValidateRequestSchema, patternRunRequestSchema, patternRunResponseSchema, savedPatternRunRequestSchema, savedPatternRunResponseSchema, patternPreviewResponseSchema, patternValidateResponseSchema, savePatternRequestSchema, savedPatternSchema, patternListQuerySchema, patternListResponseSchema, changePatternRequestSchema, deletePatternResponseSchema, templateListResponseSchema, templateRunRequestSchema, templateRunResponseSchema, coverageRequestSchema, coverageResponseSchema, degreePreviewRequestSchema, edgeDetailSchema, edgePathSchema, entityLookupRequestSchema, degreePreviewSchema, entityPathSchema, entityQuerySchema, expandRequestSchema, expandResponseSchema, healthResponseSchema, signInFactsSchema, investigationListQuerySchema, investigationListResponseSchema, investigationResponseSchema, meResponseSchema, nodeSchema, parseEdgeRefSegment, parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, openInvestigationRequestSchema, openInvestigationResponseSchema, readyResponseSchema, searchMoreRequestSchema, searchMoreAnswerSchema, searchRequestSchema, searchResultSchema, sourceProfileSchema, sourceTestReportSchema, sourcesResponseSchema, watchlistsResponseSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewListQuerySchema, viewListResponseSchema, ownedViewListResponseSchema, namedViewSchema } from '@neburyx/contracts';
+import { type ExtensionCursorBinding, EVIDENCE_PACK_CAPTURE_URL, EVIDENCE_PACK_INVESTIGATION_LIST_URL, EVIDENCE_PACK_LIST_MAX_LIMIT, EVIDENCE_PACK_LIST_URL, evidencePackListQuerySchema, INVESTIGATION_LABEL_IDS_MAX, EVIDENCE_PACK_DOWNLOAD_URL, EVIDENCE_PACK_READ_URL, evidencePackReadParamsSchema, evidencePackReadQuerySchema, type EvidencePackStatus, type AuditCounts, type ErrorCode, type ProfileExtension, aiStatusResponseSchema, evidencePackStatusSchema, lookupDestinationsQuerySchema, lookupDestinationsResponseSchema, lookupDenyRequestSchema, lookupDenyResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, lookupSendRequestSchema, lookupSendResponseSchema, preferencesResponseSchema, preferencesWriteRequestSchema, deleteInvestigationResponseSchema, deleteViewRequestSchema, pathsRequestSchema, pathsResponseSchema, deleteViewResponseSchema, restoreInvestigationRequestSchema, MAX_DRAFT_DOCUMENT_BYTES, readRefsRequestSchema, readRefsResponseSchema, exportRequestSchema, exportSchema, createExportResponseSchema, draftWriteRequestSchema, draftWriteResponseSchema, renameRequestSchema, renameResponseSchema, statusChangeRequestSchema, statusChangeResponseSchema, derivedNeighborsRequestSchema, derivedNeighborsResponseSchema, templateListQuerySchema, patternValidateRequestSchema, patternRunRequestSchema, patternRunResponseSchema, savedPatternRunRequestSchema, savedPatternRunResponseSchema, patternPreviewResponseSchema, patternValidateResponseSchema, savePatternRequestSchema, savedPatternSchema, patternListQuerySchema, patternListResponseSchema, changePatternRequestSchema, deletePatternResponseSchema, templateListResponseSchema, templateRunRequestSchema, templateRunResponseSchema, coverageRequestSchema, coverageResponseSchema, degreePreviewRequestSchema, edgeDetailSchema, edgePathSchema, entityLookupRequestSchema, degreePreviewSchema, entityPathSchema, entityQuerySchema, expandRequestSchema, expandResponseSchema, healthResponseSchema, signInFactsSchema, investigationListQuerySchema, investigationListResponseSchema, investigationResponseSchema, meResponseSchema, nodeSchema, parseEdgeRefSegment, parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, openInvestigationRequestSchema, openInvestigationResponseSchema, readyResponseSchema, searchMoreRequestSchema, searchMoreAnswerSchema, searchRequestSchema, searchResultSchema, sourceProfileSchema, sourceTestReportSchema, sourcesResponseSchema, watchlistsResponseSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewListQuerySchema, viewListResponseSchema, ownedViewListResponseSchema, namedViewSchema } from '@neburyx/contracts';
 import { z } from 'zod';
 import Fastify, {
   type FastifyBaseLogger,
@@ -77,13 +77,13 @@ import type { Gate, IndexReader, TemplateCatalog } from './gate/types.js';
 import type { SchemaReadTally } from './gate/schema-read-tally.js';
 import type { JobRunner } from './jobs/runner.js';
 import type { MappingModel } from './mapping/model.js';
-import { buildSourceProfile, typeDescriptionsOf } from './registry/profile.js';
-import { analysisRolesOf, relationshipEndsOf, screeningRolesOf } from './mapping/roles.js';
-import { packPatternsOf } from './mapping/pack-patterns.js';
+import { buildSourceProfile } from './registry/profile.js';
+import { routeCatalogsFor } from './registry/route-catalogs.js';
 import { sensitiveKeysOf, sensitivityVersionOf } from './mapping/sensitivity.js';
-import { matchesEntityTag } from './registry/etag.js';
+import { matchesEntityTag, profileTagOf } from './registry/etag.js';
 import { identityHashOf, sourceIdentityOf } from './registry/identity-hash.js';
-import { listableSourceIds, mayDescribe, policyAnswer, readableSources } from './registry/readable-sources.js';
+import { describedView, listableViews, policyAnswer, readableSources } from './registry/readable-sources.js';
+import { reportInView } from './registry/report-view.js';
 import { summariesOf } from './registry/summary.js';
 import { readinessResponse } from './health/readiness.js';
 import { communityAskClassifier, communityCaseSummarizer, communityEvidencePacks, communitySeams } from './seams/community-seams.js';
@@ -619,16 +619,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       askSourceReadableFor: (context) => askSourceChecks.current?.(context),
       askPatternsFor: (context) => askPatternLists.current?.(context),
       askPatternFindFor: (context) => askPatternFinders.current?.(context),
-      typeDescriptions: (sourceId) => typeDescriptionsOf(mapping.sources.find((source) => source.id === sourceId)),
+      catalogsFor: (principal) => routeCatalogsFor((options.seams ?? communitySeams()).policy, mapping, principal, options.declaredTypesOf),
       sensitiveKeys: (sourceId) => sensitiveKeysOf(mapping.sources.find((source) => source.id === sourceId)),
       sensitivityVersion: (sourceId) => sensitivityVersionOf(mapping.sources.find((source) => source.id === sourceId)),
       // a source that is no longer in the mapping has no version, so nothing bound to one matches it
       mappingVersion: (sourceId) => mapping.sources.find((source) => source.id === sourceId)?.configHash ?? '',
       watchlistsFor: ({ signal }) => createWatchlistsCapability(options.watchlists ?? EMPTY_WATCHLISTS, signal),
-      screeningRoles: (sourceId) => screeningRolesOf(mapping.sources.find((source) => source.id === sourceId)),
-      analysisRoles: (sourceId) => analysisRolesOf(mapping.sources.find((source) => source.id === sourceId)),
-      packPatterns: (sourceId) => packPatternsOf(mapping.sources.find((source) => source.id === sourceId)),
-      relationshipEnds: (sourceId) => relationshipEndsOf(mapping.sources.find((source) => source.id === sourceId)),
       ...(options.schemaReads === undefined ? {} : { schemaReadsFor: options.schemaReads.track }),
       revealValuesFor: (request) => revealValuesOf(floorPolicy, revealRecorder, request),
       readCaptureFor: (context) => captureReaders.current?.(context),
@@ -651,8 +647,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.get('/v1/sources', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
     if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
     const principal = principalOf(request);
-    const readable = await listableSourceIds((options.seams ?? communitySeams()).policy, mapping, principal, options.declaredTypesOf);
-    const rows = await options.store.listSources([...readable]);
+    const views = await listableViews((options.seams ?? communitySeams()).policy, mapping, principal, options.declaredTypesOf);
+    const rows = await options.store.listSources([...views.keys()]);
     const listed = new Set(rows.map((row) => row.id));
     const checked = mapping.sources.filter((source) => listed.has(source.id)).map((source) => ({ id: source.id, identityHash: identityHashOf(source), configHash: source.configHash }));
     const latest = await options.store.latestChecksFor(checked, (sourceId) => options.logger.warn({ event: 'source.check_unreadable', sourceId }, 'a stored check could not be read'));
@@ -660,15 +656,18 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     if (latest.length > 0 && dispositionOf(options.persistedPayloads ?? PERSISTED_PAYLOADS, 'sources.stored-check') === 'delivery-event') {
       await recordDelivery(readAuditOf(options.seams ?? communitySeams()), { actorId: principal.id, actorRole: principal.role, action: 'source.list', result: 'success', traceId: request.id }, options.logger);
     }
-    return sourcesResponseSchema.parse({ items: summariesOf(rows, mapping, new Map(latest.map((check) => [check.sourceId, check.report])), options.referenceKeys), nextCursor: null });
+    return sourcesResponseSchema.parse({ items: summariesOf(rows, mapping, new Map(latest.map((check) => [check.sourceId, check.report])), options.referenceKeys, views, new Map(latest.map((check) => [check.sourceId, check.id]))), nextCursor: null });
   });
 
   const lookupRunning = options.lookupRunning ?? createLookupRunning();
   app.get('/v1/lookup/destinations', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request, reply) => {
-    if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
+    const query = lookupDestinationsQuerySchema.safeParse(request.query);
+    if (!query.success) throw new AppError('INVALID_REQUEST');
+    const view = await describedView((options.seams ?? communitySeams()).policy, mapping, principalOf(request), query.data.sourceId, options.declaredTypesOf);
+    if (view === undefined) throw new AppError('NOT_FOUND');
     const lookup = options.lookup ?? EMPTY_LOOKUP;
     void reply.header('Cache-Control', 'no-store');
-    return lookupDestinationsResponseSchema.parse({ configured: lookup.configured, destinations: lookup.summaries() });
+    return lookupDestinationsResponseSchema.parse({ configured: lookup.configured, destinations: lookup.summaries(view.source) });
   });
 
   app.get('/v1/watchlists', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
@@ -679,12 +678,13 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.get('/v1/sources/:id/profile', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request, reply) => {
     if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
     const params = profileParamsSchema.safeParse(request.params);
-    const source = params.success ? mapping.sources.find((candidate) => candidate.id === params.data.id) : undefined;
-    if (source === undefined || !(await mayDescribe((options.seams ?? communitySeams()).policy, mapping, principalOf(request), source.id, options.declaredTypesOf))) throw new AppError('NOT_FOUND');
-    const tag = `"${source.configHash}"`;
+    const view = params.success ? await describedView((options.seams ?? communitySeams()).policy, mapping, principalOf(request), params.data.id, options.declaredTypesOf) : undefined;
+    if (view === undefined) throw new AppError('NOT_FOUND');
+    const profile = buildSourceProfile(view.source);
+    const tag = profileTagOf(view, profile);
     reply.header('etag', tag);
     if (matchesEntityTag(request.headers['if-none-match'], tag)) return reply.code(304).send();
-    return sourceProfileSchema.parse(buildSourceProfile(source));
+    return sourceProfileSchema.parse(profile);
   });
 
   app.post('/v1/sources/:id/test', { config: { permission: 'principal' } }, async (request) => {
@@ -693,9 +693,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     if (!params.success) throw new AppError('INVALID_REQUEST');
     if (options.sourceTester === undefined) throw new AppError('INTERNAL_ERROR');
     const principal = principalOf(request);
-    await access.require({ traceId: request.id, principal: principal, sourceId: params.data.id, auditAction: SOURCE_TEST_AUDIT_ACTION, rate: 'count' });
+    const { view } = await access.requireView({ traceId: request.id, principal: principal, sourceId: params.data.id, auditAction: SOURCE_TEST_AUDIT_ACTION, rate: 'count' });
+    const whole = mapping.sources.find((candidate) => candidate.id === params.data.id);
+    if (whole === undefined) throw new AppError('NOT_FOUND');
     const report = await options.sourceTester.run({ traceId: request.id, principal: principal, sourceId: params.data.id });
-    return sourceTestReportSchema.parse(report);
+    return sourceTestReportSchema.parse(reportInView(report, whole, view));
   });
 
   if (options.gate !== undefined) {
@@ -717,6 +719,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       mapping,
       store: options.store,
       entities,
+      access,
       running: lookupRunning,
       sign: signApproval,
       refusalAudit: (options.seams ?? communitySeams()).audit,
@@ -849,12 +852,13 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return pathsResponseSchema.parse(answer);
     });
 
-    const templateList = createTemplateListService({ mapping, catalog: options.catalog ?? defaultCatalog() });
+    const templateList = createTemplateListService({ catalog: options.catalog ?? defaultCatalog() });
     app.get('/v1/templates', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
       const query = templateListQuerySchema.safeParse(request.query);
       if (!query.success) throw new AppError('INVALID_REQUEST');
-      if (!(await mayDescribe((options.seams ?? communitySeams()).policy, mapping, principalOf(request), query.data.sourceId, options.declaredTypesOf))) throw new AppError('NOT_FOUND');
-      return templateListResponseSchema.parse(templateList.list(query.data.sourceId));
+      const view = await describedView((options.seams ?? communitySeams()).policy, mapping, principalOf(request), query.data.sourceId, options.declaredTypesOf);
+      if (view === undefined) throw new AppError('NOT_FOUND');
+      return templateListResponseSchema.parse(templateList.list(view.source));
     });
 
     const templateRuns = createTemplateRunService({ gate: options.gate, mapping, access, ...(options.templateRunClock === undefined ? {} : { now: options.templateRunClock }), ...(options.templateProbes === undefined ? {} : { probes: options.templateProbes }) });
@@ -908,7 +912,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return readRefsResponseSchema.parse(answer);
     });
 
-    const coverage = createCoverageService({ mapping, access, verdicts: options.degreeVerdicts ?? NO_DEGREE_VERDICTS, audit: auditSink, logger: options.logger, ...(degreeCache === undefined ? {} : { cache: degreeCache }) });
+    const coverage = createCoverageService({ access, verdicts: options.degreeVerdicts ?? NO_DEGREE_VERDICTS, audit: auditSink, logger: options.logger, ...(degreeCache === undefined ? {} : { cache: degreeCache }) });
     const exportShownReader = createShownReader({ readRefs, coverage });
     const summaryShownReader = createShownReader({ readRefs, coverage, limits: { ...DEFAULT_SHOWN_LIMITS, maxEntities: Number.MAX_SAFE_INTEGER, maxRelationships: Number.MAX_SAFE_INTEGER, maxAggregates: Number.MAX_SAFE_INTEGER } });
     app.post('/v1/graph/coverage', { config: { permission: 'principal' } }, async (request) => {
@@ -919,7 +923,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return coverageResponseSchema.parse(answer);
     });
 
-    const patternValidate = createPatternValidateService({ mapping, access });
+    const patternValidate = createPatternValidateService({ access });
     app.post('/v1/patterns/validate', { config: { permission: 'principal' } }, async (request) => {
       const body = patternValidateRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
@@ -928,7 +932,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return patternValidateResponseSchema.parse(answer);
     });
 
-    const patternPreview = createPatternPreviewService({ mapping, access });
+    const patternPreview = createPatternPreviewService({ access });
     app.post('/v1/patterns/preview', { config: { permission: 'principal' } }, async (request) => {
       const body = patternValidateRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
@@ -1030,8 +1034,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     askSourceChecks.current = ({ principal, traceId }) => async (sourceId) => {
       await access.require({ traceId, principal, sourceId, auditAction: 'ask.question' });
     };
-    askPatternLists.current = createAskPatternLister({ store: options.store, mapping, access });
-    askPatternFinders.current = createAskPatternFinder({ store: options.store, mapping, access });
+    askPatternLists.current = createAskPatternLister({ store: options.store, access });
+    askPatternFinders.current = createAskPatternFinder({ store: options.store, access });
     const fileQueries = createFileQueryRunner({ gate: options.gate });
     askRunners.current = (context) => createAskRunnerFactory({ templateRuns, entities, degrees, expansions, derivedNeighbors, edges, searching, paths, savedRuns, patternRuns, fileQueries, mapping, access, views: access })(context);
 

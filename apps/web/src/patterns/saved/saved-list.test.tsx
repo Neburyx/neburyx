@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { DEFAULT_PATTERN_LIST_LIMIT, type ListedPattern } from '@neburyx/contracts';
 import type { ApiResult } from '../../api/client.js';
 import type { PatternListResponse } from '@neburyx/contracts';
-import { failure, listed, openPatterns, patternsWorkspace, settle, type KitOptions } from '../patterns-kit.js';
+import { failure, listed, openPatterns, patternsWorkspace, settle, withheld, type KitOptions } from '../patterns-kit.js';
 
 afterEach(() => {
   cleanup();
@@ -169,5 +169,51 @@ describe('reading the list a page at a time', () => {
     act(() => release(page([MINE])));
     await settle();
     expect(screen.queryByText('Alpha')).toBeNull();
+  });
+});
+
+describe('a pattern that names something the person may no longer be told', () => {
+  const GONE = withheld('0192f000-0000-7000-8000-000000000009', 'Old vault chain');
+
+  it('is listed by its name as unavailable, with Run off and only Delete in its menu, and deleting it asks as for any pattern', async () => {
+    const kit = await savedWorkspace({ patterns: { listPatterns: async () => page([GONE, MINE]) } });
+    const mine = section(/My patterns/);
+    expect(mine.getByText('Old vault chain')).toBeTruthy();
+    expect(mine.getByText('Unavailable')).toBeTruthy();
+    expect(mine.getByRole('button', { name: 'Run Old vault chain' })).toHaveProperty('disabled', true);
+    expect(mine.queryByRole('button', { name: 'Change pattern' })).toBeNull();
+    expect(mine.queryByRole('button', { name: 'Copy and change' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'More: Old vault chain' }));
+    const menu = within(screen.getByRole('menu', { name: 'Old vault chain' }));
+    expect(menu.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(['Delete']);
+    await userEvent.click(menu.getByRole('menuitem', { name: 'Delete' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete pattern' }));
+    await settle();
+    expect(kit.patternCalls.some((call) => call.method === 'deletePattern' && call.args[0] === GONE.id)).toBe(true);
+  });
+
+  it('is reached and deleted with the keyboard', async () => {
+    await savedWorkspace({ patterns: { listPatterns: async () => page([GONE]) } });
+    screen.getByRole('button', { name: 'More: Old vault chain' }).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(document.activeElement?.textContent).toBe('Delete');
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Delete pattern' })).toBeTruthy();
+  });
+
+  it.each([
+    ['a definition', MINE, 'kind-b'],
+    ['a saved run of a built-in pattern', listed({ id: MINE.id, name: 'Alpha', kind: 'preset-run', presetId: 'shared-devices', templateId: 'shared-attribute', templateVersion: 1, params: {} }), 'Shared devices'],
+  ])('closes what is open of %s when the list read again gives it as withheld, leaving the row that can only be deleted', async (_name, open) => {
+    let reads = 0;
+    const kit = await savedWorkspace({ patterns: { listPatterns: async () => page([(reads += 1) === 1 ? open : withheld(open.id, 'Alpha')]), runSavedPattern: async () => ({ ok: false, failure: failure('NOT_FOUND') }) } });
+    await userEvent.click(screen.getByRole('button', { name: 'Run Alpha' }));
+    await settle();
+    expect(kit.patternCalls.filter((call) => call.method === 'listPatterns')).toHaveLength(2);
+    expect(screen.queryByRole('region', { name: /: Alpha$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change pattern' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'More: Alpha' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Run Alpha' })).toHaveProperty('disabled', true);
   });
 });

@@ -34,6 +34,8 @@ export interface RigOptions {
   /** The instructions as the product loads them from its files; they replace `prompt` and `typology`. */
   readonly instructions?: { readonly text: string; readonly sha256: string };
   readonly now?: () => number;
+  /** The names of types hidden from the person who asks. */
+  readonly hiddenNames?: readonly string[];
   /** The factory of the summarizer; a test that weakens one check passes the one built from the source files. */
   readonly factory?: typeof createCaseSummarizer;
 }
@@ -108,6 +110,7 @@ export function startRig(options: RigOptions): Rig {
     policyVersion: VERSION,
     request: requestOf(view),
     reading: view,
+    ...(options.hiddenNames === undefined ? {} : { hiddenNames: options.hiddenNames }),
     ...overrides,
   });
   const summarize = (view: SummaryReading, signal: AbortSignal = new AbortController().signal, masked?: boolean): Promise<CaseSummaryOutcome> =>

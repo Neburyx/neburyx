@@ -1,7 +1,7 @@
 import { UNVERIFIED_CHECKS, type DegreeChecks, type MappingChecks, type SourceTestReport } from '@neburyx/contracts';
 import type { CapabilitiesItem } from '../gate/templates/capabilities.js';
 import type { SourceModel } from '../mapping/model.js';
-import { mappingSummaryOf } from '../registry/summary.js';
+import { mappingSummaryOf } from '../registry/mapping-summary.js';
 import { NOT_RUN_DEGREES } from './degree-stage.js';
 import { NOT_RUN } from './mapping-checks.js';
 import { FAILURE_SENTENCES, FIX_THE_SOURCE, LOGIN_CAN_WRITE_REASON, PRIVILEGES_UNREADABLE_REASON, UNSUPPORTED_VERSION_REASON, type FailureReason } from './reasons.js';
@@ -17,7 +17,7 @@ export interface ReadOnlyFound {
 }
 
 /** The reason a mapping check puts on the state: the first failing message and how many more there are, then what to do. */
-function mappingReason(mapping: MappingChecks): string | null {
+export function mappingReason(mapping: MappingChecks): string | null {
   const failing = mapping.findings.filter((entry) => entry.severity === 'fail');
   const [first] = failing;
   if (first !== undefined) {

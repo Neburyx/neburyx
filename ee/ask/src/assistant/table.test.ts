@@ -97,6 +97,14 @@ describe('the rows of a table judged against the count of the cited elements', (
   };
   const judge = (row: { text: string; cites: string[] }) => judgeTableRows({ rows: [row], columns: undefined, checks: createCheckRunner({ thresholdMs: 60000 }), judge: judgeCheck, text, timeoutMs: 5000, signal: new AbortController().signal, drop: () => false });
 
+  it('removes a row that names a hidden type and does not repeat it, and keeps nothing of a table whose column label names one', async () => {
+    const rows = [{ text: 'Figure A', cites: ['n1'] }, { text: 'Figure B', cites: ['n2'] }];
+    const judged = (columns: readonly string[] | undefined, withheld: readonly string[] | undefined) => judgeTableRows({ rows, columns, checks: createCheckRunner({ thresholdMs: 60000 }), judge: judgeCheck, text: { ...text, withheld }, timeoutMs: 5000, signal: new AbortController().signal, drop: () => false });
+    expect(await judged(['Figure'], undefined)).toMatchObject({ removed: 0, positions: [0, 1] });
+    expect(await judged(['Figure'], ['B'])).toMatchObject({ kept: [{ text: 'Figure A' }], removed: 1, rejected: [], positions: [0] });
+    expect(await judged(['Figure'], ['figures'])).toMatchObject({ kept: [], removed: 2, rejected: [] });
+  });
+
   it('removes a row whose cell holds a number no cited line holds, though it equals the number of cited elements', async () => {
     const judged = await judge({ text: '2 figures', cites: ['n1', 'n2'] });
     expect(judged).toMatchObject({ kept: [], removed: 1 });

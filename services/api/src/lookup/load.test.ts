@@ -2,9 +2,11 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { LOOKUP_HOST, destinationOf, lookupFileText, lookupMapping, makeLookupFile, removeLookupFolders } from '../testing/lookup.js';
 import { LookupConfigError } from './error.js';
 import { loadLookupConfig } from './load.js';
+import type { SourceModel } from '../mapping/model.js';
 
 afterAll(removeLookupFolders);
 const mapping = lookupMapping();
+const [SOURCE] = mapping.sources as [SourceModel];
 const load = (...destinations: Record<string, unknown>[]) => loadLookupConfig(makeLookupFile(lookupFileText(...destinations)), mapping);
 const SENTINEL = 'SENTINEL-VALUE-9f2c';
 
@@ -15,14 +17,14 @@ describe('a valid lookup file', () => {
     expect(registry.configured).toBe(true);
     expect(destination).toMatchObject({ id: 'outside-one', host: LOOKUP_HOST, kind: 'check', timeoutMs: 10_000, maxResultBytes: 16_384, allowPrivateAddress: false, credentialEnv: 'LOOKUP_ONE_KEY' });
     expect(destination?.digest).toMatch(/^[0-9a-f]{64}$/);
-    expect(registry.summaries()).toEqual([{ id: 'outside-one', label: 'Outside one', host: LOOKUP_HOST, kind: 'check', internalNetwork: false, entityTypes: ['node_a'], parameterNames: ['subject_name', 'subject_code'], fieldsByType: [{ entityType: 'node_a', parameterNames: ['subject_name', 'subject_code'] }] }]);
-    const shown = JSON.stringify(registry.summaries());
+    expect(registry.summaries(SOURCE)).toEqual([{ id: 'outside-one', label: 'Outside one', host: LOOKUP_HOST, kind: 'check', internalNetwork: false, entityTypes: ['node_a'], parameterNames: ['subject_name', 'subject_code'], fieldsByType: [{ entityType: 'node_a', parameterNames: ['subject_name', 'subject_code'] }] }]);
+    const shown = JSON.stringify(registry.summaries(SOURCE));
     for (const hidden of ['/v1/check', 'LOOKUP_ONE_KEY', '"name"', '"code"']) expect(shown).not.toContain(hidden);
   });
 
   it('lists the parameter names of each entity type apart, in the destination\'s order', () => {
     const registry = load(destinationOf({ fields: [{ entityType: 'node_a', property: 'name', parameter: 'subject_name' }, { entityType: 'node_b', property: 'key', parameter: 'other_key' }, { entityType: 'node_a', property: 'code', parameter: 'subject_code' }] }));
-    expect(registry.summaries()[0]?.fieldsByType).toEqual([
+    expect(registry.summaries(SOURCE)[0]?.fieldsByType).toEqual([
       { entityType: 'node_a', parameterNames: ['subject_name', 'subject_code'] },
       { entityType: 'node_b', parameterNames: ['other_key'] },
     ]);
@@ -30,7 +32,7 @@ describe('a valid lookup file', () => {
 
   it('marks a destination that allows a private address as an internal network, and only that one', () => {
     const registry = load(destinationOf({ id: 'plain' }), destinationOf({ id: 'inside', url: 'https://10.1.2.3/check', allowPrivateAddress: true }));
-    expect(registry.summaries().map((summary) => [summary.id, summary.internalNetwork])).toEqual([['plain', false], ['inside', true]]);
+    expect(registry.summaries(SOURCE).map((summary) => [summary.id, summary.internalNetwork])).toEqual([['plain', false], ['inside', true]]);
   });
 
   it('changes the digest when the URL, a field, the credential reference, a limit or the private flag changes', () => {

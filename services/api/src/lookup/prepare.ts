@@ -1,6 +1,7 @@
 import { LOOKUP_APPROVAL_MINUTES, LOOKUP_NOT_SENT_REASON, type GraphNode, type LookupPrepareRequest, type LookupPrepareResponse } from '@neburyx/contracts';
 import type { LookupApprovalStore } from '../db/lookup-approvals-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
+import type { SourceAccess } from '../investigations/source-access.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import { AppError } from '../errors.js';
 import { uuidv7 } from '../identity/uuid.js';
@@ -31,6 +32,7 @@ interface Deps {
   readonly mapping: MappingModel;
   readonly store: Pick<InvestigationStore, 'readInvestigation'> & LookupApprovalStore;
   readonly entities: EntityReader;
+  readonly access: SourceAccess;
   readonly running: LookupRunning;
   readonly sign: (text: string) => string;
   readonly refusalAudit: AuditSink;
@@ -54,6 +56,10 @@ export function createLookupPreparer(deps: Deps): LookupPreparer {
       if (changed !== undefined) throw changed;
       const { sourceId } = stored.investigation;
       const { entityType, stableId } = request.ref;
+      // a type the person may not see is not there, whether or not a destination takes it: asked before the destination says what it takes
+      const asked = { traceId: call.traceId, principal, sourceId, auditAction: LOOKUP_APPROVAL_AUDIT_ACTION };
+      const { view } = await deps.access.requireView(asked);
+      if (view.restriction !== undefined && !view.source.entities.some((entity) => entity.type === entityType)) await deps.access.refuseHidden(asked);
       if (!destination.fields.some((field) => field.entityType === entityType)) throw new AppError('INVALID_REQUEST', { reason: 'lookup-entity-not-taken' });
       const mask = request.mask === true;
       // a subject the person may not read, one outside the investigation's source and one that does not exist are one answer: the reader says NOT_FOUND for all three

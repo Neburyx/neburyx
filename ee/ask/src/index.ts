@@ -54,6 +54,7 @@ import { OVERVIEW_AUDIT_ACTION, OVERVIEW_PROMPT_ID, OVERVIEW_PROMPT_VERSION } fr
 import { createAssistantTurnRoute } from './assistant/turn-route.js';
 import { textBudgetOf } from './assistant/thread-text-context.js';
 import { withheldDescriptionWarnings } from './assistant/description-warnings.js';
+import { overPermittedFolder } from './assistant/permitted-folder.js';
 
 /** @public Used by the audited-call integration test of `services/api`, which needs the real audit sink of the application and a real Postgres, so it cannot go through `createEnterpriseExtension()`. */
 export { AuditUnavailableError, createAuditedModelCall } from '@neburyx/ee-ai-runtime';
@@ -186,15 +187,15 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   const refusals = createRefusalRecorder({ durable: () => durableAudit, logger: () => logger });
   let folder: AskFolder | undefined;
   /** The instructions of a summary for a source: the prompt and the typology of the operator's file or else of the source's own Ask folder. */
-  let instructions: ((sourceId: string) => SummaryInstructions) | undefined;
+  let instructions: ((sourceId: string, hiddenNames?: readonly string[]) => SummaryInstructions) | undefined;
   let summarySettings: SummarySettings | undefined;
   let assistantSettings: AssistantSettings | undefined;
   let agentRunSettings: RunSettings | undefined;
   let sourceBudgets: ConfigureContext['budgets'];
   let assistantInstructions: AssistantInstructions | undefined;
-  let viewInstructions: ((sourceId: string) => ViewInstructions) | undefined;
+  let viewInstructions: ((sourceId: string, hiddenNames?: readonly string[]) => ViewInstructions) | undefined;
   let overviewInstructions: OverviewInstructions | undefined;
-  let typologyLines: (sourceId: string) => readonly string[] = () => [];
+  let typologyLines: (sourceId: string, hiddenNames?: readonly string[]) => readonly string[] = () => [];
   let tokenKeys: TokenKeys | undefined;
   let summaryRuns: SummaryRunStore | undefined;
   let assistantRuns: AssistantRunStore | undefined;
@@ -235,7 +236,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   const assistantViewAnswer = (): ReturnType<typeof createViewAnswer> | undefined => {
     const model = assistantModelOf();
     const settings = assistantSettings;
-    return !features.assistant || model === undefined || settings === undefined || viewInstructions === undefined ? undefined : createViewAnswer({ model, instructions: (sourceId) => viewInstructions?.(sourceId), checks, settings: () => ({ model: settings.model, maxInputTokens: settings.maxInputTokens, maxCalls: settings.maxCalls, timeoutMs: settings.timeoutMs, totalTimeoutMs: settings.totalTimeoutMs }), ...(options.now === undefined ? {} : { now: options.now }) });
+    return !features.assistant || model === undefined || settings === undefined || viewInstructions === undefined ? undefined : createViewAnswer({ model, instructions: (sourceId, hiddenNames) => viewInstructions?.(sourceId, hiddenNames), checks, settings: () => ({ model: settings.model, maxInputTokens: settings.maxInputTokens, maxCalls: settings.maxCalls, timeoutMs: settings.timeoutMs, totalTimeoutMs: settings.totalTimeoutMs }), ...(options.now === undefined ? {} : { now: options.now }) });
   };
   /** The view's own path under the overview's prompt, for what a refusal of a verdict shows beside its fixed sentence. */
   const assistantOverview = (): ReturnType<typeof createViewAnswer> | undefined => {
@@ -256,7 +257,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     return createAgentTurn({
       model: (context, trace) => createAuditedChatModel({ configuration: own, env: environment, ...(options.modelBaseUrl === undefined ? {} : { baseUrl: options.modelBaseUrl }), audit: adapter, hook: { context, promptId: AGENT_PROMPT_ID, promptVersion: AGENT_PROMPT_VERSION, modelRef: own.model, ...(trace === undefined ? {} : { trace }) } }),
       modelRef: () => own.model,
-      instructions: (sourceId) => viewInstructions?.(sourceId),
+      instructions: (sourceId, hiddenNames) => viewInstructions?.(sourceId, hiddenNames),
       settings: (sourceId) => {
         const maxPage = sourceBudgets?.[sourceId]?.maxPage;
         const rows = maxPage === undefined ? settings.maxRows : rowsAllowed(settings, maxPage);
@@ -278,8 +279,8 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   /** The extension is loaded for the evidence packs alone (no provider feature wants it, the agent is not wanted): it has nothing to serve, so it mounts no route and opens no store (it may be loaded for another extension's sake, such as the evidence packs). */
   const quiet = (): boolean => evidenceOnly;
   const guarded = [
-    guardAiRouteGroup({ routes: [createAssistantThreadRoute({ threads: () => assistantThreads, limit: () => assistantSettings?.threadReadTurns ?? THREAD_READ_TURNS_DEFAULT, logger: () => logger, durable: () => durableAudit }), createAssistantThreadClearRoute({ threads: () => assistantThreads, logger: () => logger }), createAssistantThreadListRoute({ threads: () => assistantThreads, logger: () => logger, durable: () => durableAudit }), createAssistantThreadLookupRoute({ threads: () => assistantThreads, logger: () => logger }), createScreeningRoute({ store: () => screenings }), createAssistantTurnRoute({ screeningVariant: (id) => screenings.variantOf(id), router: assistantRouter, agentTurn: assistantAgentTurn, totalTimeoutMs: () => assistantSettings?.totalTimeoutMs, contextTurns: () => assistantSettings?.contextTurns, contextTextTokens: () => (assistantSettings?.contextText === true ? textBudgetOf(assistantSettings.maxInputTokens) : undefined), typology: (sourceId) => typologyLines(sourceId), notesMaxRefs: () => summarySettings?.maxElements ?? SUMMARY_DEFAULTS.maxElements, summaryKeys: () => (features.summary ? tokenKeys : undefined), viewAnswer: assistantViewAnswer, overview: assistantOverview, runs: () => assistantRuns, runSettings: () => assistantSettings, threads: () => assistantThreads, pending: () => assistantPending, records: () => recordQueue, durable: () => durableAudit, refusals, maxMessageWords: () => assistantSettings?.maxMessageWords, folder: () => folder, logger: () => logger, ...(options.now === undefined ? {} : { now: options.now }) })] }, () => features.assistant),
-    guardAiRouteGroup({ routes: [createAskQuestionRoute({ folder: () => folder, runs: () => runs, logger: () => logger, durable: () => durableAudit, refusals }), createAskContinueRoute({ folder: () => folder, runs: () => runs, logger: () => logger, durable: () => durableAudit, refusals })] }, () => features.ask),
+    guardAiRouteGroup({ routes: [createAssistantThreadRoute({ threads: () => assistantThreads, limit: () => assistantSettings?.threadReadTurns ?? THREAD_READ_TURNS_DEFAULT, logger: () => logger, durable: () => durableAudit }), createAssistantThreadClearRoute({ threads: () => assistantThreads, logger: () => logger }), createAssistantThreadListRoute({ threads: () => assistantThreads, logger: () => logger, durable: () => durableAudit }), createAssistantThreadLookupRoute({ threads: () => assistantThreads, logger: () => logger }), createScreeningRoute({ store: () => screenings }), overPermittedFolder(() => folder, (permittedFolder) => createAssistantTurnRoute({ screeningVariant: (id) => screenings.variantOf(id), router: assistantRouter, agentTurn: assistantAgentTurn, totalTimeoutMs: () => assistantSettings?.totalTimeoutMs, contextTurns: () => assistantSettings?.contextTurns, contextTextTokens: () => (assistantSettings?.contextText === true ? textBudgetOf(assistantSettings.maxInputTokens) : undefined), typology: (sourceId, hiddenNames) => typologyLines(sourceId, hiddenNames), notesMaxRefs: () => summarySettings?.maxElements ?? SUMMARY_DEFAULTS.maxElements, summaryKeys: () => (features.summary ? tokenKeys : undefined), viewAnswer: assistantViewAnswer, overview: assistantOverview, runs: () => assistantRuns, runSettings: () => assistantSettings, threads: () => assistantThreads, pending: () => assistantPending, records: () => recordQueue, durable: () => durableAudit, refusals, maxMessageWords: () => assistantSettings?.maxMessageWords, folder: permittedFolder, logger: () => logger, ...(options.now === undefined ? {} : { now: options.now }) }))] }, () => features.assistant),
+    guardAiRouteGroup({ routes: [overPermittedFolder(() => folder, (permittedFolder) => createAskQuestionRoute({ folder: permittedFolder, runs: () => runs, logger: () => logger, durable: () => durableAudit, refusals })), overPermittedFolder(() => folder, (permittedFolder) => createAskContinueRoute({ folder: permittedFolder, runs: () => runs, logger: () => logger, durable: () => durableAudit, refusals }))] }, () => features.ask),
     guardAiRouteGroup(
       { routes: [createSummaryRoute({ refusals }), createCopyToNotesRoute({ tokenKeys: () => tokenKeys, durable: () => durableAudit }), createReadAiNotesRoute({ maxRefs: () => summarySettings?.maxElements ?? SUMMARY_DEFAULTS.maxElements, durable: () => durableAudit })] },
       () => features.summary,
@@ -353,7 +354,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       if (features.assistant) warnings.push(...withheldDescriptionWarnings(context.typeDescriptions));
       let readSettings: SummarySettings | undefined;
       let readKeys: TokenKeys | undefined;
-      let readInstructions: ((sourceId: string) => SummaryInstructions) | undefined;
+      let readInstructions: ((sourceId: string, hiddenNames?: readonly string[]) => SummaryInstructions) | undefined;
       if (features.summary) {
         const settings = readSummarySettings(env);
         if (!settings.ok) return refuse(settings.problems);
@@ -363,14 +364,14 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
         if (!summary.ok) return refuse(summary.problems);
         readSettings = settings.settings;
         readKeys = keys.keys;
-        readInstructions = (sourceId) => summary.instructionsFor(loadedFolder?.source(sourceId)?.typology?.text ?? '');
+        readInstructions = (sourceId, hiddenNames) => summary.instructionsFor(loadedFolder?.source(sourceId)?.typology?.text ?? '', hiddenNames);
       }
       assistantSettings = assistant?.ok === true ? assistant.settings : undefined;
       agentRunSettings = runSettings?.ok === true ? runSettings.settings : undefined;
       assistantInstructions = assistantPrompt?.ok === true ? assistantPrompt.instructions : undefined;
-      viewInstructions = viewPrompt?.ok === true ? (sourceId) => viewPrompt.instructionsFor(loadedFolder?.source(sourceId)?.typology?.text ?? '') : undefined;
+      viewInstructions = viewPrompt?.ok === true ? (sourceId, hiddenNames) => viewPrompt.instructionsFor(loadedFolder?.source(sourceId)?.typology?.text ?? '', hiddenNames) : undefined;
       overviewInstructions = overviewPrompt?.ok === true ? overviewPrompt.instructions : undefined;
-      typologyLines = viewPrompt?.ok === true ? (sourceId) => viewPrompt.typologyFor(loadedFolder?.source(sourceId)?.typology?.text ?? '') : () => [];
+      typologyLines = viewPrompt?.ok === true ? (sourceId, hiddenNames) => viewPrompt.typologyFor(loadedFolder?.source(sourceId)?.typology?.text ?? '', hiddenNames) : () => [];
       folder = loadedFolder;
       instructions = readInstructions;
       summarySettings = readSettings;

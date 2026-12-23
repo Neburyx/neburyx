@@ -8,6 +8,7 @@ import { makeToken } from '../reference/token.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { AuditEvent } from '../seams/seams.js';
 import { memoryAppStore } from '../testing/app-store.js';
+import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { createSourceLinkService } from './source-link-service.js';
 
@@ -30,20 +31,21 @@ function noEdgeRead(): never {
   throw new Error('no edge read here');
 }
 
-async function open(node: GraphNode, mask = false, value = 'ID-1') {
+async function open(node: GraphNode, mask = false, value = 'ID-1', hidden: readonly string[] = []) {
   const events: AuditEvent[] = [];
+  const reads: unknown[] = [];
   const defaults = communitySeams();
+  const principal = (await memoryAppStore().localPrincipal());
   const service = createSourceLinkService({
-    access: createSourceAccess({ mapping, seams: defaults, logger: { warn: () => undefined } }),
-    entities: { read: () => Promise.resolve(node) },
+    access: createSourceAccess({ mapping, seams: { ...defaults, policy: restrictingPolicy({ [principal.id]: { entityTypes: hidden } }) }, declaredTypesOf: () => ({ entityTypes: new Set(['person']), relationshipTypes: new Set<string>() }), logger: { warn: () => undefined } }),
+    entities: { read: () => (reads.push(1), Promise.resolve(node)) },
     edges: { read: noEdgeRead },
     audit: { record: (event) => Promise.resolve(void events.push(event)) },
     references: keys,
     logger: { warn: () => undefined },
   });
-  const principal = (await memoryAppStore().localPrincipal());
   const token = makeToken(keys, { sourceId: 'demo', entityType: 'person' }, value);
-  return { events, result: service.open({ traceId: 'tr-1', principal, link: { form: 'entity', ref: { sourceId: 'demo', entityType: 'person', stableId: token } }, mask, headers: {} }) };
+  return { events, reads, result: service.open({ traceId: 'tr-1', principal, link: { form: 'entity', ref: { sourceId: 'demo', entityType: 'person', stableId: token } }, mask, headers: {} }) };
 }
 
 describe('the source link of a keyed type', () => {
@@ -52,6 +54,14 @@ describe('the source link of a keyed type', () => {
     const { result, events } = await open(nodeWith(token, false));
     expect(await result).toBe('https://records.example.test/p/ID-1');
     expect(events.map((event) => event.result)).toEqual(['success']);
+  });
+
+  it('refuses the link of a type that is hidden from the person as one the view does not declare, and reads nothing', async () => {
+    const token = makeToken(keys, { sourceId: 'demo', entityType: 'person' }, 'ID-1');
+    const { result, events, reads } = await open(nodeWith(token, false), false, 'ID-1', ['person']);
+    await expect(result).rejects.toEqual(new AppError('NOT_FOUND'));
+    expect(events.map((event) => event.result)).toEqual(['refused']);
+    expect(reads).toEqual([]);
   });
 
   it('refuses with NOT_FOUND, and audits refused, when the gate returned the stable ID masked although the request was not masked', async () => {

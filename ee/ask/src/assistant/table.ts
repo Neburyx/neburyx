@@ -1,5 +1,6 @@
 import type { AssembledText } from '../case-summary/assemble.js';
-import { judgedWithCuts } from '../case-summary/judge.js';
+import { judgedWithCuts, type CutAwareText } from '../case-summary/judge.js';
+import { holdsName } from '../case-summary/withheld-names.js';
 import { descriptionHoldsVerdict, type CheckedText, type CheckRunner, type HeavyCheck, type JudgeInput, type Judged, type RejectedSentence } from '@neburyx-kit/grounded-answers';
 import { pluralOf, tableRowsPhrase, ASSISTANT_TABLE_CELL_MAX, ASSISTANT_TABLE_CITES_MAX, ASSISTANT_TABLE_COLUMNS_MAX, ASSISTANT_TABLE_LABEL_MAX, type SummarySentence, type TypeDescriptions } from '@neburyx/contracts';
 
@@ -98,11 +99,11 @@ const isLabelWord = (word: string, known: ReadonlySet<string>): boolean => FIXED
  * words occurs anywhere in what the turn sent of the source, the thread and the person (`alsoSent`: the message, its context and every result of a read, beside the lines of `text`), so that no value is repeated.
  * Undefined when every label holds.
  */
-export function refusedLabelNote(columns: readonly string[], text: string, alsoSent: readonly string[]): string | undefined {
+export function refusedLabelNote(columns: readonly string[], text: string, alsoSent: readonly string[], withheld?: readonly string[]): string | undefined {
   if (labelsHold(columns, text)) return undefined;
   const known = labelWordsOf(text);
   const sent = [text, ...alsoSent].join('\n').toLowerCase();
-  const named = columns.filter((label) => !labelsHold([label], text) && isPlainLabel(label) && wordsOfLabel(label).filter((word) => !isLabelWord(word, known)).every((word) => !sent.includes(word)));
+  const named = columns.filter((label) => !labelsHold([label], text) && !holdsName(label, withheld) && isPlainLabel(label) && wordsOfLabel(label).filter((word) => !isLabelWord(word, known)).every((word) => !sent.includes(word)));
   return `A column label was refused${named.length === 0 ? '' : `: ${named.map((label) => JSON.stringify(label)).join(', ')}`}. A column label is words of the property names and types in the lines, or of these words: ${OFFERED_LABEL_WORDS.join(', ')}.`;
 }
 
@@ -126,13 +127,14 @@ export async function judgeTableRows(input: {
   readonly columns: readonly string[] | undefined;
   readonly checks: CheckRunner;
   readonly judge: HeavyCheck<JudgeInput, Judged>;
-  readonly text: CheckedText;
+  readonly text: CutAwareText;
   readonly timeoutMs: number;
   readonly signal: AbortSignal;
   readonly drop: (row: SummarySentence) => boolean;
 }): Promise<JudgedRows> {
-  const none: JudgedRows = { kept: [], removed: input.rows.length, rejected: input.rows.map((row) => ({ text: row.text, reason: 'label' as const })), verdictFound: false, keysStripped: 0, keysRemoved: 0, positions: [] };
-  if (input.columns !== undefined && !labelsHold(input.columns, input.text.text)) return none;
+  const { withheld } = input.text;
+  const none: JudgedRows = { kept: [], removed: input.rows.length, rejected: input.rows.filter((row) => !holdsName(row.text, withheld)).map((row) => ({ text: row.text, reason: 'label' as const })), verdictFound: false, keysStripped: 0, keysRemoved: 0, positions: [] };
+  if (input.columns !== undefined && (!labelsHold(input.columns, input.text.text) || input.columns.some((label) => holdsName(label, withheld)))) return none;
   const runs = await Promise.all(input.rows.map((row) => (input.drop(row) ? undefined : input.checks.run(input.judge, { sentences: [row], text: input.text, tableRows: true }, { timeoutMs: input.timeoutMs, signal: input.signal }).then((outcome) => judgedWithCuts(outcome, input.text, { tableRows: true })))));
   const kept: Judged['kept'][number][] = [];
   const positions: number[] = [];
@@ -153,6 +155,11 @@ export async function judgeTableRows(input: {
     verdictFound ||= run.value.verdictFound;
     keysStripped += run.value.keysStripped;
     keysRemoved += run.value.keysRemoved;
+    // a row that names a hidden type goes as any row does, and is not repeated to the model
+    if (holdsName(row.text, withheld)) {
+      removed += 1;
+      continue;
+    }
     const [held] = run.value.kept;
     if (held !== undefined && held.text === row.text && held.cites.join() === row.cites.join()) {
       kept.push(row);

@@ -25,7 +25,7 @@ const input = (overrides: Partial<CaseSummaryInput['reading']> = {}): CaseSummar
   reading: { nodes: [node], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0, ...overrides },
 });
 
-function summarizerWith(replies: readonly string[], overrides: Partial<SummarySettings> = {}, store = createMemorySummaryRunStore()) {
+function summarizerWith(replies: readonly string[], overrides: Partial<SummarySettings> = {}, store = createMemorySummaryRunStore(), instructionsOf: Parameters<typeof createCaseSummarizer>[0]['instructions'] = instructions) {
   const requests: ModelRequest[] = [];
   const events: AuditEvent[] = [];
   let index = 0;
@@ -37,7 +37,7 @@ function summarizerWith(replies: readonly string[], overrides: Partial<SummarySe
   };
   const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async (event) => void events.push(event) } });
   const used = { ...settings, ...overrides };
-  const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings: used, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
+  const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings: used, instructions: instructionsOf, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
   return { summarizer, requests, events, store };
 }
 
@@ -58,6 +58,37 @@ describe('the case summarizer', () => {
     });
     expect(requests[0]?.instructions).toBe(instructions.text);
     expect(requests[0]?.values).toContain('n1 | "widget" | title: "Ana Silva"');
+  });
+
+  it('removes a sentence that names a hidden type, as it removes an unsupported one', async () => {
+    const reply = JSON.stringify({ sentences: [{ text: 'A fixed sentence.', cites: ['n1'] }, { text: 'A second fixed gizmo sentence.', cites: ['n1'] }] });
+    const drafted = (hiddenNames?: readonly string[]) => summarizerWith([reply]).summarizer.summarize({ ...input(), ...(hiddenNames === undefined ? {} : { hiddenNames }) }, new AbortController().signal);
+    expect(await drafted()).toMatchObject({ status: 'ok', sentences: [{ text: 'A fixed sentence.' }, { text: 'A second fixed gizmo sentence.' }], removedCount: 0 });
+    expect(await drafted(['Gizmo'])).toMatchObject({ status: 'partial', sentences: [{ text: 'A fixed sentence.' }], removedCount: 1 });
+    // a name the person sees, here as the type of an element, is no reason to remove anything
+    expect(await drafted(['widget'])).toMatchObject({ status: 'ok', removedCount: 0 });
+    // the instructions are text the product adds: a name only they hold is removed
+    const added = JSON.stringify({ sentences: [{ text: 'A fixed sentence.', cites: ['n1'] }, { text: 'A second fixed typology sentence.', cites: ['n1'] }] });
+    expect(await summarizerWith([added]).summarizer.summarize({ ...input(), hiddenNames: ['typology'] }, new AbortController().signal)).toMatchObject({ status: 'partial', removedCount: 1 });
+    // the names are for the check alone: no request to the model holds them
+    const { summarizer, requests } = summarizerWith([reply]);
+    await summarizer.summarize({ ...input(), hiddenNames: ['Contraption'] }, new AbortController().signal);
+    expect(JSON.stringify(requests)).not.toContain('Contraption');
+  });
+
+  it('keeps a sentence that uses the name the mapping shows for the type of an element it read', async () => {
+    const reply = JSON.stringify({ sentences: [{ text: 'A fixed sentence.', cites: ['n1'] }, { text: 'A second fixed gizmo sentence.', cites: ['n1'] }] });
+    const typeDescriptions = { entityTypes: [{ type: 'widget', label: 'Widget', displayName: 'Gizmo' }], relationshipTypes: [] };
+    const answer = await summarizerWith([reply]).summarizer.summarize({ ...input(), hiddenNames: ['gizmo'], typeDescriptions }, new AbortController().signal);
+    expect(answer).toMatchObject({ status: 'ok', removedCount: 0 });
+  });
+
+  it('asks for the instructions of the source without what is hidden from the person', async () => {
+    const asked: (readonly string[] | undefined)[] = [];
+    const { summarizer } = summarizerWith([GOOD], {}, createMemorySummaryRunStore(), (_sourceId, hiddenNames) => (asked.push(hiddenNames), instructions));
+    await summarizer.summarize({ ...input(), hiddenNames: ['gizmo'] }, new AbortController().signal);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((names) => names?.join() === 'gizmo')).toBe(true);
   });
 
   it('sends the same text in a repeated call as in the first, apart from the fixed note', async () => {

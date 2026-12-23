@@ -1,6 +1,6 @@
 import { shownTitleOf } from '../../cut/cut-label.js';
 import { useEffect, useId, useMemo, useRef, useState, type MutableRefObject } from 'react';
-import type { GraphNode, ListedPattern, PatternDefinition, SavedPattern, SourceProfile } from '@neburyx/contracts';
+import type { GraphNode, PatternDefinition, SavedPattern, SourceProfile } from '@neburyx/contracts';
 import type { ApiClient } from '../../api/client.js';
 import { usePatternRoleWhenProvided } from '../../shell/shell-data.js';
 import { useClientState, useLoadedGraph, useVisibleGraph } from '../../state/context.js';
@@ -11,6 +11,7 @@ import { useEvidenceHandle } from '../evidence-handle.js';
 import { RunFailure } from '../run-failure.js';
 import { SavePatternDialog, type SaveMode } from '../saved/save-dialog.js';
 import { SAVED_COPY } from '../saved/saved-copy.js';
+import type { ReadablePattern } from '../saved/saved-model.js';
 import { savedRunRequest } from '../saved/saved-run-store.js';
 import type { Notice } from '../saved/use-row-actions.js';
 import { PATTERNS_COPY } from '../copy.js';
@@ -43,7 +44,7 @@ export interface RunFlowProps {
   readonly profile: SourceProfile;
   readonly definition: PatternDefinition;
   /** The saved pattern opened for a change, whole, so that a save can name its id and version. */
-  readonly editing: ListedPattern | undefined;
+  readonly editing: ReadablePattern | undefined;
   /** Whether the draft of a change differs from the pattern as saved, which the heading says. */
   readonly changed?: boolean;
   /** Back to the editor, to the same draft. */
@@ -65,7 +66,7 @@ export interface RunFlowProps {
 
 /** What the run view of a saved pattern is given besides the screens of a built one. */
 interface SavedRun {
-  readonly item: ListedPattern;
+  readonly item: ReadablePattern;
   readonly onBack: () => void;
   /** The list is out of date: the pattern is gone or cannot run any more. */
   readonly onStale: () => void;

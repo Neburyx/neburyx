@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { firstSource, load, baseSource } from '../testing/mapping.js';
-import { mappingSummaryOf } from './summary.js';
+import { mappingSummaryOf } from './mapping-summary.js';
 
 describe('the mapping summary and keyed types', () => {
   it('counts the entity types whose stable ID is also personal data, and says nothing when there is none', () => {

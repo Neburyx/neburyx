@@ -314,8 +314,8 @@ export interface ApiClient {
   createExport(investigationId: string, request: ExportRequest, key: string, signal?: AbortSignal): Promise<ApiResult<CreateExportResponse>>;
   /** Asks the server to capture an evidence pack of the references given; `key` is the idempotency key, the same text for a retry of the same attempt. */
   createEvidencePack(investigationId: string, request: EvidencePackCaptureRequest, key: string, signal?: AbortSignal): Promise<ApiResult<EvidencePackCreated>>;
-  /** The outside lookup destinations the operator authorized, and whether any is configured. */
-  lookupDestinations(signal?: AbortSignal): Promise<ApiResult<LookupDestinationsResponse>>;
+  /** The outside lookup destinations the operator authorized, as the caller's view of one source allows, and whether any is configured. */
+  lookupDestinations(sourceId: string, signal?: AbortSignal): Promise<ApiResult<LookupDestinationsResponse>>;
   /** Prepares one outside lookup: what would be sent and where, with the approval that lets one confirmation send exactly that. Nothing leaves. */
   lookupPrepare(request: LookupPrepareRequest, signal?: AbortSignal): Promise<ApiResult<LookupPrepareResponse>>;
   /** Sends one prepared lookup after the person confirmed it. The approval is used up once the server has claimed it, which a refusal before that (running, changed, expired) does not do. */
@@ -928,7 +928,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
       return result.ok && 'status' in result.value && result.value.status !== 'ready' ? failed('SCHEMA_MISMATCH') : result;
     },
     createEvidencePack: (investigationId, body, key, signal) => request(fetcher, `/v1/investigations/${encodeURIComponent(investigationId)}/evidence-packs`, evidencePackCreatedSchema, signal, 'POST', body, { headers: { 'idempotency-key': key } }),
-    lookupDestinations: (signal) => request(fetcher, '/v1/lookup/destinations', lookupDestinationsResponseSchema, signal),
+    lookupDestinations: (sourceId, signal) => request(fetcher, `/v1/lookup/destinations?sourceId=${encodeURIComponent(sourceId)}`, lookupDestinationsResponseSchema, signal),
     lookupPrepare: (body, signal) => request(fetcher, '/v1/lookup/prepare', lookupPrepareResponseSchema, signal, 'POST', body),
     lookupSend: (approvalToken, mask, signal, sourceId) => request(fetcher, '/v1/lookup/send', lookupSendResponseSchema, signal, 'POST', { approvalToken, mask }, sourceId === undefined ? {} : { revealSource: sourceId }),
     lookupDeny: (approvalToken, signal) => request(fetcher, '/v1/lookup/deny', lookupDenyResponseSchema, signal, 'POST', { approvalToken }),

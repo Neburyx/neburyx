@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { failure } from '../patterns-kit.js';
 import { source } from '../../test-utils.js';
 import { libraryPage, listed, page, settle, tab, tableRows } from './library-kit.js';
+import { withheld } from '../patterns-kit.js';
 
 afterEach(() => {
   cleanup();
@@ -197,5 +198,17 @@ describe('the source of the page', () => {
     await userEvent.tab();
     await userEvent.tab();
     expect(screen.getAllByRole('combobox', { name: 'Source' }).some((entry) => entry === document.activeElement)).toBe(true);
+  });
+});
+
+describe('a pattern that names something the person may no longer be told', () => {
+  it('is a row with its name, no pattern or parameters, Run off and only Delete in its menu', async () => {
+    await libraryPage({ patterns: { listPatterns: async () => page([withheld('0192f000-0000-7000-8000-000000000009', 'Old vault chain')]) } });
+    const row = within(screen.getByRole('row', { name: /Old vault chain/ }));
+    expect(row.getByRole('button', { name: 'Run Old vault chain' })).toHaveProperty('disabled', true);
+    expect(row.getByText('Only me')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    await userEvent.click(row.getByRole('button', { name: 'More: Old vault chain' }));
+    expect(within(screen.getByRole('menu', { name: 'Old vault chain' })).getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(['Delete']);
   });
 });

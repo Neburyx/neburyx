@@ -1,3 +1,4 @@
+import type { HiddenTypes } from '@neburyx/contracts';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,4 +22,10 @@ export function makeAskFolder(sourceIds: readonly string[], intents: unknown = T
 
 export function removeAskFolders(): void {
   for (const path of made.splice(0)) rmSync(path, { recursive: true, force: true });
+}
+
+/** What is hidden from a person, over the types the test folders name: the view holds every one of them that is not hidden. */
+export function hiddenBeside(hidden: Omit<HiddenTypes, 'shown'>): HiddenTypes {
+  const kept = (all: readonly string[], gone: readonly string[]): readonly string[] => all.filter((name) => !gone.includes(name));
+  return { ...hidden, shown: { entityTypes: kept(['widget', 'gadget', 'maker', 'shape', 'gizmo'], hidden.entityTypes), relationshipTypes: kept(['USES_SHAPE', 'OWNS'], hidden.relationshipTypes), derivedRules: [] } };
 }
