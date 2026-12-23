@@ -6,6 +6,7 @@ export function GettingStarted() {
       <ol>
         {STEPS_COPY.steps.map((step) => (
           <li key={step.title}>
+            <span className={`icon ${step.icon}`} aria-hidden="true" />
             <h3>{step.title}</h3>
             <p>{step.text}</p>
           </li>

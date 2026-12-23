@@ -21,7 +21,7 @@ export function FirstRunPage() {
     <section className="first-run">
       <PageHeading title={FIRST_RUN_COPY.title} description={subtitle} source={null} {...(noSignIn ? { tag: FIRST_RUN_COPY.tag } : {})} />
       <div className="first-run-body">
-        <EmptyState title={FIRST_RUN_COPY.emptyTitle} sentence={demoCases.length > 0 ? FIRST_RUN_COPY.sentenceWithDemo : searchOnly ? FIRST_RUN_COPY.sentenceWithSearch : FIRST_RUN_COPY.sentenceWithoutDemo} icon>
+        <EmptyState title={FIRST_RUN_COPY.emptyTitle} sentence={demoCases.length > 0 ? FIRST_RUN_COPY.sentenceWithDemo : searchOnly ? FIRST_RUN_COPY.sentenceWithSearch : FIRST_RUN_COPY.sentenceWithoutDemo} icon="icon-folder-search">
           {demoCases.map((entry) => (
             <OpenDemoCase key={entry.sourceId} entry={entry} label={FIRST_RUN_COPY.openDemoCase} offered={demoCases.length} className="primary" icon={<span className="icon icon-investigations" aria-hidden="true" />} />
           ))}

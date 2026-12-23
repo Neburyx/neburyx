@@ -218,6 +218,24 @@
   gap: var(--space-12);
 }
 
+.getting-started .icon {
+  width: var(--space-20);
+  height: var(--space-20);
+  background: var(--color-accent);
+}
+
+.icon-folder-search {
+  --icon: url('../assets/lucide/folder-search.svg');
+}
+
+.icon-file-code {
+  --icon: url('../assets/lucide/file-code-2.svg');
+}
+
+.icon-git-fork {
+  --icon: url('../assets/lucide/git-fork.svg');
+}
+
 .getting-started h3 {
   margin: 0;
   font-size: var(--font-size-body);

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -37,6 +37,16 @@ describe('the first run page as its frame draws it', () => {
     const button = bodyOf('.setup-command button.secondary');
     for (const declaration of ['width: var(--space-24);', 'height: var(--space-24);', 'border: 0;', 'background: transparent;']) expect(button).toContain(declaration);
     expect(bodyOf('.setup-command .icon')).toContain('width: var(--space-16);');
+  });
+
+  it('takes the frame’s icons from the bundled Lucide files, which the notices list, and draws the steps’ at 20 px in the accent colour', () => {
+    const notices = readFileSync(join(import.meta.dirname, '../../../../THIRD-PARTY-NOTICES.md'), 'utf8');
+    for (const [icon, file] of [['folder-search', 'folder-search'], ['file-code', 'file-code-2'], ['git-fork', 'git-fork']] as const) {
+      expect(bodyOf(`.icon-${icon}`)).toContain(`--icon: url('../assets/lucide/${file}.svg');`);
+      expect(existsSync(join(import.meta.dirname, '../assets/lucide', `${file}.svg`)), file).toBe(true);
+      expect(notices).toContain(` ${file},`);
+    }
+    for (const declaration of ['width: var(--space-20);', 'height: var(--space-20);', 'background: var(--color-accent);']) expect(bodyOf('.getting-started .icon')).toContain(declaration);
   });
 
   it('changes the shared heading, tag and empty state on this page only', () => {

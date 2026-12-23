@@ -66,6 +66,14 @@ describe('the First run page with one demo source', () => {
     ]);
   });
 
+  it('draws the frame’s icon in the tile and above each step, hidden from their names', async () => {
+    show([demo('source-a')]);
+    const region = await emptyState();
+    expect(region.querySelector('.empty-state-icon[aria-hidden="true"] .icon-folder-search')).toBeTruthy();
+    const steps = within(screen.getByRole('region', { name: 'Getting started' })).getAllByRole('listitem');
+    expect(steps.map((step) => step.querySelector('.icon[aria-hidden="true"]')?.className)).toEqual(['icon icon-file-code', 'icon icon-search', 'icon icon-git-fork']);
+  });
+
   it('opens the install guide in a new tab from Connect your Neo4j: a link without the opener or query data, and the focus does not move to the setup note', async () => {
     const { view, calls } = show([demo('source-a')]);
     const user = userEvent.setup();
