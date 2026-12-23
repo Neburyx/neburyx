@@ -6,7 +6,7 @@ import type { SessionLoss } from './session-guard.js';
 const VERIFY = '/v1/auth/links/verify';
 const PROOF_HEADER = 'x-neburyx-proof';
 const LINK = { sourceId: 'source-a', entityType: 'kind-a', stableId: 'A-1', expires: '1', signature: 'a'.repeat(43) };
-const me = { principal: { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Ada', role: 'investigator' }, capabilities: ['explore'], edition: 'enterprise', identityMode: 'sso', sources: [{ sourceId: 'source-a', viewSensitive: true, maskedByPolicy: false, synthetic: true }] };
+const me = { principal: { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Ada', role: 'investigator' }, capabilities: ['explore'], edition: 'enterprise', identityMode: 'sso', sources: [{ sourceId: 'source-a', viewSensitive: true, maskedByPolicy: false, synthetic: true, canReveal: false }] };
 const unauthenticated = () => new Response(JSON.stringify({ error: { code: 'UNAUTHENTICATED', message: ERROR_TABLE.UNAUTHENTICATED.message, retryable: false, traceId: 't' } }), { status: 401 });
 
 /** A client of a page where people sign in, over a transport whose `/v1/me` answers when the test says so. */
