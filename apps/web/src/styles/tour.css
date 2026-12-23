@@ -50,6 +50,11 @@
   color: var(--color-text-muted);
 }
 
+.tour-body[role='alert'] {
+  color: var(--color-danger);
+  font-family: var(--font-family);
+}
+
 .tour-foot {
   display: flex;
   align-items: center;

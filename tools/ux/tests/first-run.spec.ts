@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { lookOf, tokenColour, tokenLength, focusWidth } from './support/controls.ts';
 import { canvasOf } from './support/workspace.ts';
 
@@ -31,7 +31,74 @@ function requests(page: Page): string[] {
   return seen;
 }
 
+/** Holds the open that the demo button asks for, and then answers that there is no such entity. */
+async function heldOpen(page: Page): Promise<() => Promise<void>> {
+  const held: Route[] = [];
+  await page.route((url) => url.pathname === '/v1/investigations', (route) => (route.request().method() === 'POST' ? void held.push(route) : route.fallback()));
+  return async () => {
+    await expect.poll(() => held.length).toBe(1);
+    await held[0]?.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Not found.', retryable: false, traceId: 'ux' } }) });
+  };
+}
+
+async function boxOf(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  const box = await locator.boundingBox();
+  if (box === null) throw new Error('the element has a box');
+  return box;
+}
+
+/** The line a demo open says is in the interface font, under each action, and moves none of them. */
+async function expectUnderTheActions(page: Page, line: Locator, actions: readonly Locator[], before: readonly unknown[]): Promise<void> {
+  await expect(line).toBeInViewport({ ratio: 1 });
+  expect(await Promise.all(actions.map(boxOf))).toEqual(before);
+  const top = (await boxOf(line)).y;
+  for (const action of actions) {
+    const box = await boxOf(action);
+    expect(top).toBeGreaterThanOrEqual(box.y + box.height);
+  }
+  expect(await lookOf(line, ['font-family'])).toEqual(await lookOf(page.locator('body'), ['font-family']));
+}
+
 test.describe('First run in a browser', () => {
+  test('says under its two actions that the demo case is opening and why it failed, without moving either', async ({ page }) => {
+    await page.goto('/');
+    const actions = [page.getByRole('button', { name: 'Open demo case' }), page.getByRole('link', { name: 'Connect your Neo4j' })] as const;
+    const setup = page.getByRole('region', { name: 'Source setup' });
+    await expect(actions[1]).toBeVisible();
+    await expect(setup).toBeVisible();
+    const before = await Promise.all(actions.map(boxOf));
+    expect(before[1]?.y).toBe(before[0]?.y);
+    const next = await boxOf(setup);
+    const fail = await heldOpen(page);
+    await actions[0].click();
+    const opening = main(page).getByRole('status').filter({ hasText: 'Opening the demo case' });
+    await expectUnderTheActions(page, opening, actions, before);
+    await fail();
+    const failure = main(page).getByRole('alert');
+    await expectUnderTheActions(page, failure, actions, before);
+    expect(await boxOf(setup)).toEqual(next);
+    const line = await boxOf(failure);
+    expect(line.y + line.height).toBeLessThanOrEqual(next.y);
+    expect(await lookOf(failure, ['color'])).toEqual({ color: await tokenColour(page, '--color-danger') });
+  });
+
+  test('says the same under the actions of Home', async ({ page }) => {
+    await startFresh(page, { 'claims-demo': { synthetic: false }, 'banking-demo': { demoCase: DEMO_CASE } });
+    await page.goto('/');
+    const actions = [page.getByRole('button', { name: 'Open a deep link' }), page.getByRole('button', { name: 'Open the demo case' })] as const;
+    await expect(actions[1]).toBeVisible();
+    // the rest of Home is in before the places are compared
+    await expect(page.getByRole('region', { name: 'Source health' })).toBeVisible();
+    const before = await Promise.all(actions.map(boxOf));
+    const fail = await heldOpen(page);
+    await actions[1].click();
+    await expectUnderTheActions(page, main(page).getByRole('status').filter({ hasText: 'Opening the demo case' }), actions, before);
+    await fail();
+    const failure = main(page).getByRole('alert').filter({ hasText: 'The demo case could not be opened.' });
+    await expectUnderTheActions(page, failure, actions, before);
+    expect(await lookOf(failure, ['color'])).toEqual({ color: await tokenColour(page, '--color-danger') });
+  });
+
   test('starts a demo-only install on First run, with none of Home, and no sideways scroll', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'No investigations yet', level: 2 })).toBeVisible();

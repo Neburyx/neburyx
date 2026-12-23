@@ -153,6 +153,15 @@
   gap: var(--space-8) var(--space-16);
 }
 
+/* what a demo open says goes under every action, so no action moves */
+.entry-actions > [role='status'],
+.entry-actions > [role='alert'] {
+  order: 1;
+  flex: 1 0 100%;
+  margin: 0;
+  font-family: var(--font-family);
+}
+
 .open-link form {
   display: flex;
   flex-wrap: wrap;

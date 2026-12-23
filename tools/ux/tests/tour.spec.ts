@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { lookOf, tokenColour } from './support/controls.ts';
 
 test.use({ baseURL: 'http://127.0.0.1:4175' });
 
@@ -43,6 +44,18 @@ async function expectInWindow(page: Page, step: number): Promise<void> {
 }
 
 test.describe('the guided tour', () => {
+  test('says inside its card, in the interface font and the danger colour, why the demo case did not open', async ({ page }) => {
+    await page.route((url) => url.pathname === '/v1/investigations', (route) => (route.request().method() === 'POST'
+      ? route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Not found.', retryable: false, traceId: 'ux' } }) })
+      : route.fallback()));
+    await page.goto('/');
+    await dialog(page, 1).getByRole('button', { name: 'Next' }).click();
+    const failure = dialog(page, 1).getByRole('alert');
+    await expect(failure).toContainText('The demo case could not be opened.');
+    expect(await lookOf(failure, ['font-family', 'color'])).toEqual({ 'font-family': (await lookOf(page.locator('body'), ['font-family']))['font-family'], color: await tokenColour(page, '--color-danger') });
+    await expectInWindow(page, 1);
+  });
+
   test('starts by itself on Home, walks into the demo case, and Done stores completed for every browser', async ({ page, browser }, testInfo) => {
     const calls: string[] = [];
     page.on('request', (request) => {

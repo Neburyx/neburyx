@@ -95,8 +95,22 @@
 }
 
 .first-run .empty-state-actions {
+  position: relative;
+  align-self: stretch;
   justify-content: center;
   margin-top: var(--space-12);
+}
+
+/* what a demo open says: under every action and out of the flow, in the space before the next section, so the centred column does not move */
+.first-run .empty-state-actions > [role='status'],
+.first-run .empty-state-actions > [role='alert'] {
+  position: absolute;
+  top: calc(100% + var(--space-4));
+  right: 0;
+  left: 0;
+  margin: 0;
+  font-family: var(--font-family);
+  line-height: var(--first-run-line);
 }
 
 .empty-state-icon {
