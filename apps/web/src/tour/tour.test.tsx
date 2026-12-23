@@ -1,10 +1,10 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { PreferencesResponse, PreferencesWriteRequest } from '@neburyx/contracts';
+import type { PreferencesResponse, OpenInvestigationRequest, PreferencesWriteRequest } from '@neburyx/contracts';
 import type { ApiClient, ApiResult } from '../api/client.js';
 import { clientWith, me, renderApp, source } from '../test-utils.js';
-import { LINK_NOT_FOUND_TITLE } from '../investigations/messages.js';
+import { DEMO_OPEN_FAILED, DEMO_OPENING, PROMPT_NOT_FOUND } from '../investigations/messages.js';
 import { investigationOf, INVESTIGATION_A, knowing, nodeOf } from '../investigations/test-data.js';
 import { TOUR_STEPS } from './tour-copy.js';
 import { endTour, tourState } from './tour-store.js';
@@ -158,12 +158,15 @@ describe('the tour on Home (step 1)', () => {
 });
 
 describe('the tour moves on', () => {
-  it('Next on step 1 opens the first demo case by its deep link', async () => {
-    const { client } = withPreferences(FAILS, ECHO, { me: me(), sources: [source('a', { demoCase: DEMO }), source('b', { demoCase: { ...DEMO, stableId: 'D-2' } })] });
-    const view = renderApp('/', client);
+  it('Next on step 1 opens the first demo case as any entity is opened, with no deep link', async () => {
+    const sent: OpenInvestigationRequest[] = [];
+    const prefs = withPreferences(FAILS, ECHO, { me: me(), sources: [source('a', { demoCase: DEMO }), source('b', { demoCase: { ...DEMO, stableId: 'D-2' } })] });
+    const view = renderApp('/', { ...prefs.client, openInvestigation: (request) => (sent.push(request), new Promise<never>(() => undefined)) });
     await startFromHelp();
     await userEvent.click(within(await dialog(1)).getByRole('button', { name: 'Next' }));
-    await waitFor(() => expect(view.router.state.location.pathname).toBe('/a/entity/thing/D-1'));
+    await waitFor(() => expect(sent).toEqual([{ sourceId: 'a', entity: { sourceId: 'a', entityType: 'thing', stableId: 'D-1' }, caseRef: 'DEMO', mask: false }]));
+    expect(view.router.state.location.pathname).toBe('/');
+    expect(screen.getByText(DEMO_OPENING)).toBeTruthy();
   });
 
   it('shows step 2 when the demo case opens, on its investigation, with nothing stored', async () => {
@@ -179,19 +182,20 @@ describe('the tour moves on', () => {
     expect(puts).toEqual([]);
   });
 
-  it('ends the tour when the link is not found, with the page message left', async () => {
+  it('goes back to step 1 and says why when the demo case is not found, with nothing stored', async () => {
     const { client, puts } = demoOpening([]);
-    renderApp('/', client);
+    const view = renderApp('/', client);
     await startFromHelp();
     await userEvent.click(within(await dialog(1)).getByRole('button', { name: 'Next' }));
-    await screen.findByRole('heading', { name: LINK_NOT_FOUND_TITLE, level: 1 });
-    await waitFor(() => expect(tourState.getState().mode).toBe('off'));
+    expect((await screen.findByRole('alert')).textContent).toBe(`${DEMO_OPEN_FAILED} ${PROMPT_NOT_FOUND}`);
+    await dialog(1);
+    expect(view.router.state.location.pathname).toBe('/');
     expect(puts).toEqual([]);
   });
 
   it('ends the tour when the open lands on an investigation that was already open (a held open), not on the demo case', async () => {
-    const hold = new Promise<never>(() => undefined);
-    const { client, puts } = demoOpening([A], { openInvestigation: () => hold });
+    let asked: AbortSignal | undefined;
+    const { client, puts } = demoOpening([A], { openInvestigation: (_request, signal) => ((asked = signal), new Promise<never>(() => undefined)) });
     const view = renderApp('/', client);
     await startFromHelp();
     await userEvent.click(within(await dialog(1)).getByRole('button', { name: 'Next' }));
@@ -199,6 +203,7 @@ describe('the tour moves on', () => {
       await view.router.navigate('/explore/0192f000-0000-7000-8000-0000000000bb', { replace: true });
     });
     await waitFor(() => expect(tourState.getState().mode).toBe('off'));
+    expect(asked?.aborted).toBe(true);
     expect(puts).toEqual([]);
   });
 
@@ -234,14 +239,15 @@ describe('the tour moves on', () => {
     await waitFor(() => expect(tourState.getState().mode).toBe('off'));
   });
 
-  it('ends the tour and stores nothing when the demo case cannot be opened, leaving the page failure', async () => {
-    const { client, puts } = withPreferences(FAILS, ECHO, { me: me(), sources: [source('a', { demoCase: DEMO })] });
+  it('says why the demo case could not be opened and opens it at the next Next', async () => {
+    let tries = 0;
+    const { client, puts } = demoOpening([A], { openInvestigation: async () => ((tries += 1), { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }) });
     renderApp('/', client);
     await startFromHelp();
     await userEvent.click(within(await dialog(1)).getByRole('button', { name: 'Next' }));
-    await screen.findByRole('group', { name: 'Opening failed' });
-    await waitFor(() => expect(tourState.getState().mode).toBe('off'));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByText(new RegExp(`^${DEMO_OPEN_FAILED}`))).toBeTruthy();
+    await userEvent.click(within(await dialog(1)).getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(tries).toBe(2));
     expect(puts).toEqual([]);
   });
 

@@ -416,6 +416,12 @@
   line-height: normal;
 }
 
+.auth-plain-card .auth-plain-text {
+  color: var(--color-text-muted);
+  font-size: var(--auth-text-size);
+  line-height: normal;
+}
+
 .auth-warning {
   padding: var(--space-10) var(--space-12);
   border-radius: var(--auth-radius);

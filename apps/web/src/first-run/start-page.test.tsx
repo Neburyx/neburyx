@@ -4,7 +4,7 @@ import type { InvestigationListResponse, OpenInvestigationRequest, SourceSummary
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ApiClient, ApiResult } from '../api/client.js';
 import { entityIdOf, INVESTIGATION_A, investigationOf, knowing, listItemOf, listOf, nodeOf, openedOf, type KnownInvestigation } from '../investigations/test-data.js';
-import { LINK_NOT_FOUND_TITLE } from '../investigations/messages.js';
+import { DEMO_OPEN_FAILED, PROMPT_NOT_FOUND } from '../investigations/messages.js';
 import { renderApp, source } from '../test-utils.js';
 
 beforeAll(() => configure({ reactStrictMode: true }));
@@ -106,6 +106,8 @@ describe('opening the demo case from First run', () => {
     await user.click(await screen.findByRole('button', { name: 'Open demo case · Beta' }));
     await waitFor(() => expect(parts.sent).toHaveLength(1));
     expect(parts.sent[0]).toMatchObject({ sourceId: 'source-b', entity: { sourceId: 'source-b', entityType: 'kind-b', stableId: 'K-7' }, caseRef: 'CASE-7' });
+    // the answer is of another source than the one asked, so nothing opened; Home reads what the install now holds at its next visit
+    await act(async () => view.router.navigate('/sources'));
     await act(async () => view.router.navigate('/'));
     await user.click(await screen.findByRole('button', { name: 'Open the demo case · Alpha' }));
     await waitFor(() => expect(parts.sent).toHaveLength(2));
@@ -120,12 +122,13 @@ describe('opening the demo case from First run', () => {
     expect(parts.sent[0] === undefined ? undefined : entityIdOf(parts.sent[0].entity)).toBe('..');
   });
 
-  it('shows the message of a deep link that finds nothing, with a way back to Home, when the open fails', async () => {
+  it('says beside the button that the demo case could not be opened, and stays on First run', async () => {
     const parts = install([demoSource()], { openInvestigation: async () => ({ ok: false, failure: { code: 'NOT_FOUND', message: 'Not found.', retryable: false, traceId: 'tr-1' } }) });
-    renderApp('/', parts.client);
+    const view = renderApp('/', parts.client);
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Open demo case' }));
-    expect(await screen.findByRole('heading', { name: LINK_NOT_FOUND_TITLE, level: 1 })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Back to Home' })).toBeTruthy();
+    expect((await screen.findByRole('alert')).textContent).toBe(`${DEMO_OPEN_FAILED} ${PROMPT_NOT_FOUND}`);
+    expect(view.router.state.location.pathname).toBe('/');
+    expect(screen.getByRole('button', { name: 'Open demo case' })).toBeTruthy();
   });
 
   it('shows Home with the investigation when the person goes back, and First run is not on screen at any moment of that visit', async () => {

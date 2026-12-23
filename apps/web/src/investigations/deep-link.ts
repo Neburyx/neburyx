@@ -10,7 +10,8 @@ export interface DeepLink {
   readonly signature?: string;
 }
 
-export type ReadLink = { readonly ok: true; readonly link: DeepLink } | { readonly ok: false; readonly reason: 'malformed' | 'foreign' };
+/** `damaged` is a referral that cannot be read: an address of this app with the path of a deep link and something wrong in it. `path` is that address, for the page that says so. */
+export type ReadLink = { readonly ok: true; readonly link: DeepLink } | { readonly ok: false; readonly reason: 'malformed' | 'foreign' } | { readonly ok: false; readonly reason: 'damaged'; readonly path: string };
 
 const DEEP_LINK_ENTITY_SEGMENT = 'entity';
 const PARAMETERS = [
@@ -29,6 +30,15 @@ export const characters = (value: string): number => [...value].length;
 const encoded = (value: string): string => encodeURIComponent(pathSegmentOf(value));
 const MALFORMED: ReadLink = { ok: false, reason: 'malformed' };
 const FOREIGN: ReadLink = { ok: false, reason: 'foreign' };
+
+/** A segment of dots, written plainly or escaped, which a browser removes from an address: one that holds it is not the address it shows. */
+const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
+
+/** Whether a path has the shape of a deep link, whatever its parts hold. */
+function isReferral(path: string): boolean {
+  const [start, source, middle, type, id, ...rest] = path.split('/');
+  return start === '' && middle === DEEP_LINK_ENTITY_SEGMENT && [source, type, id].every((segment) => segment !== undefined && segment !== '' && !DOT_SEGMENT.test(segment)) && rest.every((segment) => segment === '');
+}
 
 function decoded(segment: string): string | undefined {
   try {
@@ -77,21 +87,20 @@ export function readDeepLink(text: string, origin: string): ReadLink {
   } else if (!trimmed.startsWith('/')) {
     return MALFORMED;
   }
-  const matched = PATH.exec(local);
-  if (matched === null) return MALFORMED;
+  // the page of a link does not read a fragment, so neither does this
+  const [address = ''] = local.split('#', 1);
+  if (!isReferral(address.split('?', 1)[0] ?? '')) return MALFORMED;
+  const damaged: ReadLink = { ok: false, reason: 'damaged', path: address };
+  const matched = PATH.exec(address);
+  if (matched === null) return damaged;
   const [, sourceId, rawType, rawId, query] = matched;
   const entityType = decoded(rawType ?? '');
   const stableId = decoded(rawId ?? '');
   const parameters = parametersOf(query);
-  if (sourceId === undefined || !LINK_SOURCE_ID.test(sourceId) || entityType === undefined || stableId === undefined || parameters === undefined) return MALFORMED;
+  if (sourceId === undefined || !LINK_SOURCE_ID.test(sourceId) || entityType === undefined || stableId === undefined || parameters === undefined) return damaged;
   // the reference is counted in UTF-16 code units, as the contract and `linkFor` count it
-  if (!canCarryInPath(stableId) || characters(entityType) > MAX_STABLE_ID_LENGTH) return MALFORMED;
+  if (!canCarryInPath(stableId) || characters(entityType) > MAX_STABLE_ID_LENGTH) return damaged;
   return { ok: true, link: { sourceId, entityType, stableId, ...parameters } };
-}
-
-/** The path of a link, or nothing when its ID cannot travel in a path (too long, a control character, an unpaired surrogate): such a node has no deep link and is opened from the graph or by ID. */
-export function linkFor(link: DeepLink): string | undefined {
-  return canCarryInPath(link.stableId) && canCarryInPath(link.entityType) ? deepLinkPath(link) : undefined;
 }
 
 /** The path of a link, made with the shared path-segment pair and one percent-encoding. */

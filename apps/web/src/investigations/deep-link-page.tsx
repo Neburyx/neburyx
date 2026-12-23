@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
+import { PlainPage } from '../sign-in/auth-page.js';
+import { PageFrame } from '../shell/page-shell.js';
 import type { ApiClient, ApiFailure } from '../api/client.js';
 import { offersRetry, FailureNotice } from '../failure-notice.js';
 import { PageHeading } from '../shell/page-heading.js';
@@ -9,7 +11,7 @@ import { useClientState, useMaskSettings } from '../state/context.js';
 import { EXPLORE_PATH, exploreAddressOf } from '../shell/navigation.js';
 import { AttemptedSource } from './attempted-source.js';
 import { deepLinkPath, readDeepLink, type DeepLink } from './deep-link.js';
-import { BACK_TO_HOME, LINK_FAILED_TITLE, LINK_MALFORMED_TEXT, LINK_MALFORMED_TITLE, LINK_NOT_FOUND_TEXT, LINK_NOT_FOUND_TITLE, LINK_REFUSED, LINK_UNKNOWN_TYPE_TITLE, linkUnknownTypeText, OPENING_LINK, OPENING_LINK_TEXT, OPENING_LINK_TITLE, TRY_AGAIN } from './messages.js';
+import { BACK_TO_HOME, LINK_FAILED_TITLE, LINK_MALFORMED_TEXT, LINK_MALFORMED_TITLE, LINK_NOT_FOUND_TEXT, LINK_NOT_FOUND_TITLE, LINK_GO_HOME, LINK_REFUSED, LINK_UNKNOWN_TYPE_TITLE, linkUnknownTypeText, OPENING_LINK, OPENING_LINK_TEXT, OPENING_LINK_TITLE, TRY_AGAIN } from './messages.js';
 import { openEntity, type OpenContext, type OpenEntityOutcome } from './open-flow.js';
 import { isViewOnly } from '../shell/person.js';
 
@@ -43,6 +45,30 @@ function Message({ title, text, source }: { readonly title: string; readonly tex
   );
 }
 
+/** A link that may not be opened: a card over the whole window that says which of the two it is and names nothing of the link. */
+function RefusedLink({ outcome }: { readonly outcome: Refusal }) {
+  const navigate = useNavigate();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), [outcome]);
+  return (
+    <PlainPage>
+      <h1 ref={heading} tabIndex={-1} className="auth-title">
+        {LINK_REFUSED[outcome].title}
+      </h1>
+      <p className="auth-plain-text">{LINK_REFUSED[outcome].text}</p>
+      <button type="button" className="primary auth-submit" onClick={() => void navigate('/')}>
+        {LINK_GO_HOME}
+      </button>
+    </PlainPage>
+  );
+}
+
+/** Whether an address says it is signed, as far as it can be read. */
+function namesSigning(search: string): boolean {
+  const query = new URLSearchParams(search);
+  return query.has('expires') || query.has('signature');
+}
+
 function UnknownType({ sourceId }: { readonly sourceId: string }) {
   return <Message title={LINK_UNKNOWN_TYPE_TITLE} text={linkUnknownTypeText(useSourceName(sourceId))} source={null} />;
 }
@@ -70,6 +96,34 @@ async function follow({ client, state, link, context, check }: Following, signal
   return openEntity(client, state, request, context, signal);
 }
 
+/** The open as it stands: under way, failed, or answered with nothing to show. */
+function Progress({ status, principalFailure, onRetry }: { readonly status: Status; readonly principalFailure: ApiFailure | undefined; readonly onRetry: () => void }) {
+  if (status.kind === 'not-found') return <Message title={LINK_NOT_FOUND_TITLE} text={LINK_NOT_FOUND_TEXT} source={null} />;
+  if (status.kind === 'unknown-type') return <UnknownType sourceId={status.sourceId} />;
+  const failure = status.kind === 'failed' ? status.failure : principalFailure;
+  return (
+    <section>
+      <PageHeading title={failure === undefined ? OPENING_LINK_TITLE : LINK_FAILED_TITLE} description={OPENING_LINK_TEXT} focused={failure !== undefined} />
+      {failure === undefined ? (
+        <p role="status">{OPENING_LINK}</p>
+      ) : (
+        <div role="group" aria-label="Opening failed">
+          <FailureNotice failure={failure} />
+          {status.kind === 'failed' && status.sourceId !== undefined ? <AttemptedSource sourceId={status.sourceId} /> : null}
+          {offersRetry(failure) ? (
+            <button type="button" className="secondary" onClick={onRetry}>
+              {TRY_AGAIN}
+            </button>
+          ) : null}
+          <p>
+            <Link to="/">{BACK_TO_HOME}</Link>
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** The page of a deep link: opens the entity it names as an investigation and replaces its own address with the investigation's. */
 export function DeepLinkPage({ client }: { readonly client: ApiClient }) {
   const location = useLocation();
@@ -81,6 +135,8 @@ export function DeepLinkPage({ client }: { readonly client: ApiClient }) {
   const viewOnly = isViewOnly(answeredData(shell.me));
   const identityMode = answeredData(shell.me)?.identityMode;
   const check = identityMode !== undefined && identityMode !== 'none';
+  // what this page can refuse by itself: where people sign in a referral it cannot read, and where nobody does a signed one, which nothing can judge
+  const unreadable = identityMode !== undefined && (check ? !readDeepLink(`${location.pathname}${location.search}`, window.location.origin).ok : namesSigning(location.search));
   const principalFailure = principalId === undefined ? retainedFailure(shell.me) : undefined;
   const read = readDeepLink(`${location.pathname}${location.search}`, window.location.origin);
   const key = read.ok ? deepLinkPath(read.link) : undefined;
@@ -91,7 +147,7 @@ export function DeepLinkPage({ client }: { readonly client: ApiClient }) {
   const runs = useRef(0);
 
   useEffect(() => {
-    if (!read.ok || key === undefined || principalId === undefined) return undefined;
+    if (!read.ok || key === undefined || principalId === undefined || unreadable) return undefined;
     const { link } = read;
     const run = (runs.current += 1);
     let current = true;
@@ -119,7 +175,7 @@ export function DeepLinkPage({ client }: { readonly client: ApiClient }) {
         if (runs.current === run) controller.abort();
       });
     };
-  }, [client, state, key, principalId, settings, viewOnly, check, attempt]);
+  }, [client, state, key, principalId, settings, viewOnly, check, unreadable, attempt]);
 
   const retry = (): void => {
     flight.current = undefined;
@@ -127,30 +183,15 @@ export function DeepLinkPage({ client }: { readonly client: ApiClient }) {
     setAttempt((count) => count + 1);
   };
 
-  if (!read.ok) return <Message title={LINK_MALFORMED_TITLE} text={LINK_MALFORMED_TEXT} source={null} />;
-  if (status.kind === 'not-found') return <Message title={LINK_NOT_FOUND_TITLE} text={LINK_NOT_FOUND_TEXT} source={null} />;
-  if (status.kind === 'refused') return <Message title={LINK_REFUSED[status.outcome].title} text={LINK_REFUSED[status.outcome].text} source={null} />;
-  if (status.kind === 'unknown-type') return <UnknownType sourceId={status.sourceId} />;
-  const failure = status.kind === 'failed' ? status.failure : principalFailure;
+  const refusal = unreadable ? 'not-valid' : status.kind === 'refused' ? status.outcome : undefined;
+  if (refusal !== undefined) return <RefusedLink outcome={refusal} />;
   return (
-    <section>
-      <PageHeading title={failure === undefined ? OPENING_LINK_TITLE : LINK_FAILED_TITLE} description={OPENING_LINK_TEXT} focused={failure !== undefined} />
-      {failure === undefined ? (
-        <p role="status">{OPENING_LINK}</p>
+    <PageFrame>
+      {!read.ok && identityMode !== undefined ? (
+        <Message title={LINK_MALFORMED_TITLE} text={LINK_MALFORMED_TEXT} source={null} />
       ) : (
-        <div role="group" aria-label="Opening failed">
-          <FailureNotice failure={failure} />
-          {status.kind === 'failed' && status.sourceId !== undefined ? <AttemptedSource sourceId={status.sourceId} /> : null}
-          {offersRetry(failure) ? (
-            <button type="button" className="secondary" onClick={retry}>
-              {TRY_AGAIN}
-            </button>
-          ) : null}
-          <p>
-            <Link to="/">{BACK_TO_HOME}</Link>
-          </p>
-        </div>
+        <Progress status={status} principalFailure={principalFailure} onRetry={retry} />
       )}
-    </section>
+    </PageFrame>
   );
 }

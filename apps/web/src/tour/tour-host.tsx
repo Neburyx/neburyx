@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { OPENING_LINK } from '../investigations/messages.js';
 import { useApiClient } from '../api/client-context.js';
 import { useCanvasCommands } from '../canvas/canvas-commands.js';
 import { demoCasesOf } from '../first-run/demo-case.js';
-import { linkFor } from '../investigations/deep-link.js';
+import { useDemoCaseOpen } from '../first-run/use-demo-case-open.js';
+import { DEMO_OPENING } from '../investigations/messages.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
 import { EXPLORE_PATH } from '../shell/navigation.js';
 import { useCurrentSource } from '../shell/use-current-source.js';
@@ -14,7 +14,7 @@ import { useStoreSelector } from '../state/store.js';
 import { entityBox, keepWorkBox, scopeBox, searchBox, type Box } from './anchors.js';
 import { TOUR_STEPS } from './tour-copy.js';
 import { TourOverlay, TourWaiting } from './tour-overlay.js';
-import { endTour, openingDemo, showStep, startTour, tourState, waitForInvestigation } from './tour-store.js';
+import { demoNotOpened, endTour, openingDemo, showStep, startTour, tourState, waitForInvestigation } from './tour-store.js';
 
 const HOME = '/';
 const INVESTIGATION_PATH = /^\/explore\/[^/]+$/;
@@ -40,7 +40,8 @@ export function TourHost() {
   const sourceId = current?.kind === 'bound' ? current.source.id : current?.kind === 'bound-unknown' ? current.sourceId : undefined;
   const starting = useStoreSelector(clientState.investigation, (investigation) => investigation.record?.startingEntity);
   const expected = useRef<string>(HOME);
-  const opened = useRef<string | undefined>(undefined);
+  const openDemoCase = useDemoCaseOpen();
+  const opening = useRef<AbortController | undefined>(undefined);
   const started = useRef(false);
   const seen = useRef(pathname);
   const pathRef = useRef(pathname);
@@ -59,7 +60,6 @@ export function TourHost() {
       if (was === 'off' && now !== 'off') {
         returnTo.current = document.activeElement;
         expected.current = pathRef.current;
-        opened.current = undefined;
       }
       if (was !== 'off' && now === 'off') {
         const target = returnTo.current;
@@ -120,21 +120,15 @@ export function TourHost() {
       if (isInvestigationPath(pathname) && shown) {
         expected.current = pathname;
         showStep(1);
-      } else if (pathname !== opened.current) endTour();
+      } else endTour();
       return;
     }
     if (pathname !== expected.current) endTour();
   }, [pathname]);
 
-  // the open of the demo case failed: the page shows its own failure and the tour ends with nothing stored
+  // a tour that ends, or moves on, while its demo case is opening takes the open with it
   useEffect(() => {
-    if (state.mode !== 'opening') return undefined;
-    const observer = new MutationObserver(() => {
-      // on the link's own page, anything but "Opening…" is an outcome that is not the demo case shown: a failure, not found, an unknown type
-      if (pathRef.current === opened.current && !document.body.textContent.includes(OPENING_LINK)) endTour();
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-    return () => observer.disconnect();
+    if (state.mode === 'off') opening.current?.abort();
   }, [state.mode]);
 
   const step = state.mode === 'step' ? state.step : -1;
@@ -173,14 +167,16 @@ export function TourHost() {
       showStep(step + 1);
       return;
     }
-    const path = demo === undefined ? undefined : linkFor({ sourceId: demo.sourceId, entityType: demo.entityType, stableId: demo.stableId, caseRef: demo.caseRef });
-    if (demo === undefined || path === undefined) {
+    if (demo === undefined) {
       waitForInvestigation();
       return;
     }
-    opened.current = path.split('?')[0];
     openingDemo();
-    navigate(path);
+    const controller = new AbortController();
+    opening.current = controller;
+    void openDemoCase(demo, controller.signal).then((failed) => {
+      if (failed !== undefined && !controller.signal.aborted && tourState.getState().mode === 'opening') demoNotOpened(failed);
+    });
   };
 
   const back = (): void => {
@@ -192,6 +188,7 @@ export function TourHost() {
   };
 
   if (state.mode === 'waiting') return <TourWaiting onSkip={skip} />;
+  if (state.mode === 'opening') return <TourWaiting text={DEMO_OPENING} onSkip={skip} />;
   if (state.mode !== 'step') return null;
-  return <TourOverlay step={state.step} measure={measure} onSkip={skip} onBack={back} onNext={next} />;
+  return <TourOverlay step={state.step} problem={state.problem} measure={measure} onSkip={skip} onBack={back} onNext={next} />;
 }

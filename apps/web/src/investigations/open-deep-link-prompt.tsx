@@ -64,9 +64,10 @@ export function OpenDeepLinkPrompt() {
   const openText = (event: FormEvent): void => {
     event.preventDefault();
     const read = readDeepLink(text, window.location.origin);
-    if (!read.ok) return setLinkProblem(read.reason === 'foreign' ? PROMPT_NOT_OF_THIS_APP : PROMPT_NOT_A_LINK);
+    // a damaged referral goes to the page of its link, which says what it says when the link is followed
+    if (!read.ok && read.reason !== 'damaged') return setLinkProblem(read.reason === 'foreign' ? PROMPT_NOT_OF_THIS_APP : PROMPT_NOT_A_LINK);
     setLinkProblem(undefined);
-    navigate(deepLinkPath(read.link));
+    navigate(read.ok ? deepLinkPath(read.link) : read.path);
   };
 
   const openParts = (event: FormEvent): void => {

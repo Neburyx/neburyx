@@ -114,6 +114,16 @@ test.describe('a link that cannot be opened', () => {
     await expect(page.getByText('banking-demo has no entity type of the name this link gives.')).toBeVisible();
   });
 
+  test('shows a signed link as not valid where nobody signs in, over the whole window and with nothing opened', async ({ page }) => {
+    const sent = posts(page);
+    await page.goto(`/banking-demo/entity/account/AC-1?expires=1893456000&signature=${'a'.repeat(43)}`);
+    await expect(heading(page)).toHaveText('This link is not valid');
+    await expect(page.getByRole('navigation')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Go to Neburyx' }).click();
+    await expect(page).toHaveURL(/:\d+\/$/);
+    expect(sent).toEqual([]);
+  });
+
   test('never treats /v1/entity/... as a deep link, and serves the page for the nearby first segments', async ({ page }) => {
     const api = await page.request.get('/v1/entity/account/AC-1');
     expect(api.headers()['content-type']).toContain('application/json');

@@ -120,6 +120,33 @@ describe.each(MODES)('the check of a signed link, %s', (mode) => {
     expect(await events(installation)).toEqual([]);
   });
 
+  it('accepts an unsigned link with no setting and with the setting off, and refuses it with the setting on', async () => {
+    for (const [links, unsigned, genuine] of [
+      [{ secret_env: VARIABLE, require_signature: false }, 'accepted', 'accepted'],
+      [{ secret_env: VARIABLE, require_signature: true }, 'not-valid', 'accepted'],
+      // nothing can verify a signature, so a signed link is refused
+      [undefined, 'accepted', 'not-valid'],
+    ] as const) {
+      const installation = await install(mode, { ...(links === undefined ? {} : { links }), env: { [VARIABLE]: SECRET.toString('base64') } });
+      const person = await installation.signIn(installation.people.first);
+      expect([await outcomeOf(installation, person, {}), await outcomeOf(installation, person, signed())], JSON.stringify(links) ?? 'no block').toEqual([unsigned, genuine]);
+    }
+  });
+
+  it('gives no access: after an accepted link, a source with no grant or a revoked one answers as an unknown entity does', async () => {
+    const installation = await installed(mode);
+    const person = await installation.signIn(installation.people.first);
+    const open = async (stableId: string) => {
+      const answer = await installation.call(person, { method: 'POST', url: '/v1/investigations', payload: { sourceId: 'demo', entity: { sourceId: 'demo', entityType: 'widget', stableId }, mask: false } });
+      return [answer.statusCode, errorResponseSchema.safeParse(answer.json()).data?.error.code];
+    };
+    expect(await outcomeOf(installation, person, signed())).toBe('accepted');
+    await installation.sql('DELETE FROM source_grants WHERE user_id = $1', [person.userId]);
+    const refused = await open(PARTS.stableId);
+    expect(refused).toEqual([404, 'NOT_FOUND']);
+    expect(await outcomeOf(installation, person, signed())).toBe('accepted');
+  });
+
   it('does not start with links and no usable secret, and says which key without its value', async () => {
     const short = randomBytes(31).toString('base64');
     for (const [links, value, key] of [
@@ -129,6 +156,7 @@ describe.each(MODES)('the check of a signed link, %s', (mode) => {
       [{ secret_env: VARIABLE }, `%${SECRET.toString('base64')}`, 'links.secret_env'],
       [{}, SECRET.toString('base64'), 'links.secret_env'],
       [{ secret_env: VARIABLE, extra: true }, SECRET.toString('base64'), 'links'],
+      [{ secret_env: VARIABLE, require_signature: 'yes' }, SECRET.toString('base64'), 'links.require_signature'],
     ] as const) {
       const started = install(mode, { links, env: value === undefined ? {} : { [VARIABLE]: value } });
       const message = await started.then(

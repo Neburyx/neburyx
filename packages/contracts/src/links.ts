@@ -35,7 +35,8 @@ export type LinkCheckRequest = z.infer<typeof linkCheckRequestSchema>;
 export type LinkOutcome = z.infer<typeof linkOutcomeSchema>;
 export type LinkCheckResponse = z.infer<typeof linkCheckResponseSchema>;
 
-/** The `links` settings of the mapping file: the variable that holds the secret of signed links. */
+/** The `links` settings of the mapping file: the variable that holds the secret of signed links, and whether a link without a signature is refused (absent: it is not). */
 export interface LinkSettings {
   readonly secretEnv: string;
+  readonly requireSignature?: boolean;
 }

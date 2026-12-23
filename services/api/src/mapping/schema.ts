@@ -299,7 +299,7 @@ const authSettingsSchema = z.strictObject({ break_glass: breakGlassSchema.option
   if (auth.mode !== 'sso' && auth.break_glass !== undefined) context.addIssue({ code: 'custom', path: ['break_glass'], message: 'is allowed only when mode is sso' });
 });
 
-const linksSettingsSchema = z.strictObject({ secret_env: envName });
+const linksSettingsSchema = z.strictObject({ secret_env: envName, require_signature: z.boolean().optional() });
 
 export const mappingFileSchema = z.strictObject({ sources: z.array(sourceSchema), retention: retentionSchema.optional(), ai: aiSettingsSchema.optional(), auth: authSettingsSchema.optional(), server: z.unknown().optional(), links: linksSettingsSchema.optional() });
 

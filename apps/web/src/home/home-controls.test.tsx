@@ -64,17 +64,18 @@ describe('the entry action for the demo case on Home', () => {
     const buttons = within(row).getAllByRole('button');
     expect(buttons.map((button) => button.textContent)).toEqual(['Open a deep link', 'Open the demo case']);
     const user = userEvent.setup();
+    const answered = async (times: number): Promise<void> => {
+      await waitFor(() => expect(sent).toHaveLength(times));
+      expect(await screen.findByText(/^The demo case could not be opened\./)).toBeTruthy();
+    };
     await user.click(action);
-    await screen.findByRole('heading', { name: 'Nothing was found at this link', level: 1 });
-    await user.click(screen.getByRole('link', { name: 'Back to Home' }));
-    const again = await screen.findByRole('button', { name: 'Open the demo case' });
-    again.focus();
+    await answered(1);
+    action.focus();
     await user.keyboard('{Enter}');
-    await screen.findByRole('heading', { name: 'Nothing was found at this link', level: 1 });
-    await user.click(screen.getByRole('link', { name: 'Back to Home' }));
-    (await screen.findByRole('button', { name: 'Open the demo case' })).focus();
+    await answered(2);
+    action.focus();
     await user.keyboard(' ');
-    await screen.findByRole('heading', { name: 'Nothing was found at this link', level: 1 });
+    await answered(3);
     expect(sent).toEqual(Array(3).fill({ sourceId: 'source-a', entity: { sourceId: 'source-a', entityType: 'kind-a', stableId: 'A-1' }, caseRef: 'CASE-1', mask: false }));
   });
 

@@ -79,7 +79,7 @@ A local account is named by its sign-in name, any account by `--id <account id>`
 
 ## Signed deep links
 
-`links.secret_env` names the environment variable that holds the secret another system signs deep links with: 32 random bytes or more in base64. It is allowed only where `auth.mode` is set. See [Signed deep links](signed-links.md).
+`links.secret_env` names the environment variable that holds the secret another system signs deep links with: 32 random bytes or more in base64. `links.require_signature: true` refuses a link with no signature; it is `false` when left out. The block is allowed only where `auth.mode` is set. See [Signed deep links](signed-links.md).
 
 ## Database, readiness, cursors and audit
 

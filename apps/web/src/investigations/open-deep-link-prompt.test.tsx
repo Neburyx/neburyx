@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { createClientState } from '../state/client-state.js';
 import { renderApp } from '../test-utils.js';
+import { LINK_MALFORMED_TITLE } from './messages.js';
 import { INVESTIGATION_A, investigationOf, knowing, nodeOf, openedOf } from './test-data.js';
 
 const A = { investigation: investigationOf(INVESTIGATION_A, 'source-a', 'kind-a', 'A-1', { caseRef: 'CASE-1' }), node: nodeOf('source-a', 'kind-a', 'A-1') };
@@ -45,9 +46,30 @@ describe('the form that takes a pasted link', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('follows a link with a fragment as the page of a link reads it, without the fragment', async () => {
+    const { sent, user } = prompt();
+    await screen.findByRole('heading', { name: 'Open a deep link', level: 1 });
+    await user.click(within(linkForm()).getByLabelText('Link'));
+    await user.paste('/source-a/entity/kind-a/A-1#x');
+    await user.keyboard('{Enter}');
+    await screen.findByRole('heading', { name: 'kind-a A-1', level: 1 });
+    expect(sent).toHaveLength(1);
+  });
+
+  it('takes a damaged referral to the page that following it shows, and opens nothing', async () => {
+    const { view, sent, user } = prompt();
+    await screen.findByRole('heading', { name: 'Open a deep link', level: 1 });
+    await user.click(within(linkForm()).getByLabelText('Link'));
+    await user.paste('/source-a/entity/kind-a/A-1?caseRef=A&caseRef=B');
+    await user.keyboard('{Enter}');
+    await screen.findByRole('heading', { name: LINK_MALFORMED_TITLE, level: 1 });
+    expect(view.router.state.location.search).toBe('?caseRef=A&caseRef=B');
+    expect(sent).toEqual([]);
+  });
+
   it.each([
     ['text that is not a link', 'hello', 'That is not a valid link'],
-    ['a link with a fragment', '/source-a/entity/kind-a/A-1#x', 'That is not a valid link'],
+    ['an address with the wrong shape', '/source-a/entity/kind-a', 'That is not a valid link'],
     ['an address of another host', 'https://evil.example.test/source-a/entity/kind-a/A-1', 'That is not a link of this app'],
     ['a javascript address', 'javascript:alert(1)', 'That is not a link of this app'],
     ['a data address', 'data:text/html,<b>x</b>', 'That is not a link of this app'],

@@ -6,6 +6,7 @@ import { INVESTIGATION_A, INVESTIGATION_B, investigationOf, knowing, nodeOf, ope
 import type { ApiClient } from '../api/client.js';
 import { HELP_LINKS } from '../help/links.js';
 import { renderApp, source } from '../test-utils.js';
+import { DEMO_OPENING } from '../investigations/messages.js';
 
 beforeAll(() => configure({ reactStrictMode: true }));
 afterAll(() => configure({ reactStrictMode: false }));
@@ -224,7 +225,18 @@ describe('a demo case whose reference a path cannot carry', () => {
     await user.click(await screen.findByRole('button', { name: 'Open demo case' }));
     expect(sent).toMatchObject([{ sourceId: 'source-a', caseRef: 'CASE-1', entity: { entityType: 'kind-a', stableId: long } }]);
     expect(view.router.state.location.pathname).toBe('/');
-    expect((await screen.findByRole('alert')).textContent).toContain('cannot be put in a link');
+    expect((await screen.findByRole('alert')).textContent).toContain('The demo case could not be opened.');
+  });
+
+  it('says that the demo case is opening until the answer comes, on the button that counts and on no other', async () => {
+    const sources = [demo('source-a', { alias: 'Alpha' }), demo('source-b', { alias: 'Beta' })];
+    const parts = knowing([], { getSources: async () => ({ ok: true, value: { items: sources, nextCursor: null } }), openInvestigation: () => new Promise<never>(() => undefined) });
+    renderApp('/', parts.client);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Open demo case · Alpha' }));
+    await user.click(screen.getByRole('button', { name: 'Open demo case · Beta' }));
+    expect(screen.getAllByText(DEMO_OPENING)).toHaveLength(1);
+    expect(screen.getByText(DEMO_OPENING).previousElementSibling?.textContent).toContain('Beta');
   });
 
   it('applies only the newest of two activations when two demo buttons are clicked and the earlier answer comes first', async () => {

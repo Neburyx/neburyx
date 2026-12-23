@@ -16,6 +16,9 @@ export const LINK_NOT_FOUND_TEXT = 'No entity was found at this link among the s
 export const LINK_UNKNOWN_TYPE_TITLE = 'This source has no such entity type';
 export const linkUnknownTypeText = (sourceName: string): string => `${sourceName} has no entity type of the name this link gives.`;
 export const LINK_FAILED_TITLE = 'The link could not be opened';
+export const LINK_GO_HOME = 'Go to Neburyx';
+export const DEMO_OPENING = 'Opening the demo case…';
+export const DEMO_OPEN_FAILED = 'The demo case could not be opened.';
 export const LINK_REFUSED = {
   expired: { title: 'This link has expired', text: 'Links to an investigation stop working after a time. Ask the person who sent it for a new link, or open the investigation from your list.' },
   'not-valid': { title: 'This link is not valid', text: 'It may have been changed or copied only in part. Ask the person who sent it for the link again, or open the investigation from your list.' },
@@ -26,7 +29,6 @@ export const PROMPT_NOT_A_LINK = 'That is not a valid link: it names a source, a
 export const PROMPT_GIVE_SOURCE = 'Give the source.';
 export const PROMPT_GIVE_ENTITY_TYPE = 'Give the entity type.';
 export const PROMPT_GIVE_STABLE_ID = 'Give the stable ID.';
-export const LINK_CANNOT_CARRY_ID = 'This ID cannot be put in a link. Open it from the graph, or by its ID.';
 export const PROMPT_MASKED_VALUE = 'Masking is on. A personal-data ID can be opened by its value only when masking is off; turn masking off, or open it from the graph.';
 export const PROMPT_NOT_FOUND = 'That entity is not in the source.';
 export const PROMPT_SOURCE_SHAPE = 'The source ID starts with a letter or a digit and has only letters, digits, dots, dashes and underscores.';

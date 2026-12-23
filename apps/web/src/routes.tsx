@@ -208,10 +208,11 @@ export function appRoutes(client: ApiClient, state: ClientState, banner?: Banner
             { path: 'patterns', element: <LibraryPage /> },
             { path: 'sources', element: <SourcesPage /> },
             ...developmentRoutes(client),
-            { path: DEEP_LINK_ROUTE, element: <DeepLinkPage client={client} /> },
             { path: '*', element: <NotFound /> },
           ],
         },
+        // outside the shell: a link that may not be opened takes the whole window, so the page puts its own frame around everything else
+        { path: DEEP_LINK_ROUTE, element: <DeepLinkPage client={client} /> },
         { path: ASSISTANT_PATH, element: <AssistantEntry /> },
         { path: `${ASSISTANT_PATH}/:investigationId`, element: <AssistantPage client={client} /> },
         { path: EXPLORE_PATH, element: <BareExplore /> },

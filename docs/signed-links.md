@@ -24,7 +24,19 @@ Signed links need a sign-in mode (`auth.mode`, see [Set up sign-in](identity.md)
      secret_env: NEBURYX_LINK_SECRET
    ```
 
-The application does not start when `links` is set without `auth.mode`, when the block has no `secret_env` or another key, or when the variable is unset or does not hold 32 bytes or more in base64.
+The application does not start when `links` is set without `auth.mode`, when the block has no `secret_env`, has a key it does not know or has a `require_signature` that is not `true` or `false`, or when the variable is unset or does not hold 32 bytes or more in base64.
+
+## Refuse unsigned links
+
+By default a link with no signature and no expiry still opens, so that the links the application and your people already use keep working. While that is so, anyone can take the signature off a link and change it: what the signature protects is the trust in a link that still has one. To accept only signed links:
+
+```yaml
+links:
+  secret_env: NEBURYX_LINK_SECRET
+  require_signature: true
+```
+
+A link with no signature then says that it is not valid, whether it is followed or pasted into the application. The demo case and the tour do not use links and keep working, and so does opening an entity by its parts.
 
 ## The address
 
@@ -71,7 +83,7 @@ The address is:
 
 ## What the application answers
 
-Before anything is read, the application checks the link. An expired link says that it has expired; a link that was changed, copied in part or signed with another secret says that it is not valid. Neither names what the link pointed to. Only a genuine link is ever called expired. A link with no signature and no expiry opens as before.
+Before anything is read, the application checks the link. An expired link says that it has expired; a link that was changed, copied in part or signed with another secret says that it is not valid. Neither names what the link pointed to. Only a genuine link is ever called expired. A link with no signature and no expiry opens as before, unless `require_signature` is `true`. An address with the shape of a link that cannot be read, such as one with a parameter twice, says that it is not valid where people sign in.
 
 Each check writes one audit event, `link.verify`, that holds the outcome and nothing of the link ([Audit events](audit-events.md)).
 

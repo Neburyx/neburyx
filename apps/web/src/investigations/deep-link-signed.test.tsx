@@ -5,7 +5,7 @@ import { MAX_LINK_ADDRESS_LENGTH, type LinkCheckRequest, type LinkOutcome, type 
 import type { ApiClient, ApiFailure } from '../api/client.js';
 import { me, renderApp } from '../test-utils.js';
 import { deepLinkPath, readDeepLink, type DeepLink } from './deep-link.js';
-import { LINK_FAILED_TITLE, LINK_REFUSED, TRY_AGAIN } from './messages.js';
+import { LINK_FAILED_TITLE, LINK_GO_HOME, LINK_MALFORMED_TITLE, LINK_NOT_FOUND_TITLE, LINK_REFUSED, TRY_AGAIN } from './messages.js';
 import { INVESTIGATION_A, investigationOf, knowing, nodeOf, openedOf } from './test-data.js';
 
 const ORIGIN = 'http://localhost';
@@ -42,7 +42,7 @@ describe('reading a signed link', () => {
   it('refuses a repeated, unknown, empty or oversized parameter', () => {
     const base = '/source-a/entity/kind-a/A-1?';
     for (const query of ['expires=1&expires=2', 'signature=a&signature=a', 'other=1', 'expires=', 'signature=', 'caseRef=', `expires=${'1'.repeat(17)}`, `signature=${'a'.repeat(65)}`, 'expires', 'expires=1&', 'caseRef=%E0%A4%A']) {
-      expect(read(base + query), query).toEqual({ ok: false, reason: 'malformed' });
+      expect(read(base + query), query).toEqual({ ok: false, reason: 'damaged', path: base + query });
     }
   });
 
@@ -51,7 +51,7 @@ describe('reading a signed link', () => {
     expect(read(`${path}${' '.repeat(3)}`).ok).toBe(true);
     expect(read(`${path}?caseRef=${'%20'.repeat(Math.ceil(MAX_LINK_ADDRESS_LENGTH / 3))}`)).toEqual({ ok: false, reason: 'malformed' });
     expect(read(`/${'s'.repeat(64)}/entity/kind-a/A-1`).ok).toBe(true);
-    expect(read(`/${'s'.repeat(65)}/entity/kind-a/A-1`)).toEqual({ ok: false, reason: 'malformed' });
+    expect(read(`/${'s'.repeat(65)}/entity/kind-a/A-1`)).toMatchObject({ ok: false, reason: 'damaged' });
   });
 });
 
@@ -146,5 +146,81 @@ describe('following a link where people sign in', () => {
     await act(async () => release());
     expect(signal?.aborted).toBe(true);
     expect(opens).toEqual([]);
+  });
+});
+
+describe('a refused link', () => {
+  const refused = () => screen.findByRole('heading', { name: LINK_REFUSED['not-valid'].title, level: 1 });
+  const DAMAGED = '/source-a/entity/kind-a/A-1?expires=1&expires=2';
+
+  it.each(['expired', 'not-valid'] as const)('is a card over the whole window with the copy of its %s frame and nothing of the link', async (outcome) => {
+    const { client } = signedIn(async () => answered(outcome));
+    const view = renderApp(deepLinkPath(SIGNED), client);
+    await screen.findByRole('heading', { name: LINK_REFUSED[outcome].title, level: 1 });
+    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(document.querySelector('.auth-plain-card')?.textContent).toBe(`${LINK_REFUSED[outcome].title}${LINK_REFUSED[outcome].text}${LINK_GO_HOME}`);
+    await userEvent.click(screen.getByRole('button', { name: LINK_GO_HOME }));
+    await waitFor(() => expect(view.router.state.location.pathname).toBe('/'));
+  });
+
+  it('is what a damaged referral shows where people sign in, with no check and no open', async () => {
+    for (const path of [DAMAGED, '/source-a/entity/kind-a/A-1?x=1', '/source-a/entity/kind-a/~', `/source-a/entity/kind-a/A-1?caseRef=${'a'.repeat(MAX_LINK_ADDRESS_LENGTH)}`]) {
+      const { client, checks, opens } = signedIn(async () => answered('accepted'));
+      const view = renderApp(path, client);
+      await refused();
+      expect([checks, opens], path.slice(0, 60)).toEqual([[], []]);
+      view.unmount();
+    }
+  });
+
+  it('is what a signed link shows where nobody signs in, damaged or not, and any other damaged one shows today\'s page', async () => {
+    let asked = 0;
+    const open = () => knowing([A], { openInvestigation: async () => ((asked += 1), { ok: true, value: openedOf(A.investigation, A.node, true) }) }).client;
+    for (const path of [deepLinkPath(SIGNED), deepLinkPath({ ...unsigned, expires: '1' }), DAMAGED, '/source-a/entity/kind-a/~?signature=a']) {
+      const view = renderApp(path, open());
+      await refused();
+      view.unmount();
+    }
+    renderApp('/source-a/entity/kind-a/A-1?x=1', open());
+    await screen.findByRole('heading', { name: LINK_MALFORMED_TITLE, level: 1 });
+    expect(screen.getByRole('navigation')).toBeTruthy();
+    expect(asked).toBe(0);
+  });
+
+  it('gives a person who holds no grant for the source the page an unknown entity gets', async () => {
+    const { client } = knowing([A], { getMe: async () => ({ ok: true, value: me({ identityMode: 'sso' }) }), verifyLink: async () => answered('accepted'), openInvestigation: async () => failure('NOT_FOUND') });
+    renderApp(deepLinkPath(SIGNED), client);
+    expect(await screen.findByRole('heading', { name: LINK_NOT_FOUND_TITLE, level: 1 })).toBeTruthy();
+  });
+
+  it('gives a Viewer who follows an accepted link the entity unsaved: no investigation is asked for', async () => {
+    let opened = 0;
+    const { client } = knowing([A], {
+      getMe: async () => ({ ok: true, value: me({ identityMode: 'sso', capabilities: ['explore'], principal: { id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', displayName: 'A viewer', role: 'viewer' } }) }),
+      verifyLink: async () => answered('accepted'),
+      lookupEntity: async () => ({ ok: true, value: A.node }),
+      openInvestigation: async () => ((opened += 1), failure('ACCESS_DENIED')),
+    });
+    const view = renderApp(deepLinkPath(SIGNED), client);
+    await waitFor(() => expect(view.router.state.location.pathname).toBe('/explore'));
+    expect(opened).toBe(0);
+  });
+
+  it('is never reached by a person with no granted source: the no-source page is the same for every address, and nothing is asked', async () => {
+    const shown: string[] = [];
+    let asked = 0;
+    for (const path of [deepLinkPath(SIGNED), deepLinkPath({ ...SIGNED, sourceId: 'nowhere' }), deepLinkPath({ ...unsigned, sourceId: 'source-b' }), DAMAGED]) {
+      const { client } = knowing([A], {
+        getMe: async () => ({ ok: true, value: me({ identityMode: 'sso', sources: [] }) }),
+        verifyLink: async () => ((asked += 1), answered('accepted')),
+        openInvestigation: async () => ((asked += 1), failure('NOT_FOUND')),
+      });
+      const view = renderApp(path, client);
+      await screen.findByRole('button', { name: 'Sign out' });
+      shown.push(document.body.textContent ?? '');
+      view.unmount();
+    }
+    expect(new Set(shown).size).toBe(1);
+    expect(asked).toBe(0);
   });
 });

@@ -10,6 +10,8 @@ const POPOVER_HEIGHT_GUESS = 220;
 
 export interface OverlayProps {
   readonly step: number;
+  /** Why the step before the next one did not happen. */
+  readonly problem?: string | undefined;
   /** Measures the anchor now; nothing when it is not on the page. */
   readonly measure: () => Box | undefined;
   readonly onSkip: () => void;
@@ -27,7 +29,7 @@ function place(box: Box | undefined, height: number): { readonly left: number; r
   return { left, top };
 }
 
-export function TourOverlay({ step, measure, onSkip, onBack, onNext }: OverlayProps) {
+export function TourOverlay({ step, problem, measure, onSkip, onBack, onNext }: OverlayProps) {
   const popover = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Box | undefined>(undefined);
   const [spot, setSpot] = useState<{ readonly left: number; readonly top: number }>({ left: EDGE, top: EDGE });
@@ -104,6 +106,11 @@ export function TourOverlay({ step, measure, onSkip, onBack, onNext }: OverlayPr
         <p className="tour-step">{stepLabel(step)}</p>
         <h2 className="tour-title">{current.title}</h2>
         <p className="tour-body">{current.body}</p>
+        {problem === undefined ? null : (
+          <p className="tour-body" role="alert">
+            {problem}
+          </p>
+        )}
         <div className="tour-foot">
           <span className="tour-dots" aria-hidden="true">
             {TOUR_STEPS.map((item, index) => (
@@ -129,11 +136,11 @@ export function TourOverlay({ step, measure, onSkip, onBack, onNext }: OverlayPr
   );
 }
 
-/** The one line shown while the tour waits for an investigation on an install with no demo case. */
-export function TourWaiting({ onSkip }: { readonly onSkip: () => void }) {
+/** The one line shown while the tour waits: for the demo case it is opening, or for an investigation on an install with no demo case. */
+export function TourWaiting({ text = TOUR_COPY.waiting, onSkip }: { readonly text?: string; readonly onSkip: () => void }) {
   return (
     <div className="tour-waiting" role="status">
-      <span>{TOUR_COPY.waiting}</span>
+      <span>{text}</span>
       <button type="button" className="link" onClick={onSkip}>
         {TOUR_COPY.skip}
       </button>

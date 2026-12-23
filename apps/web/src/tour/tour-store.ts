@@ -6,7 +6,7 @@ import { createStore, readable, type ReadableStore } from '../state/store.js';
  */
 export type TourState =
   | { readonly mode: 'off' }
-  | { readonly mode: 'step'; readonly step: number }
+  | { readonly mode: 'step'; readonly step: number; readonly problem?: string }
   | { readonly mode: 'opening' }
   | { readonly mode: 'waiting' };
 
@@ -23,6 +23,11 @@ export function startTour(): void {
 
 export function showStep(step: number): void {
   store.setState({ mode: 'step', step });
+}
+
+/** The demo case could not be opened: the tour goes back to its first step and says why. */
+export function demoNotOpened(problem: string): void {
+  store.setState({ mode: 'step', step: 0, problem });
 }
 
 export function openingDemo(): void {

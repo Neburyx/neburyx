@@ -1,6 +1,6 @@
 import { MAX_CASE_REF_LENGTH, MAX_STABLE_ID_LENGTH } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { deepLinkPath, readDeepLink, type DeepLink, linkFor } from './deep-link.js';
+import { deepLinkPath, readDeepLink, type DeepLink } from './deep-link.js';
 
 const ORIGIN = 'https://neburyx.example.test';
 const read = (text: string) => readDeepLink(text, ORIGIN);
@@ -50,10 +50,17 @@ describe('text that is not a link', () => {
     ['a word', 'hello'],
     ['too few segments', '/source-a/entity/kind-a'],
     ['too many segments', '/source-a/entity/kind-a/AC-1/more'],
-    ['a trailing slash', '/source-a/entity/kind-a/AC-1/'],
     ['a middle segment other than entity', '/source-a/entities/kind-a/AC-1'],
     ['an empty type', '/source-a/entity//AC-1'],
     ['an empty stable ID', '/source-a/entity/kind-a/'],
+    ['a segment of dots', '/source-a/entity/../AC-1'],
+    ['a segment of escaped dots', '/source-a/entity/kind-a/%2E%2e'],
+  ])('is malformed: %s', (_name, text) => {
+    expect(read(text)).toEqual({ ok: false, reason: 'malformed' });
+  });
+
+  it.each([
+    ['a trailing slash', '/source-a/entity/kind-a/AC-1/'],
     ['a bare tilde stable ID', '/source-a/entity/kind-a/~'],
     ['a bad percent escape', '/source-a/entity/kind-a/AC%ZZ'],
     ['a truncated percent escape', '/source-a/entity/kind-a/AC%'],
@@ -68,10 +75,12 @@ describe('text that is not a link', () => {
     ['a caseRef without a value sign', '/source-a/entity/kind-a/AC-1?caseRef'],
     ['a case reference of 101 characters', `/source-a/entity/kind-a/AC-1?caseRef=${long(101)}`],
     ['a bad percent escape in the case reference', '/source-a/entity/kind-a/AC-1?caseRef=%E0%A4%A'],
-    ['a fragment', '/source-a/entity/kind-a/AC-1#top'],
-    ['an empty fragment', '/source-a/entity/kind-a/AC-1#'],
-  ])('is malformed: %s', (_name, text) => {
-    expect(read(text)).toEqual({ ok: false, reason: 'malformed' });
+  ])('is a damaged referral, never read as another link: %s', (_name, text) => {
+    expect(read(text)).toEqual({ ok: false, reason: 'damaged', path: text });
+  });
+
+  it('reads an address with a fragment as the address without it, as the page of a link does', () => {
+    for (const text of ['/source-a/entity/kind-a/AC-1#top', '/source-a/entity/kind-a/AC-1#', `${ORIGIN}/source-a/entity/kind-a/AC-1#top`]) expect(read(text)).toEqual({ ok: true, link: link() });
   });
 
   it('counts a limit in characters, not in bytes', () => {
@@ -80,8 +89,6 @@ describe('text that is not a link', () => {
     // 200 characters outside the basic plane are 400 UTF-16 code units, the limit; 201 are 402
     expect(read(`/source-a/entity/kind-a/${encodeURIComponent('😀'.repeat(200))}`).ok).toBe(true);
     expect(read(`/source-a/entity/kind-a/${encodeURIComponent('😀'.repeat(201))}`).ok).toBe(false);
-    expect(linkFor({ sourceId: 'source-a', entityType: 'kind-a', stableId: '😀'.repeat(201) })).toBeUndefined();
-    expect(linkFor({ sourceId: 'source-a', entityType: 'kind-a', stableId: '😀'.repeat(200) })).toBeDefined();
     expect(read(`/source-a/entity/kind-a/AC-1?caseRef=${encodeURIComponent('é'.repeat(100))}`).ok).toBe(true);
     expect(read(`/source-a/entity/kind-a/AC-1?caseRef=${encodeURIComponent('é'.repeat(101))}`).ok).toBe(false);
   });
@@ -101,15 +108,5 @@ describe('text that is not a link', () => {
     ['an address with credentials', 'https://user:pass@evil.example.test/source-a/entity/kind-a/AC-1'],
   ])('is refused as not a link of this app: %s', (_name, text) => {
     expect(read(text)).toEqual({ ok: false, reason: 'foreign' });
-  });
-});
-
-describe('a link for an ID a path cannot carry', () => {
-  const link = (stableId: string) => ({ sourceId: 'source-a', entityType: 'kind-a', stableId });
-
-  it('is made for an ID a path can carry, and is not made for a long ID, a control character or an unpaired surrogate', () => {
-    expect(linkFor(link('A-1'))).toBe('/source-a/entity/kind-a/A-1');
-    expect(linkFor(link('a'.repeat(400)))).toBeDefined();
-    for (const id of ['a'.repeat(401), 'a\u0000b', 'a\ud800']) expect(linkFor(link(id)), id.length.toString()).toBeUndefined();
   });
 });

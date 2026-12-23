@@ -202,6 +202,7 @@ The top-level `links` block turns on [signed deep links](signed-links.md). It ne
 | Key | Required | What it does |
 |---|---|---|
 | `secret_env` | yes | The environment variable that holds the secret another system signs links with: 32 random bytes or more in base64 |
+| `require_signature` | no | `true` refuses a link with no signature. Default `false`: such a link opens as before |
 
 ### The server section
 
