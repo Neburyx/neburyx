@@ -595,12 +595,24 @@ describe('an outside lookup and the Viewer role', () => {
     expect([response.statusCode, errorOf(response).code, errorOf(response).details]).toEqual([403, 'ACCESS_DENIED', { reason: 'lookup-not-allowed' }]);
     expect(rig.executor.calls).toEqual([]);
     expect(lookupEvents(rig.queued)).toEqual([refusedAs('lookup.prepare', { sourceId: 'demo' })]);
+    expect(lookupEvents(rig.queued)[0]?.traceId).toBe(errorResponseSchema.parse(response.json()).error.traceId);
     expect(rig.durable).toEqual([]);
+  });
+
+  it('keeps the refusal and the destination in the record when the source of the investigation cannot be read', async () => {
+    const store = seeded();
+    vi.spyOn(store, 'readInvestigationSourceId').mockRejectedValue(new Error('the store is down'));
+    const rig = await started({ store, policy: revealingPolicy(), person: () => as('viewer') });
+    const response = await prepareRaw(rig, asked);
+    expect([response.statusCode, errorOf(response).details]).toEqual([403, { reason: 'lookup-not-allowed' }]);
+    expect(lookupEvents(rig.queued)).toEqual([refusedAs('lookup.prepare')]);
   });
 
   it.each([
     ['a body that is not a request', { investigationId: 'x' }, {}, {}],
     ['an investigation of no one and a destination that is not configured', { ...asked, investigationId: '0192f000-0000-7000-8000-0000000000ff', destinationId: 'somewhere-else' }, {}, {}],
+    ['an investigation of no one and a configured destination', { ...asked, investigationId: '0192f000-0000-7000-8000-0000000000ff' }, {}, { destinationId: 'outside-one' }],
+    ['their own investigation and a destination that is not configured', { ...asked, destinationId: 'somewhere-else' }, { sourceId: 'demo' }, {}],
   ])('refuses a Viewer alike for %s, and records nothing of what the request only claimed', async (_name, payload, over, lookup) => {
     const rig = await started({ policy: revealingPolicy(), person: () => as('viewer') });
     const response = await prepareRaw(rig, payload);
@@ -651,6 +663,6 @@ describe('an outside lookup and the Viewer role', () => {
     expect((await sendOf(rig, prepared.approvalToken)).statusCode).toBe(200);
     expect(requestsToStandin()).toBe(1);
     expect(rig.durable.map((event) => event.action)).toEqual(expect.arrayContaining(['lookup.send', 'lookup.outcome']));
-    expect(lookupEvents(rig.queued).filter((event) => event.result === 'denied' && event.detail !== undefined && 'lookup' in event.detail && event.detail.lookup.phase === 'refused')).toEqual([]);
+    expect(lookupEvents(rig.queued).filter((event) => event.result === 'denied')).toEqual([]);
   });
 });

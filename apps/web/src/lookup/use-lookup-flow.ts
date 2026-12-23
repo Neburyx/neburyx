@@ -2,15 +2,14 @@ import type { LookupDestination, LookupPrepareResponse } from '@neburyx/contract
 import { useEffect, useRef, useState } from 'react';
 import { isServerFailure, type ApiClient } from '../api/client.js';
 import type { LookupAccess } from './lookup-access.js';
-import { prepareFailure, sendFailure, type PanelState, type Step } from './lookup-flow.js';
+import { prepareFailure, sendFailure, type PanelOutcome, type PanelState, type Step } from './lookup-flow.js';
 import type { DialogOpening } from './lookup-store.js';
 
 interface Options {
   readonly client: ApiClient;
   readonly request: DialogOpening;
   readonly destinations: readonly LookupDestination[];
-  readonly allowed: boolean;
-  readonly reread: LookupAccess['reread'];
+  readonly access: LookupAccess;
   /** The dialog is done: the panel of a lookup that left, or nothing. */
   readonly finish: (panel: PanelState | undefined) => void;
   readonly now?: () => number;
@@ -41,7 +40,7 @@ const ledgerOf = (client: ApiClient): Ledger => {
  * One lookup from the dialog's side. Every approval the server gives is tracked until it is known to be used up: sent, declined, or refused as used. Preparations run one at a time, so at most one is open,
  * and the newest choice is the only one that is shown. A denial that fails leaves the approval tracked, so the next retirement tries it again.
  */
-export function useLookupFlow({ client, request, destinations, allowed, reread, finish, now = Date.now }: Options) {
+export function useLookupFlow({ client, request, destinations, access, finish, now = Date.now }: Options) {
   const [chosenId, setChosenId] = useState(destinations[0]?.id ?? '');
   const [step, setStep] = useState<Step>({ kind: 'preparing' });
   const ledger = ledgerOf(client);
@@ -51,6 +50,9 @@ export function useLookupFlow({ client, request, destinations, allowed, reread, 
   const gone = useRef(false);
   /** A send whose approval the server may still be using: ending the dialog never declines it, the next preparation does. */
   const maybeUsed = useRef(false);
+  /** Once the role stopped allowing lookups this one is over: a role given back does not bring its material back. */
+  const lost = useRef(false);
+  const [isLost, setLost] = useState(false);
   const chosen = destinations.find((destination) => destination.id === chosenId) ?? destinations[0];
 
   const enqueue = (task: () => Promise<unknown>): void => {
@@ -104,16 +106,29 @@ export function useLookupFlow({ client, request, destinations, allowed, reread, 
     // the first preparation only: a later choice prepares through `choose`
   }, []);
 
-  // a role that no longer allows lookups ends this one: nothing more is prepared and what is held is declined. A request in flight is left to answer, which says whether it was sent
   useEffect(() => {
-    if (allowed || step.kind === 'sending' || step.kind === 'not-allowed') return;
+    const check = (): void => {
+      if (access.allowed.getState() || lost.current) return;
+      lost.current = true;
+      setLost(true);
+    };
+    check();
+    return access.allowed.subscribe(check);
+  }, [access]);
+
+  // nothing more is prepared once the role no longer allows it; a request in flight is left to answer, which says whether it was sent
+  useEffect(() => {
+    if (!isLost || sending.current !== undefined || step.kind === 'not-allowed') return;
     generation.current += 1;
     setStep({ kind: 'not-allowed' });
-    enqueue(retire);
-  }, [allowed, step.kind]);
+  }, [isLost, step.kind]);
 
+  // what was prepared is declined at once, which every role may do
   useEffect(() => {
-    if (step.kind === 'not-allowed' && allowed) reread();
+    if (step.kind !== 'not-allowed') return;
+    enqueue(retire);
+    // the server refused what the record still allows: reading it again locks the menu
+    if (access.allowed.getState()) access.reread();
   }, [step.kind]);
 
   const choose = (id: string): void => {
@@ -142,20 +157,27 @@ export function useLookupFlow({ client, request, destinations, allowed, reread, 
       maybeUsed.current = false;
     }
     if (gone.current) return;
-    const shown = { destination: prepared.destination, confirmedAt, parameterNames: prepared.payload.map((entry) => entry.parameter), returnTo: request.returnTo };
-    if (done.ok) {
-      finish({ ...shown, subject: prepared.subject.label, outcome: { kind: 'answer', answer: done.value } });
-      return;
+    const failed = done.ok ? undefined : sendFailure(done.failure, prepared.approvalMinutes);
+    if (failed !== undefined) {
+      // only these say the server used the approval up; any other refusal, an unknown answer and an abort leave it tracked, and the next preparation or a Close declines it
+      const usedUp = ('panel' in failed && (failed.panel.kind === 'unconfirmed' || failed.panel.kind === 'withheld')) || ('step' in failed && failed.step.kind === 'used');
+      if (usedUp) held.delete(prepared.approvalToken);
+      // a refusal the server made before it claimed the approval is definite, so the approval may be declined; an abort or an answer that is not known leaves it to the next preparation
+      maybeUsed.current = 'panel' in failed && (failed.panel.kind === 'cancelled-unknown' || failed.panel.kind === 'no-answer');
+      if ('step' in failed) {
+        setStep(lost.current ? { kind: 'not-allowed' } : failed.step);
+        // the server also answers "changed" to a send whose role changed under it
+        if (failed.step.kind === 'changed') access.reread();
+        return;
+      }
     }
-    const failed = sendFailure(done.failure, prepared.approvalMinutes);
-    // only these say the server used the approval up; any other refusal, an unknown answer and an abort leave it tracked, and the next preparation or a Close declines it
-    const usedUp = ('panel' in failed && (failed.panel.kind === 'unconfirmed' || failed.panel.kind === 'withheld')) || ('step' in failed && failed.step.kind === 'used');
-    if (usedUp) held.delete(prepared.approvalToken);
-    // a refusal the server made before it claimed the approval is definite, so the approval may be declined; an abort or an answer that is not known leaves it to the next preparation
-    maybeUsed.current = 'panel' in failed && (failed.panel.kind === 'cancelled-unknown' || failed.panel.kind === 'no-answer');
+    let outcome: PanelOutcome;
+    if (failed !== undefined) outcome = failed.panel;
+    else if (!done.ok) return;
+    else outcome = lost.current ? { kind: 'withheld', dispatched: done.value.dispatched } : { kind: 'answer', answer: done.value };
     // the title was read with values the person may no longer be shown
-    if ('panel' in failed) finish({ ...shown, ...(failed.panel.kind === 'withheld' ? {} : { subject: prepared.subject.label }), outcome: failed.panel });
-    else setStep(failed.step);
+    const subject = lost.current || outcome.kind === 'withheld' ? {} : { subject: prepared.subject.label };
+    finish({ destination: prepared.destination, confirmedAt, parameterNames: prepared.payload.map((entry) => entry.parameter), returnTo: request.returnTo, ...subject, outcome });
   };
 
   /** Cancel, Escape and the ×: before the confirmation a denial of the approval held; after it, a stop of the wait. */
@@ -168,5 +190,5 @@ export function useLookupFlow({ client, request, destinations, allowed, reread, 
     finish(undefined);
   };
 
-  return { chosen, step, choose, again, send, cancel, isSending: step.kind === 'sending' };
+  return { chosen, step, lost: isLost, choose, again, send, cancel, isSending: step.kind === 'sending' };
 }

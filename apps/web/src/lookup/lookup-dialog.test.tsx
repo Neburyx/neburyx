@@ -1,9 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ADDRESS, COMPANY, destination, prepared, REGISTRY } from './lookup-fixtures.js';
+import type { LookupPrepareResponse, LookupSendResponse } from '@neburyx/contracts';
+import type { ApiResult } from '../api/client.js';
+import { ADDRESS, COMPANY, destination, found, prepared, REGISTRY } from './lookup-fixtures.js';
+import type { PanelState } from './lookup-flow.js';
 import { LookupDialog } from './lookup-dialog.js';
-import { accessOf, backend, deferred, fail, hangs, ok, refusal, renderDialog, REQUEST, server } from './lookup-test-rig.js';
+import { accessOf, backend, type Behaviour, deferred, fail, hangs, ok, refusal, renderDialog, REQUEST, server } from './lookup-test-rig.js';
 
 const dialog = () => screen.getByRole('dialog', { name: 'Look this up outside?' });
 const ready = async () => waitFor(() => expect(screen.getByRole('button', { name: 'Send to lookup.example.test' }).hasAttribute('disabled')).toBe(false));
@@ -338,37 +341,122 @@ describe('Tab with a chosen radio that is not the first', () => {
 
 describe('a person whose role does not allow lookups', () => {
   const NOTICE = 'Your role is Viewer. Viewers can explore, but cannot look up outside. Nothing was sent.';
+  const WHILE_SENDING = 'Your role is Viewer. Viewers can explore, but cannot look up outside. You will be told whether the lookup you confirmed was sent.';
 
-  const shown = (access: ReturnType<typeof accessOf>, client: ReturnType<typeof backend>['client'], allowed: boolean) => (
-    <LookupDialog client={client} request={REQUEST} destinations={[REGISTRY]} allowed={allowed} reread={access.reread} finish={() => undefined} />
-  );
-
-  it('ends the dialog with the reason and Close only when the role changes while it is open, and declines what was prepared', async () => {
-    const access = accessOf();
-    const made = backend([REGISTRY]);
-    const view = render(shown(access, made.client, true));
-    await ready();
-    view.rerender(shown(access, made.client, false));
-    expect(within(dialog()).getByRole('alert').textContent).toContain(NOTICE);
-    expect(buttons()).toEqual(['Close', 'Close']);
-    await waitFor(() => expect(made.open.size).toBe(0));
-    expect(made.calls.map((call) => call.split(':')[0])).toEqual(['prepare', 'deny']);
-    expect(access.reread).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['preparation', { prepare: () => fail(refusal({ code: 'ACCESS_DENIED', reason: 'lookup-not-allowed' })) }],
-    ['send', { send: () => fail(refusal({ code: 'ACCESS_DENIED', reason: 'lookup-not-allowed' })) }],
-  ] as const)('says so when the server refuses the %s first, and has the record read again', async (step, behaviour) => {
+  function opened(behaviour?: Behaviour) {
     const access = accessOf();
     const made = backend([REGISTRY], behaviour);
-    render(shown(access, made.client, true));
+    const finished = vi.fn<(panel: PanelState | undefined) => void>();
+    render(<LookupDialog client={made.client} access={access} request={REQUEST} destinations={[REGISTRY]} finish={finished} />);
+    return { access, made, finished };
+  }
+  const role = (access: ReturnType<typeof accessOf>, allowed: boolean): void => act(() => access.allowed.setState(allowed));
+  const kinds = (made: ReturnType<typeof backend>): string[] => made.calls.map((call) => call.split(':')[0] ?? '');
+  const confirm = async (): Promise<void> => {
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Send to lookup.example.test' }));
+    await screen.findByRole('status');
+  };
+  /** The dialog says why and holds nothing of the lookup: no subject, no value, no way to send or prepare. */
+  const expectOnlyTheReason = (text: string): void => {
+    expect(within(dialog()).getByRole('alert').textContent).toContain(text);
+    expect(buttons()).toEqual(['Close', 'Close']);
+    expect(dialog().textContent).not.toContain('Jordan Lee');
+    expect(within(dialog()).queryByRole('table')).toBeNull();
+    expect(within(dialog()).queryByRole('status')).toBeNull();
+  };
+
+  it('ends a ready dialog with the reason and Close only, declines what was prepared, and stays ended when the role is given back', async () => {
+    const { access, made } = opened();
+    await ready();
+    role(access, false);
+    expectOnlyTheReason(NOTICE);
+    await waitFor(() => expect(made.open.size).toBe(0));
+    expect(kinds(made)).toEqual(['prepare', 'deny']);
+    expect(access.reread).not.toHaveBeenCalled();
+    role(access, true);
+    expectOnlyTheReason(NOTICE);
+    expect(kinds(made)).toEqual(['prepare', 'deny']);
+  });
+
+  it('declines an approval that arrives after the role stopped allowing lookups', async () => {
+    const answer = deferred<ApiResult<LookupPrepareResponse>>();
+    const { access, made } = opened({ prepare: () => answer.promise });
+    await waitFor(() => expect(kinds(made)).toEqual(['prepare']));
+    role(access, false);
+    expectOnlyTheReason(NOTICE);
+    await act(async () => answer.resolve({ ok: true, value: prepared(REGISTRY) }));
+    await waitFor(() => expect(kinds(made)).toEqual(['prepare', 'deny']));
+    expect(made.open.size).toBe(0);
+  });
+
+  it.each(['preparation', 'send'] as const)('says so when the server refuses the %s first, declines at once and has the record read again', async (step) => {
+    const refused = () => fail(refusal({ code: 'ACCESS_DENIED', reason: 'lookup-not-allowed' }));
+    const { access, made } = opened(step === 'send' ? { send: refused } : { prepare: refused });
     if (step === 'send') {
       await ready();
       fireEvent.click(screen.getByRole('button', { name: 'Send to lookup.example.test' }));
     }
-    expect((await within(dialog()).findByRole('alert')).textContent).toContain(NOTICE);
-    expect(buttons()).toEqual(['Close', 'Close']);
+    await within(dialog()).findByRole('alert');
+    expectOnlyTheReason(NOTICE);
+    await waitFor(() => expect(made.open.size).toBe(0));
     expect(access.reread).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the record again when a send is answered as changed, which the server also says to a person whose role just changed', async () => {
+    const { access } = opened({ send: () => fail(server('CONFLICT', 'changed', { reason: 'lookup-changed' })) });
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Send to lookup.example.test' }));
+    await screen.findByRole('button', { name: 'Prepare again' });
+    expect(access.reread).toHaveBeenCalledTimes(1);
+    role(access, false);
+    expectOnlyTheReason(NOTICE);
+  });
+
+  it('shows only the reason while a send is out, and afterwards says it was sent without showing the answer, also when the role was given back first', async () => {
+    const answer = deferred<ApiResult<LookupSendResponse>>();
+    const { access, finished } = opened({ send: () => answer.promise });
+    await confirm();
+    role(access, false);
+    expectOnlyTheReason(WHILE_SENDING);
+    role(access, true);
+    expectOnlyTheReason(WHILE_SENDING);
+    await act(async () => answer.resolve({ ok: true, value: found() }));
+    const panel = finished.mock.calls[0]?.[0];
+    expect(panel?.outcome).toEqual({ kind: 'withheld', dispatched: 'yes' });
+    expect(panel).not.toHaveProperty('subject');
+  });
+
+  it('keeps the subject out of the panel of a send that fails after the role changed', async () => {
+    const answer = deferred<ApiResult<LookupSendResponse>>();
+    const { access, finished } = opened({ send: () => answer.promise });
+    await confirm();
+    role(access, false);
+    await act(async () => answer.resolve({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }));
+    const panel = finished.mock.calls[0]?.[0];
+    expect(panel?.outcome).toEqual({ kind: 'no-answer' });
+    expect(panel).not.toHaveProperty('subject');
+  });
+
+  it('says nothing was sent when the send that was out is refused', async () => {
+    const answer = deferred<ApiResult<LookupSendResponse>>();
+    const { access, made, finished } = opened({ send: () => answer.promise });
+    await confirm();
+    role(access, false);
+    await act(async () => answer.resolve({ ok: false, failure: server('CONFLICT', 'changed', { reason: 'lookup-changed' }) }));
+    expectOnlyTheReason(NOTICE);
+    expect(finished).not.toHaveBeenCalled();
+    await waitFor(() => expect(made.open.size).toBe(0));
+  });
+
+  it('stops waiting by Close, and says only that the lookup may have been sent', async () => {
+    const { access, finished } = opened({ send: hangs });
+    await confirm();
+    role(access, false);
+    await act(async () => fireEvent.click(within(dialog()).getAllByRole('button', { name: 'Close' })[1] as HTMLElement));
+    await waitFor(() => expect(finished).toHaveBeenCalledTimes(1));
+    const panel = finished.mock.calls[0]?.[0];
+    expect(panel?.outcome).toEqual({ kind: 'cancelled-unknown' });
+    expect(panel).not.toHaveProperty('subject');
   });
 });

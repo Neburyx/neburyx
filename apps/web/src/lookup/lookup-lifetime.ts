@@ -38,7 +38,9 @@ export function bindLookupLifetime(state: ClientState, navigation: Navigation, c
   let masked = state.mask.getState();
   const onMask = (): void => {
     const next = state.mask.getState();
-    if (next && !masked) drop();
+    // a dialog that ends for the role holds nothing of the lookup and says why, so the masking that comes with the same change does not take it away
+    if (next && !masked && access.allowed.getState()) drop();
+    else if (next && !masked) store.closePanel();
     masked = next;
   };
   // the dialog ends itself and says why; a result already shown is dropped

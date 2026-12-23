@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
 import { LookupDialog } from './lookup-dialog.js';
 import { ADDRESS, COMPANY, destination, prepared, REGISTRY } from './lookup-fixtures.js';
-import { deferred, fail, hangs, ok, refusal, renderDialog, REQUEST, server } from './lookup-test-rig.js';
+import { accessOf, deferred, fail, hangs, ok, refusal, renderDialog, REQUEST, server } from './lookup-test-rig.js';
 
 const dialog = () => screen.getByRole('dialog', { name: 'Look this up outside?' });
 const sendButton = (host: string) => screen.getByRole('button', { name: `Send to ${host}` });
@@ -184,7 +184,7 @@ describe('an approval the server can no longer open', () => {
     await waitFor(() => expect(first.calls).toContain('deny:token-1'));
     first.unmount();
     // a second dialog of the same client: it can prepare again only when the first approval no longer blocks it
-    const second = render(<LookupDialog client={first.client} request={REQUEST} destinations={[REGISTRY]} finish={() => undefined} />);
+    const second = render(<LookupDialog client={first.client} access={accessOf()} request={REQUEST} destinations={[REGISTRY]} finish={() => undefined} />);
     await waitFor(() => expect(first.calls.filter((call) => call.startsWith('prepare:')).length).toBe(dropped ? 2 : 1));
     second.unmount();
   });

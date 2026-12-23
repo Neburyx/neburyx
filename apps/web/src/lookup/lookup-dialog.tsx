@@ -5,6 +5,7 @@ import { DIALOG_BEHIND_ATTRIBUTE } from '../lifecycle/dialog-behind.js';
 import { UiIcon } from '../shell/ui-icon.js';
 import { KEY_SCOPE_ATTRIBUTE } from '../workspace/key-binding-handler.js';
 import { expiredNotice, LOOKUP_COPY, NOTICES, sendLabel, type NoticeText } from './copy.js';
+import type { LookupAccess } from './lookup-access.js';
 import { elapsedText, namesFor, rowsOf, type PanelState, type Step } from './lookup-flow.js';
 import type { DialogOpening } from './lookup-store.js';
 import { useLookupFlow } from './use-lookup-flow.js';
@@ -53,15 +54,13 @@ interface Props {
   readonly client: ApiClient;
   readonly request: DialogOpening;
   readonly destinations: readonly LookupDestination[];
-  /** Whether the person may still look up, as their record says. */
-  readonly allowed?: boolean;
-  readonly reread?: () => void;
+  readonly access: LookupAccess;
   readonly finish: (panel: PanelState | undefined) => void;
   readonly now?: () => number;
 }
 
-export function LookupDialog({ client, request, destinations, allowed = true, reread = () => undefined, finish, now = Date.now }: Props) {
-  const flow = useLookupFlow({ client, request, destinations, allowed, reread, finish, now });
+export function LookupDialog({ client, request, destinations, access, finish, now = Date.now }: Props) {
+  const flow = useLookupFlow({ client, request, destinations, access, finish, now });
   const { step, chosen } = flow;
   const dialog = useRef<HTMLDivElement>(null);
   const headingId = useId();
@@ -116,22 +115,25 @@ export function LookupDialog({ client, request, destinations, allowed = true, re
     }
   };
 
-  const notice = noticeOf(step);
-  const bare = BARE.has(step.kind);
   const sending = step.kind === 'sending';
+  // a role that stopped allowing lookups while a request is out leaves nothing of the lookup on screen but the way to close it
+  const withdrawn = flow.lost && sending;
+  const ended = flow.lost || step.kind === 'not-allowed';
+  const notice = withdrawn ? NOTICES.notAllowedWhileSending : noticeOf(step);
+  const bare = BARE.has(step.kind) || withdrawn;
   const names = namesFor(chosen, request.ref.entityType);
   const rows = bare ? [] : rowsOf(names, prepared);
   const showsTable = !bare && (prepared !== undefined || names.length > 0);
   const someNotSent = step.kind === 'ready' && rows.some((row) => row.value === undefined);
   const lead = step.kind === 'preparing' ? LOOKUP_COPY.reading : sending ? LOOKUP_COPY.sendingLine : bare ? '' : LOOKUP_COPY.introRest;
-  const closeLabel = step.kind === 'running' || step.kind === 'not-recorded' || step.kind === 'expired' || step.kind === 'used' || step.kind === 'changed' || step.kind === 'not-allowed' ? LOOKUP_COPY.close : LOOKUP_COPY.cancel;
+  const closeLabel = withdrawn || step.kind === 'running' || step.kind === 'not-recorded' || step.kind === 'expired' || step.kind === 'used' || step.kind === 'changed' || step.kind === 'not-allowed' ? LOOKUP_COPY.close : LOOKUP_COPY.cancel;
   const elapsed = sending ? Math.max(0, Math.floor((now() - step.startedAt) / 1000)) : 0;
   void tick;
   const retries = step.kind === 'prepare-failed' ? LOOKUP_COPY.tryAgain : step.kind === 'expired' || step.kind === 'used' || step.kind === 'changed' ? LOOKUP_COPY.prepareAgain : undefined;
 
   return createPortal(
     <div className="sheet-scrim lookup-scrim" onMouseDown={(event) => event.target === event.currentTarget && !sending && flow.cancel()}>
-      <div ref={dialog} className="sheet lookup-dialog" role="dialog" aria-modal="true" aria-labelledby={headingId} aria-describedby={`${introId} ${destinationId}`} tabIndex={-1} onKeyDown={onKeyDown}>
+      <div ref={dialog} className="sheet lookup-dialog" role="dialog" aria-modal="true" aria-labelledby={headingId} aria-describedby={ended ? destinationId : `${introId} ${destinationId}`} tabIndex={-1} onKeyDown={onKeyDown}>
         <div className="lookup-title">
           <h2 id={headingId} className="sheet-heading">
             {LOOKUP_COPY.title}
@@ -140,9 +142,11 @@ export function LookupDialog({ client, request, destinations, allowed = true, re
             <UiIcon name="close-large" />
           </button>
         </div>
-        <p id={introId} className="lookup-intro">
-          {`${label} · ${request.subject.kind}.${lead === '' ? '' : ` ${lead}`}`}
-        </p>
+        {ended ? null : (
+          <p id={introId} className="lookup-intro">
+            {`${label} · ${request.subject.kind}.${lead === '' ? '' : ` ${lead}`}`}
+          </p>
+        )}
         <div id={destinationId}>
           {bare ? null : severalDestinations && !sending ? (
             <fieldset className="lookup-chooser">
@@ -198,7 +202,7 @@ export function LookupDialog({ client, request, destinations, allowed = true, re
             </table>
           </div>
         ) : null}
-        {sending ? (
+        {step.kind === 'sending' && !withdrawn ? (
           <div className="lookup-progress" role="status">
             <p className="lookup-progress-title">{`Sending to ${step.prepared.destination.host}…`}</p>
             <div className="lookup-bar" aria-hidden="true" />
@@ -212,7 +216,7 @@ export function LookupDialog({ client, request, destinations, allowed = true, re
           </div>
         )}
         {someNotSent ? <p className="lookup-note">{LOOKUP_COPY.someNotSent}</p> : null}
-        {sending ? <p className="lookup-note">{LOOKUP_COPY.cancelNote}</p> : bare ? null : LOOKUP_COPY.notes.map((note) => <p key={note} className="lookup-note">{note}</p>)}
+        {sending && !withdrawn ? <p className="lookup-note">{LOOKUP_COPY.cancelNote}</p> : bare ? null : LOOKUP_COPY.notes.map((note) => <p key={note} className="lookup-note">{note}</p>)}
         <div className="lookup-actions">
           <button type="button" className="secondary" onClick={flow.cancel}>
             {closeLabel}

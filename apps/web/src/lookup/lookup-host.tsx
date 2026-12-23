@@ -21,7 +21,6 @@ export function LookupHost({ client, store, access }: { readonly client: ApiClie
   const state = useClientState();
   const request = useStoreSelector(store.dialog, (held) => held);
   const known = useStoreSelector(store.destinations, (held) => held);
-  const allowed = useStoreSelector(access.allowed, (held) => held);
   if (request === undefined) return null;
   return (
     <LookupDialog
@@ -29,22 +28,14 @@ export function LookupHost({ client, store, access }: { readonly client: ApiClie
       client={client}
       request={request}
       destinations={destinationsFor(known, request.sourceId, request.ref.entityType)}
-      allowed={allowed}
-      reread={access.reread}
+      access={access}
       finish={(panel) => {
         // a dialog that was dropped (another investigation, another page) has no result to publish, even if its request settles before it is unmounted
         const dropped = store.dialog.getState() !== request;
         if (!dropped) store.close();
         // access was lost while it ran: masking is held on for the source, which drops the values read and has the person's record read again. Before the panel is shown, which turning masked would drop
         if (panel?.outcome.kind === 'withheld') applyMaskFloor(state, client, request.sourceId);
-        if (dropped || panel === undefined) return;
-        // an answer that arrives after the role stopped allowing lookups is not shown; the panel still says whether it was sent
-        if (!access.allowed.getState() && panel.outcome.kind === 'answer') {
-          const { subject: _title, outcome, ...shown } = panel;
-          store.showPanel({ ...shown, outcome: { kind: 'withheld', dispatched: outcome.answer.dispatched } });
-          return;
-        }
-        store.showPanel(panel);
+        if (!dropped && panel !== undefined) store.showPanel(panel);
       }}
     />
   );

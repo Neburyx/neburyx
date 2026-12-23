@@ -82,7 +82,7 @@ export function backend(destinations: readonly LookupDestination[], behaviour: B
 export function renderDialog(destinations: readonly LookupDestination[], behaviour: Behaviour = {}, over: { readonly now?: () => number; readonly request?: DialogOpening } = {}): RenderResult & ReturnType<typeof backend> & { readonly finished: ReturnType<typeof vi.fn<(panel: PanelState | undefined) => void>> } {
   const made = backend(destinations, behaviour);
   const finished = vi.fn<(panel: PanelState | undefined) => void>();
-  const rendered = render(<LookupDialog client={made.client} request={over.request ?? REQUEST} destinations={destinations} finish={finished} {...(over.now === undefined ? {} : { now: over.now })} />);
+  const rendered = render(<LookupDialog client={made.client} access={accessOf()} request={over.request ?? REQUEST} destinations={destinations} finish={finished} {...(over.now === undefined ? {} : { now: over.now })} />);
   return { ...made, finished, ...rendered };
 }
 

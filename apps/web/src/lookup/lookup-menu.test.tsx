@@ -34,7 +34,7 @@ async function open(response: LookupDestinationsResponse | 'unread', surface: 'i
   if (subject === undefined) throw new Error('the investigation shows no entity');
   show(state, {}, registry);
   act(() => state.presentation.setOpenMenu({ kind: 'node', key: elementKey(subject), x: 40, y: 40, ...(surface === 'inspector' ? { leaveOut: [] } : {}) }));
-  return { store, state, registry, subject };
+  return { store, state, registry, subject, client };
 }
 
 describe('Look up outside… in the menus', () => {
@@ -71,12 +71,14 @@ describe('Look up outside… in the menus', () => {
     ['a destination takes the element', configured({ ...REGISTRY, entityTypes: [TYPE] })],
     ['no destination is set up', NOT_CONFIGURED],
   ])('is greyed for a Viewer with the reason, and choosing it asks for nothing, when %s', async (_name, response) => {
-    const { store } = await open(response, 'inspector', accessOf(false));
+    const { store, client } = await open(response, 'inspector', accessOf(false));
     const row = screen.getByRole('menuitem', { name: /Look up outside…/ });
     expect(row.getAttribute('aria-disabled')).toBe('true');
     expect(row.textContent).toContain('not for Viewers');
     expect(row.textContent).toContain('Viewers can explore, but cannot look up outside.');
+    const reads = [vi.spyOn(client, 'lookupDestinations'), vi.spyOn(client, 'lookupPrepare')];
     await userEvent.setup().click(row);
+    for (const read of reads) expect(read).not.toHaveBeenCalled();
     expect(store.dialog.getState()).toBeUndefined();
   });
 

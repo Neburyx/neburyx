@@ -113,11 +113,24 @@ describe('what a lookup holds, and where it is held', () => {
     fireEvent.click(send);
     await screen.findByRole('status');
     act(() => access.allowed.setState(false));
-    expect(screen.getByRole('status')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('You will be told whether the lookup you confirmed was sent.');
     await act(async () => answer.resolve({ ok: true, value: found() }));
     expect(store.dialog.getState()).toBeUndefined();
     expect(store.panel.getState()?.outcome).toEqual({ kind: 'withheld', dispatched: found().dispatched });
     expect(store.panel.getState()?.subject).toBeUndefined();
+  });
+
+  it('keeps the dialog that says why when masking comes on with the same change of role', () => {
+    const { state, store, access } = setup();
+    act(() => {
+      store.open({ investigationId: ID, sourceId: 'a', ref: { entityType: 'x', stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null });
+      store.showPanel(held);
+    });
+    act(() => access.allowed.setState(false));
+    act(() => state.lockMask(state.investigation.getState().sourceId ?? ''));
+    expect(state.mask.getState()).toBe(true);
+    expect(store.dialog.getState()).toBeDefined();
+    expect(store.panel.getState()).toBeUndefined();
   });
 
   it('drops them when the watching stops', () => {

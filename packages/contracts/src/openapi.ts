@@ -481,6 +481,7 @@ export function buildOpenApiDocument(
           responses: {
             '200': { description: 'The payload as it would be sent, and the approval', content: jsonBody('LookupPrepareResponse') },
             '400': { description: 'The body is not valid, the destination does not take this kind of entity (lookup-entity-not-taken), or no field is sendable (lookup-nothing-to-send)', content: jsonBody('ErrorResponse') },
+            '403': { description: 'The caller may not look up outside, a Viewer: ACCESS_DENIED with the reason lookup-not-allowed, before anything is read or sent', content: jsonBody('ErrorResponse') },
             '404': { description: 'No such investigation, destination or entity, or the entity may not be read (one answer for all)', content: jsonBody('ErrorResponse') },
             '409': { description: 'The investigation is closed or archived, its source changed, or another lookup of the caller is running (lookup-running)', content: jsonBody('ErrorResponse') },
             '415': { description: 'The body is not JSON', content: jsonBody('ErrorResponse') },
@@ -499,6 +500,7 @@ export function buildOpenApiDocument(
           responses: {
             '200': { description: 'How the lookup ended and, for a found one, every item as plain text', content: jsonBody('LookupSendResponse') },
             '400': { description: 'The body is not valid, or the approval is not one this person was given (lookup-approval-invalid)', content: jsonBody('ErrorResponse') },
+            '403': { description: 'The caller may not look up outside, a Viewer: ACCESS_DENIED with the reason lookup-not-allowed, before anything is read or sent', content: jsonBody('ErrorResponse') },
             '409': { description: 'The approval expired (lookup-approval-expired, with approvalMinutes), was used (lookup-approval-used), something changed (lookup-changed), or another lookup of the caller is running (lookup-running)', content: jsonBody('ErrorResponse') },
             '415': { description: 'The body is not JSON', content: jsonBody('ErrorResponse') },
             '500': { description: 'INTERNAL_ERROR', content: jsonBody('ErrorResponse') },

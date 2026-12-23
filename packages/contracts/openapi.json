@@ -1408,7 +1408,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The caller may not look up outside, a Viewer: ACCESS_DENIED with the reason lookup-not-allowed, before anything is read or sent; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
             "description": "No such investigation, destination or entity, or the entity may not be read (one answer for all)",
@@ -1517,7 +1517,7 @@
                 }
               }
             },
-            "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+            "description": "The caller may not look up outside, a Viewer: ACCESS_DENIED with the reason lookup-not-allowed, before anything is read or sent; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "409": {
             "description": "The approval expired (lookup-approval-expired, with approvalMinutes), was used (lookup-approval-used), something changed (lookup-changed), or another lookup of the caller is running (lookup-running)",

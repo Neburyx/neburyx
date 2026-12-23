@@ -46,6 +46,7 @@ export const NOTICES = {
   used: { title: 'This approval can no longer be used', text: 'A new lookup needs a new approval. Prepare it again to see what would be sent now.', tone: 'plain' },
   changed: { title: 'What would be sent has changed', text: 'It changed since this dialog opened, so nothing was sent. Prepare the lookup again to see the current fields.', tone: 'plain' },
   notAllowed: { title: 'Viewers cannot look up outside', text: 'Your role is Viewer. Viewers can explore, but cannot look up outside. Nothing was sent.', tone: 'plain' },
+  notAllowedWhileSending: { title: 'Viewers cannot look up outside', text: 'Your role is Viewer. Viewers can explore, but cannot look up outside. You will be told whether the lookup you confirmed was sent.', tone: 'plain' },
   running: { title: 'A lookup is already running', text: 'Only one lookup runs at a time for you. Wait for it to finish, or cancel it, then try again.', tone: 'plain' },
 } as const satisfies Record<string, NoticeText>;
 
