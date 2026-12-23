@@ -116,8 +116,45 @@ describe('what a lookup holds, and where it is held', () => {
     expect(screen.getByRole('alert').textContent).toContain('You will be told whether the lookup you confirmed was sent.');
     await act(async () => answer.resolve({ ok: true, value: found() }));
     expect(store.dialog.getState()).toBeUndefined();
-    expect(store.panel.getState()?.outcome).toEqual({ kind: 'withheld', dispatched: found().dispatched });
+    expect(store.panel.getState()?.outcome).toEqual({ kind: 'withheld', dispatched: found().dispatched, byRole: true });
     expect(store.panel.getState()?.subject).toBeUndefined();
+    // the dialog held this one back itself, so the source's masking is left as the person's record has it
+    expect(state.maskRuleOf(state.investigation.getState().sourceId ?? '')).not.toBe('locked');
+  });
+
+  it('keeps what became of a lookup the server withheld when the record read after it says the person is a Viewer', async () => {
+    const state = shownState('open');
+    const store = createLookupStore();
+    const access = accessOf();
+    const client = fakeClient({
+      lookupDestinations: async () => ({ ok: true as const, value: configured(REGISTRY) }),
+      lookupPrepare: async () => ({ ok: true as const, value: prepared() }),
+      lookupSend: async () => ({ ok: false as const, failure: refusal({ code: 'ACCESS_DENIED', reason: 'lookup-result-withheld', extra: { dispatched: 'yes' } }) }),
+    });
+    bindLookupLifetime(state, navigation().api, client, store, access);
+    render(
+      <ClientStateProvider state={state}>
+        <LookupHost client={client} store={store} access={access} />
+      </ClientStateProvider>,
+    );
+    const sourceId = state.investigation.getState().sourceId ?? '';
+    await act(async () => store.loadDestinations(client, sourceId));
+    act(() => store.open({ investigationId: ID, sourceId, ref: { entityType: 'Registrant', stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null }));
+    const send = await screen.findByRole('button', { name: 'Send to lookup.example.test' });
+    await waitFor(() => expect(send.hasAttribute('disabled')).toBe(false));
+    await act(async () => fireEvent.click(send));
+    await waitFor(() => expect(store.panel.getState()?.outcome).toEqual({ kind: 'withheld', dispatched: 'yes' }));
+    act(() => access.allowed.setState(false));
+    expect(store.panel.getState()?.outcome).toEqual({ kind: 'withheld', dispatched: 'yes' });
+    expect(store.panel.getState()).not.toHaveProperty('subject');
+  });
+
+  it('takes the subject off a panel that only says what became of a lookup when the person may no longer look up', () => {
+    const { store, access } = setup();
+    act(() => store.showPanel({ ...held, outcome: { kind: 'no-answer' } }));
+    act(() => access.allowed.setState(false));
+    expect(store.panel.getState()?.outcome).toEqual({ kind: 'no-answer' });
+    expect(store.panel.getState()).not.toHaveProperty('subject');
   });
 
   it('keeps the dialog that says why when masking comes on with the same change of role', () => {

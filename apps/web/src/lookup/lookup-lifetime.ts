@@ -13,6 +13,15 @@ interface Navigation {
  * so nothing of an outside result outlives the screen it was shown on, or the access it was read with. The destinations of an investigation's source are read when it is shown, and are dropped with the session. The function returned stops watching and drops what is held.
  */
 export function bindLookupLifetime(state: ClientState, navigation: Navigation, client: ApiClient, store: LookupStore, access: LookupAccess): () => void {
+  /** For a role that stopped allowing lookups: a result is dropped; a panel that only says whether a lookup left stays, without the subject. */
+  const keepOnlyWhatBecameOfIt = (): void => {
+    const panel = store.panel.getState();
+    if (panel?.outcome.kind === 'answer') store.closePanel();
+    else if (panel?.subject !== undefined) {
+      const { subject: _subject, ...rest } = panel;
+      store.showPanel(rest);
+    }
+  };
   let shown = state.investigation.getState().id;
   let path = navigation.state.location.pathname;
   const drop = (): void => {
@@ -40,12 +49,12 @@ export function bindLookupLifetime(state: ClientState, navigation: Navigation, c
     const next = state.mask.getState();
     // a dialog that ends for the role holds nothing of the lookup and says why, so the masking that comes with the same change does not take it away
     if (next && !masked && access.allowed.getState()) drop();
-    else if (next && !masked) store.closePanel();
+    else if (next && !masked) keepOnlyWhatBecameOfIt();
     masked = next;
   };
-  // the dialog ends itself and says why; a result already shown is dropped
+  // the dialog ends itself and says why
   const onAccess = (): void => {
-    if (!access.allowed.getState()) store.closePanel();
+    if (!access.allowed.getState()) keepOnlyWhatBecameOfIt();
   };
   // leaving the document drops it too, so the page cannot come back from the back-forward cache with an outside result in it
   window.addEventListener('pagehide', drop);

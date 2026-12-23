@@ -599,6 +599,15 @@ describe('an outside lookup and the Viewer role', () => {
     expect(rig.durable).toEqual([]);
   });
 
+  it('does not name the source of an investigation that is another person\u2019s', async () => {
+    const store = seeded();
+    const theirs = '0192f000-0000-7000-8000-0000000000f1';
+    store.investigations.push(row({ id: theirs, ownerId: 'another-person' }));
+    const rig = await started({ store, policy: revealingPolicy(), person: () => as('viewer') });
+    expect((await prepareRaw(rig, { ...asked, investigationId: theirs })).statusCode).toBe(403);
+    expect(lookupEvents(rig.queued)).toEqual([refusedAs('lookup.prepare')]);
+  });
+
   it('keeps the refusal and the destination in the record when the source of the investigation cannot be read', async () => {
     const store = seeded();
     vi.spyOn(store, 'readInvestigationSourceId').mockRejectedValue(new Error('the store is down'));
@@ -633,6 +642,7 @@ describe('an outside lookup and the Viewer role', () => {
     expect(rig.executor.calls).toHaveLength(reads);
     expect(rig.durable).toEqual([]);
     expect(lookupEvents(rig.queued)).toEqual([refusedAs('lookup.send', { sourceId: 'demo' })]);
+    expect(lookupEvents(rig.queued)[0]?.traceId).toBe(errorResponseSchema.parse(response.json()).error.traceId);
     const denied = await rig.app.inject({ method: 'POST', url: '/v1/lookup/deny', payload: { approvalToken: prepared.approvalToken } });
     expect([denied.statusCode, denied.json()]).toEqual([200, { denied: true }]);
     expect(lookupEvents(rig.queued).at(-1)).toMatchObject({ action: 'lookup.approval', result: 'refused', detail: { lookup: { phase: 'approval', reason: 'denied' } } });

@@ -34,7 +34,7 @@ export function LookupHost({ client, store, access }: { readonly client: ApiClie
         const dropped = store.dialog.getState() !== request;
         if (!dropped) store.close();
         // access was lost while it ran: masking is held on for the source, which drops the values read and has the person's record read again. Before the panel is shown, which turning masked would drop
-        if (panel?.outcome.kind === 'withheld') applyMaskFloor(state, client, request.sourceId);
+        if (panel?.outcome.kind === 'withheld' && panel.outcome.byRole !== true) applyMaskFloor(state, client, request.sourceId);
         if (!dropped && panel !== undefined) store.showPanel(panel);
       }}
     />

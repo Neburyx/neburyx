@@ -423,8 +423,22 @@ describe('a person whose role does not allow lookups', () => {
     expectOnlyTheReason(WHILE_SENDING);
     await act(async () => answer.resolve({ ok: true, value: found() }));
     const panel = finished.mock.calls[0]?.[0];
-    expect(panel?.outcome).toEqual({ kind: 'withheld', dispatched: 'yes' });
+    expect(panel?.outcome).toEqual({ kind: 'withheld', dispatched: 'yes', byRole: true });
     expect(panel).not.toHaveProperty('subject');
+  });
+
+  it('sends nothing and prepares nothing when the role changes and is given back before the dialog is drawn again', async () => {
+    const { access, made } = opened();
+    await ready();
+    const send = screen.getByRole('button', { name: 'Send to lookup.example.test' });
+    act(() => {
+      access.allowed.setState(false);
+      access.allowed.setState(true);
+      fireEvent.click(send);
+    });
+    expectOnlyTheReason(NOTICE);
+    await waitFor(() => expect(made.open.size).toBe(0));
+    expect(kinds(made)).toEqual(['prepare', 'deny']);
   });
 
   it('keeps the subject out of the panel of a send that fails after the role changed', async () => {

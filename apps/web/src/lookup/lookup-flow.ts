@@ -18,7 +18,8 @@ export type PanelOutcome =
   | { readonly kind: 'answer'; readonly answer: LookupSendResponse }
   | { readonly kind: 'cancelled-unknown' }
   | { readonly kind: 'unconfirmed' }
-  | { readonly kind: 'withheld'; readonly dispatched: LookupSendResponse['dispatched'] }
+  /** `byRole` marks the answer this dialog held back itself; without it the server withheld it because access changed. */
+  | { readonly kind: 'withheld'; readonly dispatched: LookupSendResponse['dispatched']; readonly byRole?: true }
   | { readonly kind: 'no-answer' };
 
 export interface PanelState {

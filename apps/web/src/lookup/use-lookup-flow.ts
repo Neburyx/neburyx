@@ -68,12 +68,12 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
   };
 
   const prepare = async (destination: LookupDestination, mine: number): Promise<void> => {
-    if (mine !== generation.current || gone.current) return;
+    if (mine !== generation.current || gone.current || lost.current) return;
     if (!(await retire())) {
       if (mine === generation.current && !gone.current) setStep({ kind: 'prepare-failed' });
       return;
     }
-    if (mine !== generation.current || gone.current) return;
+    if (mine !== generation.current || gone.current || lost.current) return;
     const done = await client.lookupPrepare({ investigationId: request.investigationId, destinationId: destination.id, ref: request.ref, mask: request.mask });
     if (done.ok) held.add(done.value.approvalToken);
     if (mine !== generation.current || gone.current) {
@@ -84,6 +84,7 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
   };
 
   const start = (destination: LookupDestination): void => {
+    if (lost.current) return;
     generation.current += 1;
     const mine = generation.current;
     setStep({ kind: 'preparing' });
@@ -133,7 +134,7 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
 
   const choose = (id: string): void => {
     const next = destinations.find((destination) => destination.id === id);
-    if (next === undefined || next.id === chosen?.id || step.kind === 'sending') return;
+    if (next === undefined || next.id === chosen?.id || step.kind === 'sending' || lost.current) return;
     setChosenId(id);
     start(next);
   };
@@ -143,7 +144,8 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
   };
 
   const send = async (): Promise<void> => {
-    if (step.kind !== 'ready' || sending.current !== undefined) return;
+    // the latch is read here, not only the rendered step: the role can change before the dialog is drawn again
+    if (step.kind !== 'ready' || sending.current !== undefined || lost.current) return;
     const prepared: LookupPrepareResponse = step.prepared;
     const controller = new AbortController();
     sending.current = controller;
@@ -174,7 +176,7 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
     let outcome: PanelOutcome;
     if (failed !== undefined) outcome = failed.panel;
     else if (!done.ok) return;
-    else outcome = lost.current ? { kind: 'withheld', dispatched: done.value.dispatched } : { kind: 'answer', answer: done.value };
+    else outcome = lost.current ? { kind: 'withheld', dispatched: done.value.dispatched, byRole: true } : { kind: 'answer', answer: done.value };
     // the title was read with values the person may no longer be shown
     const subject = lost.current || outcome.kind === 'withheld' ? {} : { subject: prepared.subject.label };
     finish({ destination: prepared.destination, confirmedAt, parameterNames: prepared.payload.map((entry) => entry.parameter), returnTo: request.returnTo, ...subject, outcome });

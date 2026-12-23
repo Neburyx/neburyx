@@ -16,10 +16,9 @@ interface Deps {
  * The record of a refusal names the source and the destination the request was about, as far as they are the person's own and configured.
  */
 export function lookupCapabilities({ registry, store, sign }: Deps): { readonly prepare: RouteCapability; readonly send: RouteCapability } {
-  const refused = (auditAction: 'lookup.prepare' | 'lookup.send', asked: (body: unknown, actorId: string) => { readonly source?: () => Promise<string | undefined>; readonly destinationId?: string }): RouteCapability => ({
+  const refused = (asked: (body: unknown, actorId: string) => { readonly source?: () => Promise<string | undefined>; readonly destinationId?: string }): RouteCapability => ({
     needs: 'export',
     refusal: 'lookup-not-allowed',
-    auditAction,
     about: async (request) => {
       const { source, destinationId } = asked(request.body, principalOf(request).id);
       // a source that cannot be read leaves only itself out of the record
@@ -28,15 +27,14 @@ export function lookupCapabilities({ registry, store, sign }: Deps): { readonly 
       return { ...(sourceId === undefined ? {} : { sourceId }), detail: { lookup: { phase: 'refused', reason: 'lookup-not-allowed', ...(known === undefined ? {} : { destinationId: known }) } } };
     },
   });
-  return {
-    prepare: refused('lookup.prepare', (body, actorId) => {
-      const asked = lookupPrepareRequestSchema.safeParse(body).data;
-      return asked === undefined ? {} : { source: () => store.readInvestigationSourceId(asked.investigationId, actorId), destinationId: asked.destinationId };
-    }),
-    send: refused('lookup.send', (body, actorId) => {
-      const token = lookupSendRequestSchema.safeParse(body).data?.approvalToken;
-      const approval = token === undefined ? undefined : openApproval(sign, token, Date.now())?.approval;
-      return approval?.actorId === actorId ? { source: () => Promise.resolve(approval.sourceId), destinationId: approval.destinationId } : {};
-    }),
-  };
+  const prepare = refused((body, actorId) => {
+    const asked = lookupPrepareRequestSchema.safeParse(body).data;
+    return asked === undefined ? {} : { source: () => store.readInvestigationSourceId(asked.investigationId, actorId), destinationId: asked.destinationId };
+  });
+  const send = refused((body, actorId) => {
+    const token = lookupSendRequestSchema.safeParse(body).data?.approvalToken;
+    const approval = token === undefined ? undefined : openApproval(sign, token, Date.now())?.approval;
+    return approval?.actorId === actorId ? { source: () => Promise.resolve(approval.sourceId), destinationId: approval.destinationId } : {};
+  });
+  return { prepare: { ...prepare, auditAction: 'lookup.prepare' }, send: { ...send, auditAction: 'lookup.send' } };
 }
