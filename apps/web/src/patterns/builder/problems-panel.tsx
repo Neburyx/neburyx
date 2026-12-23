@@ -30,9 +30,10 @@ const whereText = (place: ProblemPlace): string | undefined => {
 export function ProblemsPanel({ problems, onShow, locked }: Props) {
   if (problems.length === 0) return null;
   const masked = problems.filter((problem) => problem.code === 'personal-data-masked').length;
-  const title = masked === problems.length ? maskedProblemsTitle(locked) : masked > 0 ? CHECK_COPY.mixedTitle : CHECK_COPY.problemsTitle;
+  const onlyMasked = masked === problems.length;
+  const title = onlyMasked ? maskedProblemsTitle(locked) : masked > 0 ? CHECK_COPY.mixedTitle : CHECK_COPY.problemsTitle;
   return (
-    <div className="patterns-state pattern-problems" data-tone="bad" role="group" aria-label={title}>
+    <div className="patterns-state pattern-problems" data-tone="bad" data-masked={onlyMasked ? 'true' : undefined} role="group" aria-label={title}>
       <p className="pattern-breaks-title">{title}</p>
       <ol className="pattern-problems-list">
         {problems.map((problem, index) => {
@@ -43,7 +44,7 @@ export function ProblemsPanel({ problems, onShow, locked }: Props) {
             <li key={`${problem.code}-${index}`}>
               <span>{where === undefined ? said : `${where}: ${said}`}</span>
               {where === undefined ? null : (
-                <button type="button" className="secondary" aria-label={`${CHECK_COPY.show} problem ${index + 1}`} onClick={() => onShow(place)}>
+                <button type="button" className={onlyMasked ? 'link' : 'secondary'} aria-label={`${CHECK_COPY.show} problem ${index + 1}`} onClick={() => onShow(place)}>
                   {CHECK_COPY.show}
                 </button>
               )}

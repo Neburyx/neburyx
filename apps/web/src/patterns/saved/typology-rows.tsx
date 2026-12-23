@@ -98,7 +98,7 @@ function TypologyWords({ item, client, sourceId, sourceName, mask, onRefused }: 
   const masked = state.kind === 'invalid' ? maskedPropertiesOf(state.problems) : undefined;
   if (masked !== undefined) {
     return (
-      <div className="patterns-state" role="alert">
+      <div className="patterns-state patterns-masked" role="alert">
         {masked.map((property) => (
           <p key={property}>{maskedReason(property, locked).replace(/^./u, (first) => first.toUpperCase())} This pattern cannot be run.</p>
         ))}

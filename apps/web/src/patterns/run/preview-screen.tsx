@@ -90,7 +90,7 @@ function PreviewText({ state, sourceName, retry, locked }: { readonly state: Pre
   const masked = state.kind === 'invalid' ? maskedPropertiesOf(state.problems) : undefined;
   if (masked !== undefined) {
     return (
-      <div className="patterns-state" role="alert">
+      <div className="patterns-state patterns-masked" role="alert">
         {masked.map((property) => (
           <p key={property}>{maskedRemedy(property, locked)}</p>
         ))}

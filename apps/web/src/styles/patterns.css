@@ -770,6 +770,32 @@
   font-size: var(--font-size-caption);
 }
 
+/* a value the policy masked reads as one line with its name, so that the reason is not broken over the columns */
+.run-detail-policy {
+  display: block;
+}
+
+.run-detail-policy dt,
+.run-detail-policy dd {
+  display: inline;
+  color: var(--color-text-strong);
+  font-size: var(--font-size-body);
+}
+
+.run-detail-policy dt::after {
+  content: ': ';
+}
+
+.run-detail-policy .run-detail-masked {
+  color: inherit;
+  font-size: inherit;
+}
+
+/* why something masked cannot be used is a sentence of the interface, not an alert set in the type of an ID */
+.patterns-state.patterns-masked {
+  font-family: var(--font-family);
+}
+
 .run-details-cut {
   padding: 0;
   list-style: none;

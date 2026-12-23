@@ -108,6 +108,11 @@
   background: var(--color-surface);
 }
 
+.pattern-editor-actions .primary .ui-icon {
+  margin-left: var(--space-4);
+  vertical-align: middle;
+}
+
 .pattern-chain {
   display: flex;
   flex-direction: column;
@@ -182,6 +187,10 @@
 
 .pattern-parts .editor-tab[aria-selected='true'] {
   border-bottom-color: var(--color-accent);
+}
+
+.pattern-parts .editor-tab[data-marked='true'][aria-selected='true'] {
+  border-bottom-color: var(--color-danger);
 }
 
 .pattern-step-panel {
@@ -383,6 +392,7 @@
 .condition-row-note {
   grid-column: 1 / -1;
   margin: 0;
+  font-family: var(--font-family);
 }
 
 .condition-icon {
@@ -493,6 +503,32 @@
   display: flex;
   justify-content: space-between;
   gap: var(--space-8);
+}
+
+/* a pattern that is only masked: one box without a border, its lines numbered and in the danger colour, with Show as a link */
+.pattern-problems[data-masked='true'] {
+  border-color: transparent;
+  color: var(--color-danger);
+  font-size: var(--font-size-small);
+}
+
+.pattern-problems[data-masked='true'] .pattern-problems-list {
+  padding-left: 0;
+  list-style: none;
+  counter-reset: problem;
+}
+
+.pattern-problems[data-masked='true'] li {
+  align-items: flex-start;
+  counter-increment: problem;
+}
+
+.pattern-problems[data-masked='true'] li::before {
+  content: counter(problem);
+}
+
+.pattern-problems[data-masked='true'] li > span {
+  flex: 1;
 }
 
 .pattern-skeleton {

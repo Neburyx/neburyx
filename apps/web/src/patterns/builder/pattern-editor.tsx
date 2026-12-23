@@ -18,6 +18,7 @@ import { rowsOf, totalConditions } from './conditions.js';
 import { StepPanel, type Part } from './step-panel.js';
 import { TabList, panelId, tabId } from './tabs.js';
 import { usePatternCheck, type CheckState } from './use-check.js';
+import { UiIcon } from '../../shell/ui-icon.js';
 
 export { CHECK_DEBOUNCE_MS } from './use-check.js';
 
@@ -309,6 +310,7 @@ export function PatternEditor({ profile, retryProfile, client, sourceId, sourceN
         </button>
         <button type="button" className="primary" disabled={!checked || definition === undefined} aria-describedby={checked && definition !== undefined ? undefined : 'pattern-preview-why'} onClick={() => definition !== undefined && onPreview(definition)}>
           {EDITOR_COPY.preview}
+          <UiIcon name="triangle-right" />
         </button>
         {checked && definition !== undefined ? null : (
           <span hidden id="pattern-preview-why">
