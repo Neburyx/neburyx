@@ -2513,6 +2513,36 @@ button.primary.inspector-expand {
   gap: var(--space-12);
 }
 
+/* the copy button of a row takes no width: it shows over the row's right end when the row is pointed at or the button holds the focus */
+.inspector-row {
+  position: relative;
+}
+
+.inspector-row > .copy-button-wrap {
+  position: absolute;
+  top: calc(-1 * var(--space-4));
+  right: 0;
+  opacity: 0;
+}
+
+.inspector-row:hover > .copy-button-wrap,
+.inspector-row > .copy-button-wrap:focus-within,
+.inspector-row > .copy-button-wrap:has([data-shown]) {
+  opacity: 1;
+}
+
+.inspector-row > .copy-button-wrap .copy-button:not(:hover) {
+  background: var(--color-surface);
+}
+
+/* with no pointer to hover with the button is always there, so it keeps a place of its own and covers nothing */
+@media (hover: none) {
+  .inspector-row > .copy-button-wrap {
+    position: static;
+    opacity: 1;
+  }
+}
+
 /* a neighbor count and a rule-derived row stand at the two ends of their line, not in the value column */
 .inspector .inspector-section .inspector-rows {
   gap: var(--space-10);

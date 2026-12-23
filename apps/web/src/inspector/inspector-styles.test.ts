@@ -39,4 +39,15 @@ describe('the inspector stylesheet', () => {
   it('marks a pinned entity by an outline as well as a fill', () => {
     expect(/\.inspector-icon-action\[data-pinned='true'\] \{([^}]*)\}/.exec(css)?.[1]).toContain('box-shadow: inset');
   });
+
+  it('gives a row copy button no width, shows it on the pointer or the keyboard, and leaves it in its place without hover', () => {
+    const at = /\.inspector-row > \.copy-button-wrap \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(at).toContain('position: absolute;');
+    expect(at).toContain('opacity: 0;');
+    expect(at).not.toMatch(/display:\s*none|visibility/);
+    expect(/\.inspector-row:hover > \.copy-button-wrap,\s*\.inspector-row > \.copy-button-wrap:focus-within,\s*\.inspector-row > \.copy-button-wrap:has\(\[data-shown\]\) \{([^}]*)\}/.exec(css)?.[1]).toContain('opacity: 1;');
+    const touch = /@media \(hover: none\) \{\s*\.inspector-row > \.copy-button-wrap \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(touch).toContain('position: static;');
+    expect(touch).toContain('opacity: 1;');
+  });
 });

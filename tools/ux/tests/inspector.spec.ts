@@ -120,6 +120,53 @@ test.describe('the inspector', () => {
     await expect(inspector(page).getByRole('button', { name: 'Unpin' })).toHaveCSS('box-shadow', /inset/);
   });
 
+  test('keeps a date and time on one line, and shows the copy button of its row on the pointer or the keyboard only', async ({ page }) => {
+    await openSample(page);
+    await selectFirst(page);
+    await inspector(page).getByRole('tab', { name: 'Properties' }).click();
+    const row = inspector(page).locator('.inspector-properties .inspector-row').first();
+    const value = row.locator('dd').first();
+    const copy = row.locator('.copy-button-wrap');
+    const button = row.getByRole('button', { name: /^Copy / });
+    await value.evaluate((element) => {
+      element.textContent = '06 Feb 2024, 09:00:00 UTC';
+    });
+    await page.mouse.move(0, 0);
+    const [rowBox, valueBox] = [await boxOf(row), await boxOf(value)];
+    expect(valueBox.height, 'one line').toBeCloseTo(17, 0);
+    expect(valueBox.x + valueBox.width - (rowBox.x + rowBox.width), 'the value takes the row to its end').toBeCloseTo(0, 0);
+    await expect(copy).toHaveCSS('opacity', '0');
+    await row.hover();
+    await expect(copy).toHaveCSS('opacity', '1');
+    const shown = await boxOf(button);
+    expect(shown.x + shown.width - (rowBox.x + rowBox.width), 'over the right end of the row').toBeCloseTo(0, 0);
+    await page.mouse.move(0, 0);
+    await expect(copy).toHaveCSS('opacity', '0');
+    await inspector(page).getByRole('tab', { name: 'Properties' }).focus();
+    for (let step = 0; step < 6 && !(await button.evaluate((element) => element === document.activeElement)); step += 1) await page.keyboard.press('Tab');
+    await expect(button).toBeFocused();
+    await expect(copy).toHaveCSS('opacity', '1');
+    await value.evaluate((element) => {
+      element.textContent = '06 Feb 2024, 09:00:00 UTC to 28 Oct 2026, 09:40:12 UTC';
+    });
+    const long = await value.evaluate((element) => ({ height: element.getBoundingClientRect().height, over: element.scrollWidth - element.clientWidth }));
+    expect(long.height, 'a longer value wraps').toBeGreaterThan(30);
+    expect(long.over, 'and nothing is cut off').toBeLessThanOrEqual(0);
+  });
+
+  test('leaves the copy button in a column of its own where there is no pointer to hover with', async ({ browser }) => {
+    const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 1280, height: 720 } });
+    const page = await context.newPage();
+    await openSample(page);
+    await selectFirst(page);
+    await inspector(page).getByRole('tab', { name: 'Properties' }).click();
+    const row = inspector(page).locator('.inspector-properties .inspector-row').first();
+    await expect(row.locator('.copy-button-wrap')).toHaveCSS('opacity', '1');
+    const [value, button] = [await boxOf(row.locator('dd').first()), await boxOf(row.getByRole('button', { name: /^Copy / }))];
+    expect(value.x + value.width, 'the button stands beside the value, not over it').toBeLessThanOrEqual(button.x);
+    await context.close();
+  });
+
   test('shows the entity that is selected next and closes when the selection is cleared', async ({ page }) => {
     await openSample(page);
     await selectFirst(page);
