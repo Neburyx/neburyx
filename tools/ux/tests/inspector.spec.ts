@@ -69,14 +69,16 @@ test.describe('the inspector', () => {
     await expect(page.getByRole('toolbar')).toHaveCount(0);
   });
 
-  test('switches between Overview, Relationships and Properties with the arrow keys and copies all properties', async ({ page, context }) => {
+  test('switches between Overview, Properties and Relationships with the arrow keys and copies all properties', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openSample(page);
     await selectFirst(page);
     await inspector(page).getByRole('tab', { name: 'Overview' }).focus();
     await page.keyboard.press('ArrowRight');
-    await expect(inspector(page).getByRole('tab', { name: 'Relationships' })).toHaveAttribute('aria-selected', 'true');
+    await expect(inspector(page).getByRole('tab', { name: 'Properties' })).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('ArrowRight');
+    await expect(inspector(page).getByRole('tab', { name: 'Relationships' })).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowLeft');
     await expect(inspector(page).getByRole('tab', { name: 'Properties' })).toHaveAttribute('aria-selected', 'true');
     const copyAll = inspector(page).getByRole('button', { name: 'Copy all properties' });
     await copyAll.hover();
@@ -95,9 +97,27 @@ test.describe('the inspector', () => {
     await expect(inspector(page).locator('.copy-tip[data-shown]')).toHaveText(/^Copy /);
     await inspector(page).getByRole('tab', { name: 'Properties' }).focus();
     await page.keyboard.press('ArrowLeft');
-    await expect(inspector(page).getByRole('tab', { name: 'Relationships' })).toHaveAttribute('aria-selected', 'true');
-    await page.keyboard.press('ArrowLeft');
     await expect(inspector(page).getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('draws the selected tab in the accent, the properties in two columns and a pinned entity outlined', async ({ page }) => {
+    await openSample(page);
+    await selectFirst(page);
+    await inspector(page).getByRole('tab', { name: 'Properties' }).click();
+    const selected = inspector(page).getByRole('tab', { name: 'Properties' });
+    await expect(selected).toHaveCSS('color', 'rgb(82, 100, 167)');
+    await expect(selected).toHaveCSS('font-weight', '600');
+    await expect(selected).toHaveCSS('border-bottom-width', '0px');
+    const tabs = await boxOf(inspector(page).getByRole('tablist'));
+    const last = await boxOf(inspector(page).getByRole('tab').last());
+    expect(tabs.width, 'the content of the panel').toBeCloseTo(288, 0);
+    expect(tabs.x + tabs.width - (last.x + last.width), 'the last tab stands at the right end').toBeCloseTo(0, 0);
+    const row = inspector(page).locator('.inspector-properties .inspector-row').first();
+    const [label, value] = [await boxOf(row.locator('dt')), await boxOf(row.locator('dd').first())];
+    expect(value.x - label.x, 'the value column').toBeCloseTo(120, 0);
+    await expect(row.locator('dd').first()).not.toHaveCSS('text-align', 'right');
+    await inspector(page).getByRole('button', { name: 'Pin', exact: true }).click();
+    await expect(inspector(page).getByRole('button', { name: 'Unpin' })).toHaveCSS('box-shadow', /inset/);
   });
 
   test('shows the entity that is selected next and closes when the selection is cleared', async ({ page }) => {
@@ -113,12 +133,21 @@ test.describe('the inspector', () => {
     await expect(inspector(page)).toHaveCount(0);
   });
 
-  test('keeps a long value inside the panel without a horizontal scroll', async ({ page }) => {
+  test('keeps a long, unbroken name and value inside the panel without a horizontal scroll, however narrow it is', async ({ page }) => {
     await openSample(page);
     await selectFirst(page);
+    await inspector(page).getByRole('tab', { name: 'Properties' }).click();
     const body = inspector(page).locator('.inspector');
-    const overflow = await body.evaluate((element) => element.scrollWidth - element.clientWidth);
-    expect(overflow).toBeLessThanOrEqual(0);
+    await body.locator('.inspector-row').first().evaluate((row) => {
+      for (const cell of row.querySelectorAll('dt, dd')) cell.textContent = 'x'.repeat(120);
+    });
+    for (const width of ['', '200px', '80px']) {
+      const overflow = await body.evaluate((element, to) => {
+        element.style.width = to;
+        return element.scrollWidth - element.clientWidth;
+      }, width);
+      expect(overflow, `at ${width === '' ? 'the panel width' : width}`).toBeLessThanOrEqual(0);
+    }
   });
 
   test('says an ID the source holds twice has more than one entity', async ({ page }) => {

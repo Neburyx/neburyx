@@ -1759,11 +1759,6 @@
   cursor: pointer;
 }
 
-.legend-close.inspector-captioned-close {
-  /* the cross stands on the title's row, under the caption, as the frames draw it */
-  margin-top: calc(var(--line-height-legend) + var(--space-12));
-}
-
 .legend-close .icon {
   width: var(--panel-close-icon-size);
   height: var(--panel-close-icon-size);
@@ -2257,7 +2252,7 @@ button.primary.status-banner-danger:not(:disabled) {
   padding: calc(var(--space-16) - var(--border-width));
   color: var(--color-text-strong);
   font-size: var(--font-size-small);
-  line-height: var(--line-height-legend);
+  line-height: var(--inspector-line-height);
   overflow-wrap: anywhere;
 }
 
@@ -2279,7 +2274,7 @@ button.primary.status-banner-danger:not(:disabled) {
 }
 
 .inspector-caption {
-  margin: 0 0 var(--space-12);
+  margin: 0;
   color: var(--color-workspace-muted);
   font-size: var(--font-size-small);
   font-weight: var(--font-weight-medium);
@@ -2351,6 +2346,7 @@ button.primary.inspector-expand {
 }
 
 .inspector-icon-action[data-pinned='true'] {
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-accent);
   background: var(--color-accent-surface);
   color: var(--color-accent);
 }
@@ -2363,6 +2359,8 @@ button.primary.inspector-expand {
   display: flex;
   justify-content: space-between;
   gap: var(--space-8);
+  /* a tab keeps its padding as a target; the row is drawn up by it, so the words stand where the design draws them */
+  margin-top: calc(-1 * var(--space-4));
   padding-bottom: var(--space-6);
   border-bottom: var(--border-width) solid var(--color-workspace-border);
 }
@@ -2499,16 +2497,38 @@ button.primary.inspector-expand {
 }
 
 .inspector-row dt {
-  flex: 0 0 var(--inspector-label-width);
+  flex: 0 1 var(--inspector-label-width);
   min-width: 0;
   color: var(--color-workspace-muted);
   overflow-wrap: anywhere;
 }
 
 .inspector-row dd {
-  flex: 1;
+  flex: 1 1 var(--inspector-value-min);
   margin: 0;
   min-width: 0;
+}
+
+.inspector .inspector-rows {
+  gap: var(--space-12);
+}
+
+/* a neighbor count and a rule-derived row stand at the two ends of their line, not in the value column */
+.inspector .inspector-section .inspector-rows {
+  gap: var(--space-10);
+}
+
+.inspector-section .inspector-row {
+  justify-content: space-between;
+}
+
+.inspector-section .inspector-row dt {
+  flex: 0 1 auto;
+}
+
+.inspector-section .inspector-row dd {
+  flex: 1 1 auto;
+  text-align: right;
 }
 
 .inspector-section-title {

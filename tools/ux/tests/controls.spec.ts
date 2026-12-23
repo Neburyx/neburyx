@@ -71,13 +71,12 @@ test.describe('the shared look of buttons, selectors and fields', () => {
   test('keeps the Test source and Diagnostics bundle buttons as they were', async ({ page }) => {
     const accent = await tokenColour(page, '--color-accent');
     const surface = await tokenColour(page, '--color-surface');
-    const muted = await tokenColour(page, '--color-text-muted');
-    const mutedFill = await tokenColour(page, '--color-surface-muted');
-    const workspaceBorder = await tokenColour(page, '--color-workspace-border');
+    const faint = await tokenColour(page, '--color-control-disabled-text');
+    const controlBorder = await tokenColour(page, '--color-control-border');
     const test = await lookOf(page.getByRole('button', { name: 'Test source' }));
     expect(test).toMatchObject({ 'background-color': accent, 'border-top-color': accent, color: surface, height: '34px', 'padding-left': '12px', 'border-top-left-radius': '6px', 'font-size': '12px', cursor: 'pointer' });
     const diagnostics = await lookOf(page.getByRole('button', { name: 'Diagnostics bundle' }));
-    expect(diagnostics).toMatchObject({ 'background-color': mutedFill, 'border-top-color': workspaceBorder, color: muted, height: '34px', 'padding-left': '12px', 'border-top-left-radius': '6px', 'font-size': '12px' });
+    expect(diagnostics).toMatchObject({ 'background-color': surface, 'border-top-color': controlBorder, color: faint, height: '34px', 'padding-left': '12px', 'border-top-left-radius': '6px', 'font-size': '12px' });
   });
 
   test('draws a link-style button as accent text with no border and no fill, underlined on hover, and still a button', async ({ page }) => {
@@ -122,9 +121,14 @@ test.describe('the shared look of buttons, selectors and fields', () => {
     const muted = await tokenColour(page, '--color-text-muted');
     const workspaceBorder = await tokenColour(page, '--color-workspace-border');
     const accent = await tokenColour(page, '--color-accent');
-    for (const name of ['Disabled', 'Aria disabled', 'Disabled primary']) expect(await lookOf(plain(page, name)), name).toMatchObject({ 'background-color': mutedFill, color: muted, 'border-top-color': workspaceBorder, cursor: 'default' });
+    const surface = await tokenColour(page, '--color-surface');
+    const controlBorder = await tokenColour(page, '--color-control-border');
+    const faint = await tokenColour(page, '--color-control-disabled-text');
+    for (const name of ['Disabled', 'Aria disabled', 'Disabled empty class', 'Disabled secondary', 'Aria disabled secondary']) expect(await lookOf(plain(page, name)), name).toMatchObject({ 'background-color': surface, color: faint, 'border-top-color': controlBorder, cursor: 'default' });
+    expect(await lookOf(plain(page, 'Disabled primary'))).toMatchObject({ 'background-color': mutedFill, color: muted, 'border-top-color': workspaceBorder, cursor: 'default' });
     expect(await lookOf(plain(page, 'Disabled link'))).toMatchObject({ color: muted, 'text-decoration-line': 'none', cursor: 'default' });
     expect(await lookOf(plain(page, 'Busy primary'))).toMatchObject({ 'background-color': accent, opacity: '1', cursor: 'progress' });
+    expect(await lookOf(plain(page, 'Busy secondary'))).toMatchObject({ 'background-color': surface, color: await tokenColour(page, '--color-text'), opacity: '1', cursor: 'progress' });
   });
 
   test('draws a selector with the product chevron and operates it from the keyboard', async ({ page }) => {

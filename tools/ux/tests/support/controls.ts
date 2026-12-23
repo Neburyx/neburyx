@@ -62,7 +62,11 @@ export async function addPlainControls(page: Page): Promise<void> {
       <button type="button" aria-disabled="true">Aria disabled</button>
       <button type="button" aria-busy="true" aria-disabled="true" class="primary">Busy primary</button>
       <button type="button" disabled class="link">Disabled link</button>
-      <button type="button" disabled class="primary">Disabled primary</button>`;
+      <button type="button" disabled class="primary">Disabled primary</button>
+      <button type="button" disabled class="">Disabled empty class</button>
+      <button type="button" disabled class="secondary">Disabled secondary</button>
+      <button type="button" aria-disabled="true" class="secondary">Aria disabled secondary</button>
+      <button type="button" aria-busy="true" aria-disabled="true" class="secondary">Busy secondary</button>`;
     (document.querySelector('main') ?? document.body).prepend(holder);
   });
 }

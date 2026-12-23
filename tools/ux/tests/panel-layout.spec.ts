@@ -298,7 +298,7 @@ test.describe('the path cards', () => {
       return [css.borderTopColor, css.borderTopWidth, css.borderTopLeftRadius, css.paddingLeft, css.fontWeight, css.color, css.backgroundColor];
     });
     // the shared disabled look of a secondary button: a faint outline, not this frame's grey fill
-    expect(disabled, 'the On canvas button style').toEqual(['rgb(227, 230, 236)', '1px', '6px', '11px', '500', 'rgb(158, 166, 178)', 'rgb(255, 255, 255)']);
+    expect(disabled, 'the On canvas button style').toEqual(['rgb(227, 229, 237)', '1px', '6px', '11px', '500', 'rgb(158, 166, 178)', 'rgb(255, 255, 255)']);
   });
 });
 

@@ -40,6 +40,27 @@ test.describe('the relationship evidence panel', () => {
     await expect(canvasOf(page)).toBeFocused();
   });
 
+  test('sets the dock values in their own column, and keeps a long, unbroken one inside however narrow it is', async ({ page }) => {
+    await openSample(page, '?evidence=on');
+    await rightClickBetween(page, 'holder', 'led-1');
+    await choose(page, /Why is this relationship here/);
+    await panel(page).getByRole('tab', { name: 'Source' }).click();
+    const row = panel(page).locator('.inspector-row').first();
+    const [label, value] = [await boxOf(row.locator('dt')), await boxOf(row.locator('dd'))];
+    expect(value.x - label.x, 'the value column').toBeCloseTo(112, 0);
+    await row.evaluate((element) => {
+      for (const cell of element.querySelectorAll('dt, dd')) cell.textContent = 'x'.repeat(120);
+    });
+    const body = panel(page).locator('.evidence-panel');
+    for (const width of ['', '200px', '80px']) {
+      const overflow = await body.evaluate((element, to) => {
+        element.style.width = to;
+        return element.scrollWidth - element.clientWidth;
+      }, width);
+      expect(overflow, `at ${width === '' ? 'the panel width' : width}`).toBeLessThanOrEqual(0);
+    }
+  });
+
   test('names the two ends in the relationship menu header by their display titles and not by their IDs', async ({ page }) => {
     await openSample(page, '?evidence=on');
     await rightClickBetween(page, 'holder', 'led-1');

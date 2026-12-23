@@ -29,7 +29,7 @@ test.describe('the controls of Sources and of the failure pages', () => {
     await expect(test).toBeVisible();
     expect((await lookOf(test))['background-color']).toBe(await tokenColour(page, '--color-accent'));
     const bundle = page.getByRole('button', { name: 'Diagnostics bundle' });
-    expect(await lookOf(bundle)).toMatchObject({ 'background-color': await tokenColour(page, '--color-surface-muted'), cursor: 'default' });
+    expect(await lookOf(bundle)).toMatchObject({ 'background-color': await tokenColour(page, '--color-surface'), cursor: 'default' });
     const focus = await tokenColour(page, '--color-focus');
     const items = page.locator('.source-list button');
     await items.first().focus();

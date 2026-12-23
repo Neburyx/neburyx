@@ -31,6 +31,27 @@ describe('the inspector header', () => {
     expect(inInspector().queryByRole('button', { name: 'Group' })).toBeNull();
   });
 
+  it('draws the icon an action brings, runs it from the keyboard and keeps the focus on it', async () => {
+    const pin = spy();
+    const rig = inspectorRig({ actions: [{ id: 'pin', label: 'Pin', icon: <span className="icon icon-pin" />, run: pin }] });
+    select(rig.state, 'n1');
+    const button = inInspector().getByRole('button', { name: 'Pin' });
+    expect(button.querySelector('.icon-pin')).not.toBeNull();
+    button.focus();
+    await userEvent.setup().keyboard('{Enter}');
+    expect(pin).toHaveBeenCalledWith([keyOf('n1')]);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('names the pin button for what it does next, and marks it while the entity is pinned', () => {
+    const state = createClientState();
+    const rig = inspectorRig({ state, actions: [{ id: 'pin', label: (selection, current) => (selection.every((key) => current.presentation.view.getState().pins.has(key)) ? 'Unpin' : 'Pin'), icon: null, run: spy() }] });
+    select(rig.state, 'n1');
+    expect(inInspector().getByRole('button', { name: 'Pin' }).getAttribute('data-pinned')).toBe('false');
+    act(() => state.presentation.pin([keyOf('n1')]));
+    expect(inInspector().getByRole('button', { name: 'Unpin' }).getAttribute('data-pinned')).toBe('true');
+  });
+
   it('draws Expand filled, and Pin and Hide as icons that keep their names', () => {
     const rig = inspectorRig({ actions: [action('expand', 'Expand', spy()), action('pin', 'Pin', spy()), action('hide', 'Hide', spy())] });
     select(rig.state, 'n1');
@@ -40,16 +61,6 @@ describe('the inspector header', () => {
       expect(button.textContent).toBe('');
       expect(button.getAttribute('title')).toBe(name);
     }
-  });
-
-  it('marks the pin button of a pinned entity', async () => {
-    const state = createClientState();
-    const rig = inspectorRig({ state, actions: [action('pin', 'Pin', spy())] });
-    select(rig.state, 'n1');
-    const pin = inInspector().getByRole('button', { name: 'Pin' });
-    expect(pin.getAttribute('data-pinned')).toBe('false');
-    act(() => state.presentation.pin([keyOf('n1')]));
-    expect(pin.getAttribute('data-pinned')).toBe('true');
   });
 
   it('reads a label that is a function from the entity and the state', () => {

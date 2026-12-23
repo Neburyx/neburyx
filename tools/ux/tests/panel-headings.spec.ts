@@ -92,8 +92,8 @@ test('draws the heading row of the Expand relationships panel 20 high with the c
   expect((await boxOf(panel.getByRole('heading', { level: 2 }).first())).height, 'the title line').toBeCloseTo(20, 0);
 });
 
-/** No frame draws the header of a selected entity, which has a caption above its title: its cross keeps the place it had, 1 below the top of the block, flush right, and its title line is 20 high. A guard, not a frame value. */
-test('keeps the cross of the captioned header of the Inspector 1 below the top of the block and flush right', async ({ page }) => {
+/** The header of a selected entity has a caption above its title: the cross stands on the title's row, as on a plain header. */
+test('keeps the cross of the captioned header of the Inspector on the title row and flush right', async ({ page }) => {
   await openSample(page);
   await canvasOf(page).focus();
   await page.keyboard.press('Enter');
@@ -102,8 +102,10 @@ test('keeps the cross of the captioned header of the Inspector 1 below the top o
   await expect(panel.locator('.inspector-caption').first()).toBeVisible();
   const close = panel.locator('.legend-close').first();
   const [blockBox, iconBox, closeBox] = [await boxOf(close.locator('xpath=..')), await boxOf(close.locator('.icon')), await boxOf(close)];
-  expect(closeBox.height, 'the close box').toBeCloseTo(16, 0);
-  expect(iconBox.y - blockBox.y, 'the cross below the top of the block').toBeCloseTo(1, 0);
-  expect(blockBox.x + blockBox.width - (iconBox.x + iconBox.width), 'the cross from the right end of the block').toBeCloseTo(0, 0);
-  expect((await boxOf(panel.locator('.inspector-title').first())).height, 'the title line').toBeCloseTo(20, 0);
+  const [captionBox, titleBox] = [await boxOf(panel.locator('.inspector-caption').first()), await boxOf(panel.locator('.inspector-title').first())];
+  expect(closeBox.height, 'the close box').toBeCloseTo(20, 0);
+  expect(blockBox.y - (captionBox.y + captionBox.height), 'the title row below the caption').toBeCloseTo(12, 0);
+  expect(iconBox.y - titleBox.y, 'the cross below the top of the title').toBeCloseTo(3, 0);
+  expect(blockBox.x + blockBox.width - (iconBox.x + iconBox.width), 'the cross from the right end of the row').toBeCloseTo(0, 0);
+  expect(titleBox.height, 'the title line').toBeCloseTo(20, 0);
 });

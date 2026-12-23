@@ -48,9 +48,9 @@ export function InspectorHeader({ node, keyOf, typeName, closeLabel, onClose }: 
   const id = copiedIdOf(node, profile, mask);
   return (
     <header className="inspector-header">
+      <p className="inspector-caption">{typeName}</p>
       <div className="inspector-heading">
         <div className="inspector-titles">
-          <p className="inspector-caption">{typeName}</p>
           <h2 className="inspector-title">{cutOf(node.display) === undefined ? node.display.title : cutText(node.display.title)}</h2>
           {cutOf(node.display) === undefined ? null : (
             <>
@@ -63,7 +63,7 @@ export function InspectorHeader({ node, keyOf, typeName, closeLabel, onClose }: 
           <code className="inspector-ref">{id}</code>
           {offersEntityLink(profile, node.ref, mask) ? <SourceRecordLink href={entityLinkHref(node.ref, mask, state.revealOf(node.ref.sourceId) !== undefined)} className="inspector-open-record">{OPEN_SOURCE_RECORD}</SourceRecordLink> : null}
         </div>
-        <button type="button" className="legend-close inspector-captioned-close" aria-label={closeLabel} onClick={onClose}>
+        <button type="button" className="legend-close" aria-label={closeLabel} onClick={onClose}>
           <span className="icon icon-clear" aria-hidden="true" />
         </button>
       </div>

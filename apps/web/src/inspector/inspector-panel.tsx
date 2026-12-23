@@ -107,12 +107,12 @@ function InspectorPanel({ inspector }: { readonly inspector: Inspector }) {
         }}
       >
         <header className="inspector-header">
+          <p className="inspector-caption">{notRead ? SAVED_LAYOUT_NOT_READ : NO_LONGER_MAPPED}</p>
           <div className="inspector-heading">
             <div className="inspector-titles">
-              <p className="inspector-caption">{notRead ? SAVED_LAYOUT_NOT_READ : NO_LONGER_MAPPED}</p>
               <h2 className="inspector-title">{notRead ? (profile?.entityTypes.find((entry) => entry.type === node.ref.entityType)?.displayName ?? UNMAPPED_TITLE) : UNMAPPED_TITLE}</h2>
             </div>
-            <button type="button" className="legend-close inspector-captioned-close" aria-label={CLOSE_INSPECTOR} onClick={close}>
+            <button type="button" className="legend-close" aria-label={CLOSE_INSPECTOR} onClick={close}>
               <span className="icon icon-clear" aria-hidden="true" />
             </button>
           </div>

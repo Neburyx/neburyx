@@ -21,7 +21,7 @@ describe('the inspector stylesheet', () => {
   });
 
   it('sets a property value left in a second column', () => {
-    expect(/\.inspector-row dt \{([^}]*)\}/.exec(css)?.[1]).toContain('flex: 0 0 var(--inspector-label-width);');
+    expect(/\.inspector-row dt \{([^}]*)\}/.exec(css)?.[1]).toContain('flex: 0 1 var(--inspector-label-width);');
     expect(/\.inspector-row dd \{([^}]*)\}/.exec(css)?.[1]).not.toContain('text-align: right;');
   });
 
@@ -29,5 +29,14 @@ describe('the inspector stylesheet', () => {
     const dock = readFileSync(join(import.meta.dirname, '../styles/evidence.css'), 'utf8');
     expect(/\.evidence-panel \{([^}]*)\}/.exec(dock)?.[1]).toContain('--inspector-label-width: var(--evidence-label-width);');
     expect(/\.inspector-row dt \{([^}]*)\}/.exec(css)?.[1]).toContain('overflow-wrap: anywhere;');
+  });
+
+  it('sets a neighbor count at the far end of its line, not in the value column', () => {
+    expect(/\.inspector-section \.inspector-row \{([^}]*)\}/.exec(css)?.[1]).toContain('justify-content: space-between;');
+    expect(/\.inspector-section \.inspector-row dd \{([^}]*)\}/.exec(css)?.[1]).toContain('text-align: right;');
+  });
+
+  it('marks a pinned entity by an outline as well as a fill', () => {
+    expect(/\.inspector-icon-action\[data-pinned='true'\] \{([^}]*)\}/.exec(css)?.[1]).toContain('box-shadow: inset');
   });
 });

@@ -135,7 +135,7 @@ describe('the shared control styles', () => {
     expect(removals).toEqual([]);
   });
 
-  it('keep the text of each control state at 4.5 to 1 or more against its own fill, the opacity of a busy control included', () => {
+  it('keep the text of each live control state, and of the filled disabled ones, at 4.5 to 1 or more against its own fill, the opacity of a busy control included (the faint disabled outline is exempt)', () => {
     const colours = tokenColours();
     const at = (name: string): string => {
       const value = colours.get(name);
@@ -146,7 +146,7 @@ describe('the shared control styles', () => {
       ['a plain control', 'color-text', 'color-surface'],
       ['a plain control, hovered', 'color-text', 'color-surface-muted'],
       ['a plain control, placeholder', 'color-text-muted', 'color-surface'],
-      ['a disabled control', 'color-text-muted', 'color-surface-muted'],
+      ['a disabled primary button, selector or field', 'color-text-muted', 'color-surface-muted'],
       ['primary', 'color-surface', 'color-accent'],
       ['primary, hovered', 'color-surface', 'color-accent-hover'],
       ['primary, busy (full strength)', 'color-surface', 'color-accent'],
