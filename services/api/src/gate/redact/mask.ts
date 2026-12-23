@@ -1,7 +1,7 @@
-import type { PiiClass } from '@neburyx/contracts';
+import { FULL_MASK, type PiiClass } from '@neburyx/contracts';
 
 /** What is shown for a value that cannot be shown in any shape: six bullets, whatever the value. */
-export const FULL_MASK = '••••••';
+export { FULL_MASK };
 
 const BULLETS = '•••';
 

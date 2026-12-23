@@ -6,7 +6,7 @@ import { formatNumber, qualityWord } from '../workspace/scope-text.js';
 import type { AddedOutcome } from './add-to-graph.js';
 import { BUSY_TEXT, RATE_LIMITED_TEXT, REFINE_FILTERS, TIMED_OUT_TEXT, UNAVAILABLE_TEXT } from '../banner/copy.js';
 import { GRAPH_UNCHANGED } from '../search/copy.js';
-import { failureWords, TRY_AGAIN } from '../failure-words.js';
+import { failureWords, propertyName, TRY_AGAIN } from '../failure-words.js';
 import type { PatternProblem, PatternProblemCode } from '@neburyx/contracts';
 import type { Direction } from './builder/model.js';
 
@@ -156,7 +156,26 @@ const PROBLEM_TEXT: Readonly<Record<PatternProblemCode, string>> = {
   'personal-data-masked': 'This property holds personal data and cannot be used while masking is on.',
 };
 
-export const problemText = (problem: PatternProblem): string => PROBLEM_TEXT[problem.code];
+/** Why a property cannot be used: `locked` says a policy holds the mask on for this person, who then cannot turn it off. */
+export const maskedReason = (property: string, locked: boolean): string => `${property} is ${locked ? 'masked for your role' : 'masked while masking is on'}.`;
+
+/** Why a condition on a masked property is refused, and what to do about it. */
+export const maskedRemedy = (property: string, locked: boolean): string => {
+  const reason = maskedReason(property, locked);
+  return `${reason.charAt(0).toUpperCase()}${reason.slice(1)} Remove this condition, or ${locked ? 'ask an administrator to change your access' : 'turn masking off'}.`;
+};
+
+/** The masked properties of the problems, when every problem is one: the pattern is then refused for who reads it, not for anything in it, and asking again gives the same answer. Two types that name a property alike are told apart. */
+export const maskedPropertiesOf = (problems: readonly PatternProblem[]): readonly string[] | undefined => {
+  const named = problems.flatMap((problem) => (problem.code === 'personal-data-masked' && problem.property !== undefined ? [problem.property] : []));
+  if (named.length === 0 || named.length !== problems.length) return undefined;
+  const whole = [...new Set(named)];
+  return whole.map((name) => (whole.some((other) => other !== name && propertyName(other) === propertyName(name)) ? name : propertyName(name)));
+};
+/** Whether any problem is a masked property: such a pattern cannot be saved as it stands, whatever else is wrong with it. */
+export const holdsMaskedProblem = (problems: readonly PatternProblem[]): boolean => problems.some((problem) => problem.code === 'personal-data-masked');
+
+export const problemText = (problem: PatternProblem, locked = false): string => (problem.code === 'personal-data-masked' && problem.property !== undefined ? maskedReason(propertyName(problem.property), locked) : PROBLEM_TEXT[problem.code]);
 
 /** The line under the panel's heading in the editor: that what is being made is not saved. */
 export const EDITOR_SUBTITLE = 'Draft · not saved';

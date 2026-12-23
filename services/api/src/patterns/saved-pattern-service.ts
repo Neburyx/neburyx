@@ -113,18 +113,29 @@ export function templateVersionNumber(version: string): number {
   return Number.parseInt(version, 10);
 }
 
-/** Whether a condition of the definition is on a personal-data property of the type the step arrives at: a stored pattern keeps no such value. A keyed type's stable id is one (it is a `pii` property). */
-function holdsPersonalCondition(definition: PatternDefinition, source: SourceModel): boolean {
+/** The first condition, in step order, on what the mapping marks as personal data, as `<EntityType>.<property>`; `undefined` when there is none. */
+function personalConditionOf(definition: PatternDefinition, source: SourceModel): string | undefined {
   const entities = new Map(source.entities.map((entity) => [entity.type, entity]));
-  return definition.steps.some((step) => (step.conditions ?? []).some((condition) => condition.on === 'neighbor' && (entities.get(step.arrivesAt)?.pii ?? []).includes(condition.property)));
+  for (const step of definition.steps) {
+    const found = (step.conditions ?? []).find((condition) => condition.on === 'neighbor' && (entities.get(step.arrivesAt)?.pii ?? []).includes(condition.property));
+    if (found !== undefined) return `${step.arrivesAt}.${found.property}`;
+  }
+  return undefined;
 }
 
-/** Whether a stored pattern holds a condition on what the current mapping marks personal: a mapping can mark a property personal after a pattern was saved, so sharing, copying and showing a shared pattern look again. A stored definition that no longer reads as a definition is treated as holding one. */
-function storedHoldsPersonalCondition(row: PatternRow, source: SourceModel): boolean {
-  if (row.kind !== 'definition') return false;
+/**
+ * Whether a stored pattern holds a condition on what the current mapping marks personal, and on which property: a mapping can mark a property personal after a pattern was saved, so sharing, copying and showing a shared pattern look again.
+ * A stored definition that no longer reads as a definition is treated as holding one, with no property to name.
+ */
+function storedPersonalCondition(row: PatternRow, source: SourceModel): { readonly property?: string } | undefined {
+  if (row.kind !== 'definition') return undefined;
   const parsed = patternDefinitionSchema.safeParse(row.definition);
-  return !parsed.success || holdsPersonalCondition(parsed.data, source);
+  if (!parsed.success) return {};
+  const property = personalConditionOf(parsed.data, source);
+  return property === undefined ? undefined : { property };
 }
+
+const personalRefusal = (held: { readonly property?: string }): AppError => new AppError('INVALID_REQUEST', { reason: 'pattern-personal-condition', ...held });
 
 const HIDDEN: FilterValue = { kind: 'text', value: FULL_MASK };
 
@@ -163,7 +174,8 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
   function checkedDefinition(input: unknown, source: SourceModel): PatternDefinition {
     if (validatePattern(input, source, { mask: false }).length > 0) throw new AppError('INVALID_REQUEST');
     const definition = patternDefinitionSchema.parse(input);
-    if (holdsPersonalCondition(definition, source)) throw new AppError('INVALID_REQUEST', { reason: 'pattern-personal-condition' });
+    const property = personalConditionOf(definition, source);
+    if (property !== undefined) throw personalRefusal({ property });
     return definition;
   }
 
@@ -211,7 +223,8 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
     if (request.visibility !== undefined) {
       // sharing is a request of its own: one request, one concern, one event
       if (request.name !== undefined || request.definition !== undefined || request.params !== undefined || request.anchor !== undefined) throw new AppError('INVALID_REQUEST');
-      if (request.visibility === 'shared' && storedHoldsPersonalCondition(row, source)) throw new AppError('INVALID_REQUEST', { reason: 'pattern-personal-condition' });
+      const held = request.visibility === 'shared' ? storedPersonalCondition(row, source) : undefined;
+      if (held !== undefined) throw personalRefusal(held);
       return { visibility: request.visibility, action: request.visibility === 'shared' ? 'shared' : 'unshared' };
     }
     if (request.name === undefined && request.definition === undefined && request.params === undefined && request.anchor === undefined) throw new AppError('INVALID_REQUEST');
@@ -244,7 +257,7 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
   const bindingOf = (sourceId: string, principal: Principal, policyVersion: string): CursorBinding => ({ source: sourceId, principal: principal.id, policyVersion, filterHash: sourceId, sort: LIST_SORT, target: LIST_TARGET, targetVersion: '1' });
 
   /** Whether the list holds the row: another person's shared pattern is left out when it is withheld from this person or now holds a condition on personal data. */
-  const isListed = (row: ListedPatternRow, callerId: string, view: SourceView): boolean => row.ownerId === callerId || (!isWithheld(row, view) && !storedHoldsPersonalCondition(row, view.source));
+  const isListed = (row: ListedPatternRow, callerId: string, view: SourceView): boolean => row.ownerId === callerId || (!isWithheld(row, view) && storedPersonalCondition(row, view.source) === undefined);
 
   /**
    * One page of the list and where the next begins. For the whole source it is one read of the store, and what is left out leaves the page shorter. For a narrowed view what is left out is taken out before the page is counted, so that a
@@ -287,7 +300,7 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
       if (result.outcome === 'name-taken') throw new AppError('CONFLICT', { reason: 'pattern-name-taken' });
-      return shownPattern(deps.references, masked ? withoutPersonalValues(result.row, source) : result.row);
+      return shownPattern(deps.references, masked ? withoutPersonalValues(result.row, view.source) : result.row);
     },
     async delete({ traceId, principal, id, expectedVersion }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
@@ -323,16 +336,22 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       if (isWithheld(row, view)) throw new AppError('NOT_FOUND');
       // the original is judged again as it is copied: it may have changed since it was read
       let withheld = false;
+      // the property is that of the row the store judged under its lock
+      let held: { readonly property?: string } | undefined;
       const accept = (original: PatternRow): boolean => {
         withheld = isWithheld(original, view);
-        return !withheld && !storedHoldsPersonalCondition(original, view.source);
+        if (withheld) return false;
+        held = storedPersonalCondition(original, view.source);
+        return held === undefined;
       };
+      // asked before the write: a policy that cannot answer must leave nothing copied
+      const masked = await masksByPolicy(deps.policy, principal);
       const result = await deps.store.copyPattern({ originalId: id, nameOf: copyNameOf, accept }, { principal, traceId, audit: deps.audit, history: deps.history });
       if (result.outcome === 'not-found' || withheld) throw new AppError('NOT_FOUND');
-      if (result.outcome === 'refused') throw new AppError('INVALID_REQUEST', { reason: 'pattern-personal-condition' });
+      if (result.outcome === 'refused') throw personalRefusal(held ?? {});
       if (result.outcome === 'limit') throw new AppError('INVALID_REQUEST', { reason: 'pattern-limit' });
       if (result.outcome === 'name-taken') throw new AppError('CONFLICT', { reason: 'pattern-name-taken' });
-      return shownPattern(deps.references, result.row);
+      return shownPattern(deps.references, masked ? withoutPersonalValues(result.row, view.source) : result.row);
     },
     async save({ traceId, principal, request }) {
       const { view } = await deps.access.requireView({ traceId, principal, sourceId: request.sourceId, auditAction: PATTERN_SAVE_AUDIT_ACTION });

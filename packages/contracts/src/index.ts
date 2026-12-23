@@ -169,7 +169,7 @@ export {
   typeaheadTextSchema,
   unreferencedHitSchema,
 } from './search.js';
-export { MAX_PATTERN_PROBLEMS, PATTERN_LIMITS, PATTERN_PROBLEM_CODES, PATTERN_WITHIN_MAX_HOURS, patternDefinitionSchema, patternProblemSchema, patternPreviewClosesSchema, patternPreviewConditionSchema, patternPreviewFanSchema, patternPreviewResponseSchema, patternPreviewSchema, patternPreviewStepSchema, patternPreviewTimeOrderSchema, patternPreviewWindowSchema, patternProblemsOf, patternStepBaseSchema, patternValidateRequestSchema, patternValidateResponseSchema, refinePatternStep, refinePatternSteps, withinMinutesOf } from './pattern.js';
+export { FULL_MASK, MAX_PATTERN_PROBLEMS, PATTERN_LIMITS, PATTERN_PROBLEM_CODES, PATTERN_WITHIN_MAX_HOURS, patternDefinitionSchema, patternProblemSchema, patternPreviewClosesSchema, patternPreviewConditionSchema, patternPreviewFanSchema, patternPreviewResponseSchema, patternPreviewSchema, patternPreviewStepSchema, patternPreviewTimeOrderSchema, patternPreviewWindowSchema, patternProblemsOf, patternStepBaseSchema, patternValidateRequestSchema, patternValidateResponseSchema, refinePatternStep, refinePatternSteps, withinMinutesOf } from './pattern.js';
 export type { PatternDefinition, PatternPreview, PatternPreviewRequest, PatternPreviewResponse, PatternProblem, PatternProblemCode, PatternStep, PatternValidateRequest, PatternWithin, PatternValidateResponse } from './pattern.js';
 export { patternHopSchema, patternMatchSchema, patternRunHeavySchema, patternRunOkSchema, patternRunRequestSchema, patternRunResponseSchema } from './pattern-run.js';
 export type { PatternHop, PatternMatch, PatternRunHeavy, PatternRunOk, PatternRunRequest, PatternRunResponse } from './pattern-run.js';

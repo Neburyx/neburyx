@@ -63,6 +63,9 @@ describe('the table of failures in words', () => {
   it('has a sentence of its own for each reason of a refused pattern, and keeps the one for any other', () => {
     expect(failureWords(server('INVALID_REQUEST', { reason: 'pattern-limit' }), 's').text).toBe(`This source already holds ${PATTERN_LIMITS.patternsPerSource} saved patterns. Delete one first.`);
     expect(failureWords(server('INVALID_REQUEST', { reason: 'pattern-personal-condition' }), 's').text).toContain('personal data');
+    expect(failureWords(server('INVALID_REQUEST', { reason: 'pattern-personal-condition', property: 'Person.phone' }), 's').text).toContain('uses phone, which');
+    expect(failureWords(server('INVALID_REQUEST', { reason: 'pattern-masked-condition', property: 'Person.phone' }), 's').text).toBe('This pattern has a condition on phone, which is masked, so it cannot run.');
+    expect(failureWords(server('INVALID_REQUEST', { reason: 'pattern-masked-condition' }), 's').text).toBe('This pattern has a condition on a masked property, so it cannot run.');
     expect(failureWords(server('INVALID_REQUEST'), 's').text).toBe('The server did not accept this request.');
   });
 });

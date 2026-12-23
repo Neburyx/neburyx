@@ -237,6 +237,16 @@ describe('a saved pattern that cannot run', () => {
     expect(screen.getByRole('heading', { name: 'Change pattern: Beta (copy)' })).toBeTruthy();
   });
 
+  it('says which property keeps a copy from being made, where Copy and change is refused', async () => {
+    const refused = { ok: false as const, failure: failure('INVALID_REQUEST', { reason: 'pattern-personal-condition', property: 'Person.phone' }) };
+    await savedWorkspace({ patterns: { listPatterns: async () => page([gone({ name: 'Beta', ownedByYou: false, visibility: 'shared', owner: { name: 'Pat' } })]), copyPattern: async () => refused } });
+    const panel = within(screen.getByRole('region', { name: /Shared on this source/ }));
+    await userEvent.click(panel.getByRole('button', { name: 'Copy and change' }));
+    await settle();
+    expect(screen.getByRole('alert').textContent).toContain('uses phone, which the mapping marks as personal data');
+    expect(screen.queryByRole('heading', { name: /^Change pattern:/ })).toBeNull();
+  });
+
   it('opens the editor for a change from Change pattern', async () => {
     await savedWorkspace({ patterns: { listPatterns: async () => page([gone()]) } });
     await userEvent.click(screen.getByRole('button', { name: 'Change pattern' }));

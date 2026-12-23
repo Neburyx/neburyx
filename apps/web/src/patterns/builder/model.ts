@@ -1,5 +1,5 @@
-import { PATTERN_LIMITS, type PatternDefinition, type PatternWithin, type SourceProfile } from '@neburyx/contracts';
-import { addConditionBlock, countOn, firstChoice, isOffered, nextRowId, offeredProperties, propertyKind, readRows, readWindow, rowKindFor, rowsOf, windowOf, windowReach, type ConditionRow, type WindowDraft } from './conditions.js';
+import { PATTERN_LIMITS, type PatternDefinition, type PatternProblem, type PatternWithin, type SourceProfile } from '@neburyx/contracts';
+import { addConditionBlock, countOn, firstChoice, isMaskedRow, isOffered, nextRowId, offeredProperties, propertyKind, readRows, readWindow, rowKindFor, rowsOf, standInFor, windowOf, windowReach, type ConditionRow, type WindowDraft } from './conditions.js';
 
 export type Direction = 'out' | 'in' | 'both';
 
@@ -100,6 +100,7 @@ export type Action =
   | { readonly type: 'undo' }
   | { readonly type: 'add-condition'; readonly index: number; readonly mask: boolean; /** The property the row starts on; the first one offered when none is named. */ readonly on?: ConditionRow['on']; readonly property?: string }
   | { readonly type: 'change-condition'; readonly index: number; readonly id: number; readonly change: Partial<ConditionRow> }
+  | { readonly type: 'restore-condition'; readonly index: number; readonly row: ConditionRow }
   | { readonly type: 'remove-condition'; readonly index: number; readonly id: number }
   | { readonly type: 'window'; readonly index: number; readonly window: WindowDraft };
 
@@ -175,8 +176,13 @@ function apply(state: BuilderState, action: Exclude<Action, { readonly type: 'un
     case 'change-condition': {
       const step = draft.steps[action.index];
       if (step === undefined) return state;
-      const rows = rowsOf(step).map((row) => (row.id === action.id ? { ...row, ...action.change, touched: true } : row));
+      const rows = rowsOf(step).map((row) => (row.id === action.id ? changed(row, action.change, profile, previousTypeOf(draft, action.index), step) : row));
       return { draft: withStep(draft, action.index, { ...step, conditions: rows }) };
+    }
+    case 'restore-condition': {
+      const step = draft.steps[action.index];
+      if (step === undefined) return state;
+      return { draft: withStep(draft, action.index, { ...step, conditions: rowsOf(step).map((row) => (row.id === action.row.id ? action.row : row)) }) };
     }
     case 'remove-condition': {
       const step = draft.steps[action.index];
@@ -193,6 +199,15 @@ function apply(state: BuilderState, action: Exclude<Action, { readonly type: 'un
       return unreachable;
     }
   }
+}
+
+/** A row after a change. One whose values were withheld stays so until a value is typed, and then takes the kind its property has, unless the person chose one. */
+function changed(row: ConditionRow, change: Partial<ConditionRow>, profile: SourceProfile, from: string | undefined, step: StepDraft): ConditionRow {
+  const next: ConditionRow = { ...row, ...change, touched: true };
+  const typed = [change.text, change.from, change.to].some((value) => value !== undefined && value !== '');
+  if (row.withheld !== true || !typed) return next;
+  const { withheld: _withheld, ...rest } = next;
+  return { ...rest, kind: rest.kind === 'auto' ? rowKindFor(propertyKind(profile, from, step, rest.on, rest.property)) : rest.kind };
 }
 
 const withStep = (draft: Draft, index: number, step: StepDraft): Draft => ({ ...draft, steps: draft.steps.map((candidate, at) => (at === index ? step : candidate)) });
@@ -282,7 +297,8 @@ export function breaksOf(profile: SourceProfile, draft: Draft, mask: boolean): r
       const offered = offeredProperties(profile, from, step, mask);
       for (const row of rowsOf(step)) {
         if (row.on === 'relationship' && step.relationshipTypes.length === 0) continue;
-        if (isOffered(row, offered)) continue;
+        // a masked property is one the mapping follows: the server says who may not filter on it
+        if (isOffered(row, offered) || isMaskedRow(profile, step, row, mask)) continue;
         const same = found.findIndex((held) => held.kind === 'condition' && held.step === index && held.row.on === row.on && held.row.property === row.property);
         const held = found[same];
         if (held !== undefined && held.kind === 'condition') found[same] = { ...held, rows: held.rows + 1 };
@@ -294,18 +310,37 @@ export function breaksOf(profile: SourceProfile, draft: Draft, mask: boolean): r
   return found;
 }
 
+/** The rows on masked properties as the server lists them: what is said of them while a draft that the mapping does not follow elsewhere is not asked about. */
+export function maskedRowProblems(profile: SourceProfile, draft: Draft, mask: boolean): readonly PatternProblem[] {
+  return draft.steps.flatMap((step, index) =>
+    rowsOf(step).flatMap((row, at) => (isMaskedRow(profile, step, row, mask) ? [{ path: ['steps', index, 'conditions', at, 'property'], code: 'personal-data-masked' as const, property: `${step.arrivesAt}.${row.property}` }] : [])),
+  );
+}
+
 /**
- * The definition the server is asked about: only when the start type and every step are complete, every condition row is read and still offered for its step, and the window is read. A definition held back is never shown as valid or invalid.
+ * The definition that can be previewed, run and saved: only when the start type and every step are complete, every condition row is read and still offered for its step, and the window is read. A definition held back is never shown as valid or invalid.
  */
 export function toDefinition(draft: Draft, profile: SourceProfile, mask: boolean): PatternDefinition | undefined {
+  return definitionOf(draft, profile, mask, false);
+}
+
+/** The definition the server is asked to check: that of `toDefinition`, or, with rows on masked properties, one that holds the mask in place of what was typed in them. It is only ever checked. */
+export function toCheckedDefinition(draft: Draft, profile: SourceProfile, mask: boolean): PatternDefinition | undefined {
+  return definitionOf(draft, profile, mask, true);
+}
+
+function definitionOf(draft: Draft, profile: SourceProfile, mask: boolean, standIn: boolean): PatternDefinition | undefined {
   if (draft.anchorType === undefined || draft.steps.length === 0) return undefined;
   if (breaksOf(profile, draft, mask).length > 0) return undefined;
   const steps: PatternDefinition['steps'] = [];
   for (const [index, step] of draft.steps.entries()) {
     if (step.direction === undefined || step.arrivesAt === undefined || step.relationshipTypes.length === 0) return undefined;
     const offered = offeredProperties(profile, previousTypeOf(draft, index), step, mask);
-    if (rowsOf(step).some((row) => !isOffered(row, offered))) return undefined;
-    const read = readRows(rowsOf(step));
+    const rows = rowsOf(step).map((row) => (standIn && isMaskedRow(profile, step, row, mask) ? standInFor(row) : row));
+    if (rowsOf(step).some((row) => !isOffered(row, offered) && !(standIn && isMaskedRow(profile, step, row, mask)))) return undefined;
+    // a value the person was not given is typed again before it can be a filter
+    if (rows.some((row) => row.withheld === true)) return undefined;
+    const read = readRows(rows);
     if (read.problems.size > 0) return undefined;
     const window = readWindow(windowOf(step));
     if (!window.ok) return undefined;

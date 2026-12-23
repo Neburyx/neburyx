@@ -109,7 +109,7 @@ describe('POST /v1/patterns/preview', () => {
     const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping: personal, gate: parts.gate, seams: communitySeams(), catalog: parts.catalog });
     const definition = { anchorType: 'maker', steps: [{ relationshipTypes: ['LINKS'], direction: 'out', arrivesAt: 'maker', conditions: [{ op: 'eq', on: 'neighbor', property: 'region', value: { kind: 'text', value: 'SENTINEL-REGION' } }] }] };
     const masked = await preview(app, { sourceId: 'demo', definition, mask: true });
-    expect(patternPreviewResponseSchema.parse(masked.json())).toEqual({ status: 'invalid', problems: [{ path: ['steps', 0, 'conditions', 0, 'property'], code: 'personal-data-masked' }] });
+    expect(patternPreviewResponseSchema.parse(masked.json())).toEqual({ status: 'invalid', problems: [{ path: ['steps', 0, 'conditions', 0, 'property'], code: 'personal-data-masked', property: 'maker.region' }] });
     expect(masked.body).not.toContain('SENTINEL-REGION');
     const open = await preview(app, { sourceId: 'demo', definition });
     expect(patternPreviewResponseSchema.parse(open.json()).status).toBe('ok');

@@ -41,7 +41,8 @@ export const openBuilder = async (): Promise<void> => {
   await settle();
 };
 
-export const builderPanel = (): HTMLElement => screen.getByRole('region', { name: 'New pattern' });
+/** The editor, of a new pattern or of a change to a saved one. */
+export const builderPanel = (): HTMLElement => screen.getByRole('region', { name: /^(New pattern$|Change pattern: )/ });
 export const startSelect = (): HTMLSelectElement => screen.getByLabelText('Starting entity type') as HTMLSelectElement;
 export const addStepButton = (): HTMLButtonElement => screen.getByRole('button', { name: '+ Step' }) as HTMLButtonElement;
 export const stepTab = (n: number): HTMLElement => within(builderPanel()).getByRole('tab', { name: new RegExp(`^Step ${n}( !)?$`) });

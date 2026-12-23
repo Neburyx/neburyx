@@ -110,6 +110,9 @@ const invalidRequestVariants = INVALID_REQUEST_REASONS.map((reason) =>
       ...(reason === 'export-too-large' || reason === 'pack-too-large'
         ? { maxEntities: errorDetailsSchema.shape.maxEntities.unwrap(), maxRelationships: errorDetailsSchema.shape.maxRelationships.unwrap(), maxAggregates: errorDetailsSchema.shape.maxAggregates.unwrap(), exceeded: errorDetailsSchema.shape.exceeded.unwrap() }
         : {}),
+      ...(reason === 'pattern-masked-condition' ? { property: errorDetailsSchema.shape.property.unwrap() } : {}),
+      // a stored pattern that no longer reads is refused with no property to name
+      ...(reason === 'pattern-personal-condition' ? { property: errorDetailsSchema.shape.property } : {}),
     }),
   }),
 );

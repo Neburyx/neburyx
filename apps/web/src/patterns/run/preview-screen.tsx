@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { GraphNode, PatternPreview } from '@neburyx/contracts';
 import type { ApiClient } from '../../api/client.js';
-import { failureView, problemText } from '../copy.js';
+import { failureView, maskedPropertiesOf, maskedRemedy, problemText } from '../copy.js';
 import type { PreviewState } from './use-preview.js';
 import { RUN_COPY, boundsLine } from './run-copy.js';
 import { accentPhrases } from '../accent-phrases.js';
@@ -13,6 +13,12 @@ interface Props {
   readonly sourceId: string;
   readonly sourceName: string;
   readonly mask: boolean;
+  /** A policy holds the mask on for this person. */
+  readonly maskLocked: boolean;
+  /** The masked property the pattern is refused for, when it is: it cannot be run as it stands. */
+  readonly refusedFor?: string | undefined;
+  /** A stored value of the pattern was not given to the person, so there are no words for it. */
+  readonly valueHidden?: boolean;
   readonly preview: PreviewState;
   readonly retryPreview: () => void;
   readonly typeName: string;
@@ -36,14 +42,16 @@ interface Props {
 const REASON_ID = 'run-start-reason';
 
 /** The pattern in plain words as the server wrote them, its bounds, the choice of where it starts, and the footer with Edit and Run pattern. The client writes the headings and the numbers of the bounds read from the answer; the phrases are the server's. */
-export function PreviewScreen({ client, sourceId, sourceName, mask, preview, retryPreview, typeName, entityType, candidates, chosen, onChoose, showIds, notice, saveLinks, roleLine, editOff, onEdit, editLabel, onRun }: Props) {
+export function PreviewScreen({ client, sourceId, sourceName, mask, maskLocked, refusedFor, valueHidden = false, preview, retryPreview, typeName, entityType, candidates, chosen, onChoose, showIds, notice, saveLinks, roleLine, editOff, onEdit, editLabel, onRun }: Props) {
   const ready = preview.kind === 'ready';
-  const blocked = !ready || chosen === undefined;
+  const masked = preview.kind === 'invalid' ? maskedPropertiesOf(preview.problems) : undefined;
+  const refusal = masked?.[0] ?? refusedFor;
+  const blocked = (!ready && !valueHidden) || chosen === undefined || refusal !== undefined;
   return (
     <>
       <div className="run-body">
         {notice}
-        <PreviewText state={preview} sourceName={sourceName} retry={retryPreview} />
+        {valueHidden ? <p className="search-panel-note">{RUN_COPY.hiddenValue}</p> : <PreviewText state={preview} sourceName={sourceName} retry={retryPreview} locked={maskLocked} />}
         <StartChoice client={client} sourceId={sourceId} sourceName={sourceName} mask={mask} typeName={typeName} entityType={entityType} candidates={candidates} chosen={chosen} onChoose={onChoose} showIds={showIds} inputId="run-start" />
         {saveLinks}
         {roleLine === undefined ? null : (
@@ -62,7 +70,7 @@ export function PreviewScreen({ client, sourceId, sourceName, mask, preview, ret
         </button>
         {blocked ? (
           <span id={REASON_ID} className="visually-hidden">
-            {ready ? RUN_COPY.pickOne : preview.kind === 'loading' || preview.kind === 'none' ? RUN_COPY.loadingPreview : RUN_COPY.previewFailed}
+            {refusal !== undefined ? maskedRemedy(refusal, maskLocked) : ready || valueHidden ? RUN_COPY.pickOne : preview.kind === 'loading' || preview.kind === 'none' ? RUN_COPY.loadingPreview : RUN_COPY.previewFailed}
           </span>
         ) : null}
       </div>
@@ -70,7 +78,7 @@ export function PreviewScreen({ client, sourceId, sourceName, mask, preview, ret
   );
 }
 
-function PreviewText({ state, sourceName, retry }: { readonly state: PreviewState; readonly sourceName: string; readonly retry: () => void }) {
+function PreviewText({ state, sourceName, retry, locked }: { readonly state: PreviewState; readonly sourceName: string; readonly retry: () => void; readonly locked: boolean }) {
   if (state.kind === 'none') return null;
   if (state.kind === 'loading') {
     return (
@@ -79,11 +87,21 @@ function PreviewText({ state, sourceName, retry }: { readonly state: PreviewStat
       </p>
     );
   }
+  const masked = state.kind === 'invalid' ? maskedPropertiesOf(state.problems) : undefined;
+  if (masked !== undefined) {
+    return (
+      <div className="patterns-state" role="alert">
+        {masked.map((property) => (
+          <p key={property}>{maskedRemedy(property, locked)}</p>
+        ))}
+      </div>
+    );
+  }
   if (state.kind === 'failed' || state.kind === 'invalid') {
     return (
       <div className="patterns-state" role="alert">
         <p>{RUN_COPY.previewFailed}</p>
-        {state.kind === 'failed' ? <p>{failureView(state.failure, sourceName).text}</p> : state.problems.map((problem, index) => <p key={`${problem.code}-${index}`}>{problemText(problem)}</p>)}
+        {state.kind === 'failed' ? <p>{failureView(state.failure, sourceName).text}</p> : state.problems.map((problem, index) => <p key={`${problem.code}-${index}`}>{problemText(problem, locked)}</p>)}
         <button type="button" className="secondary" onClick={retry}>
           {RUN_COPY.tryAgain}
         </button>

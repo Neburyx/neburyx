@@ -84,7 +84,7 @@ describe('POST /v1/patterns/validate', () => {
     const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping: personal, gate: parts.gate, seams: communitySeams(), catalog: parts.catalog });
     const definition = { anchorType: 'maker', steps: [{ relationshipTypes: ['LINKS'], direction: 'out', arrivesAt: 'maker', conditions: [{ op: 'eq', on: 'neighbor', property: 'region', value: { kind: 'text', value: 'a' } }] }] };
     expect(patternValidateResponseSchema.parse((await send(app, { sourceId: 'demo', definition })).json())).toEqual({ status: 'ok' });
-    expect(patternValidateResponseSchema.parse((await send(app, { sourceId: 'demo', definition, mask: true })).json())).toEqual({ status: 'invalid', problems: [{ path: ['steps', 0, 'conditions', 0, 'property'], code: 'personal-data-masked' }] });
+    expect(patternValidateResponseSchema.parse((await send(app, { sourceId: 'demo', definition, mask: true })).json())).toEqual({ status: 'invalid', problems: [{ path: ['steps', 0, 'conditions', 0, 'property'], code: 'personal-data-masked', property: 'maker.region' }] });
     await app.close();
   });
 

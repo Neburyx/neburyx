@@ -136,6 +136,18 @@ describe('the problems of a definition', () => {
   });
 });
 
+describe('a problem at a masked property', () => {
+  const answer = (problem: Record<string, unknown>) => patternValidateResponseSchema.safeParse({ status: 'invalid', problems: [{ path: ['steps', 0, 'conditions', 0, 'property'], ...problem }] }).success;
+
+  it('names the property, and no other problem may name one', () => {
+    expect(answer({ code: 'personal-data-masked', property: 'Person.phone' })).toBe(true);
+    expect(answer({ code: 'personal-data-masked' })).toBe(false);
+    expect(answer({ code: 'personal-data-masked', property: '' })).toBe(false);
+    expect(answer({ code: 'not-filterable' })).toBe(true);
+    expect(answer({ code: 'not-filterable', property: 'Person.phone' })).toBe(false);
+  });
+});
+
 describe('the request and the answer of the route', () => {
   it('take a strict envelope with any object as the definition, and answer ok or invalid with at least one problem', () => {
     expect(patternValidateRequestSchema.safeParse({ sourceId: 's', definition: { anything: 1 }, mask: true }).success).toBe(true);

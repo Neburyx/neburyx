@@ -32,8 +32,8 @@ function propertyProblem(property: string, named: ReadonlySet<string>, filterabl
 
 /**
  * The problems of a pattern against one source's mapping: a type or property the mapping does not name, more steps than the source's `max_hops` allows, a step that does not join the previous node type, a time order on a step or a previous step that crosses a row with no time property, a property that is not declared `filterable`, and a personal-data
- * property while masking is asked. The definition must pass the schema first (the schema's own problems are returned alone otherwise). The mapping is the only input: nothing is read from the source, and no name or value of the
- * definition is in a problem.
+ * property while masking is asked. The definition must pass the schema first (the schema's own problems are returned alone otherwise). The mapping is the only input: nothing is read from the source. A problem holds no value of the
+ * definition, and no name of it but that of a masked property.
  */
 export function validatePattern(input: unknown, source: SourceModel, options: PatternValidationOptions = {}): PatternProblem[] {
   const shape = patternProblemsOf(input);
@@ -70,7 +70,7 @@ export function validatePattern(input: unknown, source: SourceModel, options: Pa
         if (arrives === undefined) return;
         const found = propertyProblem(condition.property, namedByEntity(arrives), arrives.filterable);
         if (found !== undefined) problems.push({ path, code: found });
-        else if (options.mask === true && arrives.pii.includes(condition.property)) problems.push({ path, code: 'personal-data-masked' });
+        else if (options.mask === true && arrives.pii.includes(condition.property)) problems.push({ path, code: 'personal-data-masked', property: `${arrives.type}.${condition.property}` });
         return;
       }
       const found = carrying.map((row) => propertyProblem(condition.property, namedByRelationship(row), row.filterable, row.observedAt));

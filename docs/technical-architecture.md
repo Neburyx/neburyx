@@ -1285,7 +1285,7 @@ Purpose: find a named shape in the graph around one start entity, as a bounded, 
 
 A supernode reached as the origin of a fan is skipped, reported as notice `supernodesSkipped`, and the count becomes a lower bound.
 
-Limits (`PATTERN_LIMITS`): 4 steps, 6 relationship types per step, 24 conditions per pattern, 200 saved patterns per person per source, name 1 to 100 code points. `validatePattern` (`services/api/src/patterns/validate.ts`) reads only the mapping and returns up to 100 problems (`MAX_PATTERN_PROBLEMS`). Problem codes: `unknown-key`, `wrong-type`, `missing`, `too-many`, `too-few`, `bad-value`, `bad-shape`, `unknown-entity-type`, `unknown-relationship-type`, `relationship-does-not-join`, `unknown-property`, `not-filterable`, `personal-data-masked`, `too-many-hops`, `time-not-mapped`, `over-ceiling`, `cycle-too-long`. Forms and examples are in [pattern-definition.md](pattern-definition.md).
+Limits (`PATTERN_LIMITS`): 4 steps, 6 relationship types per step, 24 conditions per pattern, 200 saved patterns per person per source, name 1 to 100 code points. `validatePattern` (`services/api/src/patterns/validate.ts`) reads only the mapping and returns up to 100 problems (`MAX_PATTERN_PROBLEMS`). Problem codes: `unknown-key`, `wrong-type`, `missing`, `too-many`, `too-few`, `bad-value`, `bad-shape`, `unknown-entity-type`, `unknown-relationship-type`, `relationship-does-not-join`, `unknown-property`, `not-filterable`, `personal-data-masked`, `too-many-hops`, `time-not-mapped`, `over-ceiling`, `cycle-too-long`. A `personal-data-masked` problem also has `property`, the masked property as `<EntityType>.<property>`; no problem holds a value. Forms and examples are in [pattern-definition.md](pattern-definition.md).
 
 A saved definition is stored as JSON and re-read with the current schema on every use. There is no migration; a definition that no longer validates is listed as unavailable.
 
@@ -1351,8 +1351,9 @@ Rules (`services/api/src/patterns/saved-pattern-service.ts`, `saved-run-service.
 
 - Only the owner changes or deletes. Another person's shared pattern answers `ACCESS_DENIED`. A stale version answers `CONFLICT`.
 - A duplicate name answers `CONFLICT` with `pattern-name-taken`; a person's 201st pattern on a source is refused with `pattern-limit`.
-- A definition with a condition on a personal-data (`pii`) property cannot be saved, shared or copied (`pattern-personal-condition`). A shared pattern that holds one is left out of other people's lists.
-- A pattern saved before the mapping marked its property personal stays its owner's. For a person the policy masks, the list and a change answer it with the mask in place of each value typed into that condition, and a run refuses it. The stored pattern is not changed.
+- A definition with a condition on a personal-data (`pii`) property cannot be saved, shared or copied (`pattern-personal-condition`, with the property in `details.property` and never a value). A shared pattern that holds one is left out of other people's lists.
+- A pattern saved before the mapping marked its property personal stays its owner's. For a person the policy masks, the list and a change answer it with the mask in place of each value typed into that condition, and a run refuses it.
+- A run of a definition whose only problems are conditions on masked properties is refused (`pattern-masked-condition`, with the property and never a value) before any estimate or read. It is the same for a saved pattern, shared or not, and for a built-in definition. The stored pattern is not changed.
 - A copy is named "name (copy)", then "(copy 2)", and so on.
 - Delete sets `deleted_at` and `purge_after` to the deleted-investigations retention (`retention.deleted_investigations_days`, default 30). The maintenance task `purge-deleted-patterns` removes rows past `purge_after` and records `pattern.purge` (system actor, source only).
 - A saved run checks access, then availability, then the anchor, then runs. An unavailable pattern answers without a read. Unavailable codes: `unknown-entity-type`, `unknown-relationship-type`, `relationship-does-not-join`, `unknown-property`, `not-filterable`, `bad-definition`, `anchor-changed`, `preset-removed`, `template-changed`, `params-invalid`.
@@ -2681,7 +2682,7 @@ All are 503 with `details.reason`, and `details.retryAfterMs` when the wait is k
 | `ASK_UNSUPPORTED` (1) | `not-in-this-edition` (the name is historical: it means the extension code is not loaded in this process) |
 | `EVIDENCE_UNAVAILABLE` (4) | `not-in-this-edition`, `not-configured`, `key-not-configured`, `store-not-configured` |
 | `RATE_LIMITED` (3) | `busy`, `locked`, `throttled` (the sign-in routes); the per-source request limit answers with `details.retryAfterMs` and no reason |
-| `INVALID_REQUEST` (26) | `export-too-large`, `export-view-changed`, `pack-too-large`, `pattern-limit`, `pattern-personal-condition`, `file-query-text`, `file-query-intent`, `file-query-values`, `file-query-result`, `file-query-masked`, `file-query-restricted`, `continue-invalid`, `ai-notes-full`, `ai-notes-entry-too-large`, `lookup-entity-not-taken`, `lookup-nothing-to-send`, `lookup-approval-invalid`, `agent-source-mismatch`, `view-image-refused`, `password-too-short`, `password-too-long`, `password-too-common`, `code-not-correct`, `password-not-correct`, `enrolment-expired`, `sign-in-failed`. A plain validation failure carries no reason. |
+| `INVALID_REQUEST` (27) | `export-too-large`, `export-view-changed`, `pack-too-large`, `pattern-limit`, `pattern-personal-condition` and `pattern-masked-condition` (both add `details.property`), `file-query-text`, `file-query-intent`, `file-query-values`, `file-query-result`, `file-query-masked`, `file-query-restricted`, `continue-invalid`, `ai-notes-full`, `ai-notes-entry-too-large`, `lookup-entity-not-taken`, `lookup-nothing-to-send`, `lookup-approval-invalid`, `agent-source-mismatch`, `view-image-refused`, `password-too-short`, `password-too-long`, `password-too-common`, `code-not-correct`, `password-not-correct`, `enrolment-expired`, `sign-in-failed`. A plain validation failure carries no reason. |
 
 #### `details` fields
 
@@ -2694,7 +2695,7 @@ Allowed keys per code (`ERROR_DETAIL_KEYS`):
 | `SOURCE_UNAVAILABLE`, `RATE_LIMITED` | `reason`, `retryAfterMs` |
 | `PARTIAL_RESULT` | `retained`, `requested` |
 | `CONFLICT` | `reason`, `status` (`closed` or `archived`), `sourceState`, `approvalMinutes`, `runId`, `savedListId`, `savedAt`; each extra key is kept only for its own reason |
-| `INVALID_REQUEST` | `reason`; `maxEntities`, `maxRelationships`, `maxAggregates`, `exceeded` (`entities`, `relationships` or `aggregates`) only for `export-too-large` and `pack-too-large` |
+| `INVALID_REQUEST` | `reason`; `maxEntities`, `maxRelationships`, `maxAggregates`, `exceeded` (`entities`, `relationships` or `aggregates`) only for `export-too-large` and `pack-too-large`; `property` only for `pattern-masked-condition`, which always names it, and `pattern-personal-condition`, which has none when the stored definition no longer reads |
 | `ACCESS_DENIED`, `ASK_UNSUPPORTED`, `EVIDENCE_UNAVAILABLE` | `reason` |
 | `AUDIT_UNAVAILABLE` | `sent`, and `dispatched` (`no`, `unknown` or `yes`) only when `sent` is true |
 | every other code | none |

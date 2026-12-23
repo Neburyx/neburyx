@@ -68,7 +68,7 @@ export type RankedReadOffer = (typeof RANKED_READ_OFFERS)[number];
 export const FILE_QUERY_REASONS = ['file-query-text', 'file-query-intent', 'file-query-values', 'file-query-result', 'file-query-masked', 'file-query-restricted'] as const;
 
 /** Why an `INVALID_REQUEST` is more than a malformed body: an export names more elements than one export holds, or a file query is refused (its text, its intent, its values, its result, the mask or what is hidden from the person). */
-export const INVALID_REQUEST_REASONS = ['export-too-large', 'export-view-changed', 'pack-too-large', 'pattern-limit', 'pattern-personal-condition', ...FILE_QUERY_REASONS, 'continue-invalid', 'ai-notes-full', 'ai-notes-entry-too-large', 'lookup-entity-not-taken', 'lookup-nothing-to-send', 'lookup-approval-invalid', 'agent-source-mismatch', 'view-image-refused', 'password-too-short', 'password-too-long', 'password-too-common', 'code-not-correct', 'password-not-correct', 'enrolment-expired', 'sign-in-failed'] as const;
+export const INVALID_REQUEST_REASONS = ['export-too-large', 'export-view-changed', 'pack-too-large', 'pattern-limit', 'pattern-personal-condition', 'pattern-masked-condition', ...FILE_QUERY_REASONS, 'continue-invalid', 'ai-notes-full', 'ai-notes-entry-too-large', 'lookup-entity-not-taken', 'lookup-nothing-to-send', 'lookup-approval-invalid', 'agent-source-mismatch', 'view-image-refused', 'password-too-short', 'password-too-long', 'password-too-common', 'code-not-correct', 'password-not-correct', 'enrolment-expired', 'sign-in-failed'] as const;
 
 /** The three limits of one export: entities, stored relationships, and aggregated or derived relationships. */
 const EXPORT_LIMIT_NAMES = ['entities', 'relationships', 'aggregates'] as const;
@@ -110,6 +110,8 @@ export const errorDetailsSchema = z.strictObject({
   reason: z.enum([...QUERY_BUDGET_EXCEEDED_REASONS, ...SOURCE_UNAVAILABLE_REASONS, ...CONFLICT_REASONS, ...ACCESS_DENIED_REASONS, ...INVALID_REQUEST_REASONS, ...ASK_UNSUPPORTED_REASONS, ...EVIDENCE_UNAVAILABLE_REASONS, ...RATE_LIMITED_REASONS]).optional(),
   /** What a refused ranking offers instead; only with the reason `ranked-read-too-costly`. */
   offer: z.enum(RANKED_READ_OFFERS).optional(),
+  /** `<EntityType>.<property>` as the mapping names them, only with the two refusals of a pattern's condition. Never a value. */
+  property: z.string().min(1).optional(),
   status: z.enum(READ_ONLY_STATUSES).optional(),
   sourceState: z.enum(SOURCE_CHANGED_STATES).optional(),
   /** The most entities, and the most relationships, one export holds. */

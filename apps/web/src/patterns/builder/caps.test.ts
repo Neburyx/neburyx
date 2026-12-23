@@ -18,7 +18,8 @@ describe('the caps said as counts', () => {
   it('counts problems and hidden properties with the right number word', () => {
     expect(sourceProblems(1)).toBe('1 problem from the source. Preview is off.');
     expect(sourceProblems(2)).toBe('2 problems from the source. Preview is off.');
-    expect(hiddenInMenu(1)).toBe('1 personal-data property hidden (masking on)');
-    expect(hiddenInMenu(2)).toBe('2 personal-data properties hidden (masking on)');
+    expect(hiddenInMenu(1, false)).toBe('1 personal-data property hidden (masking on)');
+    expect(hiddenInMenu(2, false)).toBe('2 personal-data properties hidden (masking on)');
+    expect(hiddenInMenu(2, true)).toBe('2 personal-data properties hidden (masked for your role)');
   });
 });

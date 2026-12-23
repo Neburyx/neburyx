@@ -120,7 +120,7 @@ describe('a hostile definition', () => {
     const [personalSource] = personal.sources;
     if (personalSource === undefined) throw new Error('no source');
     const input = definition([step({ conditions: [condition({ value: { kind: 'text', value: 'SENTINEL-PERSON' } })] })]);
-    expect(validatePattern(input, personalSource, { mask: true })).toEqual([{ path: ['steps', 0, 'conditions', 0, 'property'], code: 'personal-data-masked' }]);
+    expect(validatePattern(input, personalSource, { mask: true })).toEqual([{ path: ['steps', 0, 'conditions', 0, 'property'], code: 'personal-data-masked', property: 'maker.region' }]);
     expect(validatePattern(input, personalSource, { mask: false })).toEqual([]);
     const personalAllowlist = allowlistFromMapping(personalSource);
     const statement = patternStatementOf(personalAllowlist, patternRequestOf(personalAllowlist, paramsOf(input as never) as never));

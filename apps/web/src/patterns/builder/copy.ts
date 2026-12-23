@@ -112,8 +112,23 @@ export const relationshipGroup = (types: readonly string[], count: number): stri
 export const onArriving = (name: string): string => `On the arriving ${name}`;
 export const onRelationship = (types: readonly string[]): string => `On ${types.join(' or ')}`;
 export const groupFull = (label: string): string => `${label} has ${PATTERN_LIMITS.conditionsPerElement} of ${PATTERN_LIMITS.conditionsPerElement}. Remove one to add another.`;
-export const hiddenInMenu = (count: number): string => `${count} personal-data ${count === 1 ? 'property' : 'properties'} hidden (masking on)`;
-export const hiddenOnTab = (count: number): string => `${count} ${count === 1 ? 'property is' : 'properties are'} not offered in conditions, and their values are not shown in matches. Turn masking off in the toolbar if your role allows it.`;
+export const hiddenInMenu = (count: number, locked: boolean): string => `${count} personal-data ${count === 1 ? 'property' : 'properties'} hidden (${locked ? 'masked for your role' : 'masking on'})`;
+export const hiddenOnTab = (count: number, locked: boolean): string =>
+  locked
+    ? `${count} ${count === 1 ? 'property is' : 'properties are'} masked for your role: ${count === 1 ? 'it is' : 'they are'} not offered in conditions, and matches show ${count === 1 ? 'it' : 'them'} masked.`
+    : `${count} ${count === 1 ? 'property is' : 'properties are'} not offered in conditions, and their values are not shown in matches. Turn masking off in the toolbar if your role allows it.`;
+
+/** A stored condition whose value the person was not given, where nothing else keeps it out. */
+export const WITHHELD_NOTE = 'The value was hidden from you. Type it again.';
+
+/** The chain's word when every problem of the source is a masked property. */
+export const chainMasked = (count: number, locked: boolean): string => {
+  const what = locked
+    ? `${count === 1 ? 'condition uses a property' : 'conditions use properties'} your role cannot see`
+    : count === 1 ? 'condition uses a masked property' : 'conditions use masked properties';
+  return `${count} ${what}. Preview is off.`;
+};
+export const maskedProblemsTitle = (locked: boolean): string => (locked ? 'Your role cannot use this pattern yet' : 'This pattern cannot be used while masking is on');
 export const editLabel = (summary: string): string => `Edit condition: ${summary}`;
 export const removeLabel = (summary: string): string => `Remove condition: ${summary}`;
 
@@ -286,6 +301,7 @@ export const arrivalChanged = (was: string | undefined, arrival: string): string
 /** The problems the source found, the checking states and the states of the mapping (frames PB9 and PB19 states 1 to 4). */
 export const CHECK_COPY = {
   problemsTitle: 'The mapping cannot follow this pattern yet',
+  mixedTitle: 'This pattern cannot be used yet',
   show: 'Show',
   checking: 'Checking with the source…',
   checkingNote: 'Preview is off until the check finishes. You can keep editing.',
@@ -300,7 +316,9 @@ export const CHECK_COPY = {
 
 export const sourceProblems = (count: number): string => `${problemCount(count)} from the source. Preview is off.`;
 export const PART_NAME = { link: 'Link', conditions: 'Conditions', window: 'Window' } as const;
-export const checkedAtText = (at: Date): string => `Checked by the source at ${String(at.getUTCHours()).padStart(2, '0')}:${String(at.getUTCMinutes()).padStart(2, '0')} UTC.`;
+const utcTime = (at: Date): string => `${String(at.getUTCHours()).padStart(2, '0')}:${String(at.getUTCMinutes()).padStart(2, '0')} UTC`;
+export const checkedAtText = (at: Date): string => `Checked by the source at ${utcTime(at)}.`;
+export const accessCheckedAtText = (at: Date): string => `Checked against your access at ${utcTime(at)}.`;
 
 /** Why Preview is off, as it is read after its name (PB20). */
 export function previewWhy(broken: number, fromSource: number, complete: boolean, check: string): string {

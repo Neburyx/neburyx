@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { PATTERN_LIMITS, type PatternProblem, type SourceProfile } from '@neburyx/contracts';
 import { FILTER_FROM_LABEL, FILTER_KIND_LABEL, FILTER_OPERATORS, FILTER_OPERATOR_LABEL, FILTER_PROPERTY_LABEL, FILTER_ROW_UNAVAILABLE, FILTER_TO_LABEL, FILTER_VALUES_LABEL, FILTER_VALUE_LABEL, filterPropertyOption } from '../../workspace/expand-copy.js';
 import { FILTER_KIND_CHOICES, KIND_LABELS, readDraft } from '../../workspace/expand-refine.js';
-import { problemText } from '../copy.js';
-import { CONDITIONS_TAB, KIND_NAME, arrivingGroup, conditionBlockText, editLabel, groupFull, hiddenInMenu, hiddenOnTab, kindHelp, onArriving, onRelationship, relationshipGroup, removeLabel, valueHelp } from './copy.js';
-import { addConditionBlock, conditionSummary, countOn, hiddenPersonalCount, isOffered, nextRowId, offeredProperties, operatorsFor, propertyKind, rowKindFor, rowsOf, type ConditionRow } from './conditions.js';
+import { maskedRemedy, problemText } from '../copy.js';
+import { CONDITIONS_TAB, KIND_NAME, arrivingGroup, conditionBlockText, editLabel, groupFull, hiddenInMenu, hiddenOnTab, kindHelp, WITHHELD_NOTE, onArriving, onRelationship, relationshipGroup, removeLabel, valueHelp } from './copy.js';
+import { addConditionBlock, conditionSummary, countOn, hiddenPersonalCount, isMaskedRow, isOffered, nextRowId, offeredProperties, operatorsFor, propertyKind, rowKindFor, rowsOf, type ConditionRow } from './conditions.js';
 import { PopupMenu } from './popup-menu.js';
 import type { Action, StepDraft } from './model.js';
 import { UiIcon } from '../../shell/ui-icon.js';
@@ -23,6 +23,8 @@ interface Props {
   readonly index: number;
   readonly previous: string | undefined;
   readonly mask: boolean;
+  /** A policy holds the mask on for this person. */
+  readonly maskLocked: boolean;
   readonly nodeName: string;
   readonly dispatch: (action: Action) => void;
   /** The server's problems at this step's rows, by the row's place in the list. */
@@ -39,7 +41,7 @@ interface Editing {
  * The Conditions tab of a step: two groups, the conditions on the arriving node and on the relationship, each a line with Edit and Remove, and a menu that adds one. A row is edited in place; what is typed takes effect as it is typed, Done closes the form when the
  * row can be read, and Cancel puts the row back as it was. A value is read as Expand reads it.
  */
-export function ConditionsTab({ profile, step, steps, index, previous, mask, nodeName, dispatch, rowProblems }: Props) {
+export function ConditionsTab({ profile, step, steps, index, previous, mask, maskLocked, nodeName, dispatch, rowProblems }: Props) {
   const offered = offeredProperties(profile, previous, step, mask);
   const rows = rowsOf(step);
   const block = addConditionBlock(offered, step, steps);
@@ -75,7 +77,7 @@ export function ConditionsTab({ profile, step, steps, index, previous, mask, nod
   };
   const cancel = (current: Editing): void => {
     if (current.original === undefined) dispatch({ type: 'remove-condition', index, id: current.id });
-    else dispatch({ type: 'change-condition', index, id: current.id, change: { on: current.original.on, property: current.original.property, op: current.original.op, text: current.original.text, from: current.original.from, to: current.original.to, kind: current.original.kind } });
+    else dispatch({ type: 'restore-condition', index, row: current.original });
     finish();
   };
   const add = (on: ConditionRow['on'], property: string): void => {
@@ -87,14 +89,23 @@ export function ConditionsTab({ profile, step, steps, index, previous, mask, nod
   };
 
   const prefix = `pattern-step-${index}-conditions`;
+  /** What keeps a row out as it stands: masking, which it says itself, or the mapping. */
+  const noteOf = (row: ConditionRow): string | undefined => {
+    if (isMaskedRow(profile, step, row, mask)) return maskedRemedy(row.property, maskLocked);
+    return isOffered(row, offered) ? undefined : FILTER_ROW_UNAVAILABLE;
+  };
+  /** The source's problems at a row, without the one the row's own note already says. */
+  const problemsAt = (row: ConditionRow, at: number): readonly PatternProblem[] => (rowProblems.get(at) ?? []).filter((found) => found.code !== 'personal-data-masked' || !isMaskedRow(profile, step, row, mask));
   /** The ids of the sentences about a row, so that the row is read with them. */
-  const describedBy = (row: ConditionRow, at: number, available: boolean): string | undefined => {
-    const ids = [...(available ? [] : [`${prefix}-row-${row.id}-unavailable`]), ...(rowProblems.get(at) ?? []).map((_, place) => `${prefix}-row-${row.id}-problem-${place}`)];
+  const describedBy = (row: ConditionRow, at: number): string | undefined => {
+    const ids = [...(noteOf(row) === undefined ? [] : [`${prefix}-row-${row.id}-unavailable`]), ...problemsAt(row, at).map((_, place) => `${prefix}-row-${row.id}-problem-${place}`)];
     return ids.length === 0 ? undefined : ids.join(' ');
   };
   const rowView = (row: ConditionRow, at: number): React.ReactNode => {
     const label = `Step ${number} condition ${at + 1}`;
     const available = isOffered(row, offered);
+    const note = noteOf(row);
+    const withheld = row.withheld === true && note === undefined ? WITHHELD_NOTE : undefined;
     if (editing?.id === row.id) {
       const kind = propertyKind(profile, previous, step, row.on, row.property);
       const operators = operatorsFor(kind);
@@ -172,14 +183,15 @@ export function ConditionsTab({ profile, step, steps, index, previous, mask, nod
               {problem}
             </p>
           )}
-          {available ? null : (
+          {note === undefined ? null : (
             <p className="patterns-error" role="alert">
-              {FILTER_ROW_UNAVAILABLE}
+              {note}
             </p>
           )}
-          {(rowProblems.get(rows.findIndex((candidate) => candidate.id === row.id)) ?? []).map((found, place) => (
+          {withheld === undefined ? null : <p className="pattern-help">{withheld}</p>}
+          {problemsAt(row, at).map((found, place) => (
             <p className="patterns-error" key={`${found.code}-${place}`}>
-              {problemText(found)}
+              {problemText(found, maskLocked)}
             </p>
           ))}
           <div className="condition-form-actions">
@@ -194,7 +206,7 @@ export function ConditionsTab({ profile, step, steps, index, previous, mask, nod
       );
     }
     return (
-      <div key={row.id} className="condition-row" role="group" aria-label={label} aria-describedby={describedBy(row, at, available)} data-unavailable={available ? undefined : 'true'}>
+      <div key={row.id} className="condition-row" role="group" aria-label={label} aria-describedby={describedBy(row, at)} data-unavailable={available ? undefined : 'true'}>
         <div className="condition-row-text">
           <span className="condition-row-on">{row.on === 'neighbor' ? nodeName : CONDITIONS_TAB.relationship}</span>
           <span>{conditionSummary(row)}</span>
@@ -205,14 +217,15 @@ export function ConditionsTab({ profile, step, steps, index, previous, mask, nod
         <button type="button" className="condition-icon" aria-label={removeLabel(conditionSummary(row))} onClick={() => dispatch({ type: 'remove-condition', index, id: row.id })}>
           <span aria-hidden="true">×</span>
         </button>
-        {available ? null : (
+        {note === undefined ? null : (
           <p className="patterns-error condition-row-note" role="alert" id={`${prefix}-row-${row.id}-unavailable`}>
-            {FILTER_ROW_UNAVAILABLE}
+            {note}
           </p>
         )}
-        {(rowProblems.get(at) ?? []).map((found, place) => (
+        {withheld === undefined ? null : <p className="pattern-help condition-row-note">{withheld}</p>}
+        {problemsAt(row, at).map((found, place) => (
           <p className="patterns-error condition-row-note" key={`${found.code}-${place}`} id={`${prefix}-row-${row.id}-problem-${place}`}>
-            {problemText(found)}
+            {problemText(found, maskLocked)}
           </p>
         ))}
       </div>
@@ -272,7 +285,7 @@ export function ConditionsTab({ profile, step, steps, index, previous, mask, nod
                   </div>
                 ),
               )}
-              {hidden > 0 ? <p className="popup-menu-note">{hiddenInMenu(hidden)}</p> : null}
+              {hidden > 0 ? <p className="popup-menu-note">{hiddenInMenu(hidden, maskLocked)}</p> : null}
             </>
           )}
         </PopupMenu>
@@ -285,7 +298,7 @@ export function ConditionsTab({ profile, step, steps, index, previous, mask, nod
       {hidden > 0 ? (
         <div className="patterns-state" data-tone="notice" role="note">
           <p>{CONDITIONS_TAB.hiddenTitle}</p>
-          <p>{hiddenOnTab(hidden)}</p>
+          <p>{hiddenOnTab(hidden, maskLocked)}</p>
         </div>
       ) : null}
       {editing === undefined ? null : <p className="pattern-help">{CONDITIONS_TAB.valueTypes}</p>}

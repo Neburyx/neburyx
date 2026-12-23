@@ -68,7 +68,10 @@ export function MatchCard({ number, match, answer, mask, personal, keyProperties
               {whole.map((row, index) => (
                 <div key={`${row.label}-${index}`} className="run-detail">
                   <dt>{row.label}</dt>
-                  <dd>{row.value}</dd>
+                  <dd>
+                    {row.value}
+                    {row.byPolicy === true ? <span className="run-detail-masked"> · {RUN_COPY.maskedByPolicy}</span> : null}
+                  </dd>
                 </div>
               ))}
             </dl>

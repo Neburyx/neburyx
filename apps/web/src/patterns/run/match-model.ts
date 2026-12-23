@@ -92,11 +92,24 @@ export interface DetailRow {
   /** The limit when the gate cut the value (or left it out, with `leftOut`). */
   readonly cut?: { readonly limit: number };
   readonly leftOut?: true;
+  /** The value is the server's mask, put on by a policy. */
+  readonly byPolicy?: true;
 }
 
-/** The rows of the properties the answer carries; a value that is masked, or a personal-data one (by its class or by the mapping's list for the type) while masking is on, is left out. */
+const isPolicyMasked = (property: GraphProperty): boolean => property.masked && property.maskedBy === 'policy';
+
+/** Whether the answer carries any value a policy masked. */
+export const holdsPolicyMask = (answer: PatternRunOk): boolean => [...answer.nodes, ...answer.edges].some((item) => item.properties.some(isPolicyMasked));
+
+/** The rows of the properties the answer carries; a value a policy masked is shown as the server masked it, and any other value that is masked, or a personal-data one (by its class or by the mapping's list for the type) while masking is on, is left out. */
 function rowsOfProperties(properties: readonly GraphProperty[], mask: boolean, personal: readonly string[]): readonly DetailRow[] {
   return properties.flatMap((property) => {
+    // marked as the policy's mask and not said to be masked: what it holds is not known to be a mask
+    if (property.maskedBy === 'policy') {
+      if (!property.masked) return [];
+      const masked = valueText(property.value);
+      return masked === undefined ? [] : [{ label: property.key, value: masked, byPolicy: true as const }];
+    }
     if (property.masked || (mask && (PERSONAL_CLASSES.has(property.dataClass) || personal.includes(property.key)))) return [];
     if (property.truncated !== undefined) return property.value === undefined || property.value === null ? [{ label: property.key, value: '', cut: property.truncated, leftOut: true as const }] : typeof property.value === 'string' ? [{ label: property.key, value: cutText(property.value), cut: property.truncated }] : [];
     const value = valueText(property.value);
@@ -123,7 +136,7 @@ export function detailsOf(
   const named = keys.flatMap((key) => own.filter((row) => row.label === key)).slice(0, MAX_KEY_ROWS);
   // a type with no key properties, or none of them in the answer (missing, empty or hidden), shows the first rows the answer carries
   const shown = named.length === 0 ? own.slice(0, MAX_KEY_ROWS) : named;
-  const relationships = edgesOfMatch(match, answer).flatMap((edge) => rowsOfProperties(edge.properties, mask, []).map((row) => ({ label: `${edge.type} · ${row.label}`, value: row.value, ...(row.cut === undefined ? {} : { cut: row.cut }), ...(row.leftOut === undefined ? {} : { leftOut: row.leftOut }) })));
+  const relationships = edgesOfMatch(match, answer).flatMap((edge) => rowsOfProperties(edge.properties, mask, []).map((row) => ({ label: `${edge.type} · ${row.label}`, value: row.value, ...(row.cut === undefined ? {} : { cut: row.cut }), ...(row.leftOut === undefined ? {} : { leftOut: row.leftOut }), ...(row.byPolicy === undefined ? {} : { byPolicy: row.byPolicy }) })));
   return { shown, more: [...own.filter((row) => !shown.includes(row)), ...relationships] };
 }
 

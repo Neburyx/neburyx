@@ -10,10 +10,10 @@ import { usePatternWords } from './use-words.js';
 import { draftWords } from './draft-words.js';
 import { accentPhrases } from '../accent-phrases.js';
 import { extensionTags } from '../copy.js';
-import { BUILDER_COPY, CHECK_COPY, EDITOR_COPY, blockText, checkedAtText, placeOf, previewWhy, type ProblemPlace } from './copy.js';
+import { BUILDER_COPY, CHECK_COPY, EDITOR_COPY, accessCheckedAtText, blockText, checkedAtText, placeOf, previewWhy, type ProblemPlace } from './copy.js';
 import { ProblemsPanel } from './problems-panel.js';
 import { TRY_AGAIN, rateLimitedSentence, retryAfterMsOf, tryAgainIn } from '../../failure-words.js';
-import { addStepBlock, breaksOf, hasConditions, previousTypeOf, stepLimitOf, toDefinition, type Action, type BuilderState } from './model.js';
+import { addStepBlock, breaksOf, hasConditions, maskedRowProblems, previousTypeOf, stepLimitOf, toCheckedDefinition, toDefinition, type Action, type BuilderState } from './model.js';
 import { rowsOf, totalConditions } from './conditions.js';
 import { StepPanel, type Part } from './step-panel.js';
 import { TabList, panelId, tabId } from './tabs.js';
@@ -54,6 +54,8 @@ interface Props {
   readonly sourceId: string;
   readonly sourceName: string;
   readonly mask: boolean;
+  /** A policy holds the mask on for this person on this source. */
+  readonly maskLocked?: boolean | undefined;
   readonly maxHops: number | undefined;
   readonly state: BuilderState;
   readonly dispatch: (action: Action) => void;
@@ -69,21 +71,24 @@ interface Props {
 }
 
 /** The editor of a pattern: the chain on top, a tab for the start and for each step, the part of a step that is open, and Cancel and Preview below; the source checks what is built. */
-export function PatternEditor({ profile, retryProfile, client, sourceId, sourceName, mask, maxHops, state, dispatch, onCancel, onPreview, startRef, editing, footer }: Props) {
+export function PatternEditor({ profile, retryProfile, client, sourceId, sourceName, mask, maskLocked = false, maxHops, state, dispatch, onCancel, onPreview, startRef, editing, footer }: Props) {
   const { draft } = state;
   const title = editing === undefined ? BUILDER_COPY.title : editing.title;
   const ready = profile.kind === 'ready' ? profile.profile : undefined;
   const nameOf = (type: string | undefined): string => (type === undefined ? '' : (ready?.entityTypes.find((candidate) => candidate.type === type)?.displayName ?? type));
   const limit = stepLimitOf(maxHops);
   const definition = ready === undefined ? undefined : toDefinition(draft, ready, mask);
-  const check = usePatternCheck(client, sourceId, mask, definition);
+  const check = usePatternCheck(client, sourceId, mask, ready === undefined ? undefined : toCheckedDefinition(draft, ready, mask));
   const hasExtension = draft.steps.some((entry) => extensionTags(entry).length > 0);
   const words = usePatternWords(client, sourceId, mask, hasExtension ? definition : undefined, check.validFor);
   const block = ready === undefined ? undefined : addStepBlock(ready, draft, limit);
   const reasonId = 'pattern-builder-add-reason';
-  const problems = check.state.kind === 'invalid' ? check.state.problems : [];
-  const at = (kind: 'top' | 'start'): PatternProblem[] => problems.filter((problem) => placeOf(problem).kind === kind);
   const breaks = ready === undefined ? [] : breaksOf(ready, draft, mask);
+  // with a break the draft is not asked about, and the masked rows are listed as the server would list them
+  const answered = check.state.kind === 'invalid' ? check.state.problems : [];
+  const problems = breaks.length > 0 && ready !== undefined ? maskedRowProblems(ready, draft, mask) : answered;
+  const masked = problems.length > 0 && problems.every((problem) => problem.code === 'personal-data-masked') ? { locked: maskLocked } : undefined;
+  const at = (kind: 'top' | 'start'): PatternProblem[] => problems.filter((problem) => placeOf(problem).kind === kind);
   const [selected, setSelected] = useState<'start' | number>('start');
   const [part, setPart] = useState<Part>('link');
   const [asking, setAsking] = useState<'discard' | { readonly remove: number } | undefined>(undefined);
@@ -121,6 +126,8 @@ export function PatternEditor({ profile, retryProfile, client, sourceId, sourceN
     setSelected(id === 'start' ? 'start' : Number(id.slice('step-'.length)));
     setPart('link');
   };
+  // counted, so that Show on the tab already open moves the focus too
+  const [shows, setShows] = useState(0);
   /** Opens the tab and the part a problem is in, and puts the focus on its control. */
   const show = (place: ProblemPlace): void => {
     if (place.kind === 'start') setSelected('start');
@@ -130,6 +137,7 @@ export function PatternEditor({ profile, retryProfile, client, sourceId, sourceN
       setPart(place.kind === 'condition' ? 'conditions' : place.kind === 'window' ? 'window' : 'link');
     }
     showing.current = place;
+    setShows((count) => count + 1);
   };
   useEffect(() => {
     const place = showing.current;
@@ -144,7 +152,7 @@ export function PatternEditor({ profile, retryProfile, client, sourceId, sourceN
             ? panel.current?.querySelector<HTMLElement>('.patterns-window [role="radio"]')
             : panel.current?.querySelector<HTMLElement>('[role="radio"], select');
     target?.focus();
-  }, [selected, part]);
+  }, [selected, part, shows]);
   const serverAt = (index: number): number => problems.filter((problem) => {
     const place = placeOf(problem);
     return (place.kind === 'step' || place.kind === 'condition' || place.kind === 'window') && place.index === index;
@@ -187,7 +195,7 @@ export function PatternEditor({ profile, retryProfile, client, sourceId, sourceN
             </div>
           </div>
         ) : null}
-        <ChainSummary draft={draft} nameOf={nameOf} valid={checked} problems={breaks.length} brokenSteps={new Set(draft.steps.flatMap((_, index) => (wrongAt(index) ? [index] : [])))} sourceProblems={breaks.length === 0 ? problems.length : 0} stepLimit={limit} />
+        <ChainSummary draft={draft} nameOf={nameOf} valid={checked} problems={breaks.length} brokenSteps={new Set(draft.steps.flatMap((_, index) => (wrongAt(index) ? [index] : [])))} sourceProblems={breaks.length === 0 ? problems.length : 0} masked={masked} stepLimit={limit} />
         {ready !== undefined && (words !== undefined || (hasExtension && (breaks.length > 0 || problems.length > 0))) ? (
           <section className="pattern-words" aria-label="In words">
             <h3 className="supernode-label">In words</h3>
@@ -200,7 +208,7 @@ export function PatternEditor({ profile, retryProfile, client, sourceId, sourceN
                   ))}
                 </>
               ) : (
-                draftWords(ready, draft, nameOf, breaks, problems).map((line, at) => (
+                draftWords(ready, draft, nameOf, breaks, problems, maskLocked).map((line, at) => (
                   <div key={at}>
                     <p className={line.bad === undefined ? undefined : 'pattern-words-bad'}>{line.bad === undefined ? accentPhrases(line.text, line.phrases) : line.text}</p>
                     {line.bad === undefined ? null : (
@@ -215,7 +223,7 @@ export function PatternEditor({ profile, retryProfile, client, sourceId, sourceN
           </section>
         ) : null}
         <BreakBanner breaks={breaks} undo={state.undo} nameOf={nameOf} onUndo={() => dispatch({ type: 'undo' })} />
-        {breaks.length === 0 ? <ProblemsPanel problems={problems} onShow={show} /> : null}
+        <ProblemsPanel problems={problems} onShow={show} locked={maskLocked} />
         <>
             <TabList
               label={EDITOR_COPY.stepsLabel}
@@ -265,6 +273,7 @@ export function PatternEditor({ profile, retryProfile, client, sourceId, sourceN
                   index={current}
                   previous={previousTypeOf(draft, current)}
                   mask={mask}
+                  maskLocked={maskLocked}
                   nameOf={nameOf}
                   dispatch={dispatch}
                   part={part}
@@ -290,7 +299,7 @@ export function PatternEditor({ profile, retryProfile, client, sourceId, sourceN
               )}
             </div>
             {ready === undefined || step === undefined || current === 'start' ? null : <ExtensionCard profile={ready} draft={draft} index={current} nameOf={nameOf} wrong={wrongAt(current)} />}
-            <CheckResult state={check.state} sourceName={sourceName} retry={check.retry} checkedAt={check.checkedAt} />
+            <CheckResult state={check.state} sourceName={sourceName} retry={check.retry} checkedAt={check.checkedAt} byAccess={masked?.locked === true} />
             {footer === undefined || ready === undefined ? null : footer({ profile: ready, definition, anchorType: draft.anchorType, check: check.state, validFor: check.validFor, nameOf, focusStart: () => { setSelected('start'); focusStart.current = true; } })}
         </>
       </div>
@@ -394,7 +403,7 @@ function useCountdown(waitMs: number | undefined): number {
 }
 
 /** What the check says besides the problems: that it is on its way, that it could not be made (in words, with Try again, and the wait of a rate limit counted down), and when the source last answered. */
-function CheckResult({ state, sourceName, retry, checkedAt }: { readonly state: CheckState; readonly sourceName: string; readonly retry: () => void; readonly checkedAt: Date | undefined }) {
+function CheckResult({ state, sourceName, retry, checkedAt, byAccess }: { readonly state: CheckState; readonly sourceName: string; readonly retry: () => void; readonly checkedAt: Date | undefined; readonly byAccess: boolean }) {
   const wait = state.kind === 'failed' && state.failure.code === 'RATE_LIMITED' ? retryAfterMsOf(state.failure) : undefined;
   const left = useCountdown(wait);
   if (state.kind === 'none') return null;
@@ -428,5 +437,5 @@ function CheckResult({ state, sourceName, retry, checkedAt }: { readonly state: 
       </div>
     );
   }
-  return checkedAt === undefined ? null : <p className="pattern-help">{checkedAtText(checkedAt)}</p>;
+  return checkedAt === undefined ? null : <p className="pattern-help">{byAccess ? accessCheckedAtText(checkedAt) : checkedAtText(checkedAt)}</p>;
 }

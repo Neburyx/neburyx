@@ -4,12 +4,20 @@ import pg from 'pg';
 import { PATTERN_LIMITS, type AuditEvent, type AuditSink } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createAppStore, type AppStore } from '../app-store.js';
-import type { NewPattern, PatternRow } from '../db/patterns-repository.js';
+import type { NewPattern, PatternRow, PatternStore } from '../db/patterns-repository.js';
+import { createCursorCodec } from '../gate/cursor/codec.js';
+import { createStoredReferences } from '../investigations/stored-references.js';
+import { parseMapping } from '../mapping/load.js';
+import { communitySeams } from '../seams/community-seams.js';
 import type { Principal } from '../seams/seams.js';
 import { rows, testPool } from '../testing/database.js';
 import { seededDatabase, type SeededDatabase } from '../testing/pattern-events-rig.js';
+import { baseSource, fileOf } from '../testing/mapping.js';
 import { startPostgres, type TestPostgres } from '../testing/postgres.js';
+import { TEST_KEYS } from '../testing/saved-pattern-rig.js';
+import { communityAccess } from '../testing/source-access.js';
 import { readPatternEvents } from './pattern-events.js';
+import { createSavedPatternService } from './saved-pattern-service.js';
 
 const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
 const DEFINITION = { anchorType: 'maker', steps: [{ relationshipTypes: ['LINKS'], direction: 'out', arrivesAt: 'maker' }] };
@@ -220,6 +228,32 @@ describe('copying in Postgres', () => {
     const unshared = await shareAs(context, context.a, shared.row, 'private');
     if (unshared.outcome !== 'changed') throw new Error('not unshared');
     expect(await copy(original.id)).toEqual({ outcome: 'not-found' });
+    expect(await rows(context.seeded.database.ownerUrl, `SELECT count(*)::int AS n FROM saved_patterns WHERE owner_id = $1`, [context.b.id])).toEqual([{ n: 0 }]);
+  });
+
+  it('judges the original as it stands under the lock, names the property it holds then, and copies nothing', async () => {
+    const context = await started();
+    const sourceId = context.seeded.sourceId;
+    const mapping = parseMapping(fileOf(baseSource({ id: sourceId, entities: [{ type: 'maker', label: 'Maker', stable_id: 'makerId', filterable: ['tier'], pii: [{ property: 'tier', class: 'text' }] }], relationships: [{ type: 'LINKS', from: 'maker', to: 'maker', stable_id: 'linkId' }] })), 'neburyx.yaml');
+    const onTier = { on: 'neighbor', property: 'tier', op: 'eq', value: { kind: 'text', value: 'gold' } };
+    const original = await saveFor(context, context.a, { definition: { ...DEFINITION, steps: DEFINITION.steps.map((step) => ({ ...step, conditions: [onTier] })) } });
+    await shareAs(context, context.a, original, 'shared');
+    // the read before the lock still sees the pattern as it was before the condition went in
+    const readRunnablePattern: PatternStore['readRunnablePattern'] = async (id, ownerId) => {
+      const row = await context.store.readRunnablePattern(id, ownerId);
+      return row === undefined ? undefined : { ...row, definition: DEFINITION };
+    };
+    const service = createSavedPatternService({
+      store: { ...context.store, readRunnablePattern },
+      mapping,
+      access: communityAccess(mapping),
+      references: createStoredReferences(mapping, TEST_KEYS),
+      audit: context.audit,
+      history: { record: () => Promise.resolve() },
+      cursors: createCursorCodec({ key: Buffer.alloc(32, 3), clock: Date.now }),
+      policy: communitySeams().policy,
+    });
+    await expect(service.copy({ traceId: 't', principal: context.b, id: original.id })).rejects.toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'pattern-personal-condition', property: 'maker.tier' } });
     expect(await rows(context.seeded.database.ownerUrl, `SELECT count(*)::int AS n FROM saved_patterns WHERE owner_id = $1`, [context.b.id])).toEqual([{ n: 0 }]);
   });
 

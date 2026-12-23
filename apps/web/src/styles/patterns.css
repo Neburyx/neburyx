@@ -765,6 +765,11 @@
   overflow-wrap: anywhere;
 }
 
+.run-detail-masked {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+}
+
 .run-details-cut {
   padding: 0;
   list-style: none;

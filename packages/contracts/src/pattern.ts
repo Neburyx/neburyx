@@ -20,7 +20,7 @@ export const PATTERN_LIMITS = {
   nameLength: 100,
 } as const;
 
-/** What a problem with a pattern is: the shape and the caps (the schema) first, then what the source's mapping does not allow. The code says what is wrong; the path says where; nothing else is carried. */
+/** What a problem with a pattern is: the shape and the caps (the schema) first, then what the source's mapping does not allow. The code says what is wrong; the path says where; nothing else is carried but the name of a masked property. */
 export const PATTERN_PROBLEM_CODES = [
   'unknown-key',
   'wrong-type',
@@ -48,7 +48,17 @@ export const PATTERN_PROBLEM_CODES = [
 export const MAX_PATTERN_PROBLEMS = 100;
 export type PatternProblemCode = (typeof PATTERN_PROBLEM_CODES)[number];
 
-export const patternProblemSchema = z.strictObject({ path: z.array(z.union([z.string(), z.number().int().nonnegative()])), code: z.enum(PATTERN_PROBLEM_CODES) });
+/** What is shown in place of a value that is masked whole. */
+export const FULL_MASK = '••••••';
+
+export const patternProblemSchema = z
+  .strictObject({
+    path: z.array(z.union([z.string(), z.number().int().nonnegative()])),
+    code: z.enum(PATTERN_PROBLEM_CODES),
+    /** `<EntityType>.<property>` as the mapping names them, on `personal-data-masked` alone. Never a value. */
+    property: z.string().min(1).optional(),
+  })
+  .refine((problem) => (problem.code === 'personal-data-masked') === (problem.property !== undefined), { path: ['property'], message: 'a masked property is named, and nothing else is' });
 export type PatternProblem = z.infer<typeof patternProblemSchema>;
 
 const name = z.string().min(1).max(MAX_FILTER_TEXT);

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { errorBodySchema } from './error-codes.js';
+import { allowedDetails } from './error-details.js';
+import { errorResponseSchema } from './error-response.js';
 import { CONFLICT_ENTRIES, INVALID_REQUEST_ENTRIES } from './error-table.js';
 import { PATTERN_LIMITS } from './pattern.js';
 import { savedPatternSchema, savePatternRequestSchema } from './saved-pattern.js';
@@ -52,11 +54,30 @@ describe('the reasons of a refused save', () => {
     expect(errorBodySchema.safeParse({ error: { ...body.error, code: 'NOT_FOUND', message: 'Not found.', retryable: false } }).success).toBe(false);
   });
 
-  it.each(['pattern-limit', 'pattern-personal-condition'] as const)('%s is a reason of INVALID_REQUEST with its own sentence and no number', (reason) => {
+  it.each(['pattern-limit', 'pattern-personal-condition', 'pattern-masked-condition'] as const)('%s is a reason of INVALID_REQUEST with its own sentence and no number', (reason) => {
     const entry = INVALID_REQUEST_ENTRIES[reason];
     expect(entry.message).not.toMatch(/\d/);
     const body = { error: { code: 'INVALID_REQUEST', ...entry, traceId: 'trace', details: { reason } } };
     expect(errorBodySchema.safeParse(body).success).toBe(true);
     expect(errorBodySchema.safeParse({ error: { ...body.error, code: 'NOT_FOUND', message: 'Not found.', retryable: false } }).success).toBe(false);
+  });
+});
+
+describe('the property a refused condition is on', () => {
+  const property = 'maker.phone';
+
+  it.each(['pattern-masked-condition', 'pattern-personal-condition'] as const)('is kept and answered with %s', (reason) => {
+    expect(allowedDetails('INVALID_REQUEST', { reason, property })).toEqual({ reason, property });
+    const body = { error: { code: 'INVALID_REQUEST', ...INVALID_REQUEST_ENTRIES[reason], traceId: 'trace', details: { reason, property } } };
+    expect(errorResponseSchema.safeParse(body).success).toBe(true);
+    expect(errorResponseSchema.safeParse({ error: { ...body.error, details: { reason, property, value: 'x' } } }).success).toBe(false);
+  });
+
+  it('is dropped from any other refusal, and a refusal of a run does not go without it', () => {
+    expect(allowedDetails('INVALID_REQUEST', { reason: 'pattern-limit', property })).toEqual({ reason: 'pattern-limit' });
+    expect(allowedDetails('INVALID_REQUEST', { property })).toBeUndefined();
+    expect(allowedDetails('NOT_FOUND', { property })).toBeUndefined();
+    const reason = 'pattern-masked-condition';
+    expect(errorResponseSchema.safeParse({ error: { code: 'INVALID_REQUEST', ...INVALID_REQUEST_ENTRIES[reason], traceId: 'trace', details: { reason } } }).success).toBe(false);
   });
 });

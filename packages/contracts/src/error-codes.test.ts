@@ -153,7 +153,15 @@ describe('the INVALID_REQUEST bodies of the strict parse', () => {
   });
 
   it.each(INVALID_REQUEST_REASONS)('accepts the body of the reason %s with the details it carries', (reason) => {
-    expect(errorResponseSchema.safeParse(bodyOf(reason, reason === 'export-too-large' || reason === 'pack-too-large' ? LIMITS : {})).success).toBe(true);
+    const carried = reason === 'export-too-large' || reason === 'pack-too-large' ? LIMITS : reason === 'pattern-masked-condition' ? { property: 'Person.phone' } : {};
+    expect(errorResponseSchema.safeParse(bodyOf(reason, carried)).success).toBe(true);
+  });
+
+  it('takes a property on the two refusals of a pattern condition alone, and requires it of the masked one', () => {
+    expect(errorResponseSchema.safeParse(bodyOf('pattern-masked-condition')).success).toBe(false);
+    expect(errorResponseSchema.safeParse(bodyOf('pattern-personal-condition')).success).toBe(true);
+    expect(errorResponseSchema.safeParse(bodyOf('pattern-personal-condition', { property: 'Person.phone' })).success).toBe(true);
+    expect(errorResponseSchema.safeParse(bodyOf('pattern-limit', { property: 'Person.phone' })).success).toBe(false);
   });
 
   it.each(INVALID_REQUEST_REASONS.filter((reason) => reason !== 'export-too-large' && reason !== 'pack-too-large'))('refuses the limits of an export on the reason %s, and a limit alone', (reason) => {

@@ -456,6 +456,8 @@ A domain pack ships roles as defaults in its `neburyx.yaml`. The mapping file yo
 
 A `patterns` entry with a `definition` is a built-in pattern an analyst runs from the Patterns panel without building it: it names your own entity and relationship types, so it is declared in your mapping. It holds no query text and is checked when the mapping loads, exactly as a saved definition is checked against the source (a type or relationship the mapping does not have, a time order on a relationship with no time property, a fan above `heavy_op_threshold`, a cycle longer than `max_hops`): a definition that fails stops the load, naming the pattern and the problem codes and where they are, never a value. An entry has a definition or a template, not both.
 
+A value you write in a built-in pattern is visible to anyone who can list that source's patterns, including a person for whom the property it compares is masked. Do not write personal data there.
+
 ### Style rules
 
 A style rule changes how a node looks when one value it carries matches a condition. It is declared in the mapping, applies to one entity type, and is explained in the legend under "Style rules · from neburyx.yaml". A new rule needs only an edit of the file and a reload (see [reloading the mapping](#reloading-the-mapping-while-you-edit-it)).

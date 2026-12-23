@@ -211,7 +211,7 @@ describe('a condition on personal data', () => {
 
   it('is a problem, and the answer is invalid with no preview and no trace of the value, while masking is asked', () => {
     const answer = previewOrProblems(definition([step({ conditions: [pii] })]), sourceOf(), { mask: true });
-    expect(answer).toEqual({ status: 'invalid', problems: [{ path: ['steps', 0, 'conditions', 0, 'property'], code: 'personal-data-masked' }] });
+    expect(answer).toEqual({ status: 'invalid', problems: [{ path: ['steps', 0, 'conditions', 0, 'property'], code: 'personal-data-masked', property: 'maker.ownerName' }] });
     expect(JSON.stringify(answer)).not.toContain('SENTINEL-PERSON');
   });
 

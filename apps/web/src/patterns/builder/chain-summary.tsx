@@ -1,5 +1,5 @@
 import { totalConditions } from './conditions.js';
-import { BUILDER_COPY, DIRECTION_TEXT, EDITOR_COPY, chainProblems, chainTitle, sourceProblems } from './copy.js';
+import { BUILDER_COPY, DIRECTION_TEXT, EDITOR_COPY, chainMasked, chainProblems, chainTitle, sourceProblems } from './copy.js';
 import { ARROW, extensionTags } from '../copy.js';
 import type { Draft } from './model.js';
 import { isComplete } from './model.js';
@@ -14,12 +14,14 @@ interface Props {
   readonly brokenSteps: ReadonlySet<number>;
   /** How many problems the source found with the pattern as it stands. */
   readonly sourceProblems: number;
+  /** Set when every one of them is a condition on a masked property: whether a policy holds the mask on. */
+  readonly masked?: { readonly locked: boolean } | undefined;
   /** How many steps the source allows. */
   readonly stepLimit: number;
 }
 
 /** The chain on top of the editor, always in view: the start type, then each step as its relationship types and the type it arrives at, and the source's word when it has checked the pattern. */
-export function ChainSummary({ draft, nameOf, valid, problems, brokenSteps, sourceProblems: found, stepLimit }: Props) {
+export function ChainSummary({ draft, nameOf, valid, problems, brokenSteps, sourceProblems: found, masked, stepLimit }: Props) {
   return (
     <div className="pattern-chain">
       <p className="pattern-chain-title">{chainTitle(draft.steps.length, stepLimit, totalConditions(draft.steps))}</p>
@@ -60,7 +62,7 @@ export function ChainSummary({ draft, nameOf, valid, problems, brokenSteps, sour
       {problems === 0 && found > 0 ? (
         <p className="pattern-chain-note" role="status" data-tone="bad">
           <span aria-hidden="true">! </span>
-          {sourceProblems(found)}
+          {masked === undefined ? sourceProblems(found) : chainMasked(found, masked.locked)}
         </p>
       ) : null}
       {valid ? (

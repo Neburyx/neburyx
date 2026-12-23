@@ -2,7 +2,8 @@ import type { ApiFailure } from '../../api/client.js';
 import { canRetry } from '../../failure-notice.js';
 import { formatNumber } from '../../workspace/scope-text.js';
 import { titleHoldsId } from './id-in-title.js';
-import { failureView, type FailureView } from '../copy.js';
+import { failureView, maskedRemedy, type FailureView } from '../copy.js';
+import { propertyName, reasonOf } from '../../failure-words.js';
 
 /** The words of the run screens: the frames' own where the frames give them, and proposed copy where they do not (listed with the frame differences). Every number comes from an answer. */
 export const RUN_COPY = {
@@ -78,6 +79,9 @@ export const RUN_COPY = {
   runFailed: 'The run could not be made.',
   tryAgain: 'Try again',
   pickOne: 'You must pick one to run.',
+  maskedByPolicy: 'masked by policy',
+  maskedNeverMatch: 'Masked values are never used to match.',
+  hiddenValue: 'A value of this pattern is hidden from you, so its steps cannot be shown in words. Running it uses the stored value.',
   draftName: 'Draft',
 } as const;
 
@@ -106,9 +110,19 @@ export const addAll = (count: number): string => `Add all ${formatNumber(count)}
 export const addThese = (count: number): string => `Add these ${formatNumber(count)} to graph`;
 export const utcTime = (at: Date): string => at.toISOString().slice(11, 16);
 
+/** The masked property a run was refused for, when it was refused for one the server named. */
+export function maskedConditionOf(failure: ApiFailure | undefined): string | undefined {
+  if (failure === undefined || reasonOf(failure) !== 'pattern-masked-condition') return undefined;
+  const property = 'details' in failure ? failure.details?.property : undefined;
+  return typeof property === 'string' ? propertyName(property) : undefined;
+}
+
 /** The sentence of a failed pattern run, in the table's words, with Try again only where a retry can help: the server says so, or for the client's own failures when the network or the page failed. */
-export function runFailureView(failure: ApiFailure, sourceName: string): FailureView {
+export function runFailureView(failure: ApiFailure, sourceName: string, maskLocked = false): FailureView {
   const view = failureView(failure, sourceName);
+  const property = maskedConditionOf(failure);
+  // a refusal for masking says why, and sending it again gives the same answer
+  if (property !== undefined) return { text: maskedRemedy(property, maskLocked), detail: view.detail };
   const retryable = canRetry(failure) && ('retryable' in failure ? failure.retryable : failure.code === 'NETWORK_UNAVAILABLE' || failure.code === 'UNEXPECTED_FAILURE');
   const trace = 'traceId' in failure && (failure.code === 'CONFLICT' || failure.code === 'ACCESS_DENIED' || failure.code === 'INTERNAL_ERROR') ? ` Trace ${failure.traceId}.` : '';
   const { action, ...rest } = view;

@@ -108,6 +108,7 @@ describe('saving a built pattern', () => {
   it.each([
     [{ code: 'INVALID_REQUEST', details: { reason: 'pattern-limit' } }, /already holds 200 saved patterns/],
     [{ code: 'INVALID_REQUEST', details: { reason: 'pattern-personal-condition' } }, /personal data/],
+    [{ code: 'INVALID_REQUEST', details: { reason: 'pattern-personal-condition', property: 'Person.phone' } }, /uses phone, which the mapping marks as personal data/],
     [{ code: 'AUDIT_UNAVAILABLE' }, /could not be recorded/],
     [{ code: 'RATE_LIMITED' }, /Too many requests/],
   ])('keeps the dialog open with the name typed, says %j in words, and adds nothing to the list', async (refusal, text) => {

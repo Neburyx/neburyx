@@ -1,10 +1,10 @@
-import { PATTERN_LIMITS, WINDOW_MAX_DAYS, type ExpandFilter, type FilterKind, type SourceProfile, type Window } from '@neburyx/contracts';
+import { FULL_MASK, PATTERN_LIMITS, WINDOW_MAX_DAYS, type ExpandFilter, type FilterKind, type SourceProfile, type Window } from '@neburyx/contracts';
 import { readDays } from '../../api/expand-window.js';
 import { declaredProperties, readDraft, type Declared, type FilterDraft } from '../../workspace/expand-refine.js';
 import type { Direction, StepDraft } from './model.js';
 
-/** A condition as the person has typed it: Expand's row, and whether the person has edited it yet (an empty new row says nothing until then). */
-export type ConditionRow = FilterDraft & { readonly touched?: boolean };
+/** A condition as the person has typed it: Expand's row, and whether the person has edited it yet (an empty new row says nothing until then). `withheld` says the stored values were not given to the person and are typed again. */
+export type ConditionRow = FilterDraft & { readonly touched?: boolean; readonly withheld?: true };
 
 /** The window of a step as chosen: none, a number of days, or two dates, each typed. */
 export type WindowDraft = { readonly kind: 'none' } | { readonly kind: 'days'; readonly text: string } | { readonly kind: 'dates'; readonly from: string; readonly to: string };
@@ -36,6 +36,19 @@ export function hiddenPersonalCount(profile: SourceProfile, step: StepDraft, mas
   return !mask || entity === undefined ? 0 : entity.filterable.filter((property) => entity.pii.includes(property)).length;
 }
 
+/** Whether a row is on a property that the mapping lets a condition use and that masking keeps out of one: the server refuses it for the property, and not for anything of the mapping. */
+export function isMaskedRow(profile: SourceProfile, step: StepDraft, row: ConditionRow, mask: boolean): boolean {
+  if (!mask || row.on !== 'neighbor') return false;
+  const entity = profile.entityTypes.find((candidate) => candidate.type === step.arrivesAt);
+  return entity !== undefined && entity.pii.includes(row.property) && entity.filterable.includes(row.property);
+}
+
+/** What a masked row is asked about with: its property and its place, and the mask where the values were, so that nothing typed travels. */
+export function standInFor(row: ConditionRow): ConditionRow {
+  const { withheld: _withheld, ...rest } = row;
+  return { ...rest, op: 'eq', kind: 'text', text: FULL_MASK, from: '', to: '' };
+}
+
 /** The kind a row reads its values as: the declared one, or `auto` (the kind is detected from the text) when it is unknown or not declared. */
 export const rowKindFor = (kind: PropertyKind | undefined): ConditionRow['kind'] => (kind === undefined || kind === 'unknown' ? 'auto' : kind);
 
@@ -44,6 +57,7 @@ export const operatorsFor = (kind: PropertyKind | undefined): readonly Condition
 
 /** The condition of a row in a line: the property, the operator in words and the values as typed. */
 export function conditionSummary(row: ConditionRow): string {
+  if (row.withheld === true) return `${row.property} is ${FULL_MASK}`;
   if (row.op === 'eq') return row.text.trim() === '' ? `${row.property} has no value yet` : `${row.property} is ${row.text.trim()}`;
   if (row.op === 'in') {
     const values = row.text.split(',').map((part) => part.trim()).filter((part) => part !== '');

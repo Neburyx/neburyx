@@ -90,4 +90,12 @@ describe('allowedDetails', () => {
   it('names a field list for every code', () => {
     expect(Object.keys(ERROR_DETAIL_KEYS).sort()).toEqual([...ERROR_CODES].sort());
   });
+
+  it('keeps the reason of a masked condition only with the property it names', () => {
+    expect(allowedDetails('INVALID_REQUEST', { reason: 'pattern-masked-condition', property: 'Person.phone' })).toEqual({ reason: 'pattern-masked-condition', property: 'Person.phone' });
+    expect(allowedDetails('INVALID_REQUEST', { reason: 'pattern-masked-condition' })).toBeUndefined();
+    expect(allowedDetails('INVALID_REQUEST', { reason: 'pattern-masked-condition', property: 7 })).toBeUndefined();
+    expect(allowedDetails('INVALID_REQUEST', { reason: 'pattern-personal-condition' })).toEqual({ reason: 'pattern-personal-condition' });
+    expect(allowedDetails('INVALID_REQUEST', { reason: 'pattern-limit', property: 'Person.phone' })).toEqual({ reason: 'pattern-limit' });
+  });
 });

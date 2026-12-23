@@ -80,7 +80,7 @@ describe('a condition', () => {
     const personal = definition([step({ conditions: [on('neighbor', 'region')] })]);
     expect(check(personal)).toEqual([]);
     expect(check(personal, false)).toEqual([]);
-    expect(check(personal, true)).toEqual([{ path: ['steps', 0, 'conditions', 0, 'property'], code: 'personal-data-masked' }]);
+    expect(check(personal, true)).toEqual([{ path: ['steps', 0, 'conditions', 0, 'property'], code: 'personal-data-masked', property: 'maker.region' }]);
     expect(check(definition([step({ conditions: [on('relationship', 'weight')] })]), true)).toEqual([]);
     expect(check(definition([step({ conditions: [on('neighbor', 'ownerName')] })]), true)).toEqual([{ path: ['steps', 0, 'conditions', 0, 'property'], code: 'not-filterable' }]);
   });

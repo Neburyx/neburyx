@@ -51,7 +51,9 @@ export function createPatternRunService(deps: { readonly gate: Gate; readonly ac
       const problems = validatePattern(call.definition, source, { mask: call.mask });
       if (problems.length > 0) {
         if (problems.every((problem) => problem.code === 'too-many-hops' || problem.code === 'cycle-too-long')) throw new AppError('QUERY_BUDGET_EXCEEDED', { maxHops: source.budgets.maxHops });
-        throw new AppError('INVALID_REQUEST');
+        // named only when masked conditions are all that is wrong: beside any other problem, a limit of the source included, the refusal is a plain one
+        const property = problems.every((problem) => problem.code === 'personal-data-masked') ? problems[0]?.property : undefined;
+        throw new AppError('INVALID_REQUEST', property === undefined ? undefined : { reason: 'pattern-masked-condition', property });
       }
       const definition = patternDefinitionSchema.parse(call.definition);
       if (definition.anchorType !== call.anchor.entityType) throw new AppError('INVALID_REQUEST');

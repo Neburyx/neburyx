@@ -42,8 +42,19 @@ export const reasonOf = (failure: Worded): string | undefined => {
   return typeof reason === 'string' ? reason : undefined;
 };
 
+/** The property of `<EntityType>.<property>`. Either part may hold a dot, so a name with more than one cannot be split and is kept whole. */
+export const propertyName = (name: string): string => {
+  const parts = name.split('.');
+  return parts.length === 2 ? (parts[1] ?? name) : name;
+};
+
 export const patternLimitSentence = `This source already holds ${PATTERN_LIMITS.patternsPerSource} saved patterns. Delete one first.`;
-export const personalConditionSentence = 'A condition of this pattern uses a property the mapping marks as personal data, so it cannot be saved, shared or copied.';
+/** `property` is `<EntityType>.<property>`, when the server named it. */
+export const personalConditionSentence = (property: unknown): string =>
+  `A condition of this pattern uses ${typeof property === 'string' ? `${propertyName(property)}, which` : 'a property'} the mapping marks as personal data, so it cannot be saved, shared or copied.`;
+
+const maskedConditionSentence = (property: unknown): string =>
+  `This pattern has a condition on ${typeof property === 'string' ? `${propertyName(property)}, which is masked` : 'a masked property'}, so it cannot run.`;
 
 export const nameTakenSentence = 'This name is already used on this source. Choose another.';
 
@@ -88,7 +99,8 @@ const TABLE: { readonly [C in FailureCode]: Entry } = {
   INVALID_REQUEST: (failure) => {
     const reason = reasonOf(failure);
     if (reason === 'pattern-limit') return { text: patternLimitSentence, action: 'close' };
-    if (reason === 'pattern-personal-condition') return { text: personalConditionSentence, action: 'close' };
+    if (reason === 'pattern-personal-condition') return { text: personalConditionSentence(detailOf(failure, 'property')), action: 'close' };
+    if (reason === 'pattern-masked-condition') return { text: maskedConditionSentence(detailOf(failure, 'property')), action: 'close' };
     return { text: 'The server did not accept this request.', action: 'close' };
   },
   UNSUPPORTED_MEDIA_TYPE: said('The server could not read this request.', 'close'),

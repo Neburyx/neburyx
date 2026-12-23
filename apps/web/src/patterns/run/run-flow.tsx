@@ -14,13 +14,14 @@ import { SAVED_COPY } from '../saved/saved-copy.js';
 import type { ReadablePattern } from '../saved/saved-model.js';
 import { savedRunRequest } from '../saved/saved-run-store.js';
 import type { Notice } from '../saved/use-row-actions.js';
-import { PATTERNS_COPY } from '../copy.js';
+import { PATTERNS_COPY, holdsMaskedProblem, maskedPropertiesOf } from '../copy.js';
+import { holdsWithheld, withheldBy } from '../builder/from-definition.js';
 import { ChangeDialog } from './change-shared-dialog.js';
 import { createDefinitionRunStore, definitionRunRequest, type DefinitionAsk } from './definition-run-store.js';
 import { HeavyScreen } from './heavy-screen.js';
 import { PreviewScreen } from './preview-screen.js';
 import { RUN_COPY, startingFromLine } from './run-copy.js';
-import { runFailureView } from './run-copy.js';
+import { maskedConditionOf, runFailureView } from './run-copy.js';
 import { ResultScreen } from './result-screen.js';
 import { RunningScreen } from './running-screen.js';
 import { OutOfDate } from './state-views.js';
@@ -86,6 +87,7 @@ const entityKeysOf = (answer: { readonly matches: readonly { readonly match: Gra
 /** The preview, the choice of where to start, the run and what it gives: running, cancelled, refused, the heavy stop, and the result with its pages and Add to graph. It never edits the draft. */
 export function RunFlow({ client, sourceId, sourceName, mask, profile, definition, editing, changed, onEdit, onSaved, onStale, saved, builtIn, onHeader, close, escape }: RunFlowProps) {
   const state = useClientState();
+  const maskLocked = useStoreSelector(state.maskLocked, (held) => held);
   const loaded = useLoadedGraph();
   const role = usePatternRoleWhenProvided();
   const roleLine = useId();
@@ -98,7 +100,9 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
   const run = useStoreSelector(store, (view) => view);
   const listedReasons = saved?.item.availability.status === 'unavailable' ? saved.item.availability.reasons : undefined;
   const reasons = run.unavailable?.reasons ?? listedReasons;
-  const preview = usePatternPreview(client, sourceId, mask, definition, reasons === undefined ? key : undefined);
+  // a stored value the person was not given cannot be put into words; the run of the stored pattern names it by id and stays on
+  const valueHidden = saved !== undefined && !mask && state.maskRuleOf(sourceId) !== undefined && holdsWithheld(definition, withheldBy(profile));
+  const preview = usePatternPreview(client, sourceId, mask, definition, reasons === undefined && !valueHidden ? key : undefined);
   const start = useStartEntity(definition.anchorType);
   const [stage, setStage] = useState<Stage>('preview');
   const [from, setFrom] = useState<GraphNode | undefined>(undefined);
@@ -135,7 +139,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
       store.run(ask);
       return;
     }
-    if (preview.state.kind !== 'ready' || anchor === undefined) return;
+    if ((preview.state.kind !== 'ready' && !valueHidden) || anchor === undefined) return;
     // the entity of the press is kept, so that a selection the run itself changes does not move the start
     start.choose(anchor);
     setFrom(anchor);
@@ -229,19 +233,35 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
       </button>
     </div>
   );
+  // a pattern refused for masking cannot be run or saved as it stands: the preview says so, or the run did
+  const previewRefused = preview.state.kind === 'invalid' && maskedPropertiesOf(preview.state.problems) !== undefined;
+  const runRefused = maskedConditionOf(run.failure);
+  // any masked condition keeps it from being saved, whatever else is wrong with it, until a preview of this definition answers without one: asking again, or a failed ask, lifts nothing
+  const previewHolds = preview.state.kind === 'invalid' && holdsMaskedProblem(preview.state.problems);
+  const [heldKey, setHeldKey] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (previewHolds) {
+      setHeldKey(key);
+      // a dialog already open closes, and is not opened again when the refusal is lifted
+      setSaving(false);
+      change.cancel();
+    } else if (preview.state.kind === 'ready') setHeldKey(undefined);
+  }, [previewHolds, preview.state.kind, key]);
+  const refusedForMask = previewHolds || heldKey === key || runRefused !== undefined;
+
   const saveLinks = (labels: { readonly isNew: string }): React.ReactNode =>
     role !== 'writer' || !savable ? null : (
       <div className="run-save">
         {editing === undefined ? (
-          <button type="button" className="link" onClick={() => setSaving(true)}>
+          <button type="button" className="link" disabled={refusedForMask} onClick={() => setSaving(true)}>
             {labels.isNew}
           </button>
         ) : (
           <>
-            <button type="button" className="link" onClick={change.start}>
+            <button type="button" className="link" disabled={refusedForMask} onClick={change.start}>
               {RUN_COPY.saveChanges}
             </button>
-            <button type="button" className="link" onClick={() => setSaving(true)}>
+            <button type="button" className="link" disabled={refusedForMask} onClick={() => setSaving(true)}>
               {RUN_COPY.saveAsNew}
             </button>
           </>
@@ -249,9 +269,10 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
       </div>
     );
 
-  const failureNotice = run.failure === undefined ? null : (
+  // the preview already says why, when it was refused for the same thing as the run
+  const failureNotice = run.failure === undefined || (previewRefused && runRefused !== undefined) ? null : (
     <div ref={noticeBox}>
-      <RunFailure key={run.failure.code} failure={runFailureView(run.failure, sourceName)} canRetry={run.ask !== undefined && runFailureView(run.failure, sourceName).action !== undefined} onRetry={() => run.ask !== undefined && press(run.ask)} />
+      <RunFailure key={run.failure.code} failure={runFailureView(run.failure, sourceName, maskLocked)} canRetry={run.ask !== undefined && runFailureView(run.failure, sourceName, maskLocked).action !== undefined} onRetry={() => run.ask !== undefined && press(run.ask)} />
       {run.failure.code === 'CURSOR_INVALIDATED' && run.result !== undefined ? (
         <button type="button" className="secondary" onClick={() => press(run.result?.ask)}>
           {RUN_COPY.runAgain}
@@ -288,7 +309,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
         at={page?.at ?? new Date()}
         page={run.page}
         before={run.pages.slice(0, run.page).reduce((sum, kept) => sum + kept.answer.matches.length, 0)}
-        hasNext={run.page + 1 < run.pages.length || shown.nextCursor !== undefined}
+        hasNext={run.page + 1 < run.pages.length || (runRefused === undefined && shown.nextCursor !== undefined)}
         reading={reading}
         mask={mask}
         personal={(type) => profile.entityTypes.find((candidate) => candidate.type === type)?.pii ?? []}
@@ -320,6 +341,9 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
         sourceId={sourceId}
         sourceName={sourceName}
         mask={mask}
+        maskLocked={maskLocked}
+        refusedFor={runRefused}
+        valueHidden={valueHidden}
         preview={preview.state}
         retryPreview={preview.retry}
         typeName={typeName}
@@ -362,7 +386,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
       )}
       {builtIn === undefined ? null : <p className="search-panel-note">{RUN_COPY.builtInNote}</p>}
       {body}
-      {saving ? (
+      {saving && !refusedForMask ? (
         <SavePatternDialog
           client={client}
           sourceId={sourceId}
@@ -378,7 +402,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
           }}
         />
       ) : null}
-      {change.dialog === undefined || editing === undefined ? null : <ChangeDialog name={editing.name} shared={editing.visibility === 'shared'} busy={change.busy} message={role === 'viewer' ? SAVED_COPY.viewerOnly : change.dialog.message} stale={change.dialog.stale} locked={change.dialog.locked === true || role !== 'writer'} onCancel={change.cancel} onCopy={change.copy} onEveryone={change.everyone} />}
+      {change.dialog === undefined || editing === undefined || refusedForMask ? null : <ChangeDialog name={editing.name} shared={editing.visibility === 'shared'} busy={change.busy} message={role === 'viewer' ? SAVED_COPY.viewerOnly : change.dialog.message} stale={change.dialog.stale} locked={change.dialog.locked === true || role !== 'writer'} onCancel={change.cancel} onCopy={change.copy} onEveryone={change.everyone} />}
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { formatNumber } from '../../workspace/scope-text.js';
 import { addedText, noticeText } from '../copy.js';
 import { SAVED_COPY } from '../saved/saved-copy.js';
 import { MatchCard } from './match-card.js';
-import { cutMatchCount } from './match-model.js';
+import { cutMatchCount, holdsPolicyMask } from './match-model.js';
 import { RUN_COPY, addAll, cutMatchesLine, addThese, countedBy, estimatedBy, matchesWord, noCountBy, noMatchText, runFromAnother, showingFirst, showingHeading, showingPage, utcTime } from './run-copy.js';
 import type { AddResult } from './use-add-matches.js';
 
@@ -99,6 +99,7 @@ export function ResultScreen({ answer, at, page, before, hasNext, reading, mask,
             <AboutCounts />
           </div>
           <p>{returned === 0 && page === 0 ? noMatchText(startName) : `${summary.line}${cutMatches === 0 ? '' : ` ${cutMatchesLine(cutMatches)}`}`}</p>
+          {holdsPolicyMask(answer) ? <p>{RUN_COPY.maskedNeverMatch}</p> : null}
         </div>
         {add.added === undefined ? null : (
           <p className="patterns-state" role="status">

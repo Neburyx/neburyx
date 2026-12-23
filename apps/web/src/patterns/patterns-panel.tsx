@@ -36,7 +36,7 @@ import { useRowActions, RowDialogs, type Notice } from './saved/use-row-actions.
 import { useSavedPatterns } from './saved/use-saved-patterns.js';
 import { PatternsHome } from './saved/patterns-home.js';
 import { ownIsEmpty } from './saved/saved-list.js';
-import { fromDefinition } from './builder/from-definition.js';
+import { fromDefinition, withheldBy } from './builder/from-definition.js';
 import { SavePatternDialog, type SaveMode } from './saved/save-dialog.js';
 import { fieldsSummary, windowName } from './saved/preset-summary.js';
 import { INITIAL, reduce, type Action, type BuilderState } from './builder/model.js';
@@ -102,6 +102,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
   const client = useMemo(() => withoutReadsWhileSourceChanged(open, state), [open, state]);
   const mask = useSessionMask();
   const sourceId = useStoreSelector(state.investigation, (investigation) => investigation.sourceId);
+  const maskLocked = useStoreSelector(state.maskLocked, (held) => held);
   const shell = useShellData();
   const sourceName = (sourceId === null ? undefined : answeredData(shell.sources)?.items.find((item) => item.id === sourceId)?.alias) ?? sourceId ?? '';
   const root = useRef<HTMLDivElement>(null);
@@ -171,6 +172,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
   const cancel = (): void => {
     setBuilder(INITIAL);
     setEditing(undefined);
+    setToRead(undefined);
     setCopiedFrom(undefined);
     setPreviewing(undefined);
     setView('list');
@@ -204,6 +206,19 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
     () => (editing !== undefined ? editingViewOf(editing.item, editing.whole) : copiedFrom === undefined ? undefined : ({ title: SHELL_COPY.newPattern, notes: [`Copy of ${copiedFrom.name} · not saved`], loose: [], stepNotes: new Map() } satisfies EditingView)),
     [editing, copiedFrom],
   );
+  /** A stored pattern as a draft. Only under a policy's mask was a person not given its values, which are then typed again. */
+  const stored = (item: ListedPattern): ReturnType<typeof fromDefinition> => fromDefinition(item.kind === 'definition' ? item.definition : undefined, state.maskRuleOf(sourceId) === undefined ? undefined : withheldBy(profile));
+  // under a policy's mask it is the profile that tells what was withheld, so a pattern opened before it arrives is read again when it does; the builder shows nothing of the draft until then
+  const [toRead, setToRead] = useState<{ readonly item: ListedPattern; readonly asOwn: boolean } | undefined>(undefined);
+  const openStored = (item: ListedPattern, asOwn: boolean): void => {
+    const opened = stored(item);
+    setBuilder({ draft: opened.draft });
+    setEditing(asOwn ? { item, whole: opened.whole, baseline: JSON.stringify(opened.draft) } : undefined);
+    setToRead(profile === undefined && state.maskRuleOf(sourceId) !== undefined ? { item, asOwn } : undefined);
+  };
+  useEffect(() => {
+    if (profile !== undefined && toRead !== undefined) openStored(toRead.item, toRead.asOwn);
+  }, [profile, toRead]);
   useEffect(() => {
     // the builder stays open only while the person is known to be able to save what it builds
     if (role !== 'writer' && view === 'builder') setView('list');
@@ -213,9 +228,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
     // a withheld pattern holds nothing to open: its row offers only Delete
     if (!isReadable(item)) return;
     setCopiedFrom(undefined);
-    const opened = fromDefinition(item.kind === 'definition' ? item.definition : undefined);
-    setBuilder({ draft: opened.draft });
-    setEditing({ item, whole: opened.whole, baseline: JSON.stringify(opened.draft) });
+    openStored(item, true);
     setSavedItem(undefined);
     setNotice(undefined);
     setView('builder');
@@ -225,9 +238,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
     if (role !== 'writer') return;
     if (item.ownedByYou) return change(item);
     setCopiedFrom(undefined);
-    const opened = fromDefinition(item.kind === 'definition' ? item.definition : undefined);
-    setBuilder({ draft: opened.draft });
-    setEditing(undefined);
+    openStored(item, false);
     setSavedItem(undefined);
     setNotice(undefined);
     setView('builder');
@@ -250,6 +261,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
   const copyBuiltIn = (item: BuiltInDefinition): void => {
     if (role !== 'writer') return;
     const opened = fromDefinition(item.definition);
+    setToRead(undefined);
     setBuilder({ draft: opened.draft });
     setEditing(undefined);
     setSavedItem(undefined);
@@ -495,6 +507,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
                 sourceId={sourceId}
                 sourceName={sourceName}
                 mask={mask}
+                maskLocked={maskLocked}
                 maxHops={maxHops}
                 state={builder}
                 dispatch={dispatch}

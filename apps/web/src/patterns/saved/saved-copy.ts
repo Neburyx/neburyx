@@ -11,6 +11,7 @@ export const SAVED_COPY = {
   stepsInWords: 'Steps in words',
   typologyLoading: 'Reading the steps…',
   typologyFailed: 'The steps could not be read.',
+  typologyMasked: 'masked property',
   tryAgain: 'Try again',
   footnote: 'Shared patterns can be run or copied. Only their owner can change or delete them.',
   noBuiltIn: 'This source has no built-in patterns.',
@@ -133,7 +134,7 @@ export function refusalText(failure: ApiFailure): string {
   switch (failure.code) {
     case 'INVALID_REQUEST':
       if (reason === 'pattern-limit') return patternLimitSentence;
-      if (reason === 'pattern-personal-condition') return personalConditionSentence;
+      if (reason === 'pattern-personal-condition') return personalConditionSentence(failure.details?.['property']);
       return 'The server did not accept this pattern.';
     case 'CONFLICT':
       return reason === 'pattern-name-taken' ? nameTakenSentence : SAVED_COPY.changedByOther;

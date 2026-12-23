@@ -80,11 +80,12 @@ describe('renaming, copying and deleting', () => {
     await choose('Copy');
     expect(calls(kit, 'copyPattern')[0]?.args[0]).toBe(ID);
     expect(screen.getByText('Pattern copied.')).toBeTruthy();
-    for (const [reason, text] of [
-      ['pattern-limit', /already holds 200 saved patterns/],
-      ['pattern-personal-condition', /personal data/],
+    for (const [details, text] of [
+      [{ reason: 'pattern-limit' }, /already holds 200 saved patterns/],
+      [{ reason: 'pattern-personal-condition' }, /uses a property the mapping marks as personal data/],
+      [{ reason: 'pattern-personal-condition', property: 'Person.phone' }, /uses phone, which the mapping marks as personal data/],
     ] as const) {
-      answer = { ok: false, failure: failure('INVALID_REQUEST', { reason }) };
+      answer = { ok: false, failure: failure('INVALID_REQUEST', details) };
       await userEvent.click(menuOf('Alpha'));
       await choose('Copy');
       expect(screen.getByRole('alert').textContent).toMatch(text);

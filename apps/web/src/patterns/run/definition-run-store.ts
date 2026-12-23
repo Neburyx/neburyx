@@ -1,6 +1,7 @@
 import type { PatternDefinition, PatternRunHeavy, PatternRunOk, PatternRunResponse, PatternUnavailable } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure, ApiResult } from '../../api/client.js';
 import { UNEXPECTED } from '../../api/use-request.js';
+import { reasonOf } from '../../failure-words.js';
 import { createStore, type ReadableStore } from '../../state/store.js';
 
 /**
@@ -132,8 +133,9 @@ export function createDefinitionRunStore(request: RunRequestMaker): DefinitionRu
   };
 
   const turn = (to: number): void => {
-    const { pages } = store.getState();
-    patch({ ...show(pages, to), failure: undefined });
+    const { pages, failure } = store.getState();
+    // a refusal for a masked condition is the same for every further page, so it stays while the kept pages are turned
+    patch({ ...show(pages, to), failure: failure !== undefined && reasonOf(failure) === 'pattern-masked-condition' ? failure : undefined });
   };
 
   return {

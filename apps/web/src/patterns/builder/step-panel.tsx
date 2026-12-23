@@ -19,6 +19,7 @@ interface Props {
   readonly index: number;
   readonly previous: string | undefined;
   readonly mask: boolean;
+  readonly maskLocked: boolean;
   readonly nameOf: (type: string | undefined) => string;
   readonly dispatch: (action: Action) => void;
   readonly part: Part;
@@ -44,7 +45,7 @@ const windowLabel = (step: StepDraft): string => {
 };
 
 /** One step, as the panel under the step tabs: its summary, Remove step and the three parts, Link, Conditions and Window. */
-export function StepPanel({ profile, step, steps, index, previous, mask, nameOf, dispatch, part, onPart, onRemove, breaks, serverProblems, was, problems, rowProblems, windowProblems, unplaced }: Props) {
+export function StepPanel({ profile, step, steps, index, previous, mask, maskLocked, nameOf, dispatch, part, onPart, onRemove, breaks, serverProblems, was, problems, rowProblems, windowProblems, unplaced }: Props) {
   const number = index + 1;
   const prefix = `step-${index}`;
   const countOf = (which: Part): number =>
@@ -87,7 +88,7 @@ export function StepPanel({ profile, step, steps, index, previous, mask, nameOf,
         {part === 'link' ? <LinkTab profile={profile} step={step} index={index} previous={previous} nameOf={nameOf} dispatch={dispatch} problems={problems} breaks={breaks.filter((found) => found.part === 'link')} was={was} /> : null}
         {part === 'conditions' ? (
           <>
-            <ConditionsTab profile={profile} step={step} steps={steps} index={index} previous={previous} mask={mask} nodeName={nameOf(step.arrivesAt)} dispatch={dispatch} rowProblems={rowProblems} />
+            <ConditionsTab profile={profile} step={step} steps={steps} index={index} previous={previous} mask={mask} maskLocked={maskLocked} nodeName={nameOf(step.arrivesAt)} dispatch={dispatch} rowProblems={rowProblems} />
             {problems.map((found, place) => (
               <p className="patterns-error" key={`${found.code}-${place}`}>
                 {problemText(found)}
