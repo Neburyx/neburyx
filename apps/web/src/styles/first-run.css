@@ -232,6 +232,11 @@
   --icon: url('../assets/lucide/file-code-2.svg');
 }
 
+/* the search glyph of the steps is the bundled one; the sheet that names `icon-search` for stand-ins is not part of the product */
+.getting-started .icon-search {
+  --icon: url('../assets/lucide/search.svg');
+}
+
 .icon-git-fork {
   --icon: url('../assets/lucide/git-fork.svg');
 }

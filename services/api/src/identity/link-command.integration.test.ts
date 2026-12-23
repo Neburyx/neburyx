@@ -69,7 +69,7 @@ async function link(database: TestDatabase, args: readonly string[], file = LINK
   return { code, stdout, stderr };
 }
 
-const events = (database: TestDatabase) => rows(database.ownerUrl, 'SELECT action FROM audit_events ORDER BY occurred_at, id');
+const events = (database: TestDatabase) => rows(database.ownerUrl, 'SELECT action FROM audit_events ORDER BY at, id');
 
 describe('neburyx link against an installation', () => {
   it('prints one signed address on the public origin with no application running, and records nothing', async () => {

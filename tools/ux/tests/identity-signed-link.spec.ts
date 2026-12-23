@@ -81,7 +81,7 @@ test('checks a link before it opens it, and opens an accepted one', async ({ pag
   await expect(page).toHaveURL(/\/explore\/[0-9a-f-]{36}$/);
   expect(state.checks).toHaveLength(1);
   expect(state.opens).toBe(1);
-  await expectInsideViewport(page, { navigation: page.getByRole('navigation', { name: 'Main' }) });
+  await expectInsideViewport(page, { navigation: page.getByRole('navigation', { name: 'Workspace' }) });
   await page.keyboard.press('Tab');
   await expectFocusVisible(page);
 });
