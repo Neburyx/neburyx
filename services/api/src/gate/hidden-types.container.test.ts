@@ -1,9 +1,6 @@
-import { execFile } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import { rmSync } from 'node:fs';
-import { promisify } from 'node:util';
 import { pathsResponseSchema, type PathsResponse } from '@neburyx/contracts';
-import neo4j, { type Driver, type Plan, type Session } from 'neo4j-driver';
+import neo4j, { type Plan, type Session } from 'neo4j-driver';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { createLogger } from '../logger.js';
@@ -16,13 +13,12 @@ import { DERIVED_CASE_INDEXES, derivedCaseSetup, expectRestrictedRoutes, seedSup
 import { TEST_REFERENCE_KEYS } from '../testing/gate.js';
 import { HIDDEN_LABEL, HIDDEN_READ_REGISTER, HIDDEN_RELATIONSHIP, RELATIONSHIP_ONLY_CASES, restrictedAllowlist } from '../testing/hidden-read-register.js';
 import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
+import { startNeo4jContainer, type Neo4jContainer } from '../testing/neo4j-container.js';
 import { makeWebRoot } from '../testing/web-root.js';
 import { assembleGate, defaultCatalog } from './assemble.js';
 import type { CursorPosition } from './cursor/codec.js';
 import { renderTemplate } from './render.js';
 import type { SourceAllowlist } from './types.js';
-
-const run = promisify(execFile);
 
 // Every case of the register against a real server. It starts one Community container from a local image with `docker run`, makes a small graph in it in which hidden records stand beside
 // the visible ones, and removes the container again. It is skipped unless NBX_PLAN_IMAGE names an image (for example neo4j:5.26), it never downloads one, and no CI job runs it.
@@ -86,19 +82,6 @@ const EDGES: readonly Edge[] = [
   ['Person p2', 'OPENS', 'Vault v2', { openedAt: at(3) }],
   ['Person p3', 'OPENS', 'Vault v2', { openedAt: at(4) }],
 ];
-
-async function waitUntilReady(driver: ReturnType<typeof neo4j.driver>): Promise<void> {
-  const until = Date.now() + START_LIMIT_MS;
-  for (;;) {
-    try {
-      await driver.verifyConnectivity();
-      return;
-    } catch (error) {
-      if (Date.now() > until) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-    }
-  }
-}
 
 const createNode = (session: Session, { key, label, properties }: Made, hidden: boolean) => session.run(`CREATE (n:\`${label}\`${hidden ? `:\`${HIDDEN_LABEL}\`` : ''}) SET n = $properties, n.madeAs = $key`, { properties, key: hidden ? `hidden ${key}` : key });
 
@@ -214,11 +197,8 @@ function missingFrom(got: readonly string[], wanted: readonly string[]): readonl
 }
 
 describe.skipIf(IMAGE === undefined)('the statements of a restricted person on a real server', () => {
-  const password = randomBytes(12).toString('hex');
-  const webRoot = makeWebRoot();
-  let container = '';
-  let uri = '';
-  let driver: Driver | undefined;
+  let webRoot: string | undefined;
+  let server: Neo4jContainer | undefined;
   let open: Session | undefined;
   const session = (): Session => {
     if (open === undefined) throw new Error('there is no session');
@@ -226,13 +206,9 @@ describe.skipIf(IMAGE === undefined)('the statements of a restricted person on a
   };
 
   beforeAll(async () => {
-    const { stdout } = await run('docker', ['run', '-d', '--rm', '--pull=never', '-p', '127.0.0.1::7687', '-e', `NEO4J_AUTH=neo4j/${password}`, IMAGE ?? '']);
-    container = stdout.trim();
-    const { stdout: mapped } = await run('docker', ['port', container, '7687/tcp']);
-    uri = `bolt://127.0.0.1:${/:(\d+)\s*$/m.exec(mapped.trim())?.[1] ?? ''}`;
-    driver = neo4j.driver(uri, neo4j.auth.basic('neo4j', password));
-    await waitUntilReady(driver);
-    open = driver.session();
+    webRoot = makeWebRoot();
+    server = await startNeo4jContainer(IMAGE ?? '', START_LIMIT_MS);
+    open = server.driver.session();
     await seed(open);
     for (const index of INDEXES) await open.run(index);
     await open.run('CALL db.awaitIndexes(120)');
@@ -241,27 +217,36 @@ describe.skipIf(IMAGE === undefined)('the statements of a restricted person on a
   }, 600_000);
 
   afterAll(async () => {
-    await open?.close();
-    await driver?.close();
-    if (container !== '') await run('docker', ['rm', '-f', container]).catch(() => undefined);
-    rmSync(webRoot, { recursive: true, force: true });
+    try {
+      await open?.close();
+    } finally {
+      try {
+        await server?.stop();
+      } finally {
+        if (webRoot !== undefined) rmSync(webRoot, { recursive: true, force: true });
+      }
+    }
   });
 
   /** The longest way through the application: the path route and the gate over the real adapter, for the local person with `hidden` restricted. */
   async function pathsBetween(hidden: Hidden): Promise<PathsResponse> {
-    const mapping = hiddenMapping({ uri, database: 'neo4j', auth: { kind: 'basic', username_env: LOGIN.user, password_env: LOGIN.password }, entities: PATH_ENTITIES });
+    if (webRoot === undefined) throw new Error('there is no web root');
+    const mapping = hiddenMapping({ uri: server?.uri, database: 'neo4j', auth: { kind: 'basic', username_env: LOGIN.user, password_env: LOGIN.password }, entities: PATH_ENTITIES });
     const logger = createLogger({ write: () => undefined });
     const seams = { ...communitySeams(), policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }) };
-    const executor = createNeo4jExecutor({ sources: mapping.sources, env: { [LOGIN.user]: 'neo4j', [LOGIN.password]: password }, logger });
-    const parts = assembleGate({ mapping, seams, executor, logger, clock: () => Date.now(), declaredTypesOf: DECLARED, referenceKeys: TEST_REFERENCE_KEYS });
-    const app = await buildApp({ webRoot, logger, store: memoryAppStore(), mapping, declaredTypesOf: DECLARED, gate: parts.gate, indexes: parts.indexes, catalog: parts.catalog, seams, referenceKeys: TEST_REFERENCE_KEYS });
+    const executor = createNeo4jExecutor({ sources: mapping.sources, env: { [LOGIN.user]: 'neo4j', [LOGIN.password]: server?.password ?? '' }, logger });
     try {
-      const end = (stableId: string) => ({ entityType: 'person', stableId });
-      const response = await app.inject({ method: 'POST', url: '/v1/graph/paths', payload: { sourceId: 'demo', from: end('q1'), to: end('q2'), relTypes: ['KNOWS', 'OWNS'], maxHops: 3, limit: LIMIT, direction: 'both' } });
-      expect(response.statusCode, response.body).toBe(200);
-      return pathsResponseSchema.parse(response.json());
+      const parts = assembleGate({ mapping, seams, executor, logger, clock: () => Date.now(), declaredTypesOf: DECLARED, referenceKeys: TEST_REFERENCE_KEYS });
+      const app = await buildApp({ webRoot, logger, store: memoryAppStore(), mapping, declaredTypesOf: DECLARED, gate: parts.gate, indexes: parts.indexes, catalog: parts.catalog, seams, referenceKeys: TEST_REFERENCE_KEYS });
+      try {
+        const end = (stableId: string) => ({ entityType: 'person', stableId });
+        const response = await app.inject({ method: 'POST', url: '/v1/graph/paths', payload: { sourceId: 'demo', from: end('q1'), to: end('q2'), relTypes: ['KNOWS', 'OWNS'], maxHops: 3, limit: LIMIT, direction: 'both' } });
+        expect(response.statusCode, response.body).toBe(200);
+        return pathsResponseSchema.parse(response.json());
+      } finally {
+        await app.close();
+      }
     } finally {
-      await app.close();
       await executor.close();
     }
   }
