@@ -18,6 +18,8 @@ import { TourOverlay, TourWaiting } from './tour-overlay.js';
 import { demoNotOpened, endTour, openingDemo, showStep, startTour, tourState, waitForInvestigation } from './tour-store.js';
 
 const HOME = '/';
+/** Counts the demo opens of this load of the page. */
+let opens = 0;
 const INVESTIGATION_PATH = /^\/explore\/[^/]+$/;
 
 /** An address of one investigation; the bare Explore page has no investigation. */
@@ -33,7 +35,7 @@ export function TourHost() {
   const client = useApiClient();
   const shell = useShellData();
   const navigate = useNavigate();
-  const { pathname, state: navigationState } = useLocation();
+  const { pathname, key: locationKey, state: navigationState } = useLocation();
   const clientState = useClientState();
   const canvas = useCanvasCommands();
   const state = useStoreSelector(tourState, (value) => value);
@@ -43,12 +45,14 @@ export function TourHost() {
   const expected = useRef<string>(HOME);
   const openDemoCase = useDemoCaseOpen();
   const opening = useRef<AbortController | undefined>(undefined);
+  /** The mark of the open the tour is waiting for, unlike that of any other, also one that the history of the tab still holds. */
+  const awaited = useRef('');
   const mask = useSessionMask();
   const me = answeredData(shell.me);
   const principalId = me?.principal.id;
   const viewOnly = isViewOnly(me);
   const started = useRef(false);
-  const seen = useRef(pathname);
+  const seen = useRef({ pathname, locationKey });
   const pathRef = useRef(pathname);
   pathRef.current = pathname;
   const stateRef = useRef<unknown>(navigationState);
@@ -71,7 +75,7 @@ export function TourHost() {
         opening.current?.abort();
         const target = returnTo.current;
         returnTo.current = null;
-        if (target instanceof HTMLElement && target.isConnected && (document.activeElement === document.body || document.activeElement === null || document.activeElement.closest('.tour-layer') !== null)) target.focus();
+        if (target instanceof HTMLElement && target.isConnected && (document.activeElement === document.body || document.activeElement === null || document.activeElement.closest('.tour-layer, .tour-waiting') !== null)) target.focus();
       }
       was = now;
     });
@@ -110,8 +114,20 @@ export function TourHost() {
   // navigating away ends the tour and stores nothing; the wait for an investigation keeps it
   useEffect(() => {
     const mode = tourState.getState().mode;
-    const moved = seen.current !== pathname;
-    seen.current = pathname;
+    const moved = seen.current.pathname !== pathname;
+    const navigated = seen.current.locationKey !== locationKey;
+    seen.current = { pathname, locationKey };
+    // while the demo case opens, any navigation but its own arrival ends the tour, also one that keeps the path
+    if (mode === 'opening') {
+      if (!navigated) return;
+      // only the demo case is the tour's: a held open lands on the investigation already open, and another open lands on its own
+      const shown = (stateRef.current as { demoOpen?: unknown } | null | undefined)?.demoOpen === awaited.current;
+      if (isInvestigationPath(pathname) && shown) {
+        expected.current = pathname;
+        showStep(1);
+      } else endTour();
+      return;
+    }
     // only a change of address is judged; a change of step is the tour's own move
     if (!moved) return;
     if (mode === 'off' || mode === 'waiting') {
@@ -121,17 +137,8 @@ export function TourHost() {
       }
       return;
     }
-    if (mode === 'opening') {
-      // only the demo case is the tour's: a held open lands on the investigation already open, and another open lands on its own
-      const shown = (stateRef.current as { demoCase?: unknown } | null | undefined)?.demoCase === true;
-      if (isInvestigationPath(pathname) && shown) {
-        expected.current = pathname;
-        showStep(1);
-      } else endTour();
-      return;
-    }
     if (pathname !== expected.current) endTour();
-  }, [pathname]);
+  }, [pathname, locationKey]);
 
   // leaving the application, or a change of what the open depends on, ends it
   useEffect(() => () => opening.current?.abort(), [mask, principalId, viewOnly]);
@@ -183,7 +190,8 @@ export function TourHost() {
       if (tourState.getState().mode === 'opening') endTour();
     });
     openingDemo();
-    void openDemoCase(demo, controller.signal).then((failed) => {
+    awaited.current = `${String(performance.timeOrigin)}:${String((opens += 1))}`;
+    void openDemoCase(demo, controller.signal, awaited.current).then((failed) => {
       if (failed !== undefined && !controller.signal.aborted && tourState.getState().mode === 'opening') demoNotOpened(failed);
     });
   };

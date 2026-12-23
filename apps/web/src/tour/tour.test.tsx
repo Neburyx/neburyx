@@ -245,6 +245,26 @@ describe('the tour moves on', () => {
     await waitFor(() => expect(tourState.getState().mode).toBe('off'));
   });
 
+  it.each([
+    ['an investigation that an earlier demo open left in the history', '/explore/0192f000-0000-7000-8000-0000000000bb', { resumed: false, demoOpen: 'an earlier one' }],
+    ['the same page again', '/?again=1', null],
+  ])('ends the tour and cancels its open on a navigation to %s', async (_name, to, state) => {
+    const { view, releases, signals } = await opening();
+    await act(async () => view.router.navigate(to, { state }));
+    expect(tourState.getState().mode).toBe('off');
+    expect(signals[0]?.aborted).toBe(true);
+    await act(async () => releases[0]?.());
+    expect(view.state.investigation.getState().id).toBeNull();
+  });
+
+  it('gives the keyboard back to where it was when the tour is skipped while the demo case opens', async () => {
+    await opening();
+    const skip = screen.getByRole('button', { name: 'Skip tour' });
+    await waitFor(() => expect(document.activeElement).toBe(skip));
+    await userEvent.keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Help' }));
+  });
+
   it('gives way to a demo case opened from the page, and applies no late answer of its own', async () => {
     const { view, releases, signals } = await opening();
     await userEvent.click(screen.getByRole('button', { name: 'Open the demo case' }));

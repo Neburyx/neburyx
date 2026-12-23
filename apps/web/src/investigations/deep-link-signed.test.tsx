@@ -230,6 +230,10 @@ describe('a refused link', () => {
       await refused();
       view.unmount();
     }
+    // over the bound of a link it still says that it is signed
+    const oversized = renderApp(`/source-a/entity/kind-a/A-1?signature=${'a'.repeat(MAX_LINK_ADDRESS_LENGTH)}`, open());
+    await refused();
+    oversized.unmount();
     renderApp('/source-a/entity/kind-a/A-1?x=1', open());
     await screen.findByRole('heading', { name: LINK_MALFORMED_TITLE, level: 1 });
     expect(screen.getByRole('navigation')).toBeTruthy();

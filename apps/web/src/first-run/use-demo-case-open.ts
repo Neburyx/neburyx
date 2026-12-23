@@ -24,7 +24,7 @@ export function newDemoOpen(): AbortController {
  * Opens a demo case as any entity is opened, with no deep link: the product names it itself, so there is no link to check. Goes to the investigation that is
  * shown, and gives the sentence that says why when nothing could be opened.
  */
-export function useDemoCaseOpen(): (entry: DemoCaseEntry, signal: AbortSignal) => Promise<string | undefined> {
+export function useDemoCaseOpen(): (entry: DemoCaseEntry, signal: AbortSignal, mark?: string) => Promise<string | undefined> {
   const navigate = useNavigate();
   const client = useApiClient();
   const state = useClientState();
@@ -32,7 +32,7 @@ export function useDemoCaseOpen(): (entry: DemoCaseEntry, signal: AbortSignal) =
   const principalId = me?.principal.id;
   const viewOnly = isViewOnly(me);
   return useCallback(
-    async ({ sourceId, entityType, stableId, caseRef }, signal) => {
+    async ({ sourceId, entityType, stableId, caseRef }, signal, mark) => {
       // the page that offers a demo case is shown once the person is known
       if (principalId === undefined) return DEMO_OPEN_FAILED;
       const answer = await openEntity(client, state, { sourceId, entity: { sourceId, entityType, stableId }, caseRef }, { principalId, viewOnly }, signal);
@@ -41,8 +41,8 @@ export function useDemoCaseOpen(): (entry: DemoCaseEntry, signal: AbortSignal) =
         const held = state.investigation.getState().id;
         void navigate(held === null ? '/' : `${EXPLORE_PATH}/${held}`);
       } else if (answer.kind === 'shown') {
-        // the tour tells its demo case from any other investigation by this mark
-        void navigate(exploreAddressOf(answer.id), { state: { resumed: answer.created === false, demoCase: true } });
+        // a caller that must tell this open's arrival from any other navigation gives it a mark
+        void navigate(exploreAddressOf(answer.id), { state: { resumed: answer.created === false, ...(mark === undefined ? {} : { demoOpen: mark }) } });
       } else {
         return `${DEMO_OPEN_FAILED} ${answer.failure.code === 'NOT_FOUND' ? PROMPT_NOT_FOUND : failureText(answer.failure)}`;
       }

@@ -70,11 +70,12 @@ afterAll(async () => {
   if (failed.length > 0) throw new AggregateError(failed, 'the test left something behind');
 });
 
-/** What a page asks for a link: the answers of its checks and the bodies of its opens. */
+/** What a page asks for a link: its checks that were answered, and the bodies of its opens. */
 function watchingLink(page: Page) {
-  const checks: Promise<unknown>[] = [];
+  const checks: Promise<{ readonly asked: unknown; readonly answered: unknown }>[] = [];
   const opens: unknown[] = [];
-  page.on('response', (response) => void (new URL(response.url()).pathname === '/v1/auth/links/verify' && checks.push(response.json())));
+  // a check the page gave up, as one is when masking comes on while it runs, never finishes and has no answer
+  page.on('requestfinished', (request) => void (new URL(request.url()).pathname === '/v1/auth/links/verify' && checks.push(request.response().then(async (response) => ({ asked: request.postDataJSON(), answered: await response?.json() })))));
   page.on('request', (request) => void (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/investigations' && opens.push(request.postDataJSON())));
   return { checks, opens };
 }
@@ -83,9 +84,13 @@ function watchingLink(page: Page) {
 async function arrivesAtLink(page: Page, link: string, asked: ReturnType<typeof watchingLink>): Promise<void> {
   await browserExpect(heading(page, 'The link could not be opened')).toBeVisible();
   expect(page.url()).toBe(link);
-  expect(await Promise.all(asked.checks)).toEqual([{ outcome: 'accepted' }]);
   const [, sourceId, entityType, stableId, , caseRef] = LINKED;
-  expect(asked.opens).toEqual([{ sourceId, entity: { sourceId, entityType, stableId }, caseRef, mask: false }]);
+  const { searchParams } = new URL(link);
+  const checks = await Promise.all(asked.checks);
+  expect(checks.length).toBeGreaterThan(0);
+  for (const check of checks) expect(check).toEqual({ asked: { sourceId, entityType, stableId, caseRef, expires: searchParams.get('expires'), signature: searchParams.get('signature') }, answered: { outcome: 'accepted' } });
+  // the policy masks for every role, so the open that counts is the masked one
+  expect(asked.opens.at(-1)).toEqual({ sourceId, entity: { sourceId, entityType, stableId }, caseRef, mask: true });
 }
 
 const linkNotice = (page: Page) => page.getByText('Sign in to open this link.');

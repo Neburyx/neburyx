@@ -71,6 +71,11 @@ describe('the web build', () => {
     expect(response.body).toBe(APP_JS);
   });
 
+  it.each(['/', '/index.html', '/demo/entity/widget/W-1?expires=1&signature=a'])('serves the page at %s so that no later request of it says its address', async (url) => {
+    const response = await (await app()).inject({ method: 'GET', url });
+    expect([response.statusCode, response.headers['referrer-policy'], response.body]).toEqual([200, 'no-referrer', INDEX_HTML]);
+  });
+
   it('returns index.html for a client route that matches no file', async () => {
     const response = await (await app()).inject({ method: 'GET', url: '/investigations/abc' });
     expect(response.statusCode).toBe(200);

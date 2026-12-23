@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Socket } from 'node:net';
+import { basename } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import { entryPageOf } from './identity/entry-page.js';
 import { type ExtensionCursorBinding, EVIDENCE_PACK_CAPTURE_URL, EVIDENCE_PACK_INVESTIGATION_LIST_URL, EVIDENCE_PACK_LIST_MAX_LIMIT, EVIDENCE_PACK_LIST_URL, evidencePackListQuerySchema, INVESTIGATION_LABEL_IDS_MAX, EVIDENCE_PACK_DOWNLOAD_URL, EVIDENCE_PACK_READ_URL, evidencePackReadParamsSchema, evidencePackReadQuerySchema, type EvidencePackStatus, type AuditCounts, type ErrorCode, type ProfileExtension, aiStatusResponseSchema, evidencePackStatusSchema, lookupDestinationsResponseSchema, lookupDenyRequestSchema, lookupDenyResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, lookupSendRequestSchema, lookupSendResponseSchema, preferencesResponseSchema, preferencesWriteRequestSchema, deleteInvestigationResponseSchema, deleteViewRequestSchema, pathsRequestSchema, pathsResponseSchema, deleteViewResponseSchema, restoreInvestigationRequestSchema, MAX_DRAFT_DOCUMENT_BYTES, readRefsRequestSchema, readRefsResponseSchema, exportRequestSchema, exportSchema, createExportResponseSchema, draftWriteRequestSchema, draftWriteResponseSchema, renameRequestSchema, renameResponseSchema, statusChangeRequestSchema, statusChangeResponseSchema, derivedNeighborsRequestSchema, derivedNeighborsResponseSchema, templateListQuerySchema, patternValidateRequestSchema, patternRunRequestSchema, patternRunResponseSchema, savedPatternRunRequestSchema, savedPatternRunResponseSchema, patternPreviewResponseSchema, patternValidateResponseSchema, savePatternRequestSchema, savedPatternSchema, patternListQuerySchema, patternListResponseSchema, changePatternRequestSchema, deletePatternResponseSchema, templateListResponseSchema, templateRunRequestSchema, templateRunResponseSchema, coverageRequestSchema, coverageResponseSchema, degreePreviewRequestSchema, edgeDetailSchema, edgePathSchema, entityLookupRequestSchema, degreePreviewSchema, entityPathSchema, entityQuerySchema, expandRequestSchema, expandResponseSchema, healthResponseSchema, signInFactsSchema, investigationListQuerySchema, investigationListResponseSchema, investigationResponseSchema, meResponseSchema, nodeSchema, parseEdgeRefSegment, parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, openInvestigationRequestSchema, openInvestigationResponseSchema, readyResponseSchema, searchMoreRequestSchema, searchMoreAnswerSchema, searchRequestSchema, searchResultSchema, sourceProfileSchema, sourceTestReportSchema, sourcesResponseSchema, watchlistsResponseSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewListQuerySchema, viewListResponseSchema, ownedViewListResponseSchema, namedViewSchema } from '@neburyx/contracts';
@@ -382,7 +383,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   registeringWebFiles = true;
   try {
-    await app.register(fastifyStatic, { root: options.webRoot, allowedPath: builtFile });
+    // the address of a page can be a signed link, which no later request of that page may carry: the entry page sends its address to nobody, with or without a sign-in mode
+    await app.register(fastifyStatic, {
+      root: options.webRoot,
+      allowedPath: builtFile,
+      setHeaders: (reply, path) => {
+        if (basename(path) === 'index.html') void reply.header('referrer-policy', 'no-referrer');
+      },
+    });
   } finally {
     registeringWebFiles = false;
   }
@@ -457,8 +465,6 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.setNotFoundHandler(async (request, reply) => {
     const servesPage = (request.method === 'GET' || request.method === 'HEAD') && !isApiPath(request.url);
     if (!servesPage) return sendApiError(reply, request, 'NOT_FOUND');
-    // the address of a page can be a signed link, which no later request of that page may carry, with or without a sign-in mode
-    void reply.header('referrer-policy', 'no-referrer');
     if (entryPage === undefined) return reply.sendFile('index.html');
     // kept in no cache and with no validator, so a deployment whose sign-in mode changed is never answered from an older copy
     return reply.header('cache-control', 'no-store').type('text/html; charset=utf-8').send(entryPage);

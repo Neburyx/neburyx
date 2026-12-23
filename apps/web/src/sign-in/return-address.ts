@@ -40,15 +40,18 @@ export function referralOf(pathname: string, search: string): string | null {
 
 /** Keeps the page a signed-out person asked for until they have signed in. */
 export function keepReturn(address: string): void {
-  // a return from the provider that found no session is not a page somebody asked for: what was kept for the next try stays
   const [path = '', query = ''] = address.split('#', 1)[0]?.split('?') ?? [];
-  if (path === '/' && new URLSearchParams(query).has(REFERRAL_PARAMETER)) return;
+  // a return from the provider that found no session is not a page somebody asked for
+  const returned = path === '/' && new URLSearchParams(query).has(REFERRAL_PARAMETER);
   inTab((storage) => {
-    const page = ownPath(address);
-    // another page takes the place of a link that a sign-in was asked for
+    const held = storage.getItem(REFERRAL_KEY);
+    // the return of the last attempt leaves what was kept for the next one; any other return gets the start page
+    if (returned && held !== null && referralOf(path, query) === held.split(' ', 1)[0]) return;
+    // what was kept goes before anything takes its place, so that a write that fails leaves nothing of an earlier page
+    storage.removeItem(RETURN_KEY);
     storage.removeItem(REFERRAL_KEY);
-    if (page === undefined) storage.removeItem(RETURN_KEY);
-    else storage.setItem(RETURN_KEY, page);
+    const page = returned ? undefined : ownPath(address);
+    if (page !== undefined) storage.setItem(RETURN_KEY, page);
   });
 }
 
@@ -86,7 +89,13 @@ export function returnToAsk(): string | undefined {
 
 /** The address kept with this value, given once; the start page for any other value. */
 export function takeReferred(referral: string): string {
-  const [value, page] = (inTab((storage) => storage.getItem(REFERRAL_KEY)) ?? '').split(' ');
+  const held = inTab((storage) => {
+    const entry = storage.getItem(REFERRAL_KEY);
+    // used once: an entry that cannot be removed gives nothing back
+    storage.removeItem(REFERRAL_KEY);
+    return entry;
+  });
+  const [value, page] = (held ?? '').split(' ');
   takeReturn();
   const address = ownPath(page);
   return value === referral && address !== undefined && isLink(address) ? address : '/';

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { MAX_LINK_ADDRESS_LENGTH } from '@neburyx/contracts';
 import { PlainPage } from '../sign-in/auth-page.js';
 import { PageFrame } from '../shell/page-shell.js';
 import type { ApiClient, ApiFailure } from '../api/client.js';
@@ -64,13 +63,8 @@ function RefusedLink({ outcome }: { readonly outcome: Refusal }) {
   );
 }
 
-/** Whether an address says it is signed, as far as it can be read. */
-function namesSigning(search: string): boolean {
-  // the bound of a link comes before anything of it is decoded
-  if (search.length > MAX_LINK_ADDRESS_LENGTH) return false;
-  const query = new URLSearchParams(search);
-  return query.has('expires') || query.has('signature');
-}
+/** A parameter of a signed link by its name as written, so that nothing of an address of any length is decoded. */
+const SIGNING_PARAMETER = /[?&](?:expires|signature)(?:=|&|$)/;
 
 function UnknownType({ sourceId }: { readonly sourceId: string }) {
   return <Message title={LINK_UNKNOWN_TYPE_TITLE} text={linkUnknownTypeText(useSourceName(sourceId))} source={null} />;
@@ -139,7 +133,7 @@ export function DeepLinkPage({ client }: { readonly client: ApiClient }) {
   const identityMode = answeredData(shell.me)?.identityMode;
   const check = identityMode !== undefined && identityMode !== 'none';
   // what this page can refuse by itself: where people sign in a referral it cannot read, and where nobody does a signed one, which nothing can judge
-  const unreadable = identityMode !== undefined && (check ? !readDeepLink(`${location.pathname}${location.search}`, window.location.origin).ok : namesSigning(location.search));
+  const unreadable = identityMode !== undefined && (check ? !readDeepLink(`${location.pathname}${location.search}`, window.location.origin).ok : SIGNING_PARAMETER.test(location.search));
   const principalFailure = principalId === undefined ? retainedFailure(shell.me) : undefined;
   const read = readDeepLink(`${location.pathname}${location.search}`, window.location.origin);
   const key = read.ok ? deepLinkPath(read.link) : undefined;

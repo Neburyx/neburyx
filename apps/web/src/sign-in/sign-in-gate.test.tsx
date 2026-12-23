@@ -418,6 +418,39 @@ describe('a deep link followed by somebody signed out', () => {
     expect(`${again.router.state.location.pathname}${again.router.state.location.search}`).toBe(LINK);
   });
 
+  it('gives the start page to whoever signs in after a return with a value that is not of the last attempt', async () => {
+    keepReturn(LINK);
+    await askedReturn();
+    const view = renderApp(`/?referral=${'b'.repeat(22)}`, fakeClient({ getMe: signedOut, openSignIn: facts }));
+    await screen.findByLabelText('Password');
+    expect(screen.queryByText('Sign in to open this link.')).toBeNull();
+    expect(takeReturn()).toBe('/');
+    view.unmount();
+  });
+
+  it('keeps nothing of an earlier link where the tab cannot write the new one', () => {
+    keepReturn(LINK);
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    keepReturn('/source-a/entity/kind-a/K-2');
+    write.mockRestore();
+    expect(keptReturn()).toBeUndefined();
+  });
+
+  it('opens no link where the value cannot be removed, so that it is never used twice', async () => {
+    keepReturn(LINK);
+    const back = (await askedReturn()) ?? '';
+    const removal = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new DOMException('refused', 'SecurityError');
+    });
+    const view = arrivedAt(back);
+    await waitFor(() => expect(view.router.state.location.search).toBe(''));
+    expect(view.router.state.location.pathname).toBe('/');
+    expect(view.asked.checks).toEqual([]);
+    removal.mockRestore();
+  });
+
   it('asks to come back with no value where the tab cannot keep one', async () => {
     keepReturn(LINK);
     const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
