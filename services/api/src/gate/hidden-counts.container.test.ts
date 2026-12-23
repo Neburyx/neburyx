@@ -442,13 +442,75 @@ const facets = (restriction: Restriction): readonly string[] => [
   'evidence 3 exact',
 ];
 
+const valueOf = (count: { readonly value?: number | undefined; readonly quality: string } | undefined): number | undefined => count?.value;
+
+/** The numbers an answer set states or lists, one by one, so that a moved number is never mistaken for a moved name, cursor or notice. */
+function numbers(answers: Answers): Readonly<Record<string, number | undefined>> {
+  const bodies = (prefix: string): readonly unknown[] => Object.entries(answers).flatMap(([name, { body }]) => (name.startsWith(prefix) ? [body] : []));
+  const bodyOf = (name: string): unknown => answers[name]?.body;
+  const first = searchResultSchema.parse(bodyOf('search'));
+  const facets = first.facets?.searchable === true ? first.facets : undefined;
+  /** The count of a group as its last page states it. */
+  const group = (name: 'exact' | 'related' | 'evidence', stated: number | undefined): number | undefined => {
+    const last = bodies(`search, ${name}, `).at(-1);
+    return last === undefined ? stated : valueOf(searchMoreResultSchema.parse(last).count);
+  };
+  const relationships = (prefix: string): number => bodies(prefix).reduce<number>((sum, body) => sum + expandResponseSchema.parse(body).edges.length, 0);
+  const listed = (name: string): number | undefined => {
+    const answer = templateRunResponseSchema.parse(bodyOf(name));
+    return answer.status === 'ok' ? valueOf(answer.count) : undefined;
+  };
+  const path = pathsResponseSchema.parse(bodyOf('path'));
+  return {
+    'degree of a person': valueOf(degreePreviewSchema.parse(bodyOf('degree of a person')).total),
+    'degree of an item': valueOf(degreePreviewSchema.parse(bodyOf('degree of an item')).total),
+    'exact matches': group('exact', valueOf(first.counts.exact)),
+    'related matches': group('related', valueOf(first.related.count)),
+    'evidence matches': group('evidence', valueOf(first.evidence.count)),
+    'facet total': valueOf(facets?.total),
+    ...Object.fromEntries((facets?.entityType ?? []).map((each) => [`facet of ${each.entityType}`, valueOf(each.count)])),
+    ...Object.fromEntries((facets?.matchMode ?? []).map((each) => [`facet of ${each.mode} matches`, valueOf(each.count)])),
+    'relationships expanded': relationships('expansion, '),
+    'filtered matches': expandResponseSchema.parse(bodyOf('filtered expansion, page 1')).pages.map(({ matchingTotal }) => valueOf(matchingTotal))[0],
+    'members of the aggregate': valueOf(aggregateEdgeDetailSchema.parse(bodyOf('aggregate edge')).members),
+    'members in the batched read': readRefsResponseSchema.parse(bodyOf('batched aggregate')).edges.map(({ memberCount }) => valueOf(memberCount))[0],
+    'pattern matches on the pages read': bodies('pattern, ').reduce<number>((sum, body) => {
+      const page = patternRunResponseSchema.parse(body);
+      return sum + (page.status === 'ok' ? page.matches.length : 0);
+    }, 0),
+    'linked matches': listed('linked'),
+    'shared matches': listed('shared'),
+    'paths listed': path.status === 'ok' ? path.paths.length : 0,
+  };
+}
+
 /**
- * The numbers of each family that hidden records move for a person nothing is hidden from. A restriction on relationship types leaves the aggregate, pattern, linked, shared and path reads nothing to move:
- * each names only permitted types. Under a restriction on entity types the hidden records include nodes with the stable IDs of visible ones, which such a person is answered about too.
+ * The numbers that hidden records move for a person nothing is hidden from. A restriction on relationship types can move no other: the facets of nodes, the aggregate, pattern, linked, shared and path reads name
+ * only permitted types and count no hidden relationship. Under a restriction on entity types the hidden records include nodes with the stable IDs of visible ones, which such a person is answered about too.
  */
 const MOVED: Readonly<Record<Restriction, readonly string[]>> = {
-  entity: ['degree of a person', 'search', 'search, evidence, page 2', 'expansion, page 1', 'filtered expansion, page 1', 'aggregate edge', 'batched aggregate', 'pattern, page 1', 'linked', 'shared', 'path'],
-  relationship: ['degree of a person', 'degree of an item', 'search, evidence, page 2', 'expansion, page 4', 'filtered expansion, page 4'],
+  entity: [
+    'degree of a person',
+    'exact matches',
+    'related matches',
+    'evidence matches',
+    'facet total',
+    'facet of person',
+    'facet of item',
+    'facet of vault',
+    'facet of exact matches',
+    'facet of related matches',
+    'facet of evidence matches',
+    'relationships expanded',
+    'filtered matches',
+    'members of the aggregate',
+    'members in the batched read',
+    'pattern matches on the pages read',
+    'linked matches',
+    'shared matches',
+    'paths listed',
+  ],
+  relationship: ['degree of a person', 'degree of an item', 'evidence matches', 'facet of evidence matches', 'relationships expanded', 'filtered matches'],
 };
 
 const uncounted = (more: 'more' | 'end', matching: string) => ({ pages: [`item: 2, ${more}, matching ${matching}`], edges: 2, warnings: 1 });
@@ -610,9 +672,12 @@ describe.skipIf(IMAGE === undefined)('the counts of a restricted person over two
   });
 
   it.each(['entity', 'relationship'] as const)('moves a number of each family for a person nothing is hidden from, by the records a restriction by %s type hides', (restriction) => {
-    const withHidden = figures(of(restriction, 'with').free);
-    const without = figures(of(restriction, 'without').free);
-    for (const name of MOVED[restriction]) expect(withHidden[name], name).not.toEqual(without[name]);
+    const withHidden = numbers(of(restriction, 'with').free);
+    const without = numbers(of(restriction, 'without').free);
+    for (const name of MOVED[restriction]) {
+      expect([typeof withHidden[name], typeof without[name]], name).toEqual(['number', 'number']);
+      expect(withHidden[name], name).not.toBe(without[name]);
+    }
   });
 
   it.each(['entity', 'relationship'] as const)('leaves a failed count read of a person restricted by %s type the same, with the hidden records or without', (restriction) => {
