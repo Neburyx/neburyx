@@ -1962,7 +1962,7 @@ Evidence packs, exports and AI notes check the owner again at every read.
 
 The only sharing is a saved pattern's `visibility`, `private` or `shared` (`saved_patterns`): a shared pattern is listed beside their own to every person who can read its source, and saving or sharing writes `pattern.*` events. There is no sharing of an investigation, a view, an export or a pack, and no team-based sharing. A person's work stays with their account: a disabled account keeps it, and a replacement account does not see it.
 
-A deep link is an address of the application, `/<sourceId>/entity/<entityType>/<stableId>` with an optional `?caseRef=`. Where a sign-in mode and a `links` block are set, another system may add an expiry and a signature to it ([signed deep links](signed-links.md)), which the server checks before anything is read. A link holds no token. Opening one needs a sign-in like any page and then every read is checked as usual, so a link grants nothing. Invite and recovery links are the only links that carry a secret, and they carry it in the fragment.
+A deep link is an address of the application, `/<sourceId>/entity/<entityType>/<stableId>` with an optional `?caseRef=`. Where a sign-in mode and a `links` block are set, another system may add an expiry and a signature to it ([signed deep links](signed-links.md)), which the server checks before anything is read; `neburyx link` prints a signed one from the host. A link holds no token. Opening one needs a sign-in like any page and then every read is checked as usual, so a link grants nothing. Invite and recovery links are the only links that carry a secret, and they carry it in the fragment.
 
 ### The principal resolver
 

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MAX_PATH_REFERENCE_LENGTH, MAX_STABLE_ID_LENGTH } from './entities.js';
+import { MAX_PATH_REFERENCE_LENGTH, MAX_STABLE_ID_LENGTH, pathSegmentOf } from './entities.js';
 import { caseRefSchema, codePoints, MAX_CASE_REF_LENGTH } from './investigations.js';
 
 /** A source ID as a mapping file may name one, so no source has an address outside it. */
@@ -31,6 +31,23 @@ export const linkOutcomeSchema = z.enum(LINK_OUTCOMES);
 export const linkCheckResponseSchema = z.strictObject({ outcome: linkOutcomeSchema });
 
 export type SignedLink = z.infer<typeof signedLinkSchema>;
+
+/** What the address of a deep link says; the expiry and signature are of a signed link. */
+interface LinkAddressParts {
+  readonly sourceId: string;
+  readonly entityType: string;
+  readonly stableId: string;
+  readonly caseRef?: string;
+  readonly expires?: string;
+  readonly signature?: string;
+}
+
+/** The path and query of a deep link: each value percent-encoded once, a segment of the path as a path carries it. */
+export function linkPathOf({ sourceId, entityType, stableId, caseRef, expires, signature }: LinkAddressParts): string {
+  const pairs = Object.entries({ caseRef, expires, signature }).flatMap(([name, value]) => (value === undefined ? [] : [`${name}=${encodeURIComponent(value)}`]));
+  const segment = (value: string): string => encodeURIComponent(pathSegmentOf(value));
+  return `/${sourceId}/entity/${segment(entityType)}/${segment(stableId)}${pairs.length === 0 ? '' : `?${pairs.join('&')}`}`;
+}
 export type LinkCheckRequest = z.infer<typeof linkCheckRequestSchema>;
 export type LinkOutcome = z.infer<typeof linkOutcomeSchema>;
 export type LinkCheckResponse = z.infer<typeof linkCheckResponseSchema>;

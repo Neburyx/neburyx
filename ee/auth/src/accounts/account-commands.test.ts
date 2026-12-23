@@ -8,6 +8,7 @@ const ID = '0190a000-0000-7000-8000-000000000001';
 const deploymentOf = (identityMode: IdentityMode): ExtensionCommandDeployment => ({
   identityMode,
   organization: null,
+  sources: [],
   database: { databaseUrl: 'postgres://unused', poolSize: 1, connectionTimeoutMs: 1, statementTimeoutMs: 1, queryTimeoutMs: 1, newId: () => ID, onConnectionError: () => undefined },
   audit: { record: () => Promise.reject(new Error('a command test records nothing')) },
 });

@@ -75,9 +75,10 @@ export const openCommandDeployment: OpenCommandDeployment = async (env, loader, 
   const server = parseServerSettings(mapping.server);
   const publicOrigin = server.ok ? server.settings.publicAddress?.origin : undefined;
   const totpKeyEnv = mapping.auth?.totp_key_env;
-  const signIn = { ...(publicOrigin === undefined ? {} : { publicOrigin }), ...(totpKeyEnv === undefined ? {} : { totpKeyEnv }) };
+  const signIn = { ...(publicOrigin === undefined ? {} : { publicOrigin }), ...(totpKeyEnv === undefined ? {} : { totpKeyEnv }), ...(mapping.links === undefined ? {} : { links: mapping.links }) };
+  const sources = mapping.sources.map((source) => ({ id: source.id, entityTypes: source.entities.map((entity) => entity.type) }));
   return {
-    deployment: { identityMode: configured, organization: signInFactsOf(mapping).organization, ...(configured === 'none' || Object.keys(signIn).length === 0 ? {} : { signIn }), database, audit: audit.sink, ...(terminal === undefined ? {} : { terminal }) },
+    deployment: { identityMode: configured, organization: signInFactsOf(mapping).organization, ...(configured === 'none' || Object.keys(signIn).length === 0 ? {} : { signIn }), sources, database, audit: audit.sink, ...(terminal === undefined ? {} : { terminal }) },
     close: () => audit.close(),
   };
 };

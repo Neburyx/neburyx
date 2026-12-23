@@ -10,6 +10,7 @@ import { createAppStore } from '../app-store.js';
 import { runMigrateCommand } from '../migrate/command.js';
 import { runCli } from '../testing/cli.js';
 import { authBlockOf } from '../testing/sign-in-mapping.js';
+import { baseSource } from '../testing/mapping.js';
 import { rows } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { runExtensionCommand } from './extension-command.js';
@@ -50,7 +51,7 @@ async function startedAs(mode: IdentityMode): Promise<TestDatabase> {
   return database;
 }
 
-async function run(database: TestDatabase, mode: IdentityMode, command: ExtensionCommand['run']) {
+async function run(database: TestDatabase, mode: IdentityMode, command: ExtensionCommand['run'], file = mappingFile(mode)) {
   let out = '';
   let err = '';
   const io = { stdout: { write: (text: string) => (out += text) }, stderr: { write: (text: string) => (err += text) } };
@@ -58,7 +59,7 @@ async function run(database: TestDatabase, mode: IdentityMode, command: Extensio
     load: () => Promise.resolve({ name: 'test', routeGroups: [], commands: [{ name: 'hello', usage: 'x', needsDeployment: true, run: command }] }),
     loadIdentity: () => Promise.resolve({ name: 'identity', routeGroups: [] }),
   };
-  const code = await runExtensionCommand(['hello'], { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: mappingFile(mode) }, io, loader);
+  const code = await runExtensionCommand(['hello'], { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file }, io, loader);
   return { code, out, err };
 }
 
@@ -99,8 +100,21 @@ describe('a command against an installation', () => {
       return changing('COMMIT')(args, env, io, deployment);
     });
     expect([result.code, result.err]).toEqual([0, '']);
-    expect(seen).toEqual({ mode: 'sso', organization: 'Example Organization', terminal: undefined, members: ['audit', 'database', 'identityMode', 'organization'] });
+    expect(seen).toEqual({ mode: 'sso', organization: 'Example Organization', terminal: undefined, members: ['audit', 'database', 'identityMode', 'organization', 'sources'] });
     expect(await changes(database)).toEqual({ users: [{ subject: 'synthetic' }], events: [{ action: 'export.create' }] });
+  });
+
+  it('is given what a signed link needs: the public origin, the links settings and each source with its entity types', async () => {
+    const database = await startedAs('sso');
+    let seen: unknown;
+    const file = join(folder, 'links.yaml');
+    writeFileSync(file, JSON.stringify({ auth: authBlockOf('sso'), server: { public_url: 'https://nbx.example' }, links: { secret_env: 'LINK_SECRET' }, sources: [baseSource()] }));
+    const result = await run(database, 'sso', (_args, _env, _io, deployment) => {
+      seen = { signIn: deployment?.signIn, sources: deployment?.sources };
+      return Promise.resolve(0);
+    }, file);
+    expect([result.code, result.err]).toEqual([0, '']);
+    expect(seen).toEqual({ signIn: { publicOrigin: 'https://nbx.example', links: { secretEnv: 'LINK_SECRET' } }, sources: [{ id: 'demo', entityTypes: ['node_a', 'node_b'] }] });
   });
 
   it('keeps neither the change nor the event when the command rolls back', async () => {

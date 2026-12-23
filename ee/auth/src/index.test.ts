@@ -14,13 +14,13 @@ const configure = async (given: { publicOrigin: string; session?: unknown; mode?
 };
 
 describe('the sign-in extension', () => {
-  it('adds no ordinary route and no AI or evidence member, its sign-in routes and the admin command', () => {
+  it('adds no ordinary route and no AI or evidence member, its sign-in routes and the host commands', () => {
     const extension = createIdentityExtension();
 
     expect(extension.routeGroups).toEqual([]);
     expect(extension.signInRoutes?.map((route) => [route.method, route.url, route.permission, route.withoutRole])).toEqual([['POST', '/v1/auth/logout', 'principal', true], ['POST', '/v1/auth/local/links/redeem', 'public', undefined], ['POST', '/v1/auth/local/login', 'public', undefined], ['POST', '/v1/auth/local/mfa', 'public', undefined], ['POST', '/v1/me/password', 'principal', undefined], ['POST', '/v1/auth/links/verify', 'principal', undefined]]);
     for (const member of ['askClassifier', 'caseSummarizer', 'evidencePacks', 'aiAvailability'] as const) expect(extension[member]).toBeUndefined();
-    expect(extension.commands?.map((command) => [command.name, command.needsDeployment])).toEqual([['admin', true]]);
+    expect(extension.commands?.map((command) => [command.name, command.needsDeployment])).toEqual([['admin', true], ['link', true]]);
   });
 
   it('names nobody for a request with no session cookie, so none is taken for the local person', async () => {

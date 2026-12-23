@@ -81,6 +81,18 @@ The address is:
 /claims/entity/Kund%3Ain/Zo%C3%AB%2F42?expires=1893456000&signature=-hj3Lyme3v0j4HWU4FSLPX0xo2CsfkybBnr2O3GbMjk
 ```
 
+## Make a link on the host
+
+`neburyx link` prints one signed link, to check your setup or to hand a link to a person:
+
+```bash
+neburyx link <source> <entity-type> <stable-id> --case-ref <reference> --expires-in <hours>
+```
+
+The source and the entity type are the names of the mapping file. `--case-ref` is optional, and `--expires-in` is a whole number of hours from 1 to 8760, 24 when left out. The command prints the whole address on `server.public_url` and nothing else on standard output.
+
+It runs like the other host commands, with `DATABASE_URL`, `NEBURYX_CONFIG` and the variable that holds the secret, against a database that is migrated and on which the application has started once in the same sign-in mode. The application itself need not be running. It reads no source and does not check that the entity exists, and the link gives no access to anyone who does not have it.
+
 ## What the application answers
 
 Before anything is read, the application checks the link. An expired link says that it has expired; a link that was changed, copied in part or signed with another secret says that it is not valid. Neither names what the link pointed to. Only a genuine link is ever called expired. A link with no signature and no expiry opens as before, unless `require_signature` is `true`. An address with the shape of a link that cannot be read, such as one with a parameter twice, says that it is not valid where people sign in.

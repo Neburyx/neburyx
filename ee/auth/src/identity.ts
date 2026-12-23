@@ -11,6 +11,7 @@ import { breakGlassStartProblems } from './break-glass/start-check.js';
 import { countBreakGlassFailure } from './break-glass/alert.js';
 import { createAllowlist } from './break-glass/allowlist.js';
 import { readLinkSecret } from './links/signed-link.js';
+import { createLinkCommand } from './links/link-command.js';
 import { linkVerifyRoute } from './links/verify-route.js';
 import { heedingUnlock } from './break-glass/unlock-mark.js';
 import { openPool } from './database.js';
@@ -161,7 +162,7 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
     name: 'identity',
     routeGroups: [],
     signInRoutes,
-    commands: [createAdminCommand([inviteSubcommand, recoveryLinkSubcommand, ...accountSubcommands(), breakGlassSubcommand])],
+    commands: [createAdminCommand([inviteSubcommand, recoveryLinkSubcommand, ...accountSubcommands(), breakGlassSubcommand]), createLinkCommand()],
     migrationsDirectory: MIGRATIONS_DIRECTORY,
     attachLogger: (given) => {
       logger = given;

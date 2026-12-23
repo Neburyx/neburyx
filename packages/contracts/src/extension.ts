@@ -594,7 +594,9 @@ export interface ExtensionCommandDeployment {
   readonly identityMode: IdentityMode;
   readonly organization: string | null;
   /** The settings of sign-in a command needs; absent where no mode is set, and each part absent when the configuration does not give it or it is not allowed. */
-  readonly signIn?: { readonly publicOrigin?: string; readonly totpKeyEnv?: string };
+  readonly signIn?: { readonly publicOrigin?: string; readonly totpKeyEnv?: string; readonly links?: LinkSettings };
+  /** The sources the mapping names, each with the names of its entity types. */
+  readonly sources: readonly { readonly id: string; readonly entityTypes: readonly string[] }[];
   readonly database: StoreContext;
   /** Resolves only once the row is committed; with `options.transaction` it is inserted through the command's transaction and commits or rolls back with it. */
   readonly audit: AuditSink;

@@ -1,4 +1,4 @@
-import { canCarryInPath, LINK_SOURCE_ID, MAX_CASE_REF_LENGTH, MAX_LINK_ADDRESS_LENGTH, MAX_LINK_EXPIRES_LENGTH, MAX_LINK_SIGNATURE_LENGTH, MAX_STABLE_ID_LENGTH, pathSegmentOf, valueOfPathSegment } from '@neburyx/contracts';
+import { canCarryInPath, linkPathOf, LINK_SOURCE_ID, MAX_CASE_REF_LENGTH, MAX_LINK_ADDRESS_LENGTH, MAX_LINK_EXPIRES_LENGTH, MAX_LINK_SIGNATURE_LENGTH, MAX_STABLE_ID_LENGTH, valueOfPathSegment } from '@neburyx/contracts';
 
 export interface DeepLink {
   readonly sourceId: string;
@@ -27,7 +27,6 @@ export const DEEP_LINK_ROUTE = ':sourceId/entity/:entityType/:stableId';
 const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const PATH = /^\/([^/?#]+)\/entity\/([^/?#]+)\/([^/?#]+)(?:\?([^#]*))?$/;
 export const characters = (value: string): number => [...value].length;
-const encoded = (value: string): string => encodeURIComponent(pathSegmentOf(value));
 const MALFORMED: ReadLink = { ok: false, reason: 'malformed' };
 const FOREIGN: ReadLink = { ok: false, reason: 'foreign' };
 
@@ -103,12 +102,5 @@ export function readDeepLink(text: string, origin: string): ReadLink {
   return { ok: true, link: { sourceId, entityType, stableId, ...parameters } };
 }
 
-/** The path of a link, made with the shared path-segment pair and one percent-encoding. */
-export function deepLinkPath(link: DeepLink): string {
-  const pairs = PARAMETERS.flatMap(([name]) => {
-    const value = link[name];
-    return value === undefined ? [] : [`${name}=${encodeURIComponent(value)}`];
-  });
-  const query = pairs.length === 0 ? '' : `?${pairs.join('&')}`;
-  return `/${link.sourceId}/${DEEP_LINK_ENTITY_SEGMENT}/${encoded(link.entityType)}/${encoded(link.stableId)}${query}`;
-}
+/** The path of a link, as the host command writes it too. */
+export const deepLinkPath: (link: DeepLink) => string = linkPathOf;
