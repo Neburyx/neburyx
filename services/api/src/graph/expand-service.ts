@@ -9,6 +9,7 @@ import { expandBranchesOf, undeclaredFilter, undeclaredRank, type ExpandDirectio
 import type { Gate, GatePage, GateRequest, SourceAllowlist } from '../gate/types.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import { RANKED_READ_MAX_NEIGHBORS } from '../mapping/budgets.js';
+import type { SourceModel } from '../mapping/model.js';
 import type { Principal } from '../seams/seams.js';
 import { expandWindowInstantsOf } from './expand-window.js';
 import type { RankedReadGuard, RankedReadPair } from './ranked-read-guard.js';
@@ -90,6 +91,11 @@ function distinct<T>(values: readonly T[], keyOf: (value: T) => string): T[] {
   });
 }
 
+function usesMasked(source: SourceModel, neighborType: string, { filters, rank }: Pick<ExpandServiceRequest, 'filters' | 'rank'>): boolean {
+  const pii = source.entities.find((entity) => entity.type === neighborType)?.pii ?? [];
+  return [...(filters ?? []), ...(rank === undefined ? [] : [rank])].some((used) => used.on === 'neighbor' && pii.includes(used.property));
+}
+
 export function createExpandService(deps: { readonly gate: Gate; readonly access: SourceAccess; readonly entities: EntityReader; readonly rankedReads: RankedReadGuard; readonly now?: () => Date }): ExpandService {
   const now = deps.now ?? (() => new Date());
   return {
@@ -126,8 +132,10 @@ export function createExpandService(deps: { readonly gate: Gate; readonly access
           ...(cursor === undefined ? {} : { cursor }),
         };
       });
+      // a filter or a ranking by a masked property is refused by the gate, so no degree is read for one
+      const masked = request.mask && reading.some((plan) => usesMasked(source, plan.neighborType, request));
       // a ranking matches every relationship of the types it reads before it cuts, on every page, so it is decided before any ranking statement runs, from the degree read through the gate
-      if (request.rank !== undefined) {
+      if (request.rank !== undefined && !masked) {
         const pairs = distinct<RankedReadPair>(
           reading.flatMap((plan) => expandBranchesOf(allowlist, request.entityType, plan.neighborType, plan.relTypes, request.direction).map((branch): RankedReadPair => ({ relationshipType: branch.type, direction: branch.direction }))),
           (pair) => `${pair.relationshipType}:${pair.direction}`,
