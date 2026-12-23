@@ -189,7 +189,7 @@ export function createTemplateRunService(deps: { readonly gate: Gate; readonly m
       // a page above the source's `max_page` is refused by the run's own gate call before anything is read, so the estimate is not read first
       const aboveMaxPage = requested !== undefined && requested > source.budgets.maxPage;
       const limit = request.continue === true && !aboveMaxPage ? continueLimitOf(requested, source) : asked;
-      const gateRequest: GateRequest = { traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, templateId: resolved.templateId, params, limit, mask: request.mask, ...(request.signal === undefined ? {} : { signal: request.signal }) };
+      const gateRequest: GateRequest = { traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, templateId: resolved.templateId, params, limit, mask: request.mask, plannedFrom: view, ...(request.signal === undefined ? {} : { signal: request.signal }) };
       // a hop count above what the template and the source allow is refused by the run's own gate call too, with nothing read for the estimate
       const hops = request.params['maxHops'];
       const aboveHopCap = resolved.templateId === LINKED_ENTITIES_ID && typeof hops === 'number' && hops > Math.min(LINKED_MAX_HOPS, source.budgets.maxHops);

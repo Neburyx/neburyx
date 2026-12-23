@@ -100,7 +100,7 @@ export function createExpandService(deps: { readonly gate: Gate; readonly access
   const now = deps.now ?? (() => new Date());
   return {
     async expand(request) {
-      const { view } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: expandNeighborsTemplate.auditAction, rate: 'count' });
+      const { view, maskSensitive } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: expandNeighborsTemplate.auditAction, rate: 'count' });
       const { source, allowlist } = view;
       if (!allowlist.entityLabels.has(request.entityType)) throw new AppError('INVALID_REQUEST');
       if (request.neighborTypes.length === 0 || new Set(request.neighborTypes).size !== request.neighborTypes.length) throw new AppError('INVALID_REQUEST');
@@ -128,19 +128,20 @@ export function createExpandService(deps: { readonly gate: Gate; readonly access
           params: { entityType: request.entityType, stableId: request.stableId, neighborType: plan.neighborType, ...(plan.relTypes === undefined ? {} : { relTypes: plan.relTypes }), direction: request.direction, sort: 'observed', ...(request.filters === undefined ? {} : { filters: request.filters }), ...(request.rank === undefined ? {} : { rank: request.rank }), ...windowFor(plan) },
           limit,
           mask: request.mask,
+          plannedFrom: view,
           ...(request.signal === undefined ? {} : { signal: request.signal }),
           ...(cursor === undefined ? {} : { cursor }),
         };
       });
       // a filter or a ranking by a masked property is refused by the gate, so no degree is read for one
-      const masked = request.mask && reading.some((plan) => usesMasked(source, plan.neighborType, request));
+      const masked = (request.mask || maskSensitive) && reading.some((plan) => usesMasked(source, plan.neighborType, request));
       // a ranking matches every relationship of the types it reads before it cuts, on every page, so it is decided before any ranking statement runs, from the degree read through the gate
       if (request.rank !== undefined && !masked) {
         const pairs = distinct<RankedReadPair>(
           reading.flatMap((plan) => expandBranchesOf(allowlist, request.entityType, plan.neighborType, plan.relTypes, request.direction).map((branch): RankedReadPair => ({ relationshipType: branch.type, direction: branch.direction }))),
           (pair) => `${pair.relationshipType}:${pair.direction}`,
         );
-        await deps.rankedReads.check({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, entityType: request.entityType, stableId: request.stableId, mask: request.mask, pairs, maxNeighbors: source.budgets.rankedReadMaxNeighbors ?? RANKED_READ_MAX_NEIGHBORS, cap: source.budgets.heavyOpThreshold, ...(request.signal === undefined ? {} : { signal: request.signal }) });
+        await deps.rankedReads.check({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, entityType: request.entityType, stableId: request.stableId, mask: request.mask, pairs, maxNeighbors: source.budgets.rankedReadMaxNeighbors ?? RANKED_READ_MAX_NEIGHBORS, cap: source.budgets.heavyOpThreshold, plannedFrom: view, ...(request.signal === undefined ? {} : { signal: request.signal }) });
       }
       let pages: readonly GatePage[];
       try {
@@ -174,6 +175,7 @@ export function createExpandService(deps: { readonly gate: Gate; readonly access
             params: { entityType: request.entityType, stableId: request.stableId, neighborType: plan.neighborType, ...(plan.relTypes === undefined ? {} : { relTypes: plan.relTypes }), direction: request.direction, ...(request.filters === undefined ? {} : { filters: request.filters }), ...windowFor(plan) },
             limit: 1,
             mask: request.mask,
+            plannedFrom: view,
             ...(request.signal === undefined ? {} : { signal: request.signal }),
           });
           const read = answer.items[0] as Partial<ExpandCountItem> | undefined;
@@ -185,6 +187,8 @@ export function createExpandService(deps: { readonly gate: Gate; readonly access
           if (!(error instanceof AppError)) throw error;
           // a count read whose event could not be stored is no ordinary count failure: the page already read is refused with it
           if (error.code === 'AUDIT_UNAVAILABLE') throw error;
+          // nor is a change of access: the request was planned from a view the person no longer has
+          if (error.code === 'CONFLICT') throw error;
           countWarnings.push(request.filters === undefined ? `The relationships to ${plan.neighborType} in the window could not be counted.` : `The relationships to ${plan.neighborType} that match the filters could not be counted.`);
         }
       }

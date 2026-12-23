@@ -7793,6 +7793,16 @@
               }
             }
           },
+          "409": {
+            "description": "CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "415": {
             "description": "The body is not JSON",
             "content": {
@@ -8837,7 +8847,7 @@
             }
           },
           "409": {
-            "description": "The idempotency key was used with another request, the first call is still running, or the policy changed since the first call",
+            "description": "The idempotency key was used with another request, the first call is still running, or the policy changed since the first call. Or CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
             "content": {
               "application/json": {
                 "schema": {
@@ -9014,7 +9024,7 @@
             }
           },
           "409": {
-            "description": "The idempotency key was used with another request, the first call is still running, or the policy changed since the first call",
+            "description": "The idempotency key was used with another request, the first call is still running, or the policy changed since the first call. Or CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
             "content": {
               "application/json": {
                 "schema": {
@@ -9271,7 +9281,7 @@
             }
           },
           "409": {
-            "description": "The idempotency key was used with another request, the first call is still running, or the policy changed since the first call",
+            "description": "The idempotency key was used with another request, the first call is still running, or the policy changed since the first call. Or CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
             "content": {
               "application/json": {
                 "schema": {
@@ -9536,6 +9546,16 @@
           },
           "404": {
             "description": "An end is not in the source, or the source is not configured or may not be read (one answer for all)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
             "content": {
               "application/json": {
                 "schema": {
@@ -9820,7 +9840,7 @@
             }
           },
           "409": {
-            "description": "A cursor is altered, expired or for another request (CURSOR_INVALIDATED)",
+            "description": "A cursor is altered, expired or for another request (CURSOR_INVALIDATED). Or CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
             "content": {
               "application/json": {
                 "schema": {

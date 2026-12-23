@@ -57,6 +57,7 @@ export function createPathsService(deps: { readonly gate: Gate; readonly access:
         params,
         limit: request.continue === true && !beyondBounds ? continueLimit : request.limit,
         mask: request.mask,
+        plannedFrom: view,
         ...(request.signal === undefined ? {} : { signal: request.signal }),
       };
       let estimate: Count | undefined;

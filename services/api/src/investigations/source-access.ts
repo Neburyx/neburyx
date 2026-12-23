@@ -35,8 +35,8 @@ interface ListAccess {
 export interface SourceAccess {
   /** Answers the version of the decision that allowed it. */
   require(call: SourceAccessCall): Promise<string>;
-  /** `require`, and with it the source as that same decision leaves it, which a service builds its requests from. */
-  requireView(call: SourceAccessCall): Promise<{ readonly policyVersion: string; readonly view: SourceView }>;
+  /** `require`, and with it the source as that same decision leaves it, which a service builds its requests from, and whether that decision masks personal data whatever the request asks. */
+  requireView(call: SourceAccessCall): Promise<{ readonly policyVersion: string; readonly view: SourceView; readonly maskSensitive: boolean }>;
   /** Records a denied read and throws `NOT_FOUND`, for a request that names a type the person may not see: it answers as a record that is not there. */
   refuseHidden(call: SourceAccessCall): Promise<never>;
   /** Counts one request of the person on the source against its rate, or throws `RATE_LIMITED`. Asked after `require`, so a source the person may not read never answers it. */
@@ -77,12 +77,12 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     throw new AppError('NOT_FOUND');
   }
 
-  async function requireView(call: SourceAccessCall): Promise<{ readonly policyVersion: string; readonly view: SourceView }> {
+  async function requireView(call: SourceAccessCall): Promise<{ readonly policyVersion: string; readonly view: SourceView; readonly maskSensitive: boolean }> {
     const source = deps.mapping.sources.find((candidate) => candidate.id === call.sourceId);
     const decision = source === undefined ? undefined : await sourceDecisionOf(deps.seams.policy, { principal: call.principal, sourceId: call.sourceId }, deps.declaredTypesOf);
     if (source === undefined || decision?.allowed !== true) return refuse(call, source !== undefined);
     if (call.rate === 'count') admit(call);
-    return { policyVersion: decision.policyVersion, view: sourceViewOf(source, restrictionOf(decision)) };
+    return { policyVersion: decision.policyVersion, view: sourceViewOf(source, restrictionOf(decision)), maskSensitive: decision.maskSensitive };
   }
 
   return {

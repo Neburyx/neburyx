@@ -289,7 +289,7 @@ describe('a cached preview and the decision it was read under', () => {
     await app.close();
   });
 
-  it('serves no kept answer to a view that restricts a type, even when the next decision the request asks for does not', async () => {
+  it('serves no kept answer to a view that restricts a type, even when the next decision the request asks for does not: the request is refused as changed, with no read', async () => {
     const roles = createRolePolicy();
     let restrictIn = 0;
     const changing: PolicyProvider = {
@@ -305,10 +305,10 @@ describe('a cached preview and the decision it was read under', () => {
     expect(await preview()).toBe(200);
     expect(await preview()).toBe(200);
     expect(reads()).toBe(1);
-    // the request's first decision is the masking floor's, which shows nothing; the second is the one the preview is read under
+    // the request's first decision is the masking floor's, which shows nothing; the second is the one the preview is planned under
     restrictIn = 2;
-    expect(await preview()).toBe(200);
-    expect(reads()).toBe(2);
+    expect(await preview()).toBe(409);
+    expect(reads()).toBe(1);
     await app.close();
   });
 

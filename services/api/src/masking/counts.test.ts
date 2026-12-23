@@ -1,6 +1,8 @@
+import { communityDecision } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
+import type { Seams } from '../seams/seams.js';
 import { maskingPolicy } from '../testing/masking-policy.js';
-import { hiddenMapping } from '../testing/hidden-types-fixtures.js';
+import { hiddenMapping, restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { postSearch, startSearchApp } from '../testing/search-app.js';
 
 /** `holder` and `alias` are personal data; `code` and `batch` are not. */
@@ -16,8 +18,11 @@ const mapping = hiddenMapping({
   demo_case: undefined,
 });
 
-async function rig(masked: boolean) {
-  const app = await startSearchApp({ mapping, rows: [], ...(masked ? { policy: maskingPolicy() } : {}) });
+/** Masks by the decision on the source alone: nothing about the person says so, so the request's own flag stays off. */
+const masksSource: Seams['policy'] = { ...restrictingPolicy({}), decideSource: () => Promise.resolve({ ...communityDecision(), maskSensitive: true }) };
+
+async function rig(masked: boolean | Seams['policy']) {
+  const app = await startSearchApp({ mapping, rows: [], ...(masked === false ? {} : { policy: masked === true ? maskingPolicy() : masked }) });
   const data = () => app.executor.calls.filter((call) => call.templateId !== 'schema-indexes');
   const asked = (templateId: string): string => JSON.stringify(data().filter((call) => call.templateId === templateId).map((call) => [call.cypher, call.parameters]));
   return { ...app, data, asked };
@@ -54,5 +59,13 @@ describe('the counts of a person the policy masks', () => {
     await free.app.inject({ method: 'POST', url: '/v1/graph/expand', payload });
     expect(free.data().length).toBeGreaterThan(0);
     await Promise.all([masked.app.close(), free.app.close()]);
+  });
+
+  it('refuses it too when only the decision on the source masks, with the request asking for no masking', async () => {
+    const masked = await rig(masksSource);
+    const response = await masked.app.inject({ method: 'POST', url: '/v1/graph/expand', payload: { sourceId: 'demo', ref: { entityType: 'item', stableId: 'i1' }, neighborTypes: ['person'], rank: { on: 'neighbor', property: 'holder', order: 'asc' }, mask: false } });
+    expect([response.statusCode, (response.json() as { error?: { code: string } }).error?.code]).toEqual([400, 'INVALID_REQUEST']);
+    expect(masked.data()).toEqual([]);
+    await masked.app.close();
   });
 });

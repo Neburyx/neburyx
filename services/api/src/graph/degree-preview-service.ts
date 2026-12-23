@@ -8,6 +8,7 @@ import { degreePairsOf, type DegreePair } from '../gate/templates/degree-pairs.j
 import type { Gate } from '../gate/types.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { SourceModel } from '../mapping/model.js';
+import { restrictionKeyOf, type Restriction } from '../mapping/narrow.js';
 import type { AuditSink, Principal } from '../seams/seams.js';
 import type { DegreeVerdicts } from '../source-test/usability.js';
 import type { CacheVersionOf, DegreeCache, DegreeCacheKey } from './degree-cache.js';
@@ -21,6 +22,8 @@ interface DegreePreviewRequest {
   readonly entityType: string;
   readonly stableId: string;
   readonly mask: boolean;
+  /** The view a caller planned from: a decision that no longer answers as it did for it throws `CONFLICT`. */
+  readonly plannedFrom?: { readonly restriction?: Restriction | undefined };
   /** Aborted when the client gives up the request. */
   readonly signal?: AbortSignal;
 }
@@ -73,6 +76,7 @@ export function createDegreePreviewService(deps: { readonly gate: Gate; readonly
   return {
     async preview(request) {
       const { view } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: degreePreviewBoundedTemplate.auditAction, rate: 'count' });
+      if (request.plannedFrom !== undefined && restrictionKeyOf(request.plannedFrom.restriction) !== restrictionKeyOf(view.restriction)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
       const { source } = view;
       if (!source.entities.some((entity) => entity.type === request.entityType)) throw new AppError('NOT_FOUND');
       const pairs = degreePairsOf(source.relationships, request.entityType);
@@ -86,7 +90,7 @@ export function createDegreePreviewService(deps: { readonly gate: Gate; readonly
         await recordHit(deps.cache, request, pairs.length === 0 ? entityLoadTemplate.auditAction : degreePreviewBoundedTemplate.auditAction);
         return held;
       }
-      const answered = pairs.length === 0 ? await emptyPreview(deps.entities, request, source.budgets.defaultPage, source.budgets.heavyOpThreshold) : await countedPreview(deps, request, source, pairs, view.allowlist.hidden !== undefined);
+      const answered = pairs.length === 0 ? await emptyPreview(deps.entities, request, source.budgets.defaultPage, source.budgets.heavyOpThreshold) : await countedPreview(deps, { ...request, plannedFrom: view }, source, pairs, view.allowlist.hidden !== undefined);
       // an answer read under a verdict that has since changed is returned to its caller and not kept
       if (key !== undefined && deps.verdicts.revisionOf(request.sourceId) === revision) deps.cache?.store.set(key, answered);
       return answered;
@@ -124,6 +128,8 @@ async function readThroughGate(gate: Gate, request: DegreePreviewRequest, templa
       params: { entityType: request.entityType, stableId: request.stableId },
       limit: ONE_ROW,
       mask: request.mask,
+      // the count columns are one per pair of the view the pairs came from, so the gate refuses to count under another
+      ...(request.plannedFrom === undefined ? {} : { plannedFrom: request.plannedFrom }),
       ...(request.signal === undefined ? {} : { signal: request.signal }),
     });
     const [item] = page.items;

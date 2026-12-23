@@ -1,6 +1,7 @@
 import type { AuditSink, Count, DegreePreview, RankedReadOffer } from '@neburyx/contracts';
 import { recordDelivery } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
+import type { Restriction } from '../mapping/narrow.js';
 import type { Principal } from '../seams/seams.js';
 import type { DegreePreviewService } from './degree-preview-service.js';
 
@@ -41,21 +42,22 @@ export function rankedReadOffer(preview: DegreePreview, pairs: readonly RankedRe
 }
 
 export interface RankedReadGuard {
-  check(request: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string; readonly entityType: string; readonly stableId: string; readonly mask: boolean; readonly signal?: AbortSignal; readonly pairs: readonly RankedReadPair[]; readonly maxNeighbors: number; readonly cap: number }): Promise<void>;
+  check(request: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string; readonly entityType: string; readonly stableId: string; readonly mask: boolean; readonly signal?: AbortSignal; readonly pairs: readonly RankedReadPair[]; readonly maxNeighbors: number; readonly cap: number; readonly plannedFrom?: { readonly restriction?: Restriction | undefined } }): Promise<void>;
 }
 
 /**
  * Reads the degree of the anchor through the gate (the preview service: its own read slot and audit event) before a ranking is read, and refuses the ranking with `QUERY_BUDGET_EXCEEDED` when it is over the bound. A degree read
- * that fails (not found, refused, out of time, or any other source failure) leaves the ranking to run under the source's read budget; a cancel, a rate limit and a read whose event cannot be stored end the request.
+ * that fails (not found, refused, out of time, or any other source failure) leaves the ranking to run under the source's read budget; a cancel, a rate limit, a read whose event cannot be stored and a change of the person's access
+ * end the request.
  */
 export function createRankedReadGuard(deps: { readonly degrees: DegreePreviewService; readonly audit: AuditSink; readonly logger: { warn(fields: object, message: string): void } }): RankedReadGuard {
   return {
     async check(request) {
       let preview: DegreePreview;
       try {
-        preview = await deps.degrees.preview({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, entityType: request.entityType, stableId: request.stableId, mask: request.mask, ...(request.signal === undefined ? {} : { signal: request.signal }) });
+        preview = await deps.degrees.preview({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, entityType: request.entityType, stableId: request.stableId, mask: request.mask, ...(request.signal === undefined ? {} : { signal: request.signal }), ...(request.plannedFrom === undefined ? {} : { plannedFrom: request.plannedFrom }) });
       } catch (error) {
-        if (!(error instanceof AppError) || error.code === 'AUDIT_UNAVAILABLE' || error.code === 'RATE_LIMITED') throw error;
+        if (!(error instanceof AppError) || error.code === 'AUDIT_UNAVAILABLE' || error.code === 'RATE_LIMITED' || error.code === 'CONFLICT') throw error;
         return;
       }
       const offer = rankedReadOffer(preview, request.pairs, request.maxNeighbors, request.cap);

@@ -3,6 +3,8 @@ import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { DEGREE_PREVIEW_CHEAP_ID } from '../gate/templates/degree-preview.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
+import type { PolicyProvider } from '../seams/seams.js';
+import { maskingPolicy } from '../testing/masking-policy.js';
 import { startSearchApp } from '../testing/search-app.js';
 
 const mapping = hiddenMapping({
@@ -130,8 +132,8 @@ interface Preview {
   readonly byNeighborType: readonly (Counted & { readonly entityType: string })[];
 }
 
-async function previewOfCounts(hidden: Hidden, of: (cap: number) => number, options: { readonly mask?: boolean } = {}) {
-  const app = await startSearchApp({ mapping, declaredTypesOf: DECLARED, policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }), respond: counting(of), appOptions: { degreeVerdicts: ALL_CHEAP } });
+async function previewOfCounts(hidden: Hidden, of: (cap: number) => number, options: { readonly mask?: boolean; readonly policy?: PolicyProvider } = {}) {
+  const app = await startSearchApp({ mapping, declaredTypesOf: DECLARED, policy: options.policy ?? restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }), respond: counting(of), appOptions: { degreeVerdicts: ALL_CHEAP } });
   const response = await app.app.inject({ method: 'POST', url: '/v1/graph/preview-expansion', payload: { sourceId: 'demo', ref: { entityType: 'person', stableId: 'p1' }, ...(options.mask === true ? { mask: true } : {}) } });
   await app.app.close();
   expect(response.statusCode, response.body).toBe(200);
@@ -144,6 +146,10 @@ const HIDDEN: readonly Hidden[] = [{ entityTypes: ['vault'] }, { relationshipTyp
 describe('the form and the quality of the counts of a person a type is hidden from', () => {
   it.each([false, true])('runs the cheap form for a person nothing is hidden from, where a check found it cheap (masked: %s)', async (mask) => {
     expect((await previewOfCounts({}, () => 7, { mask })).templates).toEqual(['degree-preview-cheap']);
+  });
+
+  it('runs it too for a person the policy masks and nothing is hidden from', async () => {
+    expect((await previewOfCounts({}, () => 7, { policy: maskingPolicy() })).templates).toEqual(['degree-preview-cheap']);
   });
 
   it.each(HIDDEN)('runs the bounded form whatever a check found, masked or not (%o)', async (hidden) => {

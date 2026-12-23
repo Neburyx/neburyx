@@ -9,7 +9,7 @@ import { createSearchService } from './search-service.js';
 import { sourceViewOf } from '../gate/source-view.js';
 import { firstSource } from '../testing/mapping.js';
 
-const access = { require: () => Promise.resolve('none'), requireView: () => Promise.resolve({ policyVersion: 'none', view: sourceViewOf(firstSource(mapping), undefined) }), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: (call: { readonly sourceIds: readonly string[] }) => Promise.resolve([...call.sourceIds]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') };
+const access = { require: () => Promise.resolve('none'), requireView: () => Promise.resolve({ policyVersion: 'none', view: sourceViewOf(firstSource(mapping), undefined), maskSensitive: false }), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: (call: { readonly sourceIds: readonly string[] }) => Promise.resolve([...call.sourceIds]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') };
 const EMPTY_PAGE: GatePage = { items: [{ nodes: [], edges: [], dropped: {}, warnings: [] }], hasMore: false };
 const mapping = searchMappingOf();
 const call = { traceId: 'tr-1', principal: LOCAL_PRINCIPAL, sourceId: 'demo', text: 'needle', mask: false };
