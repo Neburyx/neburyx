@@ -21,6 +21,8 @@ function noticeOf(step: Step): NoticeText | undefined {
       return NOTICES.nothingToSend;
     case 'running':
       return NOTICES.running;
+    case 'not-allowed':
+      return NOTICES.notAllowed;
     case 'not-recorded':
       return NOTICES.notRecorded;
     case 'expired':
@@ -35,7 +37,7 @@ function noticeOf(step: Step): NoticeText | undefined {
 }
 
 /** The states that show only the notice: there is no payload to show or the request is over. */
-const BARE: ReadonlySet<Step['kind']> = new Set(['prepare-failed', 'running', 'not-recorded', 'expired', 'used', 'changed']);
+const BARE: ReadonlySet<Step['kind']> = new Set(['prepare-failed', 'running', 'not-recorded', 'expired', 'used', 'changed', 'not-allowed']);
 
 function DestinationLine({ destination }: { readonly destination: LookupDestination | { readonly label: string; readonly host: string } }) {
   return (
@@ -51,12 +53,15 @@ interface Props {
   readonly client: ApiClient;
   readonly request: DialogOpening;
   readonly destinations: readonly LookupDestination[];
+  /** Whether the person may still look up, as their record says. */
+  readonly allowed?: boolean;
+  readonly reread?: () => void;
   readonly finish: (panel: PanelState | undefined) => void;
   readonly now?: () => number;
 }
 
-export function LookupDialog({ client, request, destinations, finish, now = Date.now }: Props) {
-  const flow = useLookupFlow({ client, request, destinations, finish, now });
+export function LookupDialog({ client, request, destinations, allowed = true, reread = () => undefined, finish, now = Date.now }: Props) {
+  const flow = useLookupFlow({ client, request, destinations, allowed, reread, finish, now });
   const { step, chosen } = flow;
   const dialog = useRef<HTMLDivElement>(null);
   const headingId = useId();
@@ -119,7 +124,7 @@ export function LookupDialog({ client, request, destinations, finish, now = Date
   const showsTable = !bare && (prepared !== undefined || names.length > 0);
   const someNotSent = step.kind === 'ready' && rows.some((row) => row.value === undefined);
   const lead = step.kind === 'preparing' ? LOOKUP_COPY.reading : sending ? LOOKUP_COPY.sendingLine : bare ? '' : LOOKUP_COPY.introRest;
-  const closeLabel = step.kind === 'running' || step.kind === 'not-recorded' || step.kind === 'expired' || step.kind === 'used' || step.kind === 'changed' ? LOOKUP_COPY.close : LOOKUP_COPY.cancel;
+  const closeLabel = step.kind === 'running' || step.kind === 'not-recorded' || step.kind === 'expired' || step.kind === 'used' || step.kind === 'changed' || step.kind === 'not-allowed' ? LOOKUP_COPY.close : LOOKUP_COPY.cancel;
   const elapsed = sending ? Math.max(0, Math.floor((now() - step.startedAt) / 1000)) : 0;
   void tick;
   const retries = step.kind === 'prepare-failed' ? LOOKUP_COPY.tryAgain : step.kind === 'expired' || step.kind === 'used' || step.kind === 'changed' ? LOOKUP_COPY.prepareAgain : undefined;

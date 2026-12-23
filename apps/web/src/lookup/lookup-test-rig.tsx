@@ -3,6 +3,7 @@ import { ACCESS_DENIED_ENTRIES, CONFLICT_ENTRIES, ERROR_TABLE, errorResponseSche
 import { vi } from 'vitest';
 import { isServerFailure, type ApiFailure, type ApiResult } from '../api/client.js';
 import { fakeClient } from '../api/fake-client.js';
+import { createStore } from '../state/store.js';
 import { LookupDialog } from './lookup-dialog.js';
 import { found, prepared, REGISTRY } from './lookup-fixtures.js';
 import type { PanelState } from './lookup-flow.js';
@@ -83,6 +84,11 @@ export function renderDialog(destinations: readonly LookupDestination[], behavio
   const finished = vi.fn<(panel: PanelState | undefined) => void>();
   const rendered = render(<LookupDialog client={made.client} request={over.request ?? REQUEST} destinations={destinations} finish={finished} {...(over.now === undefined ? {} : { now: over.now })} />);
   return { ...made, finished, ...rendered };
+}
+
+/** A person's right to look up, which a test can take away. */
+export function accessOf(allowed = true) {
+  return { allowed: createStore(allowed), reread: vi.fn<() => void>() };
 }
 
 export const deferred = <T,>() => {

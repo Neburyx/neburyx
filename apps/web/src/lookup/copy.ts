@@ -2,6 +2,8 @@ export const LOOKUP_COPY = {
   menuItem: 'Look up outside…',
   notSetUpTag: 'Not set up',
   notSetUpReason: 'No destination is set up. An operator can add one.',
+  viewerTag: 'not for Viewers',
+  viewerReason: 'Viewers can explore, but cannot look up outside.',
   title: 'Look this up outside?',
   close: 'Close',
   introRest: 'Check what leaves before you confirm. Nothing is sent until you do.',
@@ -43,6 +45,7 @@ export const NOTICES = {
   nothingToSend: { title: 'No field can be sent', text: 'None of the fields this destination takes is available for this entity, so there is nothing to look up.', tone: 'plain' },
   used: { title: 'This approval can no longer be used', text: 'A new lookup needs a new approval. Prepare it again to see what would be sent now.', tone: 'plain' },
   changed: { title: 'What would be sent has changed', text: 'It changed since this dialog opened, so nothing was sent. Prepare the lookup again to see the current fields.', tone: 'plain' },
+  notAllowed: { title: 'Viewers cannot look up outside', text: 'Your role is Viewer. Viewers can explore, but cannot look up outside. Nothing was sent.', tone: 'plain' },
   running: { title: 'A lookup is already running', text: 'Only one lookup runs at a time for you. Wait for it to finish, or cancel it, then try again.', tone: 'plain' },
 } as const satisfies Record<string, NoticeText>;
 

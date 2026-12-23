@@ -9,7 +9,7 @@ import { LookupHost } from './lookup-host.js';
 import { bindLookupLifetime } from './lookup-lifetime.js';
 import type { PanelState } from './lookup-flow.js';
 import { createLookupStore } from './lookup-store.js';
-import { deferred, refusal } from './lookup-test-rig.js';
+import { accessOf, deferred, refusal } from './lookup-test-rig.js';
 import { ClientStateProvider } from '../state/context.js';
 
 /** The source of the investigation the harness shows. */
@@ -51,8 +51,9 @@ function setup() {
   const reads = vi.fn(async () => ({ ok: true as const, value: configured(REGISTRY) }));
   const client = fakeClient({ lookupDestinations: reads as never });
   const nav = navigation();
-  const stop = bindLookupLifetime(state, nav.api, client, store);
-  return { state, store, nav, reads, stop };
+  const access = accessOf();
+  const stop = bindLookupLifetime(state, nav.api, client, store, access);
+  return { state, store, nav, reads, stop, access };
 }
 
 describe('what a lookup holds, and where it is held', () => {
@@ -76,6 +77,47 @@ describe('what a lookup holds, and where it is held', () => {
     expect(store.panel.getState()).toBe(held);
     act(() => nav.to('/'));
     expect(store.panel.getState()).toBeUndefined();
+  });
+
+  it('drops the result when the person may no longer look up, and leaves the dialog to say why', () => {
+    const { store, access } = setup();
+    act(() => {
+      store.open({ investigationId: ID, sourceId: SOURCE, ref: { entityType: 'x', stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null });
+      store.showPanel(held);
+    });
+    act(() => access.allowed.setState(false));
+    expect(store.panel.getState()).toBeUndefined();
+    expect(store.dialog.getState()).toBeDefined();
+  });
+
+  it('shows no result that arrives after the role stopped allowing lookups, only that it was sent', async () => {
+    const state = shownState('open');
+    const store = createLookupStore();
+    const access = accessOf();
+    const answer = deferred<ApiResult<LookupSendResponse>>();
+    const client = fakeClient({
+      lookupDestinations: async () => ({ ok: true as const, value: configured(REGISTRY) }),
+      lookupPrepare: async () => ({ ok: true as const, value: prepared() }),
+      lookupSend: () => answer.promise,
+      lookupDeny: async () => ({ ok: true as const, value: { denied: true as const } }),
+    });
+    render(
+      <ClientStateProvider state={state}>
+        <LookupHost client={client} store={store} access={access} />
+      </ClientStateProvider>,
+    );
+    await act(async () => store.loadDestinations(client, SOURCE));
+    act(() => store.open({ investigationId: ID, sourceId: SOURCE, ref: { entityType: 'Registrant', stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null }));
+    const send = await screen.findByRole('button', { name: 'Send to lookup.example.test' });
+    await waitFor(() => expect(send.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(send);
+    await screen.findByRole('status');
+    act(() => access.allowed.setState(false));
+    expect(screen.getByRole('status')).toBeTruthy();
+    await act(async () => answer.resolve({ ok: true, value: found() }));
+    expect(store.dialog.getState()).toBeUndefined();
+    expect(store.panel.getState()?.outcome).toEqual({ kind: 'withheld', dispatched: found().dispatched });
+    expect(store.panel.getState()?.subject).toBeUndefined();
   });
 
   it('drops them when the watching stops', () => {
@@ -104,7 +146,7 @@ describe('what a lookup holds, and where it is held', () => {
         return () => (over = undefined);
       },
     });
-    const stop = bindLookupLifetime(state, navigation().api, client, store);
+    const stop = bindLookupLifetime(state, navigation().api, client, store, accessOf());
     await act(async () => undefined);
     act(() => store.showPanel(held));
     act(() => over?.());
@@ -127,7 +169,7 @@ describe('what a lookup holds, and where it is held', () => {
     });
     render(
       <ClientStateProvider state={state}>
-        <LookupHost client={client} store={store} />
+        <LookupHost client={client} store={store} access={accessOf()} />
       </ClientStateProvider>,
     );
     await act(async () => store.loadDestinations(client, SOURCE));
@@ -151,7 +193,7 @@ describe('what a lookup holds, and where it is held', () => {
     });
     render(
       <ClientStateProvider state={state}>
-        <LookupHost client={client} store={store} />
+        <LookupHost client={client} store={store} access={accessOf()} />
       </ClientStateProvider>,
     );
     const sourceId = state.investigation.getState().sourceId ?? '';
@@ -191,7 +233,7 @@ describe('what a lookup holds, and where it is held', () => {
     const store = createLookupStore();
     const answers = [{ ok: false as const, failure: { code: 'INTERNAL_ERROR' as const, message: 'x', retryable: true, traceId: 't' } }, { ok: true as const, value: configured(REGISTRY) }];
     const client = fakeClient({ lookupDestinations: (async () => answers.shift()) as never });
-    bindLookupLifetime(state, navigation().api, client, store);
+    bindLookupLifetime(state, navigation().api, client, store, accessOf());
     await act(async () => undefined);
     expect(store.destinations.getState().status).toBe('failed');
     await act(async () => state.forget(ID));
@@ -204,7 +246,7 @@ describe('what a lookup holds, and where it is held', () => {
     const store = createLookupStore();
     render(
       <ClientStateProvider state={state}>
-        <LookupHost client={fakeClient()} store={store} />
+        <LookupHost client={fakeClient()} store={store} access={accessOf()} />
       </ClientStateProvider>,
     );
     expect(screen.queryByRole('dialog')).toBeNull();

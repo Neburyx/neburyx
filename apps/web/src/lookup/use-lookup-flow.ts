@@ -1,6 +1,7 @@
 import type { LookupDestination, LookupPrepareResponse } from '@neburyx/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { isServerFailure, type ApiClient } from '../api/client.js';
+import type { LookupAccess } from './lookup-access.js';
 import { prepareFailure, sendFailure, type PanelState, type Step } from './lookup-flow.js';
 import type { DialogOpening } from './lookup-store.js';
 
@@ -8,6 +9,8 @@ interface Options {
   readonly client: ApiClient;
   readonly request: DialogOpening;
   readonly destinations: readonly LookupDestination[];
+  readonly allowed: boolean;
+  readonly reread: LookupAccess['reread'];
   /** The dialog is done: the panel of a lookup that left, or nothing. */
   readonly finish: (panel: PanelState | undefined) => void;
   readonly now?: () => number;
@@ -38,7 +41,7 @@ const ledgerOf = (client: ApiClient): Ledger => {
  * One lookup from the dialog's side. Every approval the server gives is tracked until it is known to be used up: sent, declined, or refused as used. Preparations run one at a time, so at most one is open,
  * and the newest choice is the only one that is shown. A denial that fails leaves the approval tracked, so the next retirement tries it again.
  */
-export function useLookupFlow({ client, request, destinations, finish, now = Date.now }: Options) {
+export function useLookupFlow({ client, request, destinations, allowed, reread, finish, now = Date.now }: Options) {
   const [chosenId, setChosenId] = useState(destinations[0]?.id ?? '');
   const [step, setStep] = useState<Step>({ kind: 'preparing' });
   const ledger = ledgerOf(client);
@@ -100,6 +103,18 @@ export function useLookupFlow({ client, request, destinations, finish, now = Dat
     return dispose;
     // the first preparation only: a later choice prepares through `choose`
   }, []);
+
+  // a role that no longer allows lookups ends this one: nothing more is prepared and what is held is declined. A request in flight is left to answer, which says whether it was sent
+  useEffect(() => {
+    if (allowed || step.kind === 'sending' || step.kind === 'not-allowed') return;
+    generation.current += 1;
+    setStep({ kind: 'not-allowed' });
+    enqueue(retire);
+  }, [allowed, step.kind]);
+
+  useEffect(() => {
+    if (step.kind === 'not-allowed' && allowed) reread();
+  }, [step.kind]);
 
   const choose = (id: string): void => {
     const next = destinations.find((destination) => destination.id === id);

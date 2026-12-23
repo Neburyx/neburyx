@@ -8,6 +8,7 @@ import { commandItem, show, withBuiltIns } from '../workspace/context-menu-kit.j
 import { configured, COMPANY, NOT_CONFIGURED, REGISTRY } from './lookup-fixtures.js';
 import { registerLookupMenu } from './lookup-menu.js';
 import { createLookupStore, destinationsFor } from './lookup-store.js';
+import { accessOf } from './lookup-test-rig.js';
 import type { LookupDestinationsResponse } from '@neburyx/contracts';
 
 afterEach(cleanup);
@@ -21,12 +22,12 @@ const TYPE = shownState('open').visibleGraph().nodes[0]?.ref.entityType ?? '';
 const takes = (response: LookupDestinationsResponse) => fakeClient({ lookupDestinations: async () => ({ ok: true, value: response }) });
 const labels = (): string[] => within(screen.getByRole('menu')).getAllByRole('menuitem').map((row) => row.querySelector('.menu-label')?.textContent ?? '');
 
-async function open(response: LookupDestinationsResponse | 'unread', surface: 'inspector' | 'canvas' = 'inspector') {
+async function open(response: LookupDestinationsResponse | 'unread', surface: 'inspector' | 'canvas' = 'inspector', access = accessOf()) {
   const store = createLookupStore();
   const registry = withBuiltIns();
   registry.register('node', { ...commandItem('open-source-marker', { group: 40, order: 30 }), label: 'Open source record' });
   const client = response === 'unread' ? fakeClient() : takes(response);
-  registerLookupMenu(registry, store, client);
+  registerLookupMenu(registry, store, client, access);
   if (response !== 'unread') await store.loadDestinations(client, SOURCE);
   const state = shownState('open');
   const subject = state.visibleGraph().nodes[0]?.ref;
@@ -66,6 +67,27 @@ describe('Look up outside… in the menus', () => {
     expect(store.dialog.getState()).toBeUndefined();
   });
 
+  it.each([
+    ['a destination takes the element', configured({ ...REGISTRY, entityTypes: [TYPE] })],
+    ['no destination is set up', NOT_CONFIGURED],
+  ])('is greyed for a Viewer with the reason, and choosing it asks for nothing, when %s', async (_name, response) => {
+    const { store } = await open(response, 'inspector', accessOf(false));
+    const row = screen.getByRole('menuitem', { name: /Look up outside…/ });
+    expect(row.getAttribute('aria-disabled')).toBe('true');
+    expect(row.textContent).toContain('not for Viewers');
+    expect(row.textContent).toContain('Viewers can explore, but cannot look up outside.');
+    await userEvent.setup().click(row);
+    expect(store.dialog.getState()).toBeUndefined();
+  });
+
+  it('greys an open menu when the person stops being allowed to look up', async () => {
+    const access = accessOf();
+    await open(configured({ ...REGISTRY, entityTypes: [TYPE] }), 'inspector', access);
+    expect(screen.getByRole('menuitem', { name: 'Look up outside…' }).getAttribute('aria-disabled')).toBeNull();
+    act(() => access.allowed.setState(false));
+    expect(screen.getByRole('menuitem', { name: /Look up outside…/ }).getAttribute('aria-disabled')).toBe('true');
+  });
+
   it('is hidden, not greyed, when destinations are set up and none takes the type of the element', async () => {
     await open(configured({ ...COMPANY, entityTypes: ['another-type'] }));
     expect(labels()).not.toContain('Look up outside…');
@@ -92,7 +114,7 @@ describe('Look up outside… in the menus', () => {
     const client = fakeClient({ lookupDestinations: async () => ({ ok: true, value: served }) });
     const store = createLookupStore();
     const registry = withBuiltIns();
-    registerLookupMenu(registry, store, client);
+    registerLookupMenu(registry, store, client, accessOf());
     await store.loadDestinations(client, SOURCE);
     const state = shownState('open');
     const subject = state.visibleGraph().nodes[0]?.ref;
@@ -193,7 +215,7 @@ describe('Look up outside… in the menus', () => {
     const client = fakeClient({ lookupDestinations: async () => (await gate, { ok: true as const, value: configured({ ...REGISTRY, entityTypes: [TYPE] }) }) });
     const store = createLookupStore();
     const registry = withBuiltIns();
-    registerLookupMenu(registry, store, client);
+    registerLookupMenu(registry, store, client, accessOf());
     const state = shownState('open');
     const subject = state.visibleGraph().nodes[0]?.ref;
     if (subject === undefined) throw new Error('the investigation shows no entity');
@@ -214,7 +236,7 @@ describe('Look up outside… in the menus', () => {
       const client = fakeClient({ lookupDestinations: reads as never });
       const store = createLookupStore(() => clock);
       const registry = withBuiltIns();
-      registerLookupMenu(registry, store, client);
+      registerLookupMenu(registry, store, client, accessOf());
       await store.loadDestinations(client, SOURCE);
       const state = shownState('open');
       const subject = state.visibleGraph().nodes[0]?.ref;

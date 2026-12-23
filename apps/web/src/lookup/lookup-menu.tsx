@@ -2,12 +2,14 @@ import type { MenuItemState, MenuRegistry } from '../workspace/menu-registry.js'
 import { elementKey, nodeRefOfKey } from '../state/keys.js';
 import { LOOKUP_COPY } from './copy.js';
 import type { ApiClient } from '../api/client.js';
+import { derived } from '../state/store.js';
+import type { LookupAccess } from './lookup-access.js';
 import { destinationsFor, type LookupStore } from './lookup-store.js';
 
 /** After the copy group of the node menu, which the frames separate from it. */
 const LOOKUP_GROUP = 50;
 
-export function registerLookupMenu(registry: MenuRegistry, store: LookupStore, client: ApiClient): () => void {
+export function registerLookupMenu(registry: MenuRegistry, store: LookupStore, client: ApiClient, access: LookupAccess): () => void {
   /** The newest start: a slower earlier one that finishes after it opens nothing. */
   let newest = 0;
   const refOf = (key: string | undefined) => (key === undefined ? undefined : nodeRefOfKey(key));
@@ -22,15 +24,15 @@ export function registerLookupMenu(registry: MenuRegistry, store: LookupStore, c
       const known = store.destinations.getState();
       const ref = refOf(context.key);
       if (known.status !== 'ready' || ref === undefined || known.sourceId !== context.state.investigation.getState().sourceId) return 'hidden';
-      if (!known.value.configured) return 'disabled';
-      return destinationsFor(known, ref.sourceId, ref.entityType).length > 0 ? 'enabled' : 'hidden';
+      if (known.value.configured && destinationsFor(known, ref.sourceId, ref.entityType).length === 0) return 'hidden';
+      return access.allowed.getState() && known.value.configured ? 'enabled' : 'disabled';
     },
-    watches: store.destinations,
+    watches: derived(() => [store.destinations.getState(), access.allowed.getState()], [store.destinations, access.allowed]),
     onMenuOpen: (context) => {
       const sourceId = context.state.investigation.getState().sourceId;
       if (sourceId !== null) void store.revalidateDestinations(client, sourceId);
     },
-    disabledNote: () => ({ tag: LOOKUP_COPY.notSetUpTag, reason: LOOKUP_COPY.notSetUpReason }),
+    disabledNote: () => (access.allowed.getState() ? { tag: LOOKUP_COPY.notSetUpTag, reason: LOOKUP_COPY.notSetUpReason } : { tag: LOOKUP_COPY.viewerTag, reason: LOOKUP_COPY.viewerReason }),
     run: (context) => {
       const ref = refOf(context.key);
       const { id: investigationId, sourceId } = context.state.investigation.getState();
@@ -45,7 +47,7 @@ export function registerLookupMenu(registry: MenuRegistry, store: LookupStore, c
         if (mine !== newest || context.state.investigation.getState().id !== investigationId) return;
         // the menu has given the focus back to its trigger by now, so the trigger is read here
         const returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        if (destinationsFor(store.destinations.getState(), sourceId, ref.entityType).length === 0) return;
+        if (!access.allowed.getState() || destinationsFor(store.destinations.getState(), sourceId, ref.entityType).length === 0) return;
         store.open({ investigationId, sourceId, ref: { entityType: ref.entityType, stableId: ref.stableId }, mask, subject: { title, kind }, returnTo });
       });
     },

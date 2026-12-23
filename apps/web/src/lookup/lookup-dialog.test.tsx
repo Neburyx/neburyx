@@ -1,8 +1,9 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ADDRESS, COMPANY, destination, prepared, REGISTRY } from './lookup-fixtures.js';
-import { backend, deferred, fail, hangs, ok, refusal, renderDialog, server } from './lookup-test-rig.js';
+import { LookupDialog } from './lookup-dialog.js';
+import { accessOf, backend, deferred, fail, hangs, ok, refusal, renderDialog, REQUEST, server } from './lookup-test-rig.js';
 
 const dialog = () => screen.getByRole('dialog', { name: 'Look this up outside?' });
 const ready = async () => waitFor(() => expect(screen.getByRole('button', { name: 'Send to lookup.example.test' }).hasAttribute('disabled')).toBe(false));
@@ -332,5 +333,42 @@ describe('Tab with a chosen radio that is not the first', () => {
     expect(document.activeElement).toBe(within(dialog()).getByRole('button', { name: 'Send to address.example.test' }));
     await user.tab();
     expect(document.activeElement).toBe(checked);
+  });
+});
+
+describe('a person whose role does not allow lookups', () => {
+  const NOTICE = 'Your role is Viewer. Viewers can explore, but cannot look up outside. Nothing was sent.';
+
+  const shown = (access: ReturnType<typeof accessOf>, client: ReturnType<typeof backend>['client'], allowed: boolean) => (
+    <LookupDialog client={client} request={REQUEST} destinations={[REGISTRY]} allowed={allowed} reread={access.reread} finish={() => undefined} />
+  );
+
+  it('ends the dialog with the reason and Close only when the role changes while it is open, and declines what was prepared', async () => {
+    const access = accessOf();
+    const made = backend([REGISTRY]);
+    const view = render(shown(access, made.client, true));
+    await ready();
+    view.rerender(shown(access, made.client, false));
+    expect(within(dialog()).getByRole('alert').textContent).toContain(NOTICE);
+    expect(buttons()).toEqual(['Close', 'Close']);
+    await waitFor(() => expect(made.open.size).toBe(0));
+    expect(made.calls.map((call) => call.split(':')[0])).toEqual(['prepare', 'deny']);
+    expect(access.reread).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['preparation', { prepare: () => fail(refusal({ code: 'ACCESS_DENIED', reason: 'lookup-not-allowed' })) }],
+    ['send', { send: () => fail(refusal({ code: 'ACCESS_DENIED', reason: 'lookup-not-allowed' })) }],
+  ] as const)('says so when the server refuses the %s first, and has the record read again', async (step, behaviour) => {
+    const access = accessOf();
+    const made = backend([REGISTRY], behaviour);
+    render(shown(access, made.client, true));
+    if (step === 'send') {
+      await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Send to lookup.example.test' }));
+    }
+    expect((await within(dialog()).findByRole('alert')).textContent).toContain(NOTICE);
+    expect(buttons()).toEqual(['Close', 'Close']);
+    expect(access.reread).toHaveBeenCalledTimes(1);
   });
 });

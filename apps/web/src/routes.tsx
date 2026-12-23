@@ -23,7 +23,7 @@ import { ExcerptsProvider } from './sources/excerpts-context.js';
 import { createTestRuns } from './sources/test-runs.js';
 import { TestRunsProvider } from './sources/test-runs-context.js';
 import { bindMaskFloor } from './mask/mask-floor.js';
-import { answeredData, createShellData, ShellDataProvider } from './shell/shell-data.js';
+import { answeredData, createShellData, ShellDataProvider, type ShellDataStore } from './shell/shell-data.js';
 import { createCoverageStore } from './api/coverage-store.js';
 import { createDerivedStore } from './api/derived-store.js';
 import { withoutReadsWhileSourceChanged } from './api/changed-source-guard.js';
@@ -107,9 +107,12 @@ function workspaceDevelopmentRoutes(): RouteObject[] {
   ];
 }
 
-export function appRoutes(client: ApiClient, state: ClientState, banner?: BannerController): RouteObject[] {
-  // whoever opens an invite or recovery link has no session, so a page opened on one reads nothing of the application
-  const shellData = createShellData(client, { whenProvided: typeof window !== 'undefined' && /^\/(invite|recover)\/?$/i.test(window.location.pathname) });
+// whoever opens an invite or recovery link has no session, so a page opened on one reads nothing of the application
+export function createAppShellData(client: ApiClient): ShellDataStore {
+  return createShellData(client, { whenProvided: typeof window !== 'undefined' && /^\/(invite|recover)\/?$/i.test(window.location.pathname) });
+}
+
+export function appRoutes(client: ApiClient, state: ClientState, banner?: BannerController, shellData: ShellDataStore = createAppShellData(client)): RouteObject[] {
   const testRuns = createTestRuns(client, shellData);
   const excerpts = createExcerpts(client);
   const profile = createProfileStore(client, state.investigation);

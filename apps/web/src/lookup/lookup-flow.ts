@@ -11,7 +11,8 @@ export type Step =
   | { readonly kind: 'not-recorded' }
   | { readonly kind: 'expired'; readonly minutes: number }
   | { readonly kind: 'used' }
-  | { readonly kind: 'changed' };
+  | { readonly kind: 'changed' }
+  | { readonly kind: 'not-allowed' };
 
 export type PanelOutcome =
   | { readonly kind: 'answer'; readonly answer: LookupSendResponse }
@@ -39,6 +40,7 @@ const SPOKEN_REASONS: ReadonlySet<string> = new Set(['investigation-read-only', 
 export function prepareFailure(failure: ApiFailure): Step {
   const reason = reasonOf(failure);
   if (reason === 'lookup-running') return { kind: 'running' };
+  if (reason === 'lookup-not-allowed') return { kind: 'not-allowed' };
   if (reason === 'lookup-nothing-to-send') return { kind: 'nothing-to-send' };
   const spoken = isServerFailure(failure) && (failure.code === 'SOURCE_UNAVAILABLE' || (reason !== undefined && SPOKEN_REASONS.has(reason)));
   return spoken && isServerFailure(failure) ? { kind: 'prepare-failed', sentence: failure.message } : { kind: 'prepare-failed' };
@@ -57,6 +59,7 @@ export function sendFailure(failure: ApiFailure, approvalMinutes: number): { rea
   if (reason === 'lookup-approval-used') return { step: { kind: 'used' } };
   if (reason === 'lookup-changed' || reason === 'source-changed' || reason === 'investigation-read-only') return { step: { kind: 'changed' } };
   if (reason === 'lookup-running') return { step: { kind: 'running' } };
+  if (reason === 'lookup-not-allowed') return { step: { kind: 'not-allowed' } };
   return { panel: { kind: 'no-answer' } };
 }
 

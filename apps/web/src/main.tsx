@@ -7,7 +7,7 @@ import { createBuiltInBannerController } from './banner/built-in-causes.js';
 import { createApiClient } from './api/client.js';
 import { revealsOf } from './api/reveal-requests.js';
 import { applyMaskFloor } from './mask/mask-floor.js';
-import { appRoutes } from './routes.js';
+import { appRoutes, createAppShellData } from './routes.js';
 import { createClientState } from './state/client-state.js';
 import { bindSearchPanel } from './search/search-panel-binder.js';
 import { bindFiltersPanel } from './workspace/filters-binder.js';
@@ -30,6 +30,7 @@ import { createCytoscapeRenderer } from './canvas/cytoscape-renderer.js';
 import { registerBuiltInMenuItems } from './workspace/built-in-menu-items.js';
 import { withoutReadsWhileSourceChanged } from './api/changed-source-guard.js';
 import { registerLookup } from './lookup/register-lookup.js';
+import { lookupAccessOf } from './lookup/lookup-access.js';
 import { registerBuiltInSlots } from './workspace/built-in-slots.js';
 import { registerTable } from './table/register-table.js';
 import { registerAiControls } from './ai/register-ai-controls.js';
@@ -149,8 +150,9 @@ const agentRun = bindAgentRun(state, panels, slots, client, browserAgentRunOptio
 agentRun.entries.register('leads', LeadsBody, LeadsFoot);
 const checkedList = createCheckedList(client);
 agentRun.entries.register('checked-list', checkedList.body, checkedList.foot);
-const router = createBrowserRouter(appRoutes(client, state, banner));
-registerLookup({ menus, panels, state, navigation: router, client: withoutReadsWhileSourceChanged(client, state) });
+const shellData = createAppShellData(client);
+const router = createBrowserRouter(appRoutes(client, state, banner, shellData));
+registerLookup({ menus, panels, state, navigation: router, client: withoutReadsWhileSourceChanged(client, state), access: lookupAccessOf(shellData) });
 createRoot(root).render(
   <StrictMode>
     <App
