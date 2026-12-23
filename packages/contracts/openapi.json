@@ -5434,7 +5434,7 @@
             }
           },
           "409": {
-            "description": "CONFLICT: the same key with another request or while the first call runs, or the policy changed; or the source changed (reason source-changed)",
+            "description": "CONFLICT: the same key with another request or while the first call runs, or the policy changed; or the source changed (reason source-changed); or what the person may see on the source changed while the file was read (reason read-access-changed)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7210,6 +7210,16 @@
               }
             }
           },
+          "409": {
+            "description": "CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many requests from this person to this source in the last minute: nothing was read; details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait",
             "headers": {
@@ -7932,6 +7942,16 @@
           },
           "404": {
             "description": "The node is not in the source, or the source is not configured or may not be read (one answer for all)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
             "content": {
               "application/json": {
                 "schema": {
@@ -9694,6 +9714,16 @@
           },
           "404": {
             "description": "The source is not configured or the person may not read it (one answer for both)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
             "content": {
               "application/json": {
                 "schema": {

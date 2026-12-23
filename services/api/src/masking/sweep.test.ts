@@ -259,16 +259,19 @@ describe('the sweep can fail', () => {
   });
 
   it('sees the request hook missing even though the gate still masks', async () => {
-    const headerOfGadgets = async (app: PolicyProvider): Promise<string> => {
+    const headerOfGadgets = async (app: PolicyProvider, beforeDownload: () => void = () => undefined): Promise<string> => {
       const rig = await startExportRig({ policy: app, gatePolicy: maskingPolicy() });
       const investigation = await rig.open();
       const created = await rig.create(investigation.id, { kind: 'view', format: 'json', entities: [el('gadget', 'GT-1')] });
+      beforeDownload();
       const file = await rig.download((created.json() as { readonly id: string }).id);
       await rig.stop();
       return (JSON.parse(file.body) as { readonly header: { readonly masking: unknown } }).header.masking as string;
     };
     expect(await headerOfGadgets(maskingPolicy())).not.toBe('off');
-    expect(await headerOfGadgets(maskingPolicy(() => false))).toBe('off');
+    // the hook asks what the person may do; the decision on the source, which the reads are planned and made under, still masks, and lets the file out once it no longer does
+    let masking = true;
+    expect(await headerOfGadgets({ ...maskingPolicy(() => masking), decidePerson: maskingPolicy(() => false).decidePerson }, () => (masking = false))).toBe('off');
   });
 });
 

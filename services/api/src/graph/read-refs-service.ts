@@ -10,7 +10,7 @@ import { AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID } from '../gate/templates/agg
 import { DERIVED_EDGE_SUPPORT_ID } from '../gate/templates/derived-edge-support.js';
 import { EDGE_LOAD_MANY_ID } from '../gate/templates/edge-load-many.js';
 import { ENTITY_LOAD_MANY_ID } from '../gate/templates/entity-load-many.js';
-import type { Gate, GateRequest } from '../gate/types.js';
+import type { Gate, GateRequest, PlannedFrom } from '../gate/types.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { SourceModel } from '../mapping/model.js';
 import type { AuditSink, Principal } from '../seams/seams.js';
@@ -31,6 +31,9 @@ export interface ReadRefsCall {
   /** Told the evidence state of each stored edge the read returned, for a capture: the records come with the same read, so nothing more is read. */
   readonly evidenceStates?: (state: CapturedEdgeEvidence) => void;
 }
+
+/** A call with what its reads were planned from: each is made under the same view and masking, or refused, so one answer is never of two. */
+type PlannedCall = ReadRefsCall & { readonly plannedFrom: PlannedFrom };
 
 export interface ReadRefsService {
   read(call: ReadRefsCall): Promise<ReadRefsResponse>;
@@ -82,14 +85,14 @@ function runsOf<T>(refs: readonly T[], keyOf: (ref: T) => string, size: number):
 const indexOf = (item: unknown): number | undefined => (typeof item === 'object' && item !== null && 'index' in item && typeof item.index === 'number' ? item.index : undefined);
 
 export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
-  async function entities(call: ReadRefsCall, source: SourceModel, refs: readonly ElementRef[]) {
+  async function entities(call: PlannedCall, source: SourceModel, refs: readonly ElementRef[]) {
     const { request } = call;
     const mapped = refs.filter((ref) => source.entities.some((type) => type.type === ref.entityType));
     // one statement reads a run of references of one entity type (at most the references of a call and the page of the source); the runs of a call share one lease
     const runs = runsOf(mapped, (ref) => ref.entityType, Math.min(MAX_READ_REFS, source.budgets.maxPage));
     const pages = await manyThrough(
       deps.gate,
-      runs.map((run) => ({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, templateId: ENTITY_LOAD_MANY_ID, params: { entityType: run[0]?.entityType, refs: run }, limit: run.length, mask: request.mask === true, ...(call.signal === undefined ? {} : { signal: call.signal }), ...(call.readLog === undefined ? {} : { readLog: call.readLog }) })),
+      runs.map((run) => ({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, templateId: ENTITY_LOAD_MANY_ID, params: { entityType: run[0]?.entityType, refs: run }, limit: run.length, mask: request.mask === true, plannedFrom: call.plannedFrom, ...(call.signal === undefined ? {} : { signal: call.signal }), ...(call.readLog === undefined ? {} : { readLog: call.readLog }) })),
     );
     const found = new Map<ElementRef, GraphNode>();
     runs.forEach((run, position) => {
@@ -102,13 +105,13 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
     return { nodes: refs.flatMap((ref) => found.get(ref) ?? []), missing: refs.filter((ref) => !found.has(ref)) };
   }
 
-  async function storedEdges(call: ReadRefsCall, source: SourceModel, refs: readonly StoredEdgeRef[]) {
+  async function storedEdges(call: PlannedCall, source: SourceModel, refs: readonly StoredEdgeRef[]) {
     const { request } = call;
     const mapped = refs.filter((ref) => source.relationships.some((row) => row.type === ref.type && row.from === ref.from && row.to === ref.to && row.stableId !== undefined));
     const runs = runsOf(mapped, (ref) => canonicalJson([ref.type, ref.from, ref.to]), Math.min(MAX_READ_REFS, source.budgets.maxPage));
     const pages = await manyThrough(
       deps.gate,
-      runs.map((run) => ({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, templateId: EDGE_LOAD_MANY_ID, params: { type: run[0]?.type, from: run[0]?.from, to: run[0]?.to, refs: run.map((ref) => ({ stableId: ref.stableId })) }, limit: run.length, mask: request.mask === true, ...(call.signal === undefined ? {} : { signal: call.signal }), ...(call.readLog === undefined ? {} : { readLog: call.readLog }) })),
+      runs.map((run) => ({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, templateId: EDGE_LOAD_MANY_ID, params: { type: run[0]?.type, from: run[0]?.from, to: run[0]?.to, refs: run.map((ref) => ({ stableId: ref.stableId })) }, limit: run.length, mask: request.mask === true, plannedFrom: call.plannedFrom, ...(call.signal === undefined ? {} : { signal: call.signal }), ...(call.readLog === undefined ? {} : { readLog: call.readLog }) })),
     );
     const found = new Map<StoredEdgeRef, GraphEdge>();
     runs.forEach((run, position) => {
@@ -125,13 +128,13 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
   }
 
   /** An aggregate is read as its two ends and one member (so an end the person may not see ends the read as missing), and then as its member count and observed range, each kind of read in one lease. */
-  async function aggregates(call: ReadRefsCall, source: SourceModel, refs: readonly AggregateEdgeRef[]) {
+  async function aggregates(call: PlannedCall, source: SourceModel, refs: readonly AggregateEdgeRef[]) {
     const { request } = call;
     const mapped = refs.filter(({ aggregate }) => source.relationships.some((row) => row.type === aggregate.type && row.from === aggregate.from.entityType && row.to === aggregate.to.entityType));
     const ask = (templateId: string, limit: number, asked: readonly AggregateEdgeRef[]) =>
       manyThrough(
         deps.gate,
-        asked.map(({ aggregate }) => ({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, templateId, params: { type: aggregate.type, ends: [aggregate.from, aggregate.to] }, limit, mask: request.mask === true, ...(call.signal === undefined ? {} : { signal: call.signal }), ...(call.readLog === undefined ? {} : { readLog: call.readLog }) })),
+        asked.map(({ aggregate }) => ({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, templateId, params: { type: aggregate.type, ends: [aggregate.from, aggregate.to] }, limit, mask: request.mask === true, plannedFrom: call.plannedFrom, ...(call.signal === undefined ? {} : { signal: call.signal }), ...(call.readLog === undefined ? {} : { readLog: call.readLog }) })),
       );
     const sampled = await ask(AGGREGATE_SAMPLE_ID, 1, mapped);
     const present = mapped.filter(({ aggregate }, index) => {
@@ -164,7 +167,7 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
   }
 
   /** A derived relationship is read again by its rule from the mapping, the pairs of one call in one lease, each with the cap of the derived-neighbor read; it comes back only when the rule still finds it. */
-  async function derived(call: ReadRefsCall, source: SourceModel, refs: readonly DerivedEdgeRef[]) {
+  async function derived(call: PlannedCall, source: SourceModel, refs: readonly DerivedEdgeRef[]) {
     const { request } = call;
     const ruled = (ref: DerivedEdgeRef): boolean => {
       const { ruleId, from, to } = ref.derived;
@@ -175,7 +178,7 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
     const limit = Math.min(DERIVED_NEIGHBOR_CAP, source.budgets.maxPage);
     const pages = await manyThrough(
       deps.gate,
-      mapped.map(({ derived: held }) => ({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, templateId: DERIVED_EDGE_SUPPORT_ID, params: { ruleId: held.ruleId, ends: [held.from, held.to] }, limit, mask: request.mask === true, ...(call.signal === undefined ? {} : { signal: call.signal }), ...(call.readLog === undefined ? {} : { readLog: call.readLog }) })),
+      mapped.map(({ derived: held }) => ({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, templateId: DERIVED_EDGE_SUPPORT_ID, params: { ruleId: held.ruleId, ends: [held.from, held.to] }, limit, mask: request.mask === true, plannedFrom: call.plannedFrom, ...(call.signal === undefined ? {} : { signal: call.signal }), ...(call.readLog === undefined ? {} : { readLog: call.readLog }) })),
     );
     const found = new Map<DerivedEdgeRef, GraphEdge>();
     mapped.forEach((ref, index) => {
@@ -197,12 +200,13 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
         ...request.derived.flatMap((ref) => [ref.sourceId, ref.derived.from.sourceId, ref.derived.to.sourceId]),
       ];
       if (named.some((sourceId) => sourceId !== request.sourceId)) throw new AppError('SOURCE_MISMATCH');
-      const { view } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, auditAction: READ_REFS_AUDIT_ACTION, ...(call.countRate === false ? {} : { rate: 'count' as const }) });
+      const { view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, auditAction: READ_REFS_AUDIT_ACTION, ...(call.countRate === false ? {} : { rate: 'count' as const }) });
       const { source } = view;
-      const found = await entities(call, source, distinct(request.entities));
-      const stored = await storedEdges(call, source, distinct(request.edges));
-      const grouped = await aggregates(call, source, distinct(request.aggregates));
-      const ruled = await derived(call, source, distinct(request.derived));
+      const planned: PlannedCall = { ...call, plannedFrom: { restriction: view.restriction, mask: masksValues(request.mask === true) } };
+      const found = await entities(planned, source, distinct(request.entities));
+      const stored = await storedEdges(planned, source, distinct(request.edges));
+      const grouped = await aggregates(planned, source, distinct(request.aggregates));
+      const ruled = await derived(planned, source, distinct(request.derived));
       const response = { nodes: found.nodes, edges: [...stored.edges, ...grouped.edges, ...ruled.edges], missing: { entities: found.missing, edges: [...stored.missing, ...grouped.missing, ...ruled.missing] } };
       await recordRead(deps, call, [found.nodes.length, response.edges.length, found.missing.length + response.missing.edges.length]);
       return response;

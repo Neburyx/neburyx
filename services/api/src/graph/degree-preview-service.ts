@@ -87,7 +87,9 @@ export function createDegreePreviewService(deps: { readonly gate: Gate; readonly
       const key: DegreeCacheKey | undefined = policyVersion === undefined ? undefined : { sourceId: request.sourceId, configHash: source.configHash, principalId: request.principal.id, role: request.principal.role, policyVersion, entityType: request.entityType, stableId: request.stableId, mask: request.mask, verdictRevision: revision };
       const held = key === undefined ? undefined : deps.cache?.store.get(key);
       if (deps.cache !== undefined && held !== undefined) {
-        // a served answer skips the gate, so it keeps the gate's audit event
+        // a served answer skips the gate, so the decision is asked again here, as the gate asks it for a read, and the gate's audit event is kept
+        const now = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: degreePreviewBoundedTemplate.auditAction });
+        if (changed(planned, { restriction: now.view.restriction, mask: now.masksValues(request.mask) })) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
         await recordHit(deps.cache, request, pairs.length === 0 ? entityLoadTemplate.auditAction : degreePreviewBoundedTemplate.auditAction);
         return held;
       }

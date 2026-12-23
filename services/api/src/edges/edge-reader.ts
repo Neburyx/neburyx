@@ -7,8 +7,7 @@ import { canonicalJson } from '../gate/cursor/binding.js';
 import { AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID, aggregateSampleTemplate } from '../gate/templates/aggregate-evidence.js';
 import { DERIVED_EDGE_SUPPORT_ID, derivedEdgeSupportTemplate } from '../gate/templates/derived-edge-support.js';
 import { EDGE_LOAD_ID, edgeLoadTemplate } from '../gate/templates/edge-load.js';
-import type { SourceView } from '../gate/source-view.js';
-import type { Gate } from '../gate/types.js';
+import type { Gate, PlannedFrom } from '../gate/types.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import { buildLinkAddress } from '../mapping/link-address.js';
 import type { Principal } from '../seams/seams.js';
@@ -70,8 +69,8 @@ export const COUNT_TIMED_OUT_WARNING = "The member count and observed range coul
 export const COUNT_BUSY_WARNING = 'The member count and observed range could not be read because the source was busy.';
 export const COUNT_CHANGED_WARNING = 'The member count changed while the sample was read, so it is not shown.';
 
-/** One of the two reads of an aggregate through the gate; a read the gate refuses answers `NOT_FOUND`, as the stored read does. */
-async function readAggregateThroughGate(gate: Gate, request: EdgeReadRequest, ref: AggregateEdgeRef, templateId: string, limit: number) {
+/** One of the two reads of an aggregate through the gate, under the view and masking both were planned with; a read the gate refuses answers `NOT_FOUND`, as the stored read does. */
+async function readAggregateThroughGate(gate: Gate, request: EdgeReadRequest, ref: AggregateEdgeRef, templateId: string, limit: number, plannedFrom: PlannedFrom) {
   try {
     return await gate.run({
       traceId: request.traceId,
@@ -81,6 +80,7 @@ async function readAggregateThroughGate(gate: Gate, request: EdgeReadRequest, re
       params: { type: ref.aggregate.type, ends: [ref.aggregate.from, ref.aggregate.to] },
       limit,
       mask: request.mask,
+      plannedFrom,
       ...(request.signal === undefined ? {} : { signal: request.signal }),
     });
   } catch (error) {
@@ -112,17 +112,18 @@ async function readSupportsThroughGate(gate: Gate, request: EdgeReadRequest, ref
 
 export function createEdgeReader(deps: { readonly gate: Gate; readonly access: SourceAccess }): EdgeReader {
   /** For a person something is hidden from, a reference of a relationship type or end type they do not see answers as an edge that is not there, hidden or undeclared alike. */
-  async function viewFor(request: EdgeReadRequest, auditAction: string, named?: { readonly type: string; readonly ends: readonly string[] }): Promise<SourceView> {
+  async function viewFor(request: EdgeReadRequest, auditAction: string, named?: { readonly type: string; readonly ends: readonly string[] }): ReturnType<SourceAccess['requireView']> {
     const call = { traceId: request.traceId, principal: request.principal, sourceId: request.ref.sourceId, auditAction, ...(request.rate === undefined ? {} : { rate: request.rate }) };
-    const { view } = await deps.access.requireView(call);
+    const required = await deps.access.requireView(call);
+    const { view } = required;
     const unseen = view.allowlist.hidden !== undefined && named !== undefined && (!view.allowlist.relationshipTypes.has(named.type) || named.ends.some((end) => !view.allowlist.entityLabels.has(end)));
     if (unseen) await deps.access.refuseHidden(call);
-    return view;
+    return required;
   }
 
   async function readStored(request: EdgeReadRequest & { readonly ref: StoredEdgeRef }): Promise<StoredEdgeDetail> {
     const { ref } = request;
-    const { source } = await viewFor(request, edgeLoadTemplate.auditAction, { type: ref.type, ends: [ref.from, ref.to] });
+    const { source } = (await viewFor(request, edgeLoadTemplate.auditAction, { type: ref.type, ends: [ref.from, ref.to] })).view;
     const page = await readThroughGate(deps.gate, request);
     const [item] = page.items;
     if (!isNormalized(item)) throw new AppError('INTERNAL_ERROR');
@@ -148,7 +149,7 @@ export function createEdgeReader(deps: { readonly gate: Gate; readonly access: S
 
   async function readDerived(request: EdgeReadRequest & { readonly ref: DerivedEdgeRef }): Promise<DerivedEdgeDetail> {
     const { ref } = request;
-    const { source } = await viewFor(request, derivedEdgeSupportTemplate.auditAction);
+    const { source } = (await viewFor(request, derivedEdgeSupportTemplate.auditAction)).view;
     const { from, to, ruleId } = ref.derived;
     const rule = source.derived.find((candidate) => candidate.id === ruleId);
     if (rule === undefined || rule.from !== from.entityType || rule.to !== to.entityType || from.sourceId !== ref.sourceId || to.sourceId !== ref.sourceId || sameEntity(from, to)) throw new AppError('INVALID_REQUEST');
@@ -196,12 +197,15 @@ export function createEdgeReader(deps: { readonly gate: Gate; readonly access: S
   async function readAggregate(request: EdgeReadRequest & { readonly ref: AggregateEdgeRef }): Promise<AggregateEdgeDetail> {
     const { ref } = request;
     const { type, from, to } = ref.aggregate;
-    const { source } = await viewFor(request, aggregateSampleTemplate.auditAction, { type, ends: [from.entityType, to.entityType] });
+    const { view, masksValues } = await viewFor(request, aggregateSampleTemplate.auditAction, { type, ends: [from.entityType, to.entityType] });
+    const { source } = view;
+    // the sample and the count are two reads: both are made as they were planned, or the request is refused
+    const planned = { restriction: view.restriction, mask: masksValues(request.mask) };
     const row = source.relationships.find((candidate) => candidate.type === type && candidate.from === from.entityType && candidate.to === to.entityType);
     if (row === undefined || from.sourceId !== ref.sourceId || to.sourceId !== ref.sourceId) throw new AppError('INVALID_REQUEST');
     // the sample is the size of the effective cap: a source that lowered `max_page` lowers it, a raised one does not raise it
     const sampleSize = Math.min(AGGREGATE_SAMPLE_SIZE, source.budgets.maxPage);
-    const sampled = (await readAggregateThroughGate(deps.gate, request, ref, AGGREGATE_SAMPLE_ID, sampleSize)).items[0];
+    const sampled = (await readAggregateThroughGate(deps.gate, request, ref, AGGREGATE_SAMPLE_ID, sampleSize, planned)).items[0];
     if (sampled === undefined) throw new AppError('NOT_FOUND');
     if (!isAggregateSample(sampled)) throw new AppError('INTERNAL_ERROR');
     const { rows, order } = sampled.aggregateSample;
@@ -211,7 +215,7 @@ export function createEdgeReader(deps: { readonly gate: Gate; readonly access: S
     let summary: { readonly members?: number; readonly first?: string; readonly last?: string; readonly mixed: boolean } | undefined;
     let warning: string | undefined;
     try {
-      const item = (await readAggregateThroughGate(deps.gate, request, ref, AGGREGATE_SUMMARY_ID, 1)).items[0];
+      const item = (await readAggregateThroughGate(deps.gate, request, ref, AGGREGATE_SUMMARY_ID, 1, planned)).items[0];
       if (item !== undefined && !isAggregateSummary(item)) throw new AppError('INTERNAL_ERROR');
       summary = item?.aggregateSummary;
     } catch (error) {

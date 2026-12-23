@@ -18,7 +18,7 @@ import { RELATED_CONTEXT_ID } from '../gate/templates/related-context.js';
 import type { SourceView } from '../gate/source-view.js';
 import { restrictionKeyOf } from '../mapping/narrow.js';
 import type { SourceAccess } from '../investigations/source-access.js';
-import type { Gate, GatePage, GateRequest, IndexReader, IndexReadFailure, IndexSnapshot } from '../gate/types.js';
+import type { Gate, GatePage, GateRequest, IndexReader, IndexReadFailure, IndexSnapshot, PlannedFrom } from '../gate/types.js';
 import { isKeyed, type SourceModel } from '../mapping/model.js';
 import type { ReferenceKeys } from '../reference/keys.js';
 import { readToken } from '../reference/token.js';
@@ -322,7 +322,7 @@ function startsWithOf(source: SourceModel, item: Normalized | undefined, page: G
 export function createSearchService(deps: { readonly gate: Gate; readonly access: SourceAccess; readonly indexes?: IndexReader; readonly references?: ReferenceKeys; readonly clock?: () => number }): SearchService {
   const clock = deps.clock ?? Date.now;
   /** The next page of the `startsWith` group: planned as the first page was, for the targets of the exact group, from a fresh read of the schema, so the cursor's parameters are the ones it is bound to. */
-  const startsWithMore = async (request: SearchMoreRequest, view: SourceView): Promise<StartsWithMoreResult> => {
+  const startsWithMore = async (request: SearchMoreRequest, view: SourceView, planned: PlannedFrom): Promise<StartsWithMoreResult> => {
     const { source } = view;
     if (request.group !== 'startsWith') throw new AppError('INVALID_REQUEST');
     if (request.mask || request.property !== undefined || (request.exactRefs ?? []).length > 0 || !typeaheadTextSchema.safeParse(request.text).success) throw new AppError('INVALID_REQUEST');
@@ -343,7 +343,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly access
         cursor: request.cursor,
         mask: false,
         ...(request.signal === undefined ? {} : { signal: request.signal }),
-        plannedFrom: view,
+        plannedFrom: planned,
         ...(snapshot === undefined ? {} : { indexes: snapshot }),
       });
     } catch (error) {
@@ -368,19 +368,20 @@ export function createSearchService(deps: { readonly gate: Gate; readonly access
     };
   };
   /**
-   * Runs a search on the view it begins with. Every read of it names that view, and the policy is asked once more before anything is answered, a failure included, so that no result,
-   * note, partial answer or error of a view the person no longer has is sent. A refused source and a change a read has seen are answered as they stand.
+   * Runs a search on the view and the masking it begins with. Every read of it names both, and the policy is asked once more before anything is answered, a failure included, so that no result,
+   * note, partial answer or error of a view the person no longer has is sent, and no answer mixes masked and unmasked values. A refused source and a change a read has seen are answered as they stand.
    */
-  const onOneView = async <T>(request: Pick<SearchRequest, 'traceId' | 'principal' | 'sourceId'>, run: (view: SourceView) => Promise<T>): Promise<T> => {
+  const onOneView = async <T>(request: Pick<SearchRequest, 'traceId' | 'principal' | 'sourceId' | 'mask'>, run: (view: SourceView, planned: PlannedFrom) => Promise<T>): Promise<T> => {
     const asked = { traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: searchExactTemplate.auditAction };
-    const { view } = await deps.access.requireView({ ...asked, rate: 'count' });
+    const { view, masksValues } = await deps.access.requireView({ ...asked, rate: 'count' });
+    const planned = { restriction: view.restriction, mask: masksValues(request.mask) };
     const holdToView = async (): Promise<void> => {
-      const { view: now } = await deps.access.requireView(asked);
-      if (restrictionKeyOf(now.restriction) !== restrictionKeyOf(view.restriction)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+      const now = await deps.access.requireView(asked);
+      if (restrictionKeyOf(now.view.restriction) !== restrictionKeyOf(planned.restriction) || now.masksValues(request.mask) !== planned.mask) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
     };
     let answer: T;
     try {
-      answer = await run(view);
+      answer = await run(view, planned);
     } catch (error) {
       // asking again for a refused source would record its refusal twice
       if (error instanceof RequestCancelled || (error instanceof AppError && (error.code === 'NOT_FOUND' || error.code === 'CONFLICT'))) throw error;
@@ -391,7 +392,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly access
     return answer;
   };
   const reads = {
-    async search(request: SearchRequest, view: SourceView): Promise<SearchResult> {
+    async search(request: SearchRequest, view: SourceView, planned: PlannedFrom): Promise<SearchResult> {
       const { source } = view;
       const startedAt = clock();
       // the selection is names of the mapping, checked before any read and put in the order of the mapping and of the modes; absent means all
@@ -436,7 +437,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly access
           params,
           limit: cap,
           mask: request.mask,
-          plannedFrom: view,
+          plannedFrom: planned,
           ...(notHeld === undefined ? {} : { notHeld }),
           ...(request.signal === undefined ? {} : { signal: request.signal }),
           ...(snapshot === undefined ? {} : { indexes: snapshot }),
@@ -578,7 +579,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly access
       };
     },
 
-    async more(request: SearchMoreRequest, view: SourceView): Promise<SearchMoreResult> {
+    async more(request: SearchMoreRequest, view: SourceView, planned: PlannedFrom): Promise<SearchMoreResult> {
       const { source } = view;
       const { group } = request;
       if (!isPagedGroup(group)) throw new AppError('INVALID_REQUEST');
@@ -617,7 +618,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly access
           limit: Math.min(SEARCH_GROUP_CAP, source.budgets.maxPage),
           cursor: request.cursor,
           mask: request.mask,
-          plannedFrom: view,
+          plannedFrom: planned,
           ...(request.signal === undefined ? {} : { signal: request.signal }),
           ...(snapshot === undefined ? {} : { indexes: snapshot }),
         });
@@ -635,14 +636,14 @@ export function createSearchService(deps: { readonly gate: Gate; readonly access
       const dropped = droppedOf([item]);
       // an evidence page lists no unreferenced record: an end with no stable ID is left out with its relationship
       const warnings = hits.group === 'evidence' ? warningsOf(dropped) : item.warnings;
-      const withContext = hits.group === 'related' && exactRefs.length > 0 ? await contextOfPage(deps.gate, request, view, snapshot, planSnapshot, hits, exactRefs) : hits;
+      const withContext = hits.group === 'related' && exactRefs.length > 0 ? await contextOfPage(deps.gate, request, { view, planned }, snapshot, planSnapshot, hits, exactRefs) : hits;
       return { ...withContext, sourceId: request.sourceId, count: countOf(page.held, page, scope, false), dropped, warnings, ...nextOf(page) };
     },
   };
   return {
-    search: (request) => onOneView(request, (view) => reads.search(request, view)),
-    more: (request) => onOneView(request, (view) => reads.more(request, view)),
-    moreStartsWith: (request) => onOneView(request, (view) => startsWithMore(request, view)),
+    search: (request) => onOneView(request, (view, planned) => reads.search(request, view, planned)),
+    more: (request) => onOneView(request, (view, planned) => reads.more(request, view, planned)),
+    moreStartsWith: (request) => onOneView(request, (view, planned) => startsWithMore(request, view, planned)),
   };
 }
 
@@ -655,7 +656,7 @@ type RelatedPage = Extract<PageHits, { group: 'related' }>;
 async function contextOfPage(
   gate: Gate,
   request: SearchMoreRequest,
-  view: SourceView,
+  { view, planned }: { readonly view: SourceView; readonly planned: PlannedFrom },
   snapshot: IndexSnapshot | 'unverified' | IndexReadFailure | undefined,
   planSnapshot: IndexSnapshot | undefined,
   hits: RelatedPage,
@@ -673,7 +674,7 @@ async function contextOfPage(
       params: contextParamsOf(plan),
       limit: Math.min(SEARCH_GROUP_CAP, source.budgets.maxPage),
       mask: request.mask,
-      plannedFrom: view,
+      plannedFrom: planned,
       ...(request.signal === undefined ? {} : { signal: request.signal }),
       ...(snapshot === undefined ? {} : { indexes: snapshot }),
     });

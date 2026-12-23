@@ -51,8 +51,10 @@ function resultOf(rule: { readonly id: string; readonly ruleVersion: number }, p
 export function createDerivedNeighborsService(deps: { readonly gate: Gate; readonly access: SourceAccess; readonly entities: EntityReader }): DerivedNeighborsService {
   return {
     async derive(request) {
-      const { view } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: derivedRuleRunTemplate.auditAction, rate: 'count' });
+      const { view, masksValues } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: derivedRuleRunTemplate.auditAction, rate: 'count' });
       const { source, allowlist } = view;
+      // every read of the request is made as it was planned, or refused: the count's quality is chosen from this view, and no answer mixes masked and unmasked values
+      const planned = { restriction: view.restriction, mask: masksValues(request.mask) };
       if (!allowlist.entityLabels.has(request.entityType)) throw new AppError('NOT_FOUND');
       const ref = { sourceId: request.sourceId, entityType: request.entityType, stableId: request.stableId };
       const rules = source.derived.filter((rule) => rule.from === request.entityType);
@@ -67,8 +69,7 @@ export function createDerivedNeighborsService(deps: { readonly gate: Gate; reado
         params: { entityType: request.entityType, stableId: request.stableId, ruleId: rule.id },
         limit,
         mask: request.mask,
-        // the count's quality is chosen from this view, so a decision that changed since refuses the read
-        plannedFrom: view,
+        plannedFrom: planned,
         ...(request.signal === undefined ? {} : { signal: request.signal }),
       }));
       let pages: readonly GatePage[];
@@ -84,7 +85,7 @@ export function createDerivedNeighborsService(deps: { readonly gate: Gate; reado
         return resultOf(rule, page, allowlist.hidden !== undefined);
       });
       if (results.every((result) => result.nodes.length === 0)) {
-        await deps.entities.read({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, entityType: request.entityType, stableId: request.stableId, mask: request.mask, ...(request.signal === undefined ? {} : { signal: request.signal }) });
+        await deps.entities.read({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, entityType: request.entityType, stableId: request.stableId, mask: request.mask, plannedFrom: planned, ...(request.signal === undefined ? {} : { signal: request.signal }) });
       }
       return { ref, results };
     },
