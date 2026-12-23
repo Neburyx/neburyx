@@ -138,17 +138,31 @@ describe(`a derived relationship for a person a type is hidden from on ${NEO4J_S
       const mapping = { sources: [sourceFor(server, source)] };
       const executor = createNeo4jExecutor({ sources: mapping.sources, env: envFor(server), logger: { warn: () => undefined } });
       const seams = { ...communitySeams(), policy };
-      const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, declaredTypesOf });
       const webRoot = makeWebRoot();
-      const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, declaredTypesOf, gate: parts.gate, indexes: parts.indexes, catalog: parts.catalog, seams });
-      return {
-        app,
-        close: async () => {
-          await app.close();
+      const release = async () => {
+        try {
           await executor.close();
+        } finally {
           rmSync(webRoot, { recursive: true, force: true });
-        },
+        }
       };
+      try {
+        const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, declaredTypesOf });
+        const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, declaredTypesOf, gate: parts.gate, indexes: parts.indexes, catalog: parts.catalog, seams });
+        return {
+          app,
+          close: async () => {
+            try {
+              await app.close();
+            } finally {
+              await release();
+            }
+          },
+        };
+      } catch (error) {
+        await release();
+        throw error;
+      }
     };
     await expectRestrictedRoutes(query, open, 'graph');
   }, 300_000);

@@ -161,6 +161,15 @@ export async function expectRestrictedRoutes(run: Run, open: (opening: Opening) 
     opened.push(made);
     return routes(made.app, sourceId);
   };
+  try {
+    await judge(run, at);
+  } finally {
+    // every application that was opened is closed, whatever failed
+    await Promise.all(opened.map((made) => made.close()));
+  }
+}
+
+async function judge(run: Run, at: (opening: Opening) => Promise<ReturnType<typeof routes>>): Promise<void> {
   const lowerBound = (value: number) => ({ value, quality: 'lowerBound', scope: 'derived:neighbors' });
   const counted = (value: number, quality: 'exact' | 'lowerBound') => expect.objectContaining({ value, quality }) as unknown;
 
@@ -218,5 +227,4 @@ export async function expectRestrictedRoutes(run: Run, open: (opening: Opening) 
   const free = await at({ hidden: {} });
   // a middle of two mapped labels is left out for them too, so each of these is shown from its other tuple
   for (const end of ['e1h', 'e2h', 'k2']) expect((await free.evidence('da', end)).status, end).toBe(200);
-  for (const made of opened) await made.close();
 }

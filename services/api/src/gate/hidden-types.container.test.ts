@@ -322,9 +322,24 @@ describe.skipIf(IMAGE === undefined)('the statements of a restricted person on a
       const logger = createLogger({ write: () => undefined });
       const seams = { ...communitySeams(), policy };
       const executor = createNeo4jExecutor({ sources: mapping.sources, env: { [LOGIN.user]: 'neo4j', [LOGIN.password]: password }, logger });
-      const parts = assembleGate({ mapping, seams, executor, logger, clock: () => Date.now(), declaredTypesOf, referenceKeys: TEST_REFERENCE_KEYS });
-      const app = await buildApp({ webRoot, logger, store: memoryAppStore(), mapping, declaredTypesOf, gate: parts.gate, indexes: parts.indexes, catalog: parts.catalog, seams, referenceKeys: TEST_REFERENCE_KEYS });
-      return { app, close: async () => (await app.close(), await executor.close()) };
+      const close = () => executor.close();
+      try {
+        const parts = assembleGate({ mapping, seams, executor, logger, clock: () => Date.now(), declaredTypesOf, referenceKeys: TEST_REFERENCE_KEYS });
+        const app = await buildApp({ webRoot, logger, store: memoryAppStore(), mapping, declaredTypesOf, gate: parts.gate, indexes: parts.indexes, catalog: parts.catalog, seams, referenceKeys: TEST_REFERENCE_KEYS });
+        return {
+          app,
+          close: async () => {
+            try {
+              await app.close();
+            } finally {
+              await close();
+            }
+          },
+        };
+      } catch (error) {
+        await close();
+        throw error;
+      }
     };
     await expectRestrictedRoutes(query, open, 'demo');
     await query('MATCH (n) WHERE n.derivedCase DETACH DELETE n');
