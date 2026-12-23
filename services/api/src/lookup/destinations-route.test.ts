@@ -14,7 +14,7 @@ afterAll(removeLookupFolders);
 const mapping = parseMapping(
   fileOf(
     hiddenSource(),
-    hiddenSource({ id: 'second', entities: [{ type: 'person', label: 'Person', stable_id: 'id', search: ['id', 'code'], sortable: ['openedOn'] }, { type: 'member', label: 'Person', stable_id: 'memberId' }, { type: 'item', label: 'Item', stable_id: 'id', search: ['id'] }, { type: 'vault', label: 'Vault', stable_id: 'id', search: ['id'] }] }),
+    hiddenSource({ id: 'second', entities: [{ type: 'person', label: 'Person', stable_id: 'id', search: ['id', 'code'], sortable: ['sortedOnly'] }, { type: 'member', label: 'Person', stable_id: 'memberId' }, { type: 'item', label: 'Item', stable_id: 'id', search: ['id'] }, { type: 'vault', label: 'Vault', stable_id: 'id', search: ['id'] }] }),
   ),
   'neburyx.yaml',
 );
@@ -60,7 +60,7 @@ describe('GET /v1/lookup/destinations', () => {
   });
 
   it('lists a field the source declares in any place, one it only sorts by too', async () => {
-    const sorted = loadLookupConfig(makeLookupFile(lookupFileText(destinationOf({ id: 'dated', fields: [{ entityType: 'person', property: 'openedOn', parameter: 'opened' }] }))), mapping);
+    const sorted = loadLookupConfig(makeLookupFile(lookupFileText(destinationOf({ id: 'dated', fields: [{ entityType: 'person', property: 'sortedOnly', parameter: 'opened' }] }))), mapping);
     const response = await ask('/v1/lookup/destinations?sourceId=second', { appOptions: { lookup: sorted } });
     expect(lookupDestinationsResponseSchema.parse(response.json()).destinations.map((destination) => destination.id)).toEqual(['dated']);
   });

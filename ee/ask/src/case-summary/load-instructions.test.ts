@@ -38,7 +38,7 @@ describe('loading the shipped summary files', () => {
     if (!loaded.ok) throw new Error('the shipped instructions did not load');
     const typology = readFileSync(PACK_TYPOLOGY, 'utf8');
     const whole = loaded.instructionsFor(typology);
-    const narrowed = loaded.instructionsFor(typology, ['device']);
+    const narrowed = loaded.instructionsFor(typology, ['shared device']);
     expect(whole.text).toContain('Shared device or address');
     expect(narrowed.text).not.toContain('Shared device or address');
     expect(narrowed.text).toContain('Fan-in');

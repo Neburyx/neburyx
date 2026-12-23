@@ -96,7 +96,7 @@ test.describe('Home: the Recent list in a browser', () => {
       await expect(heading(page)).toHaveText(`account HX-${id}`);
       await expect(sourceLine(page)).toContainText('banking-demo');
       await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '1');
-      expect(await drain(), 'the first investigation returns with only the profile of its source read again').toEqual(['GET /v1/sources/banking-demo/profile']);
+      expect(await drain(), 'the first investigation returns with only the profile and lookup destinations of its source read again').toEqual(['GET /v1/lookup/destinations', 'GET /v1/sources/banking-demo/profile']);
       await page.goForward();
       await expect(page.getByRole('heading', { name: 'Recent', level: 2 })).toBeVisible();
       expect(await drain()).toEqual(atHome);
@@ -104,7 +104,7 @@ test.describe('Home: the Recent list in a browser', () => {
       await expect(heading(page)).toHaveText(`account HY-${id}`);
       await expect(sourceLine(page)).toContainText('claims-demo');
       await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '1');
-      expect(await drain(), 'the second investigation returns with only the profile of its source read again').toEqual(['GET /v1/sources/claims-demo/profile']);
+      expect(await drain(), 'the second investigation returns with only the profile and lookup destinations of its source read again').toEqual(['GET /v1/lookup/destinations', 'GET /v1/sources/claims-demo/profile']);
     }
   });
 });

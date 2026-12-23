@@ -86,7 +86,7 @@ test.describe('opening an entity of a second source while an investigation of th
     await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '1');
     await expect.poll(() => zoomOf(page), { message: 'the zoom the first investigation was left with comes back, not a new fit' }).toBeCloseTo(left, 5);
     expect(requests.seen).toEqual(['POST /v1/investigations']);
-    expect(requests.metadata, 'the form reads the profile of the source it opens in, and the app reads it again as the source in view changes back').toEqual(['GET /v1/sources/banking-demo/profile', 'GET /v1/sources/banking-demo/profile']);
+    expect(requests.metadata, 'the form reads the profile of the source it opens in, and the app reads it again, with the lookup destinations, as the source in view changes back').toEqual(['GET /v1/sources/banking-demo/profile', 'GET /v1/sources/banking-demo/profile', 'GET /v1/lookup/destinations']);
   });
 
   test('names the second source in a failed open, keeps the first in the status line and heading, and returns to the first investigation as it was', async ({ page }) => {
