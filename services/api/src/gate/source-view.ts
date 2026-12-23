@@ -18,13 +18,13 @@ const views = new WeakMap<SourceModel, Map<string, SourceView>>();
 function build(source: SourceModel, restriction: Restriction | undefined): SourceView {
   if (restriction === undefined) return { source, allowlist: allowlistFromMapping(source), model: normalizeModelOf(source) };
   const narrowed = narrowSource(source, restriction);
-  const { derivedRules: stopRules } = allowlistFromMapping(source);
+  const { derivedRules: stopRules } = allowlistFromMapping({ ...source, derived: narrowed.stopRules });
   const hiddenLabels = narrowed.hiddenLabels;
   return {
     source: narrowed.source,
     restriction,
     allowlist: { ...allowlistFromMapping(narrowed.source), hidden: { labels: hiddenLabels, entityTypes: narrowed.hiddenEntityTypes }, ...(stopRules === undefined ? {} : { stopRules }) },
-    model: { ...normalizeModelOf(narrowed.source, source.derived), hidden: { labels: new Set(hiddenLabels), relationshipTypes: narrowed.hiddenRelationshipTypes } },
+    model: { ...normalizeModelOf(narrowed.source, narrowed.stopRules), hidden: { labels: new Set(hiddenLabels), relationshipTypes: narrowed.hiddenRelationshipTypes } },
   };
 }
 

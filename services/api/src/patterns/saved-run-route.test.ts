@@ -6,6 +6,7 @@ import { oneStepRow } from '../testing/pattern-fixtures.js';
 import { parseMapping } from '../mapping/load.js';
 import { DERIVED_RULE } from '../testing/derived-fixtures.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
+import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { codeOf, DEFINITION, OTHER_IDENTITY, PATTERN_ENTITIES, PATTERN_RELATIONSHIPS, patternApp, SHARED_PRESET, type PatternApp } from '../testing/saved-pattern-rig.js';
 
 const KEY = 'a-key-of-sixteen-characters';
@@ -141,6 +142,32 @@ describe('a saved run after the mapping changed', () => {
     expect(response.json()).toEqual({ status: 'unavailable', reasons: [{ code: 'unknown-relationship-type', path: ['steps', 0, 'relationshipTypes', 0] }] });
     expect(after.executor.calls.filter((call) => call.templateId !== 'schema-indexes')).toEqual([]);
     expect(await lastRun(before, id)).toBeNull();
+    await before.app.close();
+    await after.app.close();
+  });
+});
+
+describe('a saved run by a person a type is hidden from, with a condition on a precomputed degree', () => {
+  const degreed = PATTERN_ENTITIES.map((entity) => (entity.type === 'maker' ? { ...entity, degree: [{ type: 'LINKS', direction: 'out', property: 'tier' }] } : entity));
+  const mapping = parseMapping(fileOf(baseSource({ id: 'demo', entities: degreed, relationships: PATTERN_RELATIONSHIPS, derived: [DERIVED_RULE], patterns: [SHARED_PRESET] })), 'neburyx.yaml');
+  const declaredTypesOf = () => ({ entityTypes: new Set(['maker', 'tool', 'shop', 'handle']), relationshipTypes: new Set(PATTERN_RELATIONSHIPS.map((row) => row.type)) });
+  const definition = { ...DEFINITION, steps: [{ ...DEFINITION.steps[0], conditions: [{ on: 'neighbor', property: 'tier', op: 'eq', value: { kind: 'text', value: '4182' } }] }] };
+
+  it('answers unavailable for an unknown property, reads nothing and leaves the stored pattern as it is', async () => {
+    const before = await started({ mapping });
+    const id = await saved(before, { kind: 'definition', definition });
+    const owner = (await before.store.localPrincipal()).id;
+    const stored = await before.store.readPattern(id, owner);
+    const after = await started({ sharing: before.store, mapping, declaredTypesOf, policy: restrictingPolicy({ [owner]: { entityTypes: ['handle'] } }) });
+    const response = await post(after, id, { anchor: ANCHOR });
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json()).toEqual({ status: 'unavailable', reasons: [{ code: 'unknown-property', path: ['steps', 0, 'conditions', 0, 'property'] }] });
+    expect(after.executor.calls).toEqual([]);
+    expect(await before.store.readPattern(id, owner)).toEqual(stored);
+    const direct = await after.app.inject({ method: 'POST', url: '/v1/patterns/run', headers: { 'idempotency-key': 'a-direct-run-over-a-degree' }, payload: { sourceId: 'demo', definition, anchor: ANCHOR } });
+    expect([direct.statusCode, codeOf(direct)]).toEqual([400, 'INVALID_REQUEST']);
+    expect(after.executor.calls).toEqual([]);
+    expect((await post(before, id, { anchor: ANCHOR }, 'another-key-of-the-free-run')).json()).toMatchObject({ status: 'ok' });
     await before.app.close();
     await after.app.close();
   });

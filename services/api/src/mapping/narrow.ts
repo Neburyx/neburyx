@@ -27,6 +27,8 @@ export interface NarrowedSource {
   /** The restricted entity types and every type that has the label of one of them. */
   readonly hiddenEntityTypes: ReadonlySet<string>;
   readonly hiddenRelationshipTypes: ReadonlySet<string>;
+  /** The derived rules whose stop lists apply to the types that stay. */
+  readonly stopRules: SourceModel['derived'];
 }
 
 /**
@@ -104,12 +106,14 @@ export function narrowSource(source: SourceModel, restriction: Restriction): Nar
     });
   const presets = source.presets.filter(visiblePreset);
   const degreeNames = degreeNamesOf(source);
+  const stopsOnDegree = (rule: SourceModel['derived'][number]): boolean => rule.stopListProperty !== undefined && degreeNames.has(rule.stopListProperty);
   const { demoCase, ...rest } = source;
   const base: SourceModel = {
     ...rest,
     entities: source.entities.filter((entity) => !hiddenEntityTypes.has(entity.type)).map((entity) => withoutDegree(entity, degreeNames)),
     relationships,
-    derived: source.derived.filter((rule) => !namesHidden(rule)),
+    // a rule that stops on a degree is left out whole: without its stop it would derive links it never gives
+    derived: source.derived.filter((rule) => !namesHidden(rule) && !stopsOnDegree(rule)),
     presets,
     styleRules: source.styleRules.filter((rule) => !hiddenEntityTypes.has(rule.appliesTo) && !degreeNames.has(rule.when.property)),
     ...(demoCase === undefined || hiddenEntityTypes.has(demoCase.entityType) ? {} : { demoCase }),
@@ -121,5 +125,11 @@ export function narrowSource(source: SourceModel, restriction: Restriction): Nar
     ...(definitions === undefined ? {} : { builtInDefinitions: definitions }),
     ...(source.patternOrder === undefined ? {} : { patternOrder: source.patternOrder.filter((entry) => kept[entry.form].has(entry.id)) }),
   };
-  return { source: narrowed, hiddenLabels: [...labels], hiddenEntityTypes, hiddenRelationshipTypes };
+  // the stop lists of every rule of the mapping still apply to a type that stays, save one kept in a degree property
+  const stopRules = source.derived.map((rule) => {
+    if (!stopsOnDegree(rule)) return rule;
+    const { stopListProperty: _degree, ...kept } = rule;
+    return kept;
+  });
+  return { source: narrowed, stopRules, hiddenLabels: [...labels], hiddenEntityTypes, hiddenRelationshipTypes };
 }

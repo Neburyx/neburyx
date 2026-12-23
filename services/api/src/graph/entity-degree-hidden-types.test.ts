@@ -8,7 +8,7 @@ import { startSearchApp } from '../testing/search-app.js';
 /** `owned` is a number the customer keeps of what a person owns, hidden items included, and `ownedAt` when; the person type also lists both as ordinary properties, and `member`, which shares its label, lists the number too. */
 const personWith = (more: Record<string, unknown>) => ({ type: 'person', label: 'Person', stable_id: 'id', degree: [{ type: 'OWNS', direction: 'out', property: 'owned', observed_at: 'ownedAt' }], ...more });
 
-const mappingWith = (more: Record<string, unknown> = {}) =>
+const mappingWith = (more: Record<string, unknown> = {}, source: Record<string, unknown> = {}) =>
   hiddenMapping({
     entities: [
       personWith({
@@ -23,10 +23,11 @@ const mappingWith = (more: Record<string, unknown> = {}) =>
       { type: 'item', label: 'Item', stable_id: 'id' },
       { type: 'vault', label: 'Vault', stable_id: 'id' },
     ],
+    ...source,
   });
 
 const record = (properties: Record<string, unknown>) => (call: ExecuteCall): Promise<ExecuteOutcome> =>
-  Promise.resolve(call.templateId === 'entity-load' ? { status: 'rows', rows: [{ n: { $type: 'node', elementId: 'n1', labels: ['Person'], properties: { id: 'p1', memberId: 'p1', name: 'Ada Pell', state: 'open', ...properties } } }] } : { status: 'rows', rows: [] });
+  Promise.resolve(call.templateId === 'entity-load' ? { status: 'rows', rows: [{ n: { $type: 'node', elementId: 'n1', labels: [call.cypher.includes('(n:`Item`)') ? 'Item' : 'Person'], properties: { id: 'p1', memberId: 'p1', name: 'Ada Pell', state: 'open', ...properties } } }] } : { status: 'rows', rows: [] });
 
 async function read(hidden: Hidden, properties: Record<string, unknown>, options: { readonly more?: Record<string, unknown>; readonly entityType?: string; readonly mask?: boolean } = {}) {
   const app = await startSearchApp({ mapping: mappingWith(options.more), declaredTypesOf: DECLARED, policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }), respond: record(properties) });
@@ -104,5 +105,29 @@ describe('the source link of an entity that holds a precomputed degree, for a pe
   it('redirects as for a type with no degree declaration', async () => {
     expect(await redirect({})).toEqual(await redirect({ degree: undefined }));
     expect((await redirect({})).slice(0, 2)).toEqual([302, 'https://records.invalid/person/p1']);
+  });
+});
+
+describe('a flag taken from a precomputed degree property', () => {
+  const flagged = {
+    derived: [{ id: 'through-item', from: 'person', to: 'person', via: ['OWNS', 'item', 'OWNS'], rule_version: 1, stop_list_property: 'owned' }],
+    relationships: [{ type: 'OWNS', from: 'person', to: 'item' }],
+    patterns: [],
+    style_rules: [{ id: 'marked', label: 'Marked', applies_to: 'person', when: { property: 'owned', op: 'eq', value: true }, effect: { badge: 'amber' } }],
+    demo_case: undefined,
+  };
+  const markedAs = async (hidden: Hidden, entityType: 'person' | 'item') => {
+    const app = await startSearchApp({ mapping: mappingWith({ filterable: ['owned', 'state'], title: undefined }, flagged), declaredTypesOf: () => ({ entityTypes: new Set(['person', 'member', 'item', 'vault']), relationshipTypes: new Set(['OWNS']) }), policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }), respond: record({ owned: true }) });
+    const response = await app.app.inject({ method: 'GET', url: `/v1/entities/demo/${entityType}/p1` });
+    await app.app.close();
+    expect(response.statusCode, response.body).toBe(200);
+    const node = response.json() as { display: { styleRules?: string[] }; qualityFlags: string[] };
+    return [node.display.styleRules ?? [], node.qualityFlags];
+  };
+
+  it('is not set for a person a type is hidden from, by a stop list or by a style rule', async () => {
+    const hidden = { entityTypes: ['vault'] };
+    expect([await markedAs(hidden, 'person'), await markedAs(hidden, 'item')]).toEqual([[[], []], [[], []]]);
+    expect([await markedAs({}, 'person'), await markedAs({}, 'item')]).toEqual([[['marked'], []], [[], ['stop-listed']]]);
   });
 });

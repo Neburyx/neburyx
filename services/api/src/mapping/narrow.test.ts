@@ -99,6 +99,80 @@ describe('the precomputed degree properties in a narrowed source', () => {
   });
 });
 
+describe('what acts on a precomputed degree property, in a narrowed source', () => {
+  const degreed = firstSource(
+    hiddenMapping({
+      entities: [
+        { type: 'person', label: 'Person', stable_id: 'id' },
+        {
+          type: 'item',
+          label: 'Item',
+          stable_id: 'id',
+          degree: [{ type: 'OWNS', direction: 'in', property: 'owned', observed_at: 'ownedAt' }],
+          filterable: ['owned', 'ownedAt', 'shared'],
+          analysis_role: 'identifier',
+          identifier_value_property: 'owned',
+          screening: { identifiers: [{ property: 'owned', kind: 'number' }, { property: 'shared', kind: 'number' }] },
+        },
+        { type: 'vault', label: 'Vault', stable_id: 'id' },
+      ],
+      relationships: [
+        { type: 'OWNS', from: 'person', to: 'item' },
+        { type: 'KEPT_IN', from: 'item', to: 'vault' },
+      ],
+      derived: [
+        { id: 'stops-on-degree', from: 'person', to: 'person', via: ['OWNS', 'item', 'OWNS'], rule_version: 1, stop_list_property: 'owned' },
+        { id: 'stops-on-flag', from: 'person', to: 'person', via: ['OWNS', 'item', 'OWNS'], rule_version: 1, stop_list_property: 'shared' },
+        { id: 'hidden-stops-on-degree', from: 'person', to: 'person', via: ['OWNS', 'item', 'KEPT_IN', 'vault', 'KEPT_IN', 'item', 'OWNS'], rule_version: 1, stop_list_property: 'owned' },
+      ],
+      patterns: [
+        { id: 'owned-over', name: 'Owned over', definition: { anchorType: 'person', steps: [{ relationshipTypes: ['OWNS'], direction: 'out', arrivesAt: 'item', conditions: [{ on: 'neighbor', property: 'owned', op: 'eq', value: { kind: 'text', value: 'x' } }] }] } },
+        { id: 'owned-flag', name: 'Owned flag', definition: { anchorType: 'person', steps: [{ relationshipTypes: ['OWNS'], direction: 'out', arrivesAt: 'item', conditions: [{ on: 'neighbor', property: 'shared', op: 'eq', value: { kind: 'text', value: 'x' } }] }] } },
+      ],
+      style_rules: [
+        { id: 'heavy', label: 'Heavy', applies_to: 'item', when: { property: 'owned', op: 'eq', value: 1 }, effect: { badge: 'amber' } },
+        { id: 'flagged', label: 'Flagged', applies_to: 'item', when: { property: 'shared', op: 'eq', value: true }, effect: { badge: 'amber' } },
+      ],
+      demo_case: undefined,
+    }),
+  );
+  const restriction = { entityTypes: ['vault'], relationshipTypes: [] };
+
+  it('leaves out the style rule on it', () => {
+    expect(narrowSource(degreed, restriction).source.styleRules.map((rule) => rule.id)).toEqual(['flagged']);
+  });
+
+  it('leaves out the rule that stops on it, and takes it out of every stop list without leaving out the others', () => {
+    const { source: view, allowlist, model } = sourceViewOf(degreed, restriction);
+    expect(view.derived.map((rule) => rule.id)).toEqual(['stops-on-flag']);
+    expect(allowlist.derivedRules?.map((rule) => rule.id)).toEqual(['stops-on-flag']);
+    expect(allowlist.stopRules?.map((rule) => [rule.id, rule.stopListProperty])).toEqual([
+      ['stops-on-degree', undefined],
+      ['stops-on-flag', 'shared'],
+      ['hidden-stops-on-degree', undefined],
+    ]);
+    expect(model.entitiesByType.get('item')?.stopList).toEqual(['shared']);
+  });
+
+  it('names it in no analysis, screening or identifier-value declaration', () => {
+    const item = narrowSource(degreed, restriction).source.entities.find((entity) => entity.type === 'item');
+    expect(item?.identifierValueProperty).toBeUndefined();
+    expect(item?.screening?.identifiers.map((identifier) => identifier.property)).toEqual(['shared']);
+  });
+
+  it('leaves out the built-in pattern with a condition on it', () => {
+    expect(narrowSource(degreed, restriction).source.builtInDefinitions?.map((definition) => definition.id)).toEqual(['owned-flag']);
+    expect(degreed.builtInDefinitions?.map((definition) => definition.id)).toEqual(['owned-over', 'owned-flag']);
+  });
+
+  it('keeps all of it for a person nothing is hidden from', () => {
+    const { source: view, model } = sourceViewOf(degreed, undefined);
+    expect(view.styleRules.map((rule) => rule.id)).toEqual(['heavy', 'flagged']);
+    expect(view.derived).toHaveLength(3);
+    expect(model.entitiesByType.get('item')?.stopList).toEqual(['owned', 'shared']);
+  });
+});
+
 describe('the view of a source', () => {
   it('is the mapping itself for a person nothing is hidden from, with no hidden member', () => {
     const view = sourceViewOf(source, undefined);

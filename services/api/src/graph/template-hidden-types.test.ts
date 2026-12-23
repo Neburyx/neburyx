@@ -15,8 +15,8 @@ function source(call: ExecuteCall): Promise<ExecuteOutcome> {
   return Promise.resolve({ status: 'rows', rows: [] });
 }
 
-async function rig(hidden: Hidden) {
-  const app = await startSearchApp({ mapping, declaredTypesOf: DECLARED, policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }), respond: source });
+async function rig(hidden: Hidden, used = mapping) {
+  const app = await startSearchApp({ mapping: used, declaredTypesOf: DECLARED, policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }), respond: source });
   let keys = 0;
   const run = (id: string, params: Record<string, unknown>) => app.app.inject({ method: 'POST', url: `/v1/templates/${id}/run`, headers: { 'idempotency-key': `a-key-of-a-test-run-${String((keys += 1))}` }, payload: { sourceId: 'demo', params: { ref: { entityType: 'person', stableId: 'p1' }, ...params } } });
   const statementOf = (templateId: string): string => app.executor.calls.find((call) => call.templateId === templateId)?.cypher ?? '';
@@ -91,5 +91,38 @@ describe('linked entities and shared attributes for a person a type is hidden fr
     expect(answers.map(answerOf)).toEqual([[400, 'INVALID_REQUEST'], [400, 'INVALID_REQUEST']]);
     expect(restricted.reads()).toEqual([]);
     await restricted.app.close();
+  });
+});
+
+/** `ownerTally` is where the customer keeps what an item is owned by, hidden items included, and the derived rule stops on it too. */
+const degreeStopMapping = hiddenMapping({
+  entities: [
+    { type: 'person', label: 'Person', stable_id: 'id' },
+    { type: 'item', label: 'Item', stable_id: 'id', degree: [{ type: 'OWNS', direction: 'in', property: 'ownerTally' }] },
+    { type: 'vault', label: 'Vault', stable_id: 'id' },
+  ],
+  relationships: [
+    { type: 'KNOWS', from: 'person', to: 'person' },
+    { type: 'OWNS', from: 'person', to: 'item' },
+    { type: 'KEPT_IN', from: 'item', to: 'vault' },
+  ],
+  derived: [{ id: 'through-item', from: 'person', to: 'person', via: ['OWNS', 'item', 'OWNS'], rule_version: 1, stop_list_property: 'ownerTally' }],
+  patterns: [],
+  demo_case: undefined,
+});
+
+describe('a stop list kept in a precomputed degree property', () => {
+  it.each([
+    ['linked entities', 'linked-entities', LINKED],
+    ['shared attributes', 'shared-attribute', SHARED],
+  ])('is read by no statement of %s for a person a type is hidden from', async (_name, id, params) => {
+    const [restricted, free] = [await rig({ entityTypes: ['vault'] }, degreeStopMapping), await rig({}, degreeStopMapping)];
+    for (const app of [restricted, free]) {
+      await app.run(id, params);
+      expect(app.reads().length).toBeGreaterThan(0);
+    }
+    expect(restricted.reads().map((call) => call.cypher).join('\n')).not.toContain('ownerTally');
+    expect(free.reads().map((call) => call.cypher).join('\n')).toContain('ownerTally');
+    await Promise.all([restricted.app.close(), free.app.close()]);
   });
 });
