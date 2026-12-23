@@ -1494,8 +1494,8 @@ All `permission: principal`.
 | Route | Does |
 |---|---|
 | `GET /v1/lookup/destinations?sourceId` | `{configured, destinations[]}` for the types the caller sees on that source: label, host, kind, whether the address is internal, entity types, parameter names. Never a URL path, credential or value |
-| `POST /v1/lookup/prepare` | Body: investigation, destination, entity `ref`, `mask`. Reads the entity through the gate as the caller may see it and answers the destination, the entity label, the parameter names and values, the fields not sent, `approvalToken`, `approvalId`, `approvalMinutes` (15). Nothing leaves |
-| `POST /v1/lookup/send` | Body: `approvalToken`, `mask`. Sends |
+| `POST /v1/lookup/prepare` | Body: investigation, destination, entity `ref`, `mask`. Reads the entity through the gate as the caller may see it and answers the destination, the entity label, the parameter names and values, the fields not sent, `approvalToken`, `approvalId`, `approvalMinutes` (15). Nothing leaves. A Viewer is refused (`ACCESS_DENIED`, `lookup-not-allowed`) |
+| `POST /v1/lookup/send` | Body: `approvalToken`, `mask`. Sends. A Viewer is refused, as for prepare |
 | `POST /v1/lookup/deny` | Uses the approval up; `{denied: true}`; nothing leaves |
 
 Prepare refusals: a field that is masked, partly masked, unreadable or empty is not sent, under one identical reason (`not-available`); nothing to send is `lookup-nothing-to-send`; an entity type no field of the destination takes is `lookup-entity-not-taken`. An entity the caller may not read, one that does not exist and an investigation that is not theirs give one identical `NOT_FOUND`. A closed or archived investigation, or a changed source, is `CONFLICT`. One lookup at a time per person per process (`lookup-running`).
@@ -1959,6 +1959,7 @@ Where a role matters, it is a check in code, and these are all of them:
 | Changing an investigation or its views: create, draft, rename, status, delete, restore and every view change (the `save` capability, declared on the routes in `app.ts`) | yes | yes | refused (`ACCESS_DENIED`, `access.denied` queued) | no |
 | Changing a saved pattern: save, rename, change, share, unshare, delete and copy (the `save` capability, declared on the routes in `app.ts`) | yes | yes | refused (`ACCESS_DENIED`, reason `pattern-not-allowed`, before anything of the request is done; recorded as `pattern.save`, `pattern.change`, `pattern.delete` or `pattern.copy` denied) | no |
 | Export of a view or a table (the `export` capability): create, and download of one already made | yes | yes | refused (`ACCESS_DENIED`, reason `export-not-allowed`; recorded as `export.create` or `export.download` denied; the file made for them is deleted) | no |
+| Outside lookup: prepare and send (the `export` capability, declared in `services/api/src/lookup/capability.ts`); declining an approval is open to every role | yes | yes | refused (`ACCESS_DENIED`, reason `lookup-not-allowed`; recorded as `lookup.prepare` or `lookup.send` denied) | no |
 | Evidence pack: capture (`ee/evidence/src/capture-route.ts`), read and download (`pack-routes.ts`, cause `role`) | yes | yes | refused | no |
 | Evidence pack list (`list-route.ts`) | yes | yes | an empty page | no |
 | Every route of Ask, the AI case summary, the assistant and the agent: the route declares the capability `ai` (`services/api/src/identity/route-capabilities.ts`) | yes | yes | refused (`ACCESS_DENIED`, `role-not-allowed`) | no |
@@ -2576,8 +2577,8 @@ Columns. **Caller**: the `config: { permission }` the route declares in code. `p
 |---|---|---|---|---|
 | POST | `/v1/lookup/deny` | Decline a prepared lookup | `principal` |  |
 | GET | `/v1/lookup/destinations` | The outside lookup destinations the operator configured, for the types the caller sees on a source | `principal` | `sourceId` required |
-| POST | `/v1/lookup/prepare` | Prepare an outside lookup; returns exactly what would be sent, with an approval token | `principal` |  |
-| POST | `/v1/lookup/send` | Send a prepared lookup after the person confirmed | `principal` |  |
+| POST | `/v1/lookup/prepare` | Prepare an outside lookup; returns exactly what would be sent, with an approval token | `principal` | Viewer refused (`ACCESS_DENIED`, `lookup-not-allowed`) before anything is read |
+| POST | `/v1/lookup/send` | Send a prepared lookup after the person confirmed | `principal` | Viewer refused (`ACCESS_DENIED`, `lookup-not-allowed`) before anything is read or sent |
 | GET | `/v1/watchlists` | The approved watchlists (summaries only, never entries) | `principal` |  |
 
 ### Routes outside the table
@@ -2675,7 +2676,7 @@ All are 503 with `details.reason`, and `details.retryAfterMs` when the wait is k
 | Code | Reasons (each has its own fixed sentence in `error-table.ts`, except `RATE_LIMITED` `busy`, `locked` and `throttled`, which answer the generic sentence) |
 |---|---|
 | `CONFLICT` (17) | `status-change-not-allowed`, `investigation-read-only` (adds `details.status`), `source-changed` (adds `details.sourceState`: `repointed` or `removed`), `pattern-name-taken`, `pattern-changed`, `pattern-unavailable`, `lookup-running` (retryable), `lookup-approval-expired` (adds `approvalMinutes`), `lookup-approval-used`, `lookup-changed`, `run-in-progress` (adds `runId`), `record-no-longer-valid`, `run-not-ended` (retryable), `already-saved` (adds `savedListId`, `savedAt`), `pack-id-taken` (retryable), `pack-binding-changed`, `read-access-changed` (retryable) |
-| `ACCESS_DENIED` (9) | `access-changed`, `export-source-changed`, `ai-off`, `role-not-allowed`, `summary-refused`, `export-not-allowed`, `pack-access-changed`, `pack-source-changed`, `lookup-result-withheld` |
+| `ACCESS_DENIED` (9) | `access-changed`, `export-source-changed`, `ai-off`, `role-not-allowed`, `summary-refused`, `export-not-allowed`, `lookup-not-allowed`, `pack-access-changed`, `pack-source-changed`, `lookup-result-withheld` |
 | `QUERY_BUDGET_EXCEEDED` (1) | `ranked-read-too-costly`, with `details.offer`: `narrow-relationship-types` or `unranked-expand`. A page size above a maximum answers this code with `details.maxPage` and no reason. Path reads add `maxHops` and `pathResultsCap`. |
 | `ASK_UNSUPPORTED` (1) | `not-in-this-edition` (the name is historical: it means the extension code is not loaded in this process) |
 | `EVIDENCE_UNAVAILABLE` (4) | `not-in-this-edition`, `not-configured`, `key-not-configured`, `store-not-configured` |

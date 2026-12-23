@@ -35739,6 +35739,48 @@
                   },
                   "message": {
                     "type": "string",
+                    "const": "A Viewer cannot look up outside."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "lookup-not-allowed"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "ACCESS_DENIED"
+                  },
+                  "message": {
+                    "type": "string",
                     "const": "Your access changed since this pack was made, so it cannot be downloaded. Ask the person who runs this installation for access."
                   },
                   "retryable": {

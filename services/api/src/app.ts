@@ -26,6 +26,7 @@ import { createCoverageService } from './graph/coverage-service.js';
 import { createReadRefsService } from './graph/read-refs-service.js';
 import { createExportService } from './exports/export-service.js';
 import { sourceDecisionOf } from './identity/source-decision.js';
+import { lookupCapabilities } from './lookup/capability.js';
 import { openApproval } from './lookup/approval.js';
 import { createLookupPreparer } from './lookup/prepare.js';
 import { createLookupSender } from './lookup/send.js';
@@ -724,7 +725,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       sign: signApproval,
       refusalAudit: (options.seams ?? communitySeams()).audit,
     });
-    app.post('/v1/lookup/prepare', { config: { permission: 'principal' } }, async (request, reply) => {
+    const outside = lookupCapabilities({ registry: options.lookup ?? EMPTY_LOOKUP, store: options.store, sign: signApproval });
+    app.post('/v1/lookup/prepare', { config: { permission: 'principal', capability: outside.prepare } }, async (request, reply) => {
       const body = lookupPrepareRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
@@ -746,7 +748,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       refusalAudit: (options.seams ?? communitySeams()).audit,
       logger: options.logger,
     });
-    app.post('/v1/lookup/send', { config: { permission: 'principal' } }, async (request, reply) => {
+    app.post('/v1/lookup/send', { config: { permission: 'principal', capability: outside.send } }, async (request, reply) => {
       const body = lookupSendRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);

@@ -37,7 +37,7 @@ Knowing the limits helps you trust the rest.
 
 **Can I type a person's name into the notes?** Please do not. The save dialog warns: "Don't type customer names; others may see this text." Use identifiers and referral references.
 
-**What is the "Look up outside…" item?** Where the operator has named a destination, it shows exactly what would be sent and where, and sends nothing until you confirm. Without a destination it says **Not set up**. See [External lookup](../external-lookup.md).
+**What is the "Look up outside…" item?** Where the operator has named a destination, it shows exactly what would be sent and where, and sends nothing until you confirm. Without a destination it says **Not set up**. A Viewer cannot use it. See [External lookup](../external-lookup.md).
 
 **Where is the full reference?** [Using Neburyx](../using-neburyx.md) is the reference for every page and control, and [the documentation index](../README.md) lists the rest, including install, configuration and the mapping guide.
 

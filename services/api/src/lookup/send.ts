@@ -145,14 +145,12 @@ export function createLookupSender(deps: Deps): LookupSender {
         // the first record is stored before one byte leaves: when it cannot be, nothing is sent
         if (!(await store({ ...base, action: SEND_AUDIT_ACTION, result: 'success', detail: { lookup: { phase: 'send', sendId, destinationId: destination.id, parameters, payloadHash: built.hash } } }))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: 'no' });
 
-        // a payload made with values leaves only while the person may still reveal, asked last, after its record is stored
-        if (hasRevealPermit(principal)) {
-          try {
-            await deps.stillAllowed?.(principal);
-          } catch {
-            if (!(await recordOutcome('cancelled', undefined, 0, 'no'))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: 'no' });
-            throw changed();
-          }
+        // a payload leaves only while the person is who the request started as, asked last, after its record is stored
+        try {
+          await deps.stillAllowed?.(principal);
+        } catch {
+          if (!(await recordOutcome('cancelled', undefined, 0, 'no'))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: 'no' });
+          throw changed();
         }
 
         const read: { bytes: number; dispatched: LookupDispatchState } = { bytes: 0, dispatched: 'no' };

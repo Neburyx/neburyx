@@ -580,3 +580,77 @@ describe('a send whose caller closes the connection', () => {
     await rig.app.close();
   });
 });
+
+describe('an outside lookup and the Viewer role', () => {
+  const as = (role: 'investigator' | 'viewer'): Principal => ({ ...LOCAL_IDENTITY.principal, ...grantedOn(false), role });
+  const prepareRaw = (rig: Rig, payload: Record<string, unknown>) => rig.app.inject({ method: 'POST', url: '/v1/lookup/prepare', payload });
+  const asked = { investigationId: ID, destinationId: 'outside-one', ref: { entityType: 'node_a', stableId: 'A-1' }, mask: false };
+  const lookupEvents = (events: readonly AuditEvent[]) => events.filter((event) => event.action.startsWith('lookup.'));
+  const refusedAs = (action: string, over: Record<string, unknown> = {}, lookup: Record<string, unknown> = { destinationId: 'outside-one' }) => ({ actorId: ME, actorRole: 'viewer', action, result: 'denied', traceId: expect.any(String), ...over, detail: { lookup: { phase: 'refused', reason: 'lookup-not-allowed', ...lookup } } });
+
+  it('refuses a Viewer a preparation before anything is read, and records what was asked', async () => {
+    reset();
+    const rig = await started({ policy: revealingPolicy(), person: () => as('viewer') });
+    const response = await prepareRaw(rig, asked);
+    expect([response.statusCode, errorOf(response).code, errorOf(response).details]).toEqual([403, 'ACCESS_DENIED', { reason: 'lookup-not-allowed' }]);
+    expect(rig.executor.calls).toEqual([]);
+    expect(lookupEvents(rig.queued)).toEqual([refusedAs('lookup.prepare', { sourceId: 'demo' })]);
+    expect(rig.durable).toEqual([]);
+  });
+
+  it.each([
+    ['a body that is not a request', { investigationId: 'x' }, {}, {}],
+    ['an investigation of no one and a destination that is not configured', { ...asked, investigationId: '0192f000-0000-7000-8000-0000000000ff', destinationId: 'somewhere-else' }, {}, {}],
+  ])('refuses a Viewer alike for %s, and records nothing of what the request only claimed', async (_name, payload, over, lookup) => {
+    const rig = await started({ policy: revealingPolicy(), person: () => as('viewer') });
+    const response = await prepareRaw(rig, payload);
+    expect([response.statusCode, errorOf(response).details]).toEqual([403, { reason: 'lookup-not-allowed' }]);
+    expect(lookupEvents(rig.queued)).toEqual([refusedAs('lookup.prepare', over, lookup)]);
+  });
+
+  it('refuses a person who became a Viewer the send of what they approved, sends nothing, and still lets them decline it', async () => {
+    reset();
+    let person = as('investigator');
+    const rig = await started({ policy: revealingPolicy(), person: () => person });
+    const prepared = await prepare(rig);
+    const reads = rig.executor.calls.length;
+    person = as('viewer');
+    const response = await sendOf(rig, prepared.approvalToken);
+    expect([response.statusCode, errorOf(response).details]).toEqual([403, { reason: 'lookup-not-allowed' }]);
+    expect(requestsToStandin()).toBe(0);
+    expect(rig.executor.calls).toHaveLength(reads);
+    expect(rig.durable).toEqual([]);
+    expect(lookupEvents(rig.queued)).toEqual([refusedAs('lookup.send', { sourceId: 'demo' })]);
+    const denied = await rig.app.inject({ method: 'POST', url: '/v1/lookup/deny', payload: { approvalToken: prepared.approvalToken } });
+    expect([denied.statusCode, denied.json()]).toEqual([200, { denied: true }]);
+    expect(lookupEvents(rig.queued).at(-1)).toMatchObject({ action: 'lookup.approval', result: 'refused', detail: { lookup: { phase: 'approval', reason: 'denied' } } });
+  });
+
+  it('names neither a source nor a destination for a Viewer who sends an approval that is not theirs or not one', async () => {
+    const rig = await started({ policy: revealingPolicy(), person: () => as('viewer') });
+    const theirs = issueApproval(sign, { approvalId: '0192f000-0000-7000-8000-0000000000e1', actorId: 'another-person', investigationId: ID, sourceId: 'demo', entityType: 'node_a', stableId: 'A-1', destinationId: 'outside-one', mask: false, payloadHash: 'a'.repeat(64), destinationDigest: 'b'.repeat(64) }, Date.now()).token;
+    for (const token of [theirs, 'not-an-approval']) expect((await sendOf(rig, token)).statusCode).toBe(403);
+    expect(lookupEvents(rig.queued)).toEqual([refusedAs('lookup.send', {}, {}), refusedAs('lookup.send', {}, {})]);
+  });
+
+  it('sends nothing when the person becomes a Viewer while their send is under way', async () => {
+    reset();
+    let person = as('investigator');
+    const rig = await started({ policy: revealingPolicy(), person: () => person, onDurable: (event) => void (event.action === 'lookup.send' && (person = as('viewer'))) });
+    const prepared = await prepare(rig);
+    const response = await sendOf(rig, prepared.approvalToken);
+    expect([response.statusCode, errorOf(response).details]).toEqual([409, { reason: 'lookup-changed' }]);
+    expect(requestsToStandin()).toBe(0);
+    expect(rig.durable.filter((event) => event.action === 'lookup.outcome').map((event) => event.detail)).toEqual([expect.objectContaining({ lookup: expect.objectContaining({ outcome: 'cancelled', dispatched: 'no' }) })]);
+  });
+
+  it('leaves an Investigator as before: prepared, sent and recorded', async () => {
+    reset();
+    const rig = await started({ policy: revealingPolicy(), person: () => as('investigator') });
+    const prepared = await prepare(rig);
+    expect((await sendOf(rig, prepared.approvalToken)).statusCode).toBe(200);
+    expect(requestsToStandin()).toBe(1);
+    expect(rig.durable.map((event) => event.action)).toEqual(expect.arrayContaining(['lookup.send', 'lookup.outcome']));
+    expect(lookupEvents(rig.queued).filter((event) => event.result === 'denied' && event.detail !== undefined && 'lookup' in event.detail && event.detail.lookup.phase === 'refused')).toEqual([]);
+  });
+});

@@ -53,6 +53,7 @@ export const ACCESS_DENIED_ENTRIES: Readonly<Record<AccessDeniedReason, Omit<Err
   'summary-refused': { message: 'The AI case summary could not be included, so nothing was exported.', retryable: false },
   'ai-off': { message: 'This AI feature is not available in this release yet: it is switched off, or no AI provider is configured.', retryable: false },
   'export-not-allowed': { message: 'A Viewer cannot export.', retryable: false },
+  'lookup-not-allowed': { message: 'A Viewer cannot look up outside.', retryable: false },
   'role-not-allowed': { message: 'AI features are not available to your role.', retryable: false },
   'pattern-not-allowed': { message: 'Viewers can run patterns but cannot edit or save them.', retryable: false },
   'pack-access-changed': { message: 'Your access changed since this pack was made, so it cannot be downloaded. Ask the person who runs this installation for access.', retryable: false },
