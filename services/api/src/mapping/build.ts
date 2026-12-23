@@ -401,8 +401,12 @@ function reportDuplicates<T>(
   });
 }
 
-/** Each degree entry names a pair the entity has in the mapping, once, and a property that is neither the entity's `stable_id` nor a `pii` property. */
-function checkDegree(entity: RawEntity, path: readonly (string | number)[], rows: readonly RawRelationship[], report: Report): void {
+/**
+ * Each degree entry names a pair the entity has in the mapping, once, and a property that is neither a `pii` property of the entity nor the `stable_id` of any entity type: a node may carry the labels of two types,
+ * so a number kept in another type's `stable_id` would be read back as its reference by a person who is given no degree property.
+ */
+function checkDegree(entity: RawEntity, path: readonly (string | number)[], rows: readonly RawRelationship[], entities: readonly RawEntity[], report: Report): void {
+  const otherTypeKnownBy = (property: string): string | undefined => entities.find((other) => other.type !== entity.type && other.stable_id === property)?.type;
   const pairs = rows.flatMap((row) => [...(row.from === entity.type ? [{ relationshipType: row.type, direction: 'out' }] : []), ...(row.to === entity.type ? [{ relationshipType: row.type, direction: 'in' }] : [])]);
   const pii = (entity.pii ?? []).map((entry) => entry.property);
   const seen = new Set<string>();
@@ -412,11 +416,15 @@ function checkDegree(entity: RawEntity, path: readonly (string | number)[], rows
     if (!pairs.some((pair) => pair.relationshipType === entry.type && pair.direction === entry.direction)) report(at, `names ${named}, which is not a relationship of entity type ${entity.type} in this source`);
     if (seen.has(named)) report(at, `repeats ${named}`);
     seen.add(named);
+    const keyed = otherTypeKnownBy(entry.property);
     if (entry.property === entity.stable_id) report([...at, 'property'], `is the stable ID property of entity type ${entity.type}, which is not a degree`);
+    else if (keyed !== undefined) report([...at, 'property'], `names ${entry.property}, the stable ID property of entity type ${keyed}, so it cannot be a degree of entity type ${entity.type}: one node can carry both labels`);
     if (pii.includes(entry.property)) report([...at, 'property'], `is a personal-data property of entity type ${entity.type}, which is not a degree`);
     if (entry.observed_at === undefined) return;
     if (entry.observed_at === entry.property) report([...at, 'observed_at'], `is the same property as the degree, which cannot also be its date`);
+    const datedBy = otherTypeKnownBy(entry.observed_at);
     if (entry.observed_at === entity.stable_id) report([...at, 'observed_at'], `is the stable ID property of entity type ${entity.type}, which is not a date`);
+    else if (datedBy !== undefined) report([...at, 'observed_at'], `names ${entry.observed_at}, the stable ID property of entity type ${datedBy}, so it cannot be the date of a degree of entity type ${entity.type}: one node can carry both labels`);
     if (pii.includes(entry.observed_at)) report([...at, 'observed_at'], `is a personal-data property of entity type ${entity.type}, which is not a date`);
   });
 }
@@ -446,7 +454,7 @@ function buildSource(raw: RawSource, index: number, report: Report): SourceModel
   reportDuplicates(rawDerived, (rule) => [rule.id], (i) => [...base, 'derived', i, 'id'], 'derived rule', report);
   reportDuplicates(rawEntries, (entry) => [entry.id], (i) => [...base, 'patterns', i, 'id'], 'pattern', report);
 
-  for (const [entityIndex, entity] of raw.entities.entries()) checkDegree(entity, [...base, 'entities', entityIndex, 'degree'], rawRelationships, report);
+  for (const [entityIndex, entity] of raw.entities.entries()) checkDegree(entity, [...base, 'entities', entityIndex, 'degree'], rawRelationships, raw.entities, report);
 
   const searchProperties = raw.entities.reduce((total, entity) => total + new Set(entity.search ?? []).size, 0);
   if (searchProperties > MAX_SEARCH_PROPERTIES) report([...base, 'entities'], `list ${searchProperties} search properties in all, more than the ${MAX_SEARCH_PROPERTIES} a search can read`);

@@ -57,6 +57,24 @@ describe('the degree key of an entity', () => {
     expect(personal).not.toContain('secret');
   });
 
+  it.each([
+    ['the degree', { type: 'LINKS', direction: 'out', property: 'gadgetId' }, 'degree[0].property', 'so it cannot be a degree of entity type widget'],
+    ['the date of the degree', { type: 'LINKS', direction: 'out', property: 'a', observed_at: 'gadgetId' }, 'degree[0].observed_at', 'so it cannot be the date of a degree of entity type widget'],
+  ])("refuses another type's stable ID property as %s, naming both types and the property", (_name, entry, key, reason) => {
+    const message = refusal([entry]);
+    expect(message).toContain(key);
+    expect(message).toContain('names gadgetId, the stable ID property of entity type gadget');
+    expect(message).toContain(reason);
+  });
+
+  it('loads when another type only reads a property of that name', () => {
+    const entities = [
+      { type: 'widget', label: 'Widget', stable_id: 'widgetId', degree: [{ type: 'LINKS', direction: 'out', property: 'linksOut', observed_at: 'linksOutAt' }] },
+      { type: 'gadget', label: 'Gadget', stable_id: 'gadgetId', search: ['linksOut'], filterable: ['linksOutAt'] },
+    ];
+    expect(() => parseMapping(fileOf(baseSource({ id: 'demo', entities, relationships: RELATIONSHIPS })), 'neburyx.yaml')).not.toThrow();
+  });
+
   it('loads a date property and refuses one that is the degree, the stable ID, a personal-data property or not a name', () => {
     expect(() => load([{ type: 'LINKS', direction: 'out', property: 'a', observed_at: 'aAt' }])).not.toThrow();
     expect(refusal([{ type: 'LINKS', direction: 'out', property: 'a', observed_at: 'a' }])).toContain('same property as the degree');

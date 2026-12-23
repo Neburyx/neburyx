@@ -310,6 +310,8 @@ While masking is on, a query of the [Ask folder](ai-preview.md#the-ask-folder) t
 | `property` | yes | The node property that holds the count for that pair |
 | `observed_at` | no | A node property that holds when the count was computed |
 
+Neither property may be the `stable_id` of any entity type: a node can carry the labels of two types, and the number would then be read back as a reference. A mapping that does this is refused at start and by `test-source`.
+
 ### Screening roles
 
 An entity type may say which of its properties carry a name and which carry an identifier, so that screening against the lists you approved (see [Watchlists](watchlists.md)) compares those values and nothing else. A mapping without a `screening` block behaves exactly as it did before, and an entity type without one is reported as not screened, never as "no match".

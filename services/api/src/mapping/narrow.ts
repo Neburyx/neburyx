@@ -1,7 +1,7 @@
 import type { PolicyDecision } from '@neburyx/contracts';
 import { validatePattern } from '../patterns/validate.js';
 import { PRESET_BINDINGS } from './build.js';
-import type { PresetModel, SourceModel } from './model.js';
+import type { EntityModel, IntermediaryModel, PresetModel, SourceModel } from './model.js';
 
 /** The entity and relationship types a person's decision hides on one source. */
 export interface Restriction {
@@ -29,11 +29,59 @@ export interface NarrowedSource {
   readonly hiddenRelationshipTypes: ReadonlySet<string>;
 }
 
-/** A degree property holds a number of all the relationships of a node, the hidden ones with the others, so nobody with a restriction is given it. */
-const withoutDegree = (entity: SourceModel['entities'][number]): SourceModel['entities'][number] => {
-  const { degree, ...kept } = entity;
-  return degree === undefined ? entity : kept;
+/**
+ * The names a source keeps a precomputed degree or its date under. Such a property holds a number of all the relationships of a node, the hidden ones with the others, so nobody with a restriction is given one, on any
+ * entity type: a node may carry the labels of several types and be read as any of them.
+ */
+const degreeNamesOf = (source: SourceModel): ReadonlySet<string> =>
+  new Set(source.entities.flatMap((entity) => (entity.degree ?? []).flatMap((each) => [each.property, ...(each.observedAt === undefined ? [] : [each.observedAt])])));
+
+const recordWithout = <Value>(record: Readonly<Record<string, Value>> | undefined, names: ReadonlySet<string>): Readonly<Record<string, Value>> | undefined => {
+  const kept = Object.entries(record ?? {}).filter(([property]) => !names.has(property));
+  return kept.length === 0 ? undefined : Object.fromEntries(kept);
 };
+
+function intermediaryWithout({ valueProperty, timeProperty, unit, ...legs }: IntermediaryModel, names: ReadonlySet<string>): IntermediaryModel {
+  const value = valueProperty === undefined || names.has(valueProperty) ? undefined : valueProperty;
+  // a unit belongs to the value, so it goes when the value does
+  const keptUnit = value === undefined || (unit?.kind === 'property' && names.has(unit.property)) ? undefined : unit;
+  return {
+    ...legs,
+    ...(value === undefined ? {} : { valueProperty: value }),
+    ...(timeProperty === undefined || names.has(timeProperty) ? {} : { timeProperty }),
+    ...(keptUnit === undefined ? {} : { unit: keptUnit }),
+  };
+}
+
+/** The entity type with no degree declaration and no other listing of a degree property. A title built from one becomes the title of a type that declares none: the stable ID. */
+function withoutDegree(entity: EntityModel, names: ReadonlySet<string>): EntityModel {
+  if (names.size === 0) return entity;
+  const kept = (properties: readonly string[]): string[] => properties.filter((property) => !names.has(property));
+  const { degree: _degree, kinds, propertyDisplay, piiClasses, sortable, identifierValueProperty, intermediary, screening, display, ...rest } = entity;
+  const retitled = entity.titleProperties.some((property) => names.has(property));
+  const { stateProperty, ...shown } = display;
+  const keptKinds = recordWithout(kinds, names);
+  const keptPropertyDisplay = recordWithout(propertyDisplay, names);
+  const keptClasses = recordWithout(piiClasses, names);
+  const keptSortable = kept(sortable ?? []);
+  const keptScreening = screening === undefined ? undefined : { names: kept(screening.names), identifiers: screening.identifiers.filter((identifier) => !names.has(identifier.property)) };
+  return {
+    ...rest,
+    ...(retitled ? { title: `{${entity.stableId}}`, titleProperties: [entity.stableId], titleUsesPii: entity.pii.includes(entity.stableId) } : {}),
+    search: kept(entity.search),
+    reference: kept(entity.reference),
+    pii: kept(entity.pii),
+    filterable: kept(entity.filterable),
+    ...(keptKinds === undefined ? {} : { kinds: keptKinds }),
+    ...(keptPropertyDisplay === undefined ? {} : { propertyDisplay: keptPropertyDisplay }),
+    ...(keptClasses === undefined ? {} : { piiClasses: keptClasses }),
+    ...(keptSortable.length === 0 ? {} : { sortable: keptSortable }),
+    ...(identifierValueProperty === undefined || names.has(identifierValueProperty) ? {} : { identifierValueProperty }),
+    ...(intermediary === undefined ? {} : { intermediary: intermediaryWithout(intermediary, names) }),
+    ...(keptScreening === undefined || keptScreening.names.length + keptScreening.identifiers.length === 0 ? {} : { screening: keptScreening }),
+    display: { ...shown, keyProperties: kept(display.keyProperties), ...(stateProperty === undefined || names.has(stateProperty) ? {} : { stateProperty }) },
+  };
+}
 
 /**
  * The source as a person with the restriction sees it. A label wins over a type: every entity type that has the label of a restricted one is hidden with it. A relationship declaration that touches a hidden
@@ -55,14 +103,15 @@ export function narrowSource(source: SourceModel, restriction: Restriction): Nar
       return binding.mapped === 'entity' ? !hiddenEntityTypes.has(value) : relationshipTypes.has(value);
     });
   const presets = source.presets.filter(visiblePreset);
+  const degreeNames = degreeNamesOf(source);
   const { demoCase, ...rest } = source;
   const base: SourceModel = {
     ...rest,
-    entities: source.entities.filter((entity) => !hiddenEntityTypes.has(entity.type)).map(withoutDegree),
+    entities: source.entities.filter((entity) => !hiddenEntityTypes.has(entity.type)).map((entity) => withoutDegree(entity, degreeNames)),
     relationships,
     derived: source.derived.filter((rule) => !namesHidden(rule)),
     presets,
-    styleRules: source.styleRules.filter((rule) => !hiddenEntityTypes.has(rule.appliesTo)),
+    styleRules: source.styleRules.filter((rule) => !hiddenEntityTypes.has(rule.appliesTo) && !degreeNames.has(rule.when.property)),
     ...(demoCase === undefined || hiddenEntityTypes.has(demoCase.entityType) ? {} : { demoCase }),
   };
   const definitions = source.builtInDefinitions?.filter((each) => validatePattern(each.definition, base, { mask: false }).length === 0);
