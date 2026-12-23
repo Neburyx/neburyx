@@ -1,5 +1,6 @@
 import { savedPatternRunResponseSchema } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { linkedRow } from '../testing/linked-entities-fixtures.js';
 import { oneStepRow } from '../testing/pattern-fixtures.js';
@@ -187,7 +188,7 @@ describe('the heavy-operation stop of a pattern run by a person a type is hidden
     await Promise.all([free.app.close(), restricted.app.close()]);
     // the estimate and the run are written from the restricted view, not only refused by the service before them
     for (const { cypher } of statements) expect(cypher).toContain(':`Handle`');
-    return { answer: response.json() as { status?: string; estimate?: unknown }, reads: statements.map((call) => call.templateId) };
+    return { answer: z.object({ status: z.string().optional(), estimate: z.unknown().optional() }).parse(response.json()), reads: statements.map((call) => call.templateId) };
   }
 
   it('runs at the threshold of permitted matches and stops at one more', async () => {

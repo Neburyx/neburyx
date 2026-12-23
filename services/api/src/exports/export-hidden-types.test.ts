@@ -12,7 +12,7 @@ import { createCaptureReader, sourceDatabaseOf } from '../graph/capture-reader.j
 import { sourceIdentityOf } from '../registry/identity-hash.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
-import { createExportResponseSchema, errorDetailsSchema, errorResponseSchema, evidencePackCreatedSchema, investigationResponseSchema } from '@neburyx/contracts';
+import { createExportResponseSchema, errorDetailsSchema, errorResponseSchema, evidencePackCreatedSchema, investigationResponseSchema, type DegreePreview } from '@neburyx/contracts';
 import { derivedRef, el, endIdsOf, exportWebRoot, linkRef, SAME_GADGET_RULE, sameGadgetChain, startExportRig } from '../testing/export-rig.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
@@ -284,7 +284,7 @@ describe('exports and evidence of a person a relationship type is hidden from, o
     for (const [name, text] of restricted.files) expect(text, name).not.toMatch(/madeCount|[^0-9a-f]4182[^0-9a-f]/);
     expect(free.files.get('elements.jsonl')).toContain('4182');
     expect(restricted.completeness.notRetrieved).toEqual({ quality: 'unknown', scope: 'not yet retrieved' });
-    expect(free.completeness.notRetrieved).toMatchObject({ value: expect.any(Number) as unknown });
+    expect(free.completeness.notRetrieved).toHaveProperty('value');
   });
 });
 
@@ -317,7 +317,8 @@ async function packOf(hidden: Hidden) {
 
 /** A coverage service that holds a preview of nine relationships for every entity, kept under a version the person still has. */
 function coverageWithKeptPreviews(mapping: MappingModel, access: SourceAccess) {
-  const store = { getForCoverage: () => ({ total: { value: 9, quality: 'exact' as const, scope: 'degree' } }) } as unknown as DegreeCache;
+  const preview: DegreePreview = { ref: { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }, total: { value: 9, quality: 'exact', scope: 'degree' }, byType: [], byNeighborType: [], warnings: [], pageSize: 25, heavyOpThreshold: 1000 };
+  const store: DegreeCache = { get: () => undefined, getForCoverage: () => preview, set: () => undefined, size: () => 1 };
   return createCoverageService({ mapping, access, verdicts: NO_DEGREE_VERDICTS, audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined }, cache: { store, versionOf: () => Promise.resolve('v1') } });
 }
 

@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { communityDecision } from '@neburyx/contracts';
+import { communityDecision, coverageResponseSchema, errorResponseSchema } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
@@ -333,7 +333,7 @@ describe('a cached preview and the decision it was read under', () => {
     const { policy, restrict } = changingOnce();
     const { app, reads, preview, coverage } = await underRoles({ policy, declaredTypesOf: HIDDEN_KNOWS });
     expect(await preview()).toBe(200);
-    expect((await coverage()).json<{ uncounted: number }>().uncounted).toBe(0);
+    expect(coverageResponseSchema.parse((await coverage()).json()).uncounted).toBe(0);
     restrict();
     expect((await coverage()).json()).toEqual(UNCOUNTED);
     expect(reads()).toBe(1);
@@ -348,7 +348,7 @@ describe('a cached preview and the decision it was read under', () => {
     restrict();
     down = true;
     const response = await coverage();
-    expect([response.statusCode, response.json<{ error: { code: string } }>().error.code]).toEqual([503, 'AUDIT_UNAVAILABLE']);
+    expect([response.statusCode, errorResponseSchema.parse(response.json()).error.code]).toEqual([503, 'AUDIT_UNAVAILABLE']);
     await app.close();
   });
 });

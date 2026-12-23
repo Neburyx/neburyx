@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
@@ -103,7 +104,8 @@ describe('the heavy-operation stop of a person a type is hidden from', () => {
       return Promise.resolve({ status: 'rows', rows: [{ matches, frontierBounded: false, supernodeSkipped: false, anchorBounded: false, skipped: false }] });
     };
     const app = await startSearchApp({ mapping, declaredTypesOf: DECLARED, policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['vault'] } }), respond });
-    const run = async (id: string, params: Record<string, unknown>) => (await app.app.inject({ method: 'POST', url: `/v1/templates/${id}/run`, headers: { 'idempotency-key': `a-key-of-a-test-run-${id}` }, payload: { sourceId: 'demo', params: { ref: { entityType: 'person', stableId: 'p1' }, ...params } } })).json() as { status?: string; estimate?: unknown; threshold?: number; error?: { code: string } };
+    const ran = z.object({ status: z.string().optional(), estimate: z.unknown().optional(), threshold: z.number().optional(), error: z.object({ code: z.string() }).optional() });
+    const run = async (id: string, params: Record<string, unknown>) => ran.parse((await app.app.inject({ method: 'POST', url: `/v1/templates/${id}/run`, headers: { 'idempotency-key': `a-key-of-a-test-run-${id}` }, payload: { sourceId: 'demo', params: { ref: { entityType: 'person', stableId: 'p1' }, ...params } } })).json());
     const statements = () => app.executor.calls.map((call) => call.templateId).filter((templateId) => templateId.startsWith('linked-entities') || templateId.startsWith('shared-attribute'));
     return { ...app, run, statements };
   }

@@ -32,14 +32,19 @@ const mapping = linkedMappingOf({
 const declaredTypesOf = () => ({ entityTypes: new Set(['maker', 'tool', 'shop']), relationshipTypes: new Set(['LINKS', 'USES_TOOL', 'STOCKED_AT', 'MET']) });
 
 const COUNT = 4182;
+const fields = z.record(z.string(), z.unknown());
 
 /** The value as the source would hold it: every node of the answer holds the number and its date too. */
 function counted(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(counted);
   if (typeof value !== 'object' || value === null) return value;
   const entries = Object.fromEntries(Object.entries(value).map(([key, part]) => [key, counted(part)]));
-  return entries['$type'] === 'node' ? { ...entries, properties: { ...(entries['properties'] as object), owned: COUNT, ownedAt: '2026-01-02' } } : entries;
+  return entries['$type'] === 'node' ? { ...entries, properties: { ...fields.parse(entries['properties']), owned: COUNT, ownedAt: '2026-01-02' } } : entries;
 }
+
+/** A row or a node with the number and its date on every node it holds. */
+const record = (value: unknown) => fields.parse(counted(value));
+const withDegree = (outcome: ExecuteOutcome): ExecuteOutcome => (outcome.status === 'rows' ? { ...outcome, rows: outcome.rows.map(record) } : outcome);
 
 const person = (stableId: string) => ({ entityType: 'maker', stableId });
 const [first, second] = [account('A-1'), account('A-2')];
@@ -82,10 +87,10 @@ function rowsOf(call: ExecuteCall): readonly Record<string, unknown>[] {
 }
 
 function source(call: ExecuteCall): Promise<ExecuteOutcome> {
-  if (call.templateId === 'entity-load') return Promise.resolve(counted(entityRows(account('A-1'))) as ExecuteOutcome);
+  if (call.templateId === 'entity-load') return Promise.resolve(withDegree(entityRows(account('A-1'))));
   // the second record has no stable ID, so its hit carries no reference
-  if (call.templateId === 'entity-search' || call.templateId === 'entity-search-prefix') return Promise.resolve(counted(entityRows(account('A-1'), { $type: 'node', elementId: 'n9', labels: ['Maker'], properties: { toolId: 'D-9' } })) as ExecuteOutcome);
-  return Promise.resolve(counted({ status: 'rows', rows: rowsOf(call) }) as ExecuteOutcome);
+  if (call.templateId === 'entity-search' || call.templateId === 'entity-search-prefix') return Promise.resolve(withDegree(entityRows(account('A-1'), { $type: 'node', elementId: 'n9', labels: ['Maker'], properties: { toolId: 'D-9' } })));
+  return Promise.resolve(withDegree({ status: 'rows', rows: [...rowsOf(call)] }));
 }
 
 interface Read {
@@ -117,7 +122,7 @@ const TITLES_ONLY: ReadonlySet<string> = new Set(["a stored edge's details", "an
 let keys = 0;
 
 async function answerTo(hidden: Hidden, read: Read) {
-  const app = await startSearchApp({ mapping, declaredTypesOf, policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }), respond: source, element: (_type, stableId) => counted(account(stableId)) as Record<string, unknown> });
+  const app = await startSearchApp({ mapping, declaredTypesOf, policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }), respond: source, element: (_type, stableId) => record(account(stableId)) });
   const response = await app.app.inject({ ...read, headers: { accept: 'application/json', 'idempotency-key': `a-key-of-a-read-of-a-degree-${String((keys += 1))}` } });
   await app.app.close();
   expect(response.statusCode, response.body).toBe(200);

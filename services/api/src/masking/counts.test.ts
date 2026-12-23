@@ -1,4 +1,4 @@
-import { communityDecision } from '@neburyx/contracts';
+import { communityDecision, errorResponseSchema } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import type { Seams } from '../seams/seams.js';
 import { maskingPolicy } from '../testing/masking-policy.js';
@@ -53,7 +53,7 @@ describe('the counts of a person the policy masks', () => {
     const payload = { sourceId: 'demo', ref: { entityType: 'item', stableId: 'i1' }, neighborTypes: ['person'], ...extra };
     const masked = await rig(true);
     const response = await masked.app.inject({ method: 'POST', url: '/v1/graph/expand', payload });
-    expect([response.statusCode, (response.json() as { error?: { code: string } }).error?.code]).toEqual([400, 'INVALID_REQUEST']);
+    expect([response.statusCode, errorResponseSchema.parse(response.json()).error.code]).toEqual([400, 'INVALID_REQUEST']);
     expect(masked.data().map((call) => call.templateId)).toEqual([]);
     const free = await rig(false);
     await free.app.inject({ method: 'POST', url: '/v1/graph/expand', payload });
@@ -64,7 +64,7 @@ describe('the counts of a person the policy masks', () => {
   it('refuses it too when only the decision on the source masks, with the request asking for no masking', async () => {
     const masked = await rig(masksSource);
     const response = await masked.app.inject({ method: 'POST', url: '/v1/graph/expand', payload: { sourceId: 'demo', ref: { entityType: 'item', stableId: 'i1' }, neighborTypes: ['person'], rank: { on: 'neighbor', property: 'holder', order: 'asc' }, mask: false } });
-    expect([response.statusCode, (response.json() as { error?: { code: string } }).error?.code]).toEqual([400, 'INVALID_REQUEST']);
+    expect([response.statusCode, errorResponseSchema.parse(response.json()).error.code]).toEqual([400, 'INVALID_REQUEST']);
     expect(masked.data()).toEqual([]);
     await masked.app.close();
   });

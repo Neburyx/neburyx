@@ -1,4 +1,4 @@
-import { sourceLinkSegmentOf } from '@neburyx/contracts';
+import { nodeSchema, sourceLinkSegmentOf } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
@@ -35,11 +35,11 @@ async function read(hidden: Hidden, properties: Record<string, unknown>, options
   const lookup = (payload: Record<string, unknown>) => app.app.inject({ method: 'POST', url: '/v1/entities/lookup', payload: { sourceId: 'demo', ...payload } });
   // a keyed type is read by the value typed for it, its raw stable ID being no reference; a masked read takes the reference that lookup gave, since a typed value is refused with a mask
   const typed = await lookup({ value: { entityType, value: 'p1' } });
-  const given = (typed.json() as { ref: { entityType: string; stableId: string } }).ref;
+  const given = nodeSchema.parse(typed.json()).ref;
   const response = options.mask === true ? await lookup({ ref: { entityType: given.entityType, stableId: given.stableId }, mask: true }) : typed;
   await app.app.close();
   expect(response.statusCode, response.body).toBe(200);
-  return { body: response.body, node: response.json() as { display: { title: string }; properties: { key: string }[]; qualityFlags: string[] } };
+  return { body: response.body, node: nodeSchema.parse(response.json()) };
 }
 
 const counted = { owned: 4182, ownedAt: '2026-01-02' };
@@ -144,7 +144,7 @@ describe('a flag taken from a precomputed degree property', () => {
     const response = await app.app.inject({ method: 'GET', url: `/v1/entities/demo/${entityType}/p1` });
     await app.app.close();
     expect(response.statusCode, response.body).toBe(200);
-    const node = response.json() as { display: { styleRules?: string[] }; qualityFlags: string[] };
+    const node = nodeSchema.parse(response.json());
     return [node.display.styleRules ?? [], node.qualityFlags];
   };
 

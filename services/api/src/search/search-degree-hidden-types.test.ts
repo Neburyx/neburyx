@@ -1,3 +1,4 @@
+import { errorResponseSchema } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
@@ -53,7 +54,7 @@ describe('search, type-ahead and filtering by a person a type is hidden from, ov
     const restricted = await rig(HIDDEN);
     const answer = async (property: string) => {
       const response = await restricted.app.inject({ method: 'POST', url: '/v1/graph/expand', payload: { ...expand, ...extra(property) } });
-      return [response.statusCode, (response.json() as { error?: { code: string } }).error?.code];
+      return [response.statusCode, errorResponseSchema.safeParse(response.json()).data?.error.code];
     };
     expect(await answer(degreeProperty)).toEqual([400, 'INVALID_REQUEST']);
     expect(await answer('unheardOf')).toEqual([400, 'INVALID_REQUEST']);

@@ -1,3 +1,4 @@
+import { degreePreviewSchema } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { DEGREE_PREVIEW_CHEAP_ID } from '../gate/templates/degree-preview.js';
@@ -138,7 +139,7 @@ async function previewOfCounts(hidden: Hidden, of: (cap: number) => number, opti
   await app.app.close();
   expect(response.statusCode, response.body).toBe(200);
   const calls = app.executor.calls.filter((call) => call.templateId.startsWith('degree-preview'));
-  return { preview: response.json() as Preview, templates: calls.map((call) => call.templateId), cap: Number(calls[0]?.parameters['countCap'] ?? 0) };
+  return { preview: degreePreviewSchema.parse(response.json()), templates: calls.map((call) => call.templateId), cap: Number(calls[0]?.parameters['countCap'] ?? 0) };
 }
 
 const HIDDEN: readonly Hidden[] = [{ entityTypes: ['vault'] }, { relationshipTypes: ['OPENS'] }];

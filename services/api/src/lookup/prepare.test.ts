@@ -262,8 +262,9 @@ describe('a lookup payload of a person a type is hidden from', () => {
   const asked = () => destinationOf({ fields: [{ entityType: 'node_a', property: 'status', parameter: 'subject_status' }, { entityType: 'node_a', property: 'owned', parameter: 'subject_owned' }] });
   const prepared = async (hidden: readonly string[]) => {
     const [source] = degreeMapping.sources;
+    if (source === undefined) throw new Error('the mapping has no source');
     const rig = await started({
-      store: seeded({ sourceIdentityHash: identityHashOf(source as NonNullable<typeof source>) }),
+      store: seeded({ sourceIdentityHash: identityHashOf(source) }),
       answer: entityRows(plainNode(['NodeA'], { id: 'A-1', status: 'open', owned: 4182 })),
       destinations: [asked()],
       restricted: { mapping: degreeMapping, policy: restrictingPolicy({ [ME]: { entityTypes: hidden } }), declaredTypesOf: () => ({ entityTypes: new Set(['node_a', 'node_b']), relationshipTypes: new Set(['LINKS']) }) },
