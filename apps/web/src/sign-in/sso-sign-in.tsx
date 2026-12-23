@@ -5,7 +5,7 @@ import type { ApiFailure } from '../api/client.js';
 import { UiIcon } from '../shell/ui-icon.js';
 import { AuthFailure } from './auth-page.js';
 import { SIGN_IN_COPY, SSO_COPY } from './copy.js';
-import { forgetSessionEnded, keptReturn } from './return-address.js';
+import { forgetSessionEnded, returnToAsk } from './return-address.js';
 import { SignInState } from './state-card.js';
 
 export type SsoProblem = Exclude<SsoLoginResponse, { outcome: 'redirect' }>;
@@ -46,7 +46,7 @@ export function SsoSignIn({ problem, onProblem, open, leave }: SsoSignInProps) {
 
   /** True where the page is leaving for the provider. */
   const start = useCallback(async (signal: AbortSignal): Promise<boolean> => {
-    const returnPath = keptReturn();
+    const returnPath = returnToAsk();
     // an address longer than the request takes is left out, and the person arrives at the start page
     const asked = ssoLoginRequestSchema.safeParse(returnPath === undefined ? {} : { returnPath });
     const body = asked.success ? asked.data : {};

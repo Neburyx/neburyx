@@ -28,6 +28,8 @@ function messageOf(failure: ApiFailure): string {
 export interface SignInPageProps {
   /** The person was sent here because their session ended. */
   readonly ended: boolean;
+  /** The person was sent here by following a deep link. */
+  readonly linked?: boolean;
   /** Signed in: the caller loads the application. */
   readonly onSignedIn: () => void;
   /** What the return from the identity provider said of a sign-in that did not complete. */
@@ -43,7 +45,7 @@ export interface SignInPageProps {
 const goTo = (to: string): void => window.location.assign(to);
 
 /** Sign-in in the mode the server names: one action for single sign-on, or two steps with a name, a password and a code. What is typed, and the challenge, are held only here. */
-export function SignInPage({ ended, onSignedIn, returned, leave = goTo, emergency = false, onNotHere }: SignInPageProps) {
+export function SignInPage({ ended, linked = false, onSignedIn, returned, leave = goTo, emergency = false, onNotHere }: SignInPageProps) {
   const [problem, setProblem] = useState(returned);
   const client = useApiClient();
   const [facts, setFacts] = useState<SignInFacts>();
@@ -197,7 +199,7 @@ export function SignInPage({ ended, onSignedIn, returned, leave = goTo, emergenc
   const single = here && !emergency;
   // a state that takes the form's place stands alone, as its card does
   const inState = single && problem !== undefined;
-  const described = ended ? `${noticeId} ${stepText}` : stepText;
+  const described = ended || linked ? `${noticeId} ${stepText}` : stepText;
   const otherMode = facts !== undefined && !peopleSignIn(facts.identityMode);
 
   const fields = (
@@ -253,6 +255,7 @@ export function SignInPage({ ended, onSignedIn, returned, leave = goTo, emergenc
   return (
     <AuthPage organization={inState ? undefined : (facts?.organization ?? undefined)} syntheticData={inState ? false : facts?.syntheticData}>
       {ended && !inState ? <AuthNotice id={noticeId} title={SIGN_IN_COPY.endedTitle} text={SIGN_IN_COPY.ended} /> : null}
+      {linked && !ended && !inState ? <AuthNotice id={noticeId} title={SIGN_IN_COPY.linkTitle} text={SIGN_IN_COPY.link} /> : null}
       {single ? <SsoSignIn problem={problem} onProblem={setProblem} open={open} leave={leave} /> : <h1 className="auth-title">{onCodeStep ? SIGN_IN_COPY.codeTitle : SIGN_IN_COPY.title}</h1>}
       {otherMode ? <AuthFailure text={SIGN_IN_COPY.unavailable} /> : null}
       {facts === undefined ? (

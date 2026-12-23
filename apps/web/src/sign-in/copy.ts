@@ -66,4 +66,6 @@ export const SIGN_IN_COPY = {
   tooMany: 'Too many attempts. Try again in a minute.',
   endedTitle: 'Your session ended.',
   ended: 'Sign in again to continue.',
+  linkTitle: 'Sign in to open this link.',
+  link: 'After you sign in, you go to the page the link points to.',
 } as const;

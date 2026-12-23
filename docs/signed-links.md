@@ -99,6 +99,10 @@ Before anything is read, the application checks the link. An expired link says t
 
 Each check writes one audit event, `link.verify`, that holds the outcome and nothing of the link ([Audit events](audit-events.md)).
 
+## Signing in first
+
+A person who is not signed in sees why sign-in appeared and arrives at the link afterwards, where it is checked then, so a link that ran out meanwhile says so. With single sign-on nothing of the link is sent to the server during sign-in: the browser tab keeps the address and the application asks to come back to the start page with a random value. Where the browser refuses or loses that storage, the person arrives at the start page and can follow the link again.
+
 ## Keep the secret and the links out of logs
 
 The application logs no request address. A reverse proxy in front of it may log addresses, and the address of a signed link holds its signature: **set the proxy to leave the query out of its logs**.

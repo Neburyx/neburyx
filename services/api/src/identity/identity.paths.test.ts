@@ -27,6 +27,9 @@ const WAIT = { timeout: 30_000 };
 const SOURCE = baseSource();
 const SOURCE_LOGIN = { DEMO_USER: 'synthetic', DEMO_PASSWORD: 'synthetic' };
 const NO_SOURCE = 'Signed in · no source access';
+const LINKS = { secret_env: 'LINK_SECRET' };
+const LINK_SECRET = { LINK_SECRET: Buffer.alloc(32, 'synthetic').toString('base64') };
+const LINKED = ['link', 'demo', 'node_a', 'A/1', '--case-ref', 'REF 1'];
 
 const folder = mkdtempSync(join(tmpdir(), 'paths-test-'));
 const stoppers: Array<() => Promise<void>> = [];
@@ -67,14 +70,22 @@ afterAll(async () => {
   if (failed.length > 0) throw new AggregateError(failed, 'the test left something behind');
 });
 
+/** The source answers nothing, so a link that passed its check ends on the page of a failed open, at the address followed. */
+async function arrivesAtLink(page: Page, link: string): Promise<void> {
+  await browserExpect(heading(page, 'The link could not be opened')).toBeVisible();
+  expect(page.url()).toBe(link);
+}
+
+const linkNotice = (page: Page) => page.getByText('Sign in to open this link.');
+
 /** The application of an installation, as an operator runs it, serving the built web client. */
 async function installation(name: string, auth: Record<string, unknown>, environment: Readonly<Record<string, string>>) {
   if (postgres === undefined) throw new Error('the installation is made inside a test');
   const mine = current;
   const file = join(folder, `${name}.yaml`);
-  writeFileSync(file, stringify({ sources: [SOURCE], auth, server: { public_url: `http://localhost:${port}` } }));
+  writeFileSync(file, stringify({ sources: [SOURCE], auth, links: LINKS, server: { public_url: `http://localhost:${port}` } }));
   const owner = { register: (stop: () => Promise<void>) => void stoppers.push(stop), mayStart: () => !ending && mine === current };
-  return installApp({ folder, port, database: await postgres.newDatabase(), mappingFile: file, environment: { ...SOURCE_LOGIN, ...environment }, webFiles: BUILT_WEB, owner });
+  return installApp({ folder, port, database: await postgres.newDatabase(), mappingFile: file, environment: { ...SOURCE_LOGIN, ...LINK_SECRET, ...environment }, webFiles: BUILT_WEB, owner });
 }
 
 async function newPage(): Promise<Page> {
@@ -91,8 +102,8 @@ const signOutOf = async (page: Page, person: string) => {
 };
 
 describe('in user-based mode, in a real browser', () => {
-  /** Invites a person with the host command and takes them from the link through their first sign-in. */
-  async function newlySignedIn() {
+  /** Invites a person with the host command and takes them from the link through their first sign-in; `followed`, a signed link the person follows before it. */
+  async function newlySignedIn(followed = false) {
     const app = await installation('users', USER_BASED, TOTP_ENVIRONMENT);
     const printed = app.command('admin', 'invite', '--role', 'investigator', '--name', ADA.name, ADA.login);
     const link = /^(http\S+\/invite#t=\S+)$/m.exec(printed)?.[1];
@@ -112,7 +123,15 @@ describe('in user-based mode, in a real browser', () => {
     await page.keyboard.type(codeAt(key, setUp));
     await page.keyboard.press('Enter');
     await browserExpect(page.getByRole('heading', { name: 'Your account is ready' })).toBeVisible();
-    await page.getByRole('button', { name: 'Sign in' }).click();
+    let linked: string | undefined;
+    if (followed) {
+      app.command('grant', ADA.login, 'demo');
+      linked = app.command(...LINKED).trim();
+      await page.goto(linked);
+      await browserExpect(linkNotice(page)).toBeVisible();
+    } else {
+      await page.getByRole('button', { name: 'Sign in' }).click();
+    }
 
     // the sign-in: the password, then a code of a later time step than the one that set the authenticator up
     await browserExpect(heading(page, 'Sign in')).toBeVisible();
@@ -122,11 +141,19 @@ describe('in user-based mode, in a real browser', () => {
     await page.getByLabel('Digit 1 of 6').focus();
     await page.keyboard.type(codeAt(key, setUp + 1));
     await page.keyboard.press('Enter');
-    await browserExpect(heading(page, NO_SOURCE)).toBeVisible();
-    await browserExpect(page.getByRole('navigation')).toHaveCount(0);
+    if (linked === undefined) {
+      await browserExpect(heading(page, NO_SOURCE)).toBeVisible();
+      await browserExpect(page.getByRole('navigation')).toHaveCount(0);
+    } else {
+      await arrivesAtLink(page, linked);
+    }
     expect(await rows(app.database.ownerUrl, "SELECT login_name, role FROM users WHERE login_name = 'ada.example'")).toEqual([{ login_name: ADA.login, role: 'investigator' }]);
     return { app, page };
   }
+
+  it('takes a person who follows a signed link while signed out through sign-in to the address of the link', async () => {
+    await newlySignedIn(true);
+  });
 
   const endedSessions = (url: string) => rows(url, 'SELECT revoked_at IS NOT NULL AS ended FROM sessions');
 
@@ -212,6 +239,28 @@ describe('in single sign-on mode, against Keycloak, in a real browser', () => {
     // the browser's own cookies are asked, and the application answers nobody
     expect((await page.request.get(`${app.origin}/v1/me`)).status()).toBe(401);
     expect(await rows(app.database.ownerUrl, "SELECT revoked_at IS NOT NULL AS ended FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.issuer <> 'local'")).toEqual([{ ended: true }, { ended: true }]);
+  });
+
+  it('takes a person who follows a signed link while signed out through the provider and back to the address of the link', async () => {
+    const app = await start();
+    const page = await newPage();
+    await page.goto(app.origin);
+    await atProvider(page, INES);
+    await browserExpect(heading(page, NO_SOURCE)).toBeVisible();
+    const [person] = await rows(app.database.ownerUrl, "SELECT id FROM users WHERE issuer <> 'local'");
+    app.command('grant', String(person?.['id']), 'demo');
+    // a browser with no session, here and at the provider
+    const other = await newPage();
+    const linked = app.command(...LINKED).trim();
+    const started: string[] = [];
+    other.on('request', (request) => new URL(request.url()).pathname === '/v1/auth/oidc/login' && started.push(request.postData() ?? ''));
+
+    await other.goto(linked);
+    await browserExpect(linkNotice(other)).toBeVisible();
+    await atProvider(other, INES);
+
+    await arrivesAtLink(other, linked);
+    expect(started.join('')).toMatch(/^\{"returnPath":"\/\?referral=[A-Za-z0-9_-]{22}"\}$/);
   });
 
   it('shows a person of no mapped group the no-access state and nothing else', async () => {

@@ -1,10 +1,11 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ERROR_TABLE } from '@neburyx/contracts';
 import type { RouteObject } from 'react-router';
 import { fakeClient } from '../api/fake-client.js';
+import type { ApiClient } from '../api/client.js';
 import { ApiClientProvider } from '../api/client-context.js';
 import { createBannerController } from '../banner/banner-controller.js';
 import { answeredData, createShellData, ShellDataProvider } from '../shell/shell-data.js';
@@ -13,6 +14,7 @@ import { createClientState } from '../state/client-state.js';
 import { me, renderApp } from '../test-utils.js';
 import { keepReturn, keptReturn, markSessionEnded, ownPath, sessionEndedMark, takeReturn } from './return-address.js';
 import { SignInGate } from './sign-in-gate.js';
+import { SignInPage } from './sign-in-page.js';
 
 const left = vi.hoisted(() => vi.fn());
 vi.mock('../session/leave-page.js', () => ({ leavePage: left }));
@@ -261,5 +263,124 @@ describe('the address to return to', () => {
     expect([takeReturn(), takeReturn()]).toEqual(['/sources', '/']);
     keepReturn('//elsewhere.example.test');
     expect(takeReturn()).toBe('/');
+  });
+});
+
+describe('a deep link followed by somebody signed out', () => {
+  const LINK = `/source-a/entity/kind-a/A%2F1?caseRef=a%20b&expires=1&signature=${'a'.repeat(43)}`;
+  const ssoPerson = me({ identityMode: 'sso', principal: person.principal });
+  const ssoFacts = async () => ({ ok: true as const, value: { identityMode: 'sso' as const, organization: null, syntheticData: false } });
+  const NOTICE = 'Sign in to open this link.After you sign in, you go to the page the link points to.';
+  const AT_PROVIDER = 'https://id.example.test/auth';
+
+  /** A browser of single sign-on that is signed in, whose checks of links answer `expired`, and what Home and the check were asked. */
+  function arrivedAt(path: string, getMe: ApiClient['getMe'] = async () => ({ ok: true, value: ssoPerson })) {
+    const asked = { lists: 0, checks: [] as unknown[] };
+    const client = fakeClient({
+      getMe,
+      listInvestigations: () => ((asked.lists += 1), new Promise<never>(() => undefined)),
+      verifyLink: async (request) => (asked.checks.push(request), { ok: true, value: { outcome: 'expired' } }),
+    });
+    return { asked, ...renderApp(path, client) };
+  }
+
+  /** Starts single sign-on from the sign-in page and gives the path it asked to come back to. */
+  async function askedReturn(): Promise<string | undefined> {
+    const sent: (string | undefined)[] = [];
+    const startSingleSignOn = vi.fn<ApiClient['startSingleSignOn']>(async (body) => (sent.push(body.returnPath), { ok: true, value: { outcome: 'redirect', authorizationUrl: AT_PROVIDER } }));
+    const view = render(
+      <ApiClientProvider client={fakeClient({ openSignIn: ssoFacts, startSingleSignOn })}>
+        <SignInPage ended={false} leave={() => undefined} onSignedIn={() => undefined} />
+      </ApiClientProvider>,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Continue with single sign-on' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    view.unmount();
+    return sent[0];
+  }
+
+  it.each([
+    ['user-based sign-in', facts],
+    ['single sign-on', ssoFacts],
+  ])('says on %s why sign-in appeared, naming nothing of the link', async (_name, openSignIn) => {
+    renderApp(LINK, fakeClient({ getMe: signedOut, openSignIn }));
+    const notice = await screen.findByText('Sign in to open this link.');
+    expect(notice.parentElement?.textContent).toBe(NOTICE);
+    expect(document.body.textContent).not.toMatch(/source-a|kind-a|A\/1|a b/);
+  });
+
+  it.each(['/', '/investigations', '/assistant'])('says nothing of a link after %s', async (path) => {
+    renderApp(path, fakeClient({ getMe: signedOut, openSignIn: facts }));
+    await screen.findByLabelText('Password');
+    expect(screen.queryByText('Sign in to open this link.')).toBeNull();
+  });
+
+  it('keeps the notice of a session that ended, and says nothing of the link', async () => {
+    keepReturn(LINK);
+    markSessionEnded();
+    renderApp('/signin', fakeClient({ getMe: signedOut, openSignIn: facts }));
+    expect(await screen.findByText('Your session ended.')).toBeTruthy();
+    expect(screen.queryByText('Sign in to open this link.')).toBeNull();
+  });
+
+  it('keeps the whole address followed, which user-based sign-in goes to', async () => {
+    renderApp(LINK, fakeClient({ getMe: signedOut, openSignIn: facts }));
+    await screen.findByLabelText('Password');
+    expect(takeReturn()).toBe(LINK);
+  });
+
+  it('asks single sign-on to come back to the start page with a new value for every attempt and nothing of the link', async () => {
+    keepReturn(LINK);
+    const [first, second] = [await askedReturn(), await askedReturn()];
+    expect(first).toMatch(/^\/\?referral=[A-Za-z0-9_-]{22}$/);
+    expect(second).toMatch(/^\/\?referral=[A-Za-z0-9_-]{22}$/);
+    expect(second).not.toBe(first);
+    expect(keptReturn()).toBe(LINK);
+  });
+
+  it('goes to the link from the start page that carries the value of the last attempt, draws nothing before that, and takes the value once', async () => {
+    keepReturn(LINK);
+    const failed = await askedReturn();
+    const back = (await askedReturn()) ?? '';
+    let answer: (() => void) | undefined;
+    const view = arrivedAt(back, () => new Promise((resolve) => (answer = () => resolve({ ok: true, value: ssoPerson }))));
+    expect(view.container.textContent).toBe('');
+    act(() => answer?.());
+    expect(await screen.findByRole('heading', { level: 1, name: 'This link has expired' })).toBeTruthy();
+    expect(`${view.router.state.location.pathname}${view.router.state.location.search}`).toBe(LINK);
+    expect(view.asked.lists).toBe(0);
+    expect(view.asked.checks).toHaveLength(1);
+    expect(keptReturn()).toBeUndefined();
+    view.unmount();
+
+    for (const replayed of [back, failed ?? '']) {
+      const again = arrivedAt(replayed);
+      await waitFor(() => expect(again.router.state.location.search).toBe(''));
+      expect(again.router.state.location.pathname).toBe('/');
+      expect(again.asked.checks).toEqual([]);
+      again.unmount();
+    }
+  });
+
+  it.each([
+    ['another value', () => keepReturn(LINK)],
+    ['a tab that kept nothing, as after a cancelled sign-in followed by one elsewhere', () => undefined],
+    ['storage lost after the sign-in started', () => window.sessionStorage.clear()],
+  ])('stays on the start page and opens no link for %s', async (_name, before) => {
+    before();
+    const view = arrivedAt(`/?referral=${'b'.repeat(22)}`);
+    await waitFor(() => expect(view.router.state.location.search).toBe(''));
+    expect(view.router.state.location.pathname).toBe('/');
+    expect(view.asked.checks).toEqual([]);
+  });
+
+  it('stays on the start page where the tab refuses its storage', async () => {
+    const refuse = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('refused', 'SecurityError');
+    });
+    const view = arrivedAt(`/?referral=${'b'.repeat(22)}`);
+    await waitFor(() => expect(view.router.state.location.search).toBe(''));
+    expect(view.asked.checks).toEqual([]);
+    refuse.mockRestore();
   });
 });

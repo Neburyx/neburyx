@@ -22,6 +22,13 @@ describe('the page a person is sent back to', () => {
     expect(returnPathOf(asked, ORIGIN)).toBe(new URL(asked, ORIGIN).href.slice(ORIGIN.length));
   });
 
+  it('keeps the value of one sign-in attempt on the start page, in its form and given once', () => {
+    const value = 'abcDEF012_-abcDEF012_-';
+    expect(returnPathOf(`/?referral=${value}`, ORIGIN)).toBe(`/?referral=${value}`);
+    for (const asked of [`/?referral=${value}&referral=${value}`, `/?referral=${value.slice(1)}`, `/?referral=${value}a`, `/?referral=${value.slice(1)}.`, `/?referral=`]) expect(returnPathOf(asked, ORIGIN), asked).toBe('/');
+    for (const page of ['/investigations', '/claims/entity/person/P-1', INVESTIGATION]) expect(returnPathOf(`${page}?referral=${value}`, ORIGIN), page).toBe(page);
+  });
+
   it('keeps the page and drops its fragment', () => {
     expect(returnPathOf(`${INVESTIGATION}#node`, ORIGIN)).toBe(INVESTIGATION);
   });

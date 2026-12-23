@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
 import { peopleSignIn } from '../session/identity-mode.js';
@@ -6,7 +6,7 @@ import { LOCAL_SIGN_IN_PATH, SIGN_IN_PATH } from '../session/sign-in-path.js';
 import { SessionWatch } from '../session/session-watch.js';
 import { AuthFailure, AuthPage } from './auth-page.js';
 import { SIGN_IN_COPY } from './copy.js';
-import { forgetSessionEnded, keepReturn, sessionEndedMark, staysSignedOut, takeReturn } from './return-address.js';
+import { forgetSessionEnded, keepReturn, keptIsLink, sessionEndedMark, staysSignedOut, takeReferred, takeReturn } from './return-address.js';
 import { NoRolePage, NoSourcePage } from './denied-pages.js';
 import { SignInPage } from './sign-in-page.js';
 import { ssoProblemOf } from './sso-sign-in.js';
@@ -54,9 +54,19 @@ export function SignInGate({ children, load = loadAfresh }: { readonly children:
   const onSignInPage = emergency || location.pathname === SIGN_IN_PATH;
   // a sign-in at the provider comes back to the page itself, so what was kept for afterwards is forgotten once the person is there
   const arrived = answered?.identityMode === 'sso' && !onSignInPage;
+  // a sign-in asked for by a deep link comes back to the start page with the value of its attempt, and goes on to the link from here
+  const referral = location.pathname === '/' ? new URLSearchParams(location.search).get('referral') : null;
+  const referred = useRef<{ readonly referral: string; readonly to: string } | undefined>(undefined);
   useEffect(() => {
-    if (arrived) takeReturn();
-  }, [arrived]);
+    if (!arrived) return;
+    if (referral === null) {
+      takeReturn();
+      return;
+    }
+    // the kept address is given once, so what it gave is held for an effect that runs again
+    if (referred.current?.referral !== referral) referred.current = { referral, to: takeReferred(referral) };
+    void navigate(referred.current.to, { replace: true });
+  }, [arrived, referral, navigate]);
   // the sign-in address waits for the answer, so it never flashes another page
   const signedOut = answered === undefined && failure?.code === 'UNAUTHENTICATED';
   const showsSignIn = onSignInPage && (answered !== undefined || failure !== undefined) && (signedOut || staysSignedOut());
@@ -70,13 +80,15 @@ export function SignInGate({ children, load = loadAfresh }: { readonly children:
   const [atWork, setAtWork] = useState(false);
   if (!atWork && answered !== undefined && answered.principal.role !== null && answered.sources.length > 0) setAtWork(true);
 
-  if (answered === undefined && failure === undefined) return onSignInPage ? null : children;
+  // nothing is drawn before the kept address is back
+  if (answered === undefined && failure === undefined) return onSignInPage || referral !== null ? null : children;
   if (signedOut && !onSignInPage) return <ToSignIn from={`${location.pathname}${location.search}${location.hash}`} />;
   // a session the page gave up stays given up, though its sign-out may not have reached the server
   if (showsSignIn)
     return (
       <SignInPage
         ended={sessionEndedMark()}
+        linked={!emergency && !sessionEndedMark() && keptIsLink()}
         returned={emergency ? undefined : ssoProblemOf(location.search)}
         onSignedIn={() => load(takeReturn())}
         emergency={emergency}
@@ -100,5 +112,5 @@ export function SignInGate({ children, load = loadAfresh }: { readonly children:
         <NoSourcePage me={answered} organization={organization} />
       </>
     );
-  return children;
+  return referral !== null && answered?.identityMode === 'sso' ? null : children;
 }
