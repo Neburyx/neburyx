@@ -315,6 +315,8 @@ describe.skipIf(IMAGE === undefined)('the statements of a restricted person on a
     await seedSupports(query);
     await query('CALL db.awaitIndexes(120)');
     const open = async (opening: Opening) => {
+      if (webRoot === undefined || server === undefined) throw new Error('there is no server');
+      const { uri, password } = server;
       const { source, policy, declaredTypesOf } = derivedCaseSetup(opening);
       const mapping = hiddenMapping({ uri, database: 'neo4j', auth: { kind: 'basic', username_env: LOGIN.user, password_env: LOGIN.password }, ...source });
       const logger = createLogger({ write: () => undefined });
