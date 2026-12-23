@@ -91,15 +91,21 @@ button.link:hover:not(:disabled, [aria-disabled='true'], [aria-busy='true']) {
   text-decoration: underline;
 }
 
+button.primary:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
+  border-color: var(--color-workspace-border);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
 :where(
     button:not([class]):is(:disabled, [aria-disabled='true']):not([aria-busy='true']),
     button[class='']:is(:disabled, [aria-disabled='true']):not([aria-busy='true'])
   ),
-button.primary:is(:disabled, [aria-disabled='true']):not([aria-busy='true']),
 button.secondary:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
-  border-color: var(--color-workspace-border);
-  background: var(--color-surface-muted);
-  color: var(--color-text-muted);
+  border-color: var(--color-control-border);
+  background: var(--color-surface);
+  color: var(--color-control-disabled-text);
   cursor: default;
 }
 

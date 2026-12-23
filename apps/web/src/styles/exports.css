@@ -363,12 +363,6 @@
   opacity: 0.5;
 }
 
-.export-actions button.secondary:disabled {
-  border-color: var(--color-control-border);
-  background: var(--color-surface);
-  opacity: 0.5;
-}
-
 .export-dialog .sheet-close:disabled {
   opacity: 0.5;
 }

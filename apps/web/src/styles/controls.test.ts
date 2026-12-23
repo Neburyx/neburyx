@@ -114,6 +114,20 @@ describe('the shared control styles', () => {
     expect(sheet('sources.css')).not.toMatch(/button\.(primary|secondary)/);
   });
 
+  it('draw a disabled secondary or plain button as a faint outline, as the design does, and leave the other disabled looks', () => {
+    const rule = /button\.secondary:is\(:disabled, \[aria-disabled='true'\]\):not\(\[aria-busy='true'\]\) \{([^}]*)\}/.exec(CONTROLS)?.[1] ?? '';
+    expect(rule).toContain('border-color: var(--color-control-border);');
+    expect(rule).toContain('background: var(--color-surface);');
+    expect(rule).toContain('color: var(--color-control-disabled-text);');
+    expect(CONTROLS).not.toMatch(/button\.primary:is\(:disabled[^{]*button\.secondary:is\(:disabled/s);
+    expect(tokenColours().get('color-control-disabled-text')).toBe('#9ea6b2');
+  });
+
+  it('add no fading of its own on top of a disabled secondary button on any screen', () => {
+    expect(sheet('exports.css')).not.toMatch(/button\.secondary:disabled/);
+    expect(sheet('agent-run.css')).not.toMatch(/\.agent-confirm-actions button:disabled/);
+  });
+
   it('use no colour literal and no raw length, and no rule removes a control outline', () => {
     expect(CONTROLS).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\brgba?\(/);
     expect(CONTROLS).not.toMatch(/outline:\s*(none|0)/);
