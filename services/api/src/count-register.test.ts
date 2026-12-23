@@ -76,8 +76,8 @@ function problemsOf(fields: readonly string[], rows: readonly CountRow[]): { rea
 }
 
 const textOf = (file: string): string => readFileSync(new URL(file.startsWith('ee/') ? `../../../${file}` : `./${file}`, import.meta.url), 'utf8');
-/** True when the source declares the name, as a function, a value, a type or a member: a mention in a comment or in other code is not a declaration. */
-const declaresSymbol = (source: string, name: string): boolean => new RegExp(`^\\s*(?:(?:export\\s+)?(?:async\\s+)?(?:function|const|class|interface|type)\\s+${name}\\b|${name}\\s*[(:])`, 'm').test(source);
+/** True when the source declares the name as a function, a constant, a class or a type: a comment, a call and a property are not declarations. */
+const declaresSymbol = (source: string, name: string): boolean => new RegExp(`^\\s*(?:export\\s+)?(?:async\\s+)?(?:function|const|class|interface|type)\\s+${name}\\b`, 'm').test(source.replace(/\/\*[\s\S]*?\*\//g, ''));
 const holds = ({ file, text }: Proof): boolean => declaresSymbol(textOf(file), text);
 
 /** True when the source declares a test whose title holds the text: the title follows `it(` or the cases of an `it.each`, never a `describe`. */
@@ -190,7 +190,7 @@ describe('the register of numbers in responses', () => {
     const rows: CountRow[] = [{ counted: false, reason: 'a version', fields: ['A.version', 'A.gone'] }];
     expect(problemsOf(['A.version', 'A.newCount'], rows)).toEqual({ unregistered: ['A.newCount'], twice: [], stale: ['A.gone'] });
     expect(holds({ file: 'graph/coverage-service.ts', text: 'aFunctionThatWasRenamed' })).toBe(false);
-    const commented = ['// gone() is no longer here', ' * function gone', 'const kept = gone;', 'export function still(): void {}'].join('\n');
+    const commented = ['// function gone() {}', '/*', 'const gone = 1;', '*/', 'gone();', '  gone: 1,', '  gone(value);', 'const kept = gone;', 'export function still(): void {}'].join('\n');
     expect([declaresSymbol(commented, 'gone'), declaresSymbol(commented, 'still')]).toEqual([false, true]);
     const source = ["describe('a group title', () => {", "  it('a test title', () => {});", "  it.each([1])('a case title %s', () => {});", '  it.each([', '    [2],', "  ])('a title after its cases', () => {});", '  describe.each([', '    [3],', "  ])('a group after its cases', () => {});", '});'].join('\n');
     expect(['a test title', 'a case title', 'a title after its cases', 'a group title', 'a group after its cases', 'gone'].map((title) => declaresTest(source, title))).toEqual([true, true, true, false, false, false]);

@@ -1,5 +1,5 @@
+import { errorResponseSchema, templateRunResponseSchema } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
@@ -104,25 +104,25 @@ describe('the heavy-operation stop of a person a type is hidden from', () => {
       return Promise.resolve({ status: 'rows', rows: [{ matches, frontierBounded: false, supernodeSkipped: false, anchorBounded: false, skipped: false }] });
     };
     const app = await startSearchApp({ mapping, declaredTypesOf: DECLARED, policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['vault'] } }), respond });
-    const ran = z.object({ status: z.string().optional(), estimate: z.unknown().optional(), threshold: z.number().optional(), error: z.object({ code: z.string() }).optional() });
-    const run = async (id: string, params: Record<string, unknown>) => ran.parse((await app.app.inject({ method: 'POST', url: `/v1/templates/${id}/run`, headers: { 'idempotency-key': `a-key-of-a-test-run-${id}` }, payload: { sourceId: 'demo', params: { ref: { entityType: 'person', stableId: 'p1' }, ...params } } })).json());
+    const run = async (id: string, params: Record<string, unknown>) => app.app.inject({ method: 'POST', url: `/v1/templates/${id}/run`, headers: { 'idempotency-key': `a-key-of-a-test-run-${id}` }, payload: { sourceId: 'demo', params: { ref: { entityType: 'person', stableId: 'p1' }, ...params } } });
     const statements = () => app.executor.calls.map((call) => call.templateId).filter((templateId) => templateId.startsWith('linked-entities') || templateId.startsWith('shared-attribute'));
     return { ...app, run, statements };
   }
 
   it.each([['linked-entities', LINKED], ['shared-attribute', SHARED]] as const)('runs a %s read at the threshold of permitted matches and stops it at one more', async (id, params) => {
     const at = await probed(500);
-    expect((await at.run(id, params)).status).not.toBe('heavy');
+    // the threshold is not passed: the read runs, and finds no anchor
+    expect(errorResponseSchema.parse((await at.run(id, params)).json()).error.code).toBe('NOT_FOUND');
     expect(at.statements()).toEqual([`${id}-count`, id]);
     const over = await probed(501);
-    expect(await over.run(id, params)).toMatchObject({ status: 'heavy', threshold: 500, estimate: { value: 500, quality: 'lowerBound' } });
+    expect(templateRunResponseSchema.parse((await over.run(id, params)).json())).toMatchObject({ status: 'heavy', threshold: 500, estimate: { value: 500, quality: 'lowerBound' } });
     expect(over.statements()).toEqual([`${id}-count`]);
     await Promise.all([at.app.close(), over.app.close()]);
   });
 
   it.each([['linked-entities', LINKED], ['shared-attribute', SHARED]] as const)('ends a %s request whose probe fails, with no run', async (id, params) => {
     const failed = await probed('fails');
-    expect((await failed.run(id, params)).error?.code).toBe('SOURCE_UNAVAILABLE');
+    expect(errorResponseSchema.parse((await failed.run(id, params)).json()).error.code).toBe('SOURCE_UNAVAILABLE');
     expect(failed.statements()).toEqual([`${id}-count`]);
     await failed.app.close();
   });

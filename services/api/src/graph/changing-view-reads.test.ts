@@ -79,7 +79,7 @@ async function turning(first: Hidden, then: Hidden) {
     const before = started.executor.calls.length;
     const answer = await send(started);
     const statements = started.executor.calls.slice(before).filter((call) => !call.templateId.startsWith('schema-')).map((call) => call.cypher);
-    return { answer, statements, questions: asked };
+    return { answer, statements, calls: started.executor.calls.slice(before).map((call) => call.templateId), questions: asked };
   };
   return { ...started, sent };
 }
@@ -101,8 +101,10 @@ describe.each([
     expect(planned.statements).not.toEqual(changed.statements);
     let refused = 0;
     for (let question = 1; question <= planned.questions; question += 1) {
-      const { answer, statements } = await started.sent(send, question);
+      const { answer, statements, calls } = await started.sent(send, question);
       if (answer.statusCode === 409) {
+        // refused before the first read, the source is asked nothing at all
+        if (statements.length === 0) expect(calls, String(question)).toEqual([]);
         refused += 1;
         expect(refusalOf(answer)).toMatchObject(CHANGED);
         expect(planned.statements).toEqual(expect.arrayContaining(statements));
@@ -149,6 +151,7 @@ describe('access to the source withdrawn while an expansion is answered', () => 
       const { answer, calls } = await app.sent(filtered, question);
       expect([answer.statusCode, refusalOf(answer).code], String(question)).toEqual([404, 'NOT_FOUND']);
       expect(calls, String(question)).not.toContain('expand-count');
+      if (question === 1) expect(calls).toEqual([]);
     }
     await app.app.close();
   });
@@ -171,8 +174,8 @@ describe('masking that changes between the plan of a ranked expansion by a perso
       const { answer, calls } = await app.sent(ranked, question);
       expect(refusalOf(answer), String(question)).toMatchObject(CHANGED);
       // the degree is read at the third question and the ranking at the fourth: a change before a read stops it and every later one
-      const reads = calls.filter((templateId) => !templateId.startsWith('schema-'));
-      expect(reads.length, String(question)).toBeLessThanOrEqual(Math.max(question - 3, 0));
+      if (question <= 3) expect(calls, String(question)).toEqual([]);
+      else expect(calls.filter((templateId) => !templateId.startsWith('schema-')).length, String(question)).toBeLessThanOrEqual(question - 3);
     }
     await app.app.close();
   });

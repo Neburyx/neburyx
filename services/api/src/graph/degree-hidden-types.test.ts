@@ -124,15 +124,6 @@ function counting(of: (cap: number) => number) {
 /** A check that found every degree count of the source cheap. */
 const ALL_CHEAP = { isCheap: () => true, revisionOf: () => 1 };
 
-interface Counted {
-  readonly count: { readonly value?: number; readonly quality: string; readonly observedAt?: string };
-}
-interface Preview {
-  readonly total: Counted['count'];
-  readonly byType: readonly Counted[];
-  readonly byNeighborType: readonly (Counted & { readonly entityType: string })[];
-}
-
 async function previewOfCounts(hidden: Hidden, of: (cap: number) => number, options: { readonly mask?: boolean; readonly policy?: PolicyProvider } = {}) {
   const app = await startSearchApp({ mapping, declaredTypesOf: DECLARED, policy: options.policy ?? restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }), respond: counting(of), appOptions: { degreeVerdicts: ALL_CHEAP } });
   const response = await app.app.inject({ method: 'POST', url: '/v1/graph/preview-expansion', payload: { sourceId: 'demo', ref: { entityType: 'person', stableId: 'p1' }, ...(options.mask === true ? { mask: true } : {}) } });

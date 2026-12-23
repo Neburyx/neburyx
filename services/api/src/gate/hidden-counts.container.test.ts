@@ -192,11 +192,14 @@ async function expansion(client: Client, name: string, payload: Readonly<Record<
   throw new Error(`${name} does not end`);
 }
 
-/** The first page of a search and every next page of each of its groups. */
+/** A search whose totals stay under the count cap with the hidden records, so that the facet total of a person nothing is hidden from moves as a number: `p2` is the stable ID of a visible node and of a hidden one. */
+const NARROW = { sourceId: DEMO, text: 'p2' };
+
+/** The first page of a search and every next page of each of its groups, and the first page of the narrow one. */
 async function search(client: Client): Promise<Answers> {
   const request = { sourceId: DEMO, text: 'needle' };
   const first = await client.post('/v1/search/entities', request);
-  const answers: Record<string, Answer> = { search: first };
+  const answers: Record<string, Answer> = { search: first, 'narrow search': await client.post('/v1/search/entities', NARROW) };
   const result = searchResultSchema.parse(first.body);
   for (const [group, from] of [['exact', result.exactNextCursor], ['related', result.related.nextCursor], ['evidence', result.evidence.nextCursor]] as const) {
     let cursor = from;
@@ -372,6 +375,7 @@ const READERS: readonly (readonly [prefix: string, reader: (answer: Answer) => u
   ['degree of', degreeFigures],
   ['search, ', nextPageFigures],
   ['search', searchFigures],
+  ['narrow search', searchFigures],
   ['expansion, ', expansionFigures],
   ['filtered expansion, ', expansionFigures],
   ['aggregate edge', aggregateFigures],
@@ -407,6 +411,13 @@ function permitted(restriction: Restriction): Readonly<Record<string, unknown>> 
       related: '2 lowerBound',
       evidence: '2 lowerBound',
       facets: facets(restriction),
+      failed: [],
+    },
+    'narrow search': {
+      exact: '1 exact',
+      related: '0 exact',
+      evidence: '0 exact',
+      facets: ['1 exact', 'person 1 exact', 'item 0 exact', ...(restriction === 'entity' ? [] : ['vault 0 exact']), 'exact 1 exact', 'related 0 exact', 'evidence 0 exact'],
       failed: [],
     },
     'search, exact, page 2': ['3 exact', 'end'],
@@ -450,6 +461,7 @@ function numbers(answers: Answers): Readonly<Record<string, number | undefined>>
   const bodyOf = (name: string): unknown => answers[name]?.body;
   const first = searchResultSchema.parse(bodyOf('search'));
   const facets = first.facets?.searchable === true ? first.facets : undefined;
+  const narrow = searchResultSchema.parse(bodyOf('narrow search')).facets;
   /** The count of a group as its last page states it. */
   const group = (name: 'exact' | 'related' | 'evidence', stated: number | undefined): number | undefined => {
     const last = bodies(`search, ${name}, `).at(-1);
@@ -467,7 +479,7 @@ function numbers(answers: Answers): Readonly<Record<string, number | undefined>>
     'exact matches': group('exact', valueOf(first.counts.exact)),
     'related matches': group('related', valueOf(first.related.count)),
     'evidence matches': group('evidence', valueOf(first.evidence.count)),
-    'facet total': valueOf(facets?.total),
+    'facet total': valueOf(narrow?.searchable === true ? narrow.total : undefined),
     ...Object.fromEntries((facets?.entityType ?? []).map((each) => [`facet of ${each.entityType}`, valueOf(each.count)])),
     ...Object.fromEntries((facets?.matchMode ?? []).map((each) => [`facet of ${each.mode} matches`, valueOf(each.count)])),
     'relationships expanded': relationships('expansion, '),

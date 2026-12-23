@@ -54,7 +54,7 @@ describe('the counts of a person the policy masks', () => {
     const masked = await rig(true);
     const response = await masked.app.inject({ method: 'POST', url: '/v1/graph/expand', payload });
     expect([response.statusCode, errorResponseSchema.parse(response.json()).error.code]).toEqual([400, 'INVALID_REQUEST']);
-    expect(masked.data().map((call) => call.templateId)).toEqual([]);
+    expect(masked.executor.calls).toEqual([]);
     const free = await rig(false);
     await free.app.inject({ method: 'POST', url: '/v1/graph/expand', payload });
     expect(free.data().length).toBeGreaterThan(0);
@@ -65,7 +65,7 @@ describe('the counts of a person the policy masks', () => {
     const masked = await rig(masksSource);
     const response = await masked.app.inject({ method: 'POST', url: '/v1/graph/expand', payload: { sourceId: 'demo', ref: { entityType: 'item', stableId: 'i1' }, neighborTypes: ['person'], rank: { on: 'neighbor', property: 'holder', order: 'asc' }, mask: false } });
     expect([response.statusCode, errorResponseSchema.parse(response.json()).error.code]).toEqual([400, 'INVALID_REQUEST']);
-    expect(masked.data()).toEqual([]);
+    expect(masked.executor.calls).toEqual([]);
     await masked.app.close();
   });
 });
