@@ -70,7 +70,9 @@ function restrictionFor(deps: GateDeps, request: InternalRequest, system: boolea
 /** A source refused altogether is left to the authorize stage, which answers it as one that is not there. */
 function refuseAnotherView(request: GateRequest, context: GateContext): void {
   if (request.plannedFrom === undefined || context.refused === true) return;
-  if (restrictionKeyOf(request.plannedFrom.restriction) !== restrictionKeyOf(context.restriction)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+  const { restriction, maskSensitive } = request.plannedFrom;
+  const remasked = maskSensitive !== undefined && maskSensitive !== (context.maskedBy === 'policy');
+  if (remasked || restrictionKeyOf(restriction) !== restrictionKeyOf(context.restriction)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
 }
 
 async function resolveContext(deps: GateDeps, request: InternalRequest, system: boolean, role: ReadRole): Promise<GateContext> {

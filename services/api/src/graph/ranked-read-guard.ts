@@ -1,7 +1,7 @@
 import type { AuditSink, Count, DegreePreview, RankedReadOffer } from '@neburyx/contracts';
 import { recordDelivery } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
-import type { Restriction } from '../mapping/narrow.js';
+import type { PlannedFrom } from '../gate/types.js';
 import type { Principal } from '../seams/seams.js';
 import type { DegreePreviewService } from './degree-preview-service.js';
 
@@ -42,7 +42,7 @@ export function rankedReadOffer(preview: DegreePreview, pairs: readonly RankedRe
 }
 
 export interface RankedReadGuard {
-  check(request: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string; readonly entityType: string; readonly stableId: string; readonly mask: boolean; readonly signal?: AbortSignal; readonly pairs: readonly RankedReadPair[]; readonly maxNeighbors: number; readonly cap: number; readonly plannedFrom?: { readonly restriction?: Restriction | undefined } }): Promise<void>;
+  check(request: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string; readonly entityType: string; readonly stableId: string; readonly mask: boolean; readonly signal?: AbortSignal; readonly pairs: readonly RankedReadPair[]; readonly maxNeighbors: number; readonly cap: number; readonly plannedFrom?: PlannedFrom }): Promise<void>;
 }
 
 /**

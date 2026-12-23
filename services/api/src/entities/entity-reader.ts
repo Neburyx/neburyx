@@ -2,7 +2,7 @@ import type { GraphNode } from '@neburyx/contracts';
 import { AppError } from '../errors.js';
 import type { Normalized } from '../gate/normalize/index.js';
 import { ENTITY_LOAD_ID } from '../gate/templates/entity-load.js';
-import type { Gate } from '../gate/types.js';
+import type { Gate, PlannedFrom } from '../gate/types.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { Principal } from '../seams/seams.js';
@@ -16,6 +16,8 @@ interface EntityReadRequest {
   readonly mask: boolean;
   /** Set by the route that is the request's own; an inner read for another request leaves it out. */
   readonly rate?: 'count';
+  /** The view of the request this read is a part of: a policy that no longer answers as it did for it throws `CONFLICT`. */
+  readonly plannedFrom?: PlannedFrom;
   /** Aborted when the client gives up the request. */
   readonly signal?: AbortSignal;
 }
@@ -56,6 +58,7 @@ async function readThroughGate(gate: Gate, request: EntityReadRequest) {
       params: { entityType: request.entityType, stableId: request.stableId },
       limit: ONE_ROW,
       mask: request.mask,
+      ...(request.plannedFrom === undefined ? {} : { plannedFrom: request.plannedFrom }),
       ...(request.signal === undefined ? {} : { signal: request.signal }),
     });
   } catch (error) {
