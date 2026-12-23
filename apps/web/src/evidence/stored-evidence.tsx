@@ -1,5 +1,6 @@
 import type { EdgeRef, GraphProperty, StoredEdgeDetail } from '@neburyx/contracts';
 import { propertyText } from '../inspector/property-text.js';
+import { useClientStateWhenProvided } from '../state/context.js';
 import { recordLinkHref, SourceRecordLink } from '../workspace/source-link.js';
 import { evidenceRecordText } from '../search/copy.js';
 import { useEdgeRead, type EdgeRead } from './edge-read.js';
@@ -28,6 +29,7 @@ function StoredEndpoints(props: EvidenceKindProps) {
 
 function StoredEvidenceTab(props: EvidenceKindProps) {
   const { detail, failure, reading, reload } = useStoredRead(props);
+  const state = useClientStateWhenProvided();
   if (detail === undefined) {
     if (failure !== undefined) return <EvidenceFailure failure={failure} reading={reading} reload={reload} />;
     return (
@@ -49,7 +51,7 @@ function StoredEvidenceTab(props: EvidenceKindProps) {
           <ul>
             {detail.evidence.records.map((record) => (
               <li key={'unreadable' in record ? record.property : record.sourceRecordId}>
-                {!('unreadable' in record) && record.linkable ? <SourceRecordLink href={recordLinkHref(detail.ref, record.sourceRecordId, props.mask)}>{record.sourceRecordId}</SourceRecordLink> : evidenceRecordText(record)}
+                {!('unreadable' in record) && record.linkable ? <SourceRecordLink href={recordLinkHref(detail.ref, record.sourceRecordId, props.mask, state?.revealOf(detail.ref.sourceId) !== undefined)}>{record.sourceRecordId}</SourceRecordLink> : evidenceRecordText(record)}
               </li>
             ))}
           </ul>

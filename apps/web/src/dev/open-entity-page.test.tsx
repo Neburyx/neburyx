@@ -95,7 +95,7 @@ describe('the open-entity page', () => {
       await finish();
       expect(state.investigation.getState().id).toBe(INVESTIGATION_B);
       expect(view.router.state.location.pathname).toBe(`/explore/${INVESTIGATION_B}`);
-      expect(state.holds(INVESTIGATION_A, false)).toBe(false);
+      expect(state.holds(INVESTIGATION_A)).toBe(false);
     });
 
     it('shows nothing and goes nowhere when the person chose another source meanwhile', async () => {
@@ -127,7 +127,7 @@ describe('the open-entity page', () => {
   it('says a source mismatch from the API in words, keeps the form as typed and leaves the investigation on screen as it was', async () => {
     const { client } = knowing([A], { openInvestigation: async () => ({ ok: false, failure: { code: 'SOURCE_MISMATCH', message: 'The request mixes more than one source.', retryable: false, traceId: 'tr-9' } }) });
     const state = createClientState();
-    await openById(client, state, INVESTIGATION_A, { principalId: 'principal-1', mask: false });
+    await openById(client, state, INVESTIGATION_A, { principalId: 'principal-1' });
     const shown = state.investigation.getState();
     renderApp('/dev/open-entity', client, state);
     const user = userEvent.setup();

@@ -89,7 +89,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
   const evidence = useEvidenceHandle();
   const key = useMemo(() => JSON.stringify(definition), [definition]);
   const savedId = saved?.item.id;
-  const store = useMemo(() => createDefinitionRunStore(savedId === undefined ? definitionRunRequest(client, sourceId, mask) : savedRunRequest(client, savedId, mask)), [client, sourceId, mask, savedId]);
+  const store = useMemo(() => createDefinitionRunStore(savedId === undefined ? definitionRunRequest(client, sourceId, mask) : savedRunRequest(client, sourceId, savedId, mask)), [client, sourceId, mask, savedId]);
   useEffect(() => () => store.dispose(), [store]);
   const run = useStoreSelector(store, (view) => view);
   const listedReasons = saved?.item.availability.status === 'unavailable' ? saved.item.availability.reasons : undefined;

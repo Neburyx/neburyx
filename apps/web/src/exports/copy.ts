@@ -19,7 +19,8 @@ export const PACK_CAPTURED_LINE = 'captured: when you create it, read again thro
 export const PACK_SIGNATURE_LINE = 'signature: Ed25519';
 export const PACK_FOOTNOTE = 'A pack is a signed, point-in-time record. It is not a legal archive.';
 export const PACK_MASK_OFF_STATE = 'Off · the pack holds all values you may see';
-export const PACK_MASK_HINT = 'Hides fields marked pii in neburyx.yaml. Fields your policy masks stay masked. A pack also lists what it could not capture, with the reason.';
+/** While a reveal is on, the file holds the values a policy masks, so neither hint says they stay masked. */
+export const packMaskHint = (revealed: boolean): string => `Hides fields marked pii in neburyx.yaml.${revealed ? '' : ' Fields your policy masks stay masked.'} A pack also lists what it could not capture, with the reason.`;
 export const CREATE_PACK = 'Create evidence pack';
 export const CREATING = 'Creating…';
 export const CLOSE = 'Close';
@@ -54,7 +55,7 @@ export const SUMMARY_REFUSED = 'The summary could not be included, so nothing wa
 export const downloadLabel = (format: PictureFormat, masked = false): string => `Download ${FORMAT_NAMES[format]}${masked ? ' (masked)' : ''}`;
 
 export const MASK_BUTTON = 'Mask critical fields';
-export const maskHint = (names: readonly string[] | undefined): string => `Hides fields marked pii in neburyx.yaml${names === undefined || names.length === 0 ? '' : ` (${names.join(', ')})`}. Enterprise: fields your policy masks stay masked.`;
+export const maskHint = (names: readonly string[] | undefined, revealed: boolean): string => `Hides fields marked pii in neburyx.yaml${names === undefined || names.length === 0 ? '' : ` (${names.join(', ')})`}.${revealed ? '' : ' Enterprise: fields your policy masks stay masked.'}`;
 export const MASK_OFF_STATE = 'Off · exports include all values';
 export const MASK_LOCKED_BY_SWITCH = 'Locked on while the view is masked';
 export const MASK_LOCKED_BY_POLICY = "Your organization’s policy masks these fields in every export. You cannot turn this off.";

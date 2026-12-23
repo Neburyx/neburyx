@@ -133,7 +133,9 @@ export function appRoutes(client: ApiClient, state: ClientState, banner?: Banner
   dropReadsOnNewEpoch(state, edgeReads);
   purgeWhenUnsavedLeft(state, [derived, entityReads]);
   const coverage = createCoverageStore(reads, person, report);
-  purgeOnMaskChange(state, [previews, derived, entityReads, coverage, { clear: () => banner?.clear() }]);
+  purgeOnMaskChange(state, [previews, derived, entityReads, coverage]);
+  // a banner tells of the view on screen, so only a change of what that view is read with takes it down
+  state.mask.subscribe(() => banner?.clear());
   bindMaskFloor(state, client, shellData);
   const expansions = createExpandStore(reads, state, person, report, banner === undefined ? undefined : createHeavyGuard(previews, banner, state), tracker);
   const recent = createRecentInvestigations(client);

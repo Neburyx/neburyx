@@ -6,7 +6,7 @@ import { LINK_CANNOT_CARRY_ID } from '../investigations/messages.js';
 import { openEntity } from '../investigations/open-flow.js';
 import { exploreAddressOf } from '../shell/navigation.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
-import { useClientState, useSessionMask } from '../state/context.js';
+import { useClientState, useMaskSettings } from '../state/context.js';
 import { demoCaseLabel, type DemoCaseEntry } from './demo-case.js';
 import { isViewOnly } from '../shell/person.js';
 
@@ -18,7 +18,7 @@ export function OpenDemoCase({ entry, label, offered, className }: { readonly en
   const navigate = useNavigate();
   const client = useApiClient();
   const state = useClientState();
-  const mask = useSessionMask();
+  const settings = useMaskSettings();
   const me = answeredData(useShellData().me);
   const principalId = me?.principal.id;
   const viewOnly = isViewOnly(me);
@@ -26,7 +26,7 @@ export function OpenDemoCase({ entry, label, offered, className }: { readonly en
   const attempt = useRef<AbortController | undefined>(undefined);
   // leaving the page, or a change of masking, ends this button's own open and no other
   useEffect(() => () => attempt.current?.abort(), []);
-  useEffect(() => attempt.current?.abort(), [mask]);
+  useEffect(() => attempt.current?.abort(), [settings]);
 
   const open = (): void => {
     const link = { sourceId: entry.sourceId, entityType: entry.entityType, stableId: entry.stableId, caseRef: entry.caseRef };
@@ -39,7 +39,7 @@ export function OpenDemoCase({ entry, label, offered, className }: { readonly en
     attempt.current = controller;
     setProblem(undefined);
     const request = { sourceId: entry.sourceId, entity: { sourceId: entry.sourceId, entityType: entry.entityType, stableId: entry.stableId }, caseRef: entry.caseRef };
-    void openEntity(client, state, request, { principalId, mask, viewOnly }, controller.signal).then((answer) => {
+    void openEntity(client, state, request, { principalId, viewOnly }, controller.signal).then((answer) => {
       if (controller.signal.aborted) return;
       if (answer.kind === 'held') return;
       if (answer.kind === 'shown') navigate(exploreAddressOf(answer.id), { state: { resumed: answer.created === false } });

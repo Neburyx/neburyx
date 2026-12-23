@@ -72,7 +72,7 @@ export function InvestigationsPage() {
       downloadAbort.current = controller;
       setDownloadFailure(undefined);
       setDownloading(packId);
-      void client.downloadEvidencePack(packId, controller.signal).then((result) => {
+      void client.downloadEvidencePack(packId, controller.signal, packs.state.items?.find((item) => item.packId === packId)?.sourceId).then((result) => {
         if (controller.signal.aborted) return;
         downloadAbort.current = undefined;
         setDownloading(undefined);
@@ -82,7 +82,7 @@ export function InvestigationsPage() {
         else setDownloadFailure(result.failure);
       });
     },
-    [client, markChanged, packGone],
+    [client, markChanged, packGone, packs.state.items],
   );
   useEffect(() => () => downloadAbort.current?.abort(), []);
   const closePack = useCallback(() => {

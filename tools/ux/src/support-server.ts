@@ -61,7 +61,7 @@ function me(sourceIds: readonly string[]): unknown {
     capabilities: ['explore', 'save', 'export', 'ai', 'viewSensitive', 'manageUsers'],
     edition: 'community',
     identityMode: 'none',
-    sources: sourceIds.map((sourceId) => ({ sourceId, viewSensitive: false, maskedByPolicy: false, synthetic: true })),
+    sources: sourceIds.map((sourceId) => ({ sourceId, viewSensitive: false, maskedByPolicy: false, canReveal: false, synthetic: true })),
   };
 }
 

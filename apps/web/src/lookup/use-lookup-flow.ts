@@ -120,25 +120,26 @@ export function useLookupFlow({ client, request, destinations, finish, now = Dat
     maybeUsed.current = true;
     const confirmedAt = new Date(now()).toISOString();
     setStep({ kind: 'sending', prepared, startedAt: now() });
-    const done = await client.lookupSend(prepared.approvalToken, request.mask, controller.signal);
+    const done = await client.lookupSend(prepared.approvalToken, request.mask, controller.signal, request.sourceId);
     sending.current = undefined;
     if (done.ok) {
       held.delete(prepared.approvalToken);
       maybeUsed.current = false;
     }
     if (gone.current) return;
-    const shown = { subject: prepared.subject.label, destination: prepared.destination, confirmedAt, parameterNames: prepared.payload.map((entry) => entry.parameter), returnTo: request.returnTo };
+    const shown = { destination: prepared.destination, confirmedAt, parameterNames: prepared.payload.map((entry) => entry.parameter), returnTo: request.returnTo };
     if (done.ok) {
-      finish({ ...shown, outcome: { kind: 'answer', answer: done.value } });
+      finish({ ...shown, subject: prepared.subject.label, outcome: { kind: 'answer', answer: done.value } });
       return;
     }
     const failed = sendFailure(done.failure, prepared.approvalMinutes);
     // only these say the server used the approval up; any other refusal, an unknown answer and an abort leave it tracked, and the next preparation or a Close declines it
-    const usedUp = ('panel' in failed && failed.panel.kind === 'unconfirmed') || ('step' in failed && failed.step.kind === 'used');
+    const usedUp = ('panel' in failed && (failed.panel.kind === 'unconfirmed' || failed.panel.kind === 'withheld')) || ('step' in failed && failed.step.kind === 'used');
     if (usedUp) held.delete(prepared.approvalToken);
     // a refusal the server made before it claimed the approval is definite, so the approval may be declined; an abort or an answer that is not known leaves it to the next preparation
     maybeUsed.current = 'panel' in failed && (failed.panel.kind === 'cancelled-unknown' || failed.panel.kind === 'no-answer');
-    if ('panel' in failed) finish({ ...shown, outcome: failed.panel });
+    // the title was read with values the person may no longer be shown
+    if ('panel' in failed) finish({ ...shown, ...(failed.panel.kind === 'withheld' ? {} : { subject: prepared.subject.label }), outcome: failed.panel });
     else setStep(failed.step);
   };
 

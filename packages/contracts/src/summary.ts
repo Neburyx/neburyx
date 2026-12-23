@@ -70,8 +70,8 @@ export type SummaryResponse = z.infer<typeof summaryResponseSchema>;
 
 export const copyToNotesParamsSchema = z.strictObject({ id: text });
 
-/** `POST /v1/investigations/{id}/draft/ai-notes`: the token of a draft and the draft's version the caller read. */
-export const copyToNotesRequestSchema = z.strictObject({ summaryToken: text, version: z.number().int().positive() });
+/** `POST /v1/investigations/{id}/draft/ai-notes`: the token of a draft and the draft's version the caller read. `mask: false` is asked by a person who copies a draft made without the mask; the token keeps the mask it was made under. */
+export const copyToNotesRequestSchema = z.strictObject({ summaryToken: text, version: z.number().int().positive(), mask: z.boolean().optional() });
 
 export type CopyToNotesRequest = z.infer<typeof copyToNotesRequestSchema>;
 

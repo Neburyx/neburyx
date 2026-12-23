@@ -290,13 +290,13 @@ describe('a cached preview and the decision it was read under', () => {
 
   it('serves no kept answer to a view that restricts a type, even when the next decision the request asks for does not', async () => {
     const roles = createRolePolicy();
-    let restrictNext = false;
+    let restrictIn = 0;
     const changing: PolicyProvider = {
       ...roles,
       decideSource: async (asked) => {
         const decision = (await roles.decideSource?.(asked)) ?? communityDecision();
-        const restrict = restrictNext && decision.allowed;
-        restrictNext = false;
+        const restrict = restrictIn === 1 && decision.allowed;
+        restrictIn -= 1;
         return restrict ? { ...decision, restrictedRelationshipTypes: ['KNOWS'] } : decision;
       },
     };
@@ -304,7 +304,8 @@ describe('a cached preview and the decision it was read under', () => {
     expect(await preview()).toBe(200);
     expect(await preview()).toBe(200);
     expect(reads()).toBe(1);
-    restrictNext = true;
+    // the request's first decision is the masking floor's, which shows nothing; the second is the one the preview is read under
+    restrictIn = 2;
     expect(await preview()).toBe(200);
     expect(reads()).toBe(2);
     await app.close();

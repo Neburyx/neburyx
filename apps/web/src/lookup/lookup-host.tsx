@@ -1,4 +1,6 @@
 import type { ApiClient } from '../api/client.js';
+import { applyMaskFloor } from '../mask/mask-floor.js';
+import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { LookupDialog } from './lookup-dialog.js';
 import { destinationsFor, type LookupStore } from './lookup-store.js';
@@ -15,6 +17,7 @@ const keyOf = (request: object): number => {
 };
 
 export function LookupHost({ client, store }: { readonly client: ApiClient; readonly store: LookupStore }) {
+  const state = useClientState();
   const request = useStoreSelector(store.dialog, (held) => held);
   const known = useStoreSelector(store.destinations, (held) => held);
   if (request === undefined) return null;
@@ -26,9 +29,11 @@ export function LookupHost({ client, store }: { readonly client: ApiClient; read
       destinations={destinationsFor(known, request.ref.entityType)}
       finish={(panel) => {
         // a dialog that was dropped (another investigation, another page) has no result to publish, even if its request settles before it is unmounted
-        if (store.dialog.getState() !== request) return;
-        store.close();
-        if (panel !== undefined) store.showPanel(panel);
+        const dropped = store.dialog.getState() !== request;
+        if (!dropped) store.close();
+        // access was lost while it ran: masking is held on for the source, which drops the values read and has the person's record read again. Before the panel is shown, which turning masked would drop
+        if (panel?.outcome.kind === 'withheld') applyMaskFloor(state, client, request.sourceId);
+        if (!dropped && panel !== undefined) store.showPanel(panel);
       }}
     />
   );

@@ -508,10 +508,12 @@
   --group-segment-height: 28px;
   --group-row-height: 36px;
   --group-heading-tracking: 0.04em;
-  --toggle-width: 36px;
+  --toggle-width: 34px;
   --toggle-height: 20px;
   --toggle-knob: 16px;
   --toggle-inset: 2px;
+  --color-toggle-off: #c7ccd6;
+  --mask-card-height: 100px;
   --picture-apart-width: 1200px;
   --picture-apart-height: 800px;
   --border-width-thick: 2px;

@@ -86,4 +86,9 @@ export const OUTCOME_NOTICES = {
   cancelledUnknown: { title: 'Cancelled. The lookup may already have been sent.', text: 'If it was sent, any answer is discarded and nothing is saved.', tone: 'plain' },
   tooLarge: (limit: string): NoticeText => ({ title: 'Answer too large', text: `The answer was larger than the ${limit} allowed, so reading stopped there. None of it is shown.`, tone: 'plain' }),
   unconfirmed: { title: 'Sent, but the result can’t be shown', text: 'The lookup was sent. Its result is not shown because the audit log could not record it.', tone: 'caution' },
+  withheld: {
+    yes: { title: 'Sent, but the result can’t be shown', text: 'The lookup was sent. Its result is not shown because your access changed while it ran.', tone: 'caution' },
+    unknown: { title: 'The lookup may have been sent', text: 'Its result is not shown because your access changed while it ran.', tone: 'caution' },
+    no: { title: 'Not sent', text: 'Nothing was sent. Your access changed while the lookup ran, so nothing is shown.', tone: 'caution' },
+  },
 } as const;

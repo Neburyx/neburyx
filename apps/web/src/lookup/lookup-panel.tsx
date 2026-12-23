@@ -77,6 +77,7 @@ function Notice({ notice }: { readonly notice: NoticeText }) {
 function noticeOf(state: PanelState): NoticeText {
   const { outcome } = state;
   if (outcome.kind === 'unconfirmed') return OUTCOME_NOTICES.unconfirmed;
+  if (outcome.kind === 'withheld') return OUTCOME_NOTICES.withheld[outcome.dispatched];
   if (outcome.kind === 'cancelled-unknown') return OUTCOME_NOTICES.cancelledUnknown;
   if (outcome.kind === 'no-answer') return OUTCOME_NOTICES.notComplete;
   const { answer } = outcome;
@@ -128,14 +129,14 @@ export function LookupPanel({ state, onClose }: Props) {
   const answer = outcome.kind === 'answer' ? outcome.answer : undefined;
   const items = answer?.outcome === 'found' ? answer.items : undefined;
   // the Sent row is only for a request the host says had left; every other outcome says only what was confirmed
-  const confirmedRow = outcome.kind === 'no-answer' || outcome.kind === 'cancelled-unknown' || answer?.outcome === 'unavailable' || (answer !== undefined && answer.dispatched !== 'yes');
+  const confirmedRow = (outcome.kind === 'withheld' && outcome.dispatched !== 'yes') || outcome.kind === 'no-answer' || outcome.kind === 'cancelled-unknown' || answer?.outcome === 'unavailable' || (answer !== undefined && answer.dispatched !== 'yes');
   const moment = utcTime(answer?.retrievedAt ?? state.confirmedAt);
   return (
     <div ref={root} className="lookup-panel" role="region" aria-label={PANEL_COPY.title}>
       <header className="lookup-panel-head">
         <div>
           <h2 className="lookup-panel-title">{PANEL_COPY.title}</h2>
-          <p className="lookup-panel-subject">{state.subject}</p>
+          {state.subject === undefined ? null : <p className="lookup-panel-subject">{state.subject}</p>}
         </div>
         <button type="button" className="sheet-close" aria-label={PANEL_COPY.close} onClick={onClose}>
           <UiIcon name="close-large" />

@@ -472,6 +472,12 @@ describe('the detail of a change of grants', () => {
 });
 
 describe('the detail of a role change', () => {
+  it('takes the field keys of a reveal of personal data and nothing else with them', () => {
+    const sensitiveAccess = { fields: ['person.email', 'person.phone'] };
+    expect(auditDetailSchema.parse({ sensitiveAccess })).toEqual({ sensitiveAccess });
+    for (const wrong of [{}, { fields: [''] }, { fields: 'person.email' }, { ...sensitiveAccess, values: ['ivo@example.test'] }, { ...sensitiveAccess, stableId: 'p-1' }]) expect(auditDetailSchema.safeParse({ sensitiveAccess: wrong }).success).toBe(false);
+  });
+
   it('holds the role before and after, each a role or none, and nothing else', () => {
     for (const roleChange of [{ from: null, to: 'viewer' }, { from: 'administrator', to: null }]) expect(auditDetailSchema.parse({ roleChange })).toEqual({ roleChange });
     for (const roleChange of [{ from: null }, { from: 'root', to: null }, { from: null, to: 'viewer', groups: ['admins'] }]) expect(auditDetailSchema.safeParse({ roleChange }).success).toBe(false);

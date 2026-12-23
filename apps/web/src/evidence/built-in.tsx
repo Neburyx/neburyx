@@ -49,7 +49,7 @@ function registerMenuItems(menus: MenuRegistry, evidence: Evidence): () => void 
     const read = context.edgeReads?.forEdge(ref, mask).getState();
     const records = read?.phase === 'ready' && read.data.semantics === 'stored' && read.data.evidence.status === 'available' ? read.data.evidence.records.filter((record) => !('unreadable' in record) && record.linkable) : [];
     const [only] = records;
-    if (records.length === 1 && only !== undefined && !('unreadable' in only)) openSourceLink(recordLinkHref(ref, only.sourceRecordId, mask));
+    if (records.length === 1 && only !== undefined && !('unreadable' in only)) openSourceLink(recordLinkHref(ref, only.sourceRecordId, mask, context.state.revealOf(ref.sourceId) !== undefined));
     else evidence.open(ref);
   };
   const removals = [

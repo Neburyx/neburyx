@@ -161,6 +161,7 @@ import { lookupDenyResponseSchema, lookupDestinationsResponseSchema, lookupPrepa
 import type { z } from 'zod';
 import { sourcesOfEdge } from '../state/keys.js';
 import { noticingMaskFloor } from './floor-notice.js';
+import { revealing, type RevealOf } from './reveal-requests.js';
 import { boundedRead } from './read-wait.js';
 import { PASSWORD_PATH, sessionGuard, type Holder, type SessionLoss } from './session-guard.js';
 import { peopleSignIn } from '../session/identity-mode.js';
@@ -172,6 +173,10 @@ export interface FetchInit {
   readonly body?: string;
   /** Lets the request finish after the page is left; the browser caps the body of such a request. */
   readonly keepalive?: boolean;
+  /** The source a request reads, where nothing in it says so and it need not be the one shown; it is not sent. */
+  readonly revealSource?: string;
+  /** The marker of a reveal that is read ahead of the switch, for this request alone; it is not sent as it is. */
+  readonly reveal?: string;
   readonly redirect?: 'error';
 }
 
@@ -263,7 +268,7 @@ export interface ApiClient {
   /** Copies a pattern the caller may see into a new private pattern of their own. */
   copyPattern(id: string, signal?: AbortSignal): Promise<ApiResult<SavedPattern>>;
   /** Runs a saved pattern the caller may see: a pattern answer, a template answer or that the pattern cannot run now; `key` is the idempotency key, new for each press and for a continue. */
-  runSavedPattern(id: string, request: SavedPatternRunRequest, key: string, signal?: AbortSignal): Promise<ApiResult<SavedPatternRunResponse>>;
+  runSavedPattern(id: string, request: SavedPatternRunRequest, key: string, signal?: AbortSignal, sourceId?: string): Promise<ApiResult<SavedPatternRunResponse>>;
   /** Asks a question in the source: the server classifies it, runs it through the gate and answers with the result or a refusal. */
   ask(request: AskQuestionRequest, signal?: AbortSignal): Promise<ApiResult<AskAnswer>>;
   /** Reads the next page of an answer that stopped as heavy, with the token that answer carried; the model is not called. */
@@ -312,7 +317,7 @@ export interface ApiClient {
   /** Prepares one outside lookup: what would be sent and where, with the approval that lets one confirmation send exactly that. Nothing leaves. */
   lookupPrepare(request: LookupPrepareRequest, signal?: AbortSignal): Promise<ApiResult<LookupPrepareResponse>>;
   /** Sends one prepared lookup after the person confirmed it. The approval is used up once the server has claimed it, which a refusal before that (running, changed, expired) does not do. */
-  lookupSend(approvalToken: string, mask: boolean, signal?: AbortSignal): Promise<ApiResult<LookupSendResponse>>;
+  lookupSend(approvalToken: string, mask: boolean, signal?: AbortSignal, sourceId?: string): Promise<ApiResult<LookupSendResponse>>;
   /** Declines one prepared lookup, so its approval can no longer send. */
   lookupDeny(approvalToken: string, signal?: AbortSignal): Promise<ApiResult<LookupDenyResponse>>;
   /** The agent's fixed plan: its version, its steps in order and the run limits; absent (404) where the agent is not available. */
@@ -336,7 +341,7 @@ export interface ApiClient {
   /** Confirms or declines the wait the description named; accepted means the decision was written, and the status shows the run go on. */
   decideAgentRun(investigationId: string, runId: string, request: AgentRunDecisionRequest, signal?: AbortSignal): Promise<AgentCallResult<AgentRunDecisionResponse>>;
   /** The file of an export, with the name the server gave it. A refusal is the server's own failure. */
-  downloadExport(id: string, signal?: AbortSignal): Promise<ApiResult<DownloadedFile>>;
+  downloadExport(id: string, signal?: AbortSignal, sourceId?: string): Promise<ApiResult<DownloadedFile>>;
   /** Deletes the caller's investigation when `version` is its version; the answer names the investigation asked for and the date until which it can be restored. */
   deleteInvestigation(id: string, version: number, signal?: AbortSignal): Promise<ApiResult<DeleteInvestigationResponse>>;
   /** Restores a deleted investigation of the caller when `expectedVersion` is its version, and answers it as `getInvestigation` does. */
@@ -352,7 +357,8 @@ export interface ApiClient {
   /** Copies a named view over the caller's draft when `draftVersion` is the draft's version; a stale one is refused as `CONFLICTED_VIEW_VERSION`. The answer is the draft as it is now. */
   restoreView(id: string, viewId: string, draftVersion: number, signal?: AbortSignal): Promise<ApiResult<RestoreViewResponse>>;
   /** Reads again the items a stored draft names, by reference; the answer names the source asked for and holds nothing of another, or it is refused. */
-  readRefs(request: ReadRefsRequest, signal?: AbortSignal): Promise<ApiResult<ReadRefsResponse>>;
+  /** `reveal` reads with the values under that marker while the switch still says masked. */
+  readRefs(request: ReadRefsRequest, signal?: AbortSignal, reveal?: string): Promise<ApiResult<ReadRefsResponse>>;
   /** The caller's most recently edited open investigations, across every source they may read; Postgres only. */
   listInvestigations(limit: number, signal?: AbortSignal): Promise<ApiResult<InvestigationListResponse>>;
   /** One page of the caller's investigations of one status, from the first page or from a cursor; `matching` is the exact number the filters select. */
@@ -361,9 +367,9 @@ export interface ApiClient {
   /** Whether evidence packs can be used now, and the reason when they cannot. */
   evidencePackStatus(signal?: AbortSignal): Promise<ApiResult<EvidencePackStatus>>;
   /** What one stored pack captured and does not hold, after the server checked the caller's access again and the stored file. */
-  evidencePackSummary(packId: string, signal?: AbortSignal): Promise<ApiResult<EvidencePackSummary>>;
-  /** The stored pack file, handed out after the same checks. */
-  downloadEvidencePack(packId: string, signal?: AbortSignal): Promise<ApiResult<DownloadedFile>>;
+  evidencePackSummary(packId: string, signal?: AbortSignal, sourceId?: string): Promise<ApiResult<EvidencePackSummary>>;
+  /** The stored pack file, handed out after the same checks. `sourceId` is the pack's source, where it need not be the one shown. */
+  downloadEvidencePack(packId: string, signal?: AbortSignal, sourceId?: string): Promise<ApiResult<DownloadedFile>>;
   /** One page of the evidence packs the caller made, newest first; the first page carries the labelled count. */
   listEvidencePacks(page: { readonly cursor?: string; readonly limit?: number }, signal?: AbortSignal): Promise<ApiResult<EvidencePackList>>;
   listOwnedViews(page: { readonly cursor?: string; readonly limit?: number }, signal?: AbortSignal): Promise<ApiResult<OwnedViewListResponse>>;
@@ -460,6 +466,8 @@ interface RequestExtras {
   readonly onHeaders?: (headers: Headers) => void;
   /** Hears the headers of an answer that is an error, before its body is read. */
   readonly onErrorHeaders?: (headers: Headers) => void;
+  readonly revealSource?: string;
+  readonly reveal?: string;
 }
 
 async function request<T>(fetcher: Fetcher, path: string, schema: z.ZodType<T>, signal: AbortSignal | undefined, method?: 'POST' | 'PUT' | 'DELETE', body?: unknown, extras: RequestExtras = {}): Promise<ApiResult<T>> {
@@ -467,7 +475,7 @@ async function request<T>(fetcher: Fetcher, path: string, schema: z.ZodType<T>, 
   let text: string;
   let response: Response;
   try {
-    response = await fetcher(path, signal === undefined && method === undefined && extras.noStore !== true && extras.headers === undefined ? undefined : { ...(signal === undefined ? {} : { signal }), ...(extras.noStore === true ? { cache: 'no-store' as const } : {}), ...(method === undefined ? {} : { method }), ...(extras.keepalive === true ? { keepalive: true } : {}), ...(body === undefined ? (extras.headers === undefined ? {} : { headers: extras.headers }) : { headers: { 'content-type': 'application/json', ...extras.headers }, body: JSON.stringify(body) }) });
+    response = await fetcher(path, signal === undefined && method === undefined && extras.noStore !== true && extras.headers === undefined && extras.revealSource === undefined && extras.reveal === undefined ? undefined : { ...(extras.revealSource === undefined ? {} : { revealSource: extras.revealSource }), ...(extras.reveal === undefined ? {} : { reveal: extras.reveal }), ...(signal === undefined ? {} : { signal }), ...(extras.noStore === true ? { cache: 'no-store' as const } : {}), ...(method === undefined ? {} : { method }), ...(extras.keepalive === true ? { keepalive: true } : {}), ...(body === undefined ? (extras.headers === undefined ? {} : { headers: extras.headers }) : { headers: { 'content-type': 'application/json', ...extras.headers }, body: JSON.stringify(body) }) });
     if (response.ok) extras.onHeaders?.(response.headers);
     else extras.onErrorHeaders?.(response.headers);
     if (extras.readStream !== undefined && response.ok && (response.headers.get('content-type') ?? '').toLowerCase().startsWith('application/x-ndjson')) return (await extras.readStream(response)) as ApiResult<T>;
@@ -486,12 +494,12 @@ async function request<T>(fetcher: Fetcher, path: string, schema: z.ZodType<T>, 
 const FILENAME = /filename="([^"\\]+)"/;
 
 /** A download is bytes, not JSON, so a refusal is read from the envelope the server sent and a success is the file itself. */
-async function download(fetcher: Fetcher, path: string, signal: AbortSignal | undefined): Promise<ApiResult<DownloadedFile>> {
+async function download(fetcher: Fetcher, path: string, signal: AbortSignal | undefined, revealSource?: string): Promise<ApiResult<DownloadedFile>> {
   if (wasAborted(signal)) return failed('ABORTED');
   let response: Response;
   let bytes: ArrayBuffer;
   try {
-    response = await fetcher(path, signal === undefined ? undefined : { signal });
+    response = await fetcher(path, signal === undefined && revealSource === undefined ? undefined : { ...(signal === undefined ? {} : { signal }), ...(revealSource === undefined ? {} : { revealSource }) });
     bytes = await response.arrayBuffer();
   } catch {
     return failed(wasAborted(signal) ? 'ABORTED' : 'NETWORK_UNAVAILABLE');
@@ -709,12 +717,14 @@ async function agentCall<T>(fetcher: Fetcher, call: (tracked: Fetcher) => Promis
 export interface ApiClientOptions {
   /** The page says that people sign in here, so the client keeps everything back until it knows who is there. */
   readonly signInRequired?: boolean;
-  /** Told when the server answers under the policy's masking floor. */
-  readonly onMaskFloor?: () => void;
+  /** Told the source when the server answers under the policy's masking floor for one. */
+  readonly onMaskFloor?: (sourceId: string) => void;
+  /** Says which sources the person turned masking off on. */
+  readonly reveal?: RevealOf;
 }
 
-export function createApiClient(transport: Fetcher = (input, init) => fetch(input, init), { signInRequired = false, onMaskFloor }: ApiClientOptions = {}): ApiClient {
-  const proof = proofKeeper(noticingMaskFloor(transport, onMaskFloor));
+export function createApiClient(transport: Fetcher = (input, init) => fetch(input, init), { signInRequired = false, onMaskFloor, reveal }: ApiClientOptions = {}): ApiClient {
+  const proof = proofKeeper(noticingMaskFloor(revealing(transport, reveal, signInRequired), onMaskFloor));
   // the guard is inside the hold: who the person is, is read when a request is sent, not while it waits
   const readMe = async (): Promise<'ok' | 'none' | 'unknown'> => {
     const keep = proof.asking();
@@ -798,7 +808,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     readAiNotes: (investigationId, mask, signal) => request(fetcher, `/v1/investigations/${encodeURIComponent(investigationId)}/draft/ai-notes?mask=${mask ? 'true' : 'false'}`, aiNotesResponseSchema, signal),
     readScreening: (investigationId, screeningId, mask, signal) => request(fetcher, `/v1/investigations/${encodeURIComponent(investigationId)}/screenings/${encodeURIComponent(screeningId)}${mask ? '?mask=true' : ''}`, screeningResponseSchema, signal, undefined, undefined, { noStore: true }),
     summarize: (body, key, signal) => request(fetcher, '/v1/summary', summaryResponseSchema, signal, 'POST', body, { headers: { 'idempotency-key': key } }),
-    runSavedPattern: (id, body, key, signal) => request(fetcher, `/v1/patterns/${encodeURIComponent(id)}/run`, savedPatternRunResponseSchema, signal, 'POST', body, { headers: { 'idempotency-key': key } }),
+    runSavedPattern: (id, body, key, signal, sourceId) => request(fetcher, `/v1/patterns/${encodeURIComponent(id)}/run`, savedPatternRunResponseSchema, signal, 'POST', body, { headers: { 'idempotency-key': key }, ...(sourceId === undefined ? {} : { revealSource: sourceId }) }),
     runTemplate: (id, body, key, signal) => request(fetcher, `/v1/templates/${encodeURIComponent(id)}/run`, templateRunResponseSchema, signal, 'POST', body, { headers: { 'idempotency-key': key } }),
     testSource: async (sourceId, signal) => {
       const result = await request(fetcher, `/v1/sources/${encodeURIComponent(sourceId)}/test`, sourceTestReportSchema, signal, 'POST');
@@ -887,8 +897,8 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
       return request(fetcher, `/v1/investigations${parts.length === 0 ? '' : `?${parts.join('&')}`}`, investigationListResponseSchema, signal);
     },
     evidencePackStatus: (signal) => request(fetcher, '/v1/evidence-packs/status', evidencePackStatusSchema, signal),
-    evidencePackSummary: (packId, signal) => request(fetcher, `/v1/evidence-packs/${encodeURIComponent(packId)}`, evidencePackSummarySchema, signal),
-    downloadEvidencePack: (packId, signal) => download(fetcher, `/v1/evidence-packs/${encodeURIComponent(packId)}/download`, signal),
+    evidencePackSummary: (packId, signal, sourceId) => request(fetcher, `/v1/evidence-packs/${encodeURIComponent(packId)}`, evidencePackSummarySchema, signal, undefined, undefined, sourceId === undefined ? {} : { revealSource: sourceId }),
+    downloadEvidencePack: (packId, signal, sourceId) => download(fetcher, `/v1/evidence-packs/${encodeURIComponent(packId)}/download`, signal, sourceId),
     listEvidencePacks: (page, signal) => {
       const query = [...(page.limit === undefined ? [] : [`limit=${page.limit}`]), ...(page.cursor === undefined ? [] : [`cursor=${encodeURIComponent(page.cursor)}`])].join('&');
       return request(fetcher, `/v1/evidence-packs${query === '' ? '' : `?${query}`}`, evidencePackListSchema, signal);
@@ -917,7 +927,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     createEvidencePack: (investigationId, body, key, signal) => request(fetcher, `/v1/investigations/${encodeURIComponent(investigationId)}/evidence-packs`, evidencePackCreatedSchema, signal, 'POST', body, { headers: { 'idempotency-key': key } }),
     lookupDestinations: (signal) => request(fetcher, '/v1/lookup/destinations', lookupDestinationsResponseSchema, signal),
     lookupPrepare: (body, signal) => request(fetcher, '/v1/lookup/prepare', lookupPrepareResponseSchema, signal, 'POST', body),
-    lookupSend: (approvalToken, mask, signal) => request(fetcher, '/v1/lookup/send', lookupSendResponseSchema, signal, 'POST', { approvalToken, mask }),
+    lookupSend: (approvalToken, mask, signal, sourceId) => request(fetcher, '/v1/lookup/send', lookupSendResponseSchema, signal, 'POST', { approvalToken, mask }, sourceId === undefined ? {} : { revealSource: sourceId }),
     lookupDeny: (approvalToken, signal) => request(fetcher, '/v1/lookup/deny', lookupDenyResponseSchema, signal, 'POST', { approvalToken }),
     getAgentPlan: (signal) => agentCall(fetcher, (tracked) => request(tracked, '/v1/agent/plan', agentPlanResponseSchema, signal, undefined, undefined, { noStore: true })),
     startAgentRun: (investigationId, body, key, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}`, agentRunStartResponseSchema, signal, 'POST', body, { headers: { 'idempotency-key': key } })),
@@ -929,7 +939,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     cancelAgentRun: (investigationId, runId, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}/${encodeURIComponent(runId)}/cancel`, agentRunCancelResponseSchema, signal, 'POST', {})),
     getAgentRunContinuation: (investigationId, runId, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}/${encodeURIComponent(runId)}/continuation`, agentRunContinuationResponseSchema, signal, undefined, undefined, { noStore: true })),
     decideAgentRun: (investigationId, runId, body, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}/${encodeURIComponent(runId)}/continuation`, agentRunDecisionResponseSchema, signal, 'POST', body)),
-    downloadExport: (id, signal) => download(fetcher, `/v1/exports/${encodeURIComponent(id)}/download`, signal),
+    downloadExport: (id, signal, sourceId) => download(fetcher, `/v1/exports/${encodeURIComponent(id)}/download`, signal, sourceId),
     deleteInvestigation: async (id, version, signal) => {
       const result = await request(fetcher, `/v1/investigations/${encodeURIComponent(id)}`, deleteInvestigationResponseSchema, signal, 'DELETE', undefined, { headers: { 'if-match': `"${version}"` } });
       return result.ok && (result.value.id !== id || result.value.version !== version + 1) ? failed('SCHEMA_MISMATCH') : result;
@@ -962,8 +972,8 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
       const result = await request(fetcher, `/v1/investigations/${encodeURIComponent(id)}/views/${encodeURIComponent(viewId)}/restore`, restoreViewResponseSchema, signal, 'POST', undefined, { headers: { 'if-match': `"${draftVersion}"` } });
       return result.ok && (result.value.draft.basedOnViewId !== viewId || result.value.draft.version !== draftVersion + 1) ? failed('SCHEMA_MISMATCH') : result;
     },
-    readRefs: async (refs, signal) => {
-      const result = await request(fetcher, '/v1/graph/read-refs', readRefsResponseSchema, signal, 'POST', refs);
+    readRefs: async (refs, signal, reveal) => {
+      const result = await request(fetcher, '/v1/graph/read-refs', readRefsResponseSchema, signal, 'POST', refs, reveal === undefined ? {} : { reveal });
       if (!result.ok) return result;
       const named = [...result.value.nodes.map((node) => node.ref.sourceId), ...result.value.edges.flatMap((edge) => sourcesOfEdge(edge)), ...result.value.missing.entities.map((ref) => ref.sourceId)];
       return named.some((sourceId) => sourceId !== refs.sourceId) ? failed('SCHEMA_MISMATCH') : result;

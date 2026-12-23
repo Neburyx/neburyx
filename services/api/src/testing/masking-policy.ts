@@ -1,4 +1,5 @@
 import { COMMUNITY_POLICY_VERSION, communityDecision, type PersonAuthorizationRequest, type PolicyDecision } from '@neburyx/contracts';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import type { PolicyProvider } from '../seams/seams.js';
 
 /** A policy that allows everything and masks the `pii` properties of what is read while `on` answers true. For a signed-in person its versions name what it answers, as the application requires. */
@@ -15,3 +16,7 @@ export function maskingPolicy(on: () => boolean = () => true): PolicyProvider {
     decideSource: (request) => decided(request, true),
   };
 }
+
+/** The role policy with the reveal switched on, which only tests do, and an Investigator who holds or lacks the sensitive-properties grant on `demo`. */
+export const revealingPolicy = (): PolicyProvider => createRolePolicy({ reveal: true });
+export const grantedOn = (viewSensitive: boolean) => ({ role: 'investigator' as const, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive }] });

@@ -39,8 +39,8 @@ export type AgentRunStartResponse = z.infer<typeof agentRunStartResponseSchema>;
 
 /** `GET /v1/agent/investigations/{id}/runs/{runId}`: the investigation and the run, both by id. */
 export const agentRunStatusParamsSchema = z.strictObject({ id: z.uuid(), runId: z.uuid() });
-/** The status route takes no query parameter: one that is sent is refused. */
-export const agentRunStatusQuerySchema = z.strictObject({});
+/** The one query of the status route and the reads beside it: `mask=false` asks for what a run that read without the mask holds. Any other parameter is refused. */
+export const agentRunStatusQuerySchema = z.strictObject({ mask: z.enum(['true', 'false']).optional() });
 export type AgentRunStatusParams = z.infer<typeof agentRunStatusParamsSchema>;
 
 const limitedSchema = z.strictObject({ used: wholeCount, limit: wholeCount });
@@ -181,7 +181,7 @@ export const agentRunContinuationResponseSchema = z
 export type AgentRunContinuationResponse = z.infer<typeof agentRunContinuationResponseSchema>;
 
 /** `POST /v1/agent/investigations/{id}/runs/{runId}/continuation`: the wait the decision is about, as the description named it, and the decision. Nothing else: no limit, tool or value. */
-export const agentRunDecisionRequestSchema = z.strictObject({ waitId: z.uuid(), decision: z.enum(['confirm', 'decline']) });
+export const agentRunDecisionRequestSchema = z.strictObject({ waitId: z.uuid(), decision: z.enum(['confirm', 'decline']), mask: z.boolean().optional() });
 export type AgentRunDecisionRequest = z.infer<typeof agentRunDecisionRequestSchema>;
 
 /** A decision that won: the owner applies it within a heartbeat, and the status route shows the run go on. */

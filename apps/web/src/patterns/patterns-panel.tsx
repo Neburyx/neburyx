@@ -140,7 +140,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
   const saved = useSavedPatterns(client, sourceId);
   const rows = useRowActions(client, saved.reload, setNotice);
-  const presetStore = useMemo(() => createSavedRunStore(client, mask), [client, mask]);
+  const presetStore = useMemo(() => createSavedRunStore(client, sourceId, mask), [client, sourceId, mask]);
   useEffect(() => () => presetStore.dispose(), [presetStore]);
   const presetView = useStoreSelector(presetStore, (current) => current);
   const timeoutMs = sourceId === null ? undefined : answeredData(shell.sources)?.items.find((item) => item.id === sourceId)?.timeoutMs;

@@ -108,7 +108,7 @@ Each item has `packId`, `investigationId`, the investigation's `title` and `ref`
 
 ## Reading and downloading a stored pack
 
-Two routes serve a stored pack to a signed-in Administrator or Investigator. Neither takes a query, and neither reads a source or runs a query.
+Two routes serve a stored pack to a signed-in Administrator or Investigator. Neither reads a source or runs a query. The one query of both is `mask`: under a policy that masks the `pii` properties, a pack captured with values is served only to `mask=false` from a person who may turn masking off, and each time it is put on record.
 
 - `GET /v1/evidence-packs/{id}` answers what the pack is: `status` (always `stored`), the pack, investigation and source ids, when it was made, its size and its hash, and part of its verified manifest (the format version, the id of the signing key, when the capture ran and its window, the counts, whether the capture is partial and which evidence references were unavailable, the redaction profile and the retention class and legal-hold flag). It never says who made the pack, the policy version, where the reads ran, the bookmarks or the list of files.
 - `GET /v1/evidence-packs/{id}/download` answers the stored zip, exactly as it was stored, as an attachment named `evidence-pack-{id}.zip` with the media type `application/zip`.

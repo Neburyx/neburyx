@@ -175,7 +175,7 @@ describe('the PNG option of the Export dialog', () => {
 
     act(() => {
       state.setMask(true);
-      state.lockMask();
+      state.lockMask('demo');
     });
     finish(FINAL);
 

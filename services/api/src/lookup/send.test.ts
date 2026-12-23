@@ -1,6 +1,6 @@
 import { rmSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
-import { lookupPrepareResponseSchema, lookupSendResponseSchema } from '@neburyx/contracts';
+import { errorResponseSchema, lookupPrepareResponseSchema, lookupSendResponseSchema } from '@neburyx/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import { createSigner, deriveSigningKey } from '../ask/signing-key.js';
@@ -9,9 +9,9 @@ import { contentHashOf, initialDraftDocuments } from '../investigations/draft.js
 import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
 import { identityHashOf } from '../registry/identity-hash.js';
-import type { AuditEvent, AuditSink, PolicyProvider } from '../seams/seams.js';
+import type { AuditEvent, AuditSink, PolicyProvider, Principal } from '../seams/seams.js';
 import { communitySeams } from '../seams/community-seams.js';
-import { maskingPolicy } from '../testing/masking-policy.js';
+import { grantedOn, maskingPolicy, revealingPolicy } from '../testing/masking-policy.js';
 import { LOCAL_IDENTITY, memoryAppStore, type MemoryAppStore } from '../testing/app-store.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
 import type { ExecuteOutcome } from '../gate/executor.js';
@@ -25,7 +25,7 @@ import { withOnlineIndexes } from '../testing/search-fixtures.js';
 import { makeWebRoot } from '../testing/web-root.js';
 import { issueApproval } from './approval.js';
 import { loadLookupConfig } from './load.js';
-import { createLookupTransport } from './transport.js';
+import { createLookupTransport, type LookupTransport } from './transport.js';
 
 const webRoot = makeWebRoot();
 let standin: Standin;
@@ -81,6 +81,10 @@ interface Options {
   readonly resolve?: (host: string) => Promise<readonly string[]>;
   /** The policy of the application and its gate; absent, the Community one. */
   readonly policy?: PolicyProvider;
+  /** Who makes the requests; absent, the local person. */
+  readonly person?: () => Principal;
+  /** What sends an approved lookup, in place of the product's own transport. */
+  readonly transport?: LookupTransport;
 }
 
 async function started(options: Options = {}) {
@@ -100,8 +104,9 @@ async function started(options: Options = {}) {
   const policy = options.policy ?? communitySeams().policy;
   const gate = testSourceGate(mapping, { executor, seams: { ...communitySeams(), policy, audit: queuedSink, readAudit: queuedSink } }).gate;
   const store = options.store ?? seeded();
-  const transport = createLookupTransport({ resolve: options.resolve ?? (() => Promise.resolve(['127.0.0.1'])), ca: standin.ca, permitAddress: (address) => address === '127.0.0.1' });
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping, gate, signingKey: deriveSigningKey(KEY), seams: { ...communitySeams(), policy, audit: queuedSink, readAudit: durableSink }, lookup: options.registry ?? registryOf(), lookupTransport: transport });
+  const transport = options.transport ?? createLookupTransport({ resolve: options.resolve ?? (() => Promise.resolve(['127.0.0.1'])), ca: standin.ca, permitAddress: (address) => address === '127.0.0.1' });
+  const { person } = options;
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping, gate, signingKey: deriveSigningKey(KEY), seams: { ...communitySeams(), policy, audit: queuedSink, readAudit: durableSink, ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person()), current: () => Promise.resolve(person()) } }) }, lookup: options.registry ?? registryOf(), lookupTransport: transport });
   return { app, store, queued, durable, lines, executor };
 }
 type Rig = Awaited<ReturnType<typeof started>>;
@@ -142,6 +147,113 @@ describe('an outside lookup of a person the policy masks', () => {
     expect(response.statusCode).toBe(409);
     expect(errorOf(response).details).toEqual({ reason: 'lookup-changed' });
     expect(standin.requests).toHaveLength(0);
+  });
+});
+
+describe('an outside lookup of a person who may reveal on the source', () => {
+  const holding = (viewSensitive: boolean): Principal => ({ ...LOCAL_IDENTITY.principal, ...grantedOn(viewSensitive) });
+  const revealsIn = (events: readonly AuditEvent[]) => events.filter((event) => event.action === 'sensitive.access').map((event) => event.result);
+
+  it('shows and sends the marked value after the events of the reveal', async () => {
+    reset();
+    const rig = await started({ policy: revealingPolicy(), person: () => holding(true) });
+    const prepared = await prepare(rig);
+    expect(prepared.payload).toContainEqual({ parameter: 'subject_name', value: NAME });
+    expect(revealsIn(rig.durable)).toEqual(['success']);
+    expect((await sendOf(rig, prepared.approvalToken, { mask: false })).statusCode).toBe(200);
+    expect(standin.requests.map((request) => request.body)).toEqual([BODY]);
+    expect(revealsIn(rig.durable)).toEqual(['success', 'success']);
+  });
+
+  it.each([
+    ['the person may no longer reveal', 409],
+    ['the event of the reveal cannot be stored', 503],
+  ])('sends nothing of an approval made with the value when %s', async (_case, status) => {
+    reset();
+    let person = holding(true);
+    let failing = false;
+    const rig = await started({ policy: revealingPolicy(), person: () => person, durableFails: (event) => failing && event.action === 'sensitive.access' });
+    const prepared = await prepare(rig);
+    if (status === 409) person = holding(false);
+    else failing = true;
+    expect((await sendOf(rig, prepared.approvalToken, { mask: false })).statusCode).toBe(status);
+    expect(standin.requests).toEqual([]);
+  });
+
+  it('sends nothing when the grant is withdrawn while the record of the send is stored, and records that nothing left', async () => {
+    reset();
+    let person = holding(true);
+    const rig = await started({ policy: revealingPolicy(), person: () => person, onDurable: (event) => void (event.action === 'lookup.send' && (person = holding(false))) });
+    const prepared = await prepare(rig);
+    const response = await sendOf(rig, prepared.approvalToken, { mask: false });
+    expect([response.statusCode, errorOf(response).details]).toEqual([409, { reason: 'lookup-changed' }]);
+    expect(standin.requests).toEqual([]);
+    expect(rig.durable.filter((event) => event.action.startsWith('lookup.')).map((event) => [event.action, event.result])).toEqual([['lookup.send', 'success'], ['lookup.outcome', 'failed']]);
+  });
+
+  it.each([
+    ['the destination answers', 'destination'],
+    ['the record of the answer is stored', 'record'],
+  ])('withholds a result that says the value back when the grant is withdrawn while %s', async (_case, when) => {
+    let person = holding(true);
+    reset((...call) => {
+      if (when === 'destination') person = holding(false);
+      json(200, { status: 'found', items: [{ data: { said: NAME } }] })(...call);
+    });
+    const rig = await started({ policy: revealingPolicy(), person: () => person, onDurable: (event) => void (when === 'record' && event.action === 'lookup.outcome' && (person = holding(false))) });
+    const prepared = await prepare(rig);
+    const response = await sendOf(rig, prepared.approvalToken, { mask: false });
+    expect([response.statusCode, errorOf(response).details]).toEqual([403, { reason: 'lookup-result-withheld', dispatched: 'yes' }]);
+    expect(errorResponseSchema.safeParse(response.json()).success).toBe(true);
+    expect(response.body).not.toContain(NAME);
+    expect(standin.requests).toHaveLength(1);
+  });
+
+  it.each(['no', 'unknown'] as const)('does not say it was sent when the grant is withdrawn and the host knows dispatch only as %s', async (state) => {
+    let person = holding(true);
+    reset();
+    const transport: LookupTransport = {
+      send: (call) => {
+        if (call.read !== undefined) call.read.dispatched = state;
+        return Promise.resolve({ status: 'unavailable', code: 'connect-failed' });
+      },
+    };
+    const rig = await started({ policy: revealingPolicy(), person: () => person, transport, onDurable: (event) => void (event.action === 'lookup.outcome' && (person = holding(false))) });
+    const prepared = await prepare(rig);
+    const response = await sendOf(rig, prepared.approvalToken, { mask: false });
+    expect([response.statusCode, errorOf(response).details]).toEqual([403, { reason: 'lookup-result-withheld', dispatched: state }]);
+    expect(errorResponseSchema.safeParse(response.json()).success).toBe(true);
+    expect(response.body).not.toContain('was sent');
+  });
+
+  it('queues the send as unconfirmed when nothing left after a withdrawn grant and that cannot be recorded', async () => {
+    reset();
+    let person = holding(true);
+    const rig = await started({ policy: revealingPolicy(), person: () => person, onDurable: (event) => void (event.action === 'lookup.send' && (person = holding(false))), durableFails: (event) => event.action === 'lookup.outcome' });
+    const prepared = await prepare(rig);
+    const response = await sendOf(rig, prepared.approvalToken, { mask: false });
+    expect([response.statusCode, errorOf(response).details]).toEqual([503, { sent: false }]);
+    expect(standin.requests).toEqual([]);
+    expect(rig.queued.filter((event) => event.action === 'lookup.unconfirmed')).toHaveLength(1);
+  });
+
+  it('leaves the marked value out for a person without the grant, and notes the request as denied', async () => {
+    reset();
+    const rig = await started({ policy: revealingPolicy(), person: () => holding(false) });
+    const prepared = await prepare(rig);
+    expect(prepared.notSent.map((entry) => entry.parameter)).toContain('subject_name');
+    expect((await sendOf(rig, prepared.approvalToken)).statusCode).toBe(200);
+    expect(standin.requests[0]?.body).not.toContain(NAME);
+    expect([revealsIn(rig.durable), revealsIn(rig.queued)]).toEqual([[], ['denied']]);
+  });
+
+  it('puts nothing on record for an approval that was tampered with', async () => {
+    reset();
+    const rig = await started({ policy: revealingPolicy(), person: () => holding(true) });
+    const prepared = await prepare(rig);
+    rig.durable.length = 0;
+    expect((await sendOf(rig, `${prepared.approvalToken}x`, { mask: false })).statusCode).toBeGreaterThanOrEqual(400);
+    expect([revealsIn(rig.durable), standin.requests]).toEqual([[], []]);
   });
 });
 

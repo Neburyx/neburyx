@@ -9,9 +9,12 @@ export const editionSchema = z.enum(['community', 'enterprise']);
 
 export const permittedSourceSchema = z.strictObject({
   sourceId: z.string().min(1),
+  /** Whether the person holds the sensitive-properties grant on this source. */
   viewSensitive: z.boolean(),
-  /** Whether the policy masks the `pii` properties of what the person reads of this source, so that masking cannot be turned off. */
+  /** Whether the policy masks the `pii` properties of what the person reads of this source when a request does not ask for the values. */
   maskedByPolicy: z.boolean(),
+  /** Whether the person may turn masking off on this source, which they ask for on each request. Saying so permits nothing. */
+  canReveal: z.boolean(),
   synthetic: z.boolean(),
 });
 

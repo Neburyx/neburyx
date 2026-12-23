@@ -19,7 +19,6 @@ afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
 
 /** Routes that return properties and take no `mask`, each with why nothing in a request can change what it returns. */
 const EXCEPTIONS: Readonly<Record<string, string>> = {
-  'GET /v1/exports/{id}/download': 'serves the file the export already built; the masking of the file was fixed when it was made',
 };
 
 /** Routes of the application that the document does not describe, each with why; none today. */

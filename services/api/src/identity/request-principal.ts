@@ -20,6 +20,11 @@ export function principalOf(request: FastifyRequest): Principal {
   return principal;
 }
 
+/** Puts the person of this request, with what the request has since been permitted, in the place of the one resolved for it. */
+export function replacePrincipal(request: FastifyRequest, principal: Principal): void {
+  resolved.set(request, principal);
+}
+
 /** Resolves the person of every request of a `principal` route once, and refuses the request before its body is read when there is none, or when the person has no role and the route needs one. */
 export function resolvePrincipals(app: FastifyInstance, resolver: PrincipalResolver, audit: AuditSink, identity?: RequestIdentity): void {
   const refused = (request: FastifyRequest, actorId: string): Promise<void> => audit.record({ actorId, actorRole: null, action: ACCESS_DENIED_ACTION, result: 'denied', traceId: request.id });

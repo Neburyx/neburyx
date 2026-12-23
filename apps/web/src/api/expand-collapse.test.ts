@@ -317,7 +317,7 @@ describe('collapsing a node', () => {
     await store.expand(A, ['kind-b']);
     expect(store.collapsibility(A)).toBe('yes');
     showing('inv-2');
-    expect(state.resume('inv-1', false)).toBe('resumed');
+    expect(state.resume('inv-1')).toBe('resumed');
     expect(store.collapsibility(A)).toBe('nothing');
     expect(store.collapse(A)).toBe('nothing');
     expect(state.loadedGraph().nodes.map((held) => held.ref.stableId).sort()).toEqual(['A', 'B']);

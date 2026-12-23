@@ -21,6 +21,12 @@ export const sourcePolicyVersionSchema = z.string().regex(/^(administrator|inves
 /** The header that says the answer's request was read under the policy's masking floor, with the value `policy`. */
 export const MASK_FLOOR_HEADER = 'x-neburyx-mask-floor';
 
+/** The header beside `MASK_FLOOR_HEADER` that names the source the request read, where the person may not turn masking off on it. */
+export const MASK_SOURCE_HEADER = 'x-neburyx-mask-source';
+
+/** The header a request carries to say which turn of the reveal switch it belongs to: a UUID, the same for every request of that turn. */
+export const REVEAL_MARKER_HEADER = 'x-neburyx-reveal';
+
 export const DENIAL_REASONS = ['no-role', 'no-grant', 'policy-unavailable'] as const;
 export const denialReasonSchema = z.enum(DENIAL_REASONS);
 export type DenialReason = z.infer<typeof denialReasonSchema>;
@@ -33,6 +39,8 @@ const allowedDecisionSchema = z.strictObject({
   sensitiveGrant: z.boolean(),
   /** Whether the policy masks the `pii` properties of everything this person reads, whatever a request asks. */
   maskSensitive: z.boolean(),
+  /** Whether this person may read without the mask where they ask to in so many words: on a source, or, for a decision about a person, on any. Absent where the policy offers that to no one; `false` where it does and they may not. */
+  mayReveal: z.boolean().optional(),
   restrictedEntityTypes: typeNames,
   restrictedRelationshipTypes: typeNames,
   policyVersion: policyVersionSchema,

@@ -299,7 +299,7 @@ describe('adding one entity from the Add from source tab', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Add from source' }));
     await addFirst(1);
     expect(added()).toHaveLength(2);
-    act(() => void parts.state.resume('inv-a', false));
+    act(() => void parts.state.resume('inv-a'));
     expect(loadedRefs(parts)).toEqual(['ACC-1', 'ACC-100']);
   });
 

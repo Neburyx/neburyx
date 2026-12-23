@@ -11,6 +11,7 @@ import type { MappingModel } from '../mapping/model.js';
 import { retentionOf } from '../mapping/retention.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { buildSourceProfile } from '../registry/profile.js';
+import { hasRevealPermit, isRevealPermitted } from '../masking/reveal-permit.js';
 import { masksByPolicy, personDecisionOf, type AuditSink, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { entitiesCsvOf, relationshipsCsvOf, summaryCsvOf } from './csv.js';
 import { contentTypeOf, exportFilename, tableExportFilename } from './filename.js';
@@ -37,6 +38,8 @@ interface Deps {
   readonly access: SourceAccess;
   readonly policy: PolicyProvider;
   readonly declaredTypesOf?: DeclaredTypesOf | undefined;
+  /** Refuses a person whose role or grants are no longer those of the request; absent where no person can be read again. */
+  readonly stillAllowed?: ((principal: Principal) => Promise<unknown>) | undefined;
   /** Where the events of the export and the download go: written directly, in the change's transaction where there is one, and a failure fails the call. */
   readonly audit: AuditSink;
   /** Where the events of a refusal go: queued, and never failing the refusal. */
@@ -175,6 +178,12 @@ export function createExportService(deps: Deps): ExportService {
   /** The row is committed as expired before its file goes; a removal that fails is left to the cleanup task, and the file of a row another path already took is left to that path. */
   async function expire(id: string, storageKey: string): Promise<void> {
     if (await deps.store.expireExport(id)) await removeReleasedFile(deps.files, deps.store, storageKey).catch(() => undefined);
+  }
+
+  /** The refusal of a file with values to a request that did not ask for them: audited as any refusal, and the export stays as it is. */
+  async function refuseUnasked(call: { readonly traceId: string; readonly principal: Principal }, row: { readonly format: 'json' | 'csv' }, sourceId: string): Promise<never> {
+    await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_DOWNLOAD_AUDIT_ACTION, result: 'refused', sourceId, traceId: call.traceId, detail: { export: { format: row.format, refusal: 'access-changed' } } });
+    throw new AppError('ACCESS_DENIED', { reason: 'access-changed' });
   }
 
   /** A refused download deletes the file, expires the export and is audited through the queue; the refusal stands whatever becomes of the event, since nothing is handed out either way. A person who may not export at all is `denied`, any other refusal `refused`. */
@@ -354,9 +363,13 @@ export function createExportService(deps: Deps): ExportService {
       if (investigation.ownerId !== call.principal.id || !decision.allowed) return refuseDownload(call, refusable, investigation.sourceId, 'access-changed');
       // a person who has lost the Export capability since the file was made may not take it
       if (!person.allowed || !person.capabilities.includes('export')) return refuseDownload(call, refusable, investigation.sourceId, 'export-not-allowed');
-      // a file that was not made masked is not handed to a person the policy now masks
-      const unmasked = !row.masked && (await masksByPolicy(deps.policy, call.principal));
-      if (unmasked || decision.policyVersion !== row.policyVersion) return refuseDownload(call, refusable, investigation.sourceId, 'access-changed');
+      if (decision.policyVersion !== row.policyVersion) return refuseDownload(call, refusable, investigation.sourceId, 'access-changed');
+      // a file that was not made masked is not handed to a person the policy masks, unless this request asked for its values and that is on record
+      if (!row.masked && !isRevealPermitted(call.principal, investigation.sourceId, decision.policyVersion) && (await masksByPolicy(deps.policy, call.principal))) {
+        // one who may still reveal only did not ask: nothing is handed out, and the file is kept for a request that does
+        if (decision.mayReveal === true) return refuseUnasked(call, refusable, investigation.sourceId);
+        return refuseDownload(call, refusable, investigation.sourceId, 'access-changed');
+      }
 
       const bytes = await deps.files.read(row.storageKey);
       if (bytes === undefined) {
@@ -368,6 +381,13 @@ export function createExportService(deps: Deps): ExportService {
         throw new AppError('INTERNAL_ERROR');
       }
       await record({ traceId: call.traceId, principal: call.principal, sourceId: investigation.sourceId, action: EXPORT_DOWNLOAD_AUDIT_ACTION, detail: { format: row.format } });
+      // what a reveal shows leaves only while the person may still reveal: read again after the file is read and its event stored
+      if (!row.masked && hasRevealPermit(call.principal)) {
+        await deps.stillAllowed?.(call.principal).catch((error: unknown) => {
+          if (error instanceof AppError && error.code === 'ACCESS_DENIED') return refuseDownload(call, refusable, investigation.sourceId, 'access-changed');
+          throw error;
+        });
+      }
       return { bytes, filename: row.filename, contentType: contentTypeOf(row.kind === 'table-csv' ? 'table-csv' : 'view', row.format) };
     },
   };

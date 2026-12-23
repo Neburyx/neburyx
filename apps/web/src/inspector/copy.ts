@@ -48,5 +48,11 @@ export const fieldsMasked = (count: number): string => (count === 1 ? '1 field m
 export const LOCKED_BY_POLICY = 'Locked by policy';
 export const lockedForRole = (role: string): string => `${LOCKED_BY_POLICY} · ${role} role`;
 export const POLICY_NOTE = 'Your role cannot view sensitive properties. An administrator can grant access, and every reveal is audited.';
+/** For a person who holds the grant of the source and still cannot turn masking off there. */
+export const POLICY_FIXED_NOTE = 'Your organization’s policy masks these fields. You cannot turn this off.';
+/** For a person who holds the grant of another source and not of this one. */
+export const NO_SOURCE_GRANT_NOTE = 'You cannot view sensitive properties of this source. An administrator can grant access, and every reveal is audited.';
+export const GRANT_NOTE = 'You can show sensitive values because your grant allows it. Every reveal is recorded in the audit log.';
+export const SHOWN_BY_GRANT = 'Off · your grant allows it';
 export const REREADING_VIEW = 'Re-reading the view';
 export const REREAD_FAILED = 'The view could not be read again.';

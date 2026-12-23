@@ -68,7 +68,7 @@ describe('one unsaved workspace after another on the same source', () => {
     await openEntity(client, state, ask('A-9'), OWNER);
     await open(client, state, 'A-1');
     await open(client, state, 'A-2');
-    expect(state.resume(saved.investigation.id, false)).toBe('resumed');
+    expect(state.resume(saved.investigation.id)).toBe('resumed');
     expect(held(state)).toEqual(['A-9']);
     expect(state.server.getState().results.size).toBe(1);
   });
@@ -103,7 +103,7 @@ describe('a request made in a workspace that was left', () => {
     await store.expand(entity('A-9').ref, ['kind-a']);
     await open(client, state, 'A-1');
     await open(client, state, 'A-2');
-    expect(state.resume(saved.investigation.id, false)).toBe('resumed');
+    expect(state.resume(saved.investigation.id)).toBe('resumed');
     expect(store.of(entity('A-9').ref).status).toBe('failed');
     await store.retry(entity('A-9').ref);
     expect(sent).toBe(2);

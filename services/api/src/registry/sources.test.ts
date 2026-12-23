@@ -140,8 +140,8 @@ describe('GET /v1/me sources', () => {
     const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping: mappingOf('alpha', 'beta') });
     const body = (await app.inject({ method: 'GET', url: '/v1/me' })).json();
     expect(body.sources).toEqual([
-      { sourceId: 'alpha', viewSensitive: true, maskedByPolicy: false, synthetic: false },
-      { sourceId: 'beta', viewSensitive: true, maskedByPolicy: false, synthetic: true },
+      { sourceId: 'alpha', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: false },
+      { sourceId: 'beta', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true },
     ]);
     expect(meResponseSchema.safeParse(body).success).toBe(true);
     await app.close();
@@ -250,7 +250,7 @@ describe('GET /v1/me, the sources of a person', () => {
   it.each([[[]], [['bravo']], [['alpha', 'bravo']]])('names exactly the sources %j', async (readable: readonly string[]) => {
     const response = await meWith({ authorizeSource: sources(readable) });
     expect(response.statusCode).toBe(200);
-    expect(meResponseSchema.parse(response.json()).sources).toEqual(readable.map((sourceId) => ({ sourceId, viewSensitive: true, maskedByPolicy: false, synthetic: false })));
+    expect(meResponseSchema.parse(response.json()).sources).toEqual(readable.map((sourceId) => ({ sourceId, viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: false })));
   });
 
   it.each([[true], [false]])('says a source is masked as the answer of the policy for the person says (%s)', async (maskSensitive) => {

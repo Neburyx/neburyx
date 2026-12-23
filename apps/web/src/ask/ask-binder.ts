@@ -8,6 +8,7 @@ import { AskPanel } from './ask-panel.js';
 import { AskSessionProvider, askSessionAfterMaskChange, createAskSession } from './ask-session.js';
 import { ASK_PANEL_ID, ASK_PANEL_WIDTH } from './panel-layout.js';
 import { ASK_COPY } from './copy.js';
+import { maskOfHeld } from '../api/purge-on-mask-change.js';
 
 /** Lives outside React: the panel is registered while Ask is open, and the question and answer outlive the panel. */
 export function bindAskPanel(state: ClientState, panels: PanelRegistry): () => void {
@@ -25,8 +26,10 @@ export function bindAskPanel(state: ClientState, panels: PanelRegistry): () => v
   };
   const unsubscribe = state.presentation.view.subscribe(sync);
   // while the panel is open the panel's own hook clears the session and stops the question it asked; closed, nothing else would
-  const unsubscribeMask = state.mask.subscribe(() => {
-    if (!state.presentation.view.getState().askOpen) session.setState(askSessionAfterMaskChange(session.getState(), state.mask.getState()));
+  const unsubscribeMask = state.maskSettings.subscribe(() => {
+    if (state.presentation.view.getState().askOpen) return;
+    const held = session.getState();
+    session.setState(askSessionAfterMaskChange(held, maskOfHeld(state, held.investigationId)));
   });
   const unregister = registerAiAction('ask', () => {
     state.presentation.setSummaryOpen(false);

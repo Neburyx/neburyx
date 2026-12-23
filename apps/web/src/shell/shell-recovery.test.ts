@@ -3,7 +3,7 @@ import { createApiClient, type Fetcher } from '../api/client.js';
 import { READ_WAIT_MS } from '../api/read-wait.js';
 import { createShellData } from './shell-data.js';
 
-const ME = { principal: { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Ada', role: 'investigator' }, capabilities: ['explore', 'save', 'export', 'ai'], edition: 'community', identityMode: 'user_based', sources: [{ sourceId: 'demo', viewSensitive: true, maskedByPolicy: false, synthetic: true }] };
+const ME = { principal: { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Ada', role: 'investigator' }, capabilities: ['explore', 'save', 'export', 'ai'], edition: 'community', identityMode: 'user_based', sources: [{ sourceId: 'demo', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true }] };
 
 describe('the shell after a read of who is there that failed, where people sign in', () => {
   it('reads again what gave up waiting once the account is read', async () => {

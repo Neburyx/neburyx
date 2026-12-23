@@ -4,7 +4,7 @@ import { noticingMaskFloor } from './floor-notice.js';
 import { readTurnStream } from './turn-stream.js';
 
 const answered = (headers: Readonly<Record<string, string>>, status = 200, body: unknown = {}) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...headers } });
-const floored = { 'x-neburyx-mask-floor': 'policy' };
+const floored = { 'x-neburyx-mask-floor': 'policy', 'x-neburyx-mask-source': 'demo' };
 
 async function heard(response: Response) {
   const onMaskFloor = vi.fn();
@@ -78,7 +78,8 @@ describe('an answer made under the masking floor of the policy', () => {
 
   it.each([
     ['content that spells a policy mark, as a property value or a saved document may', answered({}, 200, { dataClass: 'text', masked: true, maskedBy: 'policy', key: 'holder' })],
-    ['a header that says something else', answered({ 'x-neburyx-mask-floor': 'request' })],
+    ['a header that says something else', answered({ 'x-neburyx-mask-floor': 'request', 'x-neburyx-mask-source': 'demo' })],
+    ['an answer under the floor that names no source', answered({ 'x-neburyx-mask-floor': 'policy' })],
   ])('says nothing for %s', async (_case, response) => {
     expect((await heard(response)).times).toBe(0);
   });
@@ -87,6 +88,6 @@ describe('an answer made under the masking floor of the policy', () => {
     const onMaskFloor = vi.fn();
     vi.stubGlobal('fetch', () => Promise.resolve(answered(floored)));
     await createApiClient(undefined, { onMaskFloor }).getSources();
-    await vi.waitFor(() => expect(onMaskFloor).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(onMaskFloor).toHaveBeenCalledExactlyOnceWith('demo'));
   });
 });

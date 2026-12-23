@@ -49,8 +49,8 @@ export const CONFLICT_REASONS = ['status-change-not-allowed', 'investigation-rea
 
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];
 
-/** Why an `ACCESS_DENIED` was given: the person's access changed since an export was made for them, or the export's source did, an AI route was called while its feature is switched off, or by a person whose role may not use AI features. */
-export const ACCESS_DENIED_REASONS = ['access-changed', 'export-source-changed', 'ai-off', 'role-not-allowed', 'summary-refused', 'export-not-allowed', 'pack-access-changed', 'pack-source-changed'] as const;
+/** Why an `ACCESS_DENIED` was given: the person's access changed since an export was made for them, or the export's source did, an AI route was called while its feature is switched off, or by a person whose role may not use AI features, or the person's access changed while an outside lookup ran, so its result is not given. */
+export const ACCESS_DENIED_REASONS = ['access-changed', 'export-source-changed', 'ai-off', 'role-not-allowed', 'summary-refused', 'export-not-allowed', 'pack-access-changed', 'pack-source-changed', 'lookup-result-withheld'] as const;
 
 export type AccessDeniedReason = (typeof ACCESS_DENIED_REASONS)[number];
 
@@ -122,7 +122,7 @@ export const errorDetailsSchema = z.strictObject({
   approvalMinutes: z.number().int().positive().optional(),
   /** Whether the request of an outside lookup had left when its record could not be stored; only with `AUDIT_UNAVAILABLE`. */
   sent: z.boolean().optional(),
-  /** Whether the request left, as the host knows it (`no`, `unknown` or `yes`; see `LOOKUP_DISPATCH_STATES`); only with `AUDIT_UNAVAILABLE`, and only `no` when `sent` is false. */
+  /** Whether the request left, as the host knows it (`no`, `unknown` or `yes`; see `LOOKUP_DISPATCH_STATES`); only with `AUDIT_UNAVAILABLE`, and only `no` when `sent` is false, or with the reason `lookup-result-withheld`. */
   dispatched: z.enum(['no', 'unknown', 'yes']).optional(),
   /** The caller's own run that is still in progress or waiting; only with the reason `run-in-progress`. */
   runId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).optional(),
@@ -147,7 +147,7 @@ export const errorBodySchema = z.object({
     .refine(({ code, details }) => details?.offer === undefined || (code === 'QUERY_BUDGET_EXCEEDED' && details.reason === 'ranked-read-too-costly'), { message: 'only a ranking that is too costly names an offer' })
     .refine(({ code, details }) => details?.approvalMinutes === undefined || (code === 'CONFLICT' && details.reason === 'lookup-approval-expired'), { message: 'only an expired lookup approval names its lifetime' })
     .refine(({ code, details }) => details?.sent === undefined || code === 'AUDIT_UNAVAILABLE', { message: 'only an unrecorded action says whether it was sent' })
-    .refine(({ code, details }) => details?.dispatched === undefined || (code === 'AUDIT_UNAVAILABLE' && (details.sent === true || details.dispatched === 'no')), { message: 'only an unrecorded action says whether it was dispatched, and only as no when it was not sent' })
+    .refine(({ code, details }) => details?.dispatched === undefined || (code === 'AUDIT_UNAVAILABLE' && (details.sent === true || details.dispatched === 'no')) || (code === 'ACCESS_DENIED' && details.reason === 'lookup-result-withheld'), { message: 'only an unrecorded action or a withheld lookup result says whether it was dispatched, and an unrecorded one only as no when it was not sent' })
     .refine(({ code, details }) => details?.status === undefined || (code === 'CONFLICT' && details.reason === 'investigation-read-only'), { message: 'only a read-only refusal names the status' })
     .refine(({ code, details }) => (code === 'CONFLICT' && details?.reason === 'run-in-progress') === (details?.runId !== undefined), { message: 'a run-in-progress refusal names the run, and nothing else does' })
     .refine(({ code, details }) => (code === 'CONFLICT' && details?.reason === 'already-saved') === (details?.savedListId !== undefined && details.savedAt !== undefined) && (details?.savedListId === undefined) === (details?.savedAt === undefined), { message: 'an already-saved refusal names the saved list and its time, and nothing else does' }),

@@ -8,7 +8,7 @@ const ME = {
   capabilities: ['explore', 'save', 'export', 'ai', 'viewSensitive', 'manageUsers'],
   edition: 'community',
   identityMode: 'none',
-  sources: [{ sourceId: 'source-a', viewSensitive: true, maskedByPolicy: false, synthetic: true }],
+  sources: [{ sourceId: 'source-a', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true }],
 };
 
 function failureOf(result: ApiResult<unknown>): ApiFailure {

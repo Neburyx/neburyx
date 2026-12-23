@@ -99,6 +99,18 @@ describe('the stylesheets', () => {
     expect(workspace).toMatch(/\.panel-dock \.panel \{[^}]*box-shadow: var\(--shadow-dock-panel\);/s);
   });
 
+  it('draw the masking switch as the frames do: a card 100 px high, a 34 by 20 switch, and a lighter track where the grant turned it off', () => {
+    const tokens = readFileSync(join(DIRECTORY, 'tokens.css'), 'utf8');
+    expect(tokens).toMatch(/--mask-card-height:\s*100px;/);
+    expect(tokens).toMatch(/--toggle-width:\s*34px;/);
+    expect(tokens).toMatch(/--toggle-height:\s*20px;/);
+    expect(tokens).toMatch(/--color-toggle-off:\s*#c7ccd6;/);
+    const workspace = readFileSync(join(DIRECTORY, 'workspace.css'), 'utf8');
+    expect(workspace).toMatch(/\.inspector-mask-card \{[^}]*min-height: var\(--mask-card-height\);[^}]*padding: var\(--space-8\) var\(--space-12\);[^}]*border-radius: var\(--radius\);/s);
+    expect(workspace).toMatch(/\.inspector-mask-toggle \{[^}]*background: var\(--color-toggle-off\);/s);
+    expect(workspace).toMatch(/\.inspector-mask-card\[data-by-grant='true'\] \.inspector-mask-toggle \{[^}]*background: var\(--color-control-border\);/s);
+  });
+
   it('draw the legend toggle as the frame\'s 186 by 36 strip, with the pressed look from the accent, and the legend as a grid of columns of at least 140 px with 24 px circular swatches', () => {
     const tokens = readFileSync(join(DIRECTORY, 'tokens.css'), 'utf8');
     expect(tokens).toMatch(/--legend-toggle-width:\s*186px;/);

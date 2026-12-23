@@ -10,8 +10,8 @@ export const EVIDENCE_PACK_DOWNLOAD_URL = '/v1/evidence-packs/:id/download';
 
 /** The path of both routes: a safe pack id (`status`, which names the availability route, is not one). */
 export const evidencePackReadParamsSchema = z.strictObject({ id: z.string().refine(isSafePackId, { message: 'not a pack id' }) });
-/** Neither route takes a query. */
-export const evidencePackReadQuerySchema = z.strictObject({});
+/** The one query of both routes: `mask=false` asks for a pack captured with values; `true`, or nothing, asks for no value. */
+export const evidencePackReadQuerySchema = z.strictObject({ mask: z.enum(['true', 'false']).optional() });
 
 const text = z.string().min(1);
 const wholeCount = z.number().int().nonnegative();

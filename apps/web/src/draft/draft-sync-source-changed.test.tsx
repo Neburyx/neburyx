@@ -164,8 +164,8 @@ describe('a draft write refused because the source changed', () => {
     release();
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 4);
     expect(writes).toHaveLength(1);
-    expect(state.resume(ID, false)).toBeUndefined();
-    await act(async () => void (await openById(client, state, ID, { principalId: 'p1', mask: false })));
+    expect(state.resume(ID)).toBeUndefined();
+    await act(async () => void (await openById(client, state, ID, { principalId: 'p1' })));
     expect(state.investigation.getState().record).toMatchObject({ readOnly: true, sourceState: 'repointed' });
     expect(state.investigation.getState().record?.writeRefused).toBeUndefined();
     expect(bannerText()).not.toContain('Your latest changes in this tab were not saved.');
@@ -182,7 +182,7 @@ describe('a draft write refused because the source changed', () => {
     act(() => state.show(other(), []));
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 4);
     expect(writes).toHaveLength(2);
-    expect(state.resume(ID, false)).toBeUndefined();
+    expect(state.resume(ID)).toBeUndefined();
   });
 
   it('takes the refusal at its word while the record is still being read again: the banner and the sentence are there before the answer', async () => {
@@ -225,7 +225,7 @@ describe('a draft write refused because the source changed', () => {
     act(() => state.show(other(), []));
     await vi.advanceTimersByTimeAsync(0);
     expect(writes).toHaveLength(1);
-    expect(state.resume(ID, false)).toBeDefined();
+    expect(state.resume(ID)).toBeDefined();
     release();
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2);
     expect(state.investigation.getState().id).toBe(ID);
@@ -242,7 +242,7 @@ describe('a draft write refused because the source changed', () => {
     act(() => state.show(other(), []));
     release();
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2);
-    await act(async () => void (await openById(client, state, ID, { principalId: 'p1', mask: false })));
+    await act(async () => void (await openById(client, state, ID, { principalId: 'p1' })));
     const record = state.investigation.getState().record;
     if (record === null) throw new Error('no record');
     act(() => state.describeInvestigation({ ...record, readOnly: false, sourceState: 'available' }));
@@ -272,7 +272,7 @@ describe('a draft write refused because the source changed', () => {
     expect(writes).toHaveLength(1);
     act(() => state.show(other(), []));
     sync.adopt(ID, { version: 2, notes: null, basedOnViewId: null, writable: true });
-    act(() => void state.resume(ID, false));
+    act(() => void state.resume(ID));
     release();
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
     expect(state.investigation.getState().id).toBe(ID);

@@ -1,5 +1,5 @@
 import { render, type RenderResult } from '@testing-library/react';
-import { CONFLICT_ENTRIES, ERROR_TABLE, errorResponseSchema, INVALID_REQUEST_ENTRIES, SOURCE_UNAVAILABLE_ENTRIES, type LookupDestination, type LookupPrepareResponse, type LookupSendResponse } from '@neburyx/contracts';
+import { ACCESS_DENIED_ENTRIES, CONFLICT_ENTRIES, ERROR_TABLE, errorResponseSchema, INVALID_REQUEST_ENTRIES, SOURCE_UNAVAILABLE_ENTRIES, type LookupDestination, type LookupPrepareResponse, type LookupSendResponse } from '@neburyx/contracts';
 import { vi } from 'vitest';
 import { isServerFailure, type ApiFailure, type ApiResult } from '../api/client.js';
 import { fakeClient } from '../api/fake-client.js';
@@ -17,6 +17,7 @@ type Refusal =
   | { readonly code: 'CONFLICT'; readonly reason: keyof typeof CONFLICT_ENTRIES; readonly extra?: object }
   | { readonly code: 'INVALID_REQUEST'; readonly reason: keyof typeof INVALID_REQUEST_ENTRIES }
   | { readonly code: 'SOURCE_UNAVAILABLE'; readonly reason: keyof typeof SOURCE_UNAVAILABLE_ENTRIES; readonly extra?: object }
+  | { readonly code: 'ACCESS_DENIED'; readonly reason: keyof typeof ACCESS_DENIED_ENTRIES; readonly extra?: object }
   | { readonly code: 'AUDIT_UNAVAILABLE'; readonly sent: boolean; readonly dispatched?: 'no' | 'unknown' | 'yes' };
 
 /** A refusal the way the API sends it: its sentence and retry flag come from the contract's tables and the whole answer must pass the contract's error schema, so a fixture cannot say what the API never does. */
@@ -25,12 +26,13 @@ export function refusal(spec: Refusal): ApiFailure {
     spec.code === 'CONFLICT' ? [CONFLICT_ENTRIES[spec.reason].message, CONFLICT_ENTRIES[spec.reason].retryable, { reason: spec.reason, ...spec.extra }]
     : spec.code === 'INVALID_REQUEST' ? [INVALID_REQUEST_ENTRIES[spec.reason].message, INVALID_REQUEST_ENTRIES[spec.reason].retryable, { reason: spec.reason }]
     : spec.code === 'SOURCE_UNAVAILABLE' ? [SOURCE_UNAVAILABLE_ENTRIES[spec.reason].message, SOURCE_UNAVAILABLE_ENTRIES[spec.reason].retryable, { reason: spec.reason, ...spec.extra }]
+    : spec.code === 'ACCESS_DENIED' ? [ACCESS_DENIED_ENTRIES[spec.reason].message, ACCESS_DENIED_ENTRIES[spec.reason].retryable, { reason: spec.reason, ...spec.extra }]
     : [ERROR_TABLE.AUDIT_UNAVAILABLE.message, false, { sent: spec.sent, ...(spec.dispatched === undefined ? {} : { dispatched: spec.dispatched }) }];
   const { error } = errorResponseSchema.parse({ error: { code: spec.code, message, retryable, traceId: 't1', details } });
   return error as ApiFailure;
 }
 
-export const REQUEST: DialogOpening = { investigationId: 'inv-1', ref: { entityType: 'Registrant', stableId: 'C-1' }, mask: false, subject: { title: 'Jordan Lee (synthetic)', kind: 'Registrant' }, returnTo: null };
+export const REQUEST: DialogOpening = { investigationId: 'inv-1', sourceId: 'a', ref: { entityType: 'Registrant', stableId: 'C-1' }, mask: false, subject: { title: 'Jordan Lee (synthetic)', kind: 'Registrant' }, returnTo: null };
 
 export interface Behaviour {
   readonly prepare?: (destination: LookupDestination, count: number) => Promise<ApiResult<LookupPrepareResponse>>;

@@ -55,7 +55,7 @@ describe('showing an investigation', () => {
     expect(state.presentation.view.getState().viewport).toBeUndefined();
     expect(state.loadedGraph().nodes.map((node) => node.ref.stableId)).toEqual(['C-1']);
 
-    expect(state.resume(INVESTIGATION_A, false)).toBe('resumed');
+    expect(state.resume(INVESTIGATION_A)).toBe('resumed');
     expect(state.investigation.getState()).toMatchObject({ id: INVESTIGATION_A, sourceId: 'source-a' });
     expect(state.loadedGraph().nodes.map((node) => node.ref.stableId)).toEqual(['A-1', 'A-2']);
     const presentation = state.presentation.view.getState();
@@ -63,8 +63,8 @@ describe('showing an investigation', () => {
     expect([...presentation.pins]).toEqual([two]);
     expect([...presentation.selection]).toEqual([one]);
     expect(presentation.viewport).toEqual({ zoom: 2, x: 3, y: 4 });
-    expect(state.holds(INVESTIGATION_B, false)).toBe(true);
-    expect(state.resume(INVESTIGATION_A, false)).toBe('current');
+    expect(state.holds(INVESTIGATION_B)).toBe(true);
+    expect(state.resume(INVESTIGATION_A)).toBe('current');
   });
 
   it('never shows an empty graph between two investigations', () => {
@@ -74,15 +74,15 @@ describe('showing an investigation', () => {
     state.investigation.subscribe(() => seen.push(state.loadedGraph().nodes.length));
     state.server.subscribe(() => seen.push(state.loadedGraph().nodes.length));
     showing(state, INVESTIGATION_B, 'source-b', 'C-1');
-    state.resume(INVESTIGATION_A, false);
+    state.resume(INVESTIGATION_A);
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.every((count) => count > 0)).toBe(true);
   });
 
   it('holds nothing of an investigation it was not given, and says so', () => {
     const state = createClientState();
-    expect(state.holds(INVESTIGATION_A, false)).toBe(false);
-    expect(state.resume(INVESTIGATION_A, false)).toBeUndefined();
+    expect(state.holds(INVESTIGATION_A)).toBe(false);
+    expect(state.resume(INVESTIGATION_A)).toBeUndefined();
   });
 
   it('refuses a result, a key or a reference that belongs to another source, and changes nothing', () => {
@@ -96,7 +96,7 @@ describe('showing an investigation', () => {
     expect(() => attempt([foreign.ref], { sourceId: 'source-a' })).toThrow(StateError);
     expect(() => attempt([], { sourceId: 'source-b' })).toThrow(StateError);
     expect(state.investigation.getState()).toBe(before);
-    expect(state.holds(INVESTIGATION_B, false)).toBe(false);
+    expect(state.holds(INVESTIGATION_B)).toBe(false);
   });
 });
 
@@ -134,11 +134,11 @@ describe('binding a source by hand, as the development fixture does', () => {
     const state = createClientState();
     showing(state, INVESTIGATION_A, 'source-a', 'A-1');
     showing(state, INVESTIGATION_B, 'source-b', 'C-1');
-    expect(state.holds(INVESTIGATION_A, false)).toBe(true);
+    expect(state.holds(INVESTIGATION_A)).toBe(true);
     state.bindSource('source-c');
-    expect(state.holds(INVESTIGATION_A, false)).toBe(true);
+    expect(state.holds(INVESTIGATION_A)).toBe(true);
     state.bindSource('source-a');
     state.bindSource('source-d');
-    expect(state.resume(INVESTIGATION_A, false)).toBeUndefined();
+    expect(state.resume(INVESTIGATION_A)).toBeUndefined();
   });
 });

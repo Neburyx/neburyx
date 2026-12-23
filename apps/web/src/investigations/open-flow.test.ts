@@ -234,7 +234,7 @@ describe('an answer that names another source than the one asked for', () => {
     expect(await openEntity(client, state, request, CONTEXT)).toMatchObject(refused);
     expect(state.investigation.getState()).toBe(shown);
     expect(state.presentation.view.getState()).toBe(presentation);
-    expect(state.holds(INVESTIGATION_B, false)).toBe(false);
+    expect(state.holds(INVESTIGATION_B)).toBe(false);
   });
 
   it('is refused when its investigation is of another source and says its source is not available', async () => {
@@ -257,11 +257,11 @@ describe('an answer that names another source than the one asked for', () => {
     expect(state.investigation.getState()).toBe(shown);
 
     await openEntity(knowing([B]).client, state, { sourceId: 'source-b', entity: { sourceId: 'source-b', entityType: 'kind-a', stableId: 'C-1' } }, CONTEXT);
-    expect(state.holds(INVESTIGATION_A, false)).toBe(true);
+    expect(state.holds(INVESTIGATION_A)).toBe(true);
     const aside = state.investigation.getState();
     expect(await openEntity(client, state, request, CONTEXT)).toMatchObject(refused);
     expect(state.investigation.getState()).toBe(aside);
-    expect(state.resume(INVESTIGATION_A, false)).toBe('resumed');
+    expect(state.resume(INVESTIGATION_A)).toBe('resumed');
     expect(state.loadedGraph().nodes.map((node) => node.ref.sourceId)).toEqual(['source-a']);
   });
 
@@ -330,7 +330,7 @@ describe('opening across two sources and back', () => {
       `${INVESTIGATION_A}:A-1,A-2:E-1`,
       `${INVESTIGATION_B}:C-1:`,
     ]);
-    expect(state.resume(INVESTIGATION_A, false)).toBe('resumed');
+    expect(state.resume(INVESTIGATION_A)).toBe('resumed');
     expect(holding()).toBe(`${INVESTIGATION_A}:A-1,A-2:E-1`);
   });
 
@@ -348,7 +348,7 @@ describe('opening across two sources and back', () => {
     expect(() => state.setLoaded([...before.resultKeys, key], before.nodeRefs, [...before.edgeRefs, nested])).toThrow(StateError);
     expect(state.investigation.getState()).toBe(before);
     expect(state.loadedGraph().edges.map(idOf)).toEqual(['E-1']);
-    expect(state.holds(INVESTIGATION_B, false)).toBe(true);
+    expect(state.holds(INVESTIGATION_B)).toBe(true);
   });
 });
 
@@ -403,8 +403,8 @@ describe('opening an investigation for a mask', () => {
     expect(await openById(client, state, INVESTIGATION_A, second)).toMatchObject({ kind: 'shown', activation: 'fresh' });
     expect(shownTitle(state)).toBe(title);
     expect(calls.getEntity).toHaveLength(3);
-    expect(state.holds(INVESTIGATION_B, first.mask)).toBe(false);
-    expect(state.holds(INVESTIGATION_B, second.mask)).toBe(false);
+    expect(state.holds(INVESTIGATION_B)).toBe(false);
+    expect(state.holds(INVESTIGATION_B)).toBe(false);
   });
 
   it('shows an entity opened for the other mask than the one the investigation was held for', async () => {

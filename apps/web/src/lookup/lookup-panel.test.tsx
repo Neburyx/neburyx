@@ -181,12 +181,20 @@ describe('an answer that holds no text', () => {
       ['a failure of unknown kind', { kind: 'no-answer' }, 'Confirmed'],
       ['a cancel with no word from the server', { kind: 'cancelled-unknown' }, 'Confirmed'],
       ['an unconfirmed record (the request was written out)', { kind: 'unconfirmed' }, 'Sent'],
+      ['a result withheld because the person’s access changed', { kind: 'withheld', dispatched: 'yes' }, 'Sent'],
     ] as const)('%s', (_name, outcome, row) => {
       show(none({}, outcome));
       const labels = [...document.querySelectorAll('dt')].map((term) => term.textContent);
       expect(labels).toContain(row);
       expect(labels).not.toContain(row === 'Sent' ? 'Confirmed' : 'Sent');
     });
+  });
+
+  it('says of a withheld result that the lookup was sent and why nothing is shown, with no unconfirmed chip', () => {
+    show(none({}, { kind: 'withheld', dispatched: 'yes' }));
+    expect(text()).toContain('Sent, but the result can’t be shown');
+    expect(text()).toContain('The lookup was sent. Its result is not shown because your access changed while it ran.');
+    expect(screen.queryByText('Unconfirmed')).toBeNull();
   });
 
   it('O6: unconfirmed shows the chip, the time as unconfirmed and no result, and offers nothing but Close', () => {
@@ -301,5 +309,24 @@ describe('the inspector under the panel', () => {
     await Promise.resolve();
     expect(document.activeElement).toBe(trigger);
     trigger.remove();
+  });
+});
+
+describe('a result withheld because the person’s access changed', () => {
+  const withheld = (dispatched: 'no' | 'unknown' | 'yes'): PanelState => {
+    const { subject: _left, ...without } = state({ kind: 'withheld', dispatched });
+    return without;
+  };
+
+  it.each([
+    ['yes', 'The lookup was sent.', 'Sent'],
+    ['unknown', 'The lookup may have been sent', 'Confirmed'],
+    ['no', 'Nothing was sent.', 'Confirmed'],
+  ] as const)('with dispatch %s says "%s", lists the fields as %s and names no subject', (dispatched, said, row) => {
+    show(withheld(dispatched));
+    expect(screen.getByRole('status').textContent).toContain(said);
+    if (dispatched !== 'yes') expect(screen.getByRole('status').textContent).not.toContain('lookup was sent');
+    expect(screen.getByText(row, { selector: 'dt' })).toBeDefined();
+    expect(text()).not.toContain('Jordan Lee');
   });
 });

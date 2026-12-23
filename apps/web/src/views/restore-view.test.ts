@@ -303,7 +303,7 @@ describe('restoring a view into the draft', () => {
     state.show({ id: '0192f000-0000-7000-8000-0000000000a9', sourceId: 'source-a', record: { title: 'Other', caseRef: null, status: 'open', readOnly: false, version: 1, save: { kind: 'unsaved' } }, resultKeys: [key2()], nodeRefs: other.nodes.map((node) => node.ref), edgeRefs: [] }, [{ key: key2(), result: other }]);
     release();
     expect(await restoring).toEqual({ kind: 'left' });
-    expect(state.holds(INVESTIGATION_A, false)).toBe(false);
+    expect(state.holds(INVESTIGATION_A)).toBe(false);
     expect(await openById(client, state, INVESTIGATION_A, CONTEXT)).toMatchObject({ kind: 'shown', activation: 'fresh' });
     expect(asked.length).toBeGreaterThan(0);
     expect(draftSyncOf(state, client).stateOf(INVESTIGATION_A)?.version).toBe(4);
@@ -315,7 +315,7 @@ describe('restoring a view into the draft', () => {
     controller.abort();
     expect(await restoreNamedView(client, state, VIEW, controller.signal)).toEqual({ kind: 'left' });
     expect(restores).toEqual([3]);
-    expect(state.holds(INVESTIGATION_A, false)).toBe(false);
+    expect(state.holds(INVESTIGATION_A)).toBe(false);
     expect(await openById(client, state, INVESTIGATION_A, CONTEXT)).toMatchObject({ kind: 'shown', activation: 'fresh' });
     state.presentation.setPosition(key('A-1'), { x: 4, y: 4 });
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);

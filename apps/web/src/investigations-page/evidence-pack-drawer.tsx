@@ -87,7 +87,7 @@ export function EvidencePackDrawer({ client, pack, onClose, onChanged, onGone, o
     if (changed) return undefined;
     const controller = new AbortController();
     setRead({ state: 'loading' });
-    void client.evidencePackSummary(pack.packId, controller.signal).then((result) => {
+    void client.evidencePackSummary(pack.packId, controller.signal, pack.sourceId).then((result) => {
       if (controller.signal.aborted) return;
       if (result.ok) setRead({ state: 'done', summary: result.value });
       else if (result.failure.code === 'EVIDENCE_PACK_DAMAGED') onChanged(pack.packId);

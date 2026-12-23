@@ -139,7 +139,7 @@ describe('the type-ahead request of the Add from source tab', () => {
       state.show({ id: 'inv-3', sourceId: 'a', record: { title: 'Third', caseRef: null, status: 'open' as const, readOnly: false, version: 1, save: { kind: 'unsaved' } }, resultKeys: [], nodeRefs: [], edgeRefs: [] }, []);
     });
     expect(searches[1]?.signal?.aborted).toBe(true);
-    act(() => void state.resume('inv-2', false));
+    act(() => void state.resume('inv-2'));
     expect(inputOf(sourceBox()).value).toBe('');
     searches[1]?.answer({ ok: true, value: searchAnswer('a') });
     await wait(TYPEAHEAD_DEBOUNCE_MS * 2);

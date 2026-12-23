@@ -240,3 +240,20 @@ describe('the window of an expansion', () => {
     expect(store.windowOf(anchor)).toEqual({ days: 30 });
   });
 });
+
+describe('an expansion asked under one turn of a reveal', () => {
+  it('is dropped when its answer arrives after masking was turned on and off again', async () => {
+    let arrive: (answered: ApiResult<ExpandResponse>) => void = () => undefined;
+    const state = createClientState();
+    state.setMaskRules(new Map([['a', 'revealable']]));
+    loadGraph(state, [nodeOf('type-a', 'n1')], []);
+    state.setMask(false);
+    const store = createExpandStore(fakeClient({ expandNeighbors: () => new Promise((resolve) => (arrive = resolve)) }), state, () => 'person');
+    const asked = store.expand(anchor, ['kind-b']);
+    state.setMask(true);
+    state.setMask(false);
+    arrive(ok(answer('old')));
+    expect(await asked).toBe('stale');
+    expect(state.loadedGraph().nodes.map((each) => each.ref.stableId)).not.toContain('b-old');
+  });
+});

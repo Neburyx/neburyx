@@ -22,27 +22,27 @@ export function useOpenInvestigation(client: ApiClient, investigationId: string 
   const navigate = useNavigate();
   const sync = draftSyncOf(state, client);
   const [attempt, setAttempt] = useState(0);
-  const [status, setStatus] = useState<OpenStatus>(() => (investigationId !== undefined && state.holds(investigationId, state.mask.getState()) ? { kind: 'ready' } : { kind: 'loading' }));
+  const [status, setStatus] = useState<OpenStatus>(() => (investigationId !== undefined && state.holds(investigationId) ? { kind: 'ready' } : { kind: 'loading' }));
   const loadingNow = useRef(false);
   loadingNow.current = status.kind === 'loading';
 
   const viewOnly = useViewOnlyWhenProvided();
 
   // a change of the masking setting while the investigation is being opened opens it again with the new setting; once it is shown, the setting changes the view where it stands
-  useEffect(() => state.mask.subscribe(() => loadingNow.current && setAttempt((count) => count + 1)), [state]);
+  useEffect(() => state.maskSettings.subscribe(() => loadingNow.current && setAttempt((count) => count + 1)), [state]);
 
   // A layout effect, so that a new address never paints the previous investigation before the page has marked it as loading.
   useLayoutEffect(() => {
     if (investigationId === undefined || principalId === undefined) return undefined;
     // another investigation that is held is shown at once, unless the one on screen has changes to write first: the open then settles them
     const mustSettle = state.investigation.getState().id !== investigationId && sync.needsSettle();
-    if (!mustSettle && state.resume(investigationId, state.mask.getState()) !== undefined) {
+    if (!mustSettle && state.resume(investigationId) !== undefined) {
       setStatus({ kind: 'ready' });
       return undefined;
     }
     const controller = new AbortController();
     setStatus({ kind: 'loading' });
-    void openById(client, state, investigationId, { principalId, mask: state.mask.getState(), viewOnly }, controller.signal).then((outcome) => {
+    void openById(client, state, investigationId, { principalId, viewOnly }, controller.signal).then((outcome) => {
       if (controller.signal.aborted) return;
       if (outcome.kind === 'held') {
         // the open was given up (another took its place): the address goes back to the investigation that stayed on screen, which is no longer being left

@@ -84,6 +84,18 @@ describe('what the dialog claims about a send', () => {
   });
 });
 
+describe('a result the server withholds because the person’s access changed', () => {
+  it.each(['no', 'unknown', 'yes'] as const)('is a panel that keeps the dispatch state %s and no title of the subject', async (dispatched) => {
+    const { finished } = renderDialog([REGISTRY], { send: () => fail(refusal({ code: 'ACCESS_DENIED', reason: 'lookup-result-withheld', extra: { dispatched } })) });
+    await waitFor(() => expect(sendButton('lookup.example.test').hasAttribute('disabled')).toBe(false));
+    await userEvent.setup().click(sendButton('lookup.example.test'));
+    await waitFor(() => expect(finished).toHaveBeenCalled());
+    const panel = finished.mock.calls[0]?.[0];
+    expect(panel?.outcome).toEqual({ kind: 'withheld', dispatched });
+    expect(JSON.stringify(panel)).not.toContain('Jordan Lee');
+  });
+});
+
 describe('what an unrecorded send says about dispatch', () => {
   it.each([
     [{ sent: true, dispatched: 'yes' }, 'unconfirmed'],

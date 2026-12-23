@@ -7,13 +7,16 @@ const PATH = '/v1/source-links/';
 
 const withQuery = (path: string, parts: readonly string[]): string => (parts.length === 0 ? path : `${path}?${parts.join('&')}`);
 
+/** What a link says of masking: that it asks for the mask, or, on a source the person revealed, that it asks for none. */
+const maskParts = (mask: boolean, revealed: boolean): readonly string[] => (mask ? ['mask=true'] : revealed ? ['mask=false'] : []);
+
 /** The app's own address for an entity's source record; the server answers it with the redirect, and the client never holds the address it leads to. */
-export function entityLinkHref(ref: ElementRef, mask: boolean): string {
-  return withQuery(`${PATH}${encodeURIComponent(sourceLinkSegmentOf({ form: 'entity', ref }))}`, mask ? ['mask=true'] : []);
+export function entityLinkHref(ref: ElementRef, mask: boolean, revealed = false): string {
+  return withQuery(`${PATH}${encodeURIComponent(sourceLinkSegmentOf({ form: 'entity', ref }))}`, maskParts(mask, revealed));
 }
 
-export function recordLinkHref(ref: StoredEdgeRef, record: string, mask: boolean): string {
-  return withQuery(`${PATH}${encodeURIComponent(sourceLinkSegmentOf({ form: 'stored', ref }))}`, [`record=${encodeURIComponent(record)}`, ...(mask ? ['mask=true'] : [])]);
+export function recordLinkHref(ref: StoredEdgeRef, record: string, mask: boolean, revealed = false): string {
+  return withQuery(`${PATH}${encodeURIComponent(sourceLinkSegmentOf({ form: 'stored', ref }))}`, [`record=${encodeURIComponent(record)}`, ...maskParts(mask, revealed)]);
 }
 
 /** Whether the profile says the entity's type has a link for this masking setting: a keyed type's link holds the value, so it is offered only while unmasked. */

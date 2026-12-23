@@ -15,18 +15,18 @@ const settled = async (): Promise<void> => {
 
 describe('the answer of a saved run', () => {
   it('is read as the kind the person pressed Run on says, whatever the list holds meanwhile', async () => {
-    const store = createSavedRunStore(fakeClient({ runSavedPattern: async () => ({ ok: true, value: okRun(['acc-2']) }) }), false);
+    const store = createSavedRunStore(fakeClient({ runSavedPattern: async () => ({ ok: true, value: okRun(['acc-2']) }) }), 'a', false);
     store.run({ id: 'p-1', kind: 'preset-run' });
     await settled();
     expect(store.getState().result?.answer.kind).toBe('template');
-    const other = createSavedRunStore(fakeClient({ runSavedPattern: async () => ({ ok: true, value: definitionOk(['acc-2']) }) }), false);
+    const other = createSavedRunStore(fakeClient({ runSavedPattern: async () => ({ ok: true, value: definitionOk(['acc-2']) }) }), 'a', false);
     other.run({ id: 'p-2', kind: 'definition' });
     await settled();
     expect(other.getState().result?.answer.kind).toBe('pattern');
   });
 
   it('is a mismatch, never a result, when its shape is not the kind’s', async () => {
-    const store = createSavedRunStore(fakeClient({ runSavedPattern: async () => ({ ok: true, value: definitionOk(['acc-2']) }) }), false);
+    const store = createSavedRunStore(fakeClient({ runSavedPattern: async () => ({ ok: true, value: definitionOk(['acc-2']) }) }), 'a', false);
     store.run({ id: 'p-1', kind: 'preset-run' });
     await settled();
     expect(store.getState().result).toBeUndefined();
@@ -37,7 +37,7 @@ describe('the answer of a saved run', () => {
 describe('the answer of a saved run that arrives after the store was disposed, as it is when masking changes', () => {
   it('stores nothing and shows nothing', async () => {
     let answer: (() => void) | undefined;
-    const store = createSavedRunStore(fakeClient({ runSavedPattern: () => new Promise((resolve) => void (answer = () => resolve({ ok: true, value: okRun(['acc-2']) }))) }), false);
+    const store = createSavedRunStore(fakeClient({ runSavedPattern: () => new Promise((resolve) => void (answer = () => resolve({ ok: true, value: okRun(['acc-2']) }))) }), 'a', false);
     store.run({ id: 'p-1', kind: 'preset-run' });
     store.dispose();
     answer?.();
@@ -56,7 +56,7 @@ describe('the request of a saved pattern built in the app, in the store of the r
         return answer === undefined ? { ok: false, failure: failure('NOT_FOUND') } : answer(id, request, key, signal);
       },
     });
-    return { store: createDefinitionRunStore(savedRunRequest(client, 'p-1', mask)), sent };
+    return { store: createDefinitionRunStore(savedRunRequest(client, 'a', 'p-1', mask)), sent };
   };
 
   it('sends no anchor for a pattern that holds its start, and the entity it is asked for otherwise', async () => {

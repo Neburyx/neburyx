@@ -60,7 +60,7 @@ describe('what waits for /v1/me where people sign in', () => {
   });
 
   const sso = (sources: readonly unknown[]) => () => new Response(JSON.stringify({ ...ME, identityMode: 'sso', sources }));
-  const ONE = { sourceId: 'alpha', viewSensitive: true, maskedByPolicy: false, synthetic: true };
+  const ONE = { sourceId: 'alpha', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true };
 
   it('sends no read of saved work or data for a person with no source, and still lets them sign out', async () => {
     const { client, sent } = signIn((path) => (path === '/v1/me' ? sso([])() : new Response(null, { status: 204 })));

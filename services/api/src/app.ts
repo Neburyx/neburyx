@@ -24,6 +24,8 @@ import { canonicalLookup, canonicalOpen } from './reference/resolve.js';
 import { createCoverageService } from './graph/coverage-service.js';
 import { createReadRefsService } from './graph/read-refs-service.js';
 import { createExportService } from './exports/export-service.js';
+import { sourceDecisionOf } from './identity/source-decision.js';
+import { openApproval } from './lookup/approval.js';
 import { createLookupPreparer } from './lookup/prepare.js';
 import { createLookupSender } from './lookup/send.js';
 import { createLookupTransport, type LookupTransport } from './lookup/transport.js';
@@ -34,7 +36,8 @@ import { EMPTY_LOOKUP, type LookupRegistry } from './lookup/registry.js';
 import { recordDelivery, replayDelivery } from './audit/delivery.js';
 import { dispositionOf, PERSISTED_PAYLOADS, type PersistedPayload } from './audit/persisted-payloads.js';
 import { fingerprintOf, IDEMPOTENT_REPLAY_HEADER, idempotencyKeyOf, runOnce } from './exports/idempotency.js';
-import { raiseMaskFloor, replayedBodyOf } from './masking/floor.js';
+import { raiseMaskFloor, replayedBodyOf, revealValuesOf } from './masking/floor.js';
+import { createRevealRecorder } from './masking/reveal.js';
 import { DEFAULT_SHOWN_LIMITS, createShownReader } from './exports/shown-reader.js';
 import type { ExportFileStore } from './exports/store.js';
 import { createDegreePreviewService } from './graph/degree-preview-service.js';
@@ -79,7 +82,7 @@ import { packPatternsOf } from './mapping/pack-patterns.js';
 import { sensitiveKeysOf, sensitivityVersionOf } from './mapping/sensitivity.js';
 import { matchesEntityTag } from './registry/etag.js';
 import { identityHashOf, sourceIdentityOf } from './registry/identity-hash.js';
-import { listableSourceIds, mayDescribe, policyAnswer } from './registry/readable-sources.js';
+import { listableSourceIds, mayDescribe, policyAnswer, readableSources } from './registry/readable-sources.js';
 import { summariesOf } from './registry/summary.js';
 import { readinessResponse } from './health/readiness.js';
 import { communityAskClassifier, communityCaseSummarizer, communityEvidencePacks, communitySeams } from './seams/community-seams.js';
@@ -92,6 +95,7 @@ import type { CursorBinding } from './gate/cursor/codec.js';
 import { mountExtensionRoutes, withExtensionAnswer, type ExtensionMount } from './profile/mount.js';
 import { mountSignInRoutes, serialized } from './profile/sign-in-routes.js';
 import { IDENTITY_NO_CHECK_MESSAGE } from './profile/extension.js';
+import { unchangedPerson } from './seams/work-person.js';
 import { personDecisionOf, privilegedAuditOf, readAuditOf, type AuditSink, type Principal, type Seams } from './seams/seams.js';
 import { identityModeOf, signInFactsOf } from './identity/mode.js';
 import type { RegisteredRoute, RouteCapability } from './permissions.js';
@@ -411,6 +415,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   }
   const principals = options.seams?.principals ?? options.extension?.principalResolver?.() ?? localPrincipalResolver(options.store);
   resolvePrincipals(app, principals, (options.seams ?? communitySeams()).audit, identity);
+  const readAgain = principals.current;
+  const stillAllowed = readAgain === undefined ? undefined : (principal: Principal) => unchangedPerson(principal, readAgain)();
   enforceRouteCapabilities(app, (options.seams ?? communitySeams()).policy, (options.seams ?? communitySeams()).audit);
   // what an investigation says of an AI feature is told only to a person who may use it
   const extensionFor = async (principal: Principal) => {
@@ -421,7 +427,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return undefined;
     }
   };
-  raiseMaskFloor(app, (options.seams ?? communitySeams()).policy);
+  const fallbackKeyMaterial = randomBytes(32);
+  const signApproval = createSigner(options.signingKey ?? deriveSigningKey(fallbackKeyMaterial));
+  const openHeldApproval = (token: string) => {
+    const opened = openApproval(signApproval, token, Date.now());
+    return opened === undefined || opened.expiresAtMs <= Date.now() ? undefined : opened.approval;
+  };
+  const floorPolicy = (options.seams ?? communitySeams()).policy;
+  const revealRecorder = createRevealRecorder({ mapping: options.mapping ?? { sources: [] }, audit: readAuditOf(options.seams ?? communitySeams()), refusals: (options.seams ?? communitySeams()).audit, records: { readExport: (id, ownerId) => options.store.readExport(id, ownerId), readInvestigation: (id, ownerId) => options.store.readInvestigation(id, ownerId), readRunnablePattern: (id, ownerId) => options.store.readRunnablePattern(id, ownerId), openApproval: openHeldApproval }, logger: options.logger, declaredTypesOf: options.declaredTypesOf });
+  raiseMaskFloor(app, floorPolicy, revealRecorder);
 
   app.addHook('onResponse', async (request, reply) => {
     logCompleted(request, reply, false);
@@ -482,13 +496,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       options.store.deployment(),
       principal.role === null ? [] : options.store.listSources(),
       policyAnswer(() => personAnswerOf(policy, principal)),
-      principal.role === null ? new Set<string>() : listableSourceIds(policy, mapping, principal, options.declaredTypesOf),
+      principal.role === null ? new Map<string, never>() : readableSources(policy, mapping, principal, options.declaredTypesOf),
     ]);
     // a policy that cannot answer for the person has not said that nothing is readable
     if (!decision.allowed && decision.reason === 'policy-unavailable') throw new AppError('INTERNAL_ERROR');
-    // as `masksByPolicy` reads a decision: a refused one masks
-    const maskedByPolicy = !decision.allowed || decision.maskSensitive;
-    const sources = summariesOf(rows.filter((row) => readable.has(row.id)), mapping, undefined, options.referenceKeys).map((source) => ({ sourceId: source.id, viewSensitive: true, maskedByPolicy, synthetic: source.synthetic }));
+    const sources = summariesOf(rows, mapping, undefined, options.referenceKeys).flatMap(({ id: sourceId, synthetic }) => {
+      const held = readable.get(sourceId);
+      return held === undefined ? [] : [{ sourceId, viewSensitive: held.sensitiveGrant, maskedByPolicy: held.maskSensitive, canReveal: held.mayReveal === true, synthetic }];
+    });
     return meResponseSchema.parse({ ...deployment, principal: { id: principal.id, displayName: principal.displayName, role: principal.role, ...(principal.localAccount === true ? { localAccount: true } : {}) }, capabilities: decision.allowed ? decision.capabilities : [], edition: options.edition ?? (options.extension === undefined ? 'community' : 'enterprise'), sources });
   });
 
@@ -559,7 +574,6 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     });
   }
 
-  const fallbackKeyMaterial = randomBytes(32);
   const askRunners: { current?: NonNullable<ExtensionMount['askRunnerFor']> } = {};
   const askSourceChecks: { current?: NonNullable<ExtensionMount['askSourceReadableFor']> } = {};
   const askPatternLists: { current?: NonNullable<ExtensionMount['askPatternsFor']> } = {};
@@ -608,6 +622,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       packPatterns: (sourceId) => packPatternsOf(mapping.sources.find((source) => source.id === sourceId)),
       relationshipEnds: (sourceId) => relationshipEndsOf(mapping.sources.find((source) => source.id === sourceId)),
       ...(options.schemaReads === undefined ? {} : { schemaReadsFor: options.schemaReads.track }),
+      revealValuesFor: (request) => revealValuesOf(floorPolicy, revealRecorder, request),
       readCaptureFor: (context) => captureReaders.current?.(context),
       readElementsFor: (context) => elementReaders.current?.(context),
       readSourceElementsFor: (context) => elementReaders.source?.(context),
@@ -695,7 +710,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       store: options.store,
       entities,
       running: lookupRunning,
-      sign: createSigner(options.signingKey ?? deriveSigningKey(fallbackKeyMaterial)),
+      sign: signApproval,
       refusalAudit: (options.seams ?? communitySeams()).audit,
     });
     app.post('/v1/lookup/prepare', { config: { permission: 'principal' } }, async (request, reply) => {
@@ -714,7 +729,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       entities,
       running: lookupRunning,
       transport: options.lookupTransport ?? createLookupTransport(),
-      sign: createSigner(options.signingKey ?? deriveSigningKey(fallbackKeyMaterial)),
+      stillAllowed,
+      sign: signApproval,
       durable: readAuditOf(options.seams ?? communitySeams()),
       refusalAudit: (options.seams ?? communitySeams()).audit,
       logger: options.logger,
@@ -924,6 +940,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         access,
         policy: seams.policy,
         declaredTypesOf: options.declaredTypesOf,
+        stillAllowed,
         audit: privilegedAuditOf(seams),
         refusalAudit: seams.audit,
         logger: options.logger,
@@ -981,7 +998,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
       app.get('/v1/exports/:id/download', { exposeHeadRoute: false, config: { permission: 'principal', changesOnRead: true } }, async (request, reply) => {
         const params = profileParamsSchema.safeParse(request.params);
-        if (!noQuerySchema.safeParse(request.query).success || !params.success) throw new AppError('INVALID_REQUEST');
+        if (!entityQuerySchema.safeParse(request.query).success || !params.success) throw new AppError('INVALID_REQUEST');
         const principal = principalOf(request);
         const file = await exportService.download({ traceId: request.id, principal: principal, id: params.data.id });
         return reply

@@ -676,8 +676,7 @@ describe('a change of the masking setting', () => {
     state.show(second.loaded, second.results);
     state.setMask(true);
     expect(state.server.getState().results.size).toBe(0);
-    expect(state.holds('n1', false)).toBe(false);
-    expect(state.holds('n1', true)).toBe(false);
+    expect(state.holds('n1')).toBe(false);
     expect(state.loadedGraph().nodes).toEqual([]);
     expect(state.investigation.getState().nodeRefs).toEqual([ref(SOURCE, 'type-a', 'n2')]);
     expect(state.rereading.getState()).toBe(true);
@@ -693,6 +692,28 @@ describe('a change of the masking setting', () => {
     expect(state.server.getState()).toBe(before);
     expect(state.rereading.getState()).toBe(false);
     state.setMask(false);
+    expect(state.server.getState().results.size).toBe(0);
+  });
+
+  it('drops what was read of the one source a lock changes, and keeps what was read of another', () => {
+    const state = createClientState();
+    state.setMaskRules(new Map([[SOURCE, 'revealable'], ['source-b', 'revealable']]));
+    const reveal = (sourceId: string) => {
+      state.bindSource(sourceId);
+      state.setMask(false);
+    };
+    reveal(SOURCE);
+    const first = read('n1', false);
+    state.show(first.loaded, first.results);
+    const readKey = { ...key('source-b', 'open:n2'), mask: true };
+    state.show({ id: 'n2', sourceId: 'source-b', record, resultKeys: [readKey], nodeRefs: [ref('source-b', 'type-a', 'n2')], edgeRefs: [] }, [{ key: readKey, result: result('source-b', ['n2']) }]);
+    state.lockMask(SOURCE);
+    expect(state.holds('n1')).toBe(false);
+    expect([...state.server.getState().results.values()].map((held) => held.sourceId)).toEqual(['source-b']);
+    expect([state.maskFor(SOURCE), state.holds('n2'), state.rereading.getState()]).toEqual([true, true, false]);
+    // an answer of the reveal that arrives after the lock is refused, once its source is shown again too
+    state.bindSource(SOURCE);
+    expect(() => state.putResult(first.results[0]?.key ?? key(SOURCE), first.results[0]?.result ?? result(SOURCE, []))).toThrowError(expect.objectContaining({ code: 'MASK_CHANGED' }));
     expect(state.server.getState().results.size).toBe(0);
   });
 
@@ -736,7 +757,7 @@ describe('the count of openings', () => {
     counts.push(state.investigation.getState().opened);
     state.show(opening('b'), []);
     counts.push(state.investigation.getState().opened);
-    state.resume('a', false);
+    state.resume('a');
     counts.push(state.investigation.getState().opened);
     state.forget('a');
     counts.push(state.investigation.getState().opened);

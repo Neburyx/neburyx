@@ -92,7 +92,7 @@ describe('a failure that can be tried again', () => {
     const notice = await screen.findByRole('group', { name: 'Opening failed' });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'The link could not be opened', level: 1 })));
     expect(state.investigation.getState()).toBe(shown);
-    expect(state.holds(INVESTIGATION_B, false)).toBe(true);
+    expect(state.holds(INVESTIGATION_B)).toBe(true);
     expect(sourceLine()).toContain('Source source-b');
     expect(notice.textContent).toContain('The server could not be reached.');
     expect(notice.textContent).toContain('Could not open in Source source-a.');

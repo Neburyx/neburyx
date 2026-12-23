@@ -105,7 +105,7 @@ describe('following a link', () => {
     });
     expect(await screen.findByRole('heading', { name: 'kind-a C-1', level: 1 })).toBeTruthy();
     expect(document.querySelector('section[aria-label="Source"]')?.textContent).toContain('Source source-b');
-    expect(state.holds(INVESTIGATION_A, false)).toBe(true);
+    expect(state.holds(INVESTIGATION_A)).toBe(true);
   });
 
   it('shows the later link and ignores the answer that comes late for the earlier one', async () => {

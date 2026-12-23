@@ -15,6 +15,8 @@ export interface RolePolicyOptions {
    * it must be a function of the principal's role and grants, which the session lookup reads. An answer that comes from anywhere else would change a decision without changing its version.
    */
   readonly sensitiveGrantOf?: (principal: ResolvedPrincipal) => Promise<boolean>;
+  /** Whether a holder of the sensitive-properties grant may turn masking off. Off unless given: the application's extension does not give it, so no one may. */
+  readonly reveal?: boolean;
 }
 
 const REFUSED_NO_ROLE: PolicyDecision = { allowed: false, reason: 'no-role' };
@@ -24,12 +26,21 @@ const REFUSED_NO_GRANT: PolicyDecision = { allowed: false, reason: 'no-grant' };
 export function createRolePolicy(options: RolePolicyOptions = {}): PolicyProvider {
   const sensitiveGrantOf = options.sensitiveGrantOf ?? (() => Promise.resolve(false));
 
+  /**
+   * `false` says that a request for values is not the person's to make, which is what records the attempt, with the reveal on or off. For a holder of the grant the answer is absent without the reveal, so that nothing
+   * offers it to them.
+   */
+  const revealOf = (role: Role, grants: NonNullable<ResolvedPrincipal['grants']>): { readonly mayReveal?: boolean } => {
+    if (!holdsGrantOn(role, grants)) return { mayReveal: false };
+    return options.reveal === true ? { mayReveal: true } : {};
+  };
+
   async function decide(principal: ResolvedPrincipal): Promise<PolicyDecision> {
     const { role, grantsVersion } = principal;
     if (role === null) return REFUSED_NO_ROLE;
     if (grantsVersion === undefined) return REFUSED_NO_VERSION;
     const sensitive = role === 'administrator' ? true : role === 'investigator' && (await sensitiveGrantOf(principal));
-    return allowedOf(role, sensitive, `${role}.g${grantsVersion}`);
+    return { ...allowedOf(role, sensitive, `${role}.g${grantsVersion}`), ...revealOf(role, principal.grants ?? []) };
   }
 
   async function decideSource({ principal, sourceId }: SourceAuthorizationRequest): Promise<PolicyDecision> {
@@ -38,9 +49,9 @@ export function createRolePolicy(options: RolePolicyOptions = {}): PolicyProvide
     if (grantsVersion === undefined) return REFUSED_NO_VERSION;
     const grant = principal.grants?.find((each) => each.sourceId === sourceId);
     if (grant === undefined) return REFUSED_NO_GRANT;
-    const sensitive = role === 'administrator' || (role === 'investigator' && grant.viewSensitive);
+    const sensitive = holdsGrantOn(role, [grant]);
     const decision = allowedOf(role, sensitive, `${role}.g${grantsVersion}`);
-    return { ...decision, policyVersion: `${decision.policyVersion}.s${sensitive ? 1 : 0}.m${decision.maskSensitive ? 1 : 0}` };
+    return { ...decision, ...revealOf(role, [grant]), policyVersion: `${decision.policyVersion}.s${sensitive ? 1 : 0}.m${decision.maskSensitive ? 1 : 0}` };
   }
 
   return {
@@ -53,6 +64,11 @@ export function createRolePolicy(options: RolePolicyOptions = {}): PolicyProvide
   };
 }
 
+/** Whether the role holds the sensitive-properties grant on one of these sources: an Administrator on any granted one, an Investigator where the grant says so, a Viewer never. */
+function holdsGrantOn(role: Role, grants: NonNullable<ResolvedPrincipal['grants']>): boolean {
+  return role === 'administrator' ? grants.length > 0 : role === 'investigator' && grants.some((grant) => grant.viewSensitive);
+}
+
 function allowedOf(role: Role, sensitive: boolean, policyVersion: string): Extract<PolicyDecision, { allowed: true }> {
   const held = new Set<Capability>(ROLE_CAPABILITIES[role]);
   if (sensitive) held.add('viewSensitive');
@@ -60,7 +76,7 @@ function allowedOf(role: Role, sensitive: boolean, policyVersion: string): Extra
     allowed: true,
     capabilities: CAPABILITIES.filter((capability) => held.has(capability)),
     sensitiveGrant: sensitive,
-    // masked by default for every role; the grant does not yet let a person turn it off
+    // masked by default for every role, a grant holder included
     maskSensitive: true,
     restrictedEntityTypes: [],
     restrictedRelationshipTypes: [],

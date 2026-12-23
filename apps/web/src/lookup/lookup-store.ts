@@ -7,6 +7,7 @@ export type Destinations = { readonly status: 'unknown' } | { readonly status: '
 
 export interface DialogOpening {
   readonly investigationId: string;
+  readonly sourceId: string;
   readonly ref: { readonly entityType: string; readonly stableId: string };
   readonly mask: boolean;
   /** What the menu knew of the element, for the dialog's first line before the host has built its own. */

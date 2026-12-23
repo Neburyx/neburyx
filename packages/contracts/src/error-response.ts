@@ -65,14 +65,14 @@ const conflictVariants = CONFLICT_REASONS.map((reason) =>
   }),
 );
 
-/** A refusal because access changed says so in its details, with its own sentence, which never says what changed. */
+/** A refusal because access changed says so in its details, with its own sentence, which never says what changed; only a withheld lookup result says whether the request left. */
 const accessDeniedVariants = ACCESS_DENIED_REASONS.map((reason) =>
   z.strictObject({
     code: z.literal('ACCESS_DENIED'),
     message: z.literal(ACCESS_DENIED_ENTRIES[reason].message),
     retryable: z.literal(ACCESS_DENIED_ENTRIES[reason].retryable),
     traceId: z.string().min(1),
-    details: z.strictObject({ reason: z.literal(reason) }),
+    details: z.strictObject({ reason: z.literal(reason), ...(reason === 'lookup-result-withheld' ? { dispatched: errorDetailsSchema.shape.dispatched.unwrap() } : {}) }),
   }),
 );
 

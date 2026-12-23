@@ -1,5 +1,5 @@
 import { resolveRetention } from './retention.js';
-import { PRESET_TEMPLATES, type FilterKind, type PresetTemplate } from '@neburyx/contracts';
+import { PRESET_TEMPLATES, type FilterKind, type PresetTemplate, MAX_SENSITIVE_FIELD_KEY, MAX_SENSITIVE_FIELD_KEYS } from '@neburyx/contracts';
 import { resolveBudgets } from './budgets.js';
 import { hashSource } from './hash.js';
 import { checkLink } from './links.js';
@@ -478,6 +478,10 @@ function buildSource(raw: RawSource, index: number, report: Report): SourceModel
   }
 
   const entities = raw.entities.map((entity, i) => buildEntity(entity, [...base, 'entities', i], report));
+  // refused here, or every reveal of the source would fail when its record is written
+  const sensitive = entities.flatMap((entity) => entity.pii.map((property) => `${entity.type}.${property}`));
+  if (sensitive.length > MAX_SENSITIVE_FIELD_KEYS) report([...base, 'entities'], `mark ${sensitive.length} properties pii: a source may mark at most ${MAX_SENSITIVE_FIELD_KEYS}`);
+  if (sensitive.some((key) => key.length > MAX_SENSITIVE_FIELD_KEY)) report([...base, 'entities'], `name a pii property whose type and property names are longer than ${MAX_SENSITIVE_FIELD_KEY - 1} characters together`);
   raw.entities.forEach((entity, i) => {
     const built = entities[i];
     if (built !== undefined) checkEntityRoles(entity, built, rawRelationships, [...base, 'entities', i], report);

@@ -8,7 +8,7 @@ import type { WatchlistsCapability } from './watchlists.js';
 import type { ChatInvestigation } from './investigations.js';
 import type { CaseSummarizer, SummaryReading } from './summary.js';
 import type { ASK_TEMPLATE_IDS, PACK_PATTERN_TEMPLATE_ID, SAVED_PATTERN_TEMPLATE_ID, AskPatternListing, AskPatternOffer, AskClassifier, AskNarrowedSearchInput, AskNarrowedSearchResult, AskSearchableType, AskResumeInput, AskResumeResult, AskRunResult } from './ask.js';
-import { errorDetailsSchema, EVIDENCE_UNAVAILABLE_REASONS, RATE_LIMITED_REASONS, SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
+import { errorDetailsSchema, EVIDENCE_UNAVAILABLE_REASONS, RATE_LIMITED_REASONS, SOURCE_UNAVAILABLE_REASONS, type AccessDeniedReason } from './error-codes.js';
 import type { AuditEvent, AuditSink } from './audit.js';
 import type { IdentityMode, SignInSettings } from './sign-in.js';
 import type { EvidencePackStore } from './evidence-store.js';
@@ -181,6 +181,11 @@ export interface ExtensionRequest {
   readonly policyMasks?: () => Promise<boolean>;
   /** True when the masking floor turned on the mask of a body that had not asked for it: what the client sent beside it was made without the mask. */
   readonly maskRaised?: boolean;
+  /**
+   * For a route that learns its source only from the record it serves: whether this request, which says `mask=false`, may have values there.
+   * A yes is given once the event of the reveal is stored, and the call rejects when it cannot be. Absent, no.
+   */
+  readonly revealValues?: (sourceId: string) => Promise<boolean>;
   /** Aborted when the client gives up the request. */
   readonly signal: AbortSignal;
   /** Sends an event to the client of a streamed request: the name of one of the route's `stream.events` and its members, checked against that event's schema. Absent unless the route declares a stream and the client asked for one. Nothing sent here is logged. */
@@ -463,6 +468,8 @@ export interface ExtensionRoute {
    * is valid; every refusal and every invalid answer is the ordinary error answer, with no attachment header and no byte of the file. Only for a `GET` route with neither a stream nor idempotency: the application refuses to start otherwise.
    */
   readonly download?: true;
+  /** The reason of the `ACCESS_DENIED` when the person's access changed while an answer with values was made, so it is not given. */
+  readonly lostAccessReason?: AccessDeniedReason;
   /** A route that may send events before its answer to a client that asked for a stream. Never together with `idempotent`: the application refuses to start. */
   readonly stream?: ExtensionRouteStream;
   /** False when the feature of the route is switched off: the application then reads nothing of the request, as with the switch off, and the handler gives the refusal. Absent, the route is live. */

@@ -9,7 +9,7 @@ import { LookupHost } from './lookup-host.js';
 import { bindLookupLifetime } from './lookup-lifetime.js';
 import type { PanelState } from './lookup-flow.js';
 import { createLookupStore } from './lookup-store.js';
-import { deferred } from './lookup-test-rig.js';
+import { deferred, refusal } from './lookup-test-rig.js';
 import { ClientStateProvider } from '../state/context.js';
 
 afterEach(cleanup);
@@ -57,7 +57,7 @@ describe('what a lookup holds, and where it is held', () => {
     const { state, store } = setup();
     const before = JSON.stringify([state.visibleGraph().nodes.length, state.presentation.view.getState().selection]);
     act(() => {
-      store.open({ investigationId: ID, ref: { entityType: 'x', stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null });
+      store.open({ investigationId: ID, sourceId: 'a', ref: { entityType: 'x', stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null });
       store.showPanel(held);
     });
     expect(JSON.stringify([state.visibleGraph().nodes.length, state.presentation.view.getState().selection])).toBe(before);
@@ -105,7 +105,7 @@ describe('what a lookup holds, and where it is held', () => {
       </ClientStateProvider>,
     );
     await act(async () => store.loadDestinations(client));
-    act(() => store.open({ investigationId: ID, ref: { entityType: 'Registrant', stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null }));
+    act(() => store.open({ investigationId: ID, sourceId: 'a', ref: { entityType: 'Registrant', stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null }));
     const send = await screen.findByRole('button', { name: 'Send to lookup.example.test' });
     await waitFor(() => expect(send.hasAttribute('disabled')).toBe(false));
     fireEvent.click(send);
@@ -113,6 +113,41 @@ describe('what a lookup holds, and where it is held', () => {
     act(() => store.close());
     await act(async () => answer.resolve({ ok: true, value: found() }));
     expect(store.panel.getState()).toBeUndefined();
+  });
+
+  it('takes a withheld result as access changed: masking is held on for the source, which has the person’s record read again', async () => {
+    const state = shownState('open');
+    const store = createLookupStore();
+    const client = fakeClient({
+      lookupDestinations: async () => ({ ok: true as const, value: configured(REGISTRY) }),
+      lookupPrepare: async () => ({ ok: true as const, value: prepared() }),
+      lookupSend: async () => ({ ok: false as const, failure: refusal({ code: 'ACCESS_DENIED', reason: 'lookup-result-withheld', extra: { dispatched: 'yes' } }) }),
+    });
+    render(
+      <ClientStateProvider state={state}>
+        <LookupHost client={client} store={store} />
+      </ClientStateProvider>,
+    );
+    const sourceId = state.investigation.getState().sourceId ?? '';
+    const locks = state.answerLocks.getState();
+    await act(async () => store.loadDestinations(client));
+    act(() => store.open({ investigationId: ID, sourceId, ref: { entityType: 'Registrant', stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null }));
+    const send = await screen.findByRole('button', { name: 'Send to lookup.example.test' });
+    await waitFor(() => expect(send.hasAttribute('disabled')).toBe(false));
+    await act(async () => void fireEvent.click(send));
+    await waitFor(() => expect(store.panel.getState()?.outcome.kind).toBe('withheld'));
+    expect(state.maskRuleOf(sourceId)).toBe('locked');
+    expect(state.answerLocks.getState()).toBe(locks + 1);
+  });
+
+  it('drops the dialog and the result when the source shown turns masked, as they may hold what was read without the mask', () => {
+    const { state, store } = setup();
+    act(() => {
+      store.open({ investigationId: ID, sourceId: 'a', ref: { entityType: 'x', stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null });
+      store.showPanel(held);
+    });
+    act(() => state.lockMask(state.investigation.getState().sourceId ?? ''));
+    expect([store.dialog.getState(), store.panel.getState()]).toEqual([undefined, undefined]);
   });
 
   it('reads the destinations once, however many times the investigation or the page changes', async () => {

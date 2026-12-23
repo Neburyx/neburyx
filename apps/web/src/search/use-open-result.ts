@@ -6,7 +6,7 @@ import { openEntity } from '../investigations/open-flow.js';
 import { isViewOnly } from '../shell/person.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
 import { exploreAddressOf } from '../shell/navigation.js';
-import { useClientState, useSessionMask } from '../state/context.js';
+import { useClientState, useMaskSettings } from '../state/context.js';
 
 type OpenRefusal = { readonly kind: 'failure'; readonly failure: ApiFailure };
 
@@ -23,14 +23,14 @@ export interface OpenResult {
  */
 export function useOpenResult(client: ApiClient, principalId: string): OpenResult {
   const state = useClientState();
-  const mask = useSessionMask();
+  const settings = useMaskSettings();
   const viewOnly = isViewOnly(answeredData(useShellData().me));
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<OpenRefusal | undefined>(undefined);
   const attempt = useRef<AbortController | undefined>(undefined);
 
-  useEffect(() => () => attempt.current?.abort(), [mask]);
+  useEffect(() => () => attempt.current?.abort(), [settings]);
 
   const open = useCallback(
     (node: GraphNode): void => {
@@ -40,7 +40,7 @@ export function useOpenResult(client: ApiClient, principalId: string): OpenResul
       setBusy(true);
       setRefusal(undefined);
       const request = { sourceId: node.ref.sourceId, entity: node.ref };
-      void openEntity(client, state, request, { principalId, mask, viewOnly }, controller.signal)
+      void openEntity(client, state, request, { principalId, viewOnly }, controller.signal)
         .then((outcome) => {
           if (controller.signal.aborted) return;
           if (outcome.kind === 'held') return;
@@ -53,7 +53,7 @@ export function useOpenResult(client: ApiClient, principalId: string): OpenResul
           setBusy(false);
         });
     },
-    [client, state, principalId, mask, viewOnly, navigate],
+    [client, state, principalId, settings, viewOnly, navigate],
   );
 
   return { open, busy, refusal };

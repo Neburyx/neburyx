@@ -156,8 +156,8 @@ async function openFor(request: ExtensionRequest, deps: PackRoutesDeps, action: 
   if (opened === undefined) return refuse('not-found');
   // what was authorized is what is served: a record that changed between the two reads is refused
   if (!sameRecord(record, opened.record)) return refuse('integrity', record);
-  // a pack that was not captured masked is not handed to a person the policy masks
-  if (opened.manifest.policy.redactionProfile !== REDACTION_PROFILE.masked && (await policyMasks())) return refuse('unmasked-record', record, false);
+  // a pack that was not captured masked is not handed to a person the policy masks, unless this call asked for its values and may have them
+  if (opened.manifest.policy.redactionProfile !== REDACTION_PROFILE.masked && (await policyMasks()) && !((await request.revealValues?.(record.sourceId)) ?? false)) return refuse('unmasked-record', record, false);
   if (action !== READ_AUDIT_ACTION) return opened;
   // a file that passed its hashes but holds a line this reader does not know is refused the same way, and is not recorded as a changed copy
   try {
@@ -210,6 +210,7 @@ export function createPackReadRoute(deps: PackRoutesDeps): ExtensionRoute {
     params: evidencePackReadParamsSchema,
     query: evidencePackReadQuerySchema,
     responseSchema: evidencePackSummarySchema,
+    lostAccessReason: 'pack-access-changed',
     async handler(request): Promise<EvidencePackSummary> {
       const opened = await openFor(request, deps, READ_AUDIT_ACTION);
       await storeSuccess(request, deps, READ_AUDIT_ACTION, opened);
@@ -230,6 +231,7 @@ export function createPackDownloadRoute(deps: PackRoutesDeps): ExtensionRoute {
     query: evidencePackReadQuerySchema,
     responseSchema: evidencePackFileSchema,
     download: true,
+    lostAccessReason: 'pack-access-changed',
     async handler(request): Promise<{ readonly bytes: Uint8Array; readonly filename: string; readonly mediaType: 'application/zip' }> {
       const opened = await openFor(request, deps, DOWNLOAD_AUDIT_ACTION);
       await storeSuccess(request, deps, DOWNLOAD_AUDIT_ACTION, opened);

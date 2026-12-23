@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { AppError } from '../errors.js';
+import { carryRevealPermit } from '../masking/reveal-permit.js';
 import type { Principal } from './seams.js';
 
 /** The person as they are now; it refuses when they can no longer act. */
@@ -24,7 +25,7 @@ export function unchangedPerson(started: Principal, read: (principalId: string) 
         });
     lost ||= person === undefined || accessOf(person) !== accessOf(started);
     if (lost || person === undefined) throw new AppError('ACCESS_DENIED');
-    return person;
+    return carryRevealPermit(started, person);
   };
 }
 

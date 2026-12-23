@@ -10,7 +10,7 @@ import { registeredRoutesOf } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import type { PolicyProvider } from '../seams/seams.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
-import { maskingPolicy } from '../testing/masking-policy.js';
+import { grantedOn, maskingPolicy, revealingPolicy } from '../testing/masking-policy.js';
 import { exportWebRoot, gadget, startExportRig, widget } from '../testing/export-rig.js';
 import { plainRelationship } from '../testing/normalize-fixtures.js';
 
@@ -55,6 +55,10 @@ interface RigOptions {
   readonly policy?: PolicyProvider;
   /** Who the application says a person is, and whom work that outlives a request reads again. */
   readonly principals?: PrincipalResolver;
+  /** The application's own writer refuses the events of these actions. */
+  readonly failAudit?: (action: string) => boolean;
+  /** The name each widget holds. */
+  readonly name?: (id: string) => string;
 }
 
 /** The real application with the real enterprise extension, the agent alone on (no provider, every AI feature off), over the real gate and a scripted source. */
@@ -80,7 +84,7 @@ async function agentRig(options: RigOptions = {}) {
   extension.attachDurableAudit?.(sink);
   const wrapped = extension.routeGroups.map((group) => ({ routes: group.routes.map((route) => options.wrapRoute?.(route) ?? route) }));
   const mounted = options.wrapRoute === undefined ? extension : new Proxy(extension, { get: (target, name) => (name === 'routeGroups' ? wrapped : Reflect.get(target, name, target)) });
-  const rig = await startExportRig({ extension: mounted, previewOn: true, directAudit: true, ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.patterns === undefined ? {} : { patterns: options.patterns }), ...(options.policy === undefined ? {} : { policy: options.policy }), ...(options.principals === undefined ? {} : { principals: options.principals }), ...(options.answer === undefined ? {} : { answer: options.answer }), ...(options.deny === undefined ? {} : { deny: options.deny }), ...(options.grantsVersion === undefined ? {} : { grantsVersion: options.grantsVersion }), ...(options.principalId === undefined ? {} : { principal: () => { const id = options.principalId?.(); return id === undefined ? {} : { id }; } }) });
+  const rig = await startExportRig({ extension: mounted, previewOn: true, directAudit: true, ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.patterns === undefined ? {} : { patterns: options.patterns }), ...(options.policy === undefined ? {} : { policy: options.policy }), ...(options.principals === undefined ? {} : { principals: options.principals }), ...(options.failAudit === undefined ? {} : { failAudit: options.failAudit }), ...(options.name === undefined ? {} : { name: options.name }), ...(options.answer === undefined ? {} : { answer: options.answer }), ...(options.deny === undefined ? {} : { deny: options.deny }), ...(options.grantsVersion === undefined ? {} : { grantsVersion: options.grantsVersion }), ...(options.principalId === undefined ? {} : { principal: () => { const id = options.principalId?.(); return id === undefined ? {} : { id }; } }) });
   const investigation = await rig.open();
   const url = `/v1/agent/investigations/${investigation.id}/runs`;
   const start = (payload: unknown = { sourceId: SOURCE, selection: [W1] }, key: string | null = newKey(), id = investigation.id) =>
@@ -369,6 +373,166 @@ describe('a start by a person the policy masks', () => {
     expect(scopes.every((mask) => mask)).toBe(true);
     expect(runEvents(rig, runId).find((event) => event.action === 'agent.run.started')?.detail).toMatchObject({ run: { versions: { mask: true } } });
     await rig.stop();
+  });
+});
+
+describe('a run under a reveal', () => {
+  const VALUE = 'Zed Marker';
+  const HOLDER = { ...LOCAL_PRINCIPAL, ...grantedOn(true) };
+  const WITHOUT = { ...LOCAL_PRINCIPAL, ...grantedOn(false) };
+
+  /** A rig whose one person the test can change, which keeps what the run's own element reads answered. */
+  async function revealRun({ onRead, ...options }: RigOptions & { readonly onRead?: () => void } = {}) {
+    const person = { now: HOLDER, failing: false };
+    const read: string[] = [];
+    const spy = (gate: RequestGate): RequestGate => {
+      const { readElements } = gate;
+      if (readElements === undefined) return gate;
+      return {
+        ...gate,
+        readElements: async (scope, refs) => {
+          const answered = await readElements(scope, refs);
+          read.push(JSON.stringify(answered));
+          onRead?.();
+          return answered;
+        },
+      };
+    };
+    const rig = await agentRig({
+      policy: revealingPolicy(),
+      principals: { resolve: () => Promise.resolve(person.now), current: () => Promise.resolve(person.now) },
+      name: (id) => `${VALUE} ${id}`,
+      failAudit: (action) => person.failing && action === 'sensitive.access',
+      wrapRoute: (route) => {
+        if (route.method !== 'POST' || route.url !== '/v1/agent/investigations/:id/runs') return route;
+        return {
+          ...route,
+          handler: (request) => {
+            const { gateFor } = request;
+            return route.handler(gateFor === undefined ? request : { ...request, gateFor: (context) => spy(gateFor(context)) });
+          },
+        };
+      },
+      ...options,
+    });
+    const start = (extra: object = {}) => rig.start({ sourceId: SOURCE, selection: [W1], ...extra });
+    const started = async (extra: object = {}): Promise<string> => {
+      const answer = await start(extra);
+      expect(answer.statusCode, answer.body).toBe(200);
+      return (answer.json() as { readonly runId: string }).runId;
+    };
+    const stored = (runId: string) => rig.runs.rows.get(runId);
+    const over = async (runId: string): Promise<void> => {
+      await vi.waitFor(() => expect(['running', 'waiting']).not.toContain(stored(runId)?.state), { timeout: 5_000, interval: 10 });
+    };
+    const reveals = () => rig.rig.events.filter((event) => event.action === 'sensitive.access').map((event) => event.result);
+    const get = (path: string) => rig.rig.app.inject({ url: `${rig.url}${path}` });
+    return { rig, person, read, start, started, over, stored, reveals, get };
+  }
+
+  it('reads with values for a person who may reveal and asks for them, and each delivery asks again', async () => {
+    const held = await revealRun();
+    const runId = await held.started({ mask: false });
+    await held.over(runId);
+    expect(held.read.join()).toContain(VALUE);
+    // without the request a run that read without the mask is withheld, each route as it withholds from a person the policy now masks
+    for (const [path, withheld] of [[`/${runId}`, 404], [`/${runId}/result`, 409], [`/${runId}/checked-list`, 404]] as const) {
+      expect((await held.get(path)).statusCode, path).toBe(withheld);
+      expect((await held.get(`${path}?mask=false`)).statusCode, path).toBe(200);
+    }
+    expect(held.reveals()).toContain('success');
+    await held.rig.stop();
+  });
+
+  it('refuses every delivery once the grant is gone', async () => {
+    const held = await revealRun();
+    const runId = await held.started({ mask: false });
+    await held.over(runId);
+    held.person.now = WITHOUT;
+    for (const [path, withheld] of [[`/${runId}`, 404], [`/${runId}/result`, 409], [`/${runId}/checked-list`, 404]] as const) expect((await held.get(`${path}?mask=false`)).statusCode, path).toBe(withheld);
+    await held.rig.stop();
+  });
+
+  it('is cancelled without any reveal, also when an event of a reveal could not be stored', async () => {
+    const reading = heldReads();
+    const held = await revealRun({ answer: reading.answer });
+    const runId = await held.started({ mask: false });
+    held.person.failing = true;
+    const cancelled = await held.rig.rig.app.inject({ method: 'POST', url: `${held.rig.url}/${runId}/cancel`, payload: {} });
+    expect(cancelled.json()).toEqual({ runId, outcome: 'cancelled', state: 'cancelled' });
+    reading.release();
+    await held.rig.stop();
+  });
+
+  it('makes no further read and keeps no result once the grant is withdrawn between its reads', async () => {
+    const reading = heldReads();
+    const held = await revealRun({ answer: reading.answer });
+    const runId = await held.started({ mask: false });
+    await vi.waitFor(() => expect(held.rig.rig.executor.calls.some((call) => call.templateId === 'entity-load-many')).toBe(true));
+    held.person.now = WITHOUT;
+    const reads = held.rig.rig.executor.calls.length;
+    reading.release();
+    await held.over(runId);
+    expect(held.rig.rig.executor.calls).toHaveLength(reads);
+    expect(held.stored(runId)).toMatchObject({ state: 'cancelled' });
+    expect(JSON.stringify(held.stored(runId))).not.toContain(VALUE);
+    await held.rig.stop();
+  });
+
+  it('describes and takes the decision on a waiting step of such a run only for a request that asks for the values', async () => {
+    const held = await revealRun();
+    const runId = await held.started({ mask: false });
+    await held.over(runId);
+    // the step is made to wait in the store: what is asserted is what the two routes ask before they answer
+    const later = Date.now() + 60_000;
+    Object.assign(held.stored(runId) ?? {}, { state: 'waiting', wait: { id: '0192f000-0000-7000-8000-0000000000aa', stepKey: 's1', readsLeft: 3 }, waitExpiresAtMs: later, waitStartedAtMs: Date.now(), leaseUntilMs: later, deadlineAtMs: later, closing: undefined, waitDecision: undefined });
+    const path = `/${runId}/continuation`;
+    expect((await held.get(path)).statusCode).toBe(409);
+    const before = held.reveals().length;
+    expect((await held.get(`${path}?mask=false`)).statusCode).toBe(200);
+    expect(held.reveals()).toHaveLength(before + 1);
+    held.person.failing = true;
+    expect((await held.get(`${path}?mask=false`)).statusCode).toBe(503);
+    const decide = (extra: object) => held.rig.rig.app.inject({ method: 'POST', url: `${held.rig.url}${path}`, payload: { waitId: '0192f000-0000-7000-8000-0000000000aa', decision: 'decline', ...extra } });
+    expect((await decide({ mask: false })).statusCode).toBe(503);
+    expect(held.stored(runId)?.waitDecision).toBeUndefined();
+    held.person.failing = false;
+    const asked = await decide({ mask: false });
+    expect(asked.statusCode, asked.body).toBe(202);
+    await held.rig.stop();
+  });
+
+  it('keeps no result of a run whose grant is withdrawn after its last read, before the result is stored', async () => {
+    const held = await revealRun({ onRead: () => void (held.person.now = WITHOUT) });
+    const runId = await held.started({ mask: false });
+    await held.over(runId);
+    expect(held.read.join()).toContain(VALUE);
+    expect(JSON.stringify(held.stored(runId))).not.toContain(VALUE);
+    expect(held.stored(runId)).toMatchObject({ state: 'cancelled', cause: 'access-lost', entries: [], leads: [] });
+    await held.rig.stop();
+  });
+
+  it.each([
+    ['a person who asks for nothing', HOLDER, {}],
+    ['a person without the grant', WITHOUT, { mask: false }],
+  ])('reads masked for %s', async (_name, person, extra) => {
+    const held = await revealRun();
+    held.person.now = person;
+    const runId = await held.started(extra);
+    await held.over(runId);
+    expect(held.read.length).toBeGreaterThan(0);
+    expect(held.read.join()).not.toContain(VALUE);
+    expect(held.reveals()).not.toContain('success');
+    await held.rig.stop();
+  });
+
+  it('starts no run when the event of the reveal cannot be stored', async () => {
+    const held = await revealRun();
+    held.person.failing = true;
+    expect((await held.start({ mask: false })).statusCode).toBe(503);
+    expect(held.rig.runCount()).toBe(0);
+    expect(held.read).toEqual([]);
+    await held.rig.stop();
   });
 });
 

@@ -3,7 +3,7 @@ import { entityViewKey, screeningResponseSchema, type ProfileExtension } from '@
 import { afterAll, describe, expect, it } from 'vitest';
 import type { PolicyProvider } from '../../../../services/api/src/seams/seams.js';
 import { exportWebRoot, startExportRig } from '../../../../services/api/src/testing/export-rig.js';
-import { maskingPolicy } from '../../../../services/api/src/testing/masking-policy.js';
+import { grantedOn, maskingPolicy, revealingPolicy } from '../../../../services/api/src/testing/masking-policy.js';
 import type { ScreeningRun } from './screen-list.js';
 import { createScreeningRoute } from './screening-route.js';
 import { createScreeningStore } from './screening-store.js';
@@ -22,10 +22,10 @@ const RUN: ScreeningRun = {
 };
 
 /** The real application with the screening route alone, holding one screening made before the request. */
-async function readScreening(policy: PolicyProvider, query: string) {
+async function readScreening(policy: PolicyProvider, query: string, held: Readonly<Record<string, unknown>> = {}) {
   const store = createScreeningStore();
   const extension: ProfileExtension = { name: 'screening', routeGroups: [{ routes: [createScreeningRoute({ store: () => store })] }] };
-  const rig = await startExportRig({ extension, policy, principal: () => ({ id: PERSON }), widgetMapping: { screening: { names: ['ownerName'] } } });
+  const rig = await startExportRig({ extension, policy, principal: () => ({ id: PERSON, ...held }), widgetMapping: { screening: { names: ['ownerName'] } } });
   const investigation = await rig.open();
   const id = store.put({ userId: PERSON, investigationId: investigation.id, sourceId: 'demo', mask: false }, RUN);
   const response = await rig.app.inject({ url: `/v1/investigations/${investigation.id}/screenings/${id}${query}` });
@@ -41,5 +41,12 @@ describe('a screening read by a person the policy masks', () => {
 
   it('shows the match with the floor off, so this can fail', async () => {
     expect(await readScreening(maskingPolicy(() => false), '?mask=false')).toEqual([['screened', undefined, 1]]);
+  });
+});
+
+describe('a screening read by a person who may reveal on its source', () => {
+  it('shows the match only for an explicit request of a holder of the grant', async () => {
+    expect(await readScreening(revealingPolicy(), '?mask=false', grantedOn(true))).toEqual([['screened', undefined, 1]]);
+    for (const [query, holds] of [['', true], ['?mask=true', true], ['?mask=false', false]] as const) expect(await readScreening(revealingPolicy(), query, grantedOn(holds)), query).toEqual([['skipped', 'masked', 0]]);
   });
 });

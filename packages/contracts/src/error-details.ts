@@ -10,7 +10,7 @@ export const ERROR_DETAIL_KEYS: Readonly<Record<ErrorCode, readonly DetailKey[]>
   SOURCE_BUSY: [],
   RATE_LIMITED: ['reason', 'retryAfterMs'],
   UNAUTHENTICATED: [],
-  ACCESS_DENIED: ['reason'],
+  ACCESS_DENIED: ['reason', 'dispatched'],
   CURSOR_INVALIDATED: [],
   PARTIAL_RESULT: ['retained', 'requested'],
   EVIDENCE_NOT_AVAILABLE: [],
@@ -57,6 +57,7 @@ export function allowedDetails(code: ErrorCode, details: unknown): ErrorDetails 
   if (typeof allowed['reason'] === 'string' && !REASONS_OF_CODE[code]?.includes(allowed['reason'])) delete allowed['reason'];
   if (code === 'QUERY_BUDGET_EXCEEDED' && allowed['reason'] !== 'ranked-read-too-costly') delete allowed['offer'];
   if (code === 'AUDIT_UNAVAILABLE' && allowed['sent'] !== true) delete allowed['dispatched'];
+  if (code === 'ACCESS_DENIED' && allowed['reason'] !== 'lookup-result-withheld') delete allowed['dispatched'];
   if (code === 'CONFLICT' && allowed['reason'] !== 'investigation-read-only') delete allowed['status'];
   if (code === 'CONFLICT' && allowed['reason'] !== 'source-changed') delete allowed['sourceState'];
   if (code === 'CONFLICT' && allowed['reason'] !== 'lookup-approval-expired') delete allowed['approvalMinutes'];

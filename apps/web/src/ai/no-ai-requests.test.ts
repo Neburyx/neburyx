@@ -7,7 +7,7 @@ const SOURCE = join(import.meta.dirname, '..');
 const AI_PATHS = ['/v1/ai', '/v1/ask', '/v1/assistant', '/v1/summary', '/v1/agent'];
 
 /** The files of the web app that may name an AI path: the client module of each AI feature, added by that feature. */
-const ALLOWED: readonly string[] = ['api/client.ts'];
+const ALLOWED: readonly string[] = ['api/client.ts', 'api/reveal-requests.ts'];
 
 function files(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {

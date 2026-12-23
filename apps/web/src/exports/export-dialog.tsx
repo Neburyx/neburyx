@@ -92,7 +92,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const sessionMask = useStoreSelector(state.mask, (held) => held);
   const profile = useProfileWhenProvided();
   const [availability, setAvailability] = useState<Availability>({ kind: 'pending' });
-  const [stored, setStored] = useState<{ readonly packId: string; readonly figures: string | undefined } | undefined>(undefined);
+  const [stored, setStored] = useState<{ readonly packId: string; readonly sourceId: string | undefined; readonly figures: string | undefined } | undefined>(undefined);
   const [download, setDownload] = useState<Download>({ kind: 'idle' });
   const downloadAbort = useRef<AbortController | undefined>(undefined);
   const [chosen, setChosen] = useState(false);
@@ -257,9 +257,10 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       return;
     }
     key.current = newExportKey();
-    setStored({ packId: created.value.packId, figures: undefined });
+    const packSource = investigationId === null ? undefined : state.sourceOfInvestigation(investigationId);
+    setStored({ packId: created.value.packId, sourceId: packSource, figures: undefined });
     stopSending({ kind: 'pack-created' });
-    void client.evidencePackSummary(created.value.packId).then((read) => {
+    void client.evidencePackSummary(created.value.packId, undefined, packSource).then((read) => {
       if (!read.ok) return;
       const { captured, absent } = read.value.detail;
       setStored((held) => (held?.packId === created.value.packId ? { ...held, figures: packFiguresLine(captured, absent.map((item) => item.count), EVIDENCE_NOTHING_ABSENT, EVIDENCE_ABSENT_INTRO) } : held));
@@ -271,7 +272,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     const controller = new AbortController();
     downloadAbort.current = controller;
     setDownload({ kind: 'busy' });
-    const result = await client.downloadEvidencePack(stored.packId, controller.signal);
+    const result = await client.downloadEvidencePack(stored.packId, controller.signal, stored.sourceId);
     if (controller.signal.aborted) return;
     downloadAbort.current = undefined;
     if (result.ok) {
@@ -316,7 +317,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       stopSending({ kind: 'picture-failed' });
       return;
     }
-    const downloaded = await client.downloadExport(created.value.id);
+    const downloaded = await client.downloadExport(created.value.id, undefined, state.sourceOfInvestigation(investigationId));
     sendingNow.current = false;
     setSending(false);
     if (downloaded.ok) {
@@ -425,7 +426,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
               ) : null}
             </div>
           )}
-          <MaskButton on={maskOn} lock={lock} fields={masked ?? sensitiveFieldCount(profile, view)} names={sensitiveFieldNames(profile, view)} disabled={sending} forPack={isPack} onToggle={toggleMask} />
+          <MaskButton on={maskOn} lock={lock} fields={masked ?? sensitiveFieldCount(profile, view)} names={sensitiveFieldNames(profile, view)} disabled={sending} forPack={isPack} revealed={state.revealOf(sourceId) !== undefined} onToggle={toggleMask} />
           <p className={isPack ? 'export-footnote export-footnote-pack' : 'export-footnote'}>{isPack ? PACK_FOOTNOTE : FOOTNOTE}</p>
           <p role="status" className="export-problem">
             {problem}

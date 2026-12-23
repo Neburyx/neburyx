@@ -81,9 +81,9 @@ export const AGENT_CHECK_PAST_LIMIT = 'run-patterns:past-limit';
 /** A check's ID: a plan step's key, a pattern of the pack by its position (`run-patterns:<position>`), or the patterns past the plan's limit. No word of a pack. */
 const checkIdSchema = z.string().regex(/^(?:[a-z][a-z0-9_-]{0,47}|run-patterns:(?:[0-9]{1,2}|past-limit))$/).refine((id) => !/^run-patterns:[0-9]+$/.test(id) || Number(id.slice('run-patterns:'.length)) < AGENT_PLAN_PATTERNS_MAX, { message: 'a pattern position is within the plan\'s most patterns' });
 
-/** `GET /v1/agent/investigations/{id}/runs/{runId}/checked-list`: the investigation and the run, both by id, and no query parameter. */
+/** `GET /v1/agent/investigations/{id}/runs/{runId}/checked-list`: the investigation and the run, both by id; the one query parameter is `mask`. */
 export const agentCheckedListParamsSchema = z.strictObject({ id: z.uuid(), runId: z.uuid() });
-export const agentCheckedListQuerySchema = z.strictObject({});
+export const agentCheckedListQuerySchema = z.strictObject({ mask: z.enum(['true', 'false']).optional() });
 
 /**
  * One check of the run: its ID, its version (the plan's version with the ID, and for a pattern the pack's pattern-list version a position holds under), the pattern's label as the pack names it (only while the pack's list is the run's), its

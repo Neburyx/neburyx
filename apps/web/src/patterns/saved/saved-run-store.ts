@@ -43,9 +43,9 @@ const newKey = (): string => globalThis.crypto.randomUUID();
 const IDLE: SavedRunView = { running: false, result: undefined, heavy: undefined, unavailable: undefined, failure: undefined, cancelled: false, ask: undefined };
 
 /**
- * One saved run at a time: a newer run, a cancel and leaving abort the older one, and an answer to an aborted run is never shown. The mask is the investigation's. It lives outside React, as the other run stores do.
+ * One saved run at a time: a newer run, a cancel and leaving abort the older one, and an answer to an aborted run is never shown. The source and the mask are the investigation's. It lives outside React, as the other run stores do.
  */
-export function createSavedRunStore(client: ApiClient, mask: boolean): SavedRunStore {
+export function createSavedRunStore(client: ApiClient, sourceId: string | null, mask: boolean): SavedRunStore {
   const store = createStore<SavedRunView>(IDLE);
   let newest: AbortController | undefined;
   const patch = (change: Partial<SavedRunView>): void => store.setState({ ...store.getState(), ...change });
@@ -59,7 +59,7 @@ export function createSavedRunStore(client: ApiClient, mask: boolean): SavedRunS
       const started = performance.now();
       let result: Awaited<ReturnType<ApiClient['runSavedPattern']>>;
       try {
-        result = await client.runSavedPattern(ask.id, { ...(ask.anchor === undefined ? {} : { anchor: ask.anchor }), ...(mask ? { mask: true } : {}), ...(ask.continue === undefined ? {} : { continue: true, limit: ask.continue.limit }) }, newKey(), controller.signal);
+        result = await client.runSavedPattern(ask.id, { ...(ask.anchor === undefined ? {} : { anchor: ask.anchor }), ...(mask ? { mask: true } : {}), ...(ask.continue === undefined ? {} : { continue: true, limit: ask.continue.limit }) }, newKey(), controller.signal, sourceId ?? undefined);
       } catch {
         result = UNEXPECTED;
       }
@@ -110,13 +110,14 @@ export function createSavedRunStore(client: ApiClient, mask: boolean): SavedRunS
  * An answer that says the pattern is unavailable passes through; an answer of the shape of a built-in run is a mismatch, never shown.
  */
 export const savedRunRequest =
-  (client: ApiClient, id: string, mask: boolean): RunRequestMaker =>
+  (client: ApiClient, sourceId: string, id: string, mask: boolean): RunRequestMaker =>
   async (ask: DefinitionAsk, key, signal) => {
     const result = await client.runSavedPattern(
       id,
       { ...(ask.anchor === undefined ? {} : { anchor: ask.anchor }), ...(mask ? { mask: true } : {}), ...(ask.continue === undefined ? {} : { continue: true, limit: ask.continue.limit }), ...(ask.cursor === undefined ? {} : { cursor: ask.cursor }) },
       key,
       signal,
+      sourceId,
     );
     if (!result.ok) return result;
     if (result.value.status === 'unavailable') return { ok: true, value: result.value };

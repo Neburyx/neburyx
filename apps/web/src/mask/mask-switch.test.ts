@@ -1,12 +1,14 @@
-import type { EdgeRef, ElementRef, GraphEdge, GraphNode, ReadRefsRequest, ReadRefsResponse } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
-import type { ApiResult } from '../api/client.js';
+import { MASK_FLOOR_HEADER, MASK_SOURCE_HEADER, type EdgeRef, type ElementRef, type GraphEdge, type GraphNode, type ReadRefsRequest, type ReadRefsResponse } from '@neburyx/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import { createApiClient, type ApiResult } from '../api/client.js';
 import { fakeClient } from '../api/fake-client.js';
 import { placeholderNode } from '../draft/unmapped.js';
 import { failure } from '../patterns/patterns-kit.js';
+import { revealsOf } from '../api/reveal-requests.js';
 import { createClientState } from '../state/client-state.js';
 import { elementKey } from '../state/keys.js';
 import { edge, edgeRef, key, node, ref } from '../state/test-data.js';
+import { applyMaskFloor } from './mask-floor.js';
 import { maskSwitchOf } from './mask-switch.js';
 
 const SOURCE = 'source-a';
@@ -253,5 +255,115 @@ describe('reading the view again after the masking setting changes', () => {
     expect(state.loadedGraph().nodes.map((held) => held.display.title)).toEqual(['Mn1']);
     maskSwitch.turn(false);
     expect(waiting.at(-1)?.request.mask).toBeUndefined();
+  });
+});
+
+describe('taking the mask off a source that may be revealed', () => {
+  it('takes nothing up when the last of the answers says that a policy masks the source', async () => {
+    const state = createClientState();
+    state.bindSource(SOURCE);
+    state.setMaskRules(new Map([[SOURCE, 'revealable']]));
+    const held = ['n1', 'n2'].map(masked);
+    const link = edge(SOURCE, 'e1', 'n1', 'n2');
+    state.finishMaskRead({ key: { ...key(SOURCE), mask: true }, result: { sourceId: SOURCE, nodes: held, edges: [link] }, nodeRefs: held.map((each) => each.ref), edgeRefs: [link.ref] });
+    const nothing = { entities: [], edges: [] };
+    let calls = 0;
+    const client = createApiClient(
+      () => {
+        calls += 1;
+        const last = calls === 2;
+        const body = last ? { nodes: [], edges: [link], missing: nothing } : { nodes: ['n1', 'n2'].map((id) => node(SOURCE, id)), edges: [], missing: nothing };
+        return Promise.resolve(new Response(JSON.stringify(body), { headers: last ? { [MASK_FLOOR_HEADER]: 'policy', [MASK_SOURCE_HEADER]: SOURCE } : {} }));
+      },
+      { reveal: revealsOf(state), onMaskFloor: (sourceId) => applyMaskFloor(state, client, sourceId) },
+    );
+    const everShown: boolean[] = [];
+    state.mask.subscribe(() => everShown.push(state.mask.getState()));
+    maskSwitchOf(state, client).turn(false);
+    await vi.waitFor(() => expect(state.maskLocked.getState()).toBe(true));
+    await settle();
+    expect(calls).toBe(2);
+    expect(everShown).toEqual([]);
+    expect(state.loadedGraph().nodes.map((each) => each.display.title)).toEqual(['Mn1', 'Mn2']);
+    expect(state.revealOf(SOURCE)).toBeUndefined();
+  });
+
+  function revealable() {
+    const held = rig();
+    held.state.setMaskRules(new Map([[SOURCE, 'revealable']]));
+    // the rules dropped what was read without them: put it back as read masked
+    held.state.finishMaskRead({ key: { ...key(SOURCE), mask: true }, result: { sourceId: SOURCE, nodes: ['n1', 'n2', 'n3'].map(masked), edges: [edge(SOURCE, 'e1', 'n1', 'n2')] }, nodeRefs: ['n1', 'n2', 'n3'].map((id) => masked(id).ref), edgeRefs: [edge(SOURCE, 'e1', 'n1', 'n2').ref] });
+    return held;
+  }
+  const shown = (state: ReturnType<typeof rig>['state']) => state.loadedGraph().nodes.map((each) => each.display.title);
+  const clear = ['n1', 'n2', 'n3'].map((id) => node(SOURCE, id));
+
+  it('ends the read when another unsaved workspace takes the place of the one it reads', async () => {
+    const { state, waiting, maskSwitch } = revealable();
+    const workspace = (id: string) => {
+      const held = { sourceId: SOURCE, record: { title: '', caseRef: null, status: 'open' as const, readOnly: true, viewOnly: true, canDelete: false, sourceState: 'available' as const, startingEntity: { entityType: 'type-a', stableId: id }, version: 0, save: { kind: 'unsaved' as const } }, resultKeys: [{ ...key(SOURCE), params: id, mask: true }], nodeRefs: [masked(id).ref], edgeRefs: [] };
+      const [own] = held.resultKeys;
+      state.showUnsaved(held, own === undefined ? [] : [{ key: own, result: { sourceId: SOURCE, nodes: [masked(id)], edges: [] } }]);
+    };
+    workspace('n1');
+    maskSwitch.turn(false);
+    await settle();
+    workspace('n2');
+    expect(maskSwitch.status.getState()).toEqual({ kind: 'idle' });
+    expect(waiting[0]?.signal?.aborted).toBe(true);
+    waiting[0]?.answer(answered([node(SOURCE, 'n1')]));
+    await settle();
+    expect(shown(state)).toEqual(['Mn2']);
+    expect(state.revealOf(SOURCE)).toBeUndefined();
+  });
+
+  it('keeps the masked view on screen until the whole read has answered, and then switches in one step', async () => {
+    const { state, waiting, maskSwitch } = revealable();
+    maskSwitch.turn(false);
+    await settle();
+    expect([state.mask.getState(), maskSwitch.status.getState().kind, shown(state), state.rereading.getState()]).toEqual([true, 'reading', ['Mn1', 'Mn2', 'Mn3'], false]);
+    expect('mask' in (waiting[0]?.request ?? {})).toBe(false);
+    await answerCalls(waiting, 0, answered(clear), answered([], [edge(SOURCE, 'e1', 'n1', 'n2')]));
+    expect([state.mask.getState(), maskSwitch.status.getState().kind]).toEqual([false, 'idle']);
+    expect(shown(state)).toEqual(clear.map((each) => each.display.title));
+    expect(state.revealOf(SOURCE)).toBeDefined();
+  });
+
+  it('leaves the masked view as it is when the read fails, and reads again under the same marker on Try again', async () => {
+    const reveals: (string | undefined)[] = [];
+    const { state, client, waiting, maskSwitch } = revealable();
+    const readRefs = client.readRefs.bind(client);
+    client.readRefs = (request, signal, reveal) => (reveals.push(reveal), readRefs(request, signal, reveal));
+    maskSwitch.turn(false);
+    await answerCalls(waiting, 0, failed);
+    expect([state.mask.getState(), maskSwitch.status.getState().kind, shown(state), state.revealOf(SOURCE)]).toEqual([true, 'failed', ['Mn1', 'Mn2', 'Mn3'], undefined]);
+    maskSwitch.retry();
+    await answerCalls(waiting, 1, answered(clear), answered([], [edge(SOURCE, 'e1', 'n1', 'n2')]));
+    expect(state.mask.getState()).toBe(false);
+    expect(new Set(reveals).size).toBe(1);
+    expect(state.revealOf(SOURCE)).toBe(reveals[0]);
+  });
+
+  it('takes nothing up when a policy takes the grant back while the values are read', async () => {
+    const { state, waiting, maskSwitch } = revealable();
+    maskSwitch.turn(false);
+    await settle();
+    maskSwitch.lock(SOURCE);
+    await answerCalls(waiting, 0, answered(clear), answered([], [edge(SOURCE, 'e1', 'n1', 'n2')]));
+    expect([state.mask.getState(), maskSwitch.status.getState().kind, shown(state), state.revealOf(SOURCE)]).toEqual([true, 'idle', ['Mn1', 'Mn2', 'Mn3'], undefined]);
+  });
+
+  it('reads the view again when an entity arrived in it while the values were read', async () => {
+    const { state, waiting, maskSwitch } = revealable();
+    maskSwitch.turn(false);
+    await settle();
+    const more = masked('n4');
+    state.putResult({ ...key(SOURCE), params: 'more', mask: true }, { sourceId: SOURCE, nodes: [more], edges: [] });
+    const held = state.investigation.getState();
+    state.setLoaded([...held.resultKeys, { ...key(SOURCE), params: 'more', mask: true }], [...held.nodeRefs, more.ref], held.edgeRefs);
+    await answerCalls(waiting, 0, answered(clear), answered([], [edge(SOURCE, 'e1', 'n1', 'n2')]));
+    expect(state.mask.getState()).toBe(true);
+    await answerCalls(waiting, 2, answered([...clear, node(SOURCE, 'n4')]), answered([], [edge(SOURCE, 'e1', 'n1', 'n2')]));
+    expect([state.mask.getState(), state.loadedGraph().nodes.length]).toEqual([false, 4]);
   });
 });

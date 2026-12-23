@@ -156,6 +156,8 @@ export interface DeliveryRigOptions {
   readonly agent?: boolean;
   /** Which features are switched on, in place of all three. */
   readonly features?: { readonly ask: boolean; readonly summary: boolean; readonly assistant: boolean };
+  /** A second source, `second`, mapped and asked about as `demo` is. */
+  readonly secondSource?: boolean;
   /** Answers a read of the source in place of the scripted answer, once the investigation is open. */
   readonly answer?: (call: ExecuteCall) => Promise<ExecuteOutcome> | undefined;
   /** The application's audit member, in place of the list the rig keeps the events in. */
@@ -206,6 +208,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     },
     close: async () => undefined,
   };
+  const sourceIds = options.secondSource === true ? ['demo', 'second'] : ['demo'];
   const extension = createEnterpriseExtension({
     savedListStore: () => savedLists,
     checks: createInlineCheckRunner(),
@@ -224,14 +227,14 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     {},
     {
       NEBURYX_ASK_API_KEY: 'not-a-real-key',
-      NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS),
+      NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(sourceIds, INTENTS),
       NEBURYX_ASK_MAX_RETRIES: '0',
       NEBURYX_ASSISTANT_MAX_STEPS: String(options.maxSteps ?? 4),
       NEBURYX_ASSISTANT_TYPOLOGY_FILE: typologyFile(),
       NEBURYX_SUMMARY_TOKEN_KEY_FILE: tokenKeyFile(),
       NEBURYX_SUMMARY_MAX_INPUT_TOKENS: '100000',
     },
-    { sourceIds: ['demo'], features: options.features ?? { ask: true, summary: true, assistant: true }, ...(options.agent === true ? { agent: { wanted: true, explicit: true, only: false } } : {}) },
+    { sourceIds, features: options.features ?? { ask: true, summary: true, assistant: true }, ...(options.agent === true ? { agent: { wanted: true, explicit: true, only: false } } : {}) },
   );
   if (configured?.ok !== true) throw new Error('the extension was not configured');
   const opened = extension.openStores?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => randomUUID(), onConnectionError: () => undefined });
@@ -244,6 +247,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     extension,
     previewOn: true,
     directAudit: true,
+    ...(options.secondSource === true ? { secondSource: true } : {}),
     ...(options.principals === undefined ? {} : { principals: options.principals }),
     ...(options.policy === undefined ? {} : { policy: options.policy }),
     ...(options.auditMember === undefined ? {} : { auditMember: options.auditMember }),
@@ -283,7 +287,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     summary: (replayKey = `delivery-key-${String(++key).padStart(16, '0')}`) => post('/v1/summary', { investigationId: investigation.id, sourceId: 'demo', entities: [el('widget', 'W-1'), el('widget', 'W-2')], mask: false }, { 'idempotency-key': replayKey }),
     threadUrl: `/v1/assistant/investigations/${investigation.id}/thread`,
     notesUrl: `/v1/investigations/${investigation.id}/draft/ai-notes?mask=false`,
-    copy: (summaryToken: string, version: number) => post(`/v1/investigations/${investigation.id}/draft/ai-notes`, { summaryToken, version }),
+    copy: (summaryToken: string, version: number, over: Record<string, unknown> = {}) => post(`/v1/investigations/${investigation.id}/draft/ai-notes`, { summaryToken, version, ...over }),
     /** Waits until the thread holds `count` turns written by the queue of the records. */
     threadWritten: async (count: number): Promise<void> => {
       for (let wait = 0; wait < 200 && records.counts().written < count; wait += 1) await new Promise((resolve) => setTimeout(resolve, 10));

@@ -25,7 +25,6 @@ export type OpenOutcome =
 
 export interface OpenContext {
   readonly principalId: string;
-  readonly mask: boolean;
   /** The person may explore and save nothing, so an entity is opened unsaved. */
   readonly viewOnly?: boolean;
 }
@@ -38,9 +37,10 @@ export function openedKey(sourceId: string, principalId: string, investigationId
 }
 
 /** Shows an investigation whose items are read: nothing is applied when the page was left meanwhile, and the source, the investigation and the graph change together. */
-function show(state: ClientState, investigation: Investigation, items: { readonly nodes: readonly GraphNode[]; readonly edges: readonly GraphEdge[] }, context: OpenContext, signal: AbortSignal | undefined, save: SaveState = { kind: 'unsaved' }): OpenOutcome {
+function show(state: ClientState, investigation: Investigation, items: { readonly nodes: readonly GraphNode[]; readonly edges: readonly GraphEdge[] }, context: OpenContext, mask: boolean, signal: AbortSignal | undefined, save: SaveState = { kind: 'unsaved' }): OpenOutcome {
   if (signal?.aborted === true) return { kind: 'failed', failure: { code: 'ABORTED' } };
-  const key = openedKey(investigation.sourceId, context.principalId, investigation.id, context.mask);
+  // read with the setting its source had then; a change since refuses it
+  const key = openedKey(investigation.sourceId, context.principalId, investigation.id, mask);
   try {
     const activation = state.show(
       { id: investigation.id, sourceId: investigation.sourceId, record: { title: investigation.title, caseRef: investigation.caseRef, status: investigation.status, readOnly: readOnlyOf(investigation.status, investigation.sourceState) || context.viewOnly === true, ...(context.viewOnly === true ? { viewOnly: true, canDelete: false } : {}), sourceState: investigation.sourceState, startingEntity: investigation.startingEntity === null ? null : { entityType: investigation.startingEntity.entityType, stableId: investigation.startingEntity.stableId }, version: investigation.version, save }, resultKeys: [key], nodeRefs: items.nodes.map((node) => node.ref), edgeRefs: items.edges.map((edge) => edge.ref) },
@@ -99,7 +99,7 @@ function openSavedLayout(state: ClientState, read: InvestigationResponse, save: 
   for (const entry of [...draft.layout.nodes, ...draft.queryContext.loaded.nodes]) entries.set(nodeEntryIdentity(entry), { t: entry.t, id: entry.id });
   const nodes = [...entries.values()].map((entry) => notReadNode(investigation.sourceId, entry));
   const edges = draft.queryContext.loaded.edges.map((edge) => notReadEdge(investigation.sourceId, edge));
-  const shown = show(state, investigation, { nodes, edges }, context, signal, save);
+  const shown = show(state, investigation, { nodes, edges }, context, state.maskFor(investigation.sourceId), signal, save);
   if (shown.kind === 'shown' && shown.activation === 'fresh') applyPresentation(state, draft, nodes);
   return shown;
 }
@@ -107,7 +107,7 @@ function openSavedLayout(state: ClientState, read: InvestigationResponse, save: 
 /** Opens an investigation by its ID: shows what the session holds without a read, else reads the investigation and, when its source is as it was, the items of its draft: its first entity when the draft is no more than that, otherwise every item the draft names, in bounded calls. */
 export async function openById(client: ApiClient, state: ClientState, id: string, context: OpenContext, signal?: AbortSignal): Promise<OpenOutcome> {
   if (state.investigation.getState().id !== id && !(await draftSyncOf(state, client).settle(signal))) return { kind: 'held' };
-  const held = state.resume(id, context.mask);
+  const held = state.resume(id);
   if (held !== undefined) return { kind: 'shown', id, activation: held };
   const presence = savedListPresenceOf(state);
   const started = presence.readStarted();
@@ -120,18 +120,19 @@ export async function openById(client: ApiClient, state: ClientState, id: string
   const start = investigation.startingEntity;
   if (start === null) return mismatchIn(investigation.sourceId);
   const sync = draftSyncOf(state, client);
+  const mask = state.maskFor(investigation.sourceId);
   if (isOpeningDraft(draft, start) && !isUnmappedStart(unmapped, start)) {
-    const entity = await client.getEntity({ sourceId: investigation.sourceId, entityType: start.entityType, stableId: start.stableId }, { mask: context.mask }, signal);
+    const entity = await client.getEntity({ sourceId: investigation.sourceId, entityType: start.entityType, stableId: start.stableId }, { mask }, signal);
     if (!entity.ok) return failedIn(investigation.sourceId, entity.failure);
     if (entity.value.ref.sourceId !== investigation.sourceId) return mismatchIn(investigation.sourceId);
-    const shown = show(state, investigation, { nodes: [entity.value], edges: [] }, context, signal, save);
+    const shown = show(state, investigation, { nodes: [entity.value], edges: [] }, context, mask, signal, save);
     if (shown.kind === 'shown') adoptDraft(state, sync, read.value, { notes: draft.notes }, context.viewOnly === true);
     return shown;
   }
-  const restore = await readDraftItems(client, investigation.sourceId, context.mask, draft, unmapped, signal);
+  const restore = await readDraftItems(client, investigation.sourceId, mask, draft, unmapped, signal);
   if (!restore.ok) return failedIn(investigation.sourceId, restore.failure);
   const { nodes, edges, kept, someMissing } = restore.restored;
-  const shown = show(state, investigation, { nodes, edges }, context, signal, save);
+  const shown = show(state, investigation, { nodes, edges }, context, mask, signal, save);
   if (shown.kind !== 'shown') return shown;
   if (shown.activation === 'fresh') applyPresentation(state, draft, nodes);
   adoptDraft(state, sync, read.value, { notes: draft.notes, kept, filters: draft.queryContext.filters, carried: carriedOf(draft, state.presentation.view.getState().layout, LAYOUTS.some((candidate) => candidate.id === draft.layout.layout)) }, context.viewOnly === true);
@@ -146,12 +147,13 @@ export type OpenEntityOutcome = OpenOutcome & { readonly created?: boolean };
 async function openUnsaved(client: ApiClient, state: ClientState, request: OpenEntityRequest, context: OpenContext, signal: AbortSignal | undefined): Promise<OpenEntityOutcome> {
   const { sourceId, entity, caseRef } = request;
   if (entity.sourceId !== sourceId) return mismatchIn(sourceId);
-  const asked = { sourceId, mask: context.mask };
+  const mask = state.maskFor(sourceId);
+  const asked = { sourceId, mask };
   const read = await client.lookupEntity('value' in entity ? { ...asked, value: { entityType: entity.entityType, value: entity.value } } : { ...asked, ref: { entityType: entity.entityType, stableId: entity.stableId } }, signal);
   if (!read.ok) return failedIn(sourceId, read.failure);
   if (signal?.aborted === true) return { kind: 'failed', failure: { code: 'ABORTED' } };
   const node = read.value;
-  const key = openedKey(sourceId, context.principalId, 'unsaved', context.mask);
+  const key = openedKey(sourceId, context.principalId, 'unsaved', mask);
   try {
     state.showUnsaved(
       { sourceId, record: { title: '', caseRef: caseRef ?? null, status: 'open', readOnly: true, viewOnly: true, canDelete: false, sourceState: 'available', startingEntity: { entityType: node.ref.entityType, stableId: node.ref.stableId }, version: 0, save: { kind: 'unsaved' } }, resultKeys: [key], nodeRefs: [node.ref], edgeRefs: [] },
@@ -169,7 +171,8 @@ export async function openEntity(client: ApiClient, state: ClientState, request:
   if (!(await draftSyncOf(state, client).settle(signal))) return { kind: 'held' };
   if (context.viewOnly === true) return openUnsaved(client, state, request, context, signal);
   const started = savedListPresenceOf(state).readStarted();
-  const answer = await client.openInvestigation({ ...request, mask: context.mask }, signal);
+  const mask = state.maskFor(request.sourceId);
+  const answer = await client.openInvestigation({ ...request, mask }, signal);
   if (!answer.ok) return failedIn(request.sourceId, answer.failure);
   const body = answer.value;
   if (body.investigation.sourceId !== request.sourceId) return mismatchIn(request.sourceId);
@@ -178,7 +181,7 @@ export async function openEntity(client: ApiClient, state: ClientState, request:
   if (!('entity' in body)) return { ...(await openById(client, state, body.investigation.id, context, signal)), created: false };
   // an investigation that was resumed has a draft of its own, which is restored whole; one that was just made holds its first entity only
   if (!body.created) return { ...(await openById(client, state, body.investigation.id, context, signal)), created: false };
-  const shown = show(state, body.investigation, { nodes: [body.entity], edges: [] }, context, signal);
+  const shown = show(state, body.investigation, { nodes: [body.entity], edges: [] }, context, mask, signal);
   if (shown.kind === 'shown') {
     // an investigation made just now has no saved checked list yet
     savedListPresenceOf(state).fromRead(body.investigation.id, false, started);

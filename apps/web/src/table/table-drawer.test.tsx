@@ -35,7 +35,7 @@ describe('the table state', () => {
     state.show(second.loaded, second.results);
     state.presentation.setTableOpen(true);
     state.presentation.setTableTab('relationships');
-    if (way === 'resume') expect(state.resume('n1', false)).toBe('resumed');
+    if (way === 'resume') expect(state.resume('n1')).toBe('resumed');
     else expect(state.show(first.loaded, first.results)).toBe('resumed');
     expect(state.presentation.view.getState()).toMatchObject({ tableOpen: false, tableTab: 'entities' });
   });

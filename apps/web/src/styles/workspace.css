@@ -2360,6 +2360,7 @@ button.primary.status-banner-danger:not(:disabled) {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  margin-bottom: var(--space-4);
 }
 
 .inspector-mask-card {
@@ -2367,9 +2368,10 @@ button.primary.status-banner-danger:not(:disabled) {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8);
-  padding: var(--space-8);
+  min-height: var(--mask-card-height);
+  padding: var(--space-8) var(--space-12);
   background: var(--color-surface-muted);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius);
   cursor: pointer;
 }
 
@@ -2380,8 +2382,12 @@ button.primary.status-banner-danger:not(:disabled) {
 .inspector-mask-text {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-2);
   min-width: 0;
+}
+
+.inspector-mask-label {
+  font-weight: var(--font-weight-medium);
 }
 
 .inspector-mask-caption {
@@ -2397,7 +2403,7 @@ button.primary.status-banner-danger:not(:disabled) {
   height: var(--toggle-height);
   margin: 0;
   border-radius: calc(var(--toggle-height) / 2);
-  background: var(--color-icon);
+  background: var(--color-toggle-off);
   cursor: inherit;
   transition: background 120ms;
 }
@@ -2419,7 +2425,12 @@ button.primary.status-banner-danger:not(:disabled) {
 }
 
 .inspector-mask-toggle:checked::after {
-  transform: translateX(var(--toggle-knob));
+  transform: translateX(calc(var(--toggle-width) - var(--toggle-knob) - 2 * var(--toggle-inset)));
+}
+
+/* off by the person's grant is drawn lighter than the off of a source no policy masks */
+.inspector-mask-card[data-by-grant='true'] .inspector-mask-toggle {
+  background: var(--color-control-border);
 }
 
 .inspector-mask-toggle:focus-visible {

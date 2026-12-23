@@ -12,6 +12,9 @@ interface DeclaredTypes {
 
 export type DeclaredTypesOf = (sourceId: string) => DeclaredTypes;
 
+/** Whether the policy decides on a source itself, beside the person: only such a decision can permit a reveal. */
+export const decidesOnSources = (policy: PolicyProvider): boolean => policy.decideSource !== undefined;
+
 const UNREADABLE: PolicyDecision = { allowed: false, reason: 'policy-unavailable' };
 const REFUSED_SOURCE: PolicyDecision = { allowed: false, reason: 'no-grant' };
 /** The answer of a policy that decides no source of its own. */
@@ -59,7 +62,8 @@ export async function sourceDecisionOf(policy: PolicyProvider, request: SourceAu
   const masked = person.maskSensitive || source.maskSensitive;
   const expected = community ? COMMUNITY_POLICY_VERSION : `${person.policyVersion}.s${source.sensitiveGrant ? 1 : 0}.m${masked ? 1 : 0}`;
   const declared = declaredTypesOf?.(request.sourceId);
-  if (source.policyVersion !== expected || !restrictsOnly(person, declared) || !restrictsOnly(source, declared)) return UNREADABLE;
+  // a reveal the grant does not carry is an answer the application cannot honor
+  if (source.policyVersion !== expected || (source.mayReveal === true && !source.sensitiveGrant) || !restrictsOnly(person, declared) || !restrictsOnly(source, declared)) return UNREADABLE;
   return { ...source, maskSensitive: masked };
 }
 

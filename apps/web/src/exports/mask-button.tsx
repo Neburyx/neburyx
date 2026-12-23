@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { MASK_BUTTON, maskHint, MASK_LOCKED_BY_POLICY, MASK_LOCKED_BY_SWITCH, MASK_OFF_STATE, maskOnState, maskPolicyState, PACK_MASK_HINT, PACK_MASK_OFF_STATE } from './copy.js';
+import { MASK_BUTTON, maskHint, MASK_LOCKED_BY_POLICY, MASK_LOCKED_BY_SWITCH, MASK_OFF_STATE, maskOnState, maskPolicyState, PACK_MASK_OFF_STATE, packMaskHint } from './copy.js';
 
 export type MaskLock = 'switch' | 'policy';
 
@@ -10,10 +10,12 @@ interface MaskButtonProps {
   readonly names: readonly string[] | undefined;
   readonly disabled: boolean;
   readonly forPack?: boolean;
+  /** Whether the person is showing the values of this source that a policy masks. */
+  readonly revealed: boolean;
   readonly onToggle: () => void;
 }
 
-export function MaskButton({ on, lock, fields, names, disabled, forPack = false, onToggle }: MaskButtonProps) {
+export function MaskButton({ on, lock, fields, names, disabled, forPack = false, revealed, onToggle }: MaskButtonProps) {
   const stateId = useId();
   const hintId = useId();
   const reasonId = useId();
@@ -31,7 +33,7 @@ export function MaskButton({ on, lock, fields, names, disabled, forPack = false,
       </p>
       </div>
       <p id={hintId} className="export-mask-hint">
-        {byPolicy ? MASK_LOCKED_BY_POLICY : forPack ? PACK_MASK_HINT : maskHint(names)}
+        {byPolicy ? MASK_LOCKED_BY_POLICY : forPack ? packMaskHint(revealed) : maskHint(names, revealed)}
       </p>
       {reason === undefined ? null : (
         <p id={reasonId} className="export-mask-hint">

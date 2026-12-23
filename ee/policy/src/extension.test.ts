@@ -14,4 +14,15 @@ describe('the policy extension', () => {
     expect(await policy?.authorizeSource({ principal, sourceId: 's' })).toEqual({ allowed: true });
     expect(await policy?.authorizeSource({ principal, sourceId: 'other' })).toEqual({ allowed: false, reason: 'no-grant' });
   });
+
+  it('never says that anyone may turn masking off, a holder of the grant included', async () => {
+    const policy = createPolicyExtension().policyProvider?.();
+    for (const role of ['administrator', 'investigator'] as const) {
+      const principal = { id: '00000000-0000-4000-8000-000000000001', displayName: 'A', role, grantsVersion: 1, grants: [{ sourceId: 's', viewSensitive: true }] };
+      for (const decision of [await policy?.decidePerson?.({ principal }), await policy?.decideSource?.({ principal, sourceId: 's' })]) {
+        expect(decision).toMatchObject({ allowed: true, maskSensitive: true });
+        expect(decision).not.toHaveProperty('mayReveal');
+      }
+    }
+  });
 });

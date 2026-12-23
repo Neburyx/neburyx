@@ -661,10 +661,11 @@ export function buildOpenApiDocument(
           parameters: [
             { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
             { name: 'runId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+            { name: 'mask', in: 'query', required: false, description: 'false asks for what a run that read without the mask holds; true, or nothing, asks for no value.', schema: { type: 'string', enum: ['true', 'false'] } },
           ],
           responses: {
             '200': { description: 'The status of the run', content: jsonBody('AgentRunStatusResponse') },
-            '400': { description: 'An id is not a UUID, or a query parameter was sent: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
+            '400': { description: 'An id is not a UUID, or a query parameter other than mask was sent: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
             '404': { description: 'The run is not the caller\'s, is on another investigation, is unknown or has expired, or the path does not exist where the assistant is not part of the edition: NOT_FOUND', content: jsonBody('ErrorResponse') },
             '500': { description: 'INTERNAL_ERROR, also when the run cannot be read (no text of the failure)', content: jsonBody('ErrorResponse') },
           },
@@ -679,10 +680,11 @@ export function buildOpenApiDocument(
           parameters: [
             { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
             { name: 'runId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+            { name: 'mask', in: 'query', required: false, description: 'false asks for what a run that read without the mask holds; true, or nothing, asks for no value.', schema: { type: 'string', enum: ['true', 'false'] } },
           ],
           responses: {
             '200': { description: 'The result of the run', content: jsonBody('AgentRunResultResponse') },
-            '400': { description: 'An id is not a UUID, or a query parameter was sent: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
+            '400': { description: 'An id is not a UUID, or a query parameter other than mask was sent: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
             '404': { description: 'The run is not the caller\'s, is on another investigation, is unknown, has expired or has no result: NOT_FOUND', content: jsonBody('ErrorResponse') },
             '409': { description: 'The access rules, the mapping, the pack\'s patterns or the plan changed since the run: CONFLICT with the reason record-no-longer-valid', content: jsonBody('ErrorResponse') },
             '500': { description: 'INTERNAL_ERROR, also when the run cannot be read (no text of the failure)', content: jsonBody('ErrorResponse') },
@@ -699,10 +701,11 @@ export function buildOpenApiDocument(
           parameters: [
             { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
             { name: 'runId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+            { name: 'mask', in: 'query', required: false, description: 'false asks for what a run that read without the mask holds; true, or nothing, asks for no value.', schema: { type: 'string', enum: ['true', 'false'] } },
           ],
           responses: {
             '200': { description: 'The checked list of the run', content: jsonBody('AgentCheckedListResponse') },
-            '400': { description: 'An id is not a UUID, or a query parameter was sent: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
+            '400': { description: 'An id is not a UUID, or a query parameter other than mask was sent: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
             '404': { description: 'The run is not the caller\'s, is on another investigation, is unknown or has expired: NOT_FOUND', content: jsonBody('ErrorResponse') },
             '409': { description: 'The run is still in progress or waiting: CONFLICT with the reason run-not-ended', content: jsonBody('ErrorResponse') },
             '500': { description: 'INTERNAL_ERROR, also when the run cannot be read (no text of the failure)', content: jsonBody('ErrorResponse') },
@@ -777,10 +780,11 @@ export function buildOpenApiDocument(
           parameters: [
             { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
             { name: 'runId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+            { name: 'mask', in: 'query', required: false, description: 'false asks for what a run that read without the mask holds; true, or nothing, asks for no value.', schema: { type: 'string', enum: ['true', 'false'] } },
           ],
           responses: {
             '200': { description: 'The waiting step of the run', content: jsonBody('AgentRunContinuationResponse') },
-            '400': { description: 'An id is not a UUID, or a query parameter was sent: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
+            '400': { description: 'An id is not a UUID, or a query parameter other than mask was sent: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
             '404': { description: 'The run is not the caller\'s, is on another investigation, is unknown or has expired: NOT_FOUND', content: jsonBody('ErrorResponse') },
             '409': { description: 'The run is not waiting for a decision now, or what it was bound to changed: CONTINUATION_UNAVAILABLE', content: jsonBody('ErrorResponse') },
             '500': { description: 'INTERNAL_ERROR, also when the run cannot be read (no text of the failure)', content: jsonBody('ErrorResponse') },
@@ -874,7 +878,7 @@ export function buildOpenApiDocument(
           operationId: 'copySummaryToNotes',
           summary: 'Copy the storable sentences of a summary into the notes of a view',
           description:
-            'Present only when an AI provider is configured (or the deployment has switched the AI preview on); otherwise this path answers 404 (not mounted), or 403 (ACCESS_DENIED with the reason ai-off) when the feature is switched off. Takes the sealed summaryToken of a draft and the version of the draft the caller read, and appends to the AI notes of the caller\'s own draft the sentences the token says are storable (listed words and placeholders only, never a name, an id or a number), once for each token: a token already copied stores nothing and answers alreadyCopied. The token must be the caller\'s, for this investigation, within 30 minutes, from the policy version and the word list version in force; any other is ACCESS_DENIED, as is an investigation the caller may not write. A stale version is CONFLICTED_VIEW_VERSION; a full list or an entry over its bounds is INVALID_REQUEST with the reason ai-notes-full or ai-notes-entry-too-large. The audit event holds the run and counts, never a sentence.',
+            'Present only when an AI provider is configured (or the deployment has switched the AI preview on); otherwise this path answers 404 (not mounted), or 403 (ACCESS_DENIED with the reason ai-off) when the feature is switched off. Takes the sealed summaryToken of a draft and the version of the draft the caller read, and appends to the AI notes of the caller\'s own draft the sentences the token says are storable (listed words and placeholders only, never a name, an id or a number), once for each token: a token already copied stores nothing and answers alreadyCopied. The token must be the caller\'s, for this investigation, within 30 minutes, from the policy version and the word list version in force; any other is ACCESS_DENIED, as is an investigation the caller may not write. A draft made without the mask is copied for a person the policy masks only with mask: false, when that person may turn masking off on the source. A stale version is CONFLICTED_VIEW_VERSION; a full list or an entry over its bounds is INVALID_REQUEST with the reason ai-notes-full or ai-notes-entry-too-large. The audit event holds the run and counts, never a sentence.',
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
           requestBody: { required: true, content: jsonBody('CopyToNotesRequest') },
           responses: {
@@ -1174,11 +1178,11 @@ export function buildOpenApiDocument(
           operationId: 'getEvidencePack',
           summary: 'What a stored evidence pack is',
           description:
-            'Checks again, at this moment, that the caller still owns the investigation, may still read its source, may still read packs (not a Viewer), and that the source has the identity and the policy version text it had when the pack was captured; then reads the stored file once, proves it whole (size, hash of the whole file, checksums, signature when the key is the current one, manifest naming the same pack, investigation and source) and answers its record and the part of its manifest that describes the capture. The event of the read is stored before the answer. No source is read. A pack of an investigation that is not the caller\'s, a deleted one, and an unknown id are one answer: NOT_FOUND. A refusal never says which check failed.',
-          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+            'Checks again, at this moment, that the caller still owns the investigation, may still read its source, may still read packs (not a Viewer), and that the source has the identity and the policy version text it had when the pack was captured; then reads the stored file once, proves it whole (size, hash of the whole file, checksums, signature when the key is the current one, manifest naming the same pack, investigation and source) and answers its record and the part of its manifest that describes the capture. A pack captured with values is answered to a person the policy masks only with mask=false, when that person may turn masking off there, after a sensitive.access event stored for that call alone; otherwise the answer is pack-access-changed and the pack is kept. The event of the read is stored before the answer. No source is read. A pack of an investigation that is not the caller\'s, a deleted one, and an unknown id are one answer: NOT_FOUND. A refusal never says which check failed.',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'mask', in: 'query', required: false, description: 'false asks for a pack that was captured with values; true, or nothing, asks for no value.', schema: { type: 'string', enum: ['true', 'false'] } }],
           responses: {
             '200': { description: 'The pack is stored and whole', headers: PRIVATE_HEADERS, content: jsonBody('EvidencePackSummary') },
-            '400': { description: 'The id is not a pack id (status is reserved) or a query was sent', content: jsonBody('ErrorResponse') },
+            '400': { description: 'The id is not a pack id (status is reserved) or another query was sent', content: jsonBody('ErrorResponse') },
             '403': { description: 'ACCESS_DENIED with details.reason pack-access-changed (the grant, the role or the policy version changed, or the pack cannot be proved whole for this host) or pack-source-changed (the source is not the one the pack was captured from)', content: jsonBody('ErrorResponse') },
             '404': { description: 'No such pack of this caller', content: jsonBody('ErrorResponse') },
             '500': { description: 'EVIDENCE_PACK_DAMAGED: the stored file no longer matches what was stored; nothing of it was returned', content: jsonBody('ErrorResponse') },
@@ -1191,11 +1195,11 @@ export function buildOpenApiDocument(
           operationId: 'downloadEvidencePack',
           summary: 'The file of a stored evidence pack',
           description:
-            'The same checks as the read of the pack, in the same order, then the stored zip exactly as it was stored: a refusal sends no byte of it. The event of the download is stored before the first byte. The address grants nothing: each call is checked again, and the answer is not cached. The zip passes verify-pack with the public key of the signer. A downloaded pack is a signed record of what was captured, not a legal archive.',
-          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+            'The same checks as the read of the pack, in the same order, then the stored zip exactly as it was stored: a refusal sends no byte of it. The event of the download is stored before the first byte. A pack captured with values needs mask=false and its own sensitive.access event, as at the read. The address grants nothing: each call is checked again, and the answer is not cached. The zip passes verify-pack with the public key of the signer. A downloaded pack is a signed record of what was captured, not a legal archive.',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'mask', in: 'query', required: false, description: 'false asks for a pack that was captured with values; true, or nothing, asks for no value.', schema: { type: 'string', enum: ['true', 'false'] } }],
           responses: {
             '200': { description: 'The zip', headers: { ...PRIVATE_HEADERS, 'Content-Disposition': { description: 'attachment, with a name built from the pack id', schema: { type: 'string' } } }, content: { 'application/zip': { schema: { type: 'string', description: 'The bytes of the stored pack zip' } } } },
-            '400': { description: 'The id is not a pack id (status is reserved) or a query was sent', content: jsonBody('ErrorResponse') },
+            '400': { description: 'The id is not a pack id (status is reserved) or another query was sent', content: jsonBody('ErrorResponse') },
             '403': { description: 'ACCESS_DENIED with details.reason pack-access-changed or pack-source-changed', content: jsonBody('ErrorResponse') },
             '404': { description: 'No such pack of this caller', content: jsonBody('ErrorResponse') },
             '500': { description: 'EVIDENCE_PACK_DAMAGED: the stored file no longer matches what was stored; no byte of it was sent', content: jsonBody('ErrorResponse') },
@@ -1219,8 +1223,8 @@ export function buildOpenApiDocument(
         get: {
           operationId: 'downloadExport',
           summary: 'The file of an export the caller requested',
-          description: 'Re-checks, at this moment, that the caller still owns the investigation, may still read its source, may still export and is under the policy version the file was made under. If any of that changed, the answer is ACCESS_DENIED with details.reason access-changed, or export-not-allowed for a caller who may no longer export, the file is deleted and the export is expired. The same answer, with details.reason export-source-changed, is given when the source of the export is no longer configured or no longer has the identity it had when the export was made, and for every export made before the identity was recorded. An export at or after its expiry, or whose file is gone, is NOT_FOUND. The file is sent as an attachment with Cache-Control no-store.',
-          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          description: 'Re-checks, at this moment, that the caller still owns the investigation, may still read its source, may still export and is under the policy version the file was made under. If any of that changed, the answer is ACCESS_DENIED with details.reason access-changed, or export-not-allowed for a caller who may no longer export, the file is deleted and the export is expired. The same answer, with details.reason export-source-changed, is given when the source of the export is no longer configured or no longer has the identity it had when the export was made, and for every export made before the identity was recorded. A file made with values is handed out only to a request with mask=false from a person who may still read without the mask, after a sensitive.access event stored for that download alone. Without mask=false such a person gets ACCESS_DENIED with details.reason access-changed, and the export and its file are kept. An export at or after its expiry, or whose file is gone, is NOT_FOUND. The file is sent as an attachment with Cache-Control no-store.',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'mask', in: 'query', required: false, description: 'false asks for a file that was made with values; true, or nothing, asks for no value.', schema: { type: 'string', enum: ['true', 'false'] } }],
           responses: {
             '200': { description: 'The file: application/json, application/zip, or text/csv for a table export', content: { 'application/json': { schema: { $ref: '#/components/schemas/ExportFile' } }, 'application/zip': { schema: { type: 'string', description: 'The bytes of a zip holding entities.csv and relationships.csv' } }, 'text/csv': { schema: { type: 'string', description: 'The one CSV file of a table export: the header lines, the shown headings, then the listed rows in order' } } } },
             '403': { description: 'ACCESS_DENIED with details.reason access-changed, export-source-changed or export-not-allowed', content: jsonBody('ErrorResponse') },

@@ -150,7 +150,7 @@ describe('keyboard and announcement', () => {
   it('gives the focus back to the trigger when it closes', async () => {
     const trigger = document.createElement('button');
     document.body.append(trigger);
-    const { finished, unmount } = renderDialog([REGISTRY], {}, { request: { investigationId: 'inv-1', ref: { entityType: 'Registrant', stableId: 'C-1' }, mask: false, subject: { title: 'Jordan Lee (synthetic)', kind: 'Registrant' }, returnTo: trigger } });
+    const { finished, unmount } = renderDialog([REGISTRY], {}, { request: { investigationId: 'inv-1', sourceId: 'a', ref: { entityType: 'Registrant', stableId: 'C-1' }, mask: false, subject: { title: 'Jordan Lee (synthetic)', kind: 'Registrant' }, returnTo: trigger } });
     await ready();
     fireEvent.keyDown(dialog(), { key: 'Escape' });
     expect(finished).toHaveBeenCalled();

@@ -6,6 +6,7 @@ import { AppError } from '../errors.js';
 import { sourceStateOf } from '../investigations/investigation-service.js';
 import { readOnlyStatusOf } from '../investigations/read-only.js';
 import type { MappingModel } from '../mapping/model.js';
+import { hasRevealPermit } from '../masking/reveal-permit.js';
 import type { AuditSink, Principal } from '../seams/seams.js';
 import { openApproval, type Approval } from './approval.js';
 import { buildPayload } from './payload.js';
@@ -39,6 +40,8 @@ interface Deps {
   readonly entities: EntityReader;
   readonly running: LookupRunning;
   readonly transport: LookupTransport;
+  /** Refuses a person whose role or grants are no longer those of the request; absent where no person can be read again. */
+  readonly stillAllowed?: ((principal: Principal) => Promise<unknown>) | undefined;
   readonly sign: (text: string) => string;
   /** The writer of events that must be stored before the request leaves and before its answer is shown. */
   readonly durable: AuditSink;
@@ -131,8 +134,26 @@ export function createLookupSender(deps: Deps): LookupSender {
         const sendId = approval.approvalId;
         const base = { actorId: principal.id, actorRole: principal.role, sourceId: approval.sourceId, investigationId: approval.investigationId, resourceType: 'lookup-approval', resourceRef: sendId, traceId: call.traceId } as const;
         const parameters = built.entries.map((entry) => entry.parameter);
+        // what became of a send whose first record is stored; when this cannot be stored too, the send is queued as unconfirmed
+        const recordOutcome = async (outcome: LookupOutcome, code: LookupUnavailableCode | undefined, sizeBytes: number, dispatched: LookupDispatchState): Promise<boolean> => {
+          if (await store({ ...base, action: OUTCOME_AUDIT_ACTION, result: outcome === 'found' || outcome === 'not-found' ? 'success' : 'failed', detail: { lookup: { phase: 'outcome', sendId, outcome, ...(code === undefined ? {} : { code }), sizeBytes, dispatched } } })) return true;
+          await deps.refusalAudit.record({ ...base, action: UNCONFIRMED_AUDIT_ACTION, result: 'failed', detail: { lookup: { phase: 'unconfirmed', sendId, outcome, dispatched } } }).catch(() => {
+            deps.logger.warn({ event: 'lookup.audit_failed', action: UNCONFIRMED_AUDIT_ACTION, traceId: call.traceId }, 'the record of an outside lookup could not be queued');
+          });
+          return false;
+        };
         // the first record is stored before one byte leaves: when it cannot be, nothing is sent
         if (!(await store({ ...base, action: SEND_AUDIT_ACTION, result: 'success', detail: { lookup: { phase: 'send', sendId, destinationId: destination.id, parameters, payloadHash: built.hash } } }))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: 'no' });
+
+        // a payload made with values leaves only while the person may still reveal, asked last, after its record is stored
+        if (hasRevealPermit(principal)) {
+          try {
+            await deps.stillAllowed?.(principal);
+          } catch {
+            if (!(await recordOutcome('cancelled', undefined, 0, 'no'))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: 'no' });
+            throw changed();
+          }
+        }
 
         const read: { bytes: number; dispatched: LookupDispatchState } = { bytes: 0, dispatched: 'no' };
         const provider = createLookupProvider(destination, principal.id, { transport: deps.transport, running: HELD_BY_THE_SENDER, read });
@@ -165,12 +186,13 @@ export function createLookupSender(deps: Deps): LookupSender {
         }
 
         // the second record is stored before the answer is shown or used; when it cannot be, the answer is withheld and the send is unconfirmed
-        const stored2 = await store({ ...base, action: OUTCOME_AUDIT_ACTION, result: outcome === 'found' || outcome === 'not-found' ? 'success' : 'failed', detail: { lookup: { phase: 'outcome', sendId, outcome, ...(code === undefined ? {} : { code }), sizeBytes: read.bytes, dispatched: read.dispatched } } });
-        if (!stored2) {
-          await deps.refusalAudit.record({ ...base, action: UNCONFIRMED_AUDIT_ACTION, result: 'failed', detail: { lookup: { phase: 'unconfirmed', sendId, outcome, dispatched: read.dispatched } } }).catch(() => {
-            deps.logger.warn({ event: 'lookup.audit_failed', action: UNCONFIRMED_AUDIT_ACTION, traceId: call.traceId }, 'the record of an outside lookup could not be queued');
+        if (!(await recordOutcome(outcome, code, read.bytes, read.dispatched))) throw new AppError('AUDIT_UNAVAILABLE', { sent: true, dispatched: read.dispatched });
+        // the destination may say the values back, so its answer is given only to a person who may still reveal them
+        if (hasRevealPermit(principal)) {
+          await deps.stillAllowed?.(principal).catch((error: unknown) => {
+            if (error instanceof AppError && error.code === 'ACCESS_DENIED') throw new AppError('ACCESS_DENIED', { reason: 'lookup-result-withheld', dispatched: read.dispatched });
+            throw error;
           });
-          throw new AppError('AUDIT_UNAVAILABLE', { sent: true, dispatched: read.dispatched });
         }
         return {
           outcome,

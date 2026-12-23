@@ -11,9 +11,10 @@ import { principalOf } from '../identity/request-principal.js';
 import { IDEMPOTENT_REPLAY_HEADER, fingerprintOf, idempotencyKeyOf, runOnce } from '../exports/idempotency.js';
 import { AI_ROUTE_CAPABILITY } from '../identity/ai-capability.js';
 import { maskWasRaised, replayedBodyOf } from '../masking/floor.js';
+import { hasRevealPermit } from '../masking/reveal-permit.js';
 import { communityAskClassifier, communityCaseSummarizer } from '../seams/community-seams.js';
 import { masksByPolicy, type PolicyProvider, type Principal } from '../seams/seams.js';
-import { createStreamWriter, wantsStream } from './stream.js';
+import { confirmedStream, createStreamWriter, wantsStream } from './stream.js';
 import { sourceDecisionOf, sourceVersionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
 
 /** What a download route hands over, whatever its own schema allows: bytes, a plain file name and a media type, so no header is made from anything else. */
@@ -40,6 +41,8 @@ export interface ExtensionMount {
   readonly caseSummarizer: CaseSummarizer;
   /** Signs a text (the Continue token); absent, a route that needs it refuses. */
   readonly signText?: ExtensionRequest['signText'];
+  /** `ExtensionRequest.revealValues` of one request; absent, no route that asks may show a value. */
+  readonly revealValuesFor?: (request: FastifyRequest) => ExtensionRequest['revealValues'];
   /** Counts the schema reads of a trace; absent, the extension counts none. */
   readonly schemaReadsFor?: ExtensionRequest['schemaReadsFor'];
   /** The person of a request as the store holds them now, for the work that outlives the request; absent, a person cannot change. */
@@ -194,6 +197,24 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             if (workPerson === undefined) return built;
             return currentGate(built, { person: workPerson, gateOf: (person) => gateOf(person, traceId, signal) });
           };
+          // what a reveal shows leaves only while the person may still reveal: their access is read again before every delivery, a stored answer's too
+          let showsValues = hasRevealPermit(principal);
+          const stillRevealing = async (): Promise<void> => {
+            if (!showsValues) return;
+            await workPerson?.().catch((error: unknown) => {
+              if (route.lostAccessReason !== undefined && error instanceof AppError && error.code === 'ACCESS_DENIED') throw new AppError('ACCESS_DENIED', { reason: route.lostAccessReason });
+              throw error;
+            });
+          };
+          const askForValues = mount.revealValuesFor?.(request);
+          const revealValues =
+            askForValues === undefined
+              ? undefined
+              : async (sourceId: string): Promise<boolean> => {
+                  const given = await askForValues(sourceId);
+                  showsValues ||= given;
+                  return given;
+                };
           const build = (): ExtensionRequest => {
             const chatInvestigations = mount.chatInvestigationsFor?.({ principal, traceId: request.id });
             const cursors = mount.cursorsFor?.({ principal });
@@ -211,6 +232,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               previewOn: live,
               traceId: request.id,
               ...(maskWasRaised(request) ? { maskRaised: true } : {}),
+              ...(revealValues === undefined ? {} : { revealValues }),
               audit: mount.audit,
               askClassifier: mount.askClassifier !== communityAskClassifier ? mount.askClassifier : (extension.askClassifier?.() ?? mount.askClassifier),
               caseSummarizer: mount.caseSummarizer !== communityCaseSummarizer ? mount.caseSummarizer : (extension.caseSummarizer?.() ?? mount.caseSummarizer),
@@ -281,8 +303,10 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             // a client that went while the answer was made gets nothing
             if (mount.signalOf?.(request).aborted === true) throw new RequestCancelled();
             const file = checked.data;
+            await stillRevealing();
             return replyOut.header('Content-Type', file.mediaType).header('Content-Disposition', `attachment; filename="${file.filename}"`).send(Buffer.from(file.bytes));
           }
+          await stillRevealing();
           return parsed.data;
           };
           if (route.stream !== undefined && live && wantsStream(request.headers.accept)) {
@@ -295,9 +319,14 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               writer.fail('QUERY_TIMEOUT');
               mount.abortOf?.(request);
             }, route.stream.maxMs);
+            const confirmed = showsValues ? confirmedStream(writer, stillRevealing, () => mount.abortOf?.(request)) : undefined;
             try {
-              writer.finish(await produce(writer.emit));
-            } catch (error) {
+              const answer = await produce(confirmed?.emit ?? writer.emit);
+              await confirmed?.settled();
+              writer.finish(answer);
+            } catch (thrown) {
+              // the parts already given go first; a refused delivery is the failure, whatever the stopped work then threw
+              const error = (await confirmed?.flushed()) ?? thrown;
               // before the first line the failure is the HTTP response of any request; after it, the last line of the stream
               if (!writer.started()) throw error;
               writer.fail(error instanceof AppError ? error.code : 'INTERNAL_ERROR', error instanceof AppError ? error.details : undefined);
@@ -341,6 +370,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             }
             throw error;
           });
+          await stillRevealing();
           if (answer.replayed) replyOut.header(IDEMPOTENT_REPLAY_HEADER, 'true');
           return replyOut.code(answer.statusCode).send(answer.body);
         },
@@ -349,7 +379,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
   }
 }
 
-const policyMasksOf = (policy: PolicyProvider, principal: Principal) => (): Promise<boolean> => masksByPolicy(policy, principal);
+const policyMasksOf = (policy: PolicyProvider, principal: Principal) => async (): Promise<boolean> => !hasRevealPermit(principal) && masksByPolicy(policy, principal);
 
 /** Whether the person may read a source now, by the rule a replay is checked by: the source is configured and the policy allows it. */
 function sourceReadableOf(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<boolean> {

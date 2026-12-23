@@ -14,7 +14,7 @@ import { FUZZ_ENTITIES, FUZZ_SOURCE, FUZZ_TIGHT_SOURCE, FUZZ_TWIN_SOURCE, fuzzMa
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { NO_DEGREE_VERDICTS } from '../source-test/usability.js';
 import { maskingPolicy } from '../testing/masking-policy.js';
-import { documentedOperations, READ_CASES, SENTINEL_PII, SENTINEL_VALUES, sentinelsIn, withSentinels } from '../testing/masking-sweep.js';
+import { documentedOperations, NO_VALUE, READ_CASES, SENTINEL_PII, SENTINEL_VALUES, sentinelsIn, withSentinels } from '../testing/masking-sweep.js';
 import { MASKED_ROUTES } from './floor.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
@@ -272,14 +272,7 @@ describe('the sweep can fail', () => {
   });
 });
 
-/** The operations this file does not drive, each with why: it returns no value of the source, or a named test proves its masking. */
-const NO_VALUE: Readonly<Record<string, readonly string[]>> = {
-  'health, sign-in and the account of a person': ['GET /healthz', 'GET /readyz', 'GET /v1/auth/sign-in', 'POST /v1/auth/logout', 'POST /v1/auth/oidc/login', 'GET /v1/auth/oidc/callback', 'GET /v1/auth/oidc/logout', 'POST /v1/auth/local/login', 'POST /v1/auth/local/mfa', 'POST /v1/auth/local/links/redeem', 'GET /v1/me', 'POST /v1/me/password', 'GET /v1/me/preferences', 'PUT /v1/me/preferences'],
-  'what is configured, from the mapping and the settings': ['GET /v1/ai/status', 'GET /v1/sources', 'GET /v1/sources/:id/profile', 'POST /v1/sources/:id/test', 'GET /v1/watchlists', 'GET /v1/lookup/destinations', 'GET /v1/evidence-packs/status', 'GET /v1/agent/plan'],
-  'a change of what the application keeps, answered with what the person sent or with nothing': ['PUT /v1/investigations/:id', 'DELETE /v1/investigations/:id', 'POST /v1/investigations/:id/restore', 'POST /v1/investigations/:id/status', 'PUT /v1/investigations/:id/draft', 'POST /v1/investigations/:id/views', 'PUT /v1/investigations/:id/views/:viewId', 'POST /v1/investigations/:id/views/:viewId/restore', 'POST /v1/investigations/:id/views/:viewId/delete', 'DELETE /v1/patterns/:id', 'POST /v1/patterns/:id/copy', 'POST /v1/lookup/deny', 'POST /v1/assistant/investigations/:id/thread/clear', 'POST /v1/agent/investigations/:id/runs/:runId/cancel'],
-  'a list of records by their names, counts and dates': ['GET /v1/evidence-packs', 'GET /v1/investigations/:id/evidence-packs', 'POST /v1/assistant/threads/lookup'],
-};
-
+/** The operations this file does not drive and that are not listed as returning no value, each with the test that proves its masking. */
 const PROVED_ELSEWHERE: Readonly<Record<string, readonly string[]>> = {
   'services/api/src/patterns/saved-pattern-masked.test.ts': ['GET /v1/patterns', 'PUT /v1/patterns/:id'],
   'services/api/src/lookup/send.test.ts': ['POST /v1/lookup/prepare', 'POST /v1/lookup/send'],

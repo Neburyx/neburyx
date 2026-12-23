@@ -47,6 +47,26 @@ function completed() {
 const heldText = (value: unknown): string => JSON.stringify(value, (_key, held: unknown) => (held instanceof Map ? [...held] : held));
 
 describe('the summary session while its panel is closed', () => {
+  it('is cleared by a lock of the source of its investigation while another source is shown, and by no lock of another', () => {
+    const { state, session, unbind } = bound();
+    const record = { title: 'T', caseRef: null, status: 'open' as const, readOnly: false, sourceState: 'available' as const, startingEntity: null, version: 1, save: { kind: 'unsaved' as const } };
+    const show = (id: string, sourceId: string) => {
+      state.bindSource(sourceId);
+      state.show({ id, sourceId, record, resultKeys: [], nodeRefs: [], edgeRefs: [] }, []);
+    };
+    state.setMaskRules(new Map(['source-a', 'source-b', 'source-c'].map((sourceId) => [sourceId, 'revealable'] as const)));
+    show('i-1', 'source-a');
+    state.setMask(false);
+    session.setState({ ...EMPTY_SUMMARY_SESSION, investigationId: 'i-1', draft: completed(), mask: false });
+    show('i-2', 'source-b');
+    state.lockMask('source-c');
+    expect(heldText(session.getState())).toContain(SENTINEL);
+    state.lockMask('source-a');
+    expect(heldText(session.getState())).not.toContain(SENTINEL);
+    expect(session.getState()).toMatchObject({ investigationId: 'i-1', mask: true, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: 'masking' } } });
+    unbind();
+  });
+
   it('is cleared when masking is turned on, with the note that masking cleared it, and stays cleared when masking is turned off before the panel opens again', () => {
     const { state, session, unbind } = bound();
     state.setMask(true);

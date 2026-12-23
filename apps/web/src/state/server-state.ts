@@ -19,8 +19,10 @@ export interface ServerStore {
   get(key: QueryKey): GraphResult | undefined;
   dropSource(sourceId: string): void;
   drop(keys: readonly QueryKey[]): void;
-  /** Drops every result read with the other masking setting. */
-  dropOtherMask(mask: boolean): void;
+  /** Drops every result read with another masking setting than its source now has. */
+  dropOtherMasks(maskFor: (sourceId: string) => boolean): void;
+  /** Keeps a source's masked values masked and no longer says that a policy did it. */
+  unmarkPolicy(sourceId: string): void;
 }
 
 export function createServerStore(): ServerStore {
@@ -46,10 +48,20 @@ export function createServerStore(): ServerStore {
       for (const text of dropped) masks.delete(text);
       if (kept.length !== store.getState().results.size) store.setState({ results: new Map(kept) });
     },
-    dropOtherMask(mask) {
-      const kept = [...store.getState().results].filter(([text]) => masks.get(text) === mask);
-      for (const text of [...masks.keys()]) if (masks.get(text) !== mask) masks.delete(text);
+    dropOtherMasks(maskFor) {
+      const kept = [...store.getState().results].filter(([text, result]) => masks.get(text) === maskFor(result.sourceId));
+      for (const text of [...masks.keys()]) if (!kept.some(([held]) => held === text)) masks.delete(text);
       if (kept.length !== store.getState().results.size) store.setState({ results: new Map(kept) });
+    },
+    unmarkPolicy(sourceId) {
+      let changed = false;
+      const unmarked = <T extends GraphNode | GraphEdge>(item: T): T => {
+        if (!item.properties.some((property) => property.maskedBy === 'policy')) return item;
+        changed = true;
+        return { ...item, properties: item.properties.map((property) => (property.maskedBy === 'policy' ? { ...property, maskedBy: 'request' as const } : property)) };
+      };
+      const results = new Map([...store.getState().results].map(([text, result]) => [text, result.sourceId === sourceId ? { ...result, nodes: result.nodes.map(unmarked), edges: result.edges.map(unmarked) } : result]));
+      if (changed) store.setState({ results });
     },
   };
 }

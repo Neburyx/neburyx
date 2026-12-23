@@ -6,7 +6,7 @@ import { edgeKey, elementKey, queryKeyText, type QueryKey } from './keys.js';
 import { deriveLoadedGraph, excludedKeys, filteredKeys, neighborhoodOf, visibleGraph, withoutRelationshipTypes, type LoadedGraph } from './loaded-graph.js';
 import { createPresentationStore, type PresentationActions, type PresentationSnapshot, type Viewport } from './presentation-state.js';
 import { createServerStore, type GraphResult, type ServerState } from './server-state.js';
-import { createStore, readable, type ReadableStore } from './store.js';
+import { createStore, derived, readable, type ReadableStore } from './store.js';
 import { conditionKey, propertyFilteredKeys, type ConditionOn, type PropertyCondition } from './property-filter.js';
 import { filteredRelationshipsOf } from './filtered-relationships.js';
 import { timeFilteredOf } from './time-window.js';
@@ -14,31 +14,62 @@ import { timeFilteredOf } from './time-window.js';
 /** `current`: the investigation was already the one shown; `resumed`: it came back as it was left in this session; `fresh`: nothing was held of it. */
 export type Activation = 'current' | 'resumed' | 'fresh';
 
+/** What a policy says of a source it masks: masking is held on there, or the person may turn it off for this page. */
+export type MaskRule = 'locked' | 'revealable';
+
+interface MaskReadResult {
+  readonly key: QueryKey;
+  readonly result: GraphResult;
+  readonly nodeRefs: readonly ElementRef[];
+  readonly edgeRefs: readonly EdgeRef[];
+}
+
 export interface ClientState {
   readonly server: ReadableStore<ServerState> & { get(key: QueryKey): GraphResult | undefined };
   readonly investigation: ReadableStore<InvestigationState>;
   /** Hiding goes through `hide` of the state, which also takes the relationships of the hidden entities out of the selection. */
   readonly presentation: Omit<PresentationActions, 'hide' | 'focusOn' | 'setEntityTypeOff' | 'setRelationshipTypeOff' | 'setTimeWindow' | 'setPropertyCondition' | 'clearPersonalConditions'>;
   readonly jobs: ReadableStore<JobState>;
-  /** Whether the session asks for the personal-data fields to be masked; every read of the session carries it. */
+  /** Whether the personal-data fields of the source shown are asked to be masked; every read of that source carries it. */
   readonly mask: ReadableStore<boolean>;
-  /** Changes the setting. Everything read with the other setting is dropped at once: the results, and the investigations set aside; the investigation shown keeps its references and holds no result until `finishMaskRead`. */
+  /** The same for a source that need not be the one shown. */
+  maskFor(sourceId: string | null): boolean;
+  /**
+   * Changes the setting of the source shown: of that source alone where a policy masks it, and otherwise of every source no policy masks. Everything read with another setting than its source now has is dropped at once:
+   * the results, and the investigations set aside; the investigation shown keeps its references and holds no result until `finishMaskRead`.
+   */
   setMask(mask: boolean): void;
-  /** Whether a policy holds masking on: once it does, the setting cannot be turned off. */
+  /** The marker of the turn of the switch by which the person turned masking off on a source a policy masks; nothing where they did not. */
+  revealOf(sourceId: string | null): string | undefined;
+  /** The source of an investigation the session has shown, also after what it held of it was dropped. */
+  sourceOfInvestigation(id: string): string | undefined;
+  /** Whether a policy holds masking on for the source shown. */
   readonly maskLocked: ReadableStore<boolean>;
-  /** Holds masking on; the caller turns it on first. */
-  lockMask(): void;
+  /** Holds masking on for a source, until the person's record says it may be turned off there. */
+  lockMask(sourceId: string): void;
+  /** What the person's record says of the sources a policy masks, and which sources it names at all: one with a rule that it no longer names is lost to the person. */
+  setMaskRules(rules: ReadonlyMap<string, MaskRule>, listed?: ReadonlySet<string>): void;
+  maskRuleOf(sourceId: string | null): MaskRule | undefined;
+  /** Moves when the setting of a source changes, by the person or by a policy, and not when another source is shown. */
+  readonly maskSettings: ReadableStore<number>;
+  /** Moves when an answer puts a lock on a source that had none, so that the person's record is read again. */
+  readonly answerLocks: ReadableStore<number>;
   /** Whether a change of the masking setting dropped the results of the investigation shown and they are not read again yet; its draft is not written meanwhile. */
   readonly rereading: ReadableStore<boolean>;
   /** Stores the items read again with the current setting as the results of the investigation shown, keeping its positions, pins and selection, and ends `rereading`. Refused with `MASK_CHANGED` for a result read with the other setting. */
-  finishMaskRead(loaded: { readonly key: QueryKey; readonly result: GraphResult; readonly nodeRefs: readonly ElementRef[]; readonly edgeRefs: readonly EdgeRef[] }): void;
+  finishMaskRead(loaded: MaskReadResult): void;
+  /**
+   * Turns masking off for the source shown with what was read ahead under `marker`, in one step, so nothing shown is taken down before its values are there.
+   * Refused with `MASK_CHANGED` where the source may not be revealed.
+   */
+  finishReveal(marker: string, loaded: MaskReadResult): void;
   bindSource(sourceId: string): void;
   /** Returns to no source bound, but only when nothing is shown: no investigation and no loaded entity or relationship. It drops the source's results as `bindSource` does unless an investigation that is set aside still holds the source. */
   unbindSource(): void;
-  /** Whether the session holds the investigation as read for this mask, as the one shown or as one set aside. */
-  holds(id: string, mask: boolean): boolean;
-  /** Brings back an investigation the session holds as read for this mask, as it was left; the one shown is set aside whole. Nothing is read: results are kept, not dropped. Undefined when the session holds no such investigation, or holds it read for the other mask. */
-  resume(id: string, mask: boolean): Exclude<Activation, 'fresh'> | undefined;
+  /** Whether the session holds the investigation as read with the setting its source has, as the one shown or as one set aside. */
+  holds(id: string): boolean;
+  /** Brings back an investigation the session holds as read with the setting its source has, as it was left; the one shown is set aside whole. Nothing is read: results are kept, not dropped. Undefined when the session holds no such investigation, or holds it read for the other mask. */
+  resume(id: string): Exclude<Activation, 'fresh'> | undefined;
   /** Shows an investigation that is already read, all at once: the one shown is set aside, the result is stored under its key, and the investigation, its source and its graph change together. An investigation the session holds that was read for the same mask is shown as it was left and `loaded` is ignored; one read for the other mask is replaced. */
   show(loaded: LoadedInvestigation, results: readonly { readonly key: QueryKey; readonly result: GraphResult }[]): Activation;
   /** Shows a graph that is already read and belongs to no investigation: the one shown is set aside, and this one is dropped when another takes its place. */
@@ -80,12 +111,36 @@ interface SetAside {
 
 export function createClientState(): ClientState {
   const server = createServerStore();
-  const mask = createStore(false);
-  const maskLocked = createStore(false);
+  const investigation = createInvestigationStore();
+  /** The setting of the sources no policy masks. */
+  let chosen = false;
+  /** The sources a policy masks on which the person turned masking off, each with the marker of that turn. */
+  const revealed = new Map<string, string>();
+  let rules: ReadonlyMap<string, MaskRule> = new Map();
+  // a lock an answer put on, until a record says the same
+  const unagreed = new Set<string>();
+  // a record lifted such a lock and none has agreed with an answer since
+  const disputed = new Set<string>();
+  /** Sources an answer locked while disputed: they stay locked until a record agrees, or the record and the answers would lift and lock by turns, reading the view each time. */
+  const keptLocked = new Set<string>();
+  const maskFor = (sourceId: string | null): boolean => {
+    if (sourceId === null) return rules.size > 0 || chosen;
+    const rule = rules.get(sourceId);
+    return rule === undefined ? chosen : rule === 'locked' || !revealed.has(sourceId);
+  };
+  const shownSource = (): string | null => investigation.view.getState().sourceId;
+  const maskSettings = createStore(0);
+  const answerLocks = createStore(0);
+  const mask = derived(() => maskFor(shownSource()), [investigation.view, maskSettings]);
+  const maskLocked = derived(() => {
+    const sourceId = shownSource();
+    return sourceId !== null && rules.get(sourceId) === 'locked';
+  }, [investigation.view, maskSettings]);
   const rereading = createStore(false);
   const refuseOtherMask = (keys: readonly QueryKey[]): void => {
-    if (!readFor(keys, mask.getState())) throw new StateError('MASK_CHANGED');
+    if (keys.some((key) => key.mask !== maskFor(key.sourceId))) throw new StateError('MASK_CHANGED');
   };
+  const current = (held: InvestigationState): boolean => readFor(held.resultKeys, maskFor(held.sourceId));
   const setAside = new Map<string, SetAside>();
   // a workspace of no investigation is never set aside, so what only it held goes once something has taken its place
   const discardUnsaved = (left: InvestigationState): void => {
@@ -94,7 +149,12 @@ export function createClientState(): ClientState {
     const kept = new Set(held.flatMap((entry) => entry.resultKeys).map(queryKeyText));
     server.drop(left.resultKeys.filter((key) => !kept.has(queryKeyText(key))));
   };
-  const investigation = createInvestigationStore();
+  // IDs only, so it is kept when what was read of an investigation is dropped
+  const sourceByInvestigation = new Map<string, string>();
+  investigation.view.subscribe(() => {
+    const { id, sourceId } = investigation.view.getState();
+    if (id !== null && sourceId !== null) sourceByInvestigation.set(id, sourceId);
+  });
   const nodeKeySets = new WeakMap<InvestigationState, ReadonlySet<string>>();
   const edgeKeySets = new WeakMap<InvestigationState, ReadonlySet<string>>();
   const nodeKeys = (): ReadonlySet<string> => {
@@ -114,35 +174,91 @@ export function createClientState(): ClientState {
     isElement: (key) => nodeKeys().has(key) || edgeKeys().has(key),
   });
   const { view, setTool, setOpenTool, setOpenMenu, select, setLayout, setLayoutDirection, setPhysics, applyLayout, setPosition, setPositions, pin, unpin, setPanelSize, clearPanelSize, setPanelCollapsed, clearPanelCollapsed, setLegendOpen, setTableOpen, setTableTab, setTableColumnsOpen, setTableColumn, setTableDensity, setTableDrill, setTableSort, setTableNarrowing, setTableGrouping, setTableGroupFolded, setSearchOpen, setSearchTab, requestSearch, setSheetOpen, setSupernodePanel, setSceneItems, setStandIns, walkTo, endWalk, forgetFocused, announceMove, setViewport, showAllHidden, showHidden, setGroupOpen, setGroups, toggleGroup, setGroupsCollapsed, leaveFocus, setMappedTypes, resetTypeFilter, setFiltersOpen, setPatternsOpen, setPathsOpen, fitAround, requestPaths, clearPathsHandover, requestPathsFocus, clearPathsFocus, setAskOpen, setAssistantOpen, setSummaryOpen, setAgentOpen, openScreening, closeScreening, openSummaryNotes, setSummaryNotesOnly, setPatternsPreset, setPatternsSaved, setPatternsBuiltIn } = presentation;
+  /** Applies a change of the settings and drops what was read with another setting than its source then has. */
+  const change = (apply: () => void): void => {
+    const before = mask.getState();
+    apply();
+    const now = mask.getState();
+    const shown = investigation.view.getState();
+    if (now !== before) rereading.setState(shown.nodeRefs.length > 0 || shown.edgeRefs.length > 0);
+    server.dropOtherMasks(maskFor);
+    for (const [id, held] of setAside) if (!current(held.investigation)) setAside.delete(id);
+    maskSettings.setState(maskSettings.getState() + 1);
+    if (now && !before) presentation.clearPersonalConditions();
+  };
+  const storeMaskRead = ({ key, result, nodeRefs, edgeRefs }: MaskReadResult): void => {
+    refuseOtherMask([key]);
+    const bound = investigation.view.getState().sourceId;
+    if (bound === null) throw new StateError('NO_SOURCE_BOUND');
+    if (key.sourceId !== bound || result.sourceId !== bound) throw new StateError('SOURCE_MISMATCH');
+    server.put(key, result);
+    investigation.setLoaded([key], nodeRefs, edgeRefs);
+    presentation.prune();
+    rereading.setState(false);
+  };
   return {
     server: { ...server.view, get: server.get },
     investigation: investigation.view,
     presentation: { view, setTool, setOpenTool, setOpenMenu, select, setLayout, setLayoutDirection, setPhysics, applyLayout, setPosition, setPositions, pin, unpin, setPanelSize, clearPanelSize, setPanelCollapsed, clearPanelCollapsed, setLegendOpen, setTableOpen, setTableTab, setTableColumnsOpen, setTableColumn, setTableDensity, setTableDrill, setTableSort, setTableNarrowing, setTableGrouping, setTableGroupFolded, setSearchOpen, setSearchTab, requestSearch, setSheetOpen, setSupernodePanel, setSceneItems, setStandIns, walkTo, endWalk, forgetFocused, announceMove, setViewport, showAllHidden, showHidden, setGroupOpen, setGroups, toggleGroup, setGroupsCollapsed, leaveFocus, setMappedTypes, resetTypeFilter, setFiltersOpen, setPatternsOpen, setPathsOpen, fitAround, requestPaths, clearPathsHandover, requestPathsFocus, clearPathsFocus, setAskOpen, setAssistantOpen, setSummaryOpen, setAgentOpen, openScreening, closeScreening, openSummaryNotes, setSummaryNotesOnly, setPatternsPreset, setPatternsSaved, setPatternsBuiltIn },
     jobs: createJobStore(),
-    mask: readable(mask),
+    mask,
+    maskFor,
+    revealOf: (sourceId) => (sourceId === null ? undefined : revealed.get(sourceId)),
+    sourceOfInvestigation: (id) => sourceByInvestigation.get(id),
     rereading: readable(rereading),
-    maskLocked: readable(maskLocked),
-    lockMask() {
-      maskLocked.setState(true);
+    maskLocked,
+    maskSettings: readable(maskSettings),
+    answerLocks: readable(answerLocks),
+    lockMask(sourceId) {
+      if (rules.get(sourceId) === 'locked') return;
+      if (disputed.has(sourceId)) keptLocked.add(sourceId);
+      else unagreed.add(sourceId);
+      change(() => {
+        rules = new Map(rules).set(sourceId, 'locked');
+        revealed.delete(sourceId);
+      });
+      answerLocks.setState(answerLocks.getState() + 1);
+    },
+    setMaskRules(read, listed) {
+      // a source that had a rule and is no longer named is lost to the person: it is held masked, which drops what was read without the mask
+      const gone = listed === undefined ? [] : [...rules.keys()].filter((sourceId) => !listed.has(sourceId));
+      for (const sourceId of [...gone, ...[...read].flatMap(([sourceId, rule]) => (rule === 'locked' ? [sourceId] : []))]) for (const held of [unagreed, disputed, keptLocked]) held.delete(sourceId);
+      const next = new Map<string, MaskRule>([...read, ...[...gone, ...keptLocked].map((sourceId) => [sourceId, 'locked'] as const)]);
+      if (next.size === rules.size && [...next].every(([sourceId, rule]) => rules.get(sourceId) === rule)) return;
+      const lifted = [...rules].flatMap(([sourceId, rule]) => (rule === 'locked' && next.get(sourceId) !== 'locked' ? [sourceId] : []));
+      for (const sourceId of lifted) if (unagreed.delete(sourceId)) disputed.add(sourceId);
+      change(() => {
+        rules = new Map(next);
+        for (const sourceId of revealed.keys()) if (next.get(sourceId) !== 'revealable') revealed.delete(sourceId);
+        for (const sourceId of lifted) server.unmarkPolicy(sourceId);
+      });
     },
     setMask(next) {
-      if (mask.getState() === next || (!next && maskLocked.getState())) return;
-      const shown = investigation.view.getState();
-      rereading.setState(shown.nodeRefs.length > 0 || shown.edgeRefs.length > 0);
-      server.dropOtherMask(next);
-      for (const [id, held] of setAside) if (!readFor(held.investigation.resultKeys, next)) setAside.delete(id);
-      mask.setState(next);
-      if (next) presentation.clearPersonalConditions();
+      const sourceId = shownSource();
+      if (maskFor(sourceId) === next) return;
+      const rule = sourceId === null ? undefined : rules.get(sourceId);
+      if (rule === 'locked' || (sourceId === null && rules.size > 0)) return;
+      change(() => {
+        if (sourceId === null || rule === undefined) chosen = next;
+        else if (next) revealed.delete(sourceId);
+        else revealed.set(sourceId, crypto.randomUUID());
+      });
     },
-    finishMaskRead({ key, result, nodeRefs, edgeRefs }) {
-      refuseOtherMask([key]);
-      const bound = investigation.view.getState().sourceId;
-      if (bound === null) throw new StateError('NO_SOURCE_BOUND');
-      if (key.sourceId !== bound || result.sourceId !== bound) throw new StateError('SOURCE_MISMATCH');
-      server.put(key, result);
-      investigation.setLoaded([key], nodeRefs, edgeRefs);
-      presentation.prune();
-      rereading.setState(false);
+    maskRuleOf: (sourceId) => (sourceId === null ? undefined : rules.get(sourceId)),
+    finishMaskRead: storeMaskRead,
+    finishReveal(marker, loaded) {
+      const sourceId = shownSource();
+      if (sourceId === null || rules.get(sourceId) !== 'revealable') throw new StateError('MASK_CHANGED');
+      revealed.set(sourceId, marker);
+      try {
+        storeMaskRead(loaded);
+      } catch (error) {
+        revealed.delete(sourceId);
+        throw error;
+      }
+      server.dropOtherMasks(maskFor);
+      for (const [id, held] of setAside) if (!current(held.investigation)) setAside.delete(id);
+      maskSettings.setState(maskSettings.getState() + 1);
     },
     bindSource(sourceId) {
       const previous = investigation.view.getState().sourceId;
@@ -172,17 +288,17 @@ export function createClientState(): ClientState {
       investigation.restore({ id: null, sourceId: null, record: null, resultKeys: [], nodeRefs: [], edgeRefs: [] });
       rereading.setState(false);
     },
-    holds(id, mask) {
+    holds(id) {
       const shown = investigation.view.getState();
-      if (shown.id === id) return readFor(shown.resultKeys, mask);
+      if (shown.id === id) return current(shown);
       const held = setAside.get(id);
-      return held !== undefined && readFor(held.investigation.resultKeys, mask);
+      return held !== undefined && current(held.investigation);
     },
-    resume(id, mask) {
+    resume(id) {
       const shown = investigation.view.getState();
-      if (shown.id === id) return readFor(shown.resultKeys, mask) ? 'current' : undefined;
+      if (shown.id === id) return current(shown) ? 'current' : undefined;
       const held = setAside.get(id);
-      if (held === undefined || !readFor(held.investigation.resultKeys, mask)) return undefined;
+      if (held === undefined || !current(held.investigation)) return undefined;
       if (shown.id !== null && !rereading.getState()) setAside.set(shown.id, { investigation: shown, presentation: presentation.snapshot() });
       setAside.delete(id);
       investigation.restore(held.investigation);

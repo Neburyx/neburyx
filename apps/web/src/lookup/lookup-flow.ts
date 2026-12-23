@@ -17,10 +17,12 @@ export type PanelOutcome =
   | { readonly kind: 'answer'; readonly answer: LookupSendResponse }
   | { readonly kind: 'cancelled-unknown' }
   | { readonly kind: 'unconfirmed' }
+  | { readonly kind: 'withheld'; readonly dispatched: LookupSendResponse['dispatched'] }
   | { readonly kind: 'no-answer' };
 
 export interface PanelState {
-  readonly subject: string;
+  /** The title of what was looked up; left out of a result the person may no longer see. */
+  readonly subject?: string;
   readonly destination: { readonly id: string; readonly label: string; readonly host: string };
   readonly confirmedAt: string;
   readonly parameterNames: readonly string[];
@@ -50,6 +52,7 @@ export function sendFailure(failure: ApiFailure, approvalMinutes: number): { rea
     return failure.details.dispatched === 'yes' ? { panel: { kind: 'unconfirmed' } } : { panel: { kind: 'no-answer' } };
   }
   const reason = reasonOf(failure);
+  if (reason === 'lookup-result-withheld') return { panel: { kind: 'withheld', dispatched: (isServerFailure(failure) ? failure.details?.dispatched : undefined) ?? 'unknown' } };
   if (reason === 'lookup-approval-expired') return { step: { kind: 'expired', minutes: (isServerFailure(failure) ? failure.details?.approvalMinutes : undefined) ?? approvalMinutes } };
   if (reason === 'lookup-approval-used') return { step: { kind: 'used' } };
   if (reason === 'lookup-changed' || reason === 'source-changed' || reason === 'investigation-read-only') return { step: { kind: 'changed' } };

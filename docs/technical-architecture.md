@@ -2660,7 +2660,7 @@ All are 503 with `details.reason`, and `details.retryAfterMs` when the wait is k
 | Code | Reasons (each has its own fixed sentence in `error-table.ts`, except `RATE_LIMITED` `busy`, `locked` and `throttled`, which answer the generic sentence) |
 |---|---|
 | `CONFLICT` (17) | `status-change-not-allowed`, `investigation-read-only` (adds `details.status`), `source-changed` (adds `details.sourceState`: `repointed` or `removed`), `pattern-name-taken`, `pattern-changed`, `pattern-unavailable`, `lookup-running` (retryable), `lookup-approval-expired` (adds `approvalMinutes`), `lookup-approval-used`, `lookup-changed`, `run-in-progress` (adds `runId`), `record-no-longer-valid`, `run-not-ended` (retryable), `already-saved` (adds `savedListId`, `savedAt`), `pack-id-taken` (retryable), `pack-binding-changed`, `read-access-changed` (retryable) |
-| `ACCESS_DENIED` (7) | `access-changed`, `export-source-changed`, `ai-off`, `summary-refused`, `export-not-allowed`, `pack-access-changed`, `pack-source-changed` |
+| `ACCESS_DENIED` (9) | `access-changed`, `export-source-changed`, `ai-off`, `role-not-allowed`, `summary-refused`, `export-not-allowed`, `pack-access-changed`, `pack-source-changed`, `lookup-result-withheld` |
 | `QUERY_BUDGET_EXCEEDED` (1) | `ranked-read-too-costly`, with `details.offer`: `narrow-relationship-types` or `unranked-expand`. A page size above a maximum answers this code with `details.maxPage` and no reason. Path reads add `maxHops` and `pathResultsCap`. |
 | `ASK_UNSUPPORTED` (1) | `not-in-this-edition` (the name is historical: it means the extension code is not loaded in this process) |
 | `EVIDENCE_UNAVAILABLE` (4) | `not-in-this-edition`, `not-configured`, `key-not-configured`, `store-not-configured` |

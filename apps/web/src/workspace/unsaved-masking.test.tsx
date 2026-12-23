@@ -17,7 +17,7 @@ async function workspace(masked: 'read' | 'fails') {
     readRefs: async () => (masked === 'read' ? { ok: true, value: { nodes: [MASKED], edges: [], missing: { entities: [], edges: [] } } } : { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }),
   });
   const state = createClientState();
-  await openEntity(client, state, { sourceId: 'source-a', entity: PLAIN.ref }, { principalId: 'principal-1', mask: false, viewOnly: true });
+  await openEntity(client, state, { sourceId: 'source-a', entity: PLAIN.ref }, { principalId: 'principal-1', viewOnly: true });
   renderApp('/explore', client, state);
   expect(await screen.findByRole('heading', { level: 1, name: 'Ada Example' })).toBeDefined();
   act(() => maskSwitchOf(state, client).turn(true));
@@ -44,7 +44,7 @@ describe('an entity with no display title', () => {
     const blank = { ...nodeOf('source-a', 'kind-a', 'k1:opaque-reference'), display: { title: '', type: 'kind-a' } };
     const { client } = knowing([], { getMe: async () => ({ ok: true, value: me({ capabilities: ['explore'] }) }), getSources: async () => ({ ok: true, value: { items: [source('source-a')], nextCursor: null } }), lookupEntity: async () => ({ ok: true, value: blank }) });
     const state = createClientState();
-    await openEntity(client, state, { sourceId: 'source-a', entity: blank.ref }, { principalId: 'principal-1', mask: false, viewOnly: true });
+    await openEntity(client, state, { sourceId: 'source-a', entity: blank.ref }, { principalId: 'principal-1', viewOnly: true });
     renderApp('/explore', client, state);
     const heading = await screen.findByRole('heading', { level: 1 });
     expect(heading.textContent).not.toContain('opaque-reference');

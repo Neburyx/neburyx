@@ -43,7 +43,7 @@ export function registerLookupMenu(registry: MenuRegistry, store: LookupStore, c
         // the menu has given the focus back to its trigger by now, so the trigger is read here
         const returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         if (destinationsFor(store.destinations.getState(), ref.entityType).length === 0) return;
-        store.open({ investigationId, ref: { entityType: ref.entityType, stableId: ref.stableId }, mask, subject: { title, kind }, returnTo });
+        store.open({ investigationId, sourceId: ref.sourceId, ref: { entityType: ref.entityType, stableId: ref.stableId }, mask, subject: { title, kind }, returnTo });
       });
     },
   });

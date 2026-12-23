@@ -249,7 +249,7 @@ export async function startOn(backing: Backing, options: { readonly delayMs?: nu
   const hubNodeOfWeb: GraphNode = { ...node(SOURCE_ID, backing.hub.stableId), ref: backing.hub, display: { title: backing.hub.stableId, type: backing.hub.entityType } };
   const leaf: GraphNode = { ...node(SOURCE_ID, 'L-0'), ref: ref(SOURCE_ID, 'leaf', 'L-0'), display: { title: 'L-0', type: 'leaf' } };
   const loaded = { nodes: [hubNodeOfWeb, leaf], edges: [edge(SOURCE_ID, 'r0', backing.hub.stableId, 'L-0')] };
-  const opened = await openEntity(client, state, { sourceId: SOURCE_ID, entity: backing.hub }, { principalId: 'person-1', mask: false });
+  const opened = await openEntity(client, state, { sourceId: SOURCE_ID, entity: backing.hub }, { principalId: 'person-1' });
   if (opened.kind !== 'shown') throw new Error(`the rig could not open its investigation: ${opened.kind}`);
   const held = state.investigation.getState();
   const extra = key(SOURCE_ID, 'seed-2');

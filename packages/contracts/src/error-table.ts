@@ -56,6 +56,7 @@ export const ACCESS_DENIED_ENTRIES: Readonly<Record<AccessDeniedReason, Omit<Err
   'role-not-allowed': { message: 'AI features are not available to your role.', retryable: false },
   'pack-access-changed': { message: 'Your access changed since this pack was made, so it cannot be downloaded. Ask the person who runs this installation for access.', retryable: false },
   'pack-source-changed': { message: 'The source of this pack has changed since it was made, so it cannot be downloaded. Make a new pack from the investigation.', retryable: false },
+  'lookup-result-withheld': { message: 'The result of the lookup is not shown because your access changed while it ran.', retryable: false },
 };
 
 /** The sentence of each reason of `ASK_UNSUPPORTED`; an `ASK_UNSUPPORTED` with no reason keeps the entry of `ERROR_TABLE`. */

@@ -82,7 +82,7 @@ describe('the Export dialog', () => {
     expect(createExport).toHaveBeenCalledTimes(1);
     expect(requests[0]).toMatchObject({ id: ID, body: { kind: 'view', format: 'json', entities: [{ sourceId: 'demo', entityType: 'type-a', stableId: 'A' }], edges: [], aggregates: [], derived: [] } });
     expect(requests[0]?.key).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
-    expect(downloadExport).toHaveBeenCalledWith(RECORD.id);
+    expect(downloadExport).toHaveBeenCalledWith(RECORD.id, undefined, 'demo');
     expect(saved.map((file) => file.filename)).toEqual([RECORD.filename]);
     expect(screen.getByRole('status', { name: '' })).toBeTruthy();
     expect(screen.getAllByRole('status').some((element) => element.textContent === 'Export downloaded.')).toBe(true);
@@ -243,6 +243,14 @@ describe('the Mask critical fields button', () => {
     expect(box.getByRole('button', { name: 'Download JSON' })).toBeTruthy();
   });
 
+  it('does not say that policy-masked fields stay masked while a reveal is on, as the file then holds their values', async () => {
+    const state = shownState('open');
+    state.setMaskRules(new Map([['demo', 'revealable']]));
+    state.setMask(false);
+    await openedWith({ state, profile: piiProfile(['holder']) });
+    expect(within(dialog()).getByText(/^Hides fields marked pii in neburyx\.yaml/).textContent).not.toContain('policy masks');
+  });
+
   it.each([['json', 'JSON'], ['csv', 'CSV']] as const)('turns on with Space, says how many fields the mapping marks pii, and sends mask true for %s', async (format, name) => {
     const requests: ExportRequest[] = [];
     const { user } = await openedWith({ profile: piiProfile(['holder', 'phone']), overrides: { createExport: (_id: string, body: ExportRequest) => (requests.push(body), ok(RECORD)), downloadExport: () => ok(FILE) } });
@@ -293,7 +301,7 @@ describe('the Mask critical fields button', () => {
   it('says in the policy lock how many fields are masked, in the choice and in the file preview, once the policy holds masking on', async () => {
     const state = shownState('open');
     state.setMask(true);
-    state.lockMask();
+    state.lockMask('demo');
     const masked = (key: string) => ({ ...property(key, '•••', 'name', true), maskedBy: 'policy' as const });
     vi.spyOn(state, 'visibleGraph').mockReturnValue({ ...state.visibleGraph(), nodes: [{ ...node('a', 'n1'), properties: [masked('holder'), masked('phone'), property('status', 'open')] }] });
     await openedWith({ state, profile: piiProfile(['holder', 'phone', 'contactNote']) });

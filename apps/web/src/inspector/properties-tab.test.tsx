@@ -262,6 +262,118 @@ describe('the masking switch in the Properties tab', () => {
   const theSwitch = () => screen.getByRole('switch', { name: 'Mask sensitive values' });
   const viewer = me({ principal: { ...me().principal, role: 'viewer' }, capabilities: ['explore'] });
 
+  const governed = me({ sources: [{ sourceId: 'a', viewSensitive: true, maskedByPolicy: true, canReveal: true, synthetic: true }] });
+
+  it('offers nothing that would unmask a source a policy masks while the record is read again', async () => {
+    let reading = false;
+    const reads: Read[] = [];
+    const state = createClientState();
+    state.setMaskRules(new Map([['a', 'revealable']]));
+    const rig = inspectorRig({
+      state,
+      nodes: [entity('n1', [{ ...property('phone', '+1 ••••••45', 'phone', true), maskedBy: 'request' as const }])],
+      client: { getMe: () => (reading ? new Promise(() => undefined) : Promise.resolve({ ok: true, value: governed })), readRefs: (asked) => new Promise((resolve) => void reads.push({ request: asked, answer: resolve })) },
+    });
+    await act(async () => select(rig.state, 'n1'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Properties' }));
+    await waitFor(() => expect(theSwitch().getAttribute('aria-disabled')).toBeNull());
+    reading = true;
+    await act(async () => rig.shell.getState().reloadMe());
+    await waitFor(() => expect(theSwitch().getAttribute('aria-disabled')).toBe('true'));
+    fireEvent.click(theSwitch());
+    expect(rig.state.mask.getState()).toBe(true);
+  });
+
+  const source = { sourceId: 'a', viewSensitive: true, maskedByPolicy: true, canReveal: true, synthetic: true };
+  const GRANT_NOTE = 'You can show sensitive values because your grant allows it. Every reveal is recorded in the audit log.';
+  const OFFERS = /can show sensitive|grant allows|turning masking off/;
+
+  /** A person who may reveal the source, shown it masked, the tab open. */
+  async function openRevealable() {
+    const reads: Read[] = [];
+    const reveals: (string | undefined)[] = [];
+    const state = createClientState();
+    state.setMaskRules(new Map([['a', 'revealable']]));
+    const masked = { ...property('holder', 'J••• L•••', 'name', true), maskedBy: 'request' as const };
+    const rig = inspectorRig({ state, nodes: [entity('n1', [masked])], client: { getMe: async () => ({ ok: true, value: me({ sources: [source] }) }), readRefs: (asked, _signal, reveal) => (reveals.push(reveal), new Promise((resolve) => void reads.push({ request: asked, answer: resolve }))) } });
+    await act(async () => select(rig.state, 'n1'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Properties' }));
+    await waitFor(() => expect(theSwitch().getAttribute('aria-disabled')).toBeNull());
+    return { rig, reads, reveals, user: userEvent.setup() };
+  }
+  const shownNode = () => ({ ...entity('n1', [property('holder', 'Jordan Lee', 'name')]), display: { title: 'Jordan Lee', type: 'kind-a' } });
+
+  it('lets a grant holder turn masking off from the keyboard, says why it may, and shows the values only once the read answered', async () => {
+    const { reads, user } = await openRevealable();
+    expect(theSwitch()).toHaveProperty('checked', true);
+    expect(inInspector().getByText(GRANT_NOTE)).toBeTruthy();
+    theSwitch().focus();
+    await user.keyboard(' ');
+    expect(reads[0]?.request.mask).toBeUndefined();
+    expect(lines().join()).not.toContain('Jordan Lee');
+    expect(inInspector().queryByText('Off · your grant allows it')).toBeNull();
+    await answerRead(reads[0], [shownNode()]);
+    await waitFor(() => expect(lines()).toContain('holder|Jordan Lee'));
+    expect(theSwitch()).toHaveProperty('checked', false);
+    expect(theSwitch().closest('label')?.getAttribute('data-by-grant')).toBe('true');
+    expect(inInspector().getByText('Off · your grant allows it')).toBeTruthy();
+    expect(inInspector().getByText(GRANT_NOTE)).toBeTruthy();
+    expect(theSwitch().getAttribute('aria-describedby')).toBe('inspector-mask-caption inspector-mask-note');
+    expect(document.activeElement).toBe(theSwitch());
+  });
+
+  it('keeps the turn of a reveal through a failed read and Try again, and drops the values the moment masking is turned on', async () => {
+    const { rig, reads, reveals, user } = await openRevealable();
+    await user.click(theSwitch());
+    const [turn] = reveals;
+    expect(turn).toBeDefined();
+    await act(async () => reads[0]?.answer({ ok: false, failure: failure('RATE_LIMITED', true) }));
+    expect(inInspector().queryByText('Off · your grant allows it')).toBeNull();
+    // the masked view is still there
+    expect([theSwitch().getAttribute('aria-checked') ?? (theSwitch() as HTMLInputElement).checked, rig.state.loadedGraph().nodes.length, lines()]).toEqual([true, 1, ['holder|J••• L•••']]);
+    await user.click(inInspector().getByRole('button', { name: 'Try again' }));
+    expect(reveals[1]).toBe(turn);
+    // the view keeps what it is made of, so it is read again as it was
+    expect(reads[1]?.request.entities).toEqual(reads[0]?.request.entities);
+    expect(reads[1]?.request.entities?.length).toBe(1);
+    await answerRead(reads[1], [shownNode()]);
+    await waitFor(() => expect(lines()).toContain('holder|Jordan Lee'));
+    expect(rig.state.revealOf('a')).toBe(turn);
+
+    await user.click(theSwitch());
+    expect(rig.state.loadedGraph().nodes).toEqual([]);
+    expect(rig.state.revealOf('a')).toBeUndefined();
+    expect(reads[2]?.request.mask).toBe(true);
+  });
+
+  it.each([
+    ['a role without the grant', { ...source, viewSensitive: false, canReveal: false }, ['explore'] as const, /^Your role cannot view sensitive properties/],
+    ['an administrator without the grant of this source', { ...source, viewSensitive: false, canReveal: false }, ['explore', 'viewSensitive'] as const, /^You cannot view sensitive properties of this source/],
+    ['a holder of the grant who cannot turn masking off', { ...source, canReveal: false }, ['explore', 'viewSensitive'] as const, /^Your organization’s policy masks these fields\. You cannot turn this off\.$/],
+    ['an Investigator with the grant of this source who cannot turn masking off', { ...source, canReveal: false }, ['explore'] as const, /^Your organization’s policy masks these fields\. You cannot turn this off\.$/],
+  ])('says nothing of turning masking off to %s', async (_name, held, capabilities, note) => {
+    const state = createClientState();
+    state.setMaskRules(new Map([['a', 'locked']]));
+    const person = me({ capabilities: [...capabilities], sources: [held] });
+    inspectorRig({ state, nodes: [entity('n1', [property('holder', 'J••• L•••', 'name', true)])], client: { getMe: async () => ({ ok: true, value: person }) } });
+    await act(async () => select(state, 'n1'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Properties' }));
+    await waitFor(() => expect(inInspector().getByText(note)).toBeTruthy());
+    expect(theSwitch().getAttribute('aria-disabled')).toBe('true');
+    expect(inInspector().queryByText(OFFERS)).toBeNull();
+  });
+
+  it('does not put the refusal down to the role of an investigator who holds the grant of another source', async () => {
+    const state = createClientState();
+    state.setMaskRules(new Map([['a', 'locked']]));
+    const person = me({ capabilities: ['explore'], sources: [{ ...source, viewSensitive: false, canReveal: false }, { ...source, sourceId: 'b' }] });
+    inspectorRig({ state, nodes: [entity('n1', [property('holder', 'J••• L•••', 'name', true)])], client: { getMe: async () => ({ ok: true, value: person }) } });
+    await act(async () => select(state, 'n1'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Properties' }));
+    await waitFor(() => expect(inInspector().getByText(/^You cannot view sensitive properties of this source/)).toBeTruthy());
+    expect(inInspector().getByText('Locked by policy')).toBeTruthy();
+  });
+
   it('is not locked by a property masked by the request', async () => {
     const { rig, reads } = await openWith([{ ...property('phone', '+1 ••••••45', 'phone', true), maskedBy: 'request' as const }]);
     expect(theSwitch().getAttribute('aria-disabled')).toBeNull();

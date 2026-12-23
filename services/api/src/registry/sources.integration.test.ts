@@ -292,8 +292,8 @@ describe('the sources endpoints on a started API', () => {
       for (const secret of ['graph.example.test', 'DEMO_USER', 'DEMO_PASSWORD', 'config_hash', 'secret_ref']) expect(response.body).not.toContain(secret);
       const me = (await result.app.inject({ method: 'GET', url: '/v1/me' })).json();
       expect(me.sources).toEqual([
-        { sourceId: 'alpha', viewSensitive: true, maskedByPolicy: false, synthetic: false },
-        { sourceId: 'beta', viewSensitive: true, maskedByPolicy: false, synthetic: true },
+        { sourceId: 'alpha', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: false },
+        { sourceId: 'beta', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true },
       ]);
     } finally {
       await stopApi(result);

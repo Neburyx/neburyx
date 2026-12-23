@@ -38,6 +38,12 @@ const segmentOf = (href: string): string => decodeURIComponent((href.split('?')[
 const REF = { sourceId: 'a', entityType: TYPE, stableId: 'n1' };
 
 describe('the addresses of the source links', () => {
+  it('says mask=false on a source the person revealed, unless the mask is asked for', () => {
+    const edge = { sourceId: 'a', type: 'OWNS', from: TYPE, to: TYPE, stableId: 'e/1' };
+    expect([entityLinkHref(REF, false, true), entityLinkHref(REF, true, true)]).toEqual([`${entityLinkHref(REF, false)}?mask=false`, entityLinkHref(REF, true)]);
+    expect([recordLinkHref(edge, 'R', false, true).endsWith('?record=R&mask=false'), recordLinkHref(edge, 'R', true, true).endsWith('?record=R&mask=true')]).toEqual([true, true]);
+  });
+
   it('names the app\'s own path with the reference in one segment, mask only when masked, and never an address of the source', () => {
     expect(entityLinkHref(REF, false)).toMatch(/^\/v1\/source-links\/[A-Za-z0-9_-]+$/);
     expect(parseSourceLinkSegment(segmentOf(entityLinkHref(REF, false)))).toEqual({ form: 'entity', ref: REF });

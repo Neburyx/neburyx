@@ -133,7 +133,7 @@ export function inspectorRig(options: RigOptions = {}) {
     </SelectionActionsProvider>
     </ApiClientProvider>
   ), profile ?? undefined);
-  return { state, panels, menus, shown, client, previewStore, derivedStore, entityReads, entityCalls, previews, derived, derivedCalls, edgeReads, edgeCalls, inspector: bound.inspector, evidence: evidenceBound?.evidence, compare: compareBound?.compare, actions, unbind: () => (compareBound?.unbind(), evidenceBound?.unbind(), bound.unbind(), unbindLegend()) };
+  return { state, shell, panels, menus, shown, client, previewStore, derivedStore, entityReads, entityCalls, previews, derived, derivedCalls, edgeReads, edgeCalls, inspector: bound.inspector, evidence: evidenceBound?.evidence, compare: compareBound?.compare, actions, unbind: () => (compareBound?.unbind(), evidenceBound?.unbind(), bound.unbind(), unbindLegend()) };
 }
 
 export const select = (state: ClientState, ...ids: string[]): void => void act(() => state.presentation.select(ids.map(keyOf)));

@@ -9,7 +9,7 @@ import { elementKey } from '../state/keys.js';
 import { openById } from './open-flow.js';
 import { INVESTIGATION_A, investigationOf, knowing, nodeOf } from './test-data.js';
 
-const CONTEXT = { principalId: 'principal-1', mask: false };
+const CONTEXT = { principalId: 'principal-1' };
 const investigation = investigationOf(INVESTIGATION_A, 'source-a', 'kind-a', 'A-1');
 const NO_FILTERS = { entityTypes: [], relTypes: [], time: null, properties: [] };
 const keyOf = (type: string, id: string) => elementKey({ sourceId: 'source-a', entityType: type, stableId: id });

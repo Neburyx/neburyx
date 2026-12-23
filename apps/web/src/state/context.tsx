@@ -27,6 +27,11 @@ export function useSessionMask(): boolean {
   return useStoreSelector(useClientState().mask, (mask) => mask);
 }
 
+/** A number that moves when the masking setting of a source changes, and not when another source is shown: what was started before the change is given up on it. */
+export function useMaskSettings(): number {
+  return useStoreSelector(useClientState().maskSettings, (count) => count);
+}
+
 export function useLoadedGraph(): LoadedGraph {
   const state = useClientState();
   const server = useStoreSelector(state.server, (current) => current);

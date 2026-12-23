@@ -62,4 +62,48 @@ describe('the Ask session while its panel is closed', () => {
     expect(screen.queryByRole('heading', { name: 'Answer ready' })).toBeNull();
     unbind();
   });
+
+  it('holds no answer of a reveal after the source was locked while another was shown, also once the person revealed it again', async () => {
+    const state = createClientState();
+    const record = { title: 'T', caseRef: null, status: 'open' as const, readOnly: false, sourceState: 'available' as const, startingEntity: null, version: 1, save: { kind: 'unsaved' as const } };
+    const show = (id: string, sourceId: string) => {
+      state.bindSource(sourceId);
+      state.show({ id, sourceId, record, resultKeys: [], nodeRefs: [], edgeRefs: [] }, []);
+    };
+    const revealable = new Map([['a', 'revealable'], ['b', 'revealable']] as const);
+    state.setMaskRules(revealable);
+    show('i-1', 'a');
+    state.setMask(false);
+    const panels = createPanelRegistryFor(state);
+    const register = vi.spyOn(panels, 'register');
+    const unbind = bindPanel(state, panels);
+    const client = fakeClient({ ask: async () => ({ ok: true, value: ANSWER }) });
+    const open = () => {
+      act(() => state.presentation.setAskOpen(true));
+      const Content = register.mock.calls.at(-1)?.[0].content;
+      return render(
+        <ApiClientProvider client={client}>
+          <ClientStateProvider state={state}>
+            <ToolsProvider registry={createToolRegistry()}>{Content === undefined ? null : <Content />}</ToolsProvider>
+          </ClientStateProvider>
+        </ApiClientProvider>,
+      );
+    };
+    const first = open();
+    await userEvent.type(screen.getByLabelText('Your question'), 'q{Enter}');
+    await screen.findByRole('heading', { name: 'Answer ready' });
+    first.unmount();
+    act(() => state.presentation.setAskOpen(false));
+
+    act(() => show('i-2', 'b'));
+    act(() => state.lockMask('a'));
+    act(() => state.setMaskRules(revealable));
+    act(() => show('i-1', 'a'));
+    act(() => state.setMask(false));
+    open();
+
+    expect(await screen.findByText(CLEARED, { selector: 'p.ask-note' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Answer ready' })).toBeNull();
+    unbind();
+  });
 });

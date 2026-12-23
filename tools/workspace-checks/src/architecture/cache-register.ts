@@ -16,6 +16,7 @@ const CACHE_REGISTER: Readonly<Record<string, string>> = {
   'services/api/src/graph/degree-cache.ts entries': `${VERSIONED}: the role and the version of the source are in the key, and a restricted type gives no key`,
   'services/api/src/gate/schema-read-reuse.ts memo': `${VERSIONED}: the version of the source is in the key`,
   'services/api/src/gate/source-view.ts views': `${VERSIONED}: the restriction of the decision is in the key, and a view holds the mapping only, nothing read`,
+  'services/api/src/masking/reveal-marks.ts marks': `${VERSIONED}: the version of the source is in the key, and a mark only spares a second event`,
   'ee/ask/src/assistant/screening-store.ts held': 'each result holds the version it was made under; refusing one made under another is not done yet',
 
   'services/api/src/gate/schema-read-tally.ts counters': `${INFRASTRUCTURE}: counts of schema reads by trace`,
@@ -37,6 +38,7 @@ const CACHE_REGISTER: Readonly<Record<string, string>> = {
   'services/api/src/identity/request-checks.ts transports': `${PER_CALL}: keyed by the request`,
   'services/api/src/identity/request-principal.ts resolved': `${PER_CALL}: keyed by the request`,
   'services/api/src/masking/floor.ts sent': `${PER_CALL}: keyed by the request`,
+  'services/api/src/masking/reveal-permit.ts permits': `${PER_CALL}: keyed by the person object made for one request`,
   'services/api/src/lookup/running.ts running': `${INFRASTRUCTURE}: the cancel of each lookup in progress`,
   'services/api/src/rate/request-limiter.ts windows': `${INFRASTRUCTURE}: request counts by person and source`,
   'services/api/src/seams/read-slots.ts sources': `${INFRASTRUCTURE}: reads in progress by source`,

@@ -73,3 +73,37 @@ export function createStreamWriter(request: FastifyRequest, reply: FastifyReply,
     fail,
   };
 }
+
+/**
+ * The writer of a stream whose every part, and whose answer, is sent only after `confirm`, in the order they were given; once it refuses, nothing more is sent.
+ * `settled` confirms once more and rejects with the refusal; `flushed` only waits, and answers the refusal there was.
+ */
+export function confirmedStream(writer: ReturnType<typeof createStreamWriter>, confirm: () => Promise<unknown>, onRefused: () => void): { readonly emit: (name: string, members: unknown) => void; readonly settled: () => Promise<void>; readonly flushed: () => Promise<unknown> } {
+  let tail: Promise<void> = Promise.resolve();
+  let refusal: { readonly error: unknown } | undefined;
+  const then = (send: () => void): void => {
+    tail = tail.then(async () => {
+      if (refusal !== undefined) return;
+      try {
+        await confirm();
+      } catch (error) {
+        refusal = { error };
+        onRefused();
+        return;
+      }
+      send();
+    });
+  };
+  return {
+    emit: (name, members) => then(() => writer.emit(name, members)),
+    settled: async () => {
+      then(() => undefined);
+      await tail;
+      if (refusal !== undefined) throw refusal.error;
+    },
+    flushed: async () => {
+      await tail;
+      return refusal?.error;
+    },
+  };
+}

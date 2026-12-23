@@ -18,7 +18,7 @@ async function listing(page: Page): Promise<{ first: string; grantSecond(granted
   const profile = sourceProfileSchema.parse(await (await page.request.get(`/v1/sources/${first.id}/profile`)).json());
   const listed = () => (both ? [first, { ...first, id: SECOND, alias: SECOND }] : [first]);
   await page.route((url) => url.pathname === '/v1/sources', (route) => route.fulfill({ json: { items: listed(), nextCursor: null } }));
-  await page.route((url) => url.pathname === '/v1/me', (route) => route.fulfill({ json: { ...me, sources: listed().map((source) => ({ sourceId: source.id, viewSensitive: true, maskedByPolicy: false, synthetic: source.synthetic })) } }));
+  await page.route((url) => url.pathname === '/v1/me', (route) => route.fulfill({ json: { ...me, sources: listed().map((source) => ({ sourceId: source.id, viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: source.synthetic })) } }));
   await page.route((url) => url.pathname === `/v1/sources/${SECOND}/profile`, (route) => route.fulfill({ json: { ...profile, sourceId: SECOND } }));
   return { first: first.alias, grantSecond: (granted) => void (both = granted) };
 }

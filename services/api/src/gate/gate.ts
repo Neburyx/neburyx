@@ -5,6 +5,7 @@ import { AdapterError } from '../sources/errors.js';
 import { COMMUNITY_POLICY_VERSION, type AuditDetail, type PolicyDecision } from '@neburyx/contracts';
 import { sourceDecisionOf } from '../identity/source-decision.js';
 import { restrictionKeyOf, restrictionOf, type Restriction } from '../mapping/narrow.js';
+import { isRevealPermitted } from '../masking/reveal-permit.js';
 import { personOfRead } from '../seams/work-person.js';
 import { readAuditOf, type AuditEvent, type ReadRole } from '../seams/seams.js';
 import { auditResultFor, FALLBACK_AUDIT_ACTION } from './audit.js';
@@ -80,6 +81,9 @@ async function resolveContext(deps: GateDeps, request: InternalRequest, system: 
   // a refused decision refuses the read at authorize; until then it is masked
   const policyMasks = decision !== undefined && (!decision.allowed || decision.maskSensitive);
   const restriction = restrictionFor(deps, request, system, decision);
+  // a person who may reveal is masked until they ask otherwise in so many words and the reveal is on record
+  const mayReveal = decision?.allowed === true && decision.mayReveal === true;
+  const revealed = mayReveal && request.mask === false && isRevealPermitted(principal, request.sourceId, decision.policyVersion);
   return {
     traceId: request.traceId,
     principal,
@@ -91,8 +95,8 @@ async function resolveContext(deps: GateDeps, request: InternalRequest, system: 
     ...(restriction === undefined ? {} : { restriction }),
     policyVersion: decision?.allowed === true ? decision.policyVersion : COMMUNITY_POLICY_VERSION,
     ...(deps.sourceIdentityHash === undefined ? {} : { sourceIdentityHash: deps.sourceIdentityHash(request.sourceId) }),
-    mask: policyMasks || (!system && request.mask === true),
-    maskedBy: policyMasks ? 'policy' : 'request',
+    mask: (policyMasks && !revealed) || (!system && request.mask === true),
+    maskedBy: policyMasks && !mayReveal ? 'policy' : 'request',
     ...(decision?.allowed === false ? { refused: true as const } : {}),
     model: deps.modelFor(request.sourceId, restriction),
     deadlineAt: deps.clock() + budgets.requestTimeoutMs,

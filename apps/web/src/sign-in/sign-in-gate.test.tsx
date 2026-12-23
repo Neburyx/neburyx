@@ -83,7 +83,7 @@ const providerPerson = me({ identityMode: 'sso', principal: { id: '0198c0de-0000
 describe('a person with a role and no source', () => {
   const none = (overrides: Parameters<typeof me>[0] = {}) => me({ identityMode: 'sso', principal: { id: '0198c0de-0000-7000-8000-00000000000b', displayName: 'Maya Chen', role: 'investigator' }, sources: [], ...overrides });
   const with_ = (answered: ReturnType<typeof me>, more: Partial<Parameters<typeof fakeClient>[0]> = {}) => fakeClient({ getMe: async () => ({ ok: true, value: answered }), openSignIn: ssoFacts, getSignInFacts: ssoFacts, ...more });
-  const readable = [{ sourceId: 'alpha', viewSensitive: true, maskedByPolicy: false, synthetic: true }];
+  const readable = [{ sourceId: 'alpha', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true }];
   const title = () => screen.findByRole('heading', { level: 1, name: 'Signed in · no source access' });
 
   it.each(['/', '/investigations', '/sources', '/demo/entity/widget/W-1', '/signin'])('sees at %s what happened, who they are and Sign out, and nothing of the application', async (address) => {

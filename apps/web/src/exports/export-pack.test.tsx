@@ -1,8 +1,8 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { EvidencePackCaptureRequest, EvidencePackCreated, EvidencePackStatus, EvidencePackSummary } from '@neburyx/contracts';
-import type { ApiFailure, ApiResult, DownloadedFile } from '../api/client.js';
+import { REVEAL_MARKER_HEADER, type EvidencePackCaptureRequest, type EvidencePackCreated, type EvidencePackStatus, type EvidencePackSummary } from '@neburyx/contracts';
+import { createApiClient, type ApiFailure, type ApiResult, type DownloadedFile } from '../api/client.js';
 import { ID } from '../lifecycle/harness.js';
 import { renderExport, shownState } from './harness.js';
 
@@ -17,15 +17,15 @@ const MAKE = 'Create evidence pack';
 
 const AVAILABLE = () => ok({ available: true as const });
 
-async function opened(overrides = {}) {
-  const rendered = renderExport(shownState('open'), { evidencePackStatus: AVAILABLE, ...overrides });
+async function opened(overrides = {}, state = shownState('open')) {
+  const rendered = renderExport(state, { evidencePackStatus: AVAILABLE, ...overrides });
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Export' }));
   return { ...rendered, user };
 }
 
-async function chosen(overrides = {}) {
-  const opening = await opened(overrides);
+async function chosen(overrides = {}, state = shownState('open')) {
+  const opening = await opened(overrides, state);
   await opening.user.click(within(dialog()).getByRole('radio', { name: 'Evidence pack' }));
   return opening;
 }
@@ -141,6 +141,14 @@ describe('what the dialog says before a pack is made', () => {
     expect(box.queryByText('Exports are partial views, not signed evidence.')).toBeNull();
     expect(box.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     expect(box.getByRole('button', { name: 'Create evidence pack' })).toBeTruthy();
+  });
+
+  it('does not say that policy-masked fields stay masked while a reveal is on, as the pack then holds their values', async () => {
+    const state = shownState('open');
+    state.setMaskRules(new Map([['demo', 'revealable']]));
+    state.setMask(false);
+    await chosen({}, state);
+    expect(within(dialog()).getByText('Hides fields marked pii in neburyx.yaml. A pack also lists what it could not capture, with the reason.')).toBeTruthy();
   });
 
   it('offers neither the AI summary nor the store option for a pack, and brings the export back when another format is chosen', async () => {
@@ -396,7 +404,7 @@ describe('the created state of the Evidence pack choice', () => {
     const evidencePackSummary = vi.fn(() => ok(summary({ absent: [{ kind: 'not-retrieved', count: exact(3) }, { kind: 'evidence-unavailable', count: exact(1) }] })));
     await made({ evidencePackSummary });
     await waitFor(() => expect(within(dialog()).getByText('It holds 10 entities and 13 relationships, both exact. 4 items are absent, each with its reason.')).toBeTruthy());
-    expect(evidencePackSummary).toHaveBeenCalledWith('pack-1');
+    expect(evidencePackSummary).toHaveBeenCalledWith('pack-1', undefined, 'demo');
   });
 
   it('says nothing is absent for a pack that holds the whole view', async () => {
@@ -457,11 +465,25 @@ const FILE: DownloadedFile = { blob: new Blob(['zip']), filename: 'evidence-pack
 const download = (name = 'Download pack') => within(dialog()).getByRole('button', { name }) as HTMLButtonElement;
 
 describe('downloading the created pack from the dialog', () => {
+  it('asks for the pack of a revealed source with the reveal, for its summary and for its file', async () => {
+    const sent: string[] = [];
+    const client = createApiClient(
+      (input, init) => {
+        sent.push(`${input} ${init?.headers?.[REVEAL_MARKER_HEADER] ?? 'not revealed'}`);
+        return Promise.resolve(new Response('{}', { status: 404 }));
+      },
+      { reveal: (source) => ('sourceId' in source && source.sourceId === 'demo' ? 'turn-1' : undefined) },
+    );
+    const { user } = await made({ evidencePackSummary: client.evidencePackSummary, downloadEvidencePack: client.downloadEvidencePack });
+    await user.click(download());
+    await waitFor(() => expect(sent).toEqual(['/v1/evidence-packs/pack-1?mask=false turn-1', '/v1/evidence-packs/pack-1/download?mask=false turn-1']));
+  });
+
   it('hands the file to the browser and leaves the pack created', async () => {
     const downloadEvidencePack = vi.fn(() => ok(FILE));
     const { user } = await made({ downloadEvidencePack, evidencePackSummary: () => ok(summary()) });
     await user.click(download());
-    await waitFor(() => expect(downloadEvidencePack).toHaveBeenCalledWith('pack-1', expect.any(AbortSignal)));
+    await waitFor(() => expect(downloadEvidencePack).toHaveBeenCalledWith('pack-1', expect.any(AbortSignal), 'demo'));
     await waitFor(() => expect(download().disabled).toBe(false));
     expect(within(dialog()).getByText('Evidence pack created.')).toBeTruthy();
   });

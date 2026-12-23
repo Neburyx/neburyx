@@ -8,14 +8,14 @@ import { AttemptedSource } from '../investigations/attempted-source.js';
 import { exploreAddressOf } from '../shell/navigation.js';
 import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
-import { useClientState, useSessionMask } from '../state/context.js';
+import { useClientState, useMaskSettings } from '../state/context.js';
 import { SourcesPanel } from './sources-panel.js';
 
 type Refusal = { readonly kind: 'failure'; readonly failure: ApiFailure };
 
 function OpenEntityForm({ client, profile }: { readonly client: ApiClient; readonly profile: SourceProfile }) {
   const state = useClientState();
-  const mask = useSessionMask();
+  const settings = useMaskSettings();
   const navigate = useNavigate();
   const principalId = answeredData(useShellData().me)?.principal.id;
   const [entityType, setEntityType] = useState(profile.entityTypes[0]?.type ?? '');
@@ -44,7 +44,7 @@ function OpenEntityForm({ client, profile }: { readonly client: ApiClient; reado
     const controller = new AbortController();
     attempt.current = controller;
     const request = { sourceId: profile.sourceId, entity: { sourceId: profile.sourceId, entityType, stableId }, ...(caseRef === '' ? {} : { caseRef }) };
-    void openEntity(client, state, request, { principalId, mask }, controller.signal)
+    void openEntity(client, state, request, { principalId }, controller.signal)
       .then((outcome) => {
         if (controller.signal.aborted) return;
         if (outcome.kind === 'held') return;

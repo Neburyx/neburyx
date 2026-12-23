@@ -55,7 +55,7 @@ describe('the summary of a stored pack', () => {
 });
 
 describe('the path of the pack routes', () => {
-  it('takes a safe pack id alone, never the reserved status, and takes no query', () => {
+  it('takes a safe pack id alone, never the reserved status, and no query but mask', () => {
     expect(evidencePackReadParamsSchema.safeParse({ id: 'pack-1' }).success).toBe(true);
     for (const bad of [{ id: 'status' }, { id: '../x' }, { id: '' }, { id: 'a', extra: 1 }]) expect(evidencePackReadParamsSchema.safeParse(bad).success).toBe(false);
     expect(evidencePackReadQuerySchema.safeParse({}).success).toBe(true);

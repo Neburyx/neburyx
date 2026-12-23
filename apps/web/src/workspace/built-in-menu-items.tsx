@@ -133,7 +133,7 @@ export function registerBuiltInMenuItems(registry: MenuRegistry): () => void {
       },
       run: (context) => {
         const ref = context.key === undefined ? undefined : nodeRefOfKey(context.key);
-        if (ref !== undefined) openSourceLink(entityLinkHref(ref, context.state.mask.getState()));
+        if (ref !== undefined) openSourceLink(entityLinkHref(ref, context.state.mask.getState(), context.state.revealOf(ref.sourceId) !== undefined));
       },
     }),
     registry.register('canvas', {

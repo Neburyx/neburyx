@@ -8,6 +8,7 @@ import { SUMMARY_COPY } from './copy.js';
 import { SUMMARY_PANEL_ID, SUMMARY_PANEL_WIDTH } from './panel-layout.js';
 import { SummaryPanel } from './summary-panel.js';
 import { SummarySessionProvider, createSummarySession, registerSummarySession, summarySessionAfterMaskChange } from './summary-session.js';
+import { maskOfHeld } from '../api/purge-on-mask-change.js';
 
 /** Lives outside React: the panel is registered while the summary is open, and the draft outlives the panel. */
 export function bindSummaryPanel(state: ClientState, panels: PanelRegistry): () => void {
@@ -30,8 +31,10 @@ export function bindSummaryPanel(state: ClientState, panels: PanelRegistry): () 
   };
   const unsubscribe = state.presentation.view.subscribe(sync);
   // while the panel is open the panel's own hook clears the session and stops the draft it makes; closed, nothing else would
-  const unsubscribeMask = state.mask.subscribe(() => {
-    if (!state.presentation.view.getState().summaryOpen) session.setState(summarySessionAfterMaskChange(session.getState(), state.mask.getState()));
+  const unsubscribeMask = state.maskSettings.subscribe(() => {
+    if (state.presentation.view.getState().summaryOpen) return;
+    const held = session.getState();
+    session.setState(summarySessionAfterMaskChange(held, maskOfHeld(state, held.investigationId)));
   });
   const unregister = registerAiAction('summarize', () => {
     state.presentation.setAskOpen(false);

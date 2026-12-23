@@ -68,7 +68,7 @@ async function runOn(mapping: ReturnType<typeof mappingOf>, store: MemoryAppStor
 }
 
 const sourcesRows = (...ids: string[]) => ids.map((id) => ({ id, alias: id, state: 'unknown' as const, stateReason: null, synthetic: false, lastTestAt: null }));
-const CONTEXT = { principalId: 'person-1', mask: false };
+const CONTEXT = { principalId: 'person-1' };
 
 let running: Running | undefined;
 afterEach(async () => {

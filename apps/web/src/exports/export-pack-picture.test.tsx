@@ -139,7 +139,7 @@ describe('the picture of a pack when the masking policy is learned late', () => 
       snapshot: () => (arrive(), Promise.resolve(CANVAS)),
       overrides: { createEvidencePack: (_id: string, body: EvidencePackCaptureRequest) => (requests.push(body), ok(CREATED)) },
     });
-    arrive = () => (state.setMask(true), state.lockMask());
+    arrive = () => (state.setMask(true), state.lockMask('demo'));
     await make(user);
     await waitFor(() => expect(requests).toHaveLength(1));
     expect(requests[0]).not.toHaveProperty('viewImage');
@@ -153,7 +153,7 @@ describe('the picture of a pack when the masking policy is learned late', () => 
     await waitFor(() => expect(within(dialog()).getByRole('button', { name: 'Try again' })).toBeTruthy());
     act(() => {
       state.setMask(true);
-      state.lockMask();
+      state.lockMask('demo');
     });
     await make(user);
     await waitFor(() => expect(createEvidencePack).toHaveBeenCalledTimes(2));

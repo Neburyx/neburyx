@@ -156,7 +156,8 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
     if (ready === undefined) return;
     // a download starting ends the line of the last one that failed
     update(store, (held) => (held.exporting.kind === 'ready' && held.exporting.downloadFailed === true ? { exporting: { ...held.exporting, downloadFailed: false } } : {}));
-    const file = await client.downloadExport(ready.id);
+    const { investigationId } = store.getState();
+    const file = await client.downloadExport(ready.id, undefined, investigationId === null ? undefined : state.sourceOfInvestigation(investigationId));
     if (file.ok) {
       save(file.value);
       return;

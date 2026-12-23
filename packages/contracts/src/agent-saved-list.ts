@@ -56,8 +56,8 @@ export type SavedCheckedListDocument = z.infer<typeof savedCheckedListDocumentSc
 /** `POST /v1/investigations/{id}/checked-lists` and `GET /v1/investigations/{id}/checked-list`: the investigation by id. */
 export const savedCheckedListParamsSchema = z.strictObject({ id: z.uuid() });
 
-/** The save names the run and nothing else: the server builds the list itself. */
-export const saveCheckedListRequestSchema = z.strictObject({ runId: z.uuid() });
+/** The save names the run and nothing else of the list, which the server builds itself; `mask: false` asks to save the list of a run that read without the mask. */
+export const saveCheckedListRequestSchema = z.strictObject({ runId: z.uuid(), mask: z.boolean().optional() });
 
 /** A saved list: its identifier, when it was saved and the run's short identifier. Nothing of the document. */
 export const saveCheckedListResponseSchema = z.strictObject({ listId: z.uuid(), savedAt: z.iso.datetime(), runShortId: runShortIdSchema });

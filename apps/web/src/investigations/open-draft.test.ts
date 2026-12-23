@@ -7,7 +7,7 @@ import { elementKey } from '../state/keys.js';
 import { openById, openEntity } from './open-flow.js';
 import { INVESTIGATION_A, INVESTIGATION_B, investigationOf, knowing, nodeOf, openedOf } from './test-data.js';
 
-const CONTEXT = { principalId: 'principal-1', mask: false };
+const CONTEXT = { principalId: 'principal-1' };
 const investigation = investigationOf(INVESTIGATION_A, 'source-a', 'kind-a', 'A-1');
 const entry = (id: string, extra: Record<string, unknown> = {}) => ({ t: 'kind-a', id, pinned: false, hidden: false, groupId: null, ...extra });
 const NO_FILTERS = { entityTypes: [], relTypes: [], time: null, properties: [] };
@@ -122,7 +122,9 @@ describe('opening an investigation whose draft holds more than its first entity'
 
   it('asks for the personal-data fields to be masked when the session does', async () => {
     const { client, asked } = rig(draftOf(['A-1', 'B']));
-    await openById(client, createClientState(), INVESTIGATION_A, { principalId: 'principal-1', mask: true });
+    const state = createClientState();
+    state.setMask(true);
+    await openById(client, state, INVESTIGATION_A, CONTEXT);
     expect(asked[0]?.mask).toBe(true);
   });
 

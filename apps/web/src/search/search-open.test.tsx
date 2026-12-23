@@ -54,8 +54,7 @@ describe('opening a result in the graph', () => {
     await userEvent.setup().click(openButton());
     await waitFor(() => expect(view.router.state.location.pathname).toBe(`/explore/${INVESTIGATION_A}`));
     expect(seen[0]).toMatchObject({ mask: true });
-    expect(state.holds(INVESTIGATION_A, true)).toBe(true);
-    expect(state.holds(INVESTIGATION_A, false)).toBe(false);
+    expect(state.holds(INVESTIGATION_A)).toBe(true);
     await waitFor(() => expect(view.state.investigation.getState().id).toBe(INVESTIGATION_A));
     expect(calls.getEntity).toEqual([]);
     expect(calls.getInvestigation).toEqual([]);
@@ -185,7 +184,7 @@ describe('opening a result in the graph', () => {
     await act(() => view.router.navigate({ pathname: '/search', search: '?source=other' }, { state: { q: 'AC-1' } }));
     await user.click(await within(main()).findByRole('button', { name: /^Open in graph/ }));
     await waitFor(() => expect(view.state.investigation.getState().id).toBe(INVESTIGATION_B));
-    expect(view.state.holds(INVESTIGATION_A, false)).toBe(true);
+    expect(view.state.holds(INVESTIGATION_A)).toBe(true);
   });
 });
 
@@ -209,7 +208,6 @@ describe('Explore and the mask of the session', () => {
     expect(state.investigation.getState().id).toBeNull();
     await act(async () => second.settle({ ok: true, value: hit('demo', 'AC-1', { status: 'masked' }) }));
     await waitFor(() => expect(state.investigation.getState().id).toBe(INVESTIGATION_A));
-    expect(state.holds(INVESTIGATION_A, true)).toBe(true);
-    expect(state.holds(INVESTIGATION_A, false)).toBe(false);
+    expect(state.holds(INVESTIGATION_A)).toBe(true);
   });
 });

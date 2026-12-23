@@ -388,6 +388,14 @@ type RoleChangeAuditDetail = z.infer<typeof roleChangeAuditDetailSchema>;
 const grantChangeAuditDetailSchema = z.strictObject({ change: z.enum(['granted', 'revoked', 'sensitive-on', 'sensitive-off']), grantsVersion: wholeCount, viewSensitive: z.boolean() });
 type GrantChangeAuditDetail = z.infer<typeof grantChangeAuditDetailSchema>;
 
+/** How many `pii` properties one source may mark, and how long one `<entity type>.<property>` may be: what the record of a reveal can list. */
+export const MAX_SENSITIVE_FIELD_KEYS = 2000;
+export const MAX_SENSITIVE_FIELD_KEY = 512;
+
+/** What a reveal of personal data uncovers: the keys the mapping marks, as `<entity type>.<property>`, never a value. */
+const sensitiveAccessAuditDetailSchema = z.strictObject({ fields: z.array(z.string().min(1).max(MAX_SENSITIVE_FIELD_KEY)).max(MAX_SENSITIVE_FIELD_KEYS) });
+type SensitiveAccessAuditDetail = z.infer<typeof sensitiveAccessAuditDetailSchema>;
+
 const membershipChangeAuditDetailSchema = z.strictObject({ added: wholeCount, removed: wholeCount });
 type MembershipChangeAuditDetail = z.infer<typeof membershipChangeAuditDetailSchema>;
 
@@ -403,6 +411,7 @@ export const auditDetailSchema = z.union([
   z.strictObject({ roleChange: roleChangeAuditDetailSchema }),
   z.strictObject({ membershipChange: membershipChangeAuditDetailSchema }),
   z.strictObject({ grantChange: grantChangeAuditDetailSchema }),
+  z.strictObject({ sensitiveAccess: sensitiveAccessAuditDetailSchema }),
   z.strictObject({ reason: z.enum(['cancelled', 'timeout', ...AI_ROUTE_REFUSAL_REASONS]) }),
   z.strictObject({ target: z.enum(['entity', 'evidence']), type: z.string() }),
   z.strictObject({ counts: z.strictObject({ nodes: wholeCount, edges: wholeCount, missing: wholeCount }) }),
@@ -445,6 +454,8 @@ export type AuditDetail =
   | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly retention: z.infer<typeof retentionAuditDetailSchema>; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** What a change of a person's grants was and the version of their grants after it: a code and a count, never a person or a source name. */
   | { readonly grantChange: GrantChangeAuditDetail; readonly roleChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
+  /** The field keys a reveal of personal data uncovers; never a value. */
+  | { readonly grantChange?: never; readonly sensitiveAccess: SensitiveAccessAuditDetail; readonly roleChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** The address a sign-in of the break-glass account came from; no other event holds one. */
   | { readonly grantChange?: never; readonly clientAddress: string; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly counts?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** A person's role before and after; `null` is no role. */

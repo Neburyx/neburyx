@@ -232,13 +232,16 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
     const parsed: unknown = JSON.parse(epoch);
     return Array.isArray(parsed) ? parsed : [];
   };
-  const maskOfEpoch = (epoch: string): unknown => partsOf(epoch)[1];
-  state.mask.subscribe(() => {
+  const current = (epoch: string): boolean => {
+    const [, mask, sourceId, turn] = partsOf(epoch);
+    const source = typeof sourceId === 'string' ? sourceId : null;
+    return mask === state.maskFor(source) && turn === (state.revealOf(source) ?? null);
+  };
+  state.maskSettings.subscribe(() => {
     recordOf();
-    // what a page of the other setting left, cursors included, is dropped and not only left unread
-    const mask = state.mask.getState();
-    store.setState(new Map([...store.getState()].filter(([, held]) => maskOfEpoch(held.epoch) === mask)));
-    for (const key of [...chains.keys()]) if (maskOfEpoch(key.slice(0, key.indexOf('|'))) !== mask) chains.delete(key);
+    // what a page read with another setting than its source now has left, cursors included, is dropped and not only left unread
+    store.setState(new Map([...store.getState()].filter(([, held]) => current(held.epoch))));
+    for (const key of [...chains.keys()]) if (!current(key.slice(0, key.indexOf('|')))) chains.delete(key);
     last.clear();
   });
   let shown = state.investigation.getState();
@@ -282,7 +285,11 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
   let counter = 0;
   const ceilingOf = (sourceId: string): number => ceilings.get(sourceId) ?? PAGE_CEILING;
 
-  const epochOf = (): string => JSON.stringify([workspaceOf(state.investigation.getState()), state.mask.getState()]);
+  // the turn of a reveal is part of it, so that a mask taken off, put on and taken off again is not where it was
+  const epochOf = (): string => {
+    const held = state.investigation.getState();
+    return JSON.stringify([workspaceOf(held), state.mask.getState(), held.sourceId, state.revealOf(held.sourceId) ?? null]);
+  };
   let idleFor: NodeExpansion | undefined;
   const read = (nodeKey: string): NodeExpansion => {
     const held = store.getState().get(nodeKey);
@@ -413,7 +420,7 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
               if (used) return;
               const batch = heldAction.kind === 'first' ? heldAction.batch : undefined;
               if (epochOf() !== epoch || newest.get(nodeKey) !== mine) {
-                if (batch !== undefined && state.mask.getState() !== maskAtHold) notes.setState([notAskedAfterMasking(batch.waiting)]);
+                if (batch !== undefined && state.maskFor(ref.sourceId) !== maskAtHold) notes.setState([notAskedAfterMasking(batch.waiting)]);
                 return;
               }
               used = true;
@@ -425,7 +432,7 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
                   return;
                 }
                 if (epochOf() !== epoch) {
-                  if (state.mask.getState() !== maskAtHold) notes.setState([notAskedAfterMasking(rest)]);
+                  if (state.maskFor(ref.sourceId) !== maskAtHold) notes.setState([notAskedAfterMasking(rest)]);
                   return;
                 }
                 await batch.after();
