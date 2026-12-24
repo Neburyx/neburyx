@@ -1252,7 +1252,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return reply.code(201).header('etag', `"${answer.draft.version}"`).send(saveViewResponseSchema.parse(answer));
     });
 
-    const ownedViews = createOwnedViewService({ store: options.store, access, references: storedReferences, cursors: listCursors });
+    const ownedViews = createOwnedViewService({ store: options.store, mapping, access, references: storedReferences, cursors: listCursors });
     app.get('/v1/views', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
       const query = viewListQuerySchema.safeParse(request.query);
       if (!query.success) throw new AppError('INVALID_REQUEST');

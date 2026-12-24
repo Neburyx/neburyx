@@ -4,6 +4,9 @@ import type { InvestigationStore } from '../db/investigations-repository.js';
 import type { OwnedViewStore } from '../db/views-list-repository.js';
 import { AppError } from '../errors.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
+import type { MappingModel } from '../mapping/model.js';
+import { WITHHELD_TITLE } from './restricted-view.js';
+import { withheldOf } from './withheld-rows.js';
 import type { Principal } from '../seams/seams.js';
 import type { SourceAccess } from './source-access.js';
 import type { StoredReferences } from './stored-references.js';
@@ -23,6 +26,7 @@ export interface OwnedViewServiceDeps {
   readonly access: SourceAccess;
   readonly references: StoredReferences;
   readonly cursors: CursorCodec;
+  readonly mapping: MappingModel;
 }
 
 export function createOwnedViewService(deps: OwnedViewServiceDeps): OwnedViewService {
@@ -35,12 +39,13 @@ export function createOwnedViewService(deps: OwnedViewServiceDeps): OwnedViewSer
       const position = cursor === undefined ? undefined : positionSchema.safeParse(deps.cursors.verify(cursor, binding));
       if (position !== undefined && !position.success) throw new AppError('CURSOR_INVALIDATED');
       const { sourceIds } = access;
+      const withheld = withheldOf(deps.mapping, principal, access);
       const result = await deps.store.listOwnedViews({ ownerId: principal.id, sourceIds, limit: limit ?? DEFAULT_VIEW_PAGE, after: position?.data });
       return {
         items: result.items.map((view) => ({
           id: view.id,
           name: view.name,
-          investigation: { id: view.investigation.id, title: deps.references.title(view.investigation), sourceId: view.investigation.sourceId, sourceAlias: view.investigation.sourceAlias, status: view.investigation.status },
+          investigation: { id: view.investigation.id, title: withheld.withholds(view.investigation) && view.investigation.titleSource !== 'typed' ? WITHHELD_TITLE : deps.references.title(view.investigation), sourceId: view.investigation.sourceId, sourceAlias: view.investigation.sourceAlias, status: view.investigation.status },
           savedBy: { name: view.savedByName },
           createdAt: view.createdAt,
           version: view.version,

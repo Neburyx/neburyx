@@ -369,7 +369,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
           createdKey: keyOf(view),
           version: view.version,
           savedByName: LOCAL_IDENTITY.principal.displayName,
-          investigation: { id: investigation.id, title: investigation.title, titleSource: investigation.titleSource ?? null, sourceId: investigation.sourceId, sourceAlias: rows.find((source) => source.id === investigation.sourceId)?.alias ?? investigation.sourceId, status: investigation.status, startingEntityType: investigation.startingEntityType, startingStableId: investigation.startingStableId },
+          investigation: { id: investigation.id, title: investigation.title, titleSource: investigation.titleSource ?? null, sourceId: investigation.sourceId, sourceAlias: rows.find((source) => source.id === investigation.sourceId)?.alias ?? investigation.sourceId, sourceIdentityHash: investigation.sourceIdentityHash, status: investigation.status, startingEntityType: investigation.startingEntityType, startingStableId: investigation.startingStableId },
         })),
         next: rest.length > query.limit && last !== undefined ? { createdKey: keyOf(last.view), id: last.view.id } : undefined,
         count: owned.length,

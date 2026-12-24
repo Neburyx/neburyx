@@ -1,5 +1,6 @@
 import { rmSync } from 'node:fs';
-import { communityDecision, investigationListResponseSchema } from '@neburyx/contracts';
+import { communityDecision, investigationListResponseSchema, ownedViewListResponseSchema, type ProfileExtension } from '@neburyx/contracts';
+import { z } from 'zod';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import type { InvestigationRow } from '../db/investigations-repository.js';
@@ -14,6 +15,7 @@ import { LOCAL_IDENTITY, memoryAppStore } from '../testing/app-store.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
+import { initialDraftDocuments } from './draft.js';
 
 const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
@@ -143,6 +145,31 @@ describe('the list of a signed-in person after a source was removed or re-pointe
     const { app, store, shown } = await started(communitySeams());
     store.investigations.push(...changed());
     expect(await shown()).toEqual(['Widget Cedar / widget', 'My own plan / widget', 'Widget Birch / widget', 'Widget Alder / widget']);
+    await app.close();
+  });
+});
+
+describe('the other places that show the title of an investigation', () => {
+  const NAMED_AT = '2026-11-05T13:00:00.000Z';
+
+  it('show the plain one for a saved view of an investigation the list withholds, in the saved views tab and in what chat and evidence packs take', async () => {
+    let asked: readonly string[] = [];
+    const extension: ProfileExtension = { name: 'probe', routeGroups: [{ routes: [{ method: 'GET', url: '/v1/probe', permission: 'principal', responseSchema: z.unknown(), handler: async (request) => ({ chat: await request.chatInvestigations?.(asked), labels: await request.investigationLabels?.(asked) }) }] }] };
+    const seams = { ...communitySeams(), policy: restrictingNorth };
+    const store = memoryAppStore();
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, gate: testSourceGate(mapping, { seams }).gate, extension, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'vault']), relationshipTypes: new Set() }) });
+    const made = rows();
+    store.investigations.push(...made);
+    asked = made.map((each) => each.id);
+    made.forEach((each, index) => store.namedViews.push({ id: `0192f000-0000-7000-9000-${String(index).padStart(12, '0')}`, investigationId: each.id, name: `View ${index}`, notes: null, ...initialDraftDocuments({ entityType: 'widget', stableId: 'W-1' }), contentHash: 'c', createdAt: NAMED_AT, version: 1 }));
+
+    const views = ownedViewListResponseSchema.parse((await app.inject({ url: '/v1/views' })).json());
+    const titleOf = new Map(views.items.map((view) => [view.investigation.id, view.investigation.title]));
+    const expected = ['Investigation', 'My own plan', 'Investigation', 'Widget Cedar'];
+    expect(made.map((each) => titleOf.get(each.id))).toEqual(expected);
+
+    const answered = (await app.inject({ url: '/v1/probe' })).json<{ chat: { id: string; title: string }[]; labels: { id: string; title: string }[] }>();
+    for (const list of [answered.chat, answered.labels]) expect(made.map((each) => list.find((item) => item.id === each.id)?.title)).toEqual(expected);
     await app.close();
   });
 });

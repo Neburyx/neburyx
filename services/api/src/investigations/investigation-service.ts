@@ -7,7 +7,7 @@ import { decodeStored } from '../reference/stored-text.js';
 import { viewChanged } from '../gate/planned-from.js';
 import type { PlannedFrom } from '../gate/types.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
-import type { InvestigationRow, InvestigationStore, ListedInvestigation, StoredInvestigation, WithheldRows } from '../db/investigations-repository.js';
+import type { InvestigationRow, InvestigationStore, ListedInvestigation, StoredInvestigation } from '../db/investigations-repository.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import { uuidv7 } from '../identity/uuid.js';
 import { isKeyed, type EntityModel, type MappingModel, type SourceModel } from '../mapping/model.js';
@@ -22,6 +22,7 @@ import { canBeSeen, onlySeen, type Documents, type SeenCall, type StillSeen } fr
 import type { DraftBasis } from './draft-basis.js';
 import { keepLeftOut } from './left-out.js';
 import type { StoredReferences } from './stored-references.js';
+import { withheldOf } from './withheld-rows.js';
 import { readOnlyRefusal, readOnlyStatusOf, sourceChangedError, sourceChangedRefusal } from './read-only.js';
 import { auditActionOf } from './status-change.js';
 import { retentionOf } from '../mapping/retention.js';
@@ -224,12 +225,12 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       throw new AppError('INTERNAL_ERROR');
     });
 
-  /** Whose generated titles, starting entities and counts a list leaves out: those of a source something of which is hidden, and, for a signed-in person, of one removed or re-pointed since. */
-  function withheldOf(principal: Principal, restricted: readonly string[]) {
-    const current = principal.grantsVersion === undefined ? undefined : deps.mapping.sources.map((source) => ({ sourceId: source.id, identityHash: identityHashOf(source) }));
-    const rows: WithheldRows = { sourceIds: restricted, ...(current === undefined ? {} : { current }) };
-    const withholds = (row: InvestigationRow): boolean => restricted.includes(row.sourceId) || (current !== undefined && sourceStateOf(deps.mapping, row) !== 'available');
-    return { rows, withholds };
+  /** Those of the asked investigations that the person is still listed, each as a list shows it. */
+  async function namedRows(principal: Principal, ids: readonly string[], anyStatus: boolean) {
+    const access = await deps.access.list({ principal, sourceIds: await deps.store.readLibrary((reader) => reader.listInvestigationSourceIds(principal.id)) });
+    const rows = await deps.store.readLibrary((reader) => reader.readNamedInvestigations({ ownerId: principal.id, ids, sourceIds: access.sourceIds, ...(anyStatus ? { anyStatus } : {}) }));
+    const withheld = withheldOf(deps.mapping, principal, access);
+    return rows.map((row) => ({ ...shown(deps.mapping, deps.references, row, undefined, withheld.withholds(row) ? 'withheld' : undefined), sourceAlias: row.sourceAlias }));
   }
 
   async function listDeletedOf(call: { readonly withheld: ReturnType<typeof withheldOf>; readonly principal: Principal; readonly limit: number; readonly position: ListPosition | undefined; readonly binding: CursorBinding; readonly retention: { readonly deletedInvestigationsDays: number }; readonly sourceId: string | undefined; readonly text: string | undefined; readonly sourceIds: readonly string[]; readonly liveSourceIds: readonly string[] }): Promise<InvestigationListResponse> {
@@ -440,7 +441,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       const binding: CursorBinding = { source: null, principal: principal.id, policyVersion: access.version, filterHash: createHash('sha256').update(JSON.stringify([deleted ? 'deleted' : (status ?? 'open'), sourceId ?? null, text ?? null])).digest('hex'), sort: deleted ? DELETED_LIST_SORT : LIST_SORT, target: LIST_TARGET, targetVersion: '1' };
       const position = cursor === undefined ? undefined : listPositionSchema.safeParse(deps.cursors.verify(cursor, binding));
       if (position !== undefined && !position.success) throw new AppError('CURSOR_INVALIDATED');
-      const withheld = withheldOf(principal, access.sourceIds.filter((id) => access.restrictedOn(id)));
+      const withheld = withheldOf(deps.mapping, principal, access);
       if (deleted) return listDeletedOf({ withheld, principal, limit, position: position?.data, binding, retention, sourceId, text, sourceIds: readable(deletedIds), liveSourceIds: readable(liveIds) });
       const sourceIds = readable(liveIds);
       return deps.store.readLibrary(async (reader) => {
@@ -473,19 +474,14 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (ids.length > CHAT_INVESTIGATION_IDS_MAX) throw new Error('a call names more investigations than a chunk holds');
       const asked = [...new Set(ids.filter((id) => UUID.test(id)))];
       if (asked.length === 0) return [];
-      const sourceIds = await deps.access.readable({ principal, sourceIds: await deps.store.readLibrary((reader) => reader.listInvestigationSourceIds(principal.id)) });
-      const rows = await deps.store.readLibrary((reader) => reader.readNamedInvestigations({ ownerId: principal.id, ids: asked, sourceIds }));
-      return rows.map((row) => {
-        const { id, title, caseRef, sourceId, sourceState } = shown(deps.mapping, deps.references, row);
-        return { id, title, caseRef, sourceId, sourceAlias: row.sourceAlias, sourceState };
-      });
+      const rows = await namedRows(principal, asked, false);
+      return rows.map(({ id, title, caseRef, sourceId, sourceAlias, sourceState }) => ({ id, title, caseRef, sourceId, sourceAlias, sourceState }));
     },
     async labelled({ principal, ids }) {
       const asked = [...new Set(ids.filter((id) => UUID.test(id)))];
       if (asked.length === 0) return [];
-      const sourceIds = await deps.access.readable({ principal, sourceIds: await deps.store.readLibrary((reader) => reader.listInvestigationSourceIds(principal.id)) });
-      const rows = await deps.store.readLibrary((reader) => reader.readNamedInvestigations({ ownerId: principal.id, ids: asked, sourceIds, anyStatus: true }));
-      return rows.map((row) => shown(deps.mapping, deps.references, row)).filter((each) => each.sourceState === 'available').map(({ id, title, caseRef, sourceId }) => ({ id, title, caseRef, sourceId }));
+      const rows = await namedRows(principal, asked, true);
+      return rows.filter((each) => each.sourceState === 'available').map(({ id, title, caseRef, sourceId }) => ({ id, title, caseRef, sourceId }));
     },
     async saveDraft({ traceId, id, principal, expectedVersion, draft }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');

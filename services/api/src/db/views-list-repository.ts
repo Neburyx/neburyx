@@ -23,6 +23,7 @@ interface OwnedViewRow {
     readonly titleSource?: TitleSource | null;
     readonly sourceId: string;
     readonly sourceAlias: string;
+    readonly sourceIdentityHash: string;
     readonly status: 'open' | 'closed' | 'archived';
     readonly startingEntityType: string | null;
     readonly startingStableId: string | null;
@@ -53,6 +54,7 @@ interface OwnedViewRecord {
   readonly title_source: TitleSource | null;
   readonly source_id: string;
   readonly source_alias: string;
+  readonly source_identity_hash: string;
   readonly status: 'open' | 'closed' | 'archived';
   readonly starting_entity_type: string | null;
   readonly starting_stable_id: string | null;
@@ -67,7 +69,7 @@ export async function listOwnedViews(pool: pg.Pool, query: OwnedViewListQuery): 
     const after = query.after;
     const page = await client.query<OwnedViewRecord>(
       `SELECT v.id, v.name, v.created_at, ${CREATED_KEY} AS created_key, v.version, u.display_name,
-              i.id AS investigation_id, i.title, i.title_source, i.source_id, s.alias AS source_alias, i.status, i.starting_entity_type, i.starting_stable_id
+              i.id AS investigation_id, i.title, i.title_source, i.source_id, i.source_identity_hash, s.alias AS source_alias, i.status, i.starting_entity_type, i.starting_stable_id
        FROM saved_views v
        JOIN investigations i ON i.id = v.investigation_id
        JOIN sources s ON s.id = i.source_id
@@ -94,7 +96,7 @@ export async function listOwnedViews(pool: pg.Pool, query: OwnedViewListQuery): 
         createdKey: record.created_key,
         version: record.version,
         savedByName: record.display_name,
-        investigation: { id: record.investigation_id, title: record.title, titleSource: record.title_source, sourceId: record.source_id, sourceAlias: record.source_alias, status: record.status, startingEntityType: record.starting_entity_type, startingStableId: record.starting_stable_id },
+        investigation: { id: record.investigation_id, title: record.title, titleSource: record.title_source, sourceId: record.source_id, sourceAlias: record.source_alias, sourceIdentityHash: record.source_identity_hash, status: record.status, startingEntityType: record.starting_entity_type, startingStableId: record.starting_stable_id },
       })),
       next: page.rows.length > query.limit && last !== undefined ? { createdKey: last.created_key, id: last.id } : undefined,
       count: counted.rows[0]?.total ?? 0,
