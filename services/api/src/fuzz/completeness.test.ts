@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
 import { FUZZ_PATTERN_TEXT, casesOfClosedSet, closedSetOf, patternStatementsOfClosedSet, routesOfClosedSet } from '../testing/fuzz-closed-set.js';
+import { communitySeams } from '../seams/community-seams.js';
 import { startFuzzRig } from '../testing/fuzz-rig.js';
 
-const rig = await startFuzzRig();
+// a person with no sign-in, whose answers carry no access: the default rig policy is a signed-in person's
+const rig = await startFuzzRig({ seams: { policy: communitySeams().policy } });
 const closed = await closedSetOf(rig);
 
 /** Routes of the API that the closed set does not build, each with the reason. Every other route under /v1 must be requested by the builder of the closed set. */

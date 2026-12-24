@@ -286,7 +286,7 @@ export interface FuzzRigOptions {
 }
 
 /**
- * The real app and gate over a recording executor, with one key set for the app and the gate (as `start.ts` does), a cursor key and clock the test holds, a policy version it can change, and a request
+ * The real app and gate over a recording executor, with one key set and, but for `gatePolicy`, one policy for the app and the gate (as `start.ts` does), a cursor key and clock the test holds, a policy version it can change, and a request
  * limiter that never refuses (rate behaviour belongs to other suites).
  */
 export async function startFuzzRig(options: FuzzRigOptions = {}) {
@@ -302,7 +302,7 @@ export async function startFuzzRig(options: FuzzRigOptions = {}) {
   const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: clock.now, cursors, referenceKeys: TEST_REFERENCE_KEYS });
   const webRoot = makeWebRoot();
   const summaryExtension: ProfileExtension = { name: 'summary', routeGroups: [guardAiRouteGroup({ routes: [createSummaryRoute(), createCopyToNotesRoute({ tokenKeys: () => FUZZ_TOKEN_KEYS, durable: () => STORED_EVENTS }), createReadAiNotesRoute({ maxRefs: () => 300, durable: () => STORED_EVENTS })] })] };
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void options.logLines?.push(line) }), store: options.store ?? memoryAppStore(), mapping, extension: summaryExtension, previewOn: true, seams: { ...seams, ...defaults, caseSummarizer: FUZZ_SUMMARIZER }, gate: parts.gate, indexes: parts.indexes, referenceKeys: TEST_REFERENCE_KEYS, limiter: neverRefuses, templateRunClock: () => new Date(clock.now()), degreeVerdicts: options.degreeVerdicts });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void options.logLines?.push(line) }), store: options.store ?? memoryAppStore(), mapping, extension: summaryExtension, previewOn: true, seams: { ...defaults, policy: options.gatePolicy === undefined ? seams.policy : defaults.policy, caseSummarizer: FUZZ_SUMMARIZER }, gate: parts.gate, indexes: parts.indexes, referenceKeys: TEST_REFERENCE_KEYS, limiter: neverRefuses, templateRunClock: () => new Date(clock.now()), degreeVerdicts: options.degreeVerdicts });
   const tally = { answers: new Map<string, number>(), statements: 0, distinct: new Set<string>() };
   const fold = (): void => {
     for (const call of executor.calls) {

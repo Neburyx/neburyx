@@ -22,6 +22,7 @@ import { registeredRoutesOf } from './app.js';
 import { describe, expect, it } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from './gate/executor.js';
 import { tokensOf } from './testing/fuzz-closed-set.js';
+import { communitySeams } from './seams/community-seams.js';
 import { FUZZ_SOURCE, respond, startFuzzRig } from './testing/fuzz-rig.js';
 import { plainNode, plainRelationship } from './testing/normalize-fixtures.js';
 import { elementIdsIn, sweepFindings } from './testing/response-sweep.js';
@@ -53,7 +54,8 @@ const recording = async (call: ExecuteCall): Promise<ExecuteOutcome> => {
   return outcome;
 };
 
-const rig = await startFuzzRig({ respond: recording });
+// a person with no sign-in, whose answers carry no access: the default rig policy is a signed-in person's
+const rig = await startFuzzRig({ respond: recording, seams: { policy: communitySeams().policy } });
 const entity = { sourceId: FUZZ_SOURCE, entityType: 'widget', stableId: 'W-1' };
 const stored = { sourceId: FUZZ_SOURCE, type: 'MADE_FROM', from: 'widget', to: 'gadget', stableId: 'L-1' };
 /** A handle (a keyed type) the source answers with, to name the far end of an aggregate. */

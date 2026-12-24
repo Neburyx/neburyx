@@ -18,6 +18,7 @@ import { defaultCatalogTemplates } from './gate/default-catalog.js';
 import type { ExecuteCall, ExecuteOutcome } from './gate/executor.js';
 import { VALUE_BYTES_DEFAULT } from './mapping/budgets.js';
 import { tokensOf } from './testing/fuzz-closed-set.js';
+import { communitySeams } from './seams/community-seams.js';
 import { FUZZ_SOURCE, respond, startFuzzRig } from './testing/fuzz-rig.js';
 import { plainNode, plainRelationship } from './testing/normalize-fixtures.js';
 
@@ -79,7 +80,8 @@ async function answer(call: ExecuteCall): Promise<ExecuteOutcome> {
   return outcome.status === 'rows' ? { ...outcome, rows: outcome.rows.map((row) => lengthened(row) as Record<string, unknown>) } : outcome;
 }
 
-const rig = await startFuzzRig({ respond: answer });
+// a person with no sign-in, whose answers carry no access: the default rig policy is a signed-in person's
+const rig = await startFuzzRig({ respond: answer, seams: { policy: communitySeams().policy } });
 const entity = { sourceId: FUZZ_SOURCE, entityType: 'widget', stableId: 'W-1' };
 const stored = { sourceId: FUZZ_SOURCE, type: 'MADE_FROM', from: 'widget', to: 'gadget', stableId: 'L-1' };
 const post = (url: string, payload: unknown) => rig.post(url, payload);
