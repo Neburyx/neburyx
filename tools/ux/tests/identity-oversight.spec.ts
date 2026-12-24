@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { expectFocusVisible } from './support/controls.ts';
 import { boxOf, expectInsideViewport, expectNoScroll } from './support/regions.ts';
 import { openFixture } from './support/states.ts';
-import { canvasOf } from './support/workspace.ts';
+import { canvasOf, drawing, menuOf, screenOf } from './support/workspace.ts';
 
 const SOURCE = 'banking-demo';
 const TITLE = 'Mule account sweep';
@@ -21,13 +21,15 @@ interface Deployment {
   theirs: boolean;
   /** `false` where the Administrator has none of their own. */
   own: boolean;
-  /** Every request that would write, as method and path. */
+  /** Every request that is neither a read by GET nor one of the reads the product sends by POST, as method and path. */
   readonly writes: string[];
 }
 
+const POSTED_READS = /^\/v1\/(graph\/(expand|preview-expansion|derived-neighbors|paths|read-refs|coverage)|search\/entities(\/more)?|entities\/lookup|templates\/[^/]+\/run|patterns\/(run|validate|preview))$/;
+
 /** Stands for a deployment where an Administrator is signed in and another person has one investigation: its layout is the one of a fixture of the support server, which also answers the reads of its items. */
-async function deployment(page: Page): Promise<Deployment> {
-  const id = await openFixture(page, 'T1');
+async function deployment(page: Page, sourceState?: 'repointed' | 'removed'): Promise<Deployment> {
+  const id = await openFixture(page, 'T1', sourceState === undefined ? {} : { sourceState });
   const read = investigationResponseSchema.parse(await (await page.request.get(`/v1/investigations/${id}`)).json());
   const { version: _version, ...investigation } = read.investigation;
   const theirs = oversightOpenResponseSchema.parse({ investigation: { ...investigation, title: TITLE, caseRef: CASE, owner: { name: 'Maya Chen' }, access: 'oversight' }, layout: read.draft.layout, queryContext: read.draft.queryContext });
@@ -35,13 +37,14 @@ async function deployment(page: Page): Promise<Deployment> {
   const context = page.context();
   page.on('request', (request) => {
     const { pathname } = new URL(request.url());
-    if (request.method() !== 'GET' && pathname.startsWith('/v1/investigations')) state.writes.push(`${request.method()} ${pathname}`);
+    if (request.method() !== 'GET' && pathname.startsWith('/v1/') && !POSTED_READS.test(pathname)) state.writes.push(`${request.method()} ${pathname}`);
   });
   await context.route((url) => url.pathname === '/v1/me', async (route) => {
     const response = await route.fetch();
     const body = meResponseSchema.parse(await response.json());
     const principal = { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Avery Quinn', role: 'administrator' };
-    const sources = body.sources.filter((source) => state.granted || source.sourceId !== SOURCE);
+    // once its grant is removed they still hold another: with no source at all the whole application says so instead
+    const sources = state.granted ? body.sources : body.sources.map((source) => (source.sourceId === SOURCE ? { ...source, sourceId: 'other-demo' } : source));
     return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'proof-1' }, body: JSON.stringify({ ...body, principal, capabilities: ['explore', 'save', 'export', 'ai'], sources, edition: 'enterprise', identityMode: 'user_based' }) });
   });
   await context.route((url) => url.pathname === '/v1/auth/sign-in', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ identityMode: 'user_based', organization: 'Example Bank (synthetic)', syntheticData: true }) }));
@@ -64,13 +67,16 @@ async function deployment(page: Page): Promise<Deployment> {
     const none = investigationListResponseSchema.parse({ items: [], nextCursor: null, counts: { investigations: counted(0, 'investigations'), sources: counted(0, 'investigation-sources'), all: counted(0, 'all-investigations'), savedViews: { count: counted(0, 'named-views'), lastEditedAt: null } }, matching: counted(0, 'investigations-matching'), retention: { deletedInvestigationsDays: 30 } });
     return route.fulfill({ json: none });
   });
-  await context.route((url) => url.pathname === `/v1/investigations/${id}/oversight`, (route) =>
-    state.granted ? route.fulfill({ json: theirs }) : route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'Not found.', retryable: false, traceId: 'ux' } } }),
+  await context.route((url) => /^\/v1\/investigations\/[^/]+\/oversight$/.test(url.pathname), (route) =>
+    state.granted && new URL(route.request().url()).pathname === `/v1/investigations/${id}/oversight`
+      ? route.fulfill({ json: theirs })
+      : route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'Not found.', retryable: false, traceId: 'ux' } } }),
   );
   return state;
 }
 
-const openOnRow = (page: Page) => page.getByRole('link', { name: `Open read-only: ${TITLE}` });
+// a browser puts a space where the hidden part of the name starts
+const openOnRow = (page: Page) => page.getByRole('link', { name: new RegExp(`^Open read-only ?: ${TITLE}$`) });
 
 async function listOfEveryone(page: Page): Promise<void> {
   await page.goto('/investigations');
@@ -150,8 +156,7 @@ test('says that the source of a row is no longer granted, and goes back to the l
 });
 
 test('is no page for an address followed to an investigation that is not there', async ({ page }) => {
-  const state = await deployment(page);
-  state.granted = false;
+  await deployment(page);
   await page.goto('/explore/oversight/0198c0de-0000-7000-8000-000000000099');
   await expect(page.getByRole('heading', { name: 'Investigation not found' })).toBeVisible();
   await expect(page.getByText('This source is no longer granted to you')).toHaveCount(0);
@@ -191,3 +196,114 @@ test('keeps the switch above the panel of an Administrator with no investigation
   await expect(panel).toHaveCount(0);
   await expect(openOnRow(page)).toBeVisible();
 });
+
+async function openTheirs(page: Page): Promise<void> {
+  await listOfEveryone(page);
+  await openOnRow(page).click();
+  await expect(page.getByText(OPEN_BANNER, { exact: true }).first()).toBeVisible();
+  await expect(canvasOf(page)).not.toHaveAttribute('data-drawn-entities', '0');
+}
+
+/** Selects the first entity by keyboard. */
+async function selectOne(page: Page): Promise<void> {
+  await canvasOf(page).focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+}
+
+test('offers the reading items on a node, and keeps the lookup outside off with the reason', async ({ page }) => {
+  const state = await deployment(page);
+  await openTheirs(page);
+  await selectOne(page);
+  await page.keyboard.press('ContextMenu');
+  const menu = menuOf(page).first();
+  await expect(menu.getByRole('menuitem', { name: 'Expand with filters…', exact: true })).not.toHaveAttribute('aria-disabled', 'true');
+  await expectInsideViewport(page, { menu }, { bottom: true });
+  await page.keyboard.press('Escape');
+  // the lookup is offered from the inspector's own menu and not from the drawing's
+  await page.getByRole('complementary', { name: 'Inspector' }).getByRole('button', { name: 'More actions' }).click();
+  const actions = menuOf(page).first();
+  const lookup = actions.getByRole('menuitem', { name: /^Look up outside/ });
+  await expect(lookup).toHaveAttribute('aria-disabled', 'true');
+  await expect(lookup).toContainText('not in oversight');
+  await expectInsideViewport(page, { actions }, { bottom: true });
+  expect(state.writes).toEqual([]);
+});
+
+/** Right-clicks the middle of drawn relationships until one offers its supporting records, and opens them. */
+async function openSupportingRecords(page: Page): Promise<void> {
+  const item = menuOf(page).getByRole('menuitem', { name: 'View supporting records' });
+  for (const edge of (await drawing(page)).edges.slice(0, 12)) {
+    const [from, to] = [await screenOf(page, edge.source), await screenOf(page, edge.target)];
+    await page.mouse.click((from.x + to.x) / 2, (from.y + to.y) / 2, { button: 'right' });
+    await expect(menuOf(page).first()).toBeVisible();
+    if (await item.isVisible()) return item.click();
+    await page.keyboard.press('Escape');
+  }
+  throw new Error('NO_RELATIONSHIP_OFFERS_ITS_RECORDS');
+}
+
+test('works the reading controls, adds to the graph in the page only, and writes nothing', async ({ page }) => {
+  const state = await deployment(page);
+  await openTheirs(page);
+  const drawn = async (): Promise<number> => Number(await canvasOf(page).getAttribute('data-drawn-entities'));
+  await openSupportingRecords(page);
+  const evidence = page.getByRole('complementary', { name: 'Relationship evidence' });
+  await expect(evidence).toBeVisible();
+  await evidence.locator('.legend-close').first().click();
+
+  await selectOne(page);
+  await page.keyboard.press('ContextMenu');
+  await menuOf(page).first().getByRole('menuitem', { name: 'Expand with filters…', exact: true }).click();
+  const expanding = page.getByRole('complementary', { name: 'Expand relationships' });
+  const expanded = page.waitForRequest((request) => new URL(request.url()).pathname === '/v1/graph/expand');
+  await expanding.getByRole('button', { name: /^Load \d+ per type$/ }).click();
+  await expanded;
+  await page.keyboard.press('Escape');
+
+  const inspector = page.getByRole('complementary', { name: 'Inspector' });
+  await inspector.getByRole('tab', { name: 'Properties' }).click();
+  const mask = inspector.getByRole('switch', { name: 'Mask sensitive values' });
+  await expect(mask).not.toBeChecked();
+  await mask.click();
+  await expect(mask).toBeChecked();
+  await mask.click();
+  await expect(mask).not.toBeChecked();
+
+  const tools = page.getByRole('group', { name: 'Tools' });
+  for (const name of ['Paths', 'Patterns', 'Filters', 'Group loaded nodes']) {
+    const tool = tools.getByRole('button', { name, exact: true });
+    await expect(tool, name).not.toHaveAttribute('aria-disabled', 'true');
+    await tool.click();
+    await expect(tool, name).toHaveAttribute('aria-pressed', 'true');
+    await tool.click();
+    await expect(tool, name).toHaveAttribute('aria-pressed', 'false');
+  }
+
+  const before = await drawn();
+  await tools.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByRole('tab', { name: 'Add from source' }).click();
+  await page.getByRole('searchbox', { name: 'Find in the source' }).fill('pii');
+  await page.getByRole('button', { name: /^Add (account|customer) / }).first().click();
+  await expect.poll(drawn).toBeGreaterThan(before);
+
+  await page.getByRole('button', { name: /^Layout:/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Grid', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Layout: Grid' })).toBeVisible();
+  await page.getByRole('button', { name: /^Table · / }).click();
+  await expect(page.getByRole('region', { name: 'Table' }).getByRole('table')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(state.writes).toEqual([]);
+});
+
+for (const [sourceState, words] of [['removed', 'The source this investigation used is no longer configured.'], ['repointed', 'This source now points to a different database.']] as const) {
+  test(`says of another person's investigation that its source was ${sourceState}, with the oversight mark and nothing written`, async ({ page }) => {
+    const state = await deployment(page, sourceState);
+    await listOfEveryone(page);
+    await openOnRow(page).click();
+    await expect(page.getByText(words).first()).toBeVisible();
+    await expect(page.getByText('Oversight · read-only', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+    expect(state.writes).toEqual([]);
+  });
+}

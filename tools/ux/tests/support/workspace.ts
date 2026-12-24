@@ -64,7 +64,8 @@ export async function positions(page: Page): Promise<Drawn> {
 /** Where an entity is on the page, from its drawn position, the zoom and the pan, once the read-out is for the canvas at the size it is now: the camera moves when the canvas changes size, a frame after the layout. */
 export async function screenOf(page: Page, id: string): Promise<{ readonly x: number; readonly y: number }> {
   const drawn = await positions(page);
-  const key = Object.keys(drawn).find((candidate) => candidate.endsWith(`,"${id}"]`));
+  // a full key names one entity; a stable id alone takes the first entity of any type that has it
+  const key = Object.keys(drawn).find((candidate) => candidate === id || candidate.endsWith(`,"${id}"]`));
   const at = key === undefined ? undefined : drawn[key];
   if (at === undefined) throw new Error(`NO_ENTITY_${id}`);
   const canvas = canvasOf(page);
