@@ -24,7 +24,7 @@ On a terminal the command asks for the source ID again instead of taking `--conf
 2. The source row of the database holds the connection hash that the mapping has now, which means the API has started since the change and synced it.
 3. A stored check that reached the source on this connection exists, so `test-source` (or the Sources page) has run against the new connection.
 
-Then it sets the stored hash of every investigation of that source to the new one and prints the source ID and how many it changed. It reads nothing from the source, prints no address, login, database name or hash, and writes nothing else. There is no endpoint for it. Running it again changes nothing.
+Then it sets the stored hash of every investigation of that source to the new one and prints the source ID and how many it changed. It reads nothing from the source, prints no address, login, database name or hash, and writes nothing else but the audit event of the change (`source.rebind`, [audit-events.md](audit-events.md)), in the same transaction: when the event cannot be stored nothing is changed and the command exits 1. There is no endpoint for it. Running it again changes nothing and records nothing.
 
 What the command does not restore:
 

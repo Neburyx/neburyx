@@ -12,6 +12,7 @@ import { WITHHELD_TITLE } from '../investigations/restricted-view.js';
 import type { ViewDeleteResult, ViewListResult, ViewRenameResult, ViewRestoreResult, ViewSaveResult } from '../db/views-repository.js';
 import type { SourceModel } from '../mapping/model.js';
 import { memoryExports, type MemoryExports } from './memory-exports.js';
+import { MAX_REPORTED_OLD_HASHES } from '../db/source-rebind-repository.js';
 import { MEMORY_TRANSACTION } from './memory-transaction.js';
 import { memoryPatterns, type MemoryPatternOptions, type MemoryPatterns } from './memory-patterns.js';
 import { decideSourceState, type StoredCheck } from '../source-state/decide.js';
@@ -188,19 +189,18 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
           return found === undefined ? [] : [{ id: found.id, sourceId: source.id, checkedAt: found.report.checkedAt, report: found.report }];
         }),
       ),
-    rebindSource: (sourceId, identityHash) => {
-      if (options.failRebind === true) return Promise.reject(new Error('the investigations could not be written'));
-      if ((options.inactiveSources ?? []).includes(sourceId) || !rows.some((row) => row.id === sourceId)) return Promise.resolve({ outcome: 'unknown-source' });
-      if ((options.storedIdentityHashes?.[sourceId] ?? identityHash) !== identityHash) return Promise.resolve({ outcome: 'not-synced' });
-      if (!checks.some((check) => check.report.sourceId === sourceId && check.identityHash === identityHash && check.report.server !== null)) return Promise.resolve({ outcome: 'not-tested' });
-      let count = 0;
-      for (const [index, row] of investigations.entries()) {
-        if (row.sourceId === sourceId && row.sourceIdentityHash !== identityHash) {
-          investigations[index] = { ...row, sourceIdentityHash: identityHash };
-          count += 1;
-        }
+    rebindSource: async (sourceId, identityHash, beforeCommit) => {
+      if (options.failRebind === true) throw new Error('the investigations could not be written');
+      if ((options.inactiveSources ?? []).includes(sourceId) || !rows.some((row) => row.id === sourceId)) return { outcome: 'unknown-source' };
+      if ((options.storedIdentityHashes?.[sourceId] ?? identityHash) !== identityHash) return { outcome: 'not-synced' };
+      if (!checks.some((check) => check.report.sourceId === sourceId && check.identityHash === identityHash && check.report.server !== null)) return { outcome: 'not-tested' };
+      const stale = investigations.filter((row) => row.sourceId === sourceId && row.sourceIdentityHash !== identityHash);
+      if (stale.length > 0) {
+        const old = [...new Set(stale.map((row) => row.sourceIdentityHash))].sort();
+        await beforeCommit({ investigations: stale.length, oldIdentityHashes: old.slice(0, MAX_REPORTED_OLD_HASHES), oldIdentityHashCount: old.length }, MEMORY_TRANSACTION);
+        for (const row of stale) investigations[investigations.indexOf(row)] = { ...row, sourceIdentityHash: identityHash };
       }
-      return Promise.resolve({ outcome: 'rebound', count });
+      return { outcome: 'rebound', count: stale.length };
     },
     markSourceUnchecked: (sourceId, reason, source) => {
       // the rule of the Postgres store: only when no check of any copy qualifies

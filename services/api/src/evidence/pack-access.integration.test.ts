@@ -158,7 +158,7 @@ describe('a source that is re-pointed and then rebound', () => {
 
     // the operator confirms the new connection on purpose
     await second.store.recordSourceCheck({ id: uuidv7(), report: reportFromServer(source, SERVER, null, '2026-12-10T10:00:00.000Z'), triggeredBy: null, identityHash: identityHashOf(source), configHash: source.configHash });
-    expect(await second.store.rebindSource('demo', identityHashOf(source))).toEqual({ outcome: 'rebound', count: 1 });
+    expect(await second.store.rebindSource('demo', identityHashOf(source), () => Promise.resolve())).toEqual({ outcome: 'rebound', count: 1 });
 
     const afterRebind = await second.get(packId, '/download');
     expect(afterRebind.statusCode).toBe(403);

@@ -18,7 +18,7 @@ import { referenceKeyOf } from './db/reference-key-repository.js';
 import type { SourceHashes } from './source-state/decide.js';
 import { applyPingState, hasActiveSource, latestChecksFor, latestQualifyingChecks, markSourceUnchecked, recordSourceCheck, type CheckedSource, type LatestCheck, type PingStateChange, type QualifyingCheck, type SourceCheck } from './db/source-checks-repository.js';
 import { listSourceRows, syncSources, type SourceRow } from './db/sources-repository.js';
-import { rebindSource, type RebindOutcome } from './db/source-rebind-repository.js';
+import { rebindSource, type BeforeRebindCommit, type RebindOutcome } from './db/source-rebind-repository.js';
 import type { SourceModel } from './mapping/model.js';
 import { toStartError } from './identity/errors.js';
 import type { Deployment } from './identity/identity.js';
@@ -40,7 +40,7 @@ export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore,
   latestChecksFor(sources: readonly CheckedSource[], onUnreadable?: (sourceId: string, checkedAt: string) => void): Promise<LatestCheck[]>;
   applyPingState(change: PingStateChange): Promise<boolean>;
   /** Confirms a source that was re-pointed on purpose: its investigations take the identity hash it has now (`neburyx source rebind`). */
-  rebindSource(sourceId: string, identityHash: string): Promise<RebindOutcome>;
+  rebindSource(sourceId: string, identityHash: string, beforeCommit: BeforeRebindCommit): Promise<RebindOutcome>;
   /** `retention: false` where no month is ever removed, so the state is not read. */
   readiness(options?: { readonly retention: boolean }): Promise<ReadinessReport>;
   /** Makes the partition of the audit table for a month (`2026-12-01`), or leaves the one it has. */
@@ -142,7 +142,7 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
     latestChecksFor: (sources, onUnreadable) => latestChecksFor(pool, sources, onUnreadable),
     referenceKey: () => referenceKeyOf(pool),
     applyPingState: (change) => applyPingState(pool, change),
-    rebindSource: (sourceId, identityHash) => rebindSource(pool, sourceId, identityHash),
+    rebindSource: (sourceId, identityHash, beforeCommit) => rebindSource(pool, sourceId, identityHash, beforeCommit),
     createInvestigation: (input) => createInvestigation(pool, input),
     findReusableInvestigation: (query) => findReusableInvestigation(pool, query),
     ...createExportStore(pool),

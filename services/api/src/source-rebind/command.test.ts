@@ -9,6 +9,7 @@ import { memoryStoreWith, type MemoryAppStore, type MemoryAppStoreOptions } from
 import { sourceWith } from '../testing/gate-fixtures.js';
 import { fileOf } from '../testing/mapping.js';
 import { reportFromServer } from '../source-test/report.js';
+import { createMemoryAuditStore, type MemoryAuditStore } from '../testing/memory-audit-store.js';
 import { runSourceRebindCommand, type RebindIo } from './command.js';
 
 const folder = mkdtempSync(join(tmpdir(), 'source-rebind-'));
@@ -59,9 +60,10 @@ interface Run {
   readonly store: MemoryAppStore;
   readonly asked: string[];
   readonly closed: number;
+  readonly audit: MemoryAuditStore;
 }
 
-async function run(args: readonly string[], env: Record<string, string | undefined> = environment(), store: MemoryAppStore = storeOf(), io: Partial<RebindIo> = {}): Promise<Run> {
+async function run(args: readonly string[], env: Record<string, string | undefined> = environment(), store: MemoryAppStore = storeOf(), io: Partial<RebindIo> = {}, audit: MemoryAuditStore = createMemoryAuditStore()): Promise<Run> {
   let out = '';
   let err = '';
   let closed = 0;
@@ -70,9 +72,10 @@ async function run(args: readonly string[], env: Record<string, string | undefin
     stdout: { write: (text) => (out += text) },
     stderr: { write: (text) => (err += text) },
     openStore: () => ({ rebindSource: store.rebindSource, close: () => { closed += 1; return Promise.resolve(); } }),
+    openAuditStore: () => audit,
     ...io,
   });
-  return { code, out, err, store, asked, closed };
+  return { code, out, err, store, asked, closed, audit };
 }
 
 const hashes = (store: MemoryAppStore) => store.investigations.map((row) => [row.id, row.sourceIdentityHash]);
@@ -242,5 +245,60 @@ describe('a failure', () => {
     expect(bad.code).toBe(1);
     expect(bad.err).toBe('the mapping file could not be loaded; neburyx test-source shows why\n');
     noLeak(bad);
+  });
+});
+
+describe('the event of a rebind', () => {
+  const REBIND = ['rebind', 'alpha', '--confirm', 'alpha'];
+
+  it('is one event of the system, with the source, the new identity, how many investigations changed and the identities they had', async () => {
+    const result = await run(REBIND);
+    expect(result.code).toBe(0);
+    expect(result.audit.events).toEqual([
+      { actorId: 'system', actorRole: 'system', action: 'source.rebind', result: 'success', sourceId: 'alpha', traceId: expect.stringMatching(/^tr-cli-\d+$/), detail: { rebind: { identityHash: CURRENT, investigations: 2, oldIdentityHashes: ['old-hash', 'older-hash'], oldIdentityHashCount: 2 } } },
+    ]);
+  });
+
+  it('names ten of the identities the investigations had, and says how many there were', async () => {
+    const store = storeOf();
+    const olds = Array.from({ length: 11 }, (_, index) => `hash-${String(index).padStart(2, '0')}`);
+    store.investigations.length = 0;
+    store.investigations.push(...olds.map((hash, index) => investigation(`i${index}`, 'alpha', hash)), investigation('again', 'alpha', 'hash-00'));
+    const result = await run(REBIND, environment(), store);
+    expect(result.audit.events[0]?.detail).toEqual({ rebind: { identityHash: CURRENT, investigations: 12, oldIdentityHashes: olds.slice(0, 10), oldIdentityHashCount: 11 } });
+  });
+
+  it('changes nothing and exits 1 when it cannot be stored', async () => {
+    const store = storeOf();
+    const before = JSON.stringify(hashes(store));
+    const audit = createMemoryAuditStore();
+    audit.failWrites = true;
+    const result = await run(REBIND, environment(), store, {}, audit);
+    expect(result.code).toBe(1);
+    expect(result.out).toBe('');
+    expect(result.err).toBe('the event of the rebind could not be stored; nothing was changed\n');
+    expect(JSON.stringify(hashes(store))).toBe(before);
+    expect(result.closed).toBe(1);
+    noLeak(result);
+  });
+
+  it('is not written when there is nothing to change', async () => {
+    const store = storeOf();
+    await run(REBIND, environment(), store);
+    const again = await run(REBIND, environment(), store);
+    expect(again.out).toBe('Source: alpha\nInvestigations rebound: 0\n');
+    expect(again.audit.events).toEqual([]);
+  });
+
+  it.each([
+    ['a confirmation that does not match', ['rebind', 'alpha', '--confirm', 'beta'], {}],
+    ['a source that is not configured', ['rebind', 'gamma', '--confirm', 'gamma'], {}],
+    ['a source the database holds as removed', REBIND, { options: { inactiveSources: ['alpha'] } }],
+    ['a connection the database does not hold yet', REBIND, { options: { storedIdentityHashes: { alpha: 'a-stale-hash' } } }],
+    ['a connection that was not tested', REBIND, { tested: false }],
+  ] as const)('is not written for %s', async (_name, args, setup) => {
+    const result = await run(args, environment(), storeOf(setup));
+    expect(result.code).not.toBe(0);
+    expect(result.audit.events).toEqual([]);
   });
 });
