@@ -270,6 +270,45 @@ describe('opening again an investigation the session holds, for a signed-in pers
     expect(state.presentation.view.getState().hidden.size).toBe(hidden);
   });
 
+  it('shows work drawn on an empty canvas again once the read shows something, and says at its next write that it is not saved', async () => {
+    const written: number[] = [];
+    let blind = true;
+    const { client: base } = knowing([A], {
+      saveDraft: async (_id, version) => {
+        written.push(version);
+        return { ok: false, failure: { code: 'CONFLICTED_VIEW_VERSION', message: 'Changed.', retryable: false, traceId: 'tr-9', details: { reason: 'read-showed-nothing' } } };
+      },
+      readRefs: readingBack,
+    });
+    const answering = tagged(base, () => ({ access: 'first', reusable: false }));
+    const client: ApiClient = {
+      ...answering,
+      getInvestigation: async (id, signal) => {
+        const read = await answering.getInvestigation(id, signal);
+        if (!read.ok) return read;
+        const { draft } = read.value;
+        const empty = { ...draft, layout: { ...draft.layout, nodes: [], edges: [], groups: [] }, queryContext: { ...draft.queryContext, loaded: { nodes: [], edges: [] }, expansions: [] } };
+        return { ok: true, value: { ...read.value, basis: blind ? 'b1' : 'b2', ...(blind ? { draft: empty } : {}) } };
+      },
+    };
+    const state = createClientState();
+    await openById(client, state, INVESTIGATION_A, SIGNED);
+    const sync = draftSyncOf(state, client);
+    // the first viewport is the drawing's own; the second is the person's change
+    state.presentation.setViewport({ zoom: 1, x: 0, y: 0 });
+    state.presentation.setViewport({ zoom: 2, x: 7, y: 7 });
+    blind = false;
+    state.conceal(INVESTIGATION_A);
+    expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown' });
+    // what was drawn is on screen, not the stored draft, and the write of it names the version it was drawn on
+    expect(state.presentation.view.getState().viewport).toEqual({ zoom: 2, x: 7, y: 7 });
+    sync.flush();
+    await sync.written(INVESTIGATION_A);
+    expect(written).toEqual([written[0], written[0]]);
+    expect(sync.status.getState()).toEqual({ kind: 'conflict' });
+    expect(sync.holdsUnsaved()).toBe(true);
+  });
+
   it('still says a draft conflicts when the investigation is opened again from what is held', async () => {
     const { client: base } = knowing([A], { saveDraft: async () => ({ ok: false, failure: { code: 'CONFLICTED_VIEW_VERSION', message: 'Changed.', retryable: false, traceId: 'tr-9' } }) });
     const client = tagged(base, () => ({ access: 'first', reusable: true }));

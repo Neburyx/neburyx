@@ -92,7 +92,8 @@ function adoptDraft(state: ClientState, sync: ReturnType<typeof draftSyncOf>, re
   accessNoticesOf(state).set(read.accessChanged === true ? investigation.id : undefined);
   mappingNoticesOf(state).set(mappingChange === undefined ? undefined : { investigationId: investigation.id, droppedFilters: mappingChange.droppedFilters, hasUnmapped: (unmapped?.nodes.length ?? 0) + (unmapped?.edges.length ?? 0) > 0, canChange, ...(rehash ? { onShown: () => sync.releaseRehash(investigation.id) } : {}) });
   const basis = read.basis === undefined ? {} : { basis: read.basis };
-  sync.adopt(investigation.id, { version: draft.version, basedOnViewId: draft.basedOnViewId, ...basis, ...held, writable: true, ...(rehash ? { rehash: true } : {}) });
+  const paced = read.reusable === false ? { paced: true, readEmpty: draft.layout.nodes.length === 0 && draft.queryContext.loaded.nodes.length === 0 } : {};
+  sync.adopt(investigation.id, { version: draft.version, basedOnViewId: draft.basedOnViewId, ...basis, ...paced, ...held, writable: true, ...(rehash ? { rehash: true } : {}) });
 }
 
 const nodeEntryIdentity = (entry: { readonly t: string; readonly id: string }): string => nodeIdentity(entry.t, entry.id);
@@ -159,7 +160,7 @@ async function showRefusedWork(client: ApiClient, state: ClientState, read: Inve
   const shown = show(state, investigation, access, restore.restored, context, mask, signal, save);
   if (shown.kind !== 'shown') return shown;
   applyPresentation(state, draft, restore.restored.nodes);
-  draftSyncOf(state, client).restoreRefused(investigation.id, read.draft, draft.queryContext.filters);
+  draftSyncOf(state, client).restoreRefused(investigation.id, read.draft, draft.queryContext.filters, read.basis);
   accessNoticesOf(state).set(read.accessChanged === true ? investigation.id : undefined);
   return shown;
 }
@@ -295,7 +296,7 @@ export async function openEntity(client: ApiClient, state: ClientState, request:
   if (shown.kind === 'shown') {
     // an investigation made just now has no saved checked list yet
     savedListPresenceOf(state).fromRead(body.investigation.id, false, started);
-    draftSyncOf(state, client).adopt(body.investigation.id, { version: body.draft.version, notes: body.draft.notes, basedOnViewId: body.draft.basedOnViewId, ...(body.basis === undefined ? {} : { basis: body.basis }), writable: true });
+    draftSyncOf(state, client).adopt(body.investigation.id, { version: body.draft.version, notes: body.draft.notes, basedOnViewId: body.draft.basedOnViewId, ...(body.basis === undefined ? {} : { basis: body.basis }), ...(body.reusable === false ? { paced: true } : {}), writable: true });
   }
   return { ...shown, created: true };
 }

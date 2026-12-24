@@ -6,7 +6,7 @@ import { createClientState, type ClientState } from '../state/client-state.js';
 import { elementKey } from '../state/keys.js';
 import type { MappedPropertySets } from '../state/presentation-state.js';
 import { key, ref, result } from '../state/test-data.js';
-import { AUTOSAVE_DELAY_MS, createDraftSync, unsavedChangesOf, KEEPALIVE_LIMIT_BYTES, RETRY_STEADY_MS, STALLED_AFTER_MS, type DraftSync } from './draft-sync.js';
+import { AUTOSAVE_DELAY_MS, PACE_FACTOR, PACE_LIMIT_MS, createDraftSync, unsavedChangesOf, KEEPALIVE_LIMIT_BYTES, RETRY_STEADY_MS, STALLED_AFTER_MS, type DraftSync } from './draft-sync.js';
 import { carriedOf } from './draft-document.js';
 import { droppedOf } from '../investigations/dropped.js';
 import { signOutHere } from '../session/sign-out.js';
@@ -919,7 +919,7 @@ describe('a draft taken off the screen while it waited to be written', () => {
   it('writes the filters of work that is shown again, although nothing else of it differs', async () => {
     const { writes, state, sync } = signedInRig((call) => OK(call + 1));
     state.presentation.setMappedTypes({ entityTypes: ['type-a', 'type-b'], relationshipTypes: [] });
-    sync.restoreRefused(ID, { version: 1, notes: null, basedOnViewId: null }, { entityTypes: ['type-a'], relTypes: [], time: null, properties: [] });
+    sync.restoreRefused(ID, { version: 1, notes: null, basedOnViewId: null }, { entityTypes: ['type-a'], relTypes: [], time: null, properties: [] }, 'b1');
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
     expect(writes.map((write) => write.body.queryContext.filters.entityTypes)).toEqual([['type-a']]);
   });
@@ -935,7 +935,7 @@ describe('a draft taken off the screen while it waited to be written', () => {
     expect(sync.status.getState()).toEqual({ kind: 'conflict' });
     const work = sync.refusedWork(ID, state.accessOf(ID) as string, 'b1');
     expect(work?.layout.nodes.map((node) => node.x)).toEqual([2]);
-    sync.restoreRefused(ID, { version: 5, notes: null, basedOnViewId: null }, { entityTypes: [], relTypes: [], time: null, properties: [] });
+    sync.restoreRefused(ID, { version: 5, notes: null, basedOnViewId: null }, { entityTypes: [], relTypes: [], time: null, properties: [] }, 'b1');
     expect(sync.status.getState()).toEqual({ kind: 'idle' });
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
     expect(writes.at(-1)?.version).toBe(5);
@@ -1142,5 +1142,138 @@ describe('a filter on a personal-data property', () => {
     reloaded.sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, filters: { entityTypes: [], relTypes: [], time: null, properties: [{ on: 'entity', type: 'type-a', key: 'secret_a', kind: 'text', op: 'in', values: ['SECRET-1'] }] }, writable: true });
     reloaded.state.presentation.setMappedTypes({ entityTypes: ['type-a'], relationshipTypes: [], properties: mappedSets });
     expect(reloaded.state.presentation.view.getState().typeFilter.properties).toHaveLength(0);
+  });
+});
+
+describe('the draft of a person something is hidden from', () => {
+  const SHOWED_NOTHING = fail({ code: 'CONFLICTED_VIEW_VERSION', message: 'x', retryable: false, traceId: 't', details: { reason: 'read-showed-nothing' } });
+
+  /** A rig whose writes take `took` each, over a draft adopted from a read of a person something is hidden from. */
+  function paced(took: number, answers: (call: number) => ApiResult<DraftWriteResponse> = (call) => OK(call + 1), options: { readonly paced?: boolean; readonly readEmpty?: boolean } = { paced: true }) {
+    const made = rig(undefined, false);
+    const started: number[] = [];
+    const client = fakeClient({
+      saveDraft: async () => {
+        started.push(Date.now());
+        if (took > 0) await new Promise((resolve) => setTimeout(resolve, took));
+        return answers(started.length);
+      },
+    });
+    const state = createClientState();
+    state.bindSource('demo');
+    const shown = made.state.investigation.getState();
+    state.show({ id: ID, sourceId: 'demo', record: shown.record as NonNullable<typeof shown.record>, resultKeys: [key('demo')], nodeRefs: [...shown.nodeRefs], edgeRefs: [] }, [{ key: key('demo'), result: result('demo', ['A']) }]);
+    const page = new FakePage();
+    const sync = createDraftSync({ client, state, page, document: page });
+    sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, basis: 'b1', writable: true, ...options });
+    const move = (x: number): void => state.presentation.setPosition(elementKey(ref('demo', 'type-a', 'A')), { x, y: 0 });
+    /** One autosave of a change, run to its end. */
+    const write = async (): Promise<void> => {
+      move(1);
+      await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS + took);
+      expect(started).toHaveLength(1);
+    };
+    return { state, sync, page, started, move, write, asks: () => page.fire('beforeunload').defaultPrevented };
+  }
+
+  it.each([
+    ['five times as long as a slow write took', 4_000, 4_000 * PACE_FACTOR],
+    ['no longer than two minutes', 40_000, PACE_LIMIT_MS],
+    ['no sooner than usual after a quick one', 100, AUTOSAVE_DELAY_MS],
+  ])('waits %s before the next autosave', async (_name, took, wait) => {
+    const { write, move, started } = paced(took);
+    await write();
+    move(2);
+    await vi.advanceTimersByTimeAsync(wait - 1);
+    expect(started).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(started).toHaveLength(2);
+  });
+
+  it('keeps the usual delay where nothing is hidden from the person', async () => {
+    const { write, move, started } = paced(20_000, undefined, {});
+    await write();
+    move(2);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(started).toHaveLength(2);
+  });
+
+  it('waits as long before a retry of a slow write that failed', async () => {
+    const { write, started } = paced(10_000, () => SERVER_DOWN);
+    await write();
+    await vi.advanceTimersByTimeAsync(10_000 * PACE_FACTOR - 1);
+    expect(started).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(started).toHaveLength(2);
+  });
+
+  it.each([
+    ['Save', (made: ReturnType<typeof paced>) => made.sync.flush()],
+    ['leaving the investigation', (made: ReturnType<typeof paced>) => void made.sync.settle()],
+    ['hiding the page', (made: ReturnType<typeof paced>) => {
+      made.page.visibilityState = 'hidden';
+      made.page.fire('visibilitychange');
+    }],
+    ['closing the page', (made: ReturnType<typeof paced>) => void made.page.fire('pagehide')],
+  ])('does not wait on %s', async (_name, act) => {
+    const made = paced(20_000);
+    await made.write();
+    made.move(2);
+    act(made);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(made.started).toHaveLength(2);
+  });
+
+  it('holds the person who leaves work made from a read that showed nothing, until they say to go on without it', async () => {
+    const { sync, move, asks } = paced(0, () => SHOWED_NOTHING, { paced: true, readEmpty: true });
+    move(1);
+    let answer: boolean | undefined;
+    void sync.settle().then((leave) => (answer = leave));
+    await vi.advanceTimersByTimeAsync(0);
+    expect([sync.status.getState().kind, sync.leaving.getState(), answer]).toEqual(['conflict', true, undefined]);
+    expect([asks(), sync.holdsUnsaved(), sync.needsSettle()]).toEqual([true, true, true]);
+    sync.retry();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sync.leaving.getState()).toBe(true);
+    sync.leaveAnyway();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([answer, sync.holdsUnsaved(), sync.needsSettle()]).toEqual([true, false, false]);
+  });
+
+  it('holds what is drawn after such a conflict, for when the investigation is opened again', async () => {
+    const { state, sync, move } = paced(0, () => SHOWED_NOTHING, { paced: true, readEmpty: true });
+    move(1);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    move(2);
+    const access = state.accessOf(ID) as string;
+    expect(sync.refusedWork(ID, access, 'b1')?.layout.nodes.map((node) => node.x)).toEqual([2]);
+    expect(sync.refusedWork(ID, access, 'b2')?.layout.nodes.map((node) => node.x)).toEqual([2]);
+  });
+
+  it('does not give work back for another read where the draft it was drawn on showed something', async () => {
+    const { state, sync, move } = paced(0, () => SHOWED_NOTHING);
+    move(1);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(sync.refusedWork(ID, state.accessOf(ID) as string, 'b2')).toBeUndefined();
+  });
+
+  it('writes held work on the version it was read at where the read is another, so that the server judges it', async () => {
+    const versions: number[] = [];
+    const made = rig((call) => (call === 1 ? SHOWED_NOTHING : OK(9)), false);
+    made.sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, basis: 'b1', writable: true, paced: true, readEmpty: true });
+    made.move(1);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    made.sync.restoreRefused(ID, { version: 5, notes: null, basedOnViewId: null }, { entityTypes: [], relTypes: [], time: null, properties: [] }, 'b2');
+    made.move(2);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    versions.push(...made.writes.map((write) => write.version));
+    expect(versions).toEqual([1, 1]);
+  });
+
+  it('does not hold the person for a conflict of another kind', async () => {
+    const { sync, move, asks } = paced(0, () => CONFLICT);
+    move(1);
+    await expect(sync.settle()).resolves.toBe(true);
+    expect([sync.holdsUnsaved(), sync.needsSettle(), asks()]).toEqual([false, false, false]);
   });
 });
