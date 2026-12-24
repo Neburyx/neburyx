@@ -147,9 +147,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
   const saved = useSavedPatterns(client, sourceId);
   const rows = useRowActions(client, saved.reload, setNotice);
   const oversight = useOversightShown();
-  // in oversight nothing is saved, so the saved patterns are offered to run and no more
-  const held = usePatternRoleWhenProvided();
-  const role = oversight ? 'unknown' : held;
+  const role = usePatternRoleWhenProvided();
   const reloadMe = useReloadMeWhenProvided();
   const presetStore = useMemo(() => createSavedRunStore(client, sourceId, mask), [client, sourceId, mask]);
   useEffect(() => () => presetStore.dispose(), [presetStore]);

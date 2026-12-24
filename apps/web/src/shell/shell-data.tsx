@@ -7,6 +7,7 @@ import { createRequestStore } from '../api/request-store.js';
 import type { RequestState } from '../api/use-request.js';
 import { createStore, useStoreSelector, type ReadableStore } from '../state/store.js';
 import { isViewOnly } from './person.js';
+import { useOversightShown } from '../workspace/oversight-lock.js';
 
 export interface ShellData {
   readonly me: RequestState<MeResponse>;
@@ -115,12 +116,15 @@ export type PatternRole = 'writer' | 'viewer' | 'unknown';
 
 export function usePatternRoleWhenProvided(): PatternRole {
   const store = useContext(ShellDataContext);
-  return useStoreSelector<ShellData | undefined, PatternRole>(store ?? NO_ONE, (data) => {
+  // over another person's investigation nothing is saved, copied, changed or deleted, whatever the role allows
+  const oversight = useOversightShown();
+  const held = useStoreSelector<ShellData | undefined, PatternRole>(store ?? NO_ONE, (data) => {
     if (data === undefined) return 'writer';
     // what was read before stands for nothing once the server has refused it: only a finished read says what the person may do
     if (data.me.phase !== 'ready' || data.me.failure !== undefined) return 'unknown';
     return data.me.data.capabilities.includes('save') ? 'writer' : 'viewer';
   });
+  return oversight ? 'unknown' : held;
 }
 
 /** Reads who the person is again, for an answer that says their role no longer allows what was offered; nothing on a page without shell data. */

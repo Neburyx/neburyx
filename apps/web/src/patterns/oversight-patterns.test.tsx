@@ -1,7 +1,8 @@
 import { act, cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { openBuiltIn, patternsWorkspace, settle, type PatternsKit } from './patterns-kit.js';
+import { listed, openBuiltIn, openPatterns, patternsWorkspace, settle, type PatternsKit } from './patterns-kit.js';
+import { withDefinition } from './library/library-kit.js';
 
 beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
 afterEach(() => {
@@ -38,5 +39,30 @@ describe('patterns over another person\'s investigation', () => {
     await userEvent.click(locked('Save…'));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(kit.patternCalls.filter((call) => call.method !== 'listPatterns')).toEqual([]);
+  });
+
+  it('offers a saved, a shared and a built-in pattern to run and nothing else, and sends no change of any', async () => {
+    const items = [listed({ id: '0192f000-0000-7000-8000-000000000001', name: 'Mine' }), listed({ id: '0192f000-0000-7000-8000-000000000002', name: 'Theirs', visibility: 'shared', ownedByYou: false, owner: { name: 'Maya Chen' } })];
+    const kit = await patternsWorkspace({ list: async () => ({ ok: true, value: withDefinition() }), patterns: { listPatterns: async () => ({ ok: true, value: { items, nextCursor: null } }) } });
+    asOversight(kit);
+    await openPatterns();
+    await settle();
+    for (const name of ['Mine', 'Theirs', 'Fan-out']) expect(screen.getByText(name)).toBeTruthy();
+    for (const more of screen.queryAllByRole('button', { name: /^More: / })) {
+      await userEvent.click(more);
+      expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(['Run']);
+      await userEvent.keyboard('{Escape}');
+    }
+    expect(screen.queryByRole('button', { name: /New pattern/ })).toBeNull();
+    expect(kit.patternCalls.filter((call) => call.method !== 'listPatterns')).toEqual([]);
+  });
+
+  it('offers no new pattern where the person has none of their own', async () => {
+    const kit = await patternsWorkspace();
+    asOversight(kit);
+    await openPatterns();
+    await settle();
+    expect(screen.getByRole('button', { name: 'Shared devices' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /New pattern/ })).toBeNull();
   });
 });
