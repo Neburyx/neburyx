@@ -12,6 +12,7 @@ import { contentHashOf } from './draft.js';
 import { sourceStateOf } from './investigation-service.js';
 import { reviewedFilters } from './mapping-change.js';
 import { readOnlyRefusal, readOnlyStatusOf, sourceChangedRefusal } from './read-only.js';
+import { restrictedViewFor } from './restricted-view.js';
 import type { StoredReferences } from './stored-references.js';
 import type { SourceAccess } from './source-access.js';
 
@@ -49,8 +50,8 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
   async function requireOwn(id: string, principal: Principal, traceId: string) {
     const stored = await deps.store.readInvestigation(id, principal.id);
     if (stored === undefined) throw new AppError('NOT_FOUND');
-    const mark = await deps.access.requireGrant({ traceId, principal, sourceId: stored.investigation.sourceId });
-    return { ...stored, mark };
+    const held = await deps.access.requireGrant({ traceId, principal, sourceId: stored.investigation.sourceId });
+    return { ...stored, ...held };
   }
 
   const bindingOf = async (investigationId: string, principal: Principal, traceId: string): Promise<CursorBinding> => {
@@ -145,11 +146,14 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
       if (result.outcome === 'draft-conflict') throw new AppError('CONFLICTED_VIEW_VERSION');
       const { sourceId } = stored.investigation;
-      const layout = deps.references.layout(sourceId, layoutDocumentSchema.parse(result.draft.layout));
-      const storedContext = queryContextDocumentSchema.parse(result.draft.queryContext);
+      const restricted = restrictedViewFor(deps.mapping, sourceId, stored.restriction);
+      const wholeLayout = layoutDocumentSchema.parse(result.draft.layout);
+      const wholeContext = queryContextDocumentSchema.parse(result.draft.queryContext);
+      const layout = deps.references.layout(sourceId, restricted?.layout(wholeLayout) ?? wholeLayout);
+      const storedContext = restricted?.queryContext(wholeContext) ?? wholeContext;
       const source = deps.mapping.sources.find((candidate) => candidate.id === sourceId);
       // the check compares the mapping only; the stored hash is the one the restore wrote, the view's own
-      const reviewed = source === undefined ? { queryContext: deps.references.queryContext(sourceId, storedContext) } : reviewedFilters(source, result.mappingHash !== source.configHash, storedContext.filters, deps.references.queryContext(sourceId, storedContext));
+      const reviewed = source === undefined ? { queryContext: deps.references.queryContext(sourceId, storedContext) } : reviewedFilters(restricted?.source ?? source, result.mappingHash !== source.configHash, storedContext.filters, deps.references.queryContext(sourceId, storedContext));
       const mappingChange = 'mappingChange' in reviewed ? reviewed.mappingChange : undefined;
       return { ...markFields(stored.mark), draft: { version: result.draft.version, layout, queryContext: reviewed.queryContext, notes: result.draft.notes, basedOnViewId: result.draft.basedOnViewId }, save: { state: 'saved', savedAt: result.savedAt }, ...(mappingChange === undefined ? {} : { mappingChange }) };
     },

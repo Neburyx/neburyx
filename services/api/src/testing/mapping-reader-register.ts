@@ -89,6 +89,7 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'services/api/src/init/bare-source.ts': operator(0, 'writes the first mapping file from the command line'),
   'services/api/src/investigations/investigation-service.ts': view(7, api('investigations/hidden-types-open.test.ts', 'answers NOT_FOUND for the hidden type %s, reads nothing and makes no investigation')),
   'services/api/src/investigations/mapping-change.ts': stored(5, 'says what of a saved draft the mapping no longer holds, when a saved investigation or view is opened again'),
+  'services/api/src/investigations/restricted-view.ts': view(12, api('investigations/hidden-types-reopen.test.ts', 'holds nothing of the type: no node, edge, group, expansion, filter, and no word that anything was left out')),
   'services/api/src/investigations/source-access.ts': view(6, api('investigations/hidden-types-open.test.ts', 'opens as today for a person nothing is hidden from'), SWEEP),
   'services/api/src/investigations/stored-references.ts': stored(5, 'turns the identifiers of saved investigations and views into references and back'),
   'services/api/src/investigations/view-service.ts': stored(1, 'restores a saved view'),

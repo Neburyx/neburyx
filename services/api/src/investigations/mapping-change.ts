@@ -42,7 +42,7 @@ const isTyped = (entry: PropertyFilter): boolean => entry.on !== undefined && en
 const identityOf = (entry: PropertyFilter): string => JSON.stringify([entry.on ?? null, entry.type ?? null, entry.key]);
 const nameOf = (entry: PropertyFilter): string => (entry.type === undefined ? entry.key : `${entry.type}.${entry.key}`);
 
-function reasonFor(source: SourceModel, entry: PropertyFilter): DroppedFilter['reason'] | undefined {
+export function reasonFor(source: SourceModel, entry: PropertyFilter): DroppedFilter['reason'] | undefined {
   if (entry.on === undefined || entry.type === undefined || entry.kind === undefined) return 'property-removed';
   if (entry.on === 'entity') {
     const type = source.entities.find((candidate) => candidate.type === entry.type);

@@ -5,7 +5,7 @@ import type { AccessMark, AccessTags } from '../identity/access-tag.js';
 import { listDecisionOf, sourceDecisionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
 import { sourceViewOf, type SourceView } from '../gate/source-view.js';
 import { entityLoadTemplate } from '../gate/templates/entity-load.js';
-import { restrictionOf } from '../mapping/narrow.js';
+import { restrictionOf, type Restriction } from '../mapping/narrow.js';
 import type { MappingModel } from '../mapping/model.js';
 import { isRevealed } from '../masking/reveal-permit.js';
 import type { RequestLimiter } from '../rate/request-limiter.js';
@@ -35,6 +35,12 @@ interface ListAccess {
   versionOf(sourceId: string): string | undefined;
 }
 
+/** What the decision that let a person at their saved work says of it: the mark the answer carries, for a signed-in person, and the types to leave out of it. */
+export interface GrantHeld {
+  readonly mark: AccessMark | undefined;
+  readonly restriction: Restriction | undefined;
+}
+
 /** Whether the person may read a source, asked before anything else about it is looked at. A source that is not configured and one the person may not read answer the same `NOT_FOUND`, so a link never tells them apart. The gate still authorizes the read. */
 export interface SourceAccess {
   /** Answers the version of the decision that allowed it. */
@@ -49,7 +55,7 @@ export interface SourceAccess {
     readonly mark?: AccessMark;
   }>;
   /** Asks whether the person still holds the grant on the source of work they saved, configured or not: without it the work answers as a record that is not there. Nothing is read and no request is counted. Answers the mark of the decision, for a signed-in person. */
-  requireGrant(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): Promise<AccessMark | undefined>;
+  requireGrant(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): Promise<GrantHeld>;
   /** Records a denied read and throws `NOT_FOUND`, for a request that names a type the person may not see: it answers as a record that is not there. */
   refuseHidden(call: SourceAccessCall): Promise<never>;
   /** Counts one request of the person on the source against its rate, or throws `RATE_LIMITED`. Asked after `require`, so a source the person may not read never answers it. */
@@ -109,7 +115,7 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
       deps.logger.warn({ event: 'identity.source_check_failed', traceId }, 'whether the person may read the source could not be read; the request is not run');
       throw new AppError('INTERNAL_ERROR');
     }
-    if (decision.allowed) return deps.tags?.markOf(principal.id, decision, deps.mapping.sources.find((candidate) => candidate.id === sourceId));
+    if (decision.allowed) return { mark: deps.tags?.markOf(principal.id, decision, deps.mapping.sources.find((candidate) => candidate.id === sourceId)), restriction: restrictionOf(decision) };
     await deps.seams.audit.record({ actorId: principal.id, actorRole: principal.role, action: SAVED_WORK_AUDIT_ACTION, result: 'denied', sourceId, traceId }).catch(() => {
       throw new AppError('AUDIT_UNAVAILABLE');
     });

@@ -13,8 +13,10 @@ import { isKeyed, type EntityModel, type MappingModel, type SourceModel } from '
 import { isStorableText, storableOf } from '../reference/well-formed.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import type { AuditSink, Principal } from '../seams/seams.js';
-import type { SourceAccess } from './source-access.js';
+import type { GrantHeld, SourceAccess } from './source-access.js';
+import type { Restriction } from '../mapping/narrow.js';
 import { reviewedFilters, unmappedItemsOf } from './mapping-change.js';
+import { restrictedViewFor, WITHHELD_TITLE, type RestrictedView } from './restricted-view.js';
 import type { StoredReferences } from './stored-references.js';
 import { readOnlyRefusal, readOnlyStatusOf, sourceChangedError, sourceChangedRefusal } from './read-only.js';
 import { auditActionOf } from './status-change.js';
@@ -101,12 +103,13 @@ export function sourceStateOf(mapping: MappingModel, row: InvestigationRow): Inv
   return identityHashOf(source) === row.sourceIdentityHash ? 'available' : 'repointed';
 }
 
-function shown(mapping: MappingModel, references: StoredReferences, row: InvestigationRow): Investigation {
-  const entity = row.startingEntityType === null || row.startingStableId === null ? null : { entityType: row.startingEntityType, stableId: references.entityId(row.sourceId, row.startingEntityType, row.startingStableId) };
+function shown(mapping: MappingModel, references: StoredReferences, row: InvestigationRow, restricted?: RestrictedView): Investigation {
+  const startHidden = restricted !== undefined && row.startingEntityType !== null && !restricted.seesEntityType(row.startingEntityType);
+  const entity = row.startingEntityType === null || row.startingStableId === null || startHidden ? null : { entityType: row.startingEntityType, stableId: references.entityId(row.sourceId, row.startingEntityType, row.startingStableId) };
   return {
     id: row.id,
     sourceId: row.sourceId,
-    title: references.title(row),
+    title: startHidden && row.titleSource !== 'typed' ? WITHHELD_TITLE : references.title(row),
     caseRef: row.caseRef,
     status: row.status,
     startingEntity: entity,
@@ -220,16 +223,23 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     });
   }
 
-  async function readStored(id: string, principal: Principal): Promise<InvestigationResponse> {
+  /** A changed investigation as the person who changed it sees it. */
+  const seenBy = (row: InvestigationRow, { restriction }: GrantHeld): Investigation => shown(deps.mapping, deps.references, row, restrictedViewFor(deps.mapping, row.sourceId, restriction));
+
+  async function readStored(id: string, principal: Principal, restriction?: Restriction): Promise<InvestigationResponse> {
     const stored = await deps.store.readInvestigation(id, principal.id);
     if (stored === undefined) throw new AppError('NOT_FOUND');
     const sourceId = stored.investigation.sourceId;
-    const investigation = shown(deps.mapping, deps.references, stored.investigation);
-    const storedLayout = layoutDocumentSchema.parse(stored.draft.layout);
-    const storedContext = queryContextDocumentSchema.parse(stored.draft.queryContext);
+    const restricted = restrictedViewFor(deps.mapping, sourceId, restriction);
+    const investigation = shown(deps.mapping, deps.references, stored.investigation, restricted);
+    const wholeLayout = layoutDocumentSchema.parse(stored.draft.layout);
+    const wholeContext = queryContextDocumentSchema.parse(stored.draft.queryContext);
+    // what the person does not see is taken out before anything of the documents is read, converted or checked against the mapping
+    const storedLayout = restricted?.layout(wholeLayout) ?? wholeLayout;
+    const storedContext = restricted?.queryContext(wholeContext) ?? wholeContext;
     const layout = deps.references.layout(sourceId, storedLayout);
     let queryContext = deps.references.queryContext(sourceId, storedContext);
-    const source = investigation.sourceState === 'available' ? deps.mapping.sources.find((candidate) => candidate.id === sourceId) : undefined;
+    const source = investigation.sourceState === 'available' ? (restricted?.source ?? deps.mapping.sources.find((candidate) => candidate.id === sourceId)) : undefined;
     // the check compares the mapping only: nothing is read from the source, and a source that was removed or re-pointed is not judged here
     const unmapped = source === undefined ? undefined : unmappedItemsOf(source, layout, queryContext);
     let mappingChange: MappingChange | undefined;
@@ -248,7 +258,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
   }
 
   /** The source of the caller's investigation, a deleted one too, once the person's grant on it is asked for; `NOT_FOUND` for one that is not theirs, before the grant is asked. */
-  async function requireOwnGrant(id: string, principal: Principal, traceId: string): Promise<AccessMark | undefined> {
+  async function requireOwnGrant(id: string, principal: Principal, traceId: string): Promise<GrantHeld> {
     const sourceId = await deps.store.readInvestigationSourceId(id, principal.id);
     if (sourceId === undefined) throw new AppError('NOT_FOUND');
     return deps.access.requireGrant({ traceId, principal, sourceId });
@@ -430,7 +440,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     },
     async rename({ traceId, id, principal, expectedVersion, title }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
-      await requireOwnGrant(id, principal, traceId);
+      const held = await requireOwnGrant(id, principal, traceId);
       const stored = await deps.store.readInvestigation(id, principal.id);
       if (stored === undefined) throw new AppError('NOT_FOUND');
       const frozen = readOnlyStatusOf(stored.investigation.status);
@@ -441,11 +451,11 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
-      return { investigation: shown(deps.mapping, deps.references, result.row) };
+      return { investigation: seenBy(result.row, held) };
     },
     async changeStatus({ traceId, id, principal, expectedVersion, status }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
-      await requireOwnGrant(id, principal, traceId);
+      const held = await requireOwnGrant(id, principal, traceId);
       const event = { actorId: principal.id, actorRole: principal.role, action: auditActionOf(status), traceId };
       let result;
       try {
@@ -464,12 +474,12 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
       if (result.outcome === 'not-allowed') throw new AppError('CONFLICT', { reason: 'status-change-not-allowed' });
-      return { investigation: { ...shown(deps.mapping, deps.references, result.row), closedAt: result.row.closedAt, archivedAt: result.row.archivedAt } };
+      return { investigation: { ...seenBy(result.row, held), closedAt: result.row.closedAt, archivedAt: result.row.archivedAt } };
     },
     async read({ traceId, id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
-      const mark = await requireOwnGrant(id, principal, traceId);
-      return { ...(await readStored(id, principal)), ...markFields(mark) };
+      const { mark, restriction } = await requireOwnGrant(id, principal, traceId);
+      return { ...(await readStored(id, principal, restriction)), ...markFields(mark) };
     },
     async stored({ id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
@@ -491,7 +501,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     },
     async restore({ traceId, id, principal, expectedVersion }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
-      const mark = await requireOwnGrant(id, principal, traceId);
+      const { mark, restriction } = await requireOwnGrant(id, principal, traceId);
       const result = await deps.store.restoreInvestigation({
         investigationId: id,
         ownerId: principal.id,
@@ -500,7 +510,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
-      return { ...(await readStored(id, principal)), ...markFields(mark) };
+      return { ...(await readStored(id, principal, restriction)), ...markFields(mark) };
     },
   };
 }
