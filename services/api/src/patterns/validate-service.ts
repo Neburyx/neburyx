@@ -21,8 +21,8 @@ export interface PatternValidateService {
 export function createPatternValidateService(deps: { readonly access: SourceAccess }): PatternValidateService {
   return {
     async validate(call) {
-      const { view } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: PATTERN_VALIDATE_AUDIT_ACTION, rate: 'count' });
-      const problems = validatePattern(call.definition, view.source, { mask: call.mask });
+      const { view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: PATTERN_VALIDATE_AUDIT_ACTION, rate: 'count' });
+      const problems = validatePattern(call.definition, view.source, { mask: masksValues(call.mask) });
       return problems.length === 0 ? { status: 'ok' } : { status: 'invalid', problems };
     },
   };

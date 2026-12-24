@@ -13,8 +13,8 @@ export interface PatternPreviewService {
 export function createPatternPreviewService(deps: { readonly access: SourceAccess }): PatternPreviewService {
   return {
     async preview(call) {
-      const { view } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: PATTERN_PREVIEW_AUDIT_ACTION, rate: 'count' });
-      return previewOrProblems(call.definition, view.source, { mask: call.mask });
+      const { view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: PATTERN_PREVIEW_AUDIT_ACTION, rate: 'count' });
+      return previewOrProblems(call.definition, view.source, { mask: masksValues(call.mask) });
     },
   };
 }

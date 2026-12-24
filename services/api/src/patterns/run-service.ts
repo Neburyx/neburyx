@@ -44,11 +44,12 @@ export function createPatternRunService(deps: { readonly gate: Gate; readonly ac
   const probes = deps.probes ?? defaultTemplateProbes();
   return {
     async run(call) {
-      const { view } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: patternTemplate.auditAction, rate: 'count' });
+      const { view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: patternTemplate.auditAction, rate: 'count' });
       const { source, allowlist } = view;
       const claimed = typeof call.definition === 'object' && call.definition !== null && 'anchorType' in call.definition ? call.definition.anchorType : undefined;
       if (typeof claimed === 'string' && claimed !== call.anchor.entityType) throw new AppError('INVALID_REQUEST');
-      const problems = validatePattern(call.definition, source, { mask: call.mask });
+      const masked = masksValues(call.mask);
+      const problems = validatePattern(call.definition, source, { mask: masked });
       if (problems.length > 0) {
         if (problems.every((problem) => problem.code === 'too-many-hops' || problem.code === 'cycle-too-long')) throw new AppError('QUERY_BUDGET_EXCEEDED', { maxHops: source.budgets.maxHops });
         // named only when masked conditions are all that is wrong: beside any other problem, a limit of the source included, the refusal is a plain one
@@ -76,7 +77,7 @@ export function createPatternRunService(deps: { readonly gate: Gate; readonly ac
       // a page above the source's `max_page` is refused by the run's own gate call before anything is read, so the estimate is not read first
       const aboveMaxPage = call.limit !== undefined && call.limit > source.budgets.maxPage;
       const limit = call.continue === true && !aboveMaxPage ? continueLimitOf(call.limit, source) : (call.limit ?? source.budgets.defaultPage);
-      const run: GateRequest = { traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, templateId: patternTemplate.id, params, limit, mask: call.mask, plannedFrom: view, ...(call.cursor === undefined ? {} : { cursor: call.cursor }), ...(call.signal === undefined ? {} : { signal: call.signal }) };
+      const run: GateRequest = { traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, templateId: patternTemplate.id, params, limit, mask: call.mask, plannedFrom: { restriction: view.restriction, mask: masked }, ...(call.cursor === undefined ? {} : { cursor: call.cursor }), ...(call.signal === undefined ? {} : { signal: call.signal }) };
       const probe = call.continue === true || call.cursor !== undefined || aboveMaxPage ? undefined : probes.get(patternTemplate.id);
       if (probe !== undefined) {
         const { estimate, heavy, threshold, notices } = await probeEstimateOf(deps.gate, run, params, probe, source, allowlist, `${PATTERN_SCOPE}:estimate`);

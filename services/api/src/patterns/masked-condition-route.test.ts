@@ -136,6 +136,17 @@ describe.each(ROUTES)('POST /v1/patterns/%s with a condition on a masked propert
     await broken.app.close();
   });
 
+  it('names it where the policy masks the source alone, whatever mask the request says', async () => {
+    const context = await started({ identity: signedIn('investigator'), policy: maskingPolicy(() => false, () => true) });
+    for (const mask of MASKS) {
+      const response = await send(context, route, { definition: PHONE_DEFINITION, ...(mask === undefined ? {} : { mask }) });
+      expect(schema.parse(response.json())).toEqual({ status: 'invalid', problems: [masked(0)] });
+    }
+    expect(context.executor.calls).toEqual([]);
+    expect(written(context)).not.toContain(CANARY);
+    await context.app.close();
+  });
+
   it('in the no sign-in mode names it only when the request asks for masking', async () => {
     const context = await started({});
     expect(schema.parse((await send(context, route, { definition: PHONE_DEFINITION, mask: true })).json())).toEqual({ status: 'invalid', problems: [masked(0)] });
@@ -221,6 +232,16 @@ describe('POST /v1/patterns/run with a condition on a masked property', () => {
     const response = await runDefinition(context, { anchorType: 'maker', steps: [step([onPhone({ op: 'eq', value: text(CANARY) })]), step([])] });
     expect(errorOf(response)).toMatchObject({ code: 'INVALID_REQUEST' });
     expect(errorOf(response)?.details).toBeUndefined();
+    expect(reads(context)).toEqual([]);
+    await context.app.close();
+  });
+
+  it('names the property where the policy masks the source alone, and reads nothing', async () => {
+    const context = await started({ identity: signedIn('investigator'), policy: maskingPolicy(() => false, () => true) });
+    for (const mask of MASKS) {
+      const response = await runDefinition(context, PHONE_DEFINITION, mask === undefined ? {} : { mask });
+      expect(errorOf(response)).toEqual(refusal('maker.phoneNum'));
+    }
     expect(reads(context)).toEqual([]);
     await context.app.close();
   });
