@@ -260,15 +260,10 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
   const isListed = (row: ListedPatternRow, callerId: string, view: SourceView): boolean => row.ownerId === callerId || (!isWithheld(row, view) && storedPersonalCondition(row, view.source) === undefined);
 
   /**
-   * One page of the list and where the next begins. For the whole source it is one read of the store, and what is left out leaves the page shorter. For a narrowed view what is left out is taken out before the page is counted, so that a
-   * short page or a cursor never tells of a pattern that is not shown: rows are read until the page and one more are found, or none are left.
+   * One page of the list and where the next begins. What is left out is taken out before the page is counted, so that a short page or a cursor never tells of a pattern that is not shown: rows are
+   * read until the page and one more are found, or none are left.
    */
   async function pageOf(callerId: string, sourceId: string, limit: number, after: z.infer<typeof positionSchema> | undefined, view: SourceView): Promise<{ readonly rows: readonly ListedPatternRow[]; readonly next: z.infer<typeof positionSchema> | undefined }> {
-    if (view.restriction === undefined) {
-      const found = await deps.store.listPatterns({ ownerId: callerId, sourceId, limit, after });
-      // the next position is still the last row read, so no row is read twice or skipped
-      return { rows: found.rows.filter((row) => isListed(row, callerId, view)), next: found.next };
-    }
     const rows: ListedPatternRow[] = [];
     let position = after;
     for (;;) {

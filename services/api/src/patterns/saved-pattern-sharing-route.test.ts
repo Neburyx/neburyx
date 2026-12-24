@@ -24,6 +24,43 @@ async function two(optionsB: { readonly deny?: boolean } = {}) {
   return { a, b };
 }
 
+describe('the pages of a list that leaves shared patterns out', () => {
+  it('are full while patterns remain, with no cursor at one that now holds a condition on personal data', async () => {
+    const { a, b } = await two();
+    const listed: string[] = [];
+    // left out ones between listed ones, with a run of them longer than a page, and one as the newest of all
+    for (const [index, leftOut] of [false, true, false, true, true, true, false, false, true, false, true, true, true].entries()) {
+      const pattern = await save(a, { name: `Theirs ${index}` });
+      await share(a, pattern.id, 1);
+      if (leftOut) Object.assign(a.store.patternRows.find((row) => row.id === pattern.id) as object, { definition: FLAGGED });
+      else listed.unshift(pattern.id);
+    }
+    const seen: string[] = [];
+    const sizes: number[] = [];
+    let cursor: string | null = null;
+    do {
+      const found: Awaited<ReturnType<typeof list>> = await list(b, `sourceId=demo&limit=2${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`);
+      seen.push(...found.items.map((item) => item.id));
+      sizes.push(found.items.length);
+      cursor = found.nextCursor;
+    } while (cursor !== null);
+    expect(seen).toEqual(listed);
+    expect(sizes).toEqual([2, 2, 1]);
+    // the creator is shown every one of its own, in pages of the size asked
+    expect((await list(a, 'sourceId=demo&limit=2')).items).toHaveLength(2);
+  });
+
+  it('give no next page when all that is left is left out', async () => {
+    const { a, b } = await two();
+    for (const [name, leftOut] of [['Old', true], ['New', false]] as const) {
+      const pattern = await save(a, { name });
+      await share(a, pattern.id, 1);
+      if (leftOut) Object.assign(a.store.patternRows.find((row) => row.id === pattern.id) as object, { definition: FLAGGED });
+    }
+    expect(await list(b, 'sourceId=demo&limit=1')).toMatchObject({ items: [{ name: 'New' }], nextCursor: null });
+  });
+});
+
 describe('sharing a pattern', () => {
   it('shares and unshares it: version, ETag and one event of the requested action', async () => {
     const { a } = await two();
@@ -111,7 +148,7 @@ describe('the list with other people\'s shared patterns', () => {
     expect((await list(b)).items[0]).toMatchObject({ askForStartingEntity: false, anchor: { entityType: 'maker', stableId: 'm-1' } });
   });
 
-  it('leaves out, for another person only, a shared pattern that now holds a condition on personal data, and still continues from the right place', async () => {
+  it('leaves out, for another person only, a shared pattern that now holds a condition on personal data, with no cursor at it', async () => {
     const { a, b } = await two();
     const flagged = await save(a, { name: 'Flagged' });
     await share(a, flagged.id, 1);
@@ -120,11 +157,7 @@ describe('the list with other people\'s shared patterns', () => {
     await share(a, fine.id, 1);
     expect((await list(b)).items.map((item) => item.name)).toEqual(['Fine']);
     expect((await list(a)).items.map((item) => item.name).sort()).toEqual(['Fine', 'Flagged']);
-    const first = patternListResponseSchema.parse((await send(b, 'GET', '/v1/patterns?sourceId=demo&limit=1')).json());
-    expect(first.items.map((item) => item.name)).toEqual(['Fine']);
-    const second = patternListResponseSchema.parse((await send(b, 'GET', `/v1/patterns?sourceId=demo&limit=1&cursor=${encodeURIComponent(first.nextCursor ?? '')}`)).json());
-    expect(second.items).toEqual([]);
-    expect(second.nextCursor).toBeNull();
+    expect(await list(b, 'sourceId=demo&limit=1')).toMatchObject({ items: [{ name: 'Fine' }], nextCursor: null });
   });
 
   it('pages the patterns of both people in one order and answers the source\'s NOT_FOUND to a person who may not read it', async () => {
