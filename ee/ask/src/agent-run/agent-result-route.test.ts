@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { AGENT_LEAD_REASONS, AGENT_PATTERN_LABEL_MAX, ExtensionRefusal, agentRunResultResponseSchema, entityViewKey, type AgentRunEntry, type AgentRunLead, type AgentRunResultResponse, type ElementRefs, type ExtensionRequest, type PackPatternList, type SummaryReading } from '@neburyx/contracts';
+import { AGENT_LEAD_REASONS, AGENT_PATTERN_LABEL_MAX, ExtensionRefusal, agentRunResultResponseSchema, entityViewKey, type AgentRunEntry, type AgentRunLead, type AgentRunResultResponse, type AuditEvent, type ElementRefs, type ExtensionRequest, type PackPatternList, type SummaryReading } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { leadTextOf } from './lead-text.js';
 import type { ScopeResolution } from './lifecycle.js';
@@ -98,12 +98,16 @@ interface RigOptions {
   readonly patterns?: PackPatternList;
   readonly principalId?: string;
   readonly investigationId?: string;
+  /** What the durable audit writer rejects with; absent, it takes every event. */
+  readonly auditFailure?: Error;
 }
 
 function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
   const reads: Reads = { calls: [] };
   const resolveScope = async (_request: unknown, _investigationId: string, boundMask: boolean): Promise<ScopeResolution> => ({ status: 'ok', scope: { sourceId: SOURCE, mask: boundMask, policyVersion: 'p1', mappingVersion: 'm1', patternListVersion: LIST, ...options.scope } });
-  const route = createAgentRunResultRoute({ readRecord: createRunRecordReader({ store, resolveScope, planVersion: options.planVersion ?? PLAN }), bounds: BOUNDS });
+  const delivered: AuditEvent[] = [];
+  const durable = () => ({ record: async (event: AuditEvent) => (options.auditFailure === undefined ? void delivered.push(event) : Promise.reject(options.auditFailure)) });
+  const route = createAgentRunResultRoute({ durable, readRecord: createRunRecordReader({ store, resolveScope, planVersion: options.planVersion ?? PLAN }), bounds: BOUNDS });
   const investigationId = options.investigationId ?? INVESTIGATION;
   const request = {
     principalId: options.principalId ?? PERSON,
@@ -113,7 +117,7 @@ function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
     packPatterns: () => options.patterns ?? { version: LIST, patterns: [{ id: 'p0', label: 'First pattern', anchorType: 'Item', form: { kind: 'preset', template: 'shared-attribute', parameters: {} } }] },
   } as unknown as ExtensionRequest;
   const call = async (runId = RUN): Promise<AgentRunResultResponse> => agentRunResultResponseSchema.parse(await route.handler({ ...request, params: { id: investigationId, runId } } as ExtensionRequest));
-  return { route, reads, call };
+  return { route, reads, delivered, call };
 }
 
 const storeWith = (...rows: RunRow[]): MemoryAgentRunStore => {
@@ -359,5 +363,22 @@ describe('the sentence of a lead', () => {
   it('is fixed text: the count and the partial flag are the only parts that vary', () => {
     expect(leadTextOf({ reason: 'shared-connection', elements: 1, partial: false })).toBe('These elements share a connection: at least 1 element.');
     expect(leadTextOf({ reason: 'connecting-path', elements: 5, partial: true })).toBe('A connecting path joins these elements: at least 5 elements. Not everything was read, so there may be more.');
+  });
+});
+
+describe('the event of a result that is read', () => {
+  const bare = (): RunRow => row({ entries: [], leads: [] });
+
+  it('is stored before the answer and names the run, the investigation and how many leads', async () => {
+    const { call, delivered, reads } = rig(storeWith(row()));
+    const answer = await call();
+    expect(delivered).toEqual([expect.objectContaining({ actorId: PERSON, action: 'agent.run.result.read', result: 'success', sourceId: SOURCE, investigationId: INVESTIGATION, resourceType: 'agent-run', resourceRef: RUN, detail: { delivered: { items: answer.leads.length } } })]);
+    expect(reads.calls.length).toBeGreaterThan(0);
+  });
+
+  it('refuses a result with no reference to read again, returning nothing, when the event cannot be stored', async () => {
+    const { call, reads } = rig(storeWith(bare()), { auditFailure: new Error('the audit store is down') });
+    expect(await refusalOf(call())).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(reads.calls).toEqual([]);
   });
 });

@@ -151,7 +151,7 @@ describe('the table of the saved checked lists', () => {
     const document = documentOf();
     await withStore(database, async (store) => {
       await save(store, document);
-      expect(await store.readShown(FIRST, OWNER)).toEqual({ document, saverName: 'One' });
+      expect(await store.readShown(FIRST, OWNER)).toEqual({ id: expect.any(String), document, saverName: 'One' });
       const misses = [await store.readShown(SECOND, OWNER), await store.readShown(randomUUID(), OWNER)];
       await rows(database.ownerUrl, `UPDATE investigations SET deleted_at = now() WHERE id = '${FIRST}'`);
       misses.push(await store.readShown(FIRST, OWNER));
@@ -187,9 +187,9 @@ describe('the table of the saved checked lists', () => {
       await save(store, owners);
       await save(store, replaced);
       await save(store, others);
-      expect(await store.readShown(FIRST, OWNER)).toEqual({ document: owners, saverName: 'One' });
-      expect(await store.readShown(FIRST, OTHER)).toEqual({ document: others, saverName: 'Two' });
-      expect(await store.readShown(FIRST, THIRD)).toEqual({ document: others, saverName: 'Two' });
+      expect(await store.readShown(FIRST, OWNER)).toEqual({ id: expect.any(String), document: owners, saverName: 'One' });
+      expect(await store.readShown(FIRST, OTHER)).toEqual({ id: expect.any(String), document: others, saverName: 'Two' });
+      expect(await store.readShown(FIRST, THIRD)).toEqual({ id: expect.any(String), document: others, saverName: 'Two' });
     });
     expect(JSON.stringify(await withStore(database, (store) => store.readShown(FIRST, THIRD)))).not.toContain(replaced.listId);
   });
@@ -201,7 +201,7 @@ describe('the table of the saved checked lists', () => {
       await save(store, document);
       for (const status of ['closed', 'archived']) {
         await rows(database.ownerUrl, `UPDATE investigations SET status = '${status}' WHERE id = '${FIRST}'`);
-        expect(await store.readShown(FIRST, OWNER)).toEqual({ document, saverName: 'One' });
+        expect(await store.readShown(FIRST, OWNER)).toEqual({ id: expect.any(String), document, saverName: 'One' });
       }
     });
   });

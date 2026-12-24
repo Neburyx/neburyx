@@ -188,6 +188,7 @@ export const SEEDED_VALUE = 'Seeded value 4471';
 /** The values the gate's fixture answers carry: a name, a phone-like, an address-like and a title-like value and a property value; none may reach a stored row, an event, an answer or an error. */
 export const SEEDED_PROPERTIES = { name: SEEDED_VALUE, phone: '+1 555 0100 4471', street: '41 Seeded Lane, Unit 7', heading: 'Seeded heading 4471', amount: 4471.25 };
 export const CURRENT_PLAN = 'plan.1';
+export const SHOWN_LIST_ID = '0192f000-0000-7000-8000-00000000cc01';
 
 /** The document the save route stored for the fixture run. */
 export async function savedDocument(): Promise<SavedCheckedListDocument> {
@@ -202,6 +203,8 @@ export interface ShowOptions {
   /** Whether the policy masks the reader. */
   readonly policyMasks?: boolean;
   readonly stored?: { readonly document: SavedCheckedListDocument; readonly saverName: string } | undefined;
+  /** What the durable audit writer rejects with; absent, it takes every event. */
+  readonly auditFailure?: Error;
   readonly hidden?: ReadonlySet<string>;
   readonly policyVersion?: string;
   readonly mappingVersion?: string;
@@ -219,8 +222,10 @@ export interface ShowOptions {
 
 export function showRig(options: ShowOptions) {
   const reads: { calls: number; keys: number; masks: boolean[] } = { calls: 0, keys: 0, masks: [] };
-  const lists: Pick<SavedListStore, 'readShown'> = { readShown: async () => options.stored };
-  const route = createShowSavedListRoute({ lists, planVersion: () => options.planVersion ?? CURRENT_PLAN });
+  const lists: Pick<SavedListStore, 'readShown'> = { readShown: async () => (options.stored === undefined ? undefined : { id: SHOWN_LIST_ID, ...options.stored }) };
+  const delivered: AuditEvent[] = [];
+  const durable = () => ({ record: async (event: AuditEvent) => (options.auditFailure === undefined ? void delivered.push(event) : Promise.reject(options.auditFailure)) });
+  const route = createShowSavedListRoute({ lists, durable, planVersion: () => options.planVersion ?? CURRENT_PLAN });
   const hidden = options.hidden ?? new Set<string>();
   const request = (principalId = PERSON) =>
     ({
@@ -253,5 +258,5 @@ export function showRig(options: ShowOptions) {
       () => undefined,
       (caught: unknown) => caught,
     );
-  return { route, show, thrown, reads };
+  return { route, show, thrown, reads, delivered };
 }

@@ -3,6 +3,7 @@ import { retentionOf } from '../mapping/retention.js';
 import { DEFAULT_PATTERN_LIST_LIMIT, MAX_PATTERN_LIST_LIMIT, PATTERN_LIMITS, patternDefinitionSchema, type AuditSink, type ChangePatternRequest, type DeletePatternResponse, type ListedPattern, type ExpandFilter, type FilterValue, type PatternAvailability, type PatternDefinition, type PatternListResponse, type SavedPattern, type SavePatternRequest } from '@neburyx/contracts';
 import type { ListedPatternRow, NewPattern, PatternChange, PatternRow, PatternStore } from '../db/patterns-repository.js';
 import type { PatternHistory } from './pattern-events.js';
+import { recordDelivery } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
 import type { SourceAccess } from '../investigations/source-access.js';
@@ -170,7 +171,7 @@ function withoutPersonalValues<Row extends PatternRow>(row: Row, source: SourceM
   return { ...row, definition: { ...parsed.data, steps } };
 }
 
-export function createSavedPatternService(deps: { readonly store: PatternStore; readonly mapping: MappingModel; readonly access: SourceAccess; readonly references: StoredReferences; readonly audit: AuditSink; readonly history: PatternHistory; readonly cursors: CursorCodec }): SavedPatternService {
+export function createSavedPatternService(deps: { readonly store: PatternStore; readonly mapping: MappingModel; readonly access: SourceAccess; readonly references: StoredReferences; readonly audit: AuditSink; readonly deliveryAudit: AuditSink; readonly logger: { warn(fields: object, message: string): void }; readonly history: PatternHistory; readonly cursors: CursorCodec }): SavedPatternService {
   /** The held starting entity as it is stored: of the type the pattern starts at, a type the mapping names, and a keyed type's id only as a token of this deployment. */
   function storedAnchor(source: SourceModel, startType: string, anchor: { readonly entityType: string; readonly stableId: string }): { readonly entityType: string; readonly stableId: string } {
     if (anchor.entityType !== startType || !source.entities.some((entity) => entity.type === anchor.entityType)) throw new AppError('INVALID_REQUEST');
@@ -329,7 +330,9 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       const masked = masksValues(false);
       // availability is judged from what is stored, and only then are the values taken out of what is shown
       const shownOf = (row: ListedPatternRow): ListedPattern => (isWithheld(row, view) ? shownWithheldPattern(row, principal.id, view) : shownListedPattern(deps.references, answeredRow(masked ? withoutPersonalValues(row, source) : row, view), principal.id, availabilityOf(row, source)));
-      return { items: found.rows.map(shownOf), nextCursor: found.next === undefined ? null : deps.cursors.mint(binding, { updatedKey: found.next.updatedKey, id: found.next.id }) };
+      const answer = { items: found.rows.map(shownOf), nextCursor: found.next === undefined ? null : deps.cursors.mint(binding, { updatedKey: found.next.updatedKey, id: found.next.id }) };
+      await recordDelivery(deps.deliveryAudit, { actorId: principal.id, actorRole: principal.role, action: PATTERN_LIST_AUDIT_ACTION, result: 'success', sourceId, traceId, detail: { delivered: { items: answer.items.length } } }, deps.logger);
+      return answer;
     },
     async copy({ traceId, principal, id }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');

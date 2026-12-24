@@ -1,7 +1,7 @@
 import { ExtensionRefusal, type SavedCheckedListResponse } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { OTHER, key } from './checked-list-test-support.js';
-import { CURRENT_PLAN, SEEDED_VALUE, savedDocument, showRig, type ShowOptions } from './save-route-test-support.js';
+import { INVESTIGATION, OTHER, PERSON, key } from './checked-list-test-support.js';
+import { CURRENT_PLAN, SEEDED_VALUE, SHOWN_LIST_ID, savedDocument, showRig, type ShowOptions } from './save-route-test-support.js';
 
 const NOT_FOUND = Object.assign(new Error('not found'), { code: 'NOT_FOUND' });
 const REPOINTED = Object.assign(new Error('changed'), { code: 'CONFLICT', details: { reason: 'source-changed', sourceState: 'repointed' } });
@@ -89,5 +89,20 @@ describe("a saved list's bindings and lifecycle, on every display", () => {
     const document = await savedDocument();
     for (const options of [{}, { policyVersion: 'p2' }, { query: { mask: 'true' } }, { unreadable: REPOINTED }, { planVersion: 'plan.2' }] satisfies Partial<ShowOptions>[])
       expect(JSON.stringify(await showRig({ stored: { document, saverName: 'One' }, ...options }).show())).not.toContain(SEEDED_VALUE);
+  });
+});
+
+describe('the event of a saved list that is read', () => {
+  it('is stored before the answer and names the list, the investigation and how many checks', async () => {
+    const rig = showRig({ stored: { document: await savedDocument(), saverName: 'One' } });
+    const answer = await rig.show();
+    expect(rig.delivered).toEqual([expect.objectContaining({ actorId: PERSON, action: 'checked-list.read', result: 'success', investigationId: INVESTIGATION, resourceType: 'checked-list', resourceRef: SHOWN_LIST_ID, detail: { delivered: { items: answer.list.items.length } } })]);
+  });
+
+  it('refuses a list shown from the stored document alone, with nothing of it, when the event cannot be stored', async () => {
+    const document = await savedDocument();
+    const rig = showRig({ stored: { document, saverName: 'One' }, policyVersion: 'p2', auditFailure: new Error('the audit store is down') });
+    expect(await rig.thrown()).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(rig.reads.calls).toBe(0);
   });
 });

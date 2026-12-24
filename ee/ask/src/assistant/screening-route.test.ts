@@ -1,4 +1,4 @@
-import { ExtensionRefusal, MAX_READ_REFS, screeningResponseSchema, type ElementRefs, type ElementsScope, type ExtensionRequest, type GraphNode, type SummaryReading } from '@neburyx/contracts';
+import { ExtensionRefusal, MAX_READ_REFS, screeningResponseSchema, type AuditEvent, type ElementRefs, type ElementsScope, type ExtensionRequest, type GraphNode, type SummaryReading } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import type { ScreeningRun } from './screen-list.js';
 import { createScreeningRoute } from './screening-route.js';
@@ -58,12 +58,14 @@ function requestOf(read: (scope: ElementsScope, refs: ElementRefs) => Promise<Su
 
 const everyone = (): ((scope: ElementsScope, refs: ElementRefs) => Promise<SummaryReading>) => (_scope, refs) => Promise.resolve(reading(refs.entities.map((entity) => nodeOf(entity.stableId))));
 
-function setup(run: ScreeningRun, over: { now?: () => number; ttlMs?: number; maxHeld?: number } = {}) {
+function setup(run: ScreeningRun, over: { now?: () => number; ttlMs?: number; maxHeld?: number; auditFailure?: Error } = {}) {
   const store = createScreeningStore(over);
   const screeningId = store.put(OWNER, run);
-  const route = createScreeningRoute({ store: () => store });
+  const delivered: AuditEvent[] = [];
+  const durable = () => ({ record: async (event: AuditEvent) => (over.auditFailure === undefined ? void delivered.push(event) : Promise.reject(over.auditFailure)) });
+  const route = createScreeningRoute({ store: () => store, durable });
   const ask = (id: string, request: ExtensionRequest) => route.handler({ ...request, params: { id: INVESTIGATION, screeningId: id } });
-  return { store, route, screeningId, ask };
+  return { store, route, screeningId, delivered, ask };
 }
 
 const refusalOf = async (promise: Promise<unknown>): Promise<unknown> => {
@@ -79,7 +81,7 @@ const refusalOf = async (promise: Promise<unknown>): Promise<unknown> => {
 
 describe('the route that reads a screening', () => {
   it('is a GET of the principal on an investigation of the caller, with strict path and query', () => {
-    const route = createScreeningRoute({ store: () => undefined });
+    const route = createScreeningRoute({ store: () => undefined, durable: () => undefined });
     expect(route).toMatchObject({ method: 'GET', url: '/v1/investigations/:id/screenings/:screeningId', permission: 'principal', investigation: { param: 'id', missing: 'NOT_FOUND' } });
     expect(route.params?.safeParse({ id: 'a', screeningId: 'b', extra: 1 }).success).toBe(false);
     expect(route.query?.safeParse({ mask: 'maybe' }).success).toBe(false);
@@ -95,7 +97,7 @@ describe('the route that reads a screening', () => {
     const elsewhere = another({ ...OWNER, investigationId: 'inv-2' });
     const otherSource = another({ ...OWNER, sourceId: 'src-2' });
     const unknown = '0192f000-0000-7000-8000-0000000000ff';
-    const fresh = createScreeningRoute({ store: () => createScreeningStore() });
+    const fresh = createScreeningRoute({ store: () => createScreeningStore(), durable: () => undefined });
     const outcomes = [
       await refusalOf(ask(stranger, request)),
       await refusalOf(ask(elsewhere, request)),
@@ -118,7 +120,7 @@ describe('the route that reads a screening', () => {
 
   it('refuses as not in this edition when the store or the investigation is not there', async () => {
     const request = requestOf(everyone());
-    expect(await refusalOf(createScreeningRoute({ store: () => undefined }).handler(request))).toMatchObject({ code: 'ASK_UNSUPPORTED' });
+    expect(await refusalOf(createScreeningRoute({ store: () => undefined, durable: () => undefined }).handler(request))).toMatchObject({ code: 'ASK_UNSUPPORTED' });
     const { route } = setup(runOf([]));
     const { investigation: _gone, ...without } = request;
     expect(await refusalOf(route.handler(without))).toMatchObject({ code: 'ASK_UNSUPPORTED' });
@@ -277,5 +279,22 @@ describe('the variant of the fixed line a held screening has', () => {
     at = 2000;
     expect(store.variantOf(pending)).toBeUndefined();
     expect(store.variantOf('0192f000-0000-4000-8000-000000000000')).toBeUndefined();
+  });
+});
+
+describe('the event of a screening that is read', () => {
+  const skipped = element('a', { state: 'skipped', skipReason: 'unavailable' });
+
+  it('is stored before the answer and names the screening, the investigation and how many elements, with no key or value', async () => {
+    const { ask, screeningId, delivered } = setup(runOf([skipped]));
+    await ask(screeningId, requestOf(everyone()));
+    expect(delivered).toEqual([{ actorId: OWNER.userId, actorRole: 'investigator', action: 'screening.read', result: 'success', sourceId: SOURCE, investigationId: INVESTIGATION, resourceType: 'screening', resourceRef: screeningId, detail: { delivered: { items: 1 } }, traceId: 'tr-1' }]);
+  });
+
+  it('refuses a screening with no element to read again, returning nothing, when the event cannot be stored', async () => {
+    const seen: Seen = { scopes: [], refs: [] };
+    const { ask, screeningId } = setup(runOf([skipped]), { auditFailure: new Error('the audit store is down') });
+    expect(await refusalOf(ask(screeningId, requestOf(everyone(), {}, seen)))).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(seen.refs).toEqual([]);
   });
 });

@@ -1,9 +1,11 @@
-import { ExtensionRefusal, MAX_READ_REFS, readViewKeys, screeningParamsSchema, screeningQuerySchema, screeningResponseSchema, type ElementRefs, type ExtensionRequest, type ExtensionRoute, type GraphNode, type ScreeningResponse, type ScreeningRoles } from '@neburyx/contracts';
+import { ExtensionRefusal, MAX_READ_REFS, readViewKeys, screeningParamsSchema, screeningQuerySchema, screeningResponseSchema, type AuditSink, type ElementRefs, type ExtensionRequest, type ExtensionRoute, type GraphNode, type ScreeningResponse, type ScreeningRoles } from '@neburyx/contracts';
 import { gateClientOf } from '@neburyx/ee-ai-runtime';
 import { capMatches, type ScreeningRun } from './screen-list.js';
 import type { ScreeningStore } from './screening-store.js';
+import { storeThreadDelivery } from './thread-delivery.js';
 
 const SCREENING_URL = '/v1/investigations/:id/screenings/:screeningId';
+const SCREENING_READ_ACTION = 'screening.read';
 
 type Element = ScreeningRun['elements'][number];
 type ScreenedLabel = ScreeningResponse['coverage']['screened'];
@@ -98,6 +100,7 @@ const presentMatch = (match: Element['matches'][number]): ScreeningResponse['ele
 
 export interface ScreeningRouteOptions {
   readonly store: () => ScreeningStore | undefined;
+  readonly durable: () => AuditSink | undefined;
 }
 
 /**
@@ -124,6 +127,7 @@ export function createScreeningRoute(options: ScreeningRouteOptions): ExtensionR
       const mask = screeningQuerySchema.parse(request.query ?? {}).mask === 'true';
       // the run's cap is applied here, over the elements still readable: a match of an element this viewer can no longer see takes no room from one they can
       const elements = capMatches(await recheck(request, { investigationId: investigation.id, sourceId: investigation.sourceId, mask }, run.elements), run.coverage.matchCap);
+      await storeThreadDelivery(options.durable, request, SCREENING_READ_ACTION, investigation, { resourceType: 'screening', resourceRef: screeningId, detail: { delivered: { items: elements.length } } });
       return {
         screeningId,
         lists: run.lists.map((list) => ({ listId: list.listId, version: list.version, provenance: list.provenance, sha256: list.sha256, loadedAt: list.loadedAt, entryCount: list.entryCount })),

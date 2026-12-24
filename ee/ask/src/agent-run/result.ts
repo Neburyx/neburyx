@@ -1,6 +1,7 @@
-import { ExtensionRefusal, agentRunResultResponseSchema, agentRunStatusParamsSchema, agentRunStatusQuerySchema, readViewKeys, type AgentRunEntry, type AgentRunLead, type AgentRunResultResponse, type AgentRunStatusParams, type ElementRefs, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import { ExtensionRefusal, agentRunResultResponseSchema, agentRunStatusParamsSchema, agentRunStatusQuerySchema, readViewKeys, type AuditSink, type AgentRunEntry, type AgentRunLead, type AgentRunResultResponse, type AgentRunStatusParams, type ElementRefs, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
 import { viewKeysOf } from '@neburyx/ee-assistant-agent';
 import { chunksOf, refsOfReading } from '../assistant/analysis-input.js';
+import { storeThreadDelivery } from '../assistant/thread-delivery.js';
 import { leadTextOf } from './lead-text.js';
 import { STOPPED_SHORT, type StartRequest } from './lifecycle.js';
 import type { RunRow, SummaryEntry } from './model.js';
@@ -23,10 +24,13 @@ export interface AgentRunResultOptions {
   /** The record's accessor: the stored entries and leads of a run with a result, for its owner, while its bindings hold. */
   readonly readRecord: (request: StartRequest, investigationId: string, runId: string) => Promise<RunRecordAnswer>;
   readonly bounds: ResultBounds;
+  readonly durable: () => AuditSink | undefined;
 }
 
 /** The codes whose count names what was not stored (the dropped findings and the leads past the cut): their references were never kept, so no number of theirs can be re-authorized and none is shown. */
 const UNSTORED_COUNTS: ReadonlySet<string> = new Set(['dropped-no-citable-element', 'leads-not-shown']);
+
+const RUN_RESULT_READ_ACTION = 'agent.run.result.read';
 
 const EMPTY: ElementRefs = { entities: [], edges: [], aggregates: [], derived: [] };
 
@@ -154,7 +158,9 @@ export function createAgentRunResultRoute(options: AgentRunResultOptions): Exten
       const readable = await readableKeys(request, row, keys);
       const list = request.packPatterns?.(row.sourceId);
       const labels = list !== undefined && list.version === row.patternListVersion ? list.patterns.map((pattern) => pattern.label) : undefined;
-      return resultOf(row, answer.leads, readable, labels, options.bounds);
+      const result = resultOf(row, answer.leads, readable, labels, options.bounds);
+      await storeThreadDelivery(options.durable, request, RUN_RESULT_READ_ACTION, { id, sourceId: row.sourceId }, { resourceType: 'agent-run', resourceRef: runId, detail: { delivered: { items: result.leads.length } } });
+      return result;
     },
   };
 }

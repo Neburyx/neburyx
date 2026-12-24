@@ -24,7 +24,7 @@ const RUN: ScreeningRun = {
 /** The real application with the screening route alone, holding one screening made before the request. */
 async function readScreening(policy: PolicyProvider, query: string, held: Readonly<Record<string, unknown>> = {}) {
   const store = createScreeningStore();
-  const extension: ProfileExtension = { name: 'screening', routeGroups: [{ routes: [createScreeningRoute({ store: () => store })] }] };
+  const extension: ProfileExtension = { name: 'screening', routeGroups: [{ routes: [createScreeningRoute({ store: () => store, durable: () => ({ record: () => Promise.resolve() }) })] }] };
   const rig = await startExportRig({ extension, policy, principal: () => ({ id: PERSON, ...held }), widgetMapping: { screening: { names: ['ownerName'] } } });
   const investigation = await rig.open();
   const id = store.put({ userId: PERSON, investigationId: investigation.id, sourceId: 'demo', mask: false }, RUN);

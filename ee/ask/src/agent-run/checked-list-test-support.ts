@@ -1,4 +1,4 @@
-import { ExtensionRefusal, agentCheckedListResponseSchema, entityViewKey, type AgentCheckedListResponse, type AgentRunEntry, type ElementRefs, type ExtensionRequest, type PackPatternList, type SummaryReading } from '@neburyx/contracts';
+import { ExtensionRefusal, agentCheckedListResponseSchema, entityViewKey, type AgentCheckedListResponse, type AuditEvent, type AgentRunEntry, type ElementRefs, type ExtensionRequest, type PackPatternList, type SummaryReading } from '@neburyx/contracts';
 import { viewKeysOf } from '@neburyx/ee-assistant-agent';
 import { createAgentRunCheckedListRoute } from './checked-list.js';
 import type { RunEvents } from './audit-reader.js';
@@ -108,6 +108,8 @@ export interface RigOptions {
   readonly failure?: Error;
   /** The run's audit events the list reads for a run whose record was not kept; `fails` when the read fails, `none` with no reader at all. */
   readonly events?: RunEvents | 'fails' | 'none';
+  /** What the durable audit writer rejects with; absent, it takes every event. */
+  readonly auditFailure?: Error;
 }
 
 const EMPTY_REFS: ElementRefs = { entities: [], edges: [], aggregates: [], derived: [] };
@@ -131,7 +133,9 @@ export function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
     if (options.events === 'fails') throw new Error('the audit could not be read');
     return options.events === undefined || options.events === 'none' ? { started: undefined, closed: undefined, steps: [], duplicateSteps: 0 } : options.events;
   };
-  const route = createAgentRunCheckedListRoute({ store, bindingsOf, ...(options.events === 'none' ? {} : { runEvents }) });
+  const delivered: AuditEvent[] = [];
+  const durable = () => ({ record: async (event: AuditEvent) => (options.auditFailure === undefined ? void delivered.push(event) : Promise.reject(options.auditFailure)) });
+  const route = createAgentRunCheckedListRoute({ store, durable, bindingsOf, ...(options.events === 'none' ? {} : { runEvents }) });
   const investigationId = options.investigationId ?? INVESTIGATION;
   const hidden = options.hidden ?? new Set<string>();
   const request = {
@@ -159,7 +163,7 @@ export function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
     const refused = error;
     return { code: refused.code, reason: refused.reason };
   };
-  return { route, reads, eventReads, list, refusal };
+  return { route, reads, eventReads, delivered, list, refusal };
 }
 
 export const states = (answer: AgentCheckedListResponse): Record<string, string> => Object.fromEntries(answer.items.map((item) => [item.checkId, item.reason === undefined ? item.state : `${item.state}/${item.reason}`]));

@@ -24,7 +24,9 @@ import {
   type ExtensionRoute,
   type SavedCheckedListDocument,
   withheldByPolicy,
+  type AuditSink,
 } from '@neburyx/contracts';
+import { storeThreadDelivery } from '../assistant/thread-delivery.js';
 import { hasResultOf, stepStateOf, type EndedState, type RunRow, type StepCount, type StepState, type SummaryEntry } from './model.js';
 import type { StartRequest } from './lifecycle.js';
 import { foundCountsOf, isAuditComplete, type RunEvents, type RunEventsReader } from './audit-reader.js';
@@ -455,6 +457,8 @@ async function readEvents(reader: RunEventsReader | undefined, row: RunRow): Pro
   }
 }
 
+const CHECKED_LIST_READ_ACTION = 'checked-list.read';
+
 export interface AgentRunCheckedListOptions {
   /** The run's row as stored, and the store's clock. */
   readonly store: Pick<AgentRunStore, 'get' | 'now'>;
@@ -466,6 +470,7 @@ export interface AgentRunCheckedListOptions {
   readonly expire?: () => Promise<number>;
   /** Ends a person's runs whose lease lapsed, so a run whose copy stopped is not read as still going. */
   readonly reap?: (userId: string) => Promise<number>;
+  readonly durable: () => AuditSink | undefined;
 }
 
 /**
@@ -499,15 +504,20 @@ export function createAgentRunCheckedListRoute(options: AgentRunCheckedListOptio
       if (!bindings.ok) throw bindings.code === 'NOT_FOUND' ? new ExtensionRefusal({ code: 'NOT_FOUND' }) : UNREADABLE();
       const list = request.packPatterns?.(row.sourceId);
       const labels = list !== undefined && list.version === row.patternListVersion ? list.patterns.map((pattern) => pattern.label) : undefined;
+      const sourceId = row.sourceId;
+      const released = async (shown: AgentCheckedListResponse): Promise<AgentCheckedListResponse> => {
+        await storeThreadDelivery(options.durable, request, CHECKED_LIST_READ_ACTION, { id, sourceId }, { resourceType: 'agent-run', resourceRef: runId, detail: { delivered: { items: shown.items.length } } });
+        return shown;
+      };
       if (row.recordCleared || !hasResultOf(row)) {
         const events = await readEvents(options.runEvents, row);
         // a cleared record keeps no plan version: the run's own is the one its start event names, and with neither the list has no plan to be labelled with
         const own = events.started?.planVersion ?? (row.planVersion === '' ? undefined : row.planVersion);
         if (own === undefined) throw AUDIT_UNREADABLE();
-        return auditListOf(row, events, own, labels, { planChanged: own !== bindings.planVersion, patternsChanged: bindings.patternsChanged });
+        return released(auditListOf(row, events, own, labels, { planChanged: own !== bindings.planVersion, patternsChanged: bindings.patternsChanged }));
       }
       const display: Display = bindings.bindings === 'stale' ? { bindings: 'stale' } : { bindings: 'current', readable: await reauthorized(request, row) };
-      return checkedListOf(row, labels, { display, planChanged: bindings.planChanged, patternsChanged: bindings.patternsChanged });
+      return released(checkedListOf(row, labels, { display, planChanged: bindings.planChanged, patternsChanged: bindings.patternsChanged }));
     },
   };
 }

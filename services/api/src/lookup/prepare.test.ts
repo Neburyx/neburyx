@@ -79,6 +79,8 @@ interface Started {
   running?: ReturnType<typeof createLookupRunning>;
   /** The entity types hidden from the person. */
   hidden?: readonly string[];
+  /** Where the events of reads go, in place of the recording sink. */
+  readAudit?: AuditSink;
   /** A mapping and the policy of the application and its gate, for a case about what a restricted person is sent. */
   restricted?: { readonly mapping: typeof mapping; readonly policy: Seams['policy']; readonly declaredTypesOf: DeclaredTypesOf };
 }
@@ -93,7 +95,7 @@ async function started(options: Started = {}) {
   const events: AuditEvent[] = [];
   const audit: AuditSink = { record: (event) => { events.push(event); return Promise.resolve(); } };
   const executor = new TestExecutor(withOnlineIndexes(demo as NonNullable<typeof demo>, () => Promise.resolve(options.answer ?? entityRows(NODE))));
-  const gate = testSourceGate(used, { executor, seams: { ...communitySeams(), ...rules, audit, readAudit: audit }, ...declared }).gate;
+  const gate = testSourceGate(used, { executor, seams: { ...communitySeams(), ...rules, audit, readAudit: options.readAudit ?? audit }, ...declared }).gate;
   const store = options.store ?? seeded();
   const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping: used, gate, seams: { ...communitySeams(), ...rules, audit }, ...declared, lookup: registry(used, ...(options.destinations ?? [withThree()])), ...(options.running === undefined ? {} : { lookupRunning: options.running }) });
   return { app, store, executor, events, lines };
@@ -106,6 +108,15 @@ const bodyOf = (response: { body: string }) => JSON.parse(response.body) as { er
 const withoutTrace = (response: { body: string }) => JSON.stringify({ ...bodyOf(response), error: { ...(bodyOf(response).error ?? {}), traceId: '' } });
 
 describe('POST /v1/lookup/prepare', () => {
+  it('refuses with AUDIT_UNAVAILABLE, with no payload and no approval, when the event of the subject’s read cannot be stored', async () => {
+    const rig = await started({ readAudit: { record: () => Promise.reject(new Error('the audit store is down')) } });
+    const response = await prepare(rig);
+    expect(response.statusCode).toBe(503);
+    expect(bodyOf(response)).toEqual({ error: expect.objectContaining({ code: 'AUDIT_UNAVAILABLE' }) });
+    for (const value of SECRET_VALUES) expect(response.body).not.toContain(value);
+    await rig.app.close();
+  });
+
   it('answers the exact payload, the destination, the unsent fields and an approval, makes no outbound call and sends no query text', async () => {
     const fetched = vi.spyOn(globalThis, 'fetch');
     const rig = await started();

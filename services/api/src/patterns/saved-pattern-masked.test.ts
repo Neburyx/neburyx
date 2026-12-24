@@ -103,7 +103,7 @@ describe('a pattern saved before its condition was marked personal, for a person
     const renamed = await app.inject({ method: 'PUT', url: `/v1/patterns/${id}`, headers, payload: JSON.stringify({ expectedVersion: 1, name: 'Renamed' }) });
     expect([listed.statusCode, renamed.statusCode], renamed.body).toEqual([200, 200]);
     expect(listed.json<{ items: { id: string }[] }>().items.map((item) => item.id)).toEqual([id]);
-    expect([shownOf(listed.body), shownOf(renamed.body), reads]).toEqual([[], [], []]);
+    expect([shownOf(listed.body), shownOf(renamed.body), reads.map((event) => event.action)]).toEqual([[], [], ['pattern.list']]);
     await app.close();
   });
 });

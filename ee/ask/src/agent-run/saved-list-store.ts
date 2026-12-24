@@ -49,6 +49,7 @@ export interface RunVersions {
 
 /** The person's saved list as the read gives it: the document and the saver's display name now. */
 export interface StoredSavedList {
+  readonly id: string;
   readonly document: SavedCheckedListDocument;
   readonly saverName: string;
 }
@@ -104,7 +105,7 @@ const FIND_OWN = `SELECT id, run_id, document->>'savedAt' AS saved_at FROM check
 const DELETE_OWN = 'DELETE FROM checked_lists WHERE investigation_id = $1 AND saved_by = $2 RETURNING id';
 const INSERT = `INSERT INTO checked_lists (id, investigation_id, source_id, saved_by, run_id, policy_version, mask, mapping_version, plan_version, source_identity_hash, document, content_hash)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12)`;
-const READ_SHOWN = `SELECT c.document, u.display_name FROM checked_lists c JOIN investigations i ON i.id = c.investigation_id JOIN users u ON u.id = c.saved_by
+const READ_SHOWN = `SELECT c.id, c.document, u.display_name FROM checked_lists c JOIN investigations i ON i.id = c.investigation_id JOIN users u ON u.id = c.saved_by
   WHERE c.investigation_id = $1 AND i.deleted_at IS NULL ORDER BY (c.saved_by = $2) DESC, c.created_at DESC, c.id DESC LIMIT 1`;
 const HAS_SHOWN = `SELECT 1 FROM checked_lists c JOIN investigations i ON i.id = c.investigation_id JOIN users u ON u.id = c.saved_by
   WHERE c.investigation_id = $1 AND i.deleted_at IS NULL LIMIT 1`;
@@ -221,7 +222,7 @@ export function createPgSavedListStore(context: StoreContext, deps: Deps = defau
         if (found === undefined) return undefined;
         const document = savedCheckedListDocumentSchema.safeParse(found['document']);
         if (!document.success) throw new SavedListStoreError();
-        return { document: document.data, saverName: String(found['display_name']) };
+        return { id: String(found['id']), document: document.data, saverName: String(found['display_name']) };
       } finally {
         client.release();
       }

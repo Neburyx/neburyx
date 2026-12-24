@@ -419,6 +419,7 @@ export const auditDetailSchema = z.union([
   z.strictObject({ reason: z.enum(['cancelled', 'timeout', ...AI_ROUTE_REFUSAL_REASONS]) }),
   z.strictObject({ target: z.enum(['entity', 'evidence']), type: z.string() }),
   z.strictObject({ counts: z.strictObject({ nodes: wholeCount, edges: wholeCount, missing: wholeCount }) }),
+  z.strictObject({ delivered: z.strictObject({ items: wholeCount }) }),
   z.strictObject({
     export: z.strictObject({
       format: z.enum(['json', 'csv']),
@@ -470,6 +471,8 @@ export type AuditDetail =
   | { readonly grantChange?: never; readonly membershipChange: MembershipChangeAuditDetail; readonly roleChange?: never; readonly cut?: never; readonly step?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never; readonly summary?: never; readonly evidencePack?: never; readonly evidencePackAccess?: never; readonly notes?: never; readonly turn?: never; readonly threadClear?: never; readonly lookup?: never; readonly run?: never; readonly savedList?: never }
   | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly reason: 'cancelled' | 'timeout' | (typeof AI_ROUTE_REFUSAL_REASONS)[number]; readonly target?: never; readonly type?: never; readonly counts?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
   | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly target: 'entity' | 'evidence'; readonly type: string; readonly reason?: never; readonly counts?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
+  /** How many items a stored answer that was handed out held: a count only. */
+  | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly delivered: { readonly items: number }; readonly counts?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** How many items a read by references returned and could not find: counts only, never a value or an ID. */
   | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly counts: Readonly<Record<'nodes' | 'edges' | 'missing', number>>; readonly reason?: never; readonly target?: never; readonly type?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** What an export or a download of one was: the format, and for an export how many items it holds and how many fields were masked; never a value, an ID or a file name; a refused download adds which of the two refusals it was. */

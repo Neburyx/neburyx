@@ -87,6 +87,7 @@ async function ran(script: Script = {}) {
   if (row === undefined) throw new Error('no run');
   store.failing.clear();
   const route = createAgentRunResultRoute({
+    durable: () => ({ record: () => Promise.resolve() }),
     readRecord: createRunRecordReader({ store, resolveScope: async (_request, _id, mask) => ({ status: 'ok', scope: { sourceId: SOURCE, mask, policyVersion: 'p1', mappingVersion: 'm1', patternListVersion: 'list.1' } }), planVersion: AGENT_PLAN_DESCRIPTOR.version }),
     bounds: { hops: PLAN_CONSTANTS.widenHops, windowsDays: PLAN_CONSTANTS.widenWindowsDays },
   });

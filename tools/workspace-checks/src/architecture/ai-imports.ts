@@ -45,6 +45,7 @@ const NESTED_ENTRIES: readonly NestedEntry[] = [
       { path: 'ee/ask/src/assistant/thread-store', typesOnly: true },
       { path: 'ee/ask/src/assistant/analysis-input', typesOnly: false },
       { path: 'ee/ask/src/assistant/projection', typesOnly: false },
+      { path: 'ee/ask/src/assistant/thread-delivery', typesOnly: false },
     ],
   },
 ];

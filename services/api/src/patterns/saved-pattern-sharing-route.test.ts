@@ -1,8 +1,10 @@
 import { PATTERN_LIMITS, listedPatternSchema, patternListResponseSchema, savedPatternSchema } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { createAuditQueue } from '../audit/queue.js';
 import { memoryStoreWith } from '../testing/app-store.js';
 import { codeOf, DEFINITION, jsonHeaders, OTHER_IDENTITY, patternApp, reasonOf, type PatternApp } from '../testing/saved-pattern-rig.js';
 
+const rejectingQueue = () => createAuditQueue({ sinks: [{ name: 'postgres', sink: { record: () => Promise.reject(new Error('the audit store is down')) } }], settings: { queueSize: 10, retryLimit: 0, retryWaitMs: 1, writeTimeoutMs: 1_000 }, logger: { warn: () => undefined } });
 const FLAGGED = { anchorType: 'maker', steps: [{ relationshipTypes: ['LINKS'], direction: 'out', arrivesAt: 'maker', conditions: [{ on: 'neighbor', property: 'phoneNum', op: 'eq', value: { kind: 'text', value: 'x' } }] }] };
 const send = (context: PatternApp, method: 'POST' | 'PUT' | 'DELETE' | 'GET', url: string, body?: unknown, headers: Record<string, string> = jsonHeaders) =>
   context.app.inject({ method, url, headers: headers === jsonHeaders && body === undefined ? {} : headers, ...(body === undefined ? {} : { payload: JSON.stringify(body) }) });
@@ -383,3 +385,18 @@ describe('the names of a person’s patterns on a source', () => {
   });
 });
 
+
+describe('a shared or deleted pattern whose event the queued sink rejects', () => {
+  it('stands, answers its success and counts each lost event', async () => {
+    const queue = rejectingQueue();
+    const context = await patternApp({ queuedAudit: queue.sink, auditCounts: queue.counts });
+    const pattern = await save(context);
+    expect((await share(context, pattern.id, 1)).statusCode).toBe(200);
+    expect(context.store.patternRows).toEqual([expect.objectContaining({ visibility: 'shared', version: 2 })]);
+    const deleted = await send(context, 'DELETE', `/v1/patterns/${pattern.id}`, undefined, { 'if-match': '"2"' });
+    expect(deleted.statusCode).toBe(200);
+    expect(await context.store.readRunnablePattern(pattern.id, (await context.store.localPrincipal()).id)).toBeUndefined();
+    await vi.waitFor(() => expect(queue.counts()).toMatchObject({ written: 0, failed: 3 }));
+    await context.app.close();
+  });
+});

@@ -23,7 +23,6 @@ const VIEW_LIST = 'a list of saved views: no source is read';
 const PACK_LIST = 'a list of packs by title and case reference: no element of a source; opening a pack is recorded';
 const AVAILABILITY = 'which features are available';
 const NOTHING_READ = 'it answers from the mapping and the definition: no source is read';
-const STORED_CONTENT = 'an answer that reads no reference again is sent with no event';
 
 const AGENT_RUN = '/v1/agent/investigations/:id/runs/:runId';
 
@@ -85,7 +84,7 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'POST /v1/investigations/:id/views/:viewId/delete': { releases: 'application', none: PERSONS_OWN_VIEW },
   'POST /v1/investigations/:id/views/:viewId/restore': { releases: 'source', none: 'stored references are put back into the draft: no source is read and no event is written' },
 
-  'GET /v1/patterns': { releases: 'source', none: 'stored definitions with the values typed into them: no source is read; only a refusal is written' },
+  'GET /v1/patterns': { releases: 'source', events: durable('pattern.list') },
   'POST /v1/patterns': { releases: 'application', events: queued('pattern.save') },
   'PUT /v1/patterns/:id': { releases: 'application', events: queued('pattern.change', 'pattern.share', 'pattern.unshare') },
   'DELETE /v1/patterns/:id': { releases: 'application', events: queued('pattern.delete') },
@@ -103,7 +102,7 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'POST /v1/investigations/:id/evidence-packs': { releases: 'source', events: [...durable('graph.read_refs'), ...privileged('evidence.pack.create')] },
   'GET /v1/evidence-packs/:id': { releases: 'source', events: durable('evidence.pack.read') },
   'GET /v1/evidence-packs/:id/download': { releases: 'source', events: durable('evidence.pack.download') },
-  'GET /v1/investigations/:id/screenings/:screeningId': { releases: 'source', events: durable('graph.read_refs'), note: STORED_CONTENT },
+  'GET /v1/investigations/:id/screenings/:screeningId': { releases: 'source', events: durable('graph.read_refs', 'screening.read') },
 
   'POST /v1/ask': { releases: 'source', events: durable('ask.classify', 'ask.question') },
   'POST /v1/ask/continue': { releases: 'source', events: durable('ask.continue') },
@@ -118,13 +117,13 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'GET /v1/agent/plan': { releases: 'application', none: 'the steps a run would take: no source is read' },
   'POST /v1/agent/investigations/:id/runs': { releases: 'source', events: durable('agent.run.started', 'agent.run.closed') },
   [`GET ${AGENT_RUN}`]: { releases: 'source', none: 'counts of the steps only, which the events of the run and of its reads already record' },
-  [`GET ${AGENT_RUN}/result`]: { releases: 'source', events: durable('graph.read_refs'), note: STORED_CONTENT },
-  [`GET ${AGENT_RUN}/checked-list`]: { releases: 'source', events: durable('graph.read_refs'), note: STORED_CONTENT },
+  [`GET ${AGENT_RUN}/result`]: { releases: 'source', events: durable('graph.read_refs', 'agent.run.result.read') },
+  [`GET ${AGENT_RUN}/checked-list`]: { releases: 'source', events: durable('graph.read_refs', 'checked-list.read') },
   [`POST ${AGENT_RUN}/cancel`]: { releases: 'source', none: 'asks a run to stop: the end of the run is recorded by its closing event' },
   [`GET ${AGENT_RUN}/continuation`]: { releases: 'source', none: 'the step that waits for a decision: nothing is read from the source for the answer' },
   [`POST ${AGENT_RUN}/continuation`]: { releases: 'application', events: durable('agent.run.decision') },
   'POST /v1/investigations/:id/checked-lists': { releases: 'application', events: privileged('checked-list.save') },
-  'GET /v1/investigations/:id/checked-list': { releases: 'source', events: durable('graph.read_refs'), note: STORED_CONTENT },
+  'GET /v1/investigations/:id/checked-list': { releases: 'source', events: durable('graph.read_refs', 'checked-list.read') },
 };
 
 /** Every command of the `neburyx` command line, by its words. */

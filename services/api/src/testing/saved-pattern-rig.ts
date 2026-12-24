@@ -79,6 +79,8 @@ export interface PatternAppOptions extends MemoryAppStoreOptions {
   readonly policy?: PolicyProvider;
   /** The audit sink refuses every event after recording it. */
   readonly auditFails?: boolean;
+  /** The audit seam, in place of the recording sink. */
+  readonly queuedAudit?: AuditSink;
   /** The policy refuses every source. */
   readonly deny?: boolean;
   /** The types a restricting policy is checked against; only a test gives them. */
@@ -115,7 +117,7 @@ export async function patternApp(options: PatternAppOptions = {}) {
         }
       : withSchema(() => schemaAnswer(onlineIndexesOf(first)), (call) => Promise.resolve(lookupAnswer(call, mapping, options.answer)) as Promise<ExecuteOutcome>),
   );
-  const sink: AuditSink = options.auditFails === true ? { record: (event) => audit.sink.record(event).then(() => Promise.reject(new Error('the store is down'))) } : audit.sink;
+  const sink: AuditSink = options.queuedAudit ?? (options.auditFails === true ? { record: (event) => audit.sink.record(event).then(() => Promise.reject(new Error('the store is down'))) } : audit.sink);
   const { person } = options;
   const seams: Seams = {
     ...communitySeams(),

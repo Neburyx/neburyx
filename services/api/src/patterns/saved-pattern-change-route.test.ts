@@ -1,5 +1,6 @@
 import { savedPatternSchema } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { createAuditQueue } from '../audit/queue.js';
 import { makeToken } from '../reference/token.js';
 import { codeOf, DEFINITION, jsonHeaders, OTHER_IDENTITY, patternApp, reasonOf, TEST_KEYS, type PatternApp } from '../testing/saved-pattern-rig.js';
 
@@ -8,6 +9,8 @@ let named = 0;
 const saved = async (context: PatternApp, body: Record<string, unknown> = {}) => savedPatternSchema.parse((await send(context, 'POST', '/v1/patterns', { sourceId: 'demo', kind: 'definition', name: `Ring ${(named += 1)}`, definition: DEFINITION, ...body })).json());
 const change = (context: PatternApp, id: string, body: unknown) => send(context, 'PUT', `/v1/patterns/${id}`, body);
 const NEW_DEFINITION = { anchorType: 'maker', steps: [{ relationshipTypes: ['USES_TOOL'], direction: 'out', arrivesAt: 'tool' }] };
+
+const rejectingQueue = () => createAuditQueue({ sinks: [{ name: 'postgres', sink: { record: () => Promise.reject(new Error('the audit store is down')) } }], settings: { queueSize: 10, retryLimit: 0, retryWaitMs: 1, writeTimeoutMs: 1_000 }, logger: { warn: () => undefined } });
 
 describe('PUT /v1/patterns/{id}', () => {
   it('renames the pattern: version 2, the new name, the ETag, and one changed event of version 2', async () => {
@@ -231,6 +234,19 @@ describe('DELETE /v1/patterns/{id}', () => {
     expect(reasonOf(await send(context, 'POST', '/v1/patterns', { sourceId: 'demo', kind: 'definition', name: 'x', definition: DEFINITION }))).toBe('pattern-limit');
     expect((await remove(context, first.id)).statusCode).toBe(200);
     expect((await send(context, 'POST', '/v1/patterns', { sourceId: 'demo', kind: 'definition', name: 'x', definition: DEFINITION })).statusCode).toBe(201);
+    await context.app.close();
+  });
+});
+
+describe('a saved or changed pattern whose event the queued sink rejects', () => {
+  it('stands, answers its success and counts each lost event', async () => {
+    const queue = rejectingQueue();
+    const context = await patternApp({ queuedAudit: queue.sink, auditCounts: queue.counts });
+    const pattern = await saved(context);
+    const response = await change(context, pattern.id, { expectedVersion: 1, name: 'Still here' });
+    expect(response.statusCode).toBe(200);
+    expect(context.store.patternRows).toEqual([expect.objectContaining({ name: 'Still here', version: 2 })]);
+    await vi.waitFor(() => expect(queue.counts()).toMatchObject({ written: 0, failed: 2 }));
     await context.app.close();
   });
 });

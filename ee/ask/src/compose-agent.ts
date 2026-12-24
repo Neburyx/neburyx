@@ -254,8 +254,8 @@ export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
     createAgentRunCancelRoute({ store, cancel: runs.cancel, reap: runs.reap }),
     createAgentRunContinuationRoute({ store, resolveScope: resolveRecordScope }),
     createAgentRunDecisionRoute({ store, resolveScope: resolveRecordScope, decide: runs.decide, accessLost: runs.accessLost, durable: parts.durable }),
-    createAgentRunCheckedListRoute({ store, expire: runs.expire, reap: runs.reap, bindingsOf: createRunListBindings({ resolveScope: resolveRecordScope, planVersion: configuration.descriptor.version }), ...(reader.events === undefined ? {} : { runEvents: reader.events }) }),
-    createAgentRunResultRoute({ readRecord, bounds: { hops: PLAN_CONSTANTS.widenHops, windowsDays: PLAN_CONSTANTS.widenWindowsDays, flowWindow: PLAN_CONSTANTS.flowWindow } }),
+    createAgentRunCheckedListRoute({ store, durable: parts.durable, expire: runs.expire, reap: runs.reap, bindingsOf: createRunListBindings({ resolveScope: resolveRecordScope, planVersion: configuration.descriptor.version }), ...(reader.events === undefined ? {} : { runEvents: reader.events }) }),
+    createAgentRunResultRoute({ readRecord, durable: parts.durable, bounds: { hops: PLAN_CONSTANTS.widenHops, windowsDays: PLAN_CONSTANTS.widenWindowsDays, flowWindow: PLAN_CONSTANTS.flowWindow } }),
     ...(parts.savedLists === undefined ? [] : [createSaveCheckedListRoute({ runs: store, readRecord, lists: parts.savedLists, durable: parts.durable, newId: context.newId })]),
   ];
   let stopping: Promise<void> | undefined;

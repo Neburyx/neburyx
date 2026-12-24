@@ -134,13 +134,13 @@ interface WriteCall {
   readonly caught: boolean;
 }
 
-function callEnd(text: string, from: number): number {
+function callEnd(text: string, from: number, [opening, closing]: readonly [string, string] = ['(', ')']): number {
   let depth = 1;
   let end = from;
   while (end < text.length && depth > 0) {
     const char = text[end];
-    if (char === '(') depth += 1;
-    else if (char === ')') depth -= 1;
+    if (char === opening) depth += 1;
+    else if (char === closing) depth -= 1;
     end += 1;
   }
   return end;
@@ -211,6 +211,45 @@ function checkExtensionRows(inventory: readonly InventoryRow[], byPath: Readonly
   }
 }
 
+/** The calls that record the refusal of a request under the action they are given. */
+const REFUSAL_CALL = /\b(?:requireView|access\.require|changingPattern|patternWrite)\(\s*$/;
+const REFUSAL_RESULT = /\bresult:\s*'(?:denied|refused|failed)'/;
+
+/** Where a file uses an action: its literal and each constant that names it, without the constant’s declaration and its import. */
+function usesOf(text: string, action: string): readonly number[] {
+  const literal = `'${action.replaceAll('.', '\\.')}'`;
+  const constants = [...text.matchAll(new RegExp(String.raw`\b([A-Z][A-Z0-9_]*)\s*=\s*${literal}`, 'g'))].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
+  const declares = (start: number, end: number): boolean => /=\s*$/.test(text.slice(0, start)) || /^\s*=(?!=)/.test(text.slice(end)) || /^\s*import\b/.test(text.slice(text.lastIndexOf('\n', start) + 1, start));
+  return [literal, ...constants.map((name) => String.raw`\b${name}\b`)].flatMap((pattern) => [...text.matchAll(new RegExp(pattern, 'g'))].flatMap((match) => (declares(match.index, match.index + match[0].length) ? [] : [match.index])));
+}
+
+/** Whether the use at `index` is in an object literal that records a refusal: one given to a call that refuses, or one with the result of a refusal. */
+function isRefusal(text: string, index: number): boolean {
+  let open = index;
+  for (let depth = 0; open >= 0; open -= 1) {
+    if (text[open] === '}') depth += 1;
+    else if (text[open] === '{') {
+      if (depth === 0) break;
+      depth -= 1;
+    }
+  }
+  if (open < 0 || text.slice(open, index).includes(';')) return false;
+  return REFUSAL_CALL.test(text.slice(0, open)) || REFUSAL_RESULT.test(text.slice(open, callEnd(text, open + 1, ['{', '}'])));
+}
+
+/** A row of a durable read whose action is only ever written for a refusal says the read is recorded when nothing records it. */
+function checkDurableReads(inventory: readonly InventoryRow[], byPath: ReadonlyMap<string, SourceFile>, report: (file: string, line: number, specifier: string, reason: string) => void): void {
+  for (const row of inventory) {
+    if (row.path !== 'durable' || (row.result !== 'any' && row.result !== 'success')) continue;
+    const uses = row.files.flatMap((path) => {
+      const file = byPath.get(path);
+      return file === undefined || isMigration(path) ? [] : usesOf(file.text, row.action).map((index) => ({ path, text: file.text, index }));
+    });
+    const first = uses[0];
+    if (first !== undefined && uses.every((use) => isRefusal(use.text, use.index))) report(first.path, lineOf(first.text, first.index), row.action, 'the row says a durable read, but this action is only written for a refusal: nothing records the read');
+  }
+}
+
 export function checkAuditRouting(files: readonly SourceFile[], inventoryText: string): Violation[] {
   const violations: Violation[] = [];
   const report = (file: string, line: number, specifier: string, reason: string): void => void violations.push({ rule: 'audit-routing', file, line, specifier, reason });
@@ -269,6 +308,7 @@ export function checkAuditRouting(files: readonly SourceFile[], inventoryText: s
       } else if (row.result === 'refused' && !/\brefusalAudit\.record\(/.test(file?.text ?? '')) report(path, 1, row.action, 'a refusal is recorded through the queued member `refusalAudit`');
     }
   }
+  checkDurableReads(inventory, byPath, report);
   checkExtensionRows(inventory, byPath, report);
   return violations.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.specifier.localeCompare(b.specifier));
 }

@@ -1161,7 +1161,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     });
 
     const patternHistory: PatternHistory = options.patternHistory ?? { record: (event) => options.store.insertPatternEvent(event).catch(() => undefined) };
-    const savedPatterns = createSavedPatternService({ store: options.store, mapping, access, references: storedReferences, audit: (options.seams ?? communitySeams()).audit, history: patternHistory, cursors: listCursors });
+    const savedPatterns = createSavedPatternService({ store: options.store, mapping, access, references: storedReferences, audit: (options.seams ?? communitySeams()).audit, deliveryAudit: readAuditOf(options.seams ?? communitySeams()), logger: options.logger, history: patternHistory, cursors: listCursors });
     // the action is an `auditAction` property at each route, which the check of the audit inventory reads
     const patternWrite = (action: { readonly auditAction: string }, sourceOf: (request: FastifyRequest) => Promise<string | undefined>): RouteCapability => ({
       needs: 'save',

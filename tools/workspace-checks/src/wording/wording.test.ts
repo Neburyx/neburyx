@@ -11,7 +11,7 @@ const WEB = join(repoRoot, 'apps', 'web', 'src');
 const SERVER = [join(repoRoot, 'services', 'api', 'src'), join(repoRoot, 'packages', 'contracts', 'src')];
 
 /** Server sentences that say "edge" and are not shown to a person; keyed by `file: sentence`. */
-const NOT_SHOWN: Readonly<Record<string, string>> = { 'masking/floor.ts:26: GET /v1/edges/:ref': 'a route path in the list of routes that take mask', 'audit/route-rules.ts:58: GET /v1/edges/:ref': 'a route path in the table of audit rules' };
+const NOT_SHOWN: Readonly<Record<string, string>> = { 'masking/floor.ts:26: GET /v1/edges/:ref': 'a route path in the list of routes that take mask', 'audit/route-rules.ts:57: GET /v1/edges/:ref': 'a route path in the table of audit rules' };
 
 describe('the words a person reads in the web', () => {
   const files = sourceFiles(WEB);

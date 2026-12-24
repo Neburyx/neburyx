@@ -188,7 +188,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
           return row === undefined ? undefined : { policyVersion: row.policyVersion, mask: row.mask, mappingVersion: row.mappingVersion, planVersion: row.planVersion };
         },
         replaceOwn: async (_investigationId, document) => {
-          savedList = { document, saverName: 'Synthetic Person' };
+          savedList = { id: '0192f000-0000-7000-8000-00000000cc02', document, saverName: 'Synthetic Person' };
           return {};
         },
         audit: { query: async () => undefined },

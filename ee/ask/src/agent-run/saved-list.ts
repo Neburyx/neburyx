@@ -19,6 +19,7 @@ import {
   withheldByPolicy,
   sourceVersionNow,
 } from '@neburyx/contracts';
+import { storeThreadDelivery } from '../assistant/thread-delivery.js';
 import { checkedListOf, savedListOf, type SavedListDisplay } from './checked-list.js';
 import type { RunRow } from './model.js';
 import type { RunRecordAnswer } from './record.js';
@@ -229,7 +230,10 @@ export interface ShowSavedListOptions {
   readonly lists: Pick<SavedListStore, 'readShown'>;
   /** The plan version the server runs now: the configured plan's, or the plan it ships when the agent is not configured. */
   readonly planVersion: () => string;
+  readonly durable: () => AuditSink | undefined;
 }
+
+const CHECKED_LIST_READ_ACTION = 'checked-list.read';
 
 /** The gate could not answer, other than with a refusal of its own: the one stable answer, and no part of the list. */
 const UNREADABLE = (): ExtensionRefusal => new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' });
@@ -309,12 +313,9 @@ export function createShowSavedListRoute(options: ShowSavedListOptions): Extensi
       // a reader who asks for no masking is masked, never given the saver's choice; the saver gets the mask they saved under
       const mask = asked === undefined ? audience === 'other' || document.bindings.mask : asked === 'true';
       const display = await displayOf(request, document, bound.id, bound.sourceId, mask);
-      return {
-        savedAt: document.savedAt,
-        ...(stored.saverName === '' ? {} : { saverName: stored.saverName }),
-        runShortId: document.runShortId,
-        list: savedListOf(document, display, document.bindings.planVersion !== options.planVersion(), audience),
-      };
+      const list = savedListOf(document, display, document.bindings.planVersion !== options.planVersion(), audience);
+      await storeThreadDelivery(options.durable, request, CHECKED_LIST_READ_ACTION, { id: bound.id, sourceId: bound.sourceId }, { resourceType: 'checked-list', resourceRef: stored.id, detail: { delivered: { items: list.items.length } } });
+      return { savedAt: document.savedAt, ...(stored.saverName === '' ? {} : { saverName: stored.saverName }), runShortId: document.runShortId, list };
     },
   };
 }

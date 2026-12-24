@@ -249,6 +249,8 @@ describe('copying in Postgres', () => {
       access: communityAccess(mapping),
       references: createStoredReferences(mapping, TEST_KEYS),
       audit: context.audit,
+      deliveryAudit: context.audit,
+      logger: { warn: () => undefined },
       history: { record: () => Promise.resolve() },
       cursors: createCursorCodec({ key: Buffer.alloc(32, 3), clock: Date.now }),
     });

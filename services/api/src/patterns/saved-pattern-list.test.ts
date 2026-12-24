@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { patternListResponseSchema } from '@neburyx/contracts';
+import { patternListResponseSchema, type AuditEvent } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createCursorCodec } from '../gate/cursor/codec.js';
 import type { Principal } from '../seams/seams.js';
@@ -151,6 +151,28 @@ describe('GET /v1/patterns and the availability of each pattern', () => {
     expect(patternListResponseSchema.parse((await get(context, '?sourceId=demo')).json()).items).toEqual([]);
     const saved = await context.app.inject({ method: 'POST', url: '/v1/patterns', payload: { sourceId: 'demo', kind: 'definition', name: 'x', definition: DEFINITION }, headers: { 'content-type': 'application/json' } });
     expect(saved.json()).not.toHaveProperty('availability');
+    await context.app.close();
+  });
+});
+
+describe('the event of a page of the list', () => {
+  it('is stored before the page is answered: who listed, the source and how many patterns', async () => {
+    const reads: AuditEvent[] = [];
+    const context = await patternApp({ readAudit: { record: async (event) => void reads.push(event) } });
+    await fill(context, 3);
+    const response = await get(context, '?sourceId=demo&limit=2');
+    expect(response.statusCode).toBe(200);
+    expect(reads).toEqual([expect.objectContaining({ actorId: (await context.store.localPrincipal()).id, action: 'pattern.list', result: 'success', sourceId: 'demo', detail: { delivered: { items: 2 } } })]);
+    await context.app.close();
+  });
+
+  it('refuses the page with AUDIT_UNAVAILABLE, with no pattern, when the event cannot be stored', async () => {
+    const context = await patternApp({ readAudit: { record: () => Promise.reject(new Error('the audit store is down')) } });
+    await fill(context, 2);
+    const response = await get(context, '?sourceId=demo');
+    expect(response.statusCode).toBe(503);
+    expect(codeOf(response)).toBe('AUDIT_UNAVAILABLE');
+    expect(response.body).not.toContain('"p1"');
     await context.app.close();
   });
 });

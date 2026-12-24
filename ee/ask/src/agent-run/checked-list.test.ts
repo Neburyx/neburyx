@@ -177,3 +177,19 @@ describe('the checked list keeps the four states apart and says why a check did 
     expect(agentCheckedListResponseSchema.safeParse({ ...answer, items: [{ ...answer.items[0], label: 'A label' }] }).success).toBe(false);
   });
 });
+
+describe('the event of a checked list that is read', () => {
+  it('is stored before the answer and names the run, the investigation and how many checks, for a kept record and for one read from the audit', async () => {
+    for (const each of [finishedRun(), finishedRun({ recordCleared: true, planVersion: PLAN })]) {
+      const { list, delivered } = rig(storeWith(each));
+      const answer = await list();
+      expect(delivered).toEqual([expect.objectContaining({ actorId: PERSON, action: 'checked-list.read', result: 'success', investigationId: INVESTIGATION, resourceType: 'agent-run', resourceRef: RUN, detail: { delivered: { items: answer.items.length } } })]);
+    }
+  });
+
+  it('refuses a list whose record was not kept, with no gate read, when the event cannot be stored', async () => {
+    const { refusal, reads } = rig(storeWith(finishedRun({ recordCleared: true, planVersion: PLAN })), { auditFailure: new Error('the audit store is down') });
+    expect(await refusal()).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(reads.gate).toBe(0);
+  });
+});

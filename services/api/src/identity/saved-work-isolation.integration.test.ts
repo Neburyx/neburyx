@@ -88,6 +88,7 @@ function checkedListRoutes(databaseUrl: () => string): ProfileExtension {
     get lists() {
       return stores().lists;
     },
+    durable: () => ({ record: () => Promise.resolve() }),
     planVersion: () => PLAN,
   });
   return { name: 'preview', routeGroups: [{ routes: [save, show] }] };
