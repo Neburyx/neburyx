@@ -1,4 +1,4 @@
-import type { ExtensionRequest, HiddenTypes } from '@neburyx/contracts';
+import type { ExtensionRequest, HiddenTypes, ReadingDecision } from '@neburyx/contracts';
 import type { SourceView } from '../gate/source-view.js';
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import type { MappingModel, SourceModel } from '../mapping/model.js';
@@ -21,6 +21,11 @@ function hiddenTypesOf(source: SourceModel, view: SourceView | undefined): Hidde
   const names = [...entities.flatMap((entity) => [entity.type, entity.label, ...(entity.display.name === undefined ? [] : [entity.display.name])]), ...relationshipTypes];
   const shown = { entityTypes: [...seenEntities].filter((type) => type !== undefined), relationshipTypes: [...seenRelationships].filter((type) => type !== undefined), derivedRules: view?.source.derived.map((rule) => rule.id) ?? [] };
   return { entityTypes: entities.map((entity) => entity.type), relationshipTypes, names: [...new Set(names)], shown };
+}
+
+/** What a reading under this view may name of a source: the names of its types as the person sees them, and what is hidden of it. */
+export function namesOfView(source: SourceModel, view: SourceView): Pick<ReadingDecision, 'hiddenTypes' | 'typeDescriptions'> {
+  return { hiddenTypes: hiddenTypesOf(source, view), typeDescriptions: typeDescriptionsOf(view.source) };
 }
 
 /**

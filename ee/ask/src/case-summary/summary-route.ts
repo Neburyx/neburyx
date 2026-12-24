@@ -28,6 +28,9 @@ async function closeEarly(request: ExtensionRequest, role: 'administrator' | 'in
     .catch(() => undefined);
 }
 
+/** Whether two catalogs of one mapping name the same: each is made by the same functions, so the same view gives the same text. */
+const sameNames = (read: unknown, began: unknown): boolean => JSON.stringify(read) === JSON.stringify(began);
+
 /** Drafts the summary of the view the request names, through the application's `CaseSummarizer`; the Community default and a summarizer that is not available both answer that the feature is not in this edition. */
 export function createSummaryRoute(options: { readonly refusals?: RefusalRecorder } = {}): ExtensionRoute {
   return {
@@ -86,8 +89,14 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
         throw error;
       }
       if (policyVersion === undefined) throw await unbound();
+      // the elements, the names that go with them and the version the draft is bound to are of one decision: what changed since the request began ends it, with nothing sent to the model
+      const under = reading.readUnder;
+      if (under === undefined || under.policyVersion !== policyVersion || !sameNames(under.hiddenTypes, request.hiddenTypes?.(body.sourceId)) || !sameNames(under.typeDescriptions, request.typeDescriptions?.(body.sourceId))) {
+        await closeEarly(request, role, body, 'read-failed');
+        throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
+      }
       try {
-        return await caseSummarizer.summarize({ actorId: request.principalId, actorRole: role, traceId: request.traceId, policyVersion, request: body, reading, hiddenNames: request.hiddenTypes?.(body.sourceId)?.names, typeDescriptions: request.typeDescriptions?.(body.sourceId) }, request.signal);
+        return await caseSummarizer.summarize({ actorId: request.principalId, actorRole: role, traceId: request.traceId, policyVersion, request: body, reading, hiddenNames: under.hiddenTypes?.names, typeDescriptions: under.typeDescriptions }, request.signal);
       } catch (error) {
         if (isAuditUnavailableError(error)) {
           await options.refusals?.record({ facts: refusalFactsOf(error), closing: refusalRowOf(request, SUMMARY_CLOSING_ACTION, { sourceId: body.sourceId, ...auditInvestigationOf(body.investigationId) }) });

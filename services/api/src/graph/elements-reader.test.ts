@@ -6,6 +6,7 @@ import { parseMapping } from '../mapping/load.js';
 import type { Principal } from '../seams/seams.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { wholeViewsOf } from '../testing/source-access.js';
+import type { SourceAccess } from '../investigations/source-access.js';
 import { createElementsReader, createInvestigationIdentity, createSourceElementsReader } from './elements-reader.js';
 
 const principal = { id: 'p', displayName: 'P', role: 'investigator' } as Principal;
@@ -19,14 +20,17 @@ const scope = { investigationId: 'i', sourceId: 'demo', mask: true };
 const reader = (read: ShownReader['read']) => ({ read });
 const access = (counts: unknown[] = []) => ({
   require: (call: unknown) => (counts.push(call), Promise.resolve('none')),
-  ...wholeViewsOf(MAPPING),
+  requireView: (call: Parameters<SourceAccess['requireView']>[0]) => {
+    if (call.rate === 'count') counts.push(call);
+    return wholeViewsOf(MAPPING).requireView(call);
+  },
 });
 
 describe('the reader of the elements of a view', () => {
   it('counts the click once against the rate of the person on the source, before it reads', async () => {
     const counted: unknown[] = [];
     const shownReader = reader(async () => ({ nodes: [], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: EXACT, uncounted: 0 }));
-    const read = createElementsReader({ shownReader, investigations: investigations(), access: access(counted), principal, traceId: 't', signal: new AbortController().signal });
+    const read = createElementsReader({ mapping: MAPPING, shownReader, investigations: investigations(), access: access(counted), principal, traceId: 't', signal: new AbortController().signal });
     await read(scope, refs);
     expect(counted).toMatchObject([{ sourceId: 'demo', rate: 'count', principal }]);
   });
@@ -34,15 +38,16 @@ describe('the reader of the elements of a view', () => {
   it('reads through the shown reader of the exports with the mask of the request, and answers what it gave', async () => {
     const calls: unknown[] = [];
     const shownReader = reader(async (call) => (calls.push(call), { nodes: [], edges: [], omitted: true, unresolved: true, unresolvedCount: 2, maskedFields: 0, notRetrieved: { value: 148, quality: 'lowerBound', scope: 'coverage' }, uncounted: 25 }));
-    const read = createElementsReader({ shownReader, investigations: investigations(), access: access(), principal, traceId: 't', signal: new AbortController().signal });
-    expect(await read(scope, refs)).toEqual({ nodes: [], edges: [], unresolved: 2, omitted: true, notRetrieved: { value: 148, quality: 'lowerBound', scope: 'coverage' }, uncounted: 25 });
-    expect(calls).toMatchObject([{ traceId: 't', principal, sourceId: 'demo', mask: true, entities: refs.entities, edges: [], aggregates: [], derived: [] }]);
+    const read = createElementsReader({ mapping: MAPPING, shownReader, investigations: investigations(), access: access(), principal, traceId: 't', signal: new AbortController().signal });
+    expect(await read(scope, refs)).toEqual({ nodes: [], edges: [], unresolved: 2, omitted: true, notRetrieved: { value: 148, quality: 'lowerBound', scope: 'coverage' }, uncounted: 25, readUnder: { policyVersion: 'none', hiddenTypes: undefined, typeDescriptions: expect.anything() as unknown } });
+    // every batch of the reading is held to the one decision, its version included
+    expect(calls).toMatchObject([{ traceId: 't', principal, sourceId: 'demo', mask: true, entities: refs.entities, edges: [], aggregates: [], derived: [], plannedFrom: { mask: true, policyVersion: 'none' } }]);
   });
 
   it('refuses a source that was re-pointed before it reads anything', async () => {
     let reads = 0;
     const shownReader = reader(async () => (reads += 1, { nodes: [], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: EXACT, uncounted: 0 }));
-    const read = createElementsReader({ shownReader, investigations: investigations('repointed'), access: access(), principal, traceId: 't', signal: new AbortController().signal });
+    const read = createElementsReader({ mapping: MAPPING, shownReader, investigations: investigations('repointed'), access: access(), principal, traceId: 't', signal: new AbortController().signal });
     await expect(read(scope, refs)).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'source-changed', sourceState: 'repointed' } });
     expect(reads).toBe(0);
   });
@@ -50,14 +55,14 @@ describe('the reader of the elements of a view', () => {
   it('refuses an investigation that is for another source before it reads anything', async () => {
     let reads = 0;
     const shownReader = reader(async () => (reads += 1, { nodes: [], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: EXACT, uncounted: 0 }));
-    const read = createElementsReader({ shownReader, investigations: investigations('available', 'other'), access: access(), principal, traceId: 't', signal: new AbortController().signal });
+    const read = createElementsReader({ mapping: MAPPING, shownReader, investigations: investigations('available', 'other'), access: access(), principal, traceId: 't', signal: new AbortController().signal });
     await expect(read(scope, refs)).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(reads).toBe(0);
   });
 
   it('passes on the error of the shown reader as it is, a budget error and the cancellation of the client among them', async () => {
     const controller = new AbortController();
-    const read = createElementsReader({ shownReader: reader(() => Promise.reject(new RequestCancelled())), investigations: investigations(), access: access(), principal, traceId: 't', signal: controller.signal });
+    const read = createElementsReader({ mapping: MAPPING, shownReader: reader(() => Promise.reject(new RequestCancelled())), investigations: investigations(), access: access(), principal, traceId: 't', signal: controller.signal });
     await expect(read(scope, refs)).rejects.toBeInstanceOf(RequestCancelled);
   });
 
@@ -66,7 +71,7 @@ describe('the reader of the elements of a view', () => {
     const shownReader = reader(async (call) => (call.signal === undefined ? undefined : seen.push(call.signal), { nodes: [], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: EXACT, uncounted: 0 }));
     const own = new AbortController();
     const turn = new AbortController();
-    const read = createElementsReader({ shownReader, investigations: investigations(), access: access(), principal, traceId: 't', signal: own.signal });
+    const read = createElementsReader({ mapping: MAPPING, shownReader, investigations: investigations(), access: access(), principal, traceId: 't', signal: own.signal });
     await read({ ...scope, signal: turn.signal }, refs);
     await read(scope, refs);
     expect(seen.map((signal) => signal.aborted)).toEqual([false, false]);
@@ -93,7 +98,7 @@ describe('the reader of the elements of a source', () => {
 
   it('passes the refusal for an event that could not be stored on as it is, so no node reaches the caller that asked for the elements of a view or of a source', async () => {
     const failing = reader(() => Promise.reject(new AppError('AUDIT_UNAVAILABLE')));
-    const view = createElementsReader({ shownReader: failing, investigations: investigations(), access: access(), principal, traceId: 't', signal: new AbortController().signal });
+    const view = createElementsReader({ mapping: MAPPING, shownReader: failing, investigations: investigations(), access: access(), principal, traceId: 't', signal: new AbortController().signal });
     await expect(view(scope, refs)).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     const bySource = build(failing, []);
     await expect(bySource({ sourceId: 'demo', mask: true }, refs)).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });

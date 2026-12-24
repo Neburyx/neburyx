@@ -159,7 +159,7 @@ async function summaryRoute(k: ReturnType<typeof kept>, writerDown: boolean, usa
     caseSummarizer,
     policyVersion: () => Promise.resolve('none'),
     signal: new AbortController().signal,
-    readElements: async () => ({ nodes: [node], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 }),
+    readElements: async () => ({ nodes: [node], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0, readUnder: { policyVersion: 'none' } }),
     body,
   } as unknown as ExtensionRequest;
   const route = createSummaryRoute({ refusals: createRefusalRecorder({ durable: () => w.sink, logger: () => k.logger }) });

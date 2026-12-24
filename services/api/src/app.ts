@@ -1050,7 +1050,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const listCursors = options.cursors ?? createCursorCodec({ key: fallbackKeyMaterial, clock: Date.now });
     const investigations = createInvestigationService({ cursors: listCursors, store: options.store, entities, mapping, access, references: storedReferences, audit: privilegedAuditOf(options.seams ?? communitySeams()) });
     captureReaders.current = (context) => createCaptureReader({ shownReader: exportShownReader, investigations, access, databaseOf: sourceDatabaseOf(mapping.sources), clock: Date.now, sourceIdentityHash: sourceIdentityOf(mapping.sources), ...context });
-    elementReaders.current = (context) => createElementsReader({ shownReader: summaryShownReader, investigations, access, ...context });
+    elementReaders.current = (context) => createElementsReader({ shownReader: summaryShownReader, investigations, access, mapping, ...context });
     elementReaders.source = (context) => createSourceElementsReader({ shownReader: summaryShownReader, access, ...context });
     investigationChecks.current = (context) => createInvestigationCheck({ investigations, ...context });
     investigationIdentities.current = (context) => createInvestigationIdentity({ investigations, sourceIdentityHash: sourceIdentityOf(mapping.sources), ...context });

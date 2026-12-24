@@ -125,7 +125,7 @@ async function summaryRig(sink: AuditSink, thrown?: Error) {
     audit: { record: async (event: AuditEvent) => void events.push(event) },
     caseSummarizer,
     signal: new AbortController().signal,
-    readElements: async () => ({ nodes: [node], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 }),
+    readElements: async () => ({ nodes: [node], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0, readUnder: { policyVersion: 'none' } }),
     body,
   } as unknown as ExtensionRequest;
   return { route: createSummaryRoute(), request, store, events };

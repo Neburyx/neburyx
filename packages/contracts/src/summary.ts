@@ -3,7 +3,7 @@ import { aggregateEdgeRefSchema, derivedEdgeRefSchema } from './edge-detail.js';
 import { storedEdgeRefSchema } from './graph.js';
 import { countSchema, edgeRefSchema, edgeSchema, elementRefSchema, nodeSchema } from './graph.js';
 import { investigationSaveSchema } from './investigations.js';
-import type { TypeDescriptions } from './extension.js';
+import type { HiddenTypes, TypeDescriptions } from './extension.js';
 import type { roleSchema } from './me.js';
 
 const text = z.string().min(1);
@@ -36,7 +36,14 @@ export const summaryReadingSchema = z.strictObject({
   uncounted: z.number().int().nonnegative(),
 });
 
-export type SummaryReading = z.infer<typeof summaryReadingSchema>;
+/** The decision a reading was made under, as the product's reader of an investigation's elements reports it: what a draft made of the reading is bound to, and the names it may use. */
+export interface ReadingDecision {
+  readonly policyVersion: string;
+  readonly hiddenTypes?: HiddenTypes | undefined;
+  readonly typeDescriptions?: TypeDescriptions | undefined;
+}
+
+export type SummaryReading = z.infer<typeof summaryReadingSchema> & { readonly readUnder?: ReadingDecision };
 
 export const summarySentenceSchema = z.strictObject({ text: text, cites: z.array(text) });
 

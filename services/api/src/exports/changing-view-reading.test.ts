@@ -128,10 +128,10 @@ const READINGS: readonly { readonly name: string; readonly plan: number; readonl
   },
   {
     name: 'a reading of the elements of a view',
-    plan: 2,
+    plan: 1,
     reason: 'read-access-changed',
     read: async (app) => {
-      const read = createElementsReader({ shownReader: app.shownReader, investigations: app.investigations, access: app.access, principal: app.principal, traceId: 't', signal: new AbortController().signal });
+      const read = createElementsReader({ mapping: app.rig.mapping, shownReader: app.shownReader, investigations: app.investigations, access: app.access, principal: app.principal, traceId: 't', signal: new AbortController().signal });
       try {
         const reading = await read({ investigationId: app.id, sourceId: 'demo', mask: false }, refs);
         return { text: JSON.stringify(reading.nodes) };
@@ -203,7 +203,7 @@ const NEXT_VERSION: Seen = { masks: false, version: 2 };
 
 describe('a file or a capture while the version moves under the same view', () => {
   // what is kept names a version, so each read of it is made under that one
-  it.each(READINGS.filter((reading) => reading.name !== 'a reading of the elements of a view'))('is refused once the version has moved after its plan, or for one call alone: $name', async ({ plan, reason, read }) => {
+  it.each(READINGS)('is refused once the version has moved after its plan, or for one call alone: $name', async ({ plan, reason, read }) => {
     const app = await started();
     app.turning(Number.POSITIVE_INFINITY, FIRST_VERSION, NEXT_VERSION);
     await expect(read(app)).resolves.toHaveProperty('text');

@@ -344,7 +344,7 @@ describe('what is not yet retrieved, for a person a type is hidden from', () => 
       const refs = { entities: [el('widget', 'W-1')], edges: [], aggregates: [], derived: [] };
       const capture = createCaptureReader({ shownReader, investigations, access, databaseOf: sourceDatabaseOf(rig.mapping.sources), clock: Date.now, sourceIdentityHash: sourceIdentityOf(rig.mapping.sources), ...call });
       const captured = (await capture(scope, refs)).reading;
-      const summarized = await createElementsReader({ shownReader, investigations, access, ...call })(scope, refs);
+      const summarized = await createElementsReader({ mapping: rig.mapping, shownReader, investigations, access, ...call })(scope, refs);
       await rig.stop();
       return [captured, summarized].map(({ notRetrieved, uncounted }) => ({ notRetrieved, uncounted }));
     };
