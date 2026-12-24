@@ -236,6 +236,14 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     findReusableInvestigation: (query) => Promise.resolve(reusableOf(investigations, query)),
     readInvestigationSourceId: (id, ownerId) => Promise.resolve(investigations.find((candidate) => candidate.id === id && candidate.ownerId === ownerId)?.sourceId),
     readInvestigation: (id, ownerId) => storedOf(id, liveOf(id, ownerId)),
+    readForOversight: (id) => {
+      const investigation = investigations.find((row) => row.id === id && !deletedAt.has(id));
+      const draft = drafts.find((candidate) => candidate.investigationId === id);
+      if (investigation === undefined || draft === undefined) return Promise.resolve(undefined);
+      const [newest] = namedViews.filter((view) => view.investigationId === id && !isDeletedView(view)).sort((left, right) => (left.createdAt < right.createdAt ? 1 : -1));
+      const { layout, queryContext } = newest ?? draft;
+      return Promise.resolve({ investigation, ownerName: options.userNames?.[investigation.ownerId] ?? LOCAL_IDENTITY.principal.displayName, layout, queryContext, mappingHash: newest?.mappingHash ?? draft.mappingHash });
+    },
     readDeletedInvestigation: (id, ownerId) => storedOf(id, deletedAt.has(id) ? investigations.find((row) => row.id === id && row.ownerId === ownerId) : undefined),
     saveDraft: (write): Promise<DraftWriteResult> => {
       const investigation = liveOf(write.investigationId, write.ownerId);

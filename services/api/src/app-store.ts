@@ -11,7 +11,7 @@ import { migrationFileNames } from './migrate/provider.js';
 import { probeStepMs, READINESS_LIMIT_MS, runReadiness, type ReadinessReport } from './health/readiness.js';
 import { readIdentity, seedFirstStart } from './db/identity-repository.js';
 import { createExportStore, type ExportStore } from './db/exports-repository.js';
-import { changeInvestigationStatus, createInvestigation, deleteInvestigation, purgeExpiredInvestigations, restoreInvestigation, findReusableInvestigation, readDeletedInvestigation, readInvestigation, readInvestigationSourceId, readLibrary, renameInvestigation, saveDraft, appendAiNotes, readAiNotes, type InvestigationStore } from './db/investigations-repository.js';
+import { changeInvestigationStatus, createInvestigation, deleteInvestigation, purgeExpiredInvestigations, restoreInvestigation, findReusableInvestigation, readDeletedInvestigation, readForOversight, readInvestigation, readInvestigationSourceId, readLibrary, renameInvestigation, saveDraft, appendAiNotes, readAiNotes, type InvestigationStore } from './db/investigations-repository.js';
 import { listOwnedViews, type OwnedViewStore } from './db/views-list-repository.js';
 import { deleteNamedView, listNamedViews, renameNamedView, readNamedViewDocuments, restoreNamedView, saveNamedView, type ViewStore } from './db/views-repository.js';
 import { referenceKeyOf } from './db/reference-key-repository.js';
@@ -150,6 +150,7 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
     ...createPreferenceStore(pool),
     ...createLookupApprovalStore(pool),
     readInvestigation: (id, ownerId) => readInvestigation(pool, id, ownerId),
+    readForOversight: (id) => readForOversight(pool, id),
     readDeletedInvestigation: (id, ownerId) => readDeletedInvestigation(pool, id, ownerId),
     readInvestigationSourceId: (id, ownerId) => readInvestigationSourceId(pool, id, ownerId),
     saveDraft: (write) => saveDraft(pool, write),

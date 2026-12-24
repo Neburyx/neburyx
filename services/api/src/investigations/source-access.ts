@@ -63,6 +63,16 @@ function namesHidden(whole: SourceModel, seen: SourceModel, named: NamedTypes): 
   );
 }
 
+interface GrantCall {
+  readonly traceId: string;
+  readonly principal: Principal;
+  readonly sourceId: string;
+  /** The audit action of the denied event: opening saved work unless the caller names its own. */
+  readonly auditAction?: string;
+  /** The refusal is answered `NOT_FOUND` even when its event cannot be recorded, so that the answer does not tell a source that is not granted from a record that is not there. */
+  readonly refusesUnrecorded?: true;
+}
+
 /** Whether the person may read a source, asked before anything else about it is looked at. A source that is not configured and one the person may not read answer the same `NOT_FOUND`, so a link never tells them apart. The gate still authorizes the read. */
 export interface SourceAccess {
   /** Answers the version of the decision that allowed it. */
@@ -77,7 +87,7 @@ export interface SourceAccess {
     readonly mark?: AccessMark;
   }>;
   /** Asks whether the person still holds the grant on the source of work they saved, configured or not: without it the work answers as a record that is not there. Nothing is read and no request is counted. Answers the mark of the decision, for a signed-in person. */
-  requireGrant(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): Promise<GrantHeld>;
+  requireGrant(call: GrantCall): Promise<GrantHeld>;
   /** Stores a denied read and throws `NOT_FOUND`, for a request that names a type the person may not see: it answers as a record that is not there, and `AUDIT_UNAVAILABLE` when the event cannot be stored. */
   refuseHidden(call: SourceAccessCall): Promise<never>;
   /** Records a denied change of work that another person made and shared, and throws `ACCESS_DENIED`. */
@@ -169,11 +179,11 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     return { policyVersion: decision.policyVersion, view: sourceViewOf(source, restrictionOf(decision)), masksValues, ...(mark === undefined ? {} : { mark }) };
   }
 
-  async function requireGrant({ traceId, principal, sourceId }: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): ReturnType<SourceAccess['requireGrant']> {
+  async function requireGrant({ traceId, principal, sourceId, auditAction = SAVED_WORK_AUDIT_ACTION, refusesUnrecorded }: GrantCall): ReturnType<SourceAccess['requireGrant']> {
     const decision = await decisionOn({ traceId, principal, sourceId });
     if (decision.allowed) return { mark: deps.tags?.markOf(principal.id, decision, deps.mapping.sources.find((candidate) => candidate.id === sourceId)), restriction: restrictionOf(decision) };
-    await deps.seams.audit.record({ actorId: principal.id, actorRole: principal.role, action: SAVED_WORK_AUDIT_ACTION, result: 'denied', sourceId, traceId }).catch(() => {
-      throw new AppError('AUDIT_UNAVAILABLE');
+    await deps.seams.audit.record({ actorId: principal.id, actorRole: principal.role, action: auditAction, result: 'denied', sourceId, traceId }).catch(() => {
+      if (refusesUnrecorded !== true) throw new AppError('AUDIT_UNAVAILABLE');
     });
     throw new AppError('NOT_FOUND');
   }

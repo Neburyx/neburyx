@@ -66,6 +66,7 @@ import { createSourceLinkService } from './source-links/source-link-service.js';
 import { createSearchService } from './search/search-service.js';
 import { createInvestigationService } from './investigations/investigation-service.js';
 import { createOversightList } from './investigations/oversight-list.js';
+import { createOversightOpen } from './investigations/oversight-open.js';
 import { createCaptureReader, sourceDatabaseOf } from './graph/capture-reader.js';
 import { createElementsReader, createInvestigationCheck, createInvestigationIdentity, createSourceElementsReader } from './graph/elements-reader.js';
 import { createCursorCodec, type CursorCodec } from './gate/cursor/codec.js';
@@ -1061,6 +1062,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const investigations = createInvestigationService({ cursors: listCursors, store: options.store, entities, mapping, access, references: storedReferences, visible, basis, audit: privilegedAuditOf(options.seams ?? communitySeams()) });
     const seamsNow = options.seams ?? communitySeams();
     const listOversight = createOversightList({ cursors: listCursors, store: options.store, mapping, access, references: storedReferences, policy: seamsNow.policy, audit: readAuditOf(seamsNow), refusalAudit: seamsNow.audit, logger: options.logger });
+    const openOversight = createOversightOpen({ store: options.store, mapping, access, investigations, policy: seamsNow.policy, audit: readAuditOf(seamsNow), refusalAudit: seamsNow.audit, logger: options.logger });
     captureReaders.current = (context) => createCaptureReader({ shownReader: exportShownReader, investigations, access, databaseOf: sourceDatabaseOf(mapping.sources), clock: Date.now, sourceIdentityHash: sourceIdentityOf(mapping.sources), ...context });
     elementReaders.current = (context) => createElementsReader({ shownReader: summaryShownReader, investigations, access, mapping, ...context });
     elementReaders.source = (context) => createSourceElementsReader({ shownReader: summaryShownReader, access, ...context });
@@ -1315,6 +1317,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const principal = principalOf(request);
       const answer = await withExtensionAnswer(await extensionFor(principal), await investigations.read({ traceId: request.id, id: params.data.id, principal: principal, signal: signalOf(request) }), request.log);
       return reply.header('etag', `"${answer.investigation.version}"`).send(investigationResponseSchema.parse(answer));
+    });
+
+    app.get('/v1/investigations/:id/oversight', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
+      const params = profileParamsSchema.safeParse(request.params);
+      if (!noQuerySchema.safeParse(request.query).success || !params.success) throw new AppError('INVALID_REQUEST');
+      return openOversight({ traceId: request.id, id: params.data.id, principal: principalOf(request) });
     });
   }
 

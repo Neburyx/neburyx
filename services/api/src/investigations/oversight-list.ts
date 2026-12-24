@@ -15,38 +15,42 @@ import { withheldOf } from './withheld-rows.js';
 const OVERSIGHT_LIST_ACTION = 'investigation.list.oversight';
 const OVERSIGHT_LIST_TARGET = 'GET /v1/investigations?oversight=true';
 
-export type OversightList = (call: InvestigationListCall & { readonly traceId: string }) => Promise<OversightListResponse>;
-
-interface OversightListDeps {
-  readonly cursors: CursorCodec;
-  readonly store: InvestigationStore;
-  readonly mapping: MappingModel;
-  readonly access: SourceAccess;
-  readonly references: StoredReferences;
+export interface AdministratorCheck {
   readonly policy: PolicyProvider;
-  /** The durable sink: a page is answered only once its event is stored. */
-  readonly audit: AuditSink;
   /** Where a refusal is recorded; it releases nothing, so it is not waited on. */
   readonly refusalAudit: AuditSink;
   readonly logger: { warn(fields: object, message: string): void };
 }
 
+/** Oversight is the Administrator's alone: anyone else is `ACCESS_DENIED`, recorded, before anything is read. */
+export async function requireAdministrator(deps: AdministratorCheck, { principal, traceId, action }: { readonly principal: Principal; readonly traceId: string; readonly action: string }): Promise<void> {
+  let decision;
+  try {
+    decision = await personDecisionOf(deps.policy, { principal });
+  } catch {
+    // whatever the policy throws is answered as one fault, so it never chooses the response
+    deps.logger.warn({ event: 'identity.capability_check_failed', traceId }, 'what the person may do could not be read; the request is not run');
+    throw new AppError('INTERNAL_ERROR');
+  }
+  if (decision.allowed && principal.role === 'administrator') return;
+  await deps.refusalAudit.record({ actorId: principal.id, actorRole: principal.role, action, result: 'denied', traceId }).catch(() => undefined);
+  throw new AppError('ACCESS_DENIED');
+}
+
+export type OversightList = (call: InvestigationListCall & { readonly traceId: string }) => Promise<OversightListResponse>;
+
+interface OversightListDeps extends AdministratorCheck {
+  readonly cursors: CursorCodec;
+  readonly store: InvestigationStore;
+  readonly mapping: MappingModel;
+  readonly access: SourceAccess;
+  readonly references: StoredReferences;
+  /** The durable sink: a page is answered only once its event is stored. */
+  readonly audit: AuditSink;
+}
+
 /** Every undeleted investigation on the sources an Administrator holds a grant for, whoever owns it. */
 export function createOversightList(deps: OversightListDeps): OversightList {
-  async function requireAdministrator(principal: Principal, traceId: string): Promise<void> {
-    let decision;
-    try {
-      decision = await personDecisionOf(deps.policy, { principal });
-    } catch {
-      // whatever the policy throws is answered as one fault, so it never chooses the response
-      deps.logger.warn({ event: 'identity.capability_check_failed', traceId }, 'what the person may do could not be read; the request is not run');
-      throw new AppError('INTERNAL_ERROR');
-    }
-    if (decision.allowed && principal.role === 'administrator') return;
-    await deps.refusalAudit.record({ actorId: principal.id, actorRole: principal.role, action: OVERSIGHT_LIST_ACTION, result: 'denied', traceId }).catch(() => undefined);
-    throw new AppError('ACCESS_DENIED');
-  }
-
   function itemOf(row: OwnedListedInvestigation, principal: Principal, without: boolean): OversightListItem {
     const { version, ...investigation } = shown(deps.mapping, deps.references, row, undefined, without ? 'withheld' : undefined);
     const listed = { ...investigation, sourceAlias: row.sourceAlias, owner: { name: row.ownerName } };
@@ -56,7 +60,7 @@ export function createOversightList(deps: OversightListDeps): OversightList {
   return async ({ traceId, principal, limit = DEFAULT_INVESTIGATION_LIST_LIMIT, cursor, status = 'open', deleted = false, sourceId, text }) => {
     if (principal.grantsVersion === undefined || deleted || limit < 1) throw new AppError('INVALID_REQUEST');
     if (limit > MAX_INVESTIGATION_LIST_LIMIT) throw new AppError('QUERY_BUDGET_EXCEEDED', { maxPage: MAX_INVESTIGATION_LIST_LIMIT });
-    await requireAdministrator(principal, traceId);
+    await requireAdministrator(deps, { principal, traceId, action: OVERSIGHT_LIST_ACTION });
     // as for the own list: no connection is held while the policy answers
     const liveIds = await deps.store.readLibrary((reader) => reader.listInvestigationSourceIds(null));
     // the answer counts the caller's deleted investigations, so their sources are decided too

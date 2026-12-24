@@ -104,6 +104,7 @@ export {
   investigationListResponseSchema,
   oversightListItemSchema,
   oversightListResponseSchema,
+  oversightOpenResponseSchema,
   investigationResponseSchema,
   investigationSaveSchema,
   investigationSchema,
@@ -125,7 +126,7 @@ export {
   queryContextDocumentSchema,
   startingEntitySchema,
   unmappedItemsSchema, CHAT_INVESTIGATION_IDS_MAX, chatInvestigationSchema, type ChatInvestigation } from './investigations.js';
-export type { DeleteInvestigationResponse, RestoreInvestigationRequest, DraftWriteRequest, DraftWriteResponse, Investigation, InvestigationListCounts, InvestigationListItem, InvestigationListResponse, OversightListItem, OversightListResponse, InvestigationResponse, InvestigationSave, InvestigationSourceState, LayoutDocument, OpenInvestigationRequest, ReferenceOpenRequest, ValueOpenRequest, OpenInvestigationResponse, DroppedFilter, DroppedFilterReason, MappingChange, UnmappedItems, QueryContextDocument, RenameRequest, RenameResponse, StatusChangeRequest, StatusChangeResponse, OpenDraft } from './investigations.js';
+export type { DeleteInvestigationResponse, RestoreInvestigationRequest, DraftWriteRequest, DraftWriteResponse, Investigation, InvestigationListCounts, InvestigationListItem, InvestigationListResponse, OversightListItem, OversightListResponse, OversightOpenResponse, InvestigationResponse, InvestigationSave, InvestigationSourceState, LayoutDocument, OpenInvestigationRequest, ReferenceOpenRequest, ValueOpenRequest, OpenInvestigationResponse, DroppedFilter, DroppedFilterReason, MappingChange, UnmappedItems, QueryContextDocument, RenameRequest, RenameResponse, StatusChangeRequest, StatusChangeResponse, OpenDraft } from './investigations.js';
 export { deleteViewRequestSchema, deleteViewResponseSchema, ownedViewListResponseSchema, ownedViewSchema, DEFAULT_VIEW_PAGE, MAX_VIEW_NAME_LENGTH, MAX_VIEW_PAGE, namedViewSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewAuthorSchema, viewListQuerySchema, viewListResponseSchema, viewNameSchema } from './views.js';
 export type { DeleteViewRequest, DeleteViewResponse, OwnedView, OwnedViewListResponse, NamedView, RenameViewRequest, RestoreViewResponse, SaveViewRequest, SaveViewResponse, ViewListResponse } from './views.js';
 export {

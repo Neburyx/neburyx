@@ -95,7 +95,7 @@ async function started(options: Options = {}) {
 const bodyOf = (answer: { json(): { error: object } }) => ({ ...answer.json().error, traceId: undefined });
 
 it('has a case for every route of a saved investigation that reads or changes one', () => {
-  const own = Object.entries(DELETED_INVESTIGATION_ROUTES).filter(([, reach]) => reach !== 'unavailable').map(([route]) => route);
+  const own = Object.entries(DELETED_INVESTIGATION_ROUTES).filter(([, reach]) => reach !== 'unavailable' && reach !== 'oversight').map(([route]) => route);
   expect(Object.keys(CASES).sort()).toEqual(own.sort());
 });
 

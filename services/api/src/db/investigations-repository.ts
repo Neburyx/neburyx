@@ -167,6 +167,15 @@ export interface StoredInvestigation {
   readonly savedAt: string | null;
 }
 
+/** A live investigation as the oversight open reads it: the layout and filters of its newest named view that is not deleted, or of its owner's draft where it has none. No notes. */
+export interface ReviewedInvestigation {
+  readonly investigation: InvestigationRow;
+  readonly ownerName: string;
+  readonly layout: unknown;
+  readonly queryContext: unknown;
+  readonly mappingHash: string;
+}
+
 export interface ListedInvestigation extends InvestigationRow {
   readonly deletedAt?: string;
   readonly purgeAfter?: string;
@@ -284,6 +293,8 @@ export interface InvestigationStore {
   createInvestigation(input: NewInvestigation): Promise<CreatedInvestigation>;
   findReusableInvestigation(query: ReusableQuery): Promise<InvestigationRow | undefined>;
   readInvestigation(id: string, ownerId: string): Promise<StoredInvestigation | undefined>;
+  /** Whoever owns it: only for the oversight open, which decides who may have it. */
+  readForOversight(id: string): Promise<ReviewedInvestigation | undefined>;
   /** The owner's deleted investigation that can still be restored, read as `readInvestigation` reads a live one: what a restore would answer with. */
   readDeletedInvestigation(id: string, ownerId: string): Promise<StoredInvestigation | undefined>;
   /** The source of the owner's investigation, a deleted one too, and nothing else of it. */
@@ -444,6 +455,21 @@ async function readStoredRow(db: pg.Pool, state: 'i.deleted_at IS NULL' | 'i.del
   const [record] = result.rows;
   if (record === undefined) return undefined;
   return { investigation: rowOf(record), draft: { id: record.draft_id, version: record.draft_version, layout: record.layout, queryContext: record.query_context, notes: record.notes, basedOnViewId: record.based_on_view_id, mappingHash: record.mapping_hash, access: record.saved_access }, savedAt: record.saved_at === null ? null : record.saved_at.toISOString() };
+}
+
+export async function readForOversight(db: pg.Pool, id: string): Promise<ReviewedInvestigation | undefined> {
+  const result = await db.query<InvestigationRecord & { owner_name: string; layout: unknown; query_context: unknown; mapping_hash: string }>(
+    `SELECT ${QUALIFIED_COLUMNS}, u.display_name AS owner_name, COALESCE(newest.layout, draft.layout) AS layout, COALESCE(newest.query_context, draft.query_context) AS query_context,
+            COALESCE(newest.mapping_hash, draft.mapping_hash) AS mapping_hash
+     FROM investigations i
+     JOIN users u ON u.id = i.owner_id
+     JOIN saved_views draft ON draft.investigation_id = i.id AND draft.kind = 'draft' AND draft.created_by = i.owner_id
+     LEFT JOIN LATERAL (SELECT layout, query_context, mapping_hash FROM saved_views WHERE investigation_id = i.id AND kind = 'named' AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1) newest ON true
+     WHERE i.id = $1 AND i.deleted_at IS NULL`,
+    [id],
+  );
+  const [record] = result.rows;
+  return record === undefined ? undefined : { investigation: rowOf(record), ownerName: record.owner_name, layout: record.layout, queryContext: record.query_context, mappingHash: record.mapping_hash };
 }
 
 export async function readInvestigationSourceId(db: pg.Pool, id: string, ownerId: string): Promise<string | undefined> {

@@ -306,6 +306,21 @@ export const mappingChangeSchema = z.strictObject({ droppedFilters: z.array(drop
  */
 export const investigationResponseSchema = z.strictObject({ investigation: investigationSchema, draft: draftSchema, save: investigationSaveSchema, unmapped: unmappedItemsSchema.optional(), mappingChange: mappingChangeSchema.optional(), savedCheckedList: z.boolean().optional(), ...answeredUnder, accessChanged: z.literal(true).optional() });
 
+/**
+ * `GET /v1/investigations/{id}/oversight`: another person's investigation as an Administrator is shown it, the layout and filters of its newest named view or of the draft where it has none. No version, save state,
+ * note, view name or stored count. `access` of the investigation says that this is oversight; `access` beside it is the mark of the decision the answer was made under, as for every read.
+ */
+export const oversightOpenResponseSchema = z.strictObject({
+  investigation: investigationSchema.omit({ version: true }).extend({ owner: z.strictObject({ name: text }), access: z.literal('oversight') }),
+  layout: layoutDocumentSchema,
+  queryContext: queryContextDocumentSchema,
+  unmapped: unmappedItemsSchema.optional(),
+  mappingChange: mappingChangeSchema.optional(),
+  access: accessTagSchema.optional(),
+  reusable: z.boolean().optional(),
+});
+
+export type OversightOpenResponse = z.infer<typeof oversightOpenResponseSchema>;
 export type Investigation = z.infer<typeof investigationSchema>;
 export type OpenInvestigationRequest = z.infer<typeof openInvestigationRequestSchema>;
 export type ReferenceOpenRequest = z.infer<typeof referenceOpenRequestSchema>;

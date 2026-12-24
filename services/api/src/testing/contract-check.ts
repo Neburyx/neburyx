@@ -58,6 +58,7 @@ const PRODUCT_EXAMPLES: Readonly<Record<string, OperationExample>> = {
   'GET /v1/source-links/{ref}': { url: `/v1/source-links/${Buffer.from(JSON.stringify({ sourceId: 'demo', entityType: 'node_a', stableId: 'A-1' })).toString('base64url')}`, headers: { accept: 'application/json' } },
   'POST /v1/investigations': { url: '/v1/investigations', payload: JSON.stringify({ sourceId: 'demo', entity: { sourceId: 'demo', entityType: 'node_a', stableId: 'A-1' } }) },
   'GET /v1/investigations/{id}': { url: '/v1/investigations/0192f000-0000-7000-8000-000000000001' },
+  'GET /v1/investigations/{id}/oversight': { url: '/v1/investigations/0192f000-0000-7000-8000-000000000001/oversight' },
   'PUT /v1/investigations/{id}': { url: '/v1/investigations/0192f000-0000-7000-8000-000000000001', payload: '{}', headers: { 'content-type': 'application/json' } },
   'DELETE /v1/investigations/{id}': { url: '/v1/investigations/0192f000-0000-7000-8000-000000000001', headers: { 'if-match': '"1"' } },
   'PUT /v1/patterns/{id}': { url: '/v1/patterns/0192f000-0000-7000-8000-000000000001', payload: '{}', headers: { 'content-type': 'application/json' } },
