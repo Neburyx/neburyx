@@ -109,6 +109,21 @@ describe.each(VOCABULARIES)('what is stored is read again for a person who may n
     return { ...work, ...restricted, path, restore, rename, status };
   }
 
+  it('restores no deleted investigation when the event of its read cannot be stored', async () => {
+    const work = await restrictedAfter({});
+    const { app, path, store } = work;
+    const deleted = await app.inject({ method: 'DELETE', url: path, headers: { 'if-match': '"1"' } });
+    expect(deleted.statusCode).toBe(200);
+    await app.close();
+    const failing = await started(words, { entityTypes: [words.hidden] }, work.store, { auditFails: true });
+    const before = structuredClone(store.investigations);
+    const answer = await failing.app.inject({ method: 'POST', url: `${path}/restore`, payload: { expectedVersion: deleted.json<{ version: number }>().version } });
+    expect(answer.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+    expect(answer.body).not.toContain('P-1');
+    expect(store.investigations).toEqual(before);
+    await failing.app.close();
+  });
+
   it('leaves out a node that has gained the label since it was stored, with everything that stood on it', async () => {
     const { app, read, restore, id } = await restrictedAfter({ graph: relabelled(words, 'P-2') });
     for (const answer of [await read(id), await restore()]) {

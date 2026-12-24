@@ -121,6 +121,19 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     await app.close();
   });
 
+  it('is refused with AUDIT_UNAVAILABLE, and stores nothing, where the event of its read cannot be stored', async () => {
+    const { work, app, read, stored } = await restricted();
+    const from = await read();
+    const failing = await on(work, words, restriction, { auditFails: true });
+    const before = stored();
+    const answer = await failing.save(from);
+    expect(answer.statusCode).toBe(503);
+    expect(errorOf(answer)).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(stored()).toEqual(before);
+    await failing.app.close();
+    await app.close();
+  });
+
   it('refuses as too much, and stores nothing, where the check runs out of its own time', async () => {
     const { app, read, save, stored } = await restricted();
     const from = await read();
