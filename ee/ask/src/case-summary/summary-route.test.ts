@@ -170,4 +170,3 @@ describe('a case summary whose elements were read under other access than the re
     });
   });
 });
-
