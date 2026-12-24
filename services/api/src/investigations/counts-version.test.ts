@@ -107,8 +107,9 @@ describe('the counts a list shows for a saved investigation', () => {
     await app.close();
   });
 
-  it('shows no count of a source that is no longer configured to a signed-in person', async () => {
-    const { app, store, shownCounts } = await started();
+  it('shows no count of a source that is no longer configured to a signed-in person who holds its grant', async () => {
+    const { app, who, store, shownCounts } = await started();
+    who.person = person({ grants: [...grants(false), { sourceId: 'retired', viewSensitive: false }] });
     const [row] = store.investigations;
     const [draft] = store.drafts;
     if (row === undefined || draft?.counts === undefined) throw new Error('nothing was stored');

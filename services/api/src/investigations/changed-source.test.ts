@@ -1,15 +1,18 @@
 import { readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { investigationResponseSchema, openInvestigationResponseSchema, investigationListResponseSchema } from '@neburyx/contracts';
+import { investigationResponseSchema, openInvestigationResponseSchema, investigationListResponseSchema, type InvestigationResponse } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { buildApp } from '../app.js';
 import type { InvestigationRow } from '../db/investigations-repository.js';
 import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
 import { identityHashOf } from '../registry/identity-hash.js';
+import { communitySeams } from '../seams/community-seams.js';
+import type { Principal } from '../seams/seams.js';
 import { LOCAL_IDENTITY, memoryAppStore, type MemoryAppStore } from '../testing/app-store.js';
 import { plainNode, entityRows } from '../testing/entity-fixtures.js';
-import { TestExecutor } from '../testing/gate.js';
+import { LOCAL_PRINCIPAL, TestExecutor } from '../testing/gate.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { withOnlineIndexes } from '../testing/search-fixtures.js';
 import { testSourceGate } from '../testing/source-gate.js';
@@ -45,11 +48,14 @@ function seeded(): MemoryAppStore {
   return store;
 }
 
-async function started(store: MemoryAppStore = seeded()) {
+async function started(store: MemoryAppStore = seeded(), person?: Principal) {
   const executor = new TestExecutor(withOnlineIndexes(demo, () => Promise.resolve(entityRows(plainNode(['Widget'], { widgetId: 'W-1' })))));
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { executor }).gate });
+  const seams = person === undefined ? undefined : { ...communitySeams(), policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(person) } };
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, ...(seams === undefined ? {} : { seams }), gate: testSourceGate(mapping, { executor, ...(seams === undefined ? {} : { seams }) }).gate });
   return { app, store, executor };
 }
+
+const signedIn: Principal = { ...LOCAL_PRINCIPAL, id: ME, role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }, { sourceId: 'gone', viewSensitive: false }] };
 
 type App = Awaited<ReturnType<typeof started>>['app'];
 const snapshot = (store: MemoryAppStore) => JSON.stringify([store.investigations, store.drafts, store.namedViews]);
@@ -218,6 +224,71 @@ describe('every route that changes an investigation has a decision for a changed
   it.each(REFUSED_ROUTES)('refuses %s with source-changed', async (_route, name) => {
     const { app } = await started();
     expect((await write[name](app, REPOINTED)).json().error.details).toEqual({ reason: 'source-changed', sourceState: 'repointed' });
+    await app.close();
+  });
+});
+
+describe('a re-pointed or removed source, to a signed-in person', () => {
+  const nothingStored = { nodes: [], edges: [], groups: [] };
+  const answeredNothing = (answer: InvestigationResponse) => {
+    expect([answer.investigation.title, answer.investigation.startingEntity]).toEqual(['Investigation', null]);
+    expect(answer.draft.layout).toMatchObject(nothingStored);
+    expect(answer.draft.queryContext).toMatchObject({ loaded: { nodes: [], edges: [] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } });
+    expect(JSON.stringify(answer)).not.toContain('W-1');
+  };
+
+  it.each([[REPOINTED, 'repointed', 'CASE-1'], [REMOVED, 'removed', 'CASE-2']] as const)('answers GET of the investigation (%s) with its state and case reference and nothing stored of the source', async (id, state, caseRef) => {
+    const { app, store, executor } = await started(seeded(), signedIn);
+    const before = snapshot(store);
+    const answer = investigationResponseSchema.parse((await app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json());
+    expect([answer.investigation.sourceState, answer.investigation.caseRef]).toEqual([state, caseRef]);
+    answeredNothing(answer);
+    expect(executor.calls).toEqual([]);
+    expect(snapshot(store)).toBe(before);
+    await app.close();
+  });
+
+  it('keeps a typed title and the notes', async () => {
+    const store = seeded();
+    const at = store.investigations.findIndex((each) => each.id === REMOVED);
+    store.investigations[at] = row(REMOVED, { sourceId: 'gone', title: 'My own plan', titleSource: 'typed' });
+    const draft = store.drafts.findIndex((each) => each.investigationId === REMOVED);
+    const held = store.drafts[draft];
+    if (held === undefined) throw new Error('there is a draft');
+    store.drafts[draft] = { ...held, notes: 'Look again on Monday.' };
+    const { app } = await started(store, signedIn);
+    const answer = investigationResponseSchema.parse((await app.inject({ method: 'GET', url: `/v1/investigations/${REMOVED}` })).json());
+    expect([answer.investigation.title, answer.draft.notes]).toEqual(['My own plan', 'Look again on Monday.']);
+    await app.close();
+  });
+
+  it('answers the same after a restore from Deleted', async () => {
+    const { app } = await started(seeded(), signedIn);
+    expect((await app.inject({ method: 'DELETE', url: `/v1/investigations/${REMOVED}`, headers: { 'if-match': '"2"' } })).statusCode).toBe(200);
+    const restored = await app.inject({ method: 'POST', url: `/v1/investigations/${REMOVED}/restore`, payload: { expectedVersion: 3 } });
+    expect(restored.statusCode, restored.body).toBe(200);
+    answeredNothing(investigationResponseSchema.parse(restored.json()));
+    await app.close();
+  });
+
+  it('answers an open by entity of a re-pointed source without the entity or a generated title', async () => {
+    const { app, executor } = await started(seeded(), signedIn);
+    const response = await app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: 'demo', caseRef: 'CASE-1', entity: { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' } } });
+    expect(response.statusCode, response.body).toBe(200);
+    const answer = openInvestigationResponseSchema.parse(response.json());
+    expect([answer.investigation.title, answer.investigation.startingEntity, answer.investigation.sourceState]).toEqual(['Investigation', null, 'repointed']);
+    expect(response.body).not.toContain('W-1');
+    expect(executor.calls).toEqual([]);
+    await app.close();
+  });
+
+  it('answers every route of a saved investigation of a removed source as not found without the grant', async () => {
+    const { app } = await started(seeded(), { ...signedIn, grants: [{ sourceId: 'demo', viewSensitive: false }] });
+    for (const call of [{ method: 'GET' as const, url: `/v1/investigations/${REMOVED}` }, { method: 'GET' as const, url: `/v1/investigations/${REMOVED}/views` }, { method: 'DELETE' as const, url: `/v1/investigations/${REMOVED}`, headers: { 'if-match': '"1"' } }]) {
+      expect((await app.inject(call)).statusCode, `${call.method} ${call.url}`).toBe(404);
+    }
+    const listed = investigationListResponseSchema.parse((await app.inject({ method: 'GET', url: '/v1/investigations' })).json());
+    expect(listed.items.map((item) => item.id)).not.toContain(REMOVED);
     await app.close();
   });
 });

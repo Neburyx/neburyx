@@ -55,22 +55,28 @@ interface Rig {
 }
 
 /** The real client over a fetch that records every request and answers only what the page needs to show the investigation. */
-function rigFor(investigation: Investigation, answers: Record<string, unknown> = {}, profileGone = false): Rig {
+function rigFor(investigation: Investigation, answers: Record<string, unknown> = {}, profileGone = false, signedIn = false): Rig {
   const requests: { method: string; path: string }[] = [];
   const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const client = createApiClient((input, init) => {
     const path = String(input);
     const method = init?.method ?? 'GET';
     requests.push({ method, path });
-    if (method === 'GET' && path === '/v1/me') return Promise.resolve(json(me()));
+    if (method === 'GET' && path === '/v1/me') return Promise.resolve(json(me(signedIn ? { identityMode: 'user_based', edition: 'enterprise' } : {})));
     if (method === 'GET' && path === '/v1/sources') return Promise.resolve(json({ items: [source('source-a')], nextCursor: null }));
     if (method === 'GET' && path === '/v1/sources/source-a/profile') return Promise.resolve(profileGone ? json({ error: { code: 'NOT_FOUND', message: 'Not found.', retryable: false, traceId: 'tr-1' } }, 404) : json(testProfile('source-a')));
-    if (method === 'GET' && path === `/v1/investigations/${investigation.id}`) return Promise.resolve(json(layoutRead(investigation)));
+    if (method === 'GET' && path === `/v1/investigations/${investigation.id}`) return Promise.resolve(signedIn ? answeredSignedIn(investigation) : json(layoutRead(investigation)));
     const answer = answers[`${method} ${path}`];
     if (answer !== undefined) return Promise.resolve(json(answer));
     return Promise.resolve(json({ error: { code: 'INTERNAL_ERROR', message: 'unexpected', retryable: false, traceId: 'tr-1' } }, 500));
   });
   return { client, requests };
+  /** What a signed-in person is answered of a source that is gone: nothing stored of it, and a plain title. */
+  function answeredSignedIn(of: Investigation): Response {
+    const read = layoutRead(of);
+    const draft = { ...read.draft, layout: { ...read.draft.layout, nodes: [], edges: [], groups: [] }, queryContext: { ...read.draft.queryContext, loaded: { nodes: [], edges: [] }, expansions: [] } };
+    return new Response(JSON.stringify({ ...read, investigation: { ...read.investigation, title: 'Investigation', startingEntity: null }, draft }), { status: 200, headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'session' } });
+  }
 }
 
 const changed = (sourceState: 'repointed' | 'removed') => investigationOf(INVESTIGATION_A, 'source-a', ENTITY_TYPE, 'A-1', { sourceState });
@@ -315,5 +321,36 @@ describe('a removed source opens read-only on its saved layout, with Delete', ()
     expect(region.queryByRole('button', { name: 'Delete' })).toBeNull();
     expect(region.getByText('You can still see the saved layout. No source reads run.')).toBeTruthy();
     expect(region.queryByText(/delete the investigation/)).toBeNull();
+  });
+});
+
+describe('a source that is gone, to a signed-in person', () => {
+  async function signedInTo(sourceState: 'repointed' | 'removed') {
+    const rig = rigFor(changed(sourceState), {}, sourceState === 'removed', true);
+    const state = createClientState();
+    const slots = createSlotRegistry();
+    registerBuiltInSlots(slots);
+    registerInvestigationMenu(slots, rig.client);
+    const tools = createToolRegistry();
+    registerBuiltInTools(tools);
+    renderApp(`/explore/${INVESTIGATION_A}`, rig.client, state, slots, undefined, undefined, tools);
+    await screen.findByRole('heading', { name: 'Investigation', level: 1 });
+    await screen.findByRole('region', { name: 'Request status' });
+    return { ...rig, state };
+  }
+
+  it('shows an empty canvas and the removed banner with its own line and Delete', async () => {
+    const { state, requests } = await signedInTo('removed');
+    const region = within(screen.getByRole('region', { name: 'Request status' }));
+    await waitFor(() => expect(region.getByText('No source reads run. You can delete the investigation.')).toBeTruthy());
+    expect(region.getByRole('button', { name: 'Delete' })).toBeTruthy();
+    expect(state.loadedGraph().nodes).toEqual([]);
+    expect(requests.filter((request) => SOURCE_READ_PATH.test(request.path) || request.method !== 'GET')).toEqual([]);
+  });
+
+  it('shows an empty canvas under the re-pointed banner of frame 60, unchanged', async () => {
+    const { state } = await signedInTo('repointed');
+    expect(within(screen.getByRole('region', { name: 'Request status' })).getByText(REPOINTED_TEXT)).toBeTruthy();
+    expect(state.loadedGraph().nodes).toEqual([]);
   });
 });

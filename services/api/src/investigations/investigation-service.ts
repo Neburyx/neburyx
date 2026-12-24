@@ -309,16 +309,17 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     const { documents, source, mappingChange } = projected(stored.investigation, whole, stored.draft.mappingHash, restricted);
     let seen: StillSeen | undefined;
     let answered = documents;
-    if (asked !== undefined) {
-      const available = sourceStateOf(deps.mapping, stored.investigation) === 'available';
-      const [first = 'withheld'] = available ? await deps.visible({ ...asked, principal, sourceId, sets: [{ start: startOf(stored.investigation, restricted), ...documents }] }) : [];
+    const available = sourceStateOf(deps.mapping, stored.investigation) === 'available';
+    // nothing stored of a source that is gone can be checked against it, so a signed-in person is answered none of it
+    if (asked !== undefined || (!available && principal.grantsVersion !== undefined)) {
+      const [first = 'withheld'] = available && asked !== undefined ? await deps.visible({ ...asked, principal, sourceId, sets: [{ start: startOf(stored.investigation, restricted), ...documents }] }) : [];
       seen = first;
       answered = onlySeen(documents, first);
     }
     const unmapped = source === undefined ? undefined : unmappedItemsOf(source, answered.layout, answered.queryContext);
     const change = seen === 'withheld' ? undefined : mappingChange;
     const basis = mark === undefined ? undefined : deps.basis({ mark, investigationId: id, stored: whole, answered });
-    const accessChanged = sourceStateOf(deps.mapping, stored.investigation) === 'available' && narrowedSince(stored.draft.access, mark?.record);
+    const accessChanged = available && narrowedSince(stored.draft.access, mark?.record);
     return (row) =>
       investigationResponseSchema.parse({
         investigation: shown(deps.mapping, deps.references, row, restricted, seen),
@@ -418,8 +419,8 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       const investigation = shown(deps.mapping, deps.references, existing);
       // an investigation whose source now points at another database is returned as it is: nothing is read from the new database under the old investigation, and the mapping that replaced the old one need not hold the type
       if (investigation.sourceState !== 'available') {
-        // nothing stored can be read again here, so for a person something is hidden from it is answered without its starting entity and generated title
-        const answered = view.restriction === undefined ? investigation : shown(deps.mapping, deps.references, existing, undefined, 'withheld');
+        // nothing stored can be read again here, so a signed-in person, and one something is hidden from, is answered without its starting entity and generated title
+        const answered = view.restriction === undefined && call.principal.grantsVersion === undefined ? investigation : shown(deps.mapping, deps.references, existing, undefined, 'withheld');
         return { created: false, body: answerOf(answered, false, undefined, await draftOf(existing, call.principal.id), mark) };
       }
       entityTypeOf(source, request);

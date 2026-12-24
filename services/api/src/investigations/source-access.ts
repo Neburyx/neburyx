@@ -132,10 +132,12 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     refuseHidden: (call) => refuse(call, true),
     async list({ principal, sourceIds }) {
       const configured = deps.mapping.sources.map((source) => source.id);
-      const { version, versions, restricted } = await listDecisionOf(deps.seams.policy, { principal, configured, listed: sourceIds }, deps.declaredTypesOf);
+      // a signed-in person's grant is asked for a source that is no longer configured too
+      const asked = principal.grantsVersion === undefined ? configured : [...new Set([...configured, ...sourceIds])];
+      const { version, versions, restricted } = await listDecisionOf(deps.seams.policy, { principal, configured: asked, listed: sourceIds }, deps.declaredTypesOf);
       return {
         version,
-        sourceIds: sourceIds.filter((id) => !configured.includes(id) || versions.has(id)),
+        sourceIds: sourceIds.filter((id) => !asked.includes(id) || versions.has(id)),
         versionOf: (sourceId) => (configured.includes(sourceId) ? versions.get(sourceId) : unconfiguredVersion(principal)),
         restrictedOn: (sourceId) => restricted.has(sourceId),
       };
@@ -148,7 +150,7 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     async readable(call) {
       const decided = await Promise.all(
         call.sourceIds.map(async (sourceId) => {
-          if (!deps.mapping.sources.some((source) => source.id === sourceId)) return true;
+          if (call.principal.grantsVersion === undefined && !deps.mapping.sources.some((source) => source.id === sourceId)) return true;
           return (await sourceDecisionOf(deps.seams.policy, { principal: call.principal, sourceId }, deps.declaredTypesOf)).allowed;
         }),
       );

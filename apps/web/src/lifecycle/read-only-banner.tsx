@@ -7,12 +7,13 @@ import { useClientState } from '../state/context.js';
 import { isSourceChanged, type InvestigationStatus } from '../state/investigation-state.js';
 import { useStoreSelector } from '../state/store.js';
 import {
-  ARCHIVED_CHIP, ARCHIVED_HEADLINE, ARCHIVED_TEXT, CHANGES_NOT_SAVED_SENTENCE, CLOSED_CHIP, CLOSED_HEADLINE, CLOSED_TEXT, DELETE, REMOVED_CHIP, REMOVED_DELETE_SENTENCE, REMOVED_HEADLINE, REMOVED_TEXT, REOPEN, REPOINTED_CHIP, REPOINTED_HEADLINE, REPOINTED_TEXT, STANDING_BANNER_ID, VIEW_ONLY_CHIP, VIEW_ONLY_HEADLINE, VIEW_ONLY_TEXT,
+  ARCHIVED_CHIP, ARCHIVED_HEADLINE, ARCHIVED_TEXT, CHANGES_NOT_SAVED_SENTENCE, CLOSED_CHIP, CLOSED_HEADLINE, CLOSED_TEXT, DELETE, REMOVED_CHIP, REMOVED_DELETE_SENTENCE, REMOVED_HEADLINE, REMOVED_SIGNED_IN_TEXT, REMOVED_TEXT, REOPEN, REPOINTED_CHIP, REPOINTED_HEADLINE, REPOINTED_TEXT, STANDING_BANNER_ID, VIEW_ONLY_CHIP, VIEW_ONLY_HEADLINE, VIEW_ONLY_TEXT,
 } from './copy.js';
 import { WorkspaceDeleteDialog } from './investigation-menu.js';
 import { changeStatus, statusChangeBusy } from './status-flow.js';
 import { unsavedChangesOf } from '../draft/draft-sync.js';
 import { useAccessNotice } from '../draft/access-banner.js';
+import { usePeopleSignInWhenProvided } from '../shell/shell-data.js';
 
 /** The banner of a closed or archived investigation; it names changes made in this tab that were not saved, as the pill does, so that they are told without its tip when a narrow header cuts its note. */
 function standingBannerOf(status: Exclude<InvestigationStatus, 'open'>, reopen: BannerState['actions'], unsavedChanges: boolean): BannerState {
@@ -25,7 +26,7 @@ function standingBannerOf(status: Exclude<InvestigationStatus, 'open'>, reopen: 
 const VIEW_ONLY_BANNER: BannerState = { id: STANDING_BANNER_ID, state: true, tone: 'neutral', chip: VIEW_ONLY_CHIP, accentChip: true, headline: VIEW_ONLY_HEADLINE, text: VIEW_ONLY_TEXT, actions: [], dismissible: false, yields: true };
 
 /** The banner of a source that was re-pointed or removed (frames 60 and 61); only the owner is offered Delete, and only a removed source says so. */
-function sourceChangedBannerOf(sourceState: 'repointed' | 'removed', canDelete: boolean, onDelete: () => void, busy: boolean, notSaved: boolean): BannerState {
+function sourceChangedBannerOf(sourceState: 'repointed' | 'removed', canDelete: boolean, onDelete: () => void, busy: boolean, notSaved: boolean, signedIn: boolean): BannerState {
   const saved = notSaved ? [CHANGES_NOT_SAVED_SENTENCE] : [];
   if (sourceState === 'repointed') return { id: STANDING_BANNER_ID, state: true, tone: 'caution', chip: REPOINTED_CHIP, headline: REPOINTED_HEADLINE, text: [REPOINTED_TEXT, ...saved].join(' '), actions: [], dismissible: false };
   return {
@@ -34,7 +35,7 @@ function sourceChangedBannerOf(sourceState: 'repointed' | 'removed', canDelete: 
     tone: 'caution',
     chip: REMOVED_CHIP,
     headline: REMOVED_HEADLINE,
-    text: [REMOVED_TEXT, ...saved, ...(canDelete ? [REMOVED_DELETE_SENTENCE] : [])].join(' '),
+    text: [signedIn ? REMOVED_SIGNED_IN_TEXT : REMOVED_TEXT, ...saved, ...(canDelete ? [REMOVED_DELETE_SENTENCE] : [])].join(' '),
     actions: canDelete ? [{ id: 'delete', label: DELETE, disabled: busy, danger: true, run: onDelete }] : [],
     dismissible: false,
   };
@@ -54,6 +55,7 @@ export function ReadOnlyBannerSync({ client, viewOnlyWorkspace = false }: { read
   const notSaved = useStoreSelector(state.investigation, (held) => held.record?.writeRefused === true);
   const unsavedChanges = useStoreSelector(unsavedChangesOf(state), (value) => value);
   const accessNotice = useAccessNotice();
+  const signedIn = usePeopleSignInWhenProvided();
   const busy = useStoreSelector(statusChangeBusy(state), (value) => value);
   const [deleting, setDeleting] = useState(false);
   const previous = useRef<string | undefined>(undefined);
@@ -80,7 +82,7 @@ export function ReadOnlyBannerSync({ client, viewOnlyWorkspace = false }: { read
     previous.current = cause;
     holds.current = true;
     if (changed !== undefined) {
-      banner.setStanding({ ...sourceChangedBannerOf(changed, canDelete, () => setDeleting(true), busy, notSaved), ...(announce ? { announce: true } : {}) });
+      banner.setStanding({ ...sourceChangedBannerOf(changed, canDelete, () => setDeleting(true), busy, notSaved, signedIn), ...(announce ? { announce: true } : {}) });
       return;
     }
     if (viewOnly) {
@@ -89,7 +91,7 @@ export function ReadOnlyBannerSync({ client, viewOnlyWorkspace = false }: { read
     }
     const reopen = [{ id: 'reopen', label: REOPEN, disabled: busy, primary: true, run: () => void changeStatus({ client, state, banner }, 'open') }];
     banner.setStanding({ ...standingBannerOf(cause as Exclude<InvestigationStatus, 'open'>, reopen, unsavedChanges), ...(announce ? { announce: true } : {}) });
-  }, [banner, canDelete, client, state, status, sourceState, viewOnly, busy, notSaved, unsavedChanges, accessNotice]);
+  }, [banner, canDelete, client, state, status, sourceState, viewOnly, busy, notSaved, unsavedChanges, accessNotice, signedIn]);
   useEffect(() => () => { if (holds.current) banner.setStanding(undefined); }, [banner]);
   return deleting && isSourceChanged(sourceState) ? <WorkspaceDeleteDialog client={client} onClose={() => { refocus.current = true; setDeleting(false); }} /> : null;
 }
