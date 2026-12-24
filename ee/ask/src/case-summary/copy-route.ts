@@ -43,14 +43,15 @@ export function createCopyToNotesRoute(options: { readonly tokenKeys: () => Toke
       const { investigation, aiNotes } = request;
       if ((role !== 'administrator' && role !== 'investigator') || keys === undefined || investigation === undefined || aiNotes === undefined || !request.caseSummarizer.availability().available) throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
       const body = copyToNotesRequestSchema.parse(request.body);
-      const turnAway = async (result: 'denied' | 'refused' = 'denied'): Promise<never> => {
+      const turnAway = async (result: 'denied' | 'refused' | 'failed' = 'denied'): Promise<never> => {
         const refusalAudit = request.audit;
         const turnedAway: AuditEvent = { actorId: request.principalId, actorRole: role, action: COPY_CLOSING_ACTION, result, sourceId: investigation.sourceId, ...auditInvestigationOf(investigation.id), traceId: request.traceId };
         await refusalAudit.record(turnedAway).catch(() => refusalAudit.failed?.(turnedAway));
         throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
       };
       const policyVersion = await sourceVersionNow(request, investigation.sourceId);
-      if (policyVersion === undefined) return turnAway();
+      // no version is a lost grant, unless the check of the source fails too: that is a fault and no decision about the person
+      if (policyVersion === undefined) return turnAway(await request.sourceReadable?.(investigation.sourceId).then(() => 'denied' as const, () => 'failed' as const));
       const opened = openToken(keys, body.summaryToken, { investigationId: investigation.id, actorId: request.principalId, policyVersion, now: Date.now() });
       if (!opened.ok || opened.payload.wordListVersion !== NOTES_WORD_LIST_VERSION) return turnAway();
       const { payload } = opened;

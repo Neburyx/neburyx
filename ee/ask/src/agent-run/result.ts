@@ -7,7 +7,7 @@ import { STOPPED_SHORT, type StartRequest } from './lifecycle.js';
 import type { RunRow, SummaryEntry } from './model.js';
 import type { RunRecordAnswer } from './record.js';
 import { shownLabel, statusOf } from './status.js';
-import { recordLostSource } from './lost-source.js';
+import { recordLostAccess } from './lost-access.js';
 
 type Result = AgentRunResultResponse;
 type ResultStep = Result['steps'][number];
@@ -153,7 +153,7 @@ export function createAgentRunResultRoute(options: AgentRunResultOptions): Exten
       const { id, runId } = request.params as AgentRunStatusParams;
       if (request.investigation === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       const answer = await options.readRecord(request, id, runId);
-      if (!answer.ok && answer.code === 'RECORD_NO_LONGER_VALID') await recordLostSource(request, request.investigation.sourceId, { action: RUN_RESULT_READ_ACTION, investigationId: id, resourceType: 'agent-run', resourceRef: runId });
+      if (!answer.ok && answer.code === 'RECORD_NO_LONGER_VALID') await recordLostAccess(request, request.investigation.sourceId, { action: RUN_RESULT_READ_ACTION, investigationId: id, resourceType: 'agent-run', resourceRef: runId }, { madeMasked: answer.madeMasked });
       if (!answer.ok) throw answer.code === 'RECORD_NO_LONGER_VALID' ? new ExtensionRefusal({ code: 'CONFLICT', reason: 'record-no-longer-valid' }) : new ExtensionRefusal({ code: 'NOT_FOUND' });
       const { row } = answer;
       const keys = [...new Set([...answer.entries.flatMap((entry) => entry.references), ...answer.leads.flatMap((lead) => lead.references)])];

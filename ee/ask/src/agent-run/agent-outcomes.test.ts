@@ -326,7 +326,7 @@ describe('the pattern list a run is bound to', () => {
     expect(rowOf(r, id).patternListVersion).toBe('list-1');
     const reader = (version: string) => createRunRecordReader({ store: r.store, planVersion: 'plan.1', resolveScope: () => Promise.resolve({ status: 'ok', scope: { ...(SCOPE as { scope: object }).scope, patternListVersion: version } } as ScopeResolution) });
     expect((await reader('list-1')(request(), INVESTIGATION, id)).ok).toBe(true);
-    expect(await reader('list-2')(request(), INVESTIGATION, id)).toEqual({ ok: false, code: 'RECORD_NO_LONGER_VALID' });
+    expect(await reader('list-2')(request(), INVESTIGATION, id)).toEqual({ ok: false, code: 'RECORD_NO_LONGER_VALID', madeMasked: false });
     const other = rig();
     expect(await other.agent.start({ request: request(), investigationId: INVESTIGATION, descriptor: DESCRIPTOR, plan: async () => 'finished', patternListVersion: 'list-0' })).toEqual({ ok: false, code: 'NOT_AVAILABLE' });
   });

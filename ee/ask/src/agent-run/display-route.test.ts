@@ -40,12 +40,19 @@ describe('showing a saved checked list to its saver', () => {
     const lost = showRig({ stored: { document, saverName: 'One' }, readable: false, policyMasks: true });
     expect(((await lost.thrown()) as ExtensionRefusal).code).toBe('NOT_FOUND');
     expect(lost.queued).toEqual([expect.objectContaining({ action: 'checked-list.read', result: 'denied', sourceId: SOURCE, resourceType: 'checked-list' })]);
-    const masked = showRig({ stored: { document, saverName: 'One' }, policyMasks: true });
-    expect(((await masked.thrown()) as ExtensionRefusal).code).toBe('NOT_FOUND');
-    expect(masked.queued).toEqual([]);
+    const holder = showRig({ stored: { document, saverName: 'One' }, policyMasks: true, mayReveal: true });
+    expect(((await holder.thrown()) as ExtensionRefusal).code).toBe('NOT_FOUND');
+    expect(holder.queued).toEqual([]);
   });
 
-  it('writes no denied event for a list that is still shown when the source check cannot answer', async () => {
+  it('writes one denied event when a person who lost the right to values is refused the list made with them', async () => {
+    const document = await savedDocument();
+    const lost = showRig({ stored: { document, saverName: 'One' }, policyMasks: true, mayReveal: false });
+    expect(((await lost.thrown()) as ExtensionRefusal).code).toBe('NOT_FOUND');
+    expect(lost.queued).toEqual([expect.objectContaining({ action: 'checked-list.read', result: 'denied', sourceId: SOURCE, resourceType: 'checked-list' })]);
+  });
+
+  it('writes no event for a list that is still shown when the source check throws', async () => {
     const document = await savedDocument();
     const rig = showRig({ stored: { document, saverName: 'One' }, readable: 'unknown', policyVersion: 'p2' });
     expect(statesOf(await rig.show()).length).toBeGreaterThan(0);

@@ -102,6 +102,8 @@ interface RigOptions {
   readonly auditFailure?: Error;
   /** Whether the person may still read the source; they may when absent. */
   readonly readable?: boolean;
+  /** Whether the person may read the source without the mask; absent, the host cannot say. */
+  readonly mayReveal?: boolean;
   /** The queued audit writer rejects every event. */
   readonly queueFails?: boolean;
 }
@@ -125,6 +127,7 @@ function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
     principalRole: 'investigator',
     traceId: 'trace-1',
     sourceReadable: async () => options.readable !== false,
+    ...(options.mayReveal === undefined ? {} : { mayReveal: async () => options.mayReveal === true }),
   } as unknown as ExtensionRequest;
   const call = async (runId = RUN): Promise<AgentRunResultResponse> => agentRunResultResponseSchema.parse(await route.handler({ ...request, params: { id: investigationId, runId } } as ExtensionRequest));
   return { route, reads, delivered, queued, call };
@@ -165,6 +168,15 @@ describe('the result route (failure cases first)', () => {
     const changed = rig(storeWith(row()), { scope: { policyVersion: 'p2' } });
     await refusalOf(changed.call());
     expect(changed.queued).toEqual([]);
+  });
+
+  it.each([false, true])('records one denied event for a result made with values that a person who lost the right to them is refused, with the event writer failing: %s', async (queueFails) => {
+    const lost = rig(storeWith(row()), { mayReveal: false, queueFails, scope: { mask: true } });
+    expect(await refusalOf(lost.call())).toEqual({ code: 'CONFLICT', reason: 'record-no-longer-valid' });
+    expect(lost.queued).toEqual(queueFails ? [] : [expect.objectContaining({ action: 'agent.run.result.read', result: 'denied', sourceId: SOURCE, resourceRef: RUN })]);
+    const holder = rig(storeWith(row()), { mayReveal: true, queueFails, scope: { mask: true } });
+    await refusalOf(holder.call());
+    expect(holder.queued).toEqual([]);
   });
 
   it('answers CONFLICT with the reason record-no-longer-valid, and reads nothing, for each binding that changed, the resolved mask among them', async () => {

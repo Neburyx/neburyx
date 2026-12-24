@@ -220,6 +220,8 @@ export interface ShowOptions {
   readonly readers?: readonly string[];
   /** Whether the person may still read the source; they may when absent, and `unknown` is a check that cannot answer. */
   readonly readable?: boolean | 'unknown';
+  /** Whether the person may read the source without the mask; absent, the host cannot say. */
+  readonly mayReveal?: boolean;
   /** The queued audit writer rejects every event. */
   readonly queueFails?: boolean;
 }
@@ -239,6 +241,7 @@ export function showRig(options: ShowOptions) {
       principalRole: 'investigator',
       traceId: 'trace-1',
       policyMasks: async () => options.policyMasks === true,
+      ...(options.mayReveal === undefined ? {} : { mayReveal: async () => options.mayReveal === true }),
       params: { id: INVESTIGATION },
       query: options.query ?? {},
       // the host binds the investigation only for a reader who may open it: today, its owner

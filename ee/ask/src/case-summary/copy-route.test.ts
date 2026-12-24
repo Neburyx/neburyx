@@ -140,6 +140,15 @@ describe('copy to notes', () => {
     }
   });
 
+  it.each([
+    ['says the source is lost', async () => false, 'denied'],
+    ['throws', () => Promise.reject(new Error('the policy is down')), 'failed'],
+  ])('records a copy with no version of the source, when the check of the source %s', async (_name, sourceReadable, result) => {
+    const h = rig();
+    await expect(callOn(h, h.request(sealed(), { policyVersion: () => Promise.reject(new Error('no decision')), sourceReadable }))).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    expect(h.events.map((event) => event.result)).toEqual([result]);
+  });
+
   it('stores the sentences the token says are storable, with what the entry needs, and answers the counts, version and save state', async () => {
     const h = rig();
     const answer = (await call(h.request(sealed()))) as CopyToNotesResponse;

@@ -319,7 +319,7 @@ describe('the accessor for the checked list', () => {
     ];
     for (const change of changes) {
       r.scope.current = change;
-      expect(await reader(r)(request(), INVESTIGATION, id)).toEqual({ ok: false, code: 'RECORD_NO_LONGER_VALID' });
+      expect(await reader(r)(request(), INVESTIGATION, id)).toEqual({ ok: false, code: 'RECORD_NO_LONGER_VALID', madeMasked: false });
     }
   });
 

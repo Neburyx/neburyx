@@ -137,6 +137,7 @@ describe('the gate of work that outlives its request', () => {
       askPatternFind: answering('askPatternFind'),
       policyVersion: answering('policyVersion'),
       sourceReadable: answering('sourceReadable'),
+      mayReveal: answering('mayReveal'),
       policyMasks: answering('policyMasks'),
     };
   };
@@ -158,6 +159,7 @@ describe('the gate of work that outlives its request', () => {
       gate.askPatternFind?.('s', 'p'),
       gate.policyVersion?.('s'),
       gate.sourceReadable?.('s'),
+      gate.mayReveal?.('s'),
       gate.policyMasks?.(),
     ]);
   };
@@ -172,7 +174,7 @@ describe('the gate of work that outlives its request', () => {
     await everyMember(gate);
 
     expect(Object.keys(gate).sort()).toEqual(Object.keys(built).sort());
-    expect(calls).toHaveLength(15);
+    expect(calls).toHaveLength(16);
     expect(calls.filter((call) => !call.endsWith(' administrator administrator'))).toEqual([]);
   });
 
@@ -182,7 +184,7 @@ describe('the gate of work that outlives its request', () => {
 
     const answers = await everyMember(gate);
 
-    expect(answers.map((answer) => answer.status)).toEqual(new Array(15).fill('rejected'));
+    expect(answers.map((answer) => answer.status)).toEqual(new Array(16).fill('rejected'));
     expect(calls).toEqual([]);
   });
 

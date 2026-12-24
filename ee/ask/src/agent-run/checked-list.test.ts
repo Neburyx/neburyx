@@ -189,10 +189,19 @@ describe('the event of a checked list that is read', () => {
     expect([...lost.delivered, ...masked.delivered]).toEqual([]);
   });
 
-  it('is one denied event for a refused list when the source check cannot answer, since access could not be confirmed', async () => {
+  it('is one failed event for a refused list when the source check throws, since that is a fault and no decision about the person', async () => {
     const r = rig(storeWith(finishedRun()), { readable: 'unknown', resolution: 'not-available' });
     await r.refusal();
-    expect(r.queued).toEqual([expect.objectContaining({ action: 'checked-list.read', result: 'denied', resourceRef: RUN })]);
+    expect(r.queued).toEqual([expect.objectContaining({ action: 'checked-list.read', result: 'failed', resourceRef: RUN })]);
+  });
+
+  it('is one denied event for a list made with values that a person who lost the right to them is refused, and none while they hold it', async () => {
+    const lost = rig(storeWith(finishedRun()), { policyMasks: true, mayReveal: false });
+    expect(await lost.refusal()).toEqual({ code: 'NOT_FOUND', reason: undefined });
+    expect(lost.queued).toEqual([expect.objectContaining({ action: 'checked-list.read', result: 'denied', sourceId: SOURCE, resourceRef: RUN })]);
+    const holder = rig(storeWith(finishedRun()), { policyMasks: true, mayReveal: true });
+    expect(await holder.refusal()).toEqual({ code: 'NOT_FOUND', reason: undefined });
+    expect(holder.queued).toEqual([]);
   });
 
   it('writes no denied event for a list of another person or an unknown run, with the source lost or not', async () => {

@@ -4,7 +4,7 @@ import type { ScopeResolution, StartRequest } from './lifecycle.js';
 import type { RunRow } from './model.js';
 import { DecisionNotRecordedError, type AgentRunStore, type DecisionWrite, type LoggedWrite } from './run-store.js';
 import { answerable, shownLabel } from './status.js';
-import { recordLostSource } from './lost-source.js';
+import { recordLostAccess } from './lost-access.js';
 
 export interface AgentRunContinuationOptions {
   readonly store: AgentRunStore;
@@ -82,7 +82,8 @@ export function createAgentRunContinuationRoute(options: AgentRunContinuationOpt
       const row = await ownedRun(options.store, request, runId);
       const checked = await checkContinuation(request, row, options.resolveScope, options.store);
       if (!checked.ok) {
-        await recordLostSource(request, row.sourceId, { action: RUN_CONTINUATION_READ_ACTION, investigationId: row.investigationId, resourceType: 'agent-run', resourceRef: runId });
+        // the other refusals follow a source just found readable
+        if (checked.refusal === 'access') await recordLostAccess(request, row.sourceId, { action: RUN_CONTINUATION_READ_ACTION, investigationId: row.investigationId, resourceType: 'agent-run', resourceRef: runId });
         throw refusalOf(checked.refusal);
       }
       const list = request.packPatterns?.(row.sourceId);

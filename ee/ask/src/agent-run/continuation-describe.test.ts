@@ -154,6 +154,21 @@ describe('the waiting step of a run, described to its owner (failure cases first
     await run.agent.cancel(run.runId);
   });
 
+  it('writes one failed event when the source check throws for a step that is refused, and none for a step whose bindings changed', async () => {
+    const r = rig();
+    const run = await startWaiting(r);
+    const queued: AuditEvent[] = [];
+    const audit = { record: async (event: AuditEvent) => void queued.push(event) } as AuditSink;
+    const asked = { ...readRequest(run.runId), audit, principalRole: 'investigator', traceId: 'trace-1', sourceReadable: () => Promise.reject(new Error('the policy is down')) } as unknown as ExtensionRequest;
+    r.scope = { status: 'ok', scope: { ...SCOPE, mappingVersion: 'other' } };
+    await refusalOf(routeOf(r).handler(asked) as Promise<unknown>);
+    expect(queued).toEqual([]);
+    r.scope = { status: 'not-available' };
+    await refusalOf(routeOf(r).handler(asked) as Promise<unknown>);
+    expect(queued).toEqual([expect.objectContaining({ action: 'agent.run.continuation.read', result: 'failed' })]);
+    await run.agent.cancel(run.runId);
+  });
+
   it('describes a masked run whose bindings are unchanged, resolved with the run\'s bound mask', async () => {
     const r = rig(FIRST_DATA, true);
     const run = await startWaiting(r);

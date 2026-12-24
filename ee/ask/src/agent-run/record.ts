@@ -5,7 +5,8 @@ import type { AgentRunStore } from './run-store.js';
 
 export type RunRecordAnswer =
   | { readonly ok: true; readonly runId: string; readonly entries: readonly AgentRunEntry[]; readonly leads: readonly AgentRunLead[]; /** The row the record was read from, for the result route's other parts (its summary, usage and state). */ readonly row: RunRow; /** The pages the run's steps read, for information; absent when a step's entry is not in the record. */ readonly pages?: number }
-  | { readonly ok: false; readonly code: 'NOT_FOUND' | 'RECORD_NO_LONGER_VALID' };
+  | { readonly ok: false; readonly code: 'NOT_FOUND' }
+  | { readonly ok: false; readonly code: 'RECORD_NO_LONGER_VALID'; /** Whether the record was made masked, for the event of a refusal. */ readonly madeMasked: boolean };
 
 export interface RunRecordOptions {
   readonly store: AgentRunStore;
@@ -35,7 +36,7 @@ export function createRunRecordReader(options: RunRecordOptions) {
     const nowMs = await options.store.now();
     if (row === undefined || row.userId !== request.principalId || row.investigationId !== investigationId || !row.released || (row.expiresAtMs !== undefined && row.expiresAtMs <= nowMs) || !hasResult(row)) return { ok: false, code: 'NOT_FOUND' };
     const current = await options.resolveScope(request, investigationId, row.mask).catch(() => ({ status: 'not-available' as const }));
-    if (current.status !== 'ok' || current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || (current.scope.patternListVersion ?? '') !== row.patternListVersion || current.scope.mask !== row.mask || current.scope.sourceId !== row.sourceId || options.planVersion !== row.planVersion) return { ok: false, code: 'RECORD_NO_LONGER_VALID' };
+    if (current.status !== 'ok' || current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || (current.scope.patternListVersion ?? '') !== row.patternListVersion || current.scope.mask !== row.mask || current.scope.sourceId !== row.sourceId || options.planVersion !== row.planVersion) return { ok: false, code: 'RECORD_NO_LONGER_VALID', madeMasked: row.mask };
     const pages = pageTotalOf(row);
     return { ok: true, runId: row.id, entries: row.entries, leads: row.leads, row, ...(pages === undefined ? {} : { pages }) };
   };

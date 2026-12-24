@@ -211,6 +211,27 @@ describe('the checked list of a run that read with values', () => {
     expect((await held.rig.get(`${saved}?mask=false`)).statusCode).toBe(404);
     await held.rig.stop();
   });
+
+  it('writes one denied event for each stored read refused to a person who lost the right to values, whether or not the request asks for them', async () => {
+    const held = await started(HOLDER, true);
+    const runs = `/v1/agent/investigations/${held.rig.investigationId}/runs`;
+    const start = await held.rig.post(runs, { sourceId: 'demo', selection: [entityViewKey({ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' })], mask: false }, { 'idempotency-key': `agent-reveal-${randomUUID()}` });
+    const { runId } = agentRunStartResponseSchema.parse(start.json());
+    await vi.waitFor(async () => expect((await held.rig.get(`${runs}/${runId}?mask=false`)).json()).not.toMatchObject({ state: 'running' }), { timeout: 5_000, interval: 10 });
+    expect((await held.rig.post(`/v1/investigations/${held.rig.investigationId}/checked-lists`, { runId, mask: false })).statusCode).toBe(201);
+    const reads = [`${runs}/${runId}/result`, `${runs}/${runId}/checked-list`, `/v1/investigations/${held.rig.investigationId}/checked-list`];
+    const refusedReads = () => held.events.filter((event) => event.result !== 'success' && (event.action === 'agent.run.result.read' || event.action === 'checked-list.read')).map((event) => `${event.action} ${event.result}`);
+    // a person who still holds the right and asks for no values is refused for the request, not for their access
+    for (const url of reads) expect((await held.rig.get(url)).statusCode, url).toBeGreaterThanOrEqual(400);
+    expect(refusedReads()).toEqual([]);
+    held.person.now = WITHOUT;
+    for (const query of ['', '?mask=false']) {
+      held.events.length = 0;
+      for (const url of reads) expect((await held.rig.get(`${url}${query}`)).statusCode, url).toBeGreaterThanOrEqual(400);
+      expect(refusedReads(), query).toEqual(['agent.run.result.read denied', 'checked-list.read denied', 'checked-list.read denied']);
+    }
+    await held.rig.stop();
+  });
 });
 
 const NOT_HELD = '0192f000-0000-7000-8000-0000000000ff';

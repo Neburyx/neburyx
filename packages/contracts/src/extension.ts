@@ -204,6 +204,8 @@ export interface ExtensionRequest {
   readonly askSourceReadable?: (sourceId: string) => Promise<void>;
   /** Whether the caller may read the source now: it is configured and the policy allows it, the rule a replay of a stored answer is checked by. Reads no source and records nothing. */
   readonly sourceReadable?: (sourceId: string) => Promise<boolean>;
+  /** Whether the policy lets the caller read the source without the mask now. Asks for no values and records nothing. */
+  readonly mayReveal?: (sourceId: string) => Promise<boolean>;
   /**
    * The elements of a view read again through the gate, for the caller and this request: the investigation must be the caller's and for the source, or the read is `NOT_FOUND`, as is a source the caller may not read. The references are
    * read through the reader the exports use, with the mask of the request: what the person may not export is left out, and the answer says how many references did not resolve, whether anything was left out and how many relationships are not yet retrieved.
@@ -291,7 +293,7 @@ export interface SchemaReadCount {
 }
 
 /** The members of a request that reach the gate or read the caller's records for it, each bound to a caller, a trace ID and (for a read) an abort signal. */
-export type RequestGate = Pick<ExtensionRequest, 'readElements' | 'readSourceElements' | 'askRunner' | 'askSourceReadable' | 'investigationReadable' | 'investigationIdentity' | 'investigationAnchor' | 'askPatterns' | 'askPatternFind' | 'policyVersion' | 'sourceReadable' | 'policyMasks'>;
+export type RequestGate = Pick<ExtensionRequest, 'readElements' | 'readSourceElements' | 'askRunner' | 'askSourceReadable' | 'investigationReadable' | 'investigationIdentity' | 'investigationAnchor' | 'askPatterns' | 'askPatternFind' | 'policyVersion' | 'sourceReadable' | 'mayReveal' | 'policyMasks'>;
 
 
 /** How a unit is given: a fixed text, or the property that holds it. */
