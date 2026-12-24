@@ -128,9 +128,9 @@ A selection of the paths, by what they hold. Where a folder has a README, it say
 | `tools/ux` | Browser tests of the web app on a built copy with a small synthetic API |
 | `tools/ask-eval` | The Ask evaluation: scores the classifier's intents and entities on the demo packs' questions |
 | `tools/ask-safety-suite` | Tests that Ask keeps its safety rules, from the question to the source and every record |
-| `tools/summary-suite`, `tools/evidence-suite`, `tools/save-suite`, `tools/identity-suite`, `tools/cancellation-suite`, `tools/concurrency-suite` | Suites that test one promise of the product end to end: the AI case summary, evidence packs, saved work, sign-in, cancel and timeout, and the read slots and breaker |
+| `tools/summary-suite`, `tools/evidence-suite`, `tools/save-suite`, `tools/identity-suite`, `tools/audit-suite`, `tools/cancellation-suite`, `tools/concurrency-suite` | Suites that test one promise of the product end to end: the AI case summary, evidence packs, saved work, sign-in, the audit trail, cancel and timeout, and the read slots and breaker |
 | `tools/release-checks`, `tools/driver-check`, `tools/renderer-spike` | Release checks in one command, a by-hand check of the Neo4j driver, and a harness that compares two graph renderers |
-| `tools/ci`, `tools/workspace-checks`, `tools/dco-check`, `tools/kit-artifacts`, `tools/fonts` | The scripts the build and CI use: which jobs a change needs, the checks of the workspace, the DCO sign-off, the checksums and licences of the vendored libraries, and the fonts |
+| `tools/ci`, `tools/workspace-checks`, `tools/dco-check`, `tools/kit-artifacts`, `tools/fonts`, `tools/test-register` | The scripts the build and CI use: which jobs a change needs, the checks of the workspace, the DCO sign-off, the checksums and licences of the vendored libraries, the fonts, and the checker of the registers that the identity and audit suites keep |
 | `docs/` | Public technical documentation |
 
 This repository contains no internal or private material, and uses synthetic data only.

@@ -102,12 +102,12 @@ export function recordingPool(pool: Pick<pg.Pool, 'connect'>, seen: string[]): P
 /**
  * Seals the first `windows` windows with the real sealing extension, as the job runs it, and returns what the application's own logger wrote while it did: one JSON line for each log record, as a log file holds them.
  */
-export async function sealAndLog(database: TestDatabase, windows: number, env: Readonly<Record<string, string | undefined>> = {}): Promise<readonly string[]> {
+export async function sealAndLog(database: TestDatabase, windows: number, env: Readonly<Record<string, string | undefined>> = {}, { windowMicros }: Pick<SealedTrailOptions, 'windowMicros'> = {}): Promise<readonly string[]> {
   const lines: string[] = [];
   const logger = createLogger({ write: (line: string) => void lines.push(line.trimEnd()) });
   const extension = createAuditSealExtension({
     createPool: (config) => new pg.Pool(config),
-    seal: (pool, options) => sealDueWindows(pool, { ...options, maxWindowsPerRun: windows }),
+    seal: (pool, options) => sealDueWindows(pool, { ...options, maxWindowsPerRun: windows, ...(windowMicros === undefined ? {} : { windowMicros }) }),
   });
   // the sealing extension does not read the application's configuration, the audit trail or the stores it is handed here
   await extension.configure?.({} as never, env, {} as never);

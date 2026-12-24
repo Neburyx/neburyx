@@ -149,6 +149,21 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:integration
 
+  # The Postgres tests of the audit trail, by the script `pnpm test:audit` also runs; no other job runs them.
+  audit:
+    runs-on: ubuntu-26.04
+    steps:
+      - run: |
+          docker version
+          docker compose version
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:audit:postgres
+
   # The identity tests of the accounts package, the application and the browser, by the one command a person runs; no other job runs them.
   identity:
     runs-on: ubuntu-26.04

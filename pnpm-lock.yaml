@@ -704,6 +704,48 @@ importers:
         specifier: 5.0.5
         version: 5.0.5(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3)(vite@8.3.5(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  tools/audit-suite:
+    devDependencies:
+      '@neburyx/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@neburyx/ee-ask':
+        specifier: workspace:*
+        version: link:../../ee/ask
+      '@neburyx/ee-audit':
+        specifier: workspace:*
+        version: link:../../ee/audit
+      '@neburyx/ee-auth':
+        specifier: workspace:*
+        version: link:../../ee/auth
+      '@neburyx/ee-evidence':
+        specifier: workspace:*
+        version: link:../../ee/evidence
+      '@neburyx/ee-policy':
+        specifier: workspace:*
+        version: link:../../ee/policy
+      '@neburyx/test-containers':
+        specifier: workspace:*
+        version: link:../../packages/test-containers
+      '@neburyx/test-idp':
+        specifier: workspace:*
+        version: link:../../packages/test-idp
+      '@neburyx/test-register':
+        specifier: workspace:*
+        version: link:../test-register
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: 5.0.5
+        version: 5.0.5(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3)(vite@8.3.5(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
+
   tools/cancellation-suite:
     dependencies:
       '@neburyx/contracts':
@@ -856,6 +898,9 @@ importers:
 
   tools/identity-suite:
     devDependencies:
+      '@neburyx/test-register':
+        specifier: workspace:*
+        version: link:../test-register
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
@@ -1014,6 +1059,15 @@ importers:
       vitest:
         specifier: 5.0.5
         version: 5.0.5(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3)(vite@8.3.5(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  tools/test-register:
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
 
   tools/ux:
     dependencies:

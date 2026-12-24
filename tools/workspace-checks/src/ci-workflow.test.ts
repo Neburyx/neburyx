@@ -76,6 +76,7 @@ describe('CI workflow', () => {
     ['build', 'build', []],
     ['contract', 'test:contract', []],
     ['integration', 'test:integration', [PRINT_DOCKER_VERSIONS]],
+    ['audit', 'test:audit:postgres', [PRINT_DOCKER_VERSIONS]],
   ])('job %s installs frozen and ends with the root script %s', (job, script, first) => {
     const steps = workflow.jobs[job]?.steps ?? [];
     expect(steps.map((step) => step.uses?.split('@')[0] ?? step.run)).toEqual([
@@ -135,7 +136,7 @@ describe('CI workflow', () => {
   });
 
   it('defines exactly these jobs, and none of them runs the Neo4j tests: those run against the developer\'s Neo4j server', () => {
-    expect(Object.keys(workflow.jobs).sort()).toEqual(['build', 'changes', 'compose', 'compose-images', 'contract', 'dco', 'identity', 'image', 'integration', 'kit-artifacts', 'kit-contracts', 'licences', 'lint', 'quickstart', 'typecheck', 'unit', 'unused-code', 'ux', 'ux-benchmark']);
+    expect(Object.keys(workflow.jobs).sort()).toEqual(['audit', 'build', 'changes', 'compose', 'compose-images', 'contract', 'dco', 'identity', 'image', 'integration', 'kit-artifacts', 'kit-contracts', 'licences', 'lint', 'quickstart', 'typecheck', 'unit', 'unused-code', 'ux', 'ux-benchmark']);
     const runs = Object.values(workflow.jobs).flatMap((job) => job.steps.flatMap((step) => step.run ?? []));
     expect(runs.filter((run) => run.includes('test:neo4j'))).toEqual([]);
   });
