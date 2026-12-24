@@ -164,6 +164,21 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:audit:postgres
 
+  # Takes one policy check out of the product at a time and expects its test to fail. The tests it names run unchanged in the other jobs.
+  authorization:
+    runs-on: ubuntu-26.04
+    steps:
+      - run: |
+          docker version
+          docker compose version
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:authorization:mutants
+
   # The identity tests of the accounts package, the application and the browser, by the one command a person runs; no other job runs them.
   identity:
     runs-on: ubuntu-26.04

@@ -8,6 +8,7 @@ import { readPackageJson, repoRoot, workspacePackageDirs } from './workspace.js'
 const stepSchema = z.object({
   id: z.string().optional(),
   if: z.string().optional(),
+  'continue-on-error': z.unknown().optional(),
   uses: z.string().optional(),
   run: z.string().optional(),
   with: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
@@ -16,6 +17,7 @@ const stepSchema = z.object({
 });
 const jobSchema = z.object({
   if: z.string().optional(),
+  'continue-on-error': z.unknown().optional(),
   needs: z.union([z.string(), z.array(z.string())]).optional(),
   outputs: z.record(z.string(), z.string()).optional(),
   'runs-on': z.string(),
@@ -77,6 +79,7 @@ describe('CI workflow', () => {
     ['contract', 'test:contract', []],
     ['integration', 'test:integration', [PRINT_DOCKER_VERSIONS]],
     ['audit', 'test:audit:postgres', [PRINT_DOCKER_VERSIONS]],
+    ['authorization', 'test:authorization:mutants', [PRINT_DOCKER_VERSIONS]],
   ])('job %s installs frozen and ends with the root script %s', (job, script, first) => {
     const steps = workflow.jobs[job]?.steps ?? [];
     expect(steps.map((step) => step.uses?.split('@')[0] ?? step.run)).toEqual([
@@ -89,6 +92,8 @@ describe('CI workflow', () => {
     ]);
     expect(steps.find((step) => step.uses?.startsWith('actions/setup-node'))?.with).toEqual({ 'node-version-file': '.nvmrc' });
     expect(script === 'knip' || Object.keys(rootScripts).includes(script)).toBe(true);
+    // a job or a step that may be left out, or whose failure is ignored, does not hold the script to anything
+    expect([workflow.jobs[job], ...steps].filter((each) => each?.if !== undefined || each?.['continue-on-error'] !== undefined)).toEqual([]);
   });
 
   it('runs the identity tests by their one command in a job of their own, with the browser it needs', () => {
@@ -136,7 +141,7 @@ describe('CI workflow', () => {
   });
 
   it('defines exactly these jobs, and none of them runs the Neo4j tests: those run against the developer\'s Neo4j server', () => {
-    expect(Object.keys(workflow.jobs).sort()).toEqual(['audit', 'build', 'changes', 'compose', 'compose-images', 'contract', 'dco', 'identity', 'image', 'integration', 'kit-artifacts', 'kit-contracts', 'licences', 'lint', 'quickstart', 'typecheck', 'unit', 'unused-code', 'ux', 'ux-benchmark']);
+    expect(Object.keys(workflow.jobs).sort()).toEqual(['audit', 'authorization', 'build', 'changes', 'compose', 'compose-images', 'contract', 'dco', 'identity', 'image', 'integration', 'kit-artifacts', 'kit-contracts', 'licences', 'lint', 'quickstart', 'typecheck', 'unit', 'unused-code', 'ux', 'ux-benchmark']);
     const runs = Object.values(workflow.jobs).flatMap((job) => job.steps.flatMap((step) => step.run ?? []));
     expect(runs.filter((run) => run.includes('test:neo4j'))).toEqual([]);
   });
