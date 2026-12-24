@@ -71,8 +71,9 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'POST /v1/lookup/deny': { releases: 'nothing', events: queued('lookup.approval') },
 
   'POST /v1/investigations': { releases: 'source', events: durable('entity.load'), note: 'a stored investigation returned without reading the source again writes nothing', refusesHidden: 'type' },
-  'GET /v1/investigations': { releases: 'source', storedAnswer: 'investigations.list' },
+  'GET /v1/investigations': { releases: 'source', storedAnswer: 'investigations.list', note: 'with `oversight=true` it writes `investigation.list.oversight`, on the durable path, before the page is answered' },
   'GET /v1/investigations/:id': { releases: 'source', storedAnswer: 'investigations.snapshot' },
+  'GET /v1/investigations/:id/oversight': { releases: 'source', events: durable('investigation.open.oversight') },
   'PUT /v1/investigations/:id': { releases: 'application', events: durable('graph.read_refs'), note: 'the read event is written only for a person something is hidden from, whose start is read again for the answer; the rename itself writes none: a person’s new title for their own investigation changes nothing kept of the case and releases nothing' },
   'DELETE /v1/investigations/:id': { releases: 'application', events: privileged('investigation.delete') },
   'POST /v1/investigations/:id/status': { releases: 'application', events: privileged('investigation.close', 'investigation.archive', 'investigation.reopen') },
