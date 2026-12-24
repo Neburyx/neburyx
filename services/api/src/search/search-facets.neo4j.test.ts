@@ -5,6 +5,7 @@ import { AppError } from '../errors.js';
 import type { FacetProbe } from '../gate/templates/search-facets.js';
 import { startFacetsRig, type FacetsRig } from '../testing/facets-rig.js';
 import { NEO4J_SERIES } from '../testing/neo4j-server.js';
+import { isScan } from '../testing/query-plan.js';
 
 const ENTITIES = [
   { type: 'item', label: 'Item', stable_id: 'sid', search: ['sid', 'tag'], reference: ['ref'] },
@@ -173,7 +174,7 @@ describe(`the one statement of the facets, on ${NEO4J_SERIES}`, () => {
     const { operators, row } = await rig.profile(text, [{ targets }], COUNT_CAP);
     const names = operators.map((operator) => operator.name);
     expect(names.filter((name) => /NodeIndexSeek/.test(name)), names.join(' > ')).toHaveLength(properties.length);
-    expect(names.some((name) => /NodeByLabelScan|AllNodesScan|NodeIndexScan/.test(name)), names.join(' > ')).toBe(false);
+    expect(names.filter(isScan), names.join(' > ')).toEqual([]);
     expect(operators.filter((operator) => operator.name.startsWith('Limit')).every((operator) => operator.rows <= COUNT_CAP + 1)).toBe(true);
     expect(Object.values(row).every((count) => count <= COUNT_CAP + 1)).toBe(true);
     if (process.env['FACET_PROFILE_OUT'] !== undefined) writeFileSync(`${process.env['FACET_PROFILE_OUT']}-${text}-${properties.join('+')}.json`, JSON.stringify({ text, properties, row, seeks: operators.filter((operator) => /Seek/.test(operator.name)), limits: operators.filter((operator) => operator.name.startsWith('Limit')).map((operator) => operator.rows) }, null, 2));

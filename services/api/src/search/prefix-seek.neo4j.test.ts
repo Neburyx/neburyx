@@ -6,6 +6,7 @@ import { sourceViewOf } from '../gate/source-view.js';
 import { SEARCH_PREFIX_ID, searchPrefixTemplate } from '../gate/templates/search-prefix.js';
 import { baseSource, firstSource, load } from '../testing/mapping.js';
 import { runAdmin, runAll, startNeo4j, NEO4J_SERIES, type RunningNeo4j } from '../testing/neo4j-server.js';
+import { isScan, isSeek } from '../testing/query-plan.js';
 
 let server: RunningNeo4j;
 
@@ -56,11 +57,9 @@ async function codes(label: string, text: string): Promise<string[]> {
   }
 }
 
-const SEEKS = /IndexSeek/;
-const SCANS = /NodeByLabels?Scan|AllNodesScan|NodeIndexScan|IndexContainsScan|IndexEndsWithScan/;
 const names = (outcome: Profiled): string => outcome.operators.map((operator) => operator.name).join(' > ');
-const seeks = (outcome: Profiled): number => outcome.operators.filter((operator) => SEEKS.test(operator.name)).length;
-const scans = (outcome: Profiled): boolean => outcome.operators.some((operator) => SCANS.test(operator.name));
+const seeks = (outcome: Profiled): number => outcome.operators.filter((operator) => isSeek(operator.name)).length;
+const scans = (outcome: Profiled): boolean => outcome.operators.some((operator) => isScan(operator.name));
 const totalHits = (outcome: Profiled): number => outcome.operators.reduce((sum, operator) => sum + operator.dbHits, 0);
 
 const PAGED_CEILING = 1000;
@@ -245,7 +244,7 @@ describe(`the prefix statement on ${NEO4J_SERIES}`, () => {
     const { profiled } = page;
     expect(profiled.rows).toBe(0);
     expect(seeks(profiled), names(profiled)).toBeGreaterThanOrEqual(2);
-    expect(profiled.operators.some((operator) => operator.name.includes('Scan')), names(profiled)).toBe(false);
+    expect(scans(profiled), names(profiled)).toBe(false);
     expect(totalHits(profiled), names(profiled)).toBeGreaterThanOrEqual(2 * matches);
     expect(totalHits(profiled), names(profiled)).toBeLessThanOrEqual(7 * matches);
   });

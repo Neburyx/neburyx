@@ -8,6 +8,7 @@ import { gateRequest, LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { envFor, NEO4J_SERIES, runAdmin, runAll, sourceFor, startNeo4j, type RunningNeo4j } from '../testing/neo4j-server.js';
 import { createSourceGate, type SourceGate } from './source-gate.js';
 import { RELATED_CONTEXT_ID, type RelatedContextItem } from './templates/related-context.js';
+import { isScan } from '../testing/query-plan.js';
 
 let server: RunningNeo4j;
 let parts: SourceGate;
@@ -98,7 +99,7 @@ describe(`the relationship context read on ${NEO4J_SERIES}`, () => {
       const names = operators(result.summary.profile).map((operator) => operator.operatorType);
       expect(names.filter((name) => /NodeIndexSeek|NodeUniqueIndexSeek/.test(name)).length).toBeGreaterThanOrEqual(2);
       expect(names.some((name) => /Expand\(Into\)|Expand\(All\)|Expand\(/.test(name))).toBe(true);
-      for (const forbidden of [/AllNodesScan/, /NodeByLabelScan/, /RelationshipTypeScan/, /RelationshipIndexScan/]) expect(names.some((name) => forbidden.test(name))).toBe(false);
+      expect(names.filter(isScan), names.join(' > ')).toEqual([]);
       const expands = operators(result.summary.profile).filter((operator) => /Expand/.test(operator.operatorType));
       // every expansion is between two nodes the plan already holds: Expand(Into), never Expand(All)
       expect(expands.every((operator) => /Into/.test(operator.operatorType))).toBe(true);

@@ -16,6 +16,7 @@ import { envFor, NEO4J_SERIES, runAdmin, runAll, sourceFor, startNeo4j, type Run
 import { communityAccess } from '../testing/source-access.js';
 import { aggregateHits, storedHits } from '../testing/search-fixtures.js';
 import { createSearchService } from './search-service.js';
+import { isScan, operatorNamesOf } from '../testing/query-plan.js';
 
 const PROFILED = 'test-evidence-profiled';
 const COMMON_MATCHES = 3000;
@@ -98,7 +99,7 @@ describe(`the statement of the evidence read, planned on ${NEO4J_SERIES}`, () =>
   it.each(['unique-77', 'text-value', '9007199254740993', 'a text that is no integer'])('seeks the relationship index of every branch, under a RANGE index and a TEXT-only index, for %s, with no scan', async (text) => {
     const names = await operators(text);
     expect(names.filter((name) => /RelationshipIndexSeek/.test(name)), names.join(' > ')).toHaveLength(targets.length);
-    expect(names.some((name) => /RelationshipTypeScan|NodeByLabelScan|AllNodesScan|IndexScan/.test(name)), names.join(' > ')).toBe(false);
+    expect(names.filter(isScan), names.join(' > ')).toEqual([]);
   });
 
   it('reads a value that 3000 relationships carry by its index only, sorted, bounded by those matches and never by a scan, and seeks it on a page after a cursor too', async () => {
@@ -113,7 +114,7 @@ describe(`the statement of the evidence read, planned on ${NEO4J_SERIES}`, () =>
       const profile = result.summary.profile;
       // a page is sorted by element ID, so each branch reads every match of the value through its index seek, which the transaction timeout bounds; it never scans
       expect(isProfile(profile) ? hits(profile) : Number.POSITIVE_INFINITY).toBeLessThan(COMMON_MATCHES * 6);
-      expect(JSON.stringify(profile)).not.toMatch(/RelationshipTypeScan|NodeByLabelScan|AllNodesScan|IndexScan/);
+      expect(operatorNamesOf(profile).filter(isScan)).toEqual([]);
       const ids = result.records.map((record) => String(record.get('r').elementId));
       expect([...ids].sort()).toEqual(ids);
       const after = ids[24] ?? '';
@@ -121,7 +122,7 @@ describe(`the statement of the evidence read, planned on ${NEO4J_SERIES}`, () =>
       expect(next.records.every((record) => String(record.get('r').elementId) > after)).toBe(true);
       expect(String(next.records[0]?.get('r').elementId)).toBe(ids[25]);
       expect(JSON.stringify(next.summary.profile)).toContain('RelationshipIndexSeek');
-      expect(JSON.stringify(next.summary.profile)).not.toMatch(/RelationshipTypeScan|NodeByLabelScan|AllNodesScan|IndexScan/);
+      expect(operatorNamesOf(next.summary.profile).filter(isScan)).toEqual([]);
     } finally {
       await session.close();
     }
@@ -141,7 +142,7 @@ describe(`the statement of the evidence read, planned on ${NEO4J_SERIES}`, () =>
       expect(next.records).toHaveLength(BULK_MATCHES - 25);
       for (const profile of [first.summary.profile, next.summary.profile]) {
         expect(JSON.stringify(profile)).toContain('RelationshipIndexSeek');
-        expect(JSON.stringify(profile)).not.toMatch(/RelationshipTypeScan|NodeByLabelScan|AllNodesScan|IndexScan/);
+        expect(operatorNamesOf(profile).filter(isScan)).toEqual([]);
       }
     } finally {
       await session.close();

@@ -8,6 +8,7 @@ import type { SystemRunner } from '../gate/types.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { createNeo4jExecutor, type Neo4jExecutor } from '../sources/executor.js';
 import { envFor, NEO4J_SERIES, runAdmin, runAll, sourceFor, startNeo4j, type RunningNeo4j } from '../testing/neo4j-server.js';
+import { isScan, isSeek } from '../testing/query-plan.js';
 
 let server: RunningNeo4j;
 let system: SystemRunner;
@@ -104,22 +105,20 @@ function seen(outcome: Seen | Refused): Seen {
   return outcome;
 }
 
-const SEEKS = /IndexSeek/;
-const SCANS = /NodeByLabelScan|AllNodesScan|NodeIndexScan/;
 const names = (outcome: Seen): string => (outcome.operators ?? []).join(' > ');
 
 describe(`the search statement on ${NEO4J_SERIES}`, () => {
   it.each([['123'], ['AC-1'], ['9007199254740993'], ['a text that is no integer']])('seeks the index of every branch, under a constraint and under a plain index, with no hint, for %s, with no scan and no filter', async (text) => {
     const outcome = seen(await run('constraintAndRange', text));
     const operators = outcome.operators ?? [];
-    expect(operators.filter((name) => SEEKS.test(name)), names(outcome)).toHaveLength(2);
-    expect(operators.some((name) => SCANS.test(name) || name === 'Filter'), names(outcome)).toBe(false);
+    expect(operators.filter(isSeek), names(outcome)).toHaveLength(2);
+    expect(operators.filter((name) => isScan(name) || name === 'Filter'), names(outcome)).toEqual([]);
     expect(operators.filter((name) => name === 'Limit').length, names(outcome)).toBeGreaterThan(2);
   });
 
   it('plans the same seek with the index hint, which is why the statement does not carry one', async () => {
     const outcome = seen(await run('constraintAndRangeHinted', '123'));
-    expect(outcome.operators?.filter((name) => SEEKS.test(name)), names(outcome)).toHaveLength(2);
+    expect(outcome.operators?.filter(isSeek), names(outcome)).toHaveLength(2);
   });
 
   it('finds the entities of both integer and text IDs and keeps a value above the safe range exact', async () => {
@@ -130,14 +129,14 @@ describe(`the search statement on ${NEO4J_SERIES}`, () => {
   it('seeks a TEXT index when the statement matches the text only, for a text and for the digits of an integer', async () => {
     for (const text of ['AC-1', '123']) {
       const outcome = seen(await run('textEquality', text));
-      expect(outcome.operators?.some((name) => SEEKS.test(name)), names(outcome)).toBe(true);
-      expect(outcome.operators?.some((name) => SCANS.test(name)), names(outcome)).toBe(false);
+      expect(outcome.operators?.some(isSeek), names(outcome)).toBe(true);
+      expect(outcome.operators?.some(isScan), names(outcome)).toBe(false);
     }
   });
 
   it('scans the label of a TEXT-indexed property when the statement also matches an integer, which is why a TEXT-only property is matched as text only', async () => {
     const outcome = seen(await run('textInList', 'AC-1'));
-    expect(outcome.operators?.some((name) => SCANS.test(name)), names(outcome)).toBe(true);
+    expect(outcome.operators?.some(isScan), names(outcome)).toBe(true);
   });
 
   it('finds a text value of a TEXT-indexed property and not an integer value that has the same digits, which a TEXT index does not hold', async () => {
@@ -147,14 +146,14 @@ describe(`the search statement on ${NEO4J_SERIES}`, () => {
 
   it('seeks every branch of a statement that mixes a constraint, a TEXT index and a plain index', async () => {
     const outcome = seen(await run('mixed', 'AC-1'));
-    expect(outcome.operators?.filter((name) => SEEKS.test(name)), names(outcome)).toHaveLength(3);
-    expect(outcome.operators?.some((name) => SCANS.test(name)), names(outcome)).toBe(false);
+    expect(outcome.operators?.filter(isSeek), names(outcome)).toHaveLength(3);
+    expect(outcome.operators?.some(isScan), names(outcome)).toBe(false);
   });
 
   it('does not refuse a statement for a type that has no index, with or without the hint: the server scans the label', async () => {
     for (const id of ['noIndex', 'noIndexHinted']) {
       const outcome = seen(await run(id, 'AC-1'));
-      expect(outcome.operators?.some((name) => SCANS.test(name)), `${id}: ${names(outcome)}`).toBe(true);
+      expect(outcome.operators?.some(isScan), `${id}: ${names(outcome)}`).toBe(true);
     }
   });
 
@@ -164,7 +163,7 @@ describe(`the search statement on ${NEO4J_SERIES}`, () => {
       await session.run('CREATE INDEX spike_build FOR (n:SpikeBuild) ON (n.code)');
       const outcome = seen(await run('building', '77'));
       const shown = await session.run("SHOW INDEXES YIELD name, state WHERE name = 'spike_build' RETURN state");
-      if (String(shown.records[0]?.get('state')) === 'POPULATING') expect(outcome.operators?.some((name) => SCANS.test(name)), names(outcome)).toBe(true);
+      if (String(shown.records[0]?.get('state')) === 'POPULATING') expect(outcome.operators?.some(isScan), names(outcome)).toBe(true);
       expect(outcome.rows).toBe(1);
     } finally {
       await session.close();

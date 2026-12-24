@@ -15,6 +15,7 @@ import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { envFor, NEO4J_SERIES, runAdmin, runAll, sourceFor, startNeo4j, type RunningNeo4j } from '../testing/neo4j-server.js';
 import { communityAccess } from '../testing/source-access.js';
 import { createSearchService } from './search-service.js';
+import { isScan, isSeek, operatorNamesOf } from '../testing/query-plan.js';
 
 const PROFILED = 'test-search-profiled';
 const COMMON_MATCHES = 3000;
@@ -130,8 +131,8 @@ describe(`the statement of the search, planned on ${NEO4J_SERIES}`, () => {
 
   it.each(['123', 'AC-1', '9007199254740993', 'a text that is no integer'])('seeks the index of every branch, under a constraint, a plain RANGE index and a TEXT-only index, for %s, with no scan and no filter but the cursor of the page', async (text) => {
     const names = await operators(text);
-    expect(names.filter((name) => /IndexSeek/.test(name)), names.join(' > ')).toHaveLength(targets.length);
-    expect(names.some((name) => /NodeByLabelScan|AllNodesScan|NodeIndexScan/.test(name)), names.join(' > ')).toBe(false);
+    expect(names.filter(isSeek), names.join(' > ')).toHaveLength(targets.length);
+    expect(names.filter(isScan), names.join(' > ')).toEqual([]);
     // the one filter of a branch is the keyset of the page, on the element ID of a node the seek found
     expect(names.filter((name) => /^Filter/.test(name)).every((name) => name.includes('elementId') && name.includes('$cursor')), names.join(' > ')).toBe(true);
   });
@@ -152,9 +153,9 @@ describe(`the statement of the search, planned on ${NEO4J_SERIES}`, () => {
       expect(next).toHaveLength(11);
       expect(next.every((id) => id > after)).toBe(true);
       expect(next[0]).toBe(ids[10]);
-      const operators = operatorsOf(second.summary.profile);
-      expect(operators.filter((name) => /IndexSeek/.test(name)), operators.join(' > ')).toHaveLength(2);
-      expect(operators.some((name) => /NodeByLabelScan|AllNodesScan|NodeIndexScan/.test(name)), operators.join(' > ')).toBe(false);
+      const operators = operatorNamesOf(second.summary.profile);
+      expect(operators.filter(isSeek), operators.join(' > ')).toHaveLength(2);
+      expect(operators.filter(isScan), operators.join(' > ')).toEqual([]);
     } finally {
       await session.close();
     }
@@ -178,17 +179,12 @@ describe(`the statement of the search, planned on ${NEO4J_SERIES}`, () => {
       // a page is sorted by element ID, so each branch reads every match of the value (one stored value) through its index seek, which the transaction timeout bounds; it never scans the label
       const total = isProfile(profile) ? hits(profile) : Number.POSITIVE_INFINITY;
       expect(total).toBeLessThan(COMMON_MATCHES * 2 * 4);
-      expect(operatorsOf(profile).some((name) => /NodeByLabelScan|AllNodesScan|NodeIndexScan/.test(name))).toBe(false);
+      expect(operatorNamesOf(profile).filter(isScan)).toEqual([]);
     } finally {
       await session.close();
     }
   });
 });
-
-function operatorsOf(node: unknown): string[] {
-  if (typeof node !== 'object' || node === null || !('operatorType' in node) || !('children' in node) || !Array.isArray(node.children)) return [];
-  return [String(node.operatorType), ...node.children.flatMap(operatorsOf)];
-}
 
 function isProfile(value: unknown): value is { readonly dbHits: number; readonly children: readonly unknown[] } {
   return typeof value === 'object' && value !== null && 'dbHits' in value && typeof value.dbHits === 'number' && 'children' in value && Array.isArray(value.children);

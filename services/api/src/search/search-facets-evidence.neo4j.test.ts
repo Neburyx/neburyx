@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FacetProbe } from '../gate/templates/search-facets.js';
 import { startFacetsRig, type FacetsRig } from '../testing/facets-rig.js';
 import { NEO4J_SERIES } from '../testing/neo4j-server.js';
+import { isScan } from '../testing/query-plan.js';
 
 const ENTITIES = [
   { type: 'item', label: 'Item', stable_id: 'sid', search: ['sid'], reference: ['ref'] },
@@ -107,7 +108,7 @@ describe(`the plan of the evidence probe, on ${NEO4J_SERIES}`, () => {
     const names = operators.map((operator) => operator.name);
     const branches = probes.reduce((total, probe) => total + probe.targets.length, 0);
     expect(names.filter((operatorName) => /RelationshipIndexSeek/.test(operatorName)), names.join(' > ')).toHaveLength(branches);
-    expect(names.some((operatorName) => /RelationshipTypeScan|NodeByLabelScan|AllNodesScan|IndexScan/.test(operatorName)), names.join(' > ')).toBe(false);
+    expect(names.filter(isScan), names.join(' > ')).toEqual([]);
     expect(operators.filter((operator) => operator.name.startsWith('Limit')).every((operator) => operator.rows <= COUNT_CAP + 1)).toBe(true);
     expect(Object.values(row).every((count) => count <= COUNT_CAP + 1)).toBe(true);
     if (process.env['FACET_PROFILE_OUT'] !== undefined) {

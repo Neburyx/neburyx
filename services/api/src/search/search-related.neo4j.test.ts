@@ -15,6 +15,7 @@ import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { envFor, NEO4J_SERIES, runAdmin, runAll, sourceFor, startNeo4j, type RunningNeo4j } from '../testing/neo4j-server.js';
 import { communityAccess } from '../testing/source-access.js';
 import { createSearchService } from './search-service.js';
+import { isScan, isSeek, operatorNamesOf } from '../testing/query-plan.js';
 
 const PROFILED = 'test-related-profiled';
 const COMMON_MATCHES = 3000;
@@ -209,8 +210,8 @@ describe(`the statement of the related read, planned on ${NEO4J_SERIES}`, () => 
 
   it.each(['REF-1', '123', '9007199254740993', 'a text that is no integer'])('seeks the index of every branch, under a RANGE index, a constraint and a TEXT-only index, for %s, with no scan and no filter but the cursor of the page', async (text) => {
     const names = await operators(text);
-    expect(names.filter((name) => /IndexSeek/.test(name)), names.join(' > ')).toHaveLength(targets.length);
-    expect(names.some((name) => /NodeByLabelScan|AllNodesScan|NodeIndexScan/.test(name)), names.join(' > ')).toBe(false);
+    expect(names.filter(isSeek), names.join(' > ')).toHaveLength(targets.length);
+    expect(names.filter(isScan), names.join(' > ')).toEqual([]);
     expect(names.filter((name) => /^Filter/.test(name)).every((name) => name.includes('elementId') && name.includes('$cursor')), names.join(' > ')).toBe(true);
   });
 
@@ -226,7 +227,7 @@ describe(`the statement of the related read, planned on ${NEO4J_SERIES}`, () => 
       const profile = result.summary.profile;
       // a page is sorted by element ID, so each branch reads every match of the value through its index seek, which the transaction timeout bounds; it never scans
       expect(isProfile(profile) ? hits(profile) : Number.POSITIVE_INFINITY).toBeLessThan(COMMON_MATCHES * 4);
-      expect(JSON.stringify(profile)).not.toMatch(/NodeByLabelScan|AllNodesScan|NodeIndexScan/);
+      expect(operatorNamesOf(profile).filter(isScan)).toEqual([]);
     } finally {
       await session.close();
     }
@@ -235,7 +236,7 @@ describe(`the statement of the related read, planned on ${NEO4J_SERIES}`, () => 
   it('would scan the label if the index were gone and nothing guarded the read: the guard below is what keeps the search from it', async () => {
     await runAdmin(server, 'DROP INDEX dropped_ref');
     const names = await operators('drop-me', [{ entityType: 'dropped', property: 'ref', match: 'value' }]);
-    expect(names.some((name) => /NodeByLabelScan|AllNodesScan/.test(name)), names.join(' > ')).toBe(true);
+    expect(names.some(isScan), names.join(' > ')).toBe(true);
     await runAdmin(server, 'CREATE INDEX dropped_ref FOR (n:Dropped) ON (n.ref)');
     await runAdmin(server, 'CALL db.awaitIndexes(120)');
   });

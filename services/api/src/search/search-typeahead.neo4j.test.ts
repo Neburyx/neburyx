@@ -15,6 +15,7 @@ import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { envFor, NEO4J_SERIES, runAdmin, runAll, sourceFor, startNeo4j, type RunningNeo4j } from '../testing/neo4j-server.js';
 import { communityAccess } from '../testing/source-access.js';
 import { createSearchService } from './search-service.js';
+import { isScan, isSeek } from '../testing/query-plan.js';
 
 const COMMON_MATCHES = 3000;
 const ENTITIES = [
@@ -112,9 +113,6 @@ async function planOf(text: string, targets: readonly object[]): Promise<{ reado
   }
 }
 
-const SEEKS = /IndexSeek/;
-const SCANS = /NodeByLabelScan|AllNodesScan|NodeIndexScan|IndexContainsScan|IndexEndsWithScan/;
-
 describe(`the prefix read of a type-ahead search, planned on ${NEO4J_SERIES}`, () => {
   const targets = [
     { entityType: 'held_by_constraint', property: 'itemId', match: 'value' },
@@ -129,8 +127,8 @@ describe(`the prefix read of a type-ahead search, planned on ${NEO4J_SERIES}`, (
     const names = operators.map((operator) => `${operator.name}(rows ${operator.rows}, hits ${operator.dbHits})`).join(' > ');
     // a target served in order is read by two seeks, the rest of the value the cursor is on and the values after it; a TEXT-only target has no order and one seek
     const seeks = targets.reduce((sum, target) => sum + (target.match === 'value' ? 2 : 1), 0);
-    expect(operators.filter((operator) => SEEKS.test(operator.name)), names).toHaveLength(seeks);
-    expect(operators.some((operator) => SCANS.test(operator.name)), names).toBe(false);
+    expect(operators.filter((operator) => isSeek(operator.name)), names).toHaveLength(seeks);
+    expect(operators.some((operator) => isScan(operator.name)), names).toBe(false);
   });
 
   it('reads a bounded number of rows in any branch and in all, through the index seek and with no scan, when thousands of entities share the prefix, by the rows of the operators and with the database hits shown beside them', async () => {
@@ -140,10 +138,10 @@ describe(`the prefix read of a type-ahead search, planned on ${NEO4J_SERIES}`, (
     ]);
     const names = operators.map((operator) => `${operator.name}(rows ${operator.rows}, hits ${operator.dbHits})`).join(' > ');
     expect(rows, names).toBe(26);
-    expect(operators.filter((operator) => SEEKS.test(operator.name)), names).toHaveLength(4);
-    expect(operators.some((operator) => SCANS.test(operator.name)), names).toBe(false);
+    expect(operators.filter((operator) => isSeek(operator.name)), names).toHaveLength(4);
+    expect(operators.some((operator) => isScan(operator.name)), names).toBe(false);
     expect(operators.filter((operator) => operator.name === 'Limit').every((operator) => operator.rows <= 26), names).toBe(true);
-    expect(operators.filter((operator) => SEEKS.test(operator.name)).every((operator) => operator.rows <= 4 * 26), names).toBe(true);
+    expect(operators.filter((operator) => isSeek(operator.name)).every((operator) => operator.rows <= 4 * 26), names).toBe(true);
     expect(operators.reduce((sum, operator) => sum + operator.dbHits, 0), names).toBeLessThan(COMMON_MATCHES / 3);
   });
 });

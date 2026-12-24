@@ -8,6 +8,7 @@ import { envFor, NEO4J_SERIES, NEO4J_ENV_PASSWORD, NEO4J_ENV_USER, runAdmin, run
 import { constraintName, createSchema, dropConstraint, dropIndex, nodeIndexName, relationshipIndexName, seedFittingGraph } from '../testing/seed-graph.js';
 import { firstSource } from '../testing/mapping.js';
 import { createSourceTester } from './tester.js';
+import { isScan, operatorNamesOf } from '../testing/query-plan.js';
 
 const image = NEO4J_SERIES;
 let server: RunningNeo4j;
@@ -189,16 +190,9 @@ describe(`the stable ids against ${image}`, () => {
     try {
       const cypher = 'EXPLAIN MATCH (n:`Gadget`) USING INDEX n:`Gadget`(`gadgetId`) WHERE n.`gadgetId` IS NOT NULL WITH n.`gadgetId` AS value, count(*) AS c WHERE c > 1 RETURN toFloat(count(value)) AS duplicated';
       const { summary } = await session.run(cypher);
-      const operators: string[] = [];
-      const walk = (plan: { operatorType: string; children: unknown[] }): void => {
-        operators.push(plan.operatorType);
-        for (const child of plan.children) walk(child as { operatorType: string; children: unknown[] });
-      };
-      if (summary.plan === undefined || summary.plan === null) throw new Error('the server returned no plan');
-      walk(summary.plan as unknown as { operatorType: string; children: unknown[] });
-      expect(operators.some((name) => name.startsWith('NodeIndexScan'))).toBe(true);
+      const operators = operatorNamesOf(summary.plan);
+      expect(operators.filter(isScan)).toEqual(['NodeIndexScan']);
       expect(operators.some((name) => name.startsWith('OrderedAggregation'))).toBe(true);
-      expect(operators.some((name) => name.startsWith('NodeByLabelScan'))).toBe(false);
     } finally {
       await session.close();
     }

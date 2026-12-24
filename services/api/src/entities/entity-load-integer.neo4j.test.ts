@@ -12,6 +12,7 @@ import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { envFor, NEO4J_SERIES, runAdmin, runAll, sourceFor, startNeo4j, type RunningNeo4j } from '../testing/neo4j-server.js';
 import { communityAccess } from '../testing/source-access.js';
 import { createEntityReader } from './entity-reader.js';
+import { isScan, isSeek } from '../testing/query-plan.js';
 
 const IDS = ['123', '9007199254740993', '-42', '9223372036854775807', '-9223372036854775808'];
 
@@ -128,8 +129,8 @@ describe(`the statement of the entity read, profiled through the gate on ${NEO4J
     ['held_by_index', 'a text that is no integer'],
   ])('seeks the index on %s for %s, with no scan of the label and no filter', async (entityType, stableId) => {
     const operators = await operatorsOf(entityType, stableId);
-    expect(operators.some((operator) => /IndexSeek/.test(operator)), operators.join(' > ')).toBe(true);
-    expect(operators.some((operator) => /NodeByLabelScan|AllNodesScan|NodeIndexScan/.test(operator)), operators.join(' > ')).toBe(false);
+    expect(operators.some(isSeek), operators.join(' > ')).toBe(true);
+    expect(operators.filter(isScan), operators.join(' > ')).toEqual([]);
     expect(operators.some((operator) => /^Filter/.test(operator)), operators.join(' > ')).toBe(false);
   });
 });
