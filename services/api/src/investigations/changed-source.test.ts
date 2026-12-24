@@ -248,6 +248,19 @@ describe('a re-pointed or removed source, to a signed-in person', () => {
     await app.close();
   });
 
+  it.each([[REPOINTED], [REMOVED]])('answers a status change (%s) with nothing stored of the source', async (id) => {
+    const { app, executor } = await started(seeded(), signedIn);
+    for (const [status, expectedVersion] of [['closed', 2], ['open', 3]] as const) {
+      const answer = await app.inject({ method: 'POST', url: `/v1/investigations/${id}/status`, payload: { status, expectedVersion } });
+      expect(answer.statusCode).toBe(200);
+      const { investigation } = answer.json<{ investigation: InvestigationResponse['investigation'] }>();
+      expect([investigation.title, investigation.startingEntity]).toEqual(['Investigation', null]);
+      expect(answer.body).not.toContain('W-1');
+    }
+    expect(executor.calls).toEqual([]);
+    await app.close();
+  });
+
   it('keeps a typed title and the notes', async () => {
     const store = seeded();
     const at = store.investigations.findIndex((each) => each.id === REMOVED);

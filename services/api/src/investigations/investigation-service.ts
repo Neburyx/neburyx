@@ -620,7 +620,9 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
       if (result.outcome === 'not-allowed') throw new AppError('CONFLICT', { reason: 'status-change-not-allowed' });
-      return { investigation: { ...shown(deps.mapping, deps.references, result.row, restrictedViewFor(deps.mapping, result.row.sourceId, held.restriction), seen), closedAt: result.row.closedAt, archivedAt: result.row.archivedAt } };
+      // nothing stored of a source that is gone can be read again, so a signed-in person is answered none of it, as for a read
+      const gone = principal.grantsVersion !== undefined && sourceStateOf(deps.mapping, result.row) !== 'available';
+      return { investigation: { ...shown(deps.mapping, deps.references, result.row, restrictedViewFor(deps.mapping, result.row.sourceId, held.restriction), gone ? 'withheld' : seen), closedAt: result.row.closedAt, archivedAt: result.row.archivedAt } };
     },
     async read({ traceId, id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
