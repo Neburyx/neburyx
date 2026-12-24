@@ -81,11 +81,11 @@ export interface ClientState {
   /** Takes the investigation off the workspace while the server is asked about it, and keeps it held, so that `resume` brings it back as it was left. One whose items are being read again is not held and is only taken off. */
   conceal(id: string): void;
   /**
-   * Drops what is held of every source that is not in `listed`, the sources the person’s record names: the investigations set aside, a workspace of no investigation and the results read. The
+   * Drops what is held of the sources the person has lost: the investigations set aside, a workspace of no investigation and the results read. The
    * investigation on screen and what it shows are left, since a source that was only removed from the configuration leaves an open tab as it was; its ID is answered, so that the caller asks
    * the server about it.
    */
-  dropLostSources(listed: ReadonlySet<string>): string | undefined;
+  dropLostSources(gone: ReadonlySet<string>): string | undefined;
   /** Sets what the header shows of the investigation, or clears it; refused while no source is bound. */
   describeInvestigation(record: InvestigationRecord | null): void;
   putResult(key: QueryKey, result: GraphResult): void;
@@ -403,8 +403,8 @@ export function createClientState(): ClientState {
       rereading.setState(false);
       presentation.reset();
     },
-    dropLostSources(listed) {
-      const lost = (sourceId: string | null): sourceId is string => sourceId !== null && !listed.has(sourceId);
+    dropLostSources(gone) {
+      const lost = (sourceId: string | null): sourceId is string => sourceId !== null && gone.has(sourceId);
       for (const [id, held] of setAside) {
         if (!lost(held.investigation.sourceId)) continue;
         setAside.delete(id);

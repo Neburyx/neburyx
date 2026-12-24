@@ -24,7 +24,7 @@ function storeOf(state: ClientState): Store<Dropped | undefined> {
 export const droppedOf = (state: ClientState): ReadableStore<Dropped | undefined> => readable(storeOf(state));
 
 /**
- * For a signed-in person, each time their record is read: what is held of a source it no longer names is dropped, and `purge` runs when a source named before is gone, for the reads held outside the
+ * For a signed-in person, each time their record is read: what is held of a source an earlier record named and this one does not is dropped, and `purge` runs, for the reads held outside the
  * client state. The investigation on screen is asked about first, since a source that was removed from the configuration, with the grant still held, leaves an open tab as it was; any other answer
  * drops it too, and its page asks again and shows what the server says.
  */
@@ -46,10 +46,11 @@ export function bindLostSources(state: ClientState, client: ApiClient, shell: Re
     followed = me;
     if (me.identityMode === 'none') return;
     const listed = new Set(me.sources.map((source) => source.sourceId));
-    const lost = [...named].some((sourceId) => !listed.has(sourceId));
+    const gone = new Set([...named].filter((sourceId) => !listed.has(sourceId)));
     named = listed;
-    const shown = state.dropLostSources(listed);
-    if (lost) purge();
+    if (gone.size === 0) return;
+    const shown = state.dropLostSources(gone);
+    purge();
     if (shown !== undefined) void ask(shown);
   };
   shell.subscribe(check);

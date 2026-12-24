@@ -78,7 +78,7 @@ describe('the thread and the typed message across a second opening by a signed-i
 
   it('go when its source is lost while the server is asked', () => {
     const { state, session } = concealedWithText();
-    state.dropLostSources(new Set());
+    state.dropLostSources(new Set(['a']));
     expect(session.store.getState().input).toBe('');
   });
 

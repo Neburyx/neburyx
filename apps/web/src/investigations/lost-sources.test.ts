@@ -27,6 +27,7 @@ async function holding(overrides: Partial<ApiClient> = {}) {
     const me = { identityMode, sources: sourceIds.map((sourceId) => ({ sourceId })) } as unknown as MeResponse;
     shell.setState({ me: { phase: 'ready', data: me } } as unknown as ShellData);
   };
+  record(['source-a', 'source-b']);
   return { client, state, calls, record, purges: () => purged };
 }
 
@@ -84,6 +85,14 @@ describe('a source the record of a signed-in person no longer names', () => {
     if (key === undefined) throw new Error('nothing read');
     expect(() => state.putResult({ ...key, sourceId: 'source-a' }, { sourceId: 'source-a', nodes: [], edges: [] })).toThrow();
     expect(resultsOf(state)).toEqual(['source-b']);
+  });
+
+  it('drops nothing of a source no record has named', async () => {
+    const { state, record } = await holding();
+    record(['source-a', 'source-b', 'source-c']);
+    record(['source-a', 'source-b']);
+    expect(state.holds(INVESTIGATION_A)).toBe(true);
+    expect(resultsOf(state)).toEqual(['source-a', 'source-b']);
   });
 
   it('drops nothing in Community, and nothing when the record cannot be read', async () => {
