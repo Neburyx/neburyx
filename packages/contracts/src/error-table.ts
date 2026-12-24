@@ -90,7 +90,7 @@ export const INVALID_REQUEST_ENTRIES: Readonly<Record<InvalidRequestReason, Omit
   'pattern-limit': { message: 'You have saved as many patterns on this source as are allowed. Delete one, then save again.', retryable: false },
   'ai-notes-full': { message: 'The AI notes of this view cannot take another summary.', retryable: false },
   'ai-notes-entry-too-large': { message: 'This summary is too large to keep as AI notes.', retryable: false },
-  'draft-over-read-limit': { message: 'Too much here to save. Remove some items and save again.', retryable: false },
+  'draft-over-read-limit': { message: 'There is too much here to save. Your latest changes are not saved.', retryable: false },
   'continue-invalid': { message: 'This continue is no longer valid. Ask the question again.', retryable: false },
   'pattern-personal-condition': { message: 'A saved pattern cannot hold a condition on personal data. Remove it, then save again.', retryable: false },
   'pattern-masked-condition': { message: 'This pattern has a condition on a masked property, so it cannot run. Remove the condition, then run it again.', retryable: false },

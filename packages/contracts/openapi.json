@@ -36727,7 +36727,7 @@
                   },
                   "message": {
                     "type": "string",
-                    "const": "Too much here to save. Remove some items and save again."
+                    "const": "There is too much here to save. Your latest changes are not saved."
                   },
                   "retryable": {
                     "type": "boolean",

@@ -767,7 +767,7 @@ describe('settling the draft before another investigation is opened', () => {
 
 describe('a write refused because the draft would be too large to read again', () => {
   it('says what to do about it', async () => {
-    const why = 'Too much here to save. Remove some items and save again.';
+    const why = 'There is too much here to save. Your latest changes are not saved.';
     const { move, sync } = rig(() => fail({ code: 'INVALID_REQUEST', message: why, retryable: false, traceId: 't', details: { reason: 'draft-over-read-limit' } }));
     move(1);
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
@@ -775,7 +775,7 @@ describe('a write refused because the draft would be too large to read again', (
   });
 
   it('is told until a save succeeds, and leaving the page asks first', async () => {
-    const why = 'Too much here to save. Remove some items and save again.';
+    const why = 'There is too much here to save. Your latest changes are not saved.';
     let full = true;
     const { move, sync, page } = rig((call) => (full ? fail({ code: 'INVALID_REQUEST', message: why, retryable: false, traceId: 't', details: { reason: 'draft-over-read-limit' } }) : OK(call + 1)));
     move(1);
