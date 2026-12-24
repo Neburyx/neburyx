@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { INVESTIGATION_STATUSES, codePoints, draftSchema, holdsNoNulOrLoneSurrogate, investigationSaveSchema, investigationTitleSchema, mappingChangeSchema, notesSchema } from './investigations.js';
-import { accessTagSchema } from './graph.js';
+import { accessTagSchema, draftBasisSchema } from './graph.js';
 
 /** The longest name of a named view, in characters (the database checks the same limit). */
 export const MAX_VIEW_NAME_LENGTH = 120;
@@ -110,6 +110,8 @@ export const restoreViewResponseSchema = z.strictObject({
   /** For a signed-in person: the access the view was restored under, and whether what a page read of the investigation under it may be kept. */
   access: accessTagSchema.optional(),
   reusable: z.boolean().optional(),
+  /** For a signed-in person: what the next save of the restored draft sends back. */
+  basis: draftBasisSchema.optional(),
 });
 
 export type RestoreViewResponse = z.infer<typeof restoreViewResponseSchema>;

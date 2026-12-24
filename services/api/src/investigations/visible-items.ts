@@ -25,7 +25,9 @@ export interface Documents {
 /** Which of the stored items the person still gets an answer for, or `withheld` where that cannot be told: then nothing that was stored about the source is sent. */
 export type StillSeen = 'withheld' | { entity(entityType: string, stableId: string): boolean; edge(edge: StoredEdge): boolean };
 
-export interface SeenCall extends StoredItems {
+export interface SeenCall {
+  /** Sets of items judged each against the limits, and all read in the one request. */
+  readonly sets: readonly StoredItems[];
   readonly traceId: string;
   readonly principal: Principal;
   readonly sourceId: string;
@@ -90,16 +92,36 @@ function referencesOf(sourceId: string, { start, layout, queryContext }: StoredI
 
 const chunkAt = <T>(list: readonly T[], at: number): T[] => list.slice(at * MAX_READ_REFS, (at + 1) * MAX_READ_REFS);
 
+type References = ReturnType<typeof referencesOf>;
+
+const withinLimits = ({ entities, stored, aggregates, derived }: References): boolean => entities.length <= MAX_EXPORT_ENTITIES && stored.length <= MAX_EXPORT_RELATIONSHIPS && aggregates.length + derived.length <= MAX_EXPORT_AGGREGATES;
+
+/** Whether the items are few enough to be read again in one request; more are withheld whole. */
+export const canBeSeen = (sourceId: string, items: StoredItems): boolean => withinLimits(referencesOf(sourceId, items));
+
+/** Each distinct reference of several sets. */
+function together(sourceId: string, sets: readonly References[]): References {
+  const distinct = <T>(lists: readonly (readonly T[])[], key: (ref: T) => string): T[] => [...new Map(lists.flat().map((ref) => [key(ref), ref])).values()];
+  return {
+    entities: distinct(sets.map((set) => set.entities), (ref) => entityKey(ref.entityType, ref.stableId)),
+    stored: distinct(sets.map((set) => set.stored), refKey),
+    aggregates: distinct(sets.map((set) => set.aggregates), refKey),
+    derived: distinct(sets.map((set) => set.derived), refKey),
+  };
+}
+
 /**
  * Reads stored items again through the gate, for a person something is hidden from: a node may have gained a hidden label since it was stored. The reads are one request against the rate, under one deadline,
- * of the decision the caller began with (another one is `CONFLICT`), and masked as the person's own reads are. Only whether each item comes back is kept.
+ * of the decision the caller began with (another one is `CONFLICT`), and masked as the person's own reads are. Only whether each item comes back is kept. Answers one entry for each set, in order.
  */
-export function createVisibleItems(deps: VisibleItemsDeps): (call: SeenCall) => Promise<StillSeen> {
+export function createVisibleItems(deps: VisibleItemsDeps): (call: SeenCall) => Promise<readonly StillSeen[]> {
   const timeoutMs = deps.timeoutMs ?? DEFAULT_BUDGETS.requestTimeoutMs;
   return async (call) => {
     const { traceId, principal, sourceId } = call;
-    const asked = referencesOf(sourceId, call);
-    if (asked.entities.length > MAX_EXPORT_ENTITIES || asked.stored.length > MAX_EXPORT_RELATIONSHIPS || asked.aggregates.length + asked.derived.length > MAX_EXPORT_AGGREGATES) return 'withheld';
+    const sets = call.sets.map((items) => referencesOf(sourceId, items));
+    const within = sets.map(withinLimits);
+    const nothing = (): readonly StillSeen[] => sets.map(() => 'withheld');
+    const asked = together(sourceId, sets.filter((_set, index) => within[index] === true));
 
     const gone = new Set<string>();
     const goneEdges = new Set<string>();
@@ -111,23 +133,24 @@ export function createVisibleItems(deps: VisibleItemsDeps): (call: SeenCall) => 
       const signal = AbortSignal.timeout(timeoutMs);
       try {
         for (let at = 0; at < calls; at += 1) {
-          if (signal.aborted) return 'withheld';
+          if (signal.aborted) return nothing();
           const request = { sourceId, entities: chunkAt(asked.entities, at), edges: chunkAt(asked.stored, at), aggregates: chunkAt(asked.aggregates, at), derived: chunkAt(asked.derived, at) };
           const { missing } = await deps.readRefs.read({ traceId, principal, request, signal, countRate: false, plannedFrom });
           for (const ref of missing.entities) gone.add(entityKey(ref.entityType, ref.stableId));
           for (const ref of missing.edges) goneEdges.add(refKey(ref));
         }
       } catch (error) {
-        if (error instanceof AppError && UNCHECKABLE.has(error.code)) return 'withheld';
-        if (error instanceof RequestCancelled && signal.aborted) return 'withheld';
+        if (error instanceof AppError && UNCHECKABLE.has(error.code)) return nothing();
+        if (error instanceof RequestCancelled && signal.aborted) return nothing();
         throw error;
       }
     }
     const entity = (entityType: string, stableId: string): boolean => !gone.has(entityKey(entityType, stableId));
-    return {
+    const seen: StillSeen = {
       entity,
       edge: (edge) => entity(edge.from.t, edge.from.id) && entity(edge.to.t, edge.to.id) && !goneEdges.has(storedEdgeKey(edge)),
     };
+    return within.map((fits) => (fits ? seen : 'withheld'));
   };
 }
 

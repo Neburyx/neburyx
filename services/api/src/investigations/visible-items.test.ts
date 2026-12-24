@@ -37,8 +37,9 @@ function reader(read: (call: ReadRefsCall) => Promise<ReadRefsResponse['missing'
     },
   };
   const visible = createVisibleItems({ access, readRefs, ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }) });
-  const asked = (stored: StoredItems) => visible({ ...stored, traceId: 'tr-1', principal: LOCAL_IDENTITY.principal, sourceId: 'demo', restriction } satisfies SeenCall);
-  return { asked, views, reads };
+  const of = (sets: readonly StoredItems[]) => visible({ sets, traceId: 'tr-1', principal: LOCAL_IDENTITY.principal, sourceId: 'demo', restriction } satisfies SeenCall);
+  const asked = async (stored: StoredItems) => (await of([stored]))[0];
+  return { asked, of, views, reads };
 }
 
 describe('the stored items read again for a person something is hidden from', () => {
@@ -65,7 +66,7 @@ describe('the stored items read again for a person something is hidden from', ()
   it('tells what did not come back, a relationship of which goes with either end', async () => {
     const { asked } = reader(() => Promise.resolve({ entities: [{ sourceId: 'demo', entityType: 'person', stableId: 'P-1' }], edges: [] }));
     const seen = await asked(items(2, storedEdges(1)));
-    if (seen === 'withheld') throw new Error('the source answered');
+    if (seen === undefined || seen === 'withheld') throw new Error('the source answered');
     expect([seen.entity('person', 'P-0'), seen.entity('person', 'P-1')]).toEqual([true, false]);
     expect(seen.edge({ t: 'KNOWS', id: 'k0', from: node('P-0'), to: node('P-1') })).toBe(false);
   });
@@ -78,6 +79,14 @@ describe('the stored items read again for a person something is hidden from', ()
     const { asked, views, reads } = reader();
     expect(await asked(stored)).toBe('withheld');
     expect([views, reads]).toEqual([[], []]);
+  });
+
+  it('reads several sets as one request, each item once, and judges each set against the limits on its own', async () => {
+    const { of, views, reads } = reader();
+    const [first, second, third] = await of([items(2), items(3), items(301)]);
+    expect([first === 'withheld', second === 'withheld', third]).toEqual([false, false, 'withheld']);
+    expect(views).toHaveLength(1);
+    expect(reads.map((call) => call.request.entities.length)).toEqual([3]);
   });
 
   it('are read at the limits', async () => {

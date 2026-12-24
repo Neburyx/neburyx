@@ -96,7 +96,9 @@ describe.each(CHANGES)('a request that %s an investigation', (_name, _id, reques
   it('is made for an Investigator', async () => {
     const { app, events, held } = await started({ role: 'investigator' });
     const before = held();
-    const response = await app.inject(request);
+    // a signed-in person's draft save says which read of the draft it was made from
+    const basis = request.url.endsWith('/draft') ? (await app.inject({ method: 'GET', url: `/v1/investigations/${ID}` })).json<{ basis: string }>().basis : undefined;
+    const response = await app.inject(basis === undefined || !('payload' in request) ? request : { ...request, payload: { ...request.payload, basis } });
     expect(response.statusCode, response.body).toBeLessThan(300);
     expect(held()).not.toBe(before);
     expect(events.filter((event) => event.action === 'access.denied')).toEqual([]);

@@ -29,6 +29,8 @@ export interface StoredReferences {
   storedQueryContext(sourceId: string, document: QueryContextDocument): QueryContextDocument;
   layout(sourceId: string, document: LayoutDocument): LayoutDocument;
   queryContext(sourceId: string, document: QueryContextDocument): QueryContextDocument;
+  /** The filters without one on a personal-data property, as every document that is stored or answered has them. */
+  keptFilters(sourceId: string, filters: QueryContextDocument['filters']): QueryContextDocument['filters'];
   /** The title of a stored investigation as it may be shown: a generated title that holds a keyed value becomes the entity type's display name; a title the person wrote is theirs and stays. */
   title(row: { readonly sourceId: string; readonly title: string; readonly titleSource?: TitleSource | null; readonly startingEntityType: string | null; readonly startingStableId: string | null }): string;
 }
@@ -113,6 +115,7 @@ export function createStoredReferences(mapping: MappingModel, keys: ReferenceKey
   return {
     entityId,
     rawValue,
+    keptFilters: withoutPersonalFilters,
     toStored(sourceId, entityType, reference) {
       return keyedType(sourceId, entityType) === undefined ? encodeStored(reference) : reference;
     },

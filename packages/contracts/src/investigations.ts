@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { referenceTextSchema, referenceValueSchema } from './entities.js';
 import { FILTER_KINDS, MAX_FILTER_TEXT, MAX_FILTER_VALUES } from './expand.js';
-import { accessTagSchema, elementRefSchema, nodeSchema } from './graph.js';
+import { accessTagSchema, draftBasisSchema, elementRefSchema, nodeSchema } from './graph.js';
 import { momentKey } from './moment-key.js';
 import { compareStyleValue, isDecimalText, isOrdered } from './value.js';
 
@@ -128,7 +128,7 @@ const unavailableInvestigationSchema = investigationSchema.extend({ sourceState:
 
 /** An investigation whose source is as it was comes with the entity that was read. One whose source is not (removed or pointing at another database) was resumed, and nothing was read from the source, so there is no entity. */
 /** For a signed-in person, the access an investigation was answered under, and whether what a page read of it under that access may be kept for another open. */
-const answeredUnder = { access: accessTagSchema.optional(), reusable: z.boolean().optional() };
+const answeredUnder = { access: accessTagSchema.optional(), reusable: z.boolean().optional(), basis: draftBasisSchema.optional() };
 
 export const openInvestigationResponseSchema = z.union([
   z.strictObject({ investigation: availableInvestigationSchema, created: z.boolean(), entity: nodeSchema, draft: openDraftSchema, ...answeredUnder }),
@@ -243,10 +243,16 @@ export const MAX_DRAFT_DOCUMENT_BYTES = 1_048_576;
 
 /** `PUT /v1/investigations/{id}/draft`; the draft's `version` goes in `If-Match`. */
 /** `notes` is required: a client writes back the note it last received, and nothing in a write leaves it out. */
-export const draftWriteRequestSchema = z.strictObject({ layout: layoutDocumentSchema, queryContext: queryContextDocumentSchema, notes: notesSchema });
+export const draftWriteRequestSchema = z.strictObject({
+  layout: layoutDocumentSchema,
+  queryContext: queryContextDocumentSchema,
+  notes: notesSchema,
+  /** For a signed-in person, and required of them: the `basis` of the answer the draft was made from. */
+  basis: draftBasisSchema.optional(),
+});
 
 /** The new version of the draft, and whether it now equals a named view. */
-export const draftWriteResponseSchema = z.strictObject({ version: z.number().int().min(1), save: investigationSaveSchema, notes: notesSchema });
+export const draftWriteResponseSchema = z.strictObject({ version: z.number().int().min(1), save: investigationSaveSchema, notes: notesSchema, basis: draftBasisSchema.optional() });
 
 /** A title as typed: at least one character that is not whitespace, at most `MAX_TITLE_LENGTH` code points, no NUL and no unpaired surrogate. */
 export const investigationTitleSchema = z

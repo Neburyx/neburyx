@@ -6,6 +6,8 @@ import { createStore, readable, type ReadableStore } from '../state/store.js';
 import { noteRefusal, refreshRecord } from '../lifecycle/refresh-record.js';
 import { draftOf, keptFrom, NOTHING_KEPT, type CarriedContext, type KeptItems } from './draft-document.js';
 import { conditionOf } from './property-conditions.js';
+import { noteDropped } from '../investigations/dropped.js';
+import { dropOutsideReads } from '../investigations/outside-reads.js';
 
 /** How long the draft waits after the last change before it is written. */
 export const AUTOSAVE_DELAY_MS = 3000;
@@ -33,6 +35,8 @@ interface DraftSession {
   readonly notes: string | null;
   /** The named view the draft was last saved as or restored from. */
   readonly basedOnViewId: string | null;
+  /** For a signed-in person, which read of the stored draft this is; a write sends it back, and each answer gives the next. */
+  readonly basis?: string;
   readonly kept?: KeptItems;
   /** What the stored draft holds that the web does not edit (see `CarriedContext`), written back as it was read. */
   readonly carried?: CarriedContext;
@@ -48,6 +52,7 @@ interface Session {
   version: number;
   notes: string | null;
   basedOnViewId: string | null;
+  basis: string | undefined;
   kept: KeptItems;
   writable: boolean;
   conflicted: boolean;
@@ -164,20 +169,24 @@ export function unsavedChangesOf(state: ClientState): ReadableStore<boolean> {
 
 const realTimers: Timers = { setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>), now: () => Date.now() };
 
-type WriteResult = 'saved' | 'conflict' | 'failed' | 'skipped';
+type WriteResult = 'saved' | 'conflict' | 'reopened' | 'failed' | 'skipped';
 
-type Verdict = 'conflict' | 'read-only' | 'source-changed' | 'retry' | 'rejected' | 'deleted';
+type Verdict = 'conflict' | 'access-changed' | 'read-only' | 'source-changed' | 'retry' | 'rejected' | 'deleted';
 
 function verdictOf(failure: ApiFailure): Verdict {
   if (failure.code === 'CONFLICTED_VIEW_VERSION') return 'conflict';
   if (failure.code === 'CONFLICT' && 'details' in failure && failure.details?.reason === 'investigation-read-only') return 'read-only';
   if (failure.code === 'CONFLICT' && 'details' in failure && failure.details?.reason === 'source-changed') return 'source-changed';
+  if (failure.code === 'CONFLICT' && 'details' in failure && failure.details?.reason === 'read-access-changed') return 'access-changed';
   if (failure.code === 'NOT_FOUND') return 'deleted';
   if (failure.code === 'SCHEMA_MISMATCH') return 'rejected';
   if (!(failure.code in ERROR_TABLE)) return 'retry';
   const status = ERROR_TABLE[failure.code as ErrorCode].status;
   return status >= 500 || status === 429 ? 'retry' : 'rejected';
 }
+
+/** The document as sent: the basis says which read it was made from and is no part of the draft, so it is never compared. */
+const sentOf = (session: { readonly basis: string | undefined }, body: DraftWriteRequest): DraftWriteRequest => (session.basis === undefined ? body : { ...body, basis: session.basis });
 
 const retryAfterOf = (failure: ApiFailure): number => ('details' in failure && failure.details !== undefined && 'retryAfterMs' in failure.details && typeof failure.details.retryAfterMs === 'number' ? failure.details.retryAfterMs : 0);
 
@@ -308,12 +317,13 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     if (json === shown.session.lastJson) return 'skipped';
     writing = true;
     const { id, session } = shown;
-    const result = await client.saveDraft(id, session.version, body, keepalive ? { keepalive: true } : undefined);
+    const result = await client.saveDraft(id, session.version, sentOf(session, body), keepalive ? { keepalive: true } : undefined);
     writing = false;
     const stillShown = state.investigation.getState().id === id;
     if (result.ok) {
       session.version = result.value.version;
       session.notes = result.value.notes;
+      session.basis = result.value.basis;
       session.lastJson = json;
       if (stillShown) {
         endFailing();
@@ -367,6 +377,11 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       sendDeferred();
       return 'conflict';
     }
+    if (verdict === 'access-changed') {
+      dropForAccessChange(id, session);
+      sendDeferred();
+      return 'reopened';
+    }
     if (!stillShown) {
       sendDeferred();
       return 'failed';
@@ -392,6 +407,31 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     setStatus({ kind: 'failing', stalled });
     schedule(retryDelay(result.failure));
     return 'failed';
+  }
+
+  /**
+   * A write was refused because what the person may see is no longer what the draft was read under. Nothing was stored; what the session holds of the investigation is dropped and its page asks
+   * for it again, as when an open finds other access.
+   */
+  function dropForAccessChange(id: string, session: Session): void {
+    // a refusal that answers a draft session an adoption has replaced says nothing of the one that is held now
+    if (sessions.get(id) !== session) return;
+    sessions.delete(id);
+    // taking it off the screen must not send the draft once more
+    session.writable = false;
+    if (state.investigation.getState().id !== id) {
+      state.forget(id);
+      return;
+    }
+    cancel();
+    endFailing();
+    setStatus(IDLE);
+    // taken off the workspace first, so that what is held beside it, such as an AI panel's text, stays for the answer
+    state.conceal(id);
+    state.forget(id, { keepConcealed: true });
+    dropOutsideReads(state);
+    releaseGate(true);
+    noteDropped(state, id);
   }
 
   /** A write was refused because the source changed. The investigation is still shown: writes stop, the header and banner say so at once from the refusal, the leave guard lets go and the record is read again. It is not shown (another took its place, or the write was sent as it was left): what the session holds of it is dropped, so that opening it again reads the record and shows the changed source. */
@@ -423,13 +463,16 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       deferred = previous;
       return;
     }
-    void client.saveDraft(id, session.version, body).then((result) => {
+    void client.saveDraft(id, session.version, sentOf(session, body)).then((result) => {
       if (result.ok) {
         session.version = result.value.version;
         session.notes = result.value.notes;
+        session.basis = result.value.basis;
         session.lastJson = json;
       } else if (verdictOf(result.failure) === 'conflict') {
         session.conflicted = true;
+      } else if (verdictOf(result.failure) === 'access-changed') {
+        dropForAccessChange(id, session);
       } else if (verdictOf(result.failure) === 'source-changed') {
         refusedForSourceChange(id, session, result.failure);
       }
@@ -663,7 +706,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     adoptionsOf: (investigationId) => adoptions.get(investigationId) ?? 0,
     adopt(investigationId, session) {
       adoptions.set(investigationId, (adoptions.get(investigationId) ?? 0) + 1);
-      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, awaitingPlaces: false, lastJson: undefined };
+      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, basis: session.basis, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, awaitingPlaces: false, lastJson: undefined };
       sessions.set(investigationId, adopted);
       if (state.investigation.getState().id === investigationId && adopted.writable) {
         applyFilters(adopted);

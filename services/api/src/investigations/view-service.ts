@@ -14,6 +14,7 @@ import { reviewedFilters } from './mapping-change.js';
 import { readOnlyRefusal, readOnlyStatusOf, sourceChangedRefusal } from './read-only.js';
 import { restrictedViewFor } from './restricted-view.js';
 import { onlySeen, type SeenCall, type StillSeen } from './visible-items.js';
+import type { DraftBasis } from './draft-basis.js';
 import type { StoredReferences } from './stored-references.js';
 import type { SourceAccess } from './source-access.js';
 
@@ -45,7 +46,9 @@ export interface ViewServiceDeps {
   readonly mapping: MappingModel;
   readonly access: Pick<SourceAccess, 'sourceVersion' | 'requireGrant'>;
   /** Reads stored items again through the gate, for a person something is hidden from. */
-  readonly visible: (call: SeenCall) => Promise<StillSeen>;
+  readonly visible: (call: SeenCall) => Promise<readonly StillSeen[]>;
+  /** What a signed-in person's draft was read as, which their save must match. */
+  readonly basis: DraftBasis;
 }
 
 export function createViewService(deps: ViewServiceDeps): ViewService {
@@ -159,7 +162,7 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
         const view = await deps.store.readNamedViewDocuments(id, viewId, principal.id);
         if (view === undefined) throw new AppError('NOT_FOUND');
         const held = answered(view);
-        const seen = await deps.visible({ traceId, principal, sourceId, restriction: stored.restriction, start: null, layout: held.layout, queryContext: held.queryContext });
+        const [seen = 'withheld'] = await deps.visible({ traceId, principal, sourceId, restriction: stored.restriction, sets: [{ start: null, layout: held.layout, queryContext: held.queryContext }] });
         checked = { held: { ...held, ...onlySeen(held, seen) }, seen };
       }
       const result = await deps.store.restoreNamedView({ investigationId: id, viewId, ownerId: principal.id, expectedDraftVersion });
@@ -171,7 +174,12 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
       // the check compares the mapping only; the stored hash is the one the restore wrote, the view's own
       const reviewed = source === undefined ? { queryContext } : reviewedFilters(restricted?.source ?? source, result.mappingHash !== source.configHash, storedFilters, queryContext);
       const mappingChange = 'mappingChange' in reviewed && checked?.seen !== 'withheld' ? reviewed.mappingChange : undefined;
-      return { ...markFields(stored.mark), draft: { version: result.draft.version, layout, queryContext: checked?.seen === 'withheld' ? queryContext : reviewed.queryContext, notes: result.draft.notes, basedOnViewId: result.draft.basedOnViewId }, save: { state: 'saved', savedAt: result.savedAt }, ...(mappingChange === undefined ? {} : { mappingChange }) };
+      const answeredContext = checked?.seen === 'withheld' ? queryContext : reviewed.queryContext;
+      const basis =
+        stored.mark === undefined
+          ? undefined
+          : deps.basis({ mark: stored.mark, investigationId: id, stored: { layout: layoutDocumentSchema.parse(result.draft.layout), queryContext: queryContextDocumentSchema.parse(result.draft.queryContext) }, answered: { layout, queryContext: answeredContext } });
+      return { ...markFields(stored.mark), ...(basis === undefined ? {} : { basis }), draft: { version: result.draft.version, layout, queryContext: answeredContext, notes: result.draft.notes, basedOnViewId: result.draft.basedOnViewId }, save: { state: 'saved', savedAt: result.savedAt }, ...(mappingChange === undefined ? {} : { mappingChange }) };
     },
   };
 }

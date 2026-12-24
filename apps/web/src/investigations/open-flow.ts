@@ -89,7 +89,8 @@ function adoptDraft(state: ClientState, sync: ReturnType<typeof draftSyncOf>, re
   const canChange = investigation.status === 'open' && !viewOnly;
   const rehash = mappingChange !== undefined && canChange;
   mappingNoticesOf(state).set(mappingChange === undefined ? undefined : { investigationId: investigation.id, droppedFilters: mappingChange.droppedFilters, hasUnmapped: (unmapped?.nodes.length ?? 0) + (unmapped?.edges.length ?? 0) > 0, canChange, ...(rehash ? { onShown: () => sync.releaseRehash(investigation.id) } : {}) });
-  sync.adopt(investigation.id, { version: draft.version, basedOnViewId: draft.basedOnViewId, ...held, writable: true, ...(rehash ? { rehash: true } : {}) });
+  const basis = read.basis === undefined ? {} : { basis: read.basis };
+  sync.adopt(investigation.id, { version: draft.version, basedOnViewId: draft.basedOnViewId, ...basis, ...held, writable: true, ...(rehash ? { rehash: true } : {}) });
 }
 
 const nodeEntryIdentity = (entry: { readonly t: string; readonly id: string }): string => nodeIdentity(entry.t, entry.id);
@@ -258,7 +259,7 @@ export async function openEntity(client: ApiClient, state: ClientState, request:
   if (shown.kind === 'shown') {
     // an investigation made just now has no saved checked list yet
     savedListPresenceOf(state).fromRead(body.investigation.id, false, started);
-    draftSyncOf(state, client).adopt(body.investigation.id, { version: body.draft.version, notes: body.draft.notes, basedOnViewId: body.draft.basedOnViewId, writable: true });
+    draftSyncOf(state, client).adopt(body.investigation.id, { version: body.draft.version, notes: body.draft.notes, basedOnViewId: body.draft.basedOnViewId, ...(body.basis === undefined ? {} : { basis: body.basis }), writable: true });
   }
   return { ...shown, created: true };
 }

@@ -8,6 +8,7 @@ import type { MappedPropertySets } from '../state/presentation-state.js';
 import { key, ref, result } from '../state/test-data.js';
 import { AUTOSAVE_DELAY_MS, createDraftSync, unsavedChangesOf, KEEPALIVE_LIMIT_BYTES, RETRY_STEADY_MS, STALLED_AFTER_MS, type DraftSync } from './draft-sync.js';
 import { carriedOf } from './draft-document.js';
+import { droppedOf } from '../investigations/dropped.js';
 
 const ID = '0192f000-0000-7000-8000-0000000000a1';
 const OK = (version: number, notes: string | null = null): ApiResult<DraftWriteResponse> => ({ ok: true, value: { version, save: { state: 'unsaved', savedAt: null }, notes } });
@@ -271,6 +272,35 @@ describe('a write that fails', () => {
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 5);
     expect(writes).toHaveLength(1);
     expect(state.presentation.view.getState().positions.get(elementKey(ref('demo', 'type-a', 'A')))).toEqual({ x: 8, y: 0 });
+  });
+
+  it('sends the basis of the read with each write, takes the next one from the answer and never counts it as a change', async () => {
+    const { writes, sync, move } = rig((call) => ({ ok: true, value: { version: call + 1, save: { state: 'unsaved', savedAt: null }, notes: null, basis: `basis-${call}` } }), false);
+    sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, basis: 'basis-0', writable: true });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2);
+    expect(writes).toHaveLength(0);
+    move(1);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    move(2);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(writes.map((write) => write.body.basis)).toEqual(['basis-0', 'basis-1']);
+    expect(sync.needsSettle()).toBe(false);
+  });
+
+  it('drops what it holds and asks the page to open again when the access differs from what was read, and writes nothing more', async () => {
+    const { writes, state, sync, move } = rig(() => fail({ code: 'CONFLICT', message: 'x', retryable: true, traceId: 't', details: { reason: 'read-access-changed' } }));
+    move(1);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(writes).toHaveLength(1);
+    expect(state.holds(ID)).toBe(false);
+    expect(state.investigation.getState().id).toBeNull();
+    // what is kept beside the workspace, such as an AI panel's text, waits for the answer
+    expect(state.investigation.getState().concealed).toBe(ID);
+    expect(droppedOf(state).getState()).toEqual({ id: ID, times: 1 });
+    expect(sync.status.getState()).toEqual({ kind: 'idle' });
+    expect(sync.needsSettle()).toBe(false);
+    await vi.advanceTimersByTimeAsync(RETRY_STEADY_MS * 2);
+    expect(writes).toHaveLength(1);
   });
 
   it('only changes its status when the state changes, never on a retry', async () => {

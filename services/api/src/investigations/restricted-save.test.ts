@@ -1,0 +1,247 @@
+import { investigationResponseSchema, type InvestigationResponse } from '@neburyx/contracts';
+import { describe, expect, it } from 'vitest';
+import type { Seams } from '../seams/seams.js';
+import type { Hidden } from '../testing/hidden-types-fixtures.js';
+import { documentsOf, graphOf, mappingFor, saved, started, VOCABULARIES, type Options } from '../testing/reopen-rig.js';
+
+type Words = (typeof VOCABULARIES)[number];
+type Draft = InvestigationResponse['draft'];
+
+/** Signs people in: every decision has a signed-in person's policy version, whose grants `grants` may change between two requests. */
+const signedIn = (grants: () => number = () => 1) => (restricting: Seams['policy']): Seams['policy'] => {
+  const personVersion = () => `investigator.g${String(grants())}`;
+  const { decidePerson, decideSource } = restricting;
+  if (decidePerson === undefined || decideSource === undefined) throw new Error('the policy under test decides the person and the source');
+  return {
+    ...restricting,
+    decidePerson: async (asked) => ({ ...(await decidePerson(asked)), policyVersion: personVersion() }),
+    decideSource: async (asked) => {
+      const decision = await decideSource(asked);
+      return decision.allowed ? { ...decision, policyVersion: `${personVersion()}.s${decision.sensitiveGrant ? '1' : '0'}.m${decision.maskSensitive ? '1' : '0'}` } : decision;
+    },
+  };
+};
+
+const sortedBy = <T>(list: readonly T[]): T[] => [...list].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+
+/** What a draft holds, in an order that does not depend on the order it was stored in. */
+const holds = ({ layout, queryContext }: Pick<Draft, 'layout' | 'queryContext'>) => ({
+  nodes: sortedBy(layout.nodes),
+  edges: sortedBy(layout.edges),
+  groups: sortedBy(layout.groups.map((group) => ({ ...group, members: sortedBy(group.members) }))),
+  loadedNodes: sortedBy(queryContext.loaded.nodes),
+  loadedEdges: sortedBy(queryContext.loaded.edges),
+  expansions: sortedBy(queryContext.expansions),
+  filters: { ...queryContext.filters, entityTypes: sortedBy(queryContext.filters.entityTypes), relTypes: sortedBy(queryContext.filters.relTypes), properties: sortedBy(queryContext.filters.properties) },
+});
+
+async function on(work: Awaited<ReturnType<typeof saved>>, words: Words, hidden: Hidden, options: Options = {}) {
+  const app = await started(words, hidden, work.store, { policy: signedIn(), ...options });
+  const path = `/v1/investigations/${work.id}`;
+  const read = async () => investigationResponseSchema.parse((await app.read(work.id)).json());
+  const put = (payload: object, version: number) => app.app.inject({ method: 'PUT', url: `${path}/draft`, headers: { 'if-match': `"${String(version)}"` }, payload });
+  /** Saves what was read, with what `change` does to it, from that read. */
+  const save = async (from: InvestigationResponse, change: (draft: Draft) => Partial<Draft> = () => ({})) => {
+    const { layout, queryContext, notes } = { ...from.draft, ...change(from.draft) };
+    return put({ layout, queryContext, notes, basis: from.basis }, from.draft.version);
+  };
+  const stored = () => structuredClone(work.store.drafts);
+  return { ...app, path, read, put, save, stored };
+}
+
+/** The whole draft as a person with no restriction reads it now. */
+async function whole(work: Awaited<ReturnType<typeof saved>>, words: Words) {
+  const app = await on(work, words, {});
+  const answer = await app.read();
+  await app.app.close();
+  return answer.draft;
+}
+
+const errorOf = (body: { readonly body: string; json: () => unknown }) => (body.json() as { error?: { code: string; details?: { reason?: string } } }).error;
+
+describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words) => {
+  const restriction: Hidden = { entityTypes: [words.hidden] };
+
+  async function restricted(options: Options = {}) {
+    const work = await saved(words);
+    return { work, ...(await on(work, words, restriction, options)) };
+  }
+
+  it('keeps everything they were not shown, as it was, and lets two saves in a row through', async () => {
+    const { work, app, read, save } = await restricted();
+    const first = await read();
+    const answer = await save(first);
+    expect(answer.statusCode).toBe(200);
+    expect(await whole(work, words).then(holds)).toEqual(holds(work.before.draft));
+    const again = await read();
+    expect(again.basis).toBe(answer.json<{ basis: string }>().basis);
+    expect((await save(again)).statusCode).toBe(200);
+    expect(await whole(work, words).then(holds)).toEqual(holds(work.before.draft));
+    await app.close();
+  });
+
+  it('takes what they changed of what they were shown, and nothing they send changes what they were not', async () => {
+    const { work, app, read, save } = await restricted();
+    const from = await read();
+    const answer = await save(from, ({ layout, queryContext }) => ({
+      layout: {
+        ...layout,
+        nodes: [...layout.nodes.filter((node) => node.id !== 'P-2'), { t: words.hidden, id: 'S-900', pinned: true, hidden: true, groupId: null }],
+        edges: layout.edges.filter((edge) => edge.to.id !== 'P-2'),
+        groups: layout.groups.filter((group) => group.id !== `type:${words.plain}`),
+      },
+      queryContext: { ...queryContext, loaded: { nodes: queryContext.loaded.nodes.filter((node) => node.id !== 'P-2'), edges: queryContext.loaded.edges.filter((edge) => edge.to.id !== 'P-2') } },
+    }));
+    expect(answer.statusCode).toBe(200);
+    const after = holds(await whole(work, words));
+    const before = holds(work.before.draft);
+    expect(after.nodes.map((node) => node.id).sort()).toEqual(['I-1', 'P-1', 'S-900']);
+    expect(after.nodes.find((node) => node.id === 'S-900')).toEqual(before.nodes.find((node) => node.id === 'S-900'));
+    expect(after.edges.filter((edge) => edge.to.id === 'S-900')).toEqual(before.edges.filter((edge) => edge.to.id === 'S-900'));
+    expect(after.groups.map((group) => group.id)).not.toContain(`type:${words.plain}`);
+    await app.close();
+  });
+
+  it('keeps all of it where the source gives no answer and they save the empty canvas they were shown', async () => {
+    const { work, app, read, save } = await restricted({ outcome: { status: 'unavailable', reason: 'unreachable' } });
+    const from = await read();
+    expect(from.draft.layout.nodes).toEqual([]);
+    expect((await save(from)).statusCode).toBe(200);
+    expect(await whole(work, words).then(holds)).toEqual(holds(work.before.draft));
+    await app.close();
+  });
+
+  it('is refused, and changes nothing, where a node they were shown has gained the label since', async () => {
+    const graph = graphOf(words);
+    const { app, read, save, stored } = await restricted({ graph });
+    const from = await read();
+    graph.set('P-2', [words.Plain, words.Hidden]);
+    const before = stored();
+    const answer = await save(from);
+    expect(errorOf(answer)).toMatchObject({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
+    expect(stored()).toEqual(before);
+    await app.close();
+  });
+
+  it('is refused with the basis of an earlier draft, of a read with other access, or of another investigation', async () => {
+    const { work, app, read, save, put, stored, open } = await restricted();
+    const from = await read();
+    expect((await save(from, () => ({ notes: 'typed' }))).statusCode).toBe(200);
+    const now = await read();
+    const unrestricted = await on(work, words, {});
+    const whole = await unrestricted.read();
+    await unrestricted.app.close();
+    const other = await open(words.plain, 'P-2', 'CASE-9');
+    const before = stored();
+    const { layout, queryContext, notes } = now.draft;
+    for (const basis of [from.basis, whole.basis, other.json<{ basis: string }>().basis]) {
+      // the first draft's basis is the draft it was made from, which the save without a change to the documents keeps valid
+      if (basis === now.basis) continue;
+      expect(errorOf(await put({ layout, queryContext, notes, basis }, now.draft.version))).toMatchObject({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
+    }
+    expect(stored().find((draft) => draft.investigationId === work.id)).toEqual(before.find((draft) => draft.investigationId === work.id));
+    await app.close();
+  });
+
+  it('is refused with no basis or a malformed one, and reads nothing for a stale version', async () => {
+    const { app, executor, read, put } = await restricted();
+    const { draft, basis } = await read();
+    const { layout, queryContext, notes, version } = draft;
+    for (const payload of [{ layout, queryContext, notes }, { layout, queryContext, notes, basis: 'x' }]) {
+      expect(errorOf(await put(payload, version))).toMatchObject({ code: 'INVALID_REQUEST' });
+    }
+    const calls = executor.calls.length;
+    expect(errorOf(await put({ layout, queryContext, notes, basis }, version - 1))).toMatchObject({ code: 'CONFLICTED_VIEW_VERSION' });
+    expect(executor.calls).toHaveLength(calls);
+    await app.close();
+  });
+
+  it('is accepted after a change of the grants on other sources only', async () => {
+    let grants = 1;
+    const { app, read, save } = await restricted({ policy: signedIn(() => grants) });
+    const from = await read();
+    grants = 2;
+    expect((await save(from)).statusCode).toBe(200);
+    await app.close();
+  });
+
+  it('is accepted with a basis held across a rename and a named view, and the view holds the kept items', async () => {
+    const { work, app, path, read, save } = await restricted();
+    const from = await read();
+    expect((await app.inject({ method: 'PUT', url: path, payload: { title: 'Renamed', expectedVersion: from.investigation.version } })).statusCode).toBe(200);
+    const view = await app.inject({ method: 'POST', url: `${path}/views`, headers: { 'if-match': `"${String(from.draft.version)}"` }, payload: { name: 'Mine', notes: null } });
+    expect(view.statusCode).toBe(201);
+    const now = await read();
+    expect(now.basis).toBe(from.basis);
+    expect((await save({ ...from, draft: { ...from.draft, version: now.draft.version } })).statusCode).toBe(200);
+    const restored = await on(work, words, {});
+    const answer = await restored.app.inject({ method: 'POST', url: `${path}/views/${view.json<{ view: { id: string } }>().view.id}/restore`, headers: { 'if-match': `"${String((await restored.read()).draft.version)}"` } });
+    expect(holds(answer.json<{ draft: Draft }>().draft)).toEqual(holds(work.before.draft));
+    await restored.app.close();
+    await app.close();
+  });
+
+  it('keeps what a restored view holds and they were not shown, saved from the basis the restore answered', async () => {
+    const { work, app, path, read } = await restricted();
+    const from = await read();
+    const restored = await app.inject({ method: 'POST', url: `${path}/views/${work.viewId}/restore`, headers: { 'if-match': `"${String(from.draft.version)}"` } });
+    const { draft, basis } = restored.json<{ draft: Draft; basis: string }>();
+    const { layout, queryContext, notes, version } = draft;
+    const answer = await app.inject({ method: 'PUT', url: `${path}/draft`, headers: { 'if-match': `"${String(version)}"` }, payload: { layout, queryContext, notes, basis } });
+    expect(answer.statusCode).toBe(200);
+    expect(await whole(work, words).then(holds)).toEqual(holds(work.before.draft));
+    await app.close();
+  });
+
+  it('stores no kept filter on a property that is personal data now', async () => {
+    const personal = mappingFor(words, ['tier'], [words.hiddenKey]);
+    const work = await saved(words);
+    const app = await on(work, words, restriction, { mapping: personal });
+    expect((await app.save(await app.read())).statusCode).toBe(200);
+    const [draft] = app.stored();
+    expect(JSON.stringify((draft?.queryContext as Draft['queryContext']).filters.properties)).not.toContain(`"key":"${words.hiddenKey}","kind"`);
+    await app.app.close();
+  });
+
+  it('is refused as too large where what is kept and what is sent are over the limit together', async () => {
+    const work = await saved(words);
+    const filled = (from: { t: string; id: string }, size: number) => ({ from, relTypes: [], neighborTypes: [], window: { note: 'x'.repeat(size) }, sort: 'default', pages: 1 });
+    const unrestricted = await on(work, words, {});
+    const whole = await unrestricted.read();
+    const large = await unrestricted.save(whole, ({ queryContext }) => ({ queryContext: { ...queryContext, expansions: [filled({ t: words.hidden, id: 'S-900' }, 600_000)] } }));
+    expect(large.statusCode).toBe(200);
+    await unrestricted.app.close();
+    const app = await on(work, words, restriction);
+    const before = app.stored();
+    const answer = await app.save(await app.read(), ({ queryContext }) => ({ queryContext: { ...queryContext, expansions: [filled({ t: words.plain, id: 'P-1' }, 600_000)] } }));
+    expect(errorOf(answer)).toMatchObject({ code: 'INVALID_REQUEST' });
+    expect(app.stored()).toEqual(before);
+    await app.app.close();
+  });
+
+  it('holds the same length of basis whether or not anything was left out, and none for a person who is not signed in', async () => {
+    const work = await saved(words);
+    const app = await on(work, words, restriction);
+    const unrestricted = await on(work, words, {});
+    const lengths = [(await app.read()).basis, (await unrestricted.read()).basis].map((basis) => basis?.length);
+    expect(lengths).toEqual([43, 43]);
+    const community = await started(words, {}, work.store);
+    const answer = investigationResponseSchema.parse((await community.read(work.id)).json());
+    expect(answer.basis).toBeUndefined();
+    const { layout, queryContext, notes, version } = answer.draft;
+    expect((await community.app.inject({ method: 'PUT', url: `/v1/investigations/${work.id}/draft`, headers: { 'if-match': `"${String(version)}"` }, payload: { layout, queryContext, notes } })).statusCode).toBe(200);
+    for (const each of [app.app, unrestricted.app, community.app]) await each.close();
+  });
+
+  it('has a basis on the answer that makes an investigation, which its first save sends back', async () => {
+    const work = await saved(words);
+    const app = await on(work, words, restriction);
+    const created = await app.open(words.plain, 'P-1', 'CASE-7');
+    const { investigation, basis, draft } = created.json<{ investigation: { id: string }; basis: string; draft: { version: number } }>();
+    const { layout, queryContext } = documentsOf(words);
+    const first = { layout: { ...layout, nodes: layout.nodes.slice(0, 1), edges: [], groups: [] }, queryContext: { ...queryContext, loaded: { nodes: queryContext.loaded.nodes.slice(0, 1), edges: [] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } }, notes: null, basis };
+    const answer = await app.app.inject({ method: 'PUT', url: `/v1/investigations/${investigation.id}/draft`, headers: { 'if-match': `"${String(draft.version)}"` }, payload: first });
+    expect(answer.statusCode).toBe(200);
+    await app.app.close();
+  });
+});

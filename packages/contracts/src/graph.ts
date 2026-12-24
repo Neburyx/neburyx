@@ -50,6 +50,9 @@ export const nodeSchema = z.strictObject({
 /** An opaque text of fixed length that changes with what a signed-in person may see of a source. */
 export const accessTagSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 
+/** An opaque text of fixed length that says what a signed-in person's draft was read as: a save sends it back, and is refused when the same draft would now be read as something else. */
+export const draftBasisSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+
 /** The answer of a read of one entity: the node, with, for a signed-in person, the access it was read under. */
 export const entityReadResponseSchema = nodeSchema.extend({ access: accessTagSchema.optional() });
 

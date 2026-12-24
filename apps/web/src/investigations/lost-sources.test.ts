@@ -6,7 +6,8 @@ import type { ShellData } from '../shell/shell-data.js';
 import { createClientState, type ClientState } from '../state/client-state.js';
 import { elementKey } from '../state/keys.js';
 import { createStore, readable } from '../state/store.js';
-import { bindLostSources, droppedOf } from './lost-sources.js';
+import { droppedOf } from './dropped.js';
+import { bindLostSources } from './lost-sources.js';
 import { openById } from './open-flow.js';
 import { INVESTIGATION_A, INVESTIGATION_B, investigationOf, knowing, nodeOf } from './test-data.js';
 

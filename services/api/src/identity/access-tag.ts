@@ -9,6 +9,8 @@ export interface AccessMark {
   readonly access: string;
   /** False where a type is hidden from the person, whose page then keeps nothing of an investigation between two opens. */
   readonly reusable: boolean;
+  /** What of the decision bears on the source itself, so a change of the grants on other sources leaves it: an input to a draft's basis, never sent. */
+  readonly onSource: string;
 }
 
 export interface AccessTags {
@@ -29,8 +31,9 @@ export function createAccessTags(key: Buffer): AccessTags {
     markOf(personId, decision, source) {
       if (!decision.allowed || decision.policyVersion === COMMUNITY_POLICY_VERSION) return undefined;
       const restriction = restrictionOf(decision);
-      const inputs = [personId, decision.policyVersion, decision.maskSensitive, decision.mayReveal === true, restrictionKeyOf(restriction), source === undefined ? null : [identityHashOf(source), source.configHash]];
-      return { access: createHmac('sha256', key).update(JSON.stringify(inputs)).digest('base64url'), reusable: restriction === undefined };
+      const onSource = [personId, decision.maskSensitive, decision.mayReveal === true, restrictionKeyOf(restriction), source === undefined ? null : [identityHashOf(source), source.configHash]];
+      const access = createHmac('sha256', key).update(JSON.stringify([decision.policyVersion, ...onSource])).digest('base64url');
+      return { access, reusable: restriction === undefined, onSource: JSON.stringify(onSource) };
     },
   };
 }

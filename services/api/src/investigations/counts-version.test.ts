@@ -43,7 +43,9 @@ async function started() {
     queryContext: { schemaVersion: 1, loaded: { nodes: ids.map((nodeId) => ({ t: 'widget', id: nodeId })), edges: [] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } },
   });
   const save = async (version: number, ids: readonly string[]) => {
-    const answer = await app.inject({ method: 'PUT', url: `/v1/investigations/${id}/draft`, headers: { 'if-match': `"${version}"` }, payload: nodes(ids) });
+    // a signed-in person's save says which read of the draft it was made from
+    const { basis } = (await app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json<{ basis: string }>();
+    const answer = await app.inject({ method: 'PUT', url: `/v1/investigations/${id}/draft`, headers: { 'if-match': `"${version}"` }, payload: { ...nodes(ids), basis } });
     expect(answer.statusCode).toBe(200);
   };
   const shownCounts = async () => {

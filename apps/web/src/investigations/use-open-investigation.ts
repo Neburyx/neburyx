@@ -5,7 +5,7 @@ import { draftSyncOf } from '../draft/draft-sync.js';
 import { EXPLORE_PATH } from '../shell/navigation.js';
 import { usePeopleSignInWhenProvided, useReadMeWhenProvided, useReloadMeWhenProvided, useViewOnlyWhenProvided } from '../shell/shell-data.js';
 import { useClientState } from '../state/context.js';
-import { droppedOf } from './lost-sources.js';
+import { droppedOf } from './dropped.js';
 import { openById } from './open-flow.js';
 
 export type OpenStatus =

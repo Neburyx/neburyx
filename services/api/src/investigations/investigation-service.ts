@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { AppError } from '../errors.js';
 import { markFields, type AccessMark } from '../identity/access-tag.js';
+import { decodeStored } from '../reference/stored-text.js';
 import { viewChanged } from '../gate/planned-from.js';
 import type { PlannedFrom } from '../gate/types.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
@@ -17,7 +18,9 @@ import type { GrantHeld, SourceAccess } from './source-access.js';
 import type { Restriction } from '../mapping/narrow.js';
 import { reviewedFilters, unmappedItemsOf } from './mapping-change.js';
 import { restrictedViewFor, WITHHELD_TITLE, type RestrictedView } from './restricted-view.js';
-import { onlySeen, type SeenCall, type StillSeen } from './visible-items.js';
+import { canBeSeen, onlySeen, type Documents, type SeenCall, type StillSeen } from './visible-items.js';
+import type { DraftBasis } from './draft-basis.js';
+import { keepLeftOut } from './left-out.js';
 import type { StoredReferences } from './stored-references.js';
 import { readOnlyRefusal, readOnlyStatusOf, sourceChangedError, sourceChangedRefusal } from './read-only.js';
 import { auditActionOf } from './status-change.js';
@@ -97,7 +100,9 @@ export interface InvestigationServiceDeps {
   readonly references: StoredReferences;
   readonly audit: AuditSink;
   /** Reads stored items again through the gate, for a person something is hidden from. */
-  readonly visible: (call: SeenCall) => Promise<StillSeen>;
+  readonly visible: (call: SeenCall) => Promise<readonly StillSeen[]>;
+  /** What a signed-in person's draft was read as, which their save must match. */
+  readonly basis: DraftBasis;
 }
 
 /** What it takes to check stored work for a person something is hidden from. */
@@ -148,11 +153,11 @@ function entityTypeOf(source: SourceModel, request: ReferenceOpenRequest): Entit
 }
 
 /** What the answer says of an investigation: with the entity that was read when its source is as it was, and without one when it is not, since nothing is read from a source that changed. */
-function answerOf(investigation: Investigation, created: boolean, entity: GraphNode | undefined, draft: OpenDraft, mark: AccessMark | undefined): OpenInvestigationResponse {
+function answerOf(investigation: Investigation, created: boolean, entity: GraphNode | undefined, draft: OpenDraft, mark: AccessMark | undefined, basis?: string): OpenInvestigationResponse {
   const { sourceState } = investigation;
   if (sourceState === 'available') {
     if (entity === undefined) throw new Error('an available investigation is answered with its entity');
-    return { investigation: { ...investigation, sourceState }, created, entity, draft, ...markFields(mark) };
+    return { investigation: { ...investigation, sourceState }, created, entity, draft, ...markFields(mark), ...(basis === undefined ? {} : { basis }) };
   }
   return { investigation: { ...investigation, sourceState }, created: false, draft, ...markFields(mark) };
 }
@@ -204,7 +209,13 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       startingStableId: stored,
       draft: { id: uuidv7(), layout: documents.layout, queryContext: documents.queryContext, mappingHash: source.configHash, contentHash: contentHashOf(documents), nodeCount: 1, edgeCount: 0, countsPolicyVersion },
     });
-    return { created, body: answerOf(shown(deps.mapping, deps.references, row), created, entity, await draftOf(row, call.principal.id), held.mark) };
+    let basis: string | undefined;
+    // a reused row has a draft of its own, which its reader reads before saving
+    if (held.mark !== undefined && created) {
+      const answered = projected(row, documents, source.configHash, restrictedViewFor(deps.mapping, row.sourceId, held.plannedFrom.restriction)).documents;
+      basis = deps.basis({ mark: held.mark, investigationId: row.id, stored: documents, answered });
+    }
+    return { created, body: answerOf(shown(deps.mapping, deps.references, row), created, entity, await draftOf(row, call.principal.id), held.mark, basis) };
   }
 
   /** The event is inserted through the change's own transaction, so a sink that cannot take it rolls the change back and a rollback leaves no event. */
@@ -242,56 +253,112 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     const { sourceId, startingEntityType: type, startingStableId: stored } = row;
     if (sourceStateOf(deps.mapping, row) !== 'available') return 'withheld';
     if (type === null || stored === null || restrictedViewFor(deps.mapping, sourceId, asked.restriction)?.seesEntityType(type) === false) return undefined;
-    return deps.visible({ ...asked, principal, sourceId, start: { entityType: type, stableId: deps.references.entityId(sourceId, type, stored) } });
+    const [seen] = await deps.visible({ ...asked, principal, sourceId, sets: [{ start: { entityType: type, stableId: deps.references.entityId(sourceId, type, stored) } }] });
+    return seen;
+  }
+
+  const documentsOf = (draft: { readonly layout: unknown; readonly queryContext: unknown }): Documents => ({ layout: layoutDocumentSchema.parse(draft.layout), queryContext: queryContextDocumentSchema.parse(draft.queryContext) });
+
+  /**
+   * A stored draft as it is answered before the source is asked: without what is hidden from the person, in the references the API returns now, and checked against the mapping. `stored` is the same
+   * without what is hidden, in the references it is stored with.
+   */
+  function projected(row: InvestigationRow, whole: Documents, mappingHash: string, restricted: RestrictedView | undefined) {
+    const { sourceId } = row;
+    // what the person does not see is taken out before anything of the documents is read, converted or checked against the mapping
+    const stored = { layout: restricted?.layout(whole.layout) ?? whole.layout, queryContext: restricted?.queryContext(whole.queryContext) ?? whole.queryContext };
+    const layout = deps.references.layout(sourceId, stored.layout);
+    let queryContext = deps.references.queryContext(sourceId, stored.queryContext);
+    const source = sourceStateOf(deps.mapping, row) === 'available' ? (restricted?.source ?? deps.mapping.sources.find((candidate) => candidate.id === sourceId)) : undefined;
+    // the check compares the mapping only: nothing is read from the source, and a source that was removed or re-pointed is not judged here
+    let mappingChange: MappingChange | undefined;
+    if (source !== undefined) {
+      const reviewed = reviewedFilters(source, mappingHash !== source.configHash, stored.queryContext.filters, queryContext);
+      queryContext = reviewed.queryContext;
+      mappingChange = reviewed.mappingChange;
+    }
+    return { stored, documents: { layout, queryContext }, source, mappingChange };
+  }
+
+  /** The entity the investigation started from, as a read names it, where the person may see its type. */
+  function startOf({ sourceId, startingEntityType: type, startingStableId: stored }: InvestigationRow, restricted: RestrictedView | undefined) {
+    return type === null || stored === null || restricted?.seesEntityType(type) === false ? null : { entityType: type, stableId: deps.references.entityId(sourceId, type, stored) };
   }
 
   /**
    * Gathers everything an answer with a stored investigation's documents needs, every read of the source included, so that a caller that writes can do so after it. What it gives back builds the answer from
    * that, for the row as it is then.
    */
-  async function prepared(stored: StoredInvestigation, principal: Principal, asked?: Restricted): Promise<(row: InvestigationRow) => InvestigationResponse> {
-    const sourceId = stored.investigation.sourceId;
+  async function prepared(stored: StoredInvestigation, principal: Principal, mark: AccessMark | undefined, asked?: Restricted): Promise<(row: InvestigationRow) => InvestigationResponse> {
+    const { sourceId, id } = stored.investigation;
     const restricted = asked === undefined ? undefined : restrictedViewFor(deps.mapping, sourceId, asked.restriction);
-    const wholeLayout = layoutDocumentSchema.parse(stored.draft.layout);
-    const wholeContext = queryContextDocumentSchema.parse(stored.draft.queryContext);
-    // what the person does not see is taken out before anything of the documents is read, converted or checked against the mapping
-    const storedLayout = restricted?.layout(wholeLayout) ?? wholeLayout;
-    const storedContext = restricted?.queryContext(wholeContext) ?? wholeContext;
-    let layout = deps.references.layout(sourceId, storedLayout);
-    let queryContext = deps.references.queryContext(sourceId, storedContext);
-    const available = sourceStateOf(deps.mapping, stored.investigation) === 'available';
-    const source = available ? (restricted?.source ?? deps.mapping.sources.find((candidate) => candidate.id === sourceId)) : undefined;
-    // the check compares the mapping only: nothing is read from the source, and a source that was removed or re-pointed is not judged here
-    let mappingChange: MappingChange | undefined;
-    if (source !== undefined) {
-      const reviewed = reviewedFilters(source, stored.draft.mappingHash !== source.configHash, storedContext.filters, queryContext);
-      queryContext = reviewed.queryContext;
-      mappingChange = reviewed.mappingChange;
-    }
+    const whole = documentsOf(stored.draft);
+    const { documents, source, mappingChange } = projected(stored.investigation, whole, stored.draft.mappingHash, restricted);
     let seen: StillSeen | undefined;
+    let answered = documents;
     if (asked !== undefined) {
-      const { startingEntityType: type, startingStableId } = stored.investigation;
-      const seesStart = type !== null && startingStableId !== null && restricted?.seesEntityType(type) !== false;
-      const start = seesStart ? { entityType: type, stableId: deps.references.entityId(sourceId, type, startingStableId) } : null;
-      seen = available ? await deps.visible({ ...asked, principal, sourceId, start, layout, queryContext }) : 'withheld';
-      ({ layout, queryContext } = onlySeen({ layout, queryContext }, seen));
-      if (seen === 'withheld') mappingChange = undefined;
+      const available = sourceStateOf(deps.mapping, stored.investigation) === 'available';
+      const [first = 'withheld'] = available ? await deps.visible({ ...asked, principal, sourceId, sets: [{ start: startOf(stored.investigation, restricted), ...documents }] }) : [];
+      seen = first;
+      answered = onlySeen(documents, first);
     }
-    const unmapped = source === undefined ? undefined : unmappedItemsOf(source, layout, queryContext);
+    const unmapped = source === undefined ? undefined : unmappedItemsOf(source, answered.layout, answered.queryContext);
+    const change = seen === 'withheld' ? undefined : mappingChange;
+    const basis = mark === undefined ? undefined : deps.basis({ mark, investigationId: id, stored: whole, answered });
     return (row) =>
       investigationResponseSchema.parse({
         investigation: shown(deps.mapping, deps.references, row, restricted, seen),
-        draft: { version: stored.draft.version, layout, queryContext, notes: stored.draft.notes, basedOnViewId: stored.draft.basedOnViewId },
+        draft: { version: stored.draft.version, ...answered, notes: stored.draft.notes, basedOnViewId: stored.draft.basedOnViewId },
         save: stored.savedAt === null ? { state: 'unsaved', savedAt: null } : { state: 'saved', savedAt: stored.savedAt },
         ...(unmapped === undefined ? {} : { unmapped }),
-        ...(mappingChange === undefined ? {} : { mappingChange }),
+        ...(change === undefined ? {} : { mappingChange: change }),
+        ...(basis === undefined ? {} : { basis }),
       });
   }
 
-  async function readStored(id: string, principal: Principal, asked?: Restricted): Promise<InvestigationResponse> {
+  async function readStored(id: string, principal: Principal, mark: AccessMark | undefined, asked?: Restricted): Promise<InvestigationResponse> {
     const stored = await deps.store.readInvestigation(id, principal.id);
     if (stored === undefined) throw new AppError('NOT_FOUND');
-    return (await prepared(stored, principal, asked))(stored.investigation);
+    return (await prepared(stored, principal, mark, asked))(stored.investigation);
+  }
+
+  /** `seen`, which judges references as the API returns them, asked with references as they are stored. */
+  function storedSeen(sourceId: string, seen: Exclude<StillSeen, 'withheld'>): StillSeen {
+    const ref = (node: { readonly t: string; readonly id: string }) => ({ t: node.t, id: deps.references.entityId(sourceId, node.t, node.id) });
+    return {
+      entity: (type, id) => seen.entity(type, deps.references.entityId(sourceId, type, id)),
+      edge: (edge) => seen.edge({ ...edge, from: ref(edge.from), to: ref(edge.to), ...(edge.id === undefined ? {} : { id: decodeStored(edge.id) }) }),
+    };
+  }
+
+  /**
+   * What a signed-in person's save stores, and the basis that follows it; `CONFLICT` where the draft they saved from would now be read as something else. For a person something is hidden from, what they
+   * were not shown is kept beside what they sent. Every read of the source is made here, before the write, as one request.
+   */
+  async function heldSave(save: { readonly stored: StoredInvestigation; readonly sent: Documents; readonly mappingHash: string; readonly principal: Principal; readonly mark: AccessMark; readonly asked: Restricted | undefined; readonly basis: string }) {
+    const { stored, sent, mappingHash, principal, mark, asked } = save;
+    const row = stored.investigation;
+    const restricted = asked === undefined ? undefined : restrictedViewFor(deps.mapping, row.sourceId, asked.restriction);
+    const whole = documentsOf(stored.draft);
+    const before = projected(row, whole, stored.draft.mappingHash, restricted);
+    let seen: readonly StillSeen[] | undefined;
+    if (asked !== undefined) {
+      const start = startOf(row, restricted);
+      const sets = [before.documents, projected(row, sent, mappingHash, restricted).documents].map((documents) => ({ start, ...documents }));
+      seen = await deps.visible({ ...asked, principal, sourceId: row.sourceId, sets });
+    }
+    const [seenBefore = 'withheld', seenSent = 'withheld'] = seen ?? [];
+    const answeredBefore = seen === undefined ? before.documents : onlySeen(before.documents, seenBefore);
+    if (deps.basis({ mark, investigationId: row.id, stored: whole, answered: answeredBefore }) !== save.basis) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+    let documents = sent;
+    if (seen !== undefined) {
+      const shownStored = onlySeen(before.stored, seenBefore === 'withheld' ? seenBefore : storedSeen(row.sourceId, seenBefore));
+      documents = keepLeftOut(whole, shownStored, sent, (filters) => deps.references.keptFilters(row.sourceId, filters));
+    }
+    let answered = projected(row, documents, mappingHash, restricted).documents;
+    // what is kept of the stored draft was asked about above, and counts against the limits as the next read will count it
+    if (seen !== undefined) answered = onlySeen(answered, canBeSeen(row.sourceId, { start: startOf(row, restricted), ...answered }) ? seenSent : 'withheld');
+    return { documents, basis: deps.basis({ mark, investigationId: row.id, stored: documents, answered }) };
   }
 
   /** The source of the caller's investigation, a deleted one too, once the person's grant on it is asked for; `NOT_FOUND` for one that is not theirs, before the grant is asked. */
@@ -409,7 +476,10 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     },
     async saveDraft({ traceId, id, principal, expectedVersion, draft }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
-      await requireOwnGrant(id, principal, traceId);
+      const held = await requireOwnGrant(id, principal, traceId);
+      const { mark } = held;
+      // a signed-in person says which read of the draft the save was made from
+      if (mark !== undefined && draft.basis === undefined) throw new AppError('INVALID_REQUEST');
       const stored = await deps.store.readInvestigation(id, principal.id);
       if (stored === undefined) throw new AppError('NOT_FOUND');
       const readOnly = readOnlyStatusOf(stored.investigation.status);
@@ -419,8 +489,18 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (source === undefined) throw sourceChangedError('removed');
       const state = sourceStateOf(deps.mapping, stored.investigation);
       if (state !== 'available') throw sourceChangedError(state);
-      const documents = { layout: deps.references.storedLayout(sourceId, draft.layout), queryContext: deps.references.storedQueryContext(sourceId, draft.queryContext) };
-      if ([documents.layout, documents.queryContext].some((document) => Buffer.byteLength(JSON.stringify(document)) > MAX_DRAFT_DOCUMENT_BYTES)) throw new AppError('INVALID_REQUEST');
+      const refuseOversize = (checked: Documents): void => {
+        if ([checked.layout, checked.queryContext].some((document) => Buffer.byteLength(JSON.stringify(document)) > MAX_DRAFT_DOCUMENT_BYTES)) throw new AppError('INVALID_REQUEST');
+      };
+      let documents: Documents = { layout: deps.references.storedLayout(sourceId, draft.layout), queryContext: deps.references.storedQueryContext(sourceId, draft.queryContext) };
+      refuseOversize(documents);
+      let basis: string | undefined;
+      if (mark !== undefined && draft.basis !== undefined) {
+        // the version is judged first, so that a stale save reads nothing
+        if (stored.draft.version !== expectedVersion) throw new AppError('CONFLICTED_VIEW_VERSION');
+        ({ documents, basis } = await heldSave({ stored, sent: documents, mappingHash: source.configHash, principal, mark, asked: restrictedBy(held, traceId), basis: draft.basis }));
+        refuseOversize(documents);
+      }
       const result = await deps.store.saveDraft({
         investigationId: id,
         ownerId: principal.id,
@@ -436,7 +516,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
       if (result.outcome === 'conflict') throw new AppError('CONFLICTED_VIEW_VERSION');
-      return { version: result.version, save: result.save, notes: draft.notes };
+      return { version: result.version, save: result.save, notes: draft.notes, ...(basis === undefined ? {} : { basis }) };
     },
     async appendAiNotes({ traceId, id, principal, expectedVersion, entry, maxRefs }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
@@ -530,11 +610,11 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     async read({ traceId, id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
       const held = await requireOwnGrant(id, principal, traceId);
-      return { ...(await readStored(id, principal, restrictedBy(held, traceId))), ...markFields(held.mark) };
+      return { ...(await readStored(id, principal, held.mark, restrictedBy(held, traceId))), ...markFields(held.mark) };
     },
     async stored({ id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
-      return readStored(id, principal);
+      return readStored(id, principal, undefined);
     },
     async delete({ traceId, id, principal, expectedVersion }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
@@ -559,7 +639,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (asked !== undefined) {
         const deleted = await deps.store.readDeletedInvestigation(id, principal.id);
         if (deleted === undefined) throw new AppError('NOT_FOUND');
-        answer = await prepared(deleted, principal, asked);
+        answer = await prepared(deleted, principal, held.mark, asked);
       }
       const result = await deps.store.restoreInvestigation({
         investigationId: id,
@@ -569,7 +649,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
-      return { ...(answer === undefined ? await readStored(id, principal) : answer(result.row)), ...markFields(held.mark) };
+      return { ...(answer === undefined ? await readStored(id, principal, held.mark) : answer(result.row)), ...markFields(held.mark) };
     },
   };
 }

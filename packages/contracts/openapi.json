@@ -32797,6 +32797,10 @@
                 "type": "null"
               }
             ]
+          },
+          "basis": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
           }
         },
         "required": [
@@ -32864,6 +32868,10 @@
                 "type": "null"
               }
             ]
+          },
+          "basis": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
           }
         },
         "required": [
@@ -42624,6 +42632,10 @@
           },
           "reusable": {
             "type": "boolean"
+          },
+          "basis": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
           }
         },
         "required": [
@@ -43054,6 +43066,10 @@
               },
               "reusable": {
                 "type": "boolean"
+              },
+              "basis": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
               }
             },
             "required": [
@@ -43214,6 +43230,10 @@
               },
               "reusable": {
                 "type": "boolean"
+              },
+              "basis": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
               }
             },
             "required": [
@@ -46221,6 +46241,10 @@
           },
           "reusable": {
             "type": "boolean"
+          },
+          "basis": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
           }
         },
         "required": [
