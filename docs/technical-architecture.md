@@ -733,7 +733,7 @@ The model never writes Cypher, and no request carries query text.
 
 ### Template catalog
 
-The default catalog has 37 templates (`defaultCatalogTemplates()`, `services/api/src/gate/default-catalog.ts`): 27 with `scope: 'user'` and 10 with `scope: 'system'`. No template is edition-gated. Each template has a version, recorded in audit events and bound into cursors. Parameters below are the request side; the gate adds `limit`, `cursor` and the count cap. No route builds its own query: every user read below is one of these templates.
+The default catalog has 38 templates (`defaultCatalogTemplates()`, `services/api/src/gate/default-catalog.ts`): 28 with `scope: 'user'` and 10 with `scope: 'system'`. No template is edition-gated. Each template has a version, recorded in audit events and bound into cursors. Parameters below are the request side; the gate adds `limit`, `cursor` and the count cap. No route builds its own query: every user read below is one of these templates.
 
 **User scope.**
 
