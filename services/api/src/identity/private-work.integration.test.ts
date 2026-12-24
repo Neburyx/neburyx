@@ -21,6 +21,7 @@ import {
 import { contentHashOf } from '@neburyx/ee-ask';
 import type { LightMyRequestResponse } from 'fastify';
 import { describe, expect, it } from 'vitest';
+import { registeredRoutesOf } from '../app.js';
 import { BY_ID, UNKNOWN, type Call, type Work } from '../testing/foreign-calls.js';
 import { MODES, useInstallations, type Installation, type Session } from '../testing/installation.js';
 
@@ -257,5 +258,140 @@ describe.each(MODES)('the private work of two people signed in, in %s mode', (mo
       expect(answerOf(await installation.call(other.session, sent)), sent.method).toMatchObject({ status: 403, error: { code: 'ACCESS_DENIED' } });
     }
     expect(await original()).toEqual(before);
+  });
+});
+
+/** The routes under an investigation that the calls above do not make, each naming it in its path or its body. */
+const ADMINISTRATOR_EXTRA: readonly (readonly [string, CallOn])[] = [
+  ['its AI notes', (work, id) => ({ method: 'GET', url: `/v1/investigations/${id(work.investigationId)}/draft/ai-notes?mask=true` })],
+  ['a write of AI notes', (work, id) => ({ method: 'POST', url: `/v1/investigations/${id(work.investigationId)}/draft/ai-notes`, payload: { summaryToken: 'x', version: work.draft.version } })],
+  ['a screening', (work, id) => ({ method: 'GET', url: `/v1/investigations/${id(work.investigationId)}/screenings/${randomUUID()}` })],
+  ['a case summary', (work, id) => ({ method: 'POST', url: '/v1/summary', payload: { investigationId: id(work.investigationId), sourceId: 'demo', entities: [ANCHOR], edges: [], aggregates: [], derived: [] }, headers: { 'idempotency-key': `key-${randomUUID()}` } })],
+  ['an assistant turn', (work, id) => ({ method: 'POST', url: '/v1/assistant/turns', payload: { sourceId: 'demo', investigationId: id(work.investigationId), message: 'hello', viewElementKeys: [] } })],
+  ['a lookup of chats', (work, id) => ({ method: 'POST', url: '/v1/assistant/threads/lookup', payload: { investigationIds: [id(work.investigationId)] } })],
+  ['its chat', (work, id) => ({ method: 'GET', url: `/v1/assistant/investigations/${id(work.investigationId)}/thread` })],
+  ['a clearing of its chat', (work, id) => ({ method: 'POST', url: `/v1/assistant/investigations/${id(work.investigationId)}/thread/clear`, payload: {} })],
+  ['an agent run', (work, id) => ({ method: 'POST', url: `/v1/agent/investigations/${id(work.investigationId)}/runs`, payload: { sourceId: 'demo', selection: [entityViewKey(ANCHOR)] }, headers: { 'idempotency-key': `key-${randomUUID()}` } })],
+  ['a run', (work, id) => ({ method: 'GET', url: `/v1/agent/investigations/${id(work.investigationId)}/runs/${id(work.runId)}` })],
+  ['a run result', (work, id) => ({ method: 'GET', url: `/v1/agent/investigations/${id(work.investigationId)}/runs/${id(work.runId)}/result` })],
+  ['a run wait', (work, id) => ({ method: 'GET', url: `/v1/agent/investigations/${id(work.investigationId)}/runs/${id(work.runId)}/continuation` })],
+  ['a run continuation', (work, id) => ({ method: 'POST', url: `/v1/agent/investigations/${id(work.investigationId)}/runs/${id(work.runId)}/continuation`, payload: { waitId: randomUUID(), decision: 'decline' } })],
+  ['a run cancel', (work, id) => ({ method: 'POST', url: `/v1/agent/investigations/${id(work.investigationId)}/runs/${id(work.runId)}/cancel`, payload: {} })],
+  ['a lookup outside', (work, id) => ({ method: 'POST', url: '/v1/lookup/prepare', payload: { investigationId: id(work.investigationId), destinationId: 'x', ref: { entityType: 'widget', stableId: 'W-1' } } })],
+];
+
+const NO_ID = 'takes no investigation or child ID';
+/** Every route with no call above, with why it needs none. */
+const ROUTES_WITHOUT_A_CALL: Readonly<Record<string, string>> = {
+  'GET /v1/investigations/:id/oversight': 'the read-only open an Administrator has: proved by the oversight-open suites',
+  'POST /v1/investigations': 'starts one of the caller\'s own: takes no investigation or child ID',
+  'POST /v1/lookup/send': 'takes an approval the prepare route issued, refused for another person (lookup send tests)',
+  'POST /v1/lookup/deny': 'takes an approval the prepare route issued, refused for another person (lookup send tests)',
+  'GET /v1/investigations': 'the caller\'s own list: proved below',
+  'GET /v1/views': 'the caller\'s own list: proved below',
+  'GET /v1/assistant/threads': 'the caller\'s own list: proved below',
+  'GET /v1/evidence-packs': 'the caller\'s own list: proved below',
+  'GET /healthz': NO_ID,
+  'GET /readyz': NO_ID,
+  'GET /v1/auth/sign-in': NO_ID,
+  'GET /v1/me': NO_ID,
+  'GET /v1/me/preferences': NO_ID,
+  'PUT /v1/me/preferences': NO_ID,
+  'POST /v1/me/password': NO_ID,
+  'GET /v1/ai/status': NO_ID,
+  'GET /v1/evidence-packs/status': NO_ID,
+  'POST /v1/auth/logout': NO_ID,
+  'POST /v1/auth/local/links/redeem': NO_ID,
+  'POST /v1/auth/local/login': NO_ID,
+  'POST /v1/auth/local/mfa': NO_ID,
+  'POST /v1/auth/links/verify': NO_ID,
+  'GET /v1/sources': NO_ID,
+  'GET /v1/sources/:id/profile': NO_ID,
+  'POST /v1/sources/:id/test': NO_ID,
+  'GET /v1/entities/:sourceId/:entityType/:stableId': NO_ID,
+  'POST /v1/entities/lookup': NO_ID,
+  'GET /v1/edges/:ref': NO_ID,
+  'GET /v1/source-links/:ref': NO_ID,
+  'POST /v1/search/entities': NO_ID,
+  'POST /v1/search/entities/more': NO_ID,
+  'POST /v1/graph/preview-expansion': NO_ID,
+  'POST /v1/graph/derived-neighbors': NO_ID,
+  'POST /v1/graph/paths': NO_ID,
+  'POST /v1/graph/read-refs': NO_ID,
+  'POST /v1/graph/coverage': NO_ID,
+  'POST /v1/graph/expand': NO_ID,
+  'GET /v1/templates': NO_ID,
+  'POST /v1/templates/:id/run': NO_ID,
+  'POST /v1/patterns/run': NO_ID,
+  'POST /v1/patterns/validate': NO_ID,
+  'POST /v1/patterns/preview': NO_ID,
+  'GET /v1/patterns': NO_ID,
+  'POST /v1/patterns': NO_ID,
+  'POST /v1/ask': NO_ID,
+  'POST /v1/ask/continue': NO_ID,
+  'GET /v1/lookup/destinations': NO_ID,
+  'GET /v1/watchlists': NO_ID,
+  'GET /v1/agent/plan': NO_ID,
+};
+
+/** The registered routes that have neither a call of their own nor a reason, and the reasons left for a route that is not registered. */
+function unregistered(routes: readonly string[], calls: readonly Call[], reasons: Readonly<Record<string, string>>): { readonly routes: readonly string[]; readonly reasons: readonly string[] } {
+  const called = (route: string): boolean => {
+    const [method = '', url = ''] = route.split(' ');
+    const pattern = new RegExp(`^${url.replace(/:[A-Za-z]+/g, '[^/]+')}$`);
+    return calls.some((call) => call.method === method && pattern.test(call.url.split('?')[0] ?? ''));
+  };
+  return { routes: routes.filter((route) => !called(route) && reasons[route] === undefined), reasons: Object.keys(reasons).filter((route) => !routes.includes(route)) };
+}
+
+const plainOf = (response: LightMyRequestResponse) => ({ status: response.statusCode, body: response.body.replace(/"traceId":"[^"]*"/g, '"traceId":"-"') });
+
+async function ownerAndAdministrator() {
+  const installation = await install('user_based');
+  const owner = await installation.signIn(installation.people.first);
+  const administrator = await installation.signIn(installation.people.second);
+  await installation.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [administrator.userId]);
+  const theirs = await madeBy(installation, owner, 'A ring of one');
+  return { installation, owner, administrator, theirs };
+}
+
+describe('an Administrator and another person\'s investigation', () => {
+  it('reaches nothing of it by any other route: each answers as for an ID that does not exist, with nothing read or changed', async () => {
+    const { installation, administrator, theirs } = await ownerAndAdministrator();
+    const before = { rows: await workRows(installation), files: installation.files(), reads: installation.executor.calls.length };
+    const same = (real: string) => real;
+    for (const [name, callOf] of [...CALLS, ...ADMINISTRATOR_EXTRA]) {
+      const work = targetOf(name, theirs);
+      const foreign = plainOf(await installation.call(administrator, callOf(work, same)));
+      const missing = plainOf(await installation.call(administrator, callOf(work, () => UNKNOWN)));
+      expect({ name, ...foreign }).toEqual({ name, ...missing });
+      if (CALLS.some(([label]) => label === name)) expect({ name, status: foreign.status }).toEqual({ name, status: 404 });
+    }
+    expect(await workRows(installation)).toBe(before.rows);
+    expect(installation.files()).toEqual(before.files);
+    expect(installation.executor.calls.length).toBe(before.reads);
+  });
+
+  it('has a call or a reason for every route of the application', async () => {
+    const { installation, theirs } = await ownerAndAdministrator();
+    const routes = registeredRoutesOf(installation.app).filter((route) => route.method !== 'HEAD').map((route) => `${route.method} ${route.url}`);
+    const calls = [...CALLS, ...ADMINISTRATOR_EXTRA].map(([name, callOf]) => callOf(targetOf(name, theirs), (real) => real));
+    expect(unregistered(routes, calls, ROUTES_WITHOUT_A_CALL)).toEqual({ routes: [], reasons: [] });
+    expect(unregistered([...routes, 'GET /v1/investigations/:id/made-up'], calls, ROUTES_WITHOUT_A_CALL).routes).toEqual(['GET /v1/investigations/:id/made-up']);
+  });
+
+  it('is never in a list of the Administrator\'s own: views, chats, packs or investigations', async () => {
+    const { installation, owner, administrator, theirs } = await ownerAndAdministrator();
+    const thread = randomUUID();
+    await installation.sql('INSERT INTO assistant_threads (id, investigation_id, user_id, created_at, last_turn_at) VALUES ($1, $2, $3, now(), now())', [thread, theirs.investigationId, owner.userId]);
+    const listOf = async (session: Session, url: string) => (await succeeds(installation, session, { method: 'GET', url })).body;
+    const ids = [theirs.investigationId, theirs.viewId, theirs.packId, theirs.patternId, thread];
+    for (const url of ['/v1/investigations', '/v1/views', '/v1/assistant/threads', '/v1/evidence-packs', '/v1/patterns?sourceId=demo']) {
+      const answered = await listOf(administrator, url);
+      expect(ids.filter((id) => answered.includes(id)), url).toEqual([]);
+    }
+    for (const [url, id] of [['/v1/investigations', theirs.investigationId], ['/v1/views', theirs.viewId], ['/v1/assistant/threads', theirs.investigationId], ['/v1/evidence-packs', theirs.packId]] as const) {
+      expect(await listOf(owner, url), url).toContain(id);
+    }
   });
 });
