@@ -1,0 +1,180 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { AGENT_ENABLED_VARIABLE, type ExtensionCommand } from '@neburyx/contracts';
+import { createEnterpriseExtension } from '@neburyx/ee-ask';
+import { createIdentityExtension as createSignInExtension } from '@neburyx/ee-auth';
+import { createEvidenceExtension } from '@neburyx/ee-evidence';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildApp, registeredRoutesOf, type AppOptions } from '../app.js';
+import { COMMANDS } from '../commands.js';
+import { createExportFileStore } from '../exports/store.js';
+import { createLogger } from '../logger.js';
+import { parseMapping } from '../mapping/load.js';
+import type { RegisteredRoute } from '../permissions.js';
+import { composeProfileExtensions } from '../profile/compose.js';
+import { appOf, boot, PROVIDER, removeAgentBootFolders, withSource } from '../testing/agent-boot.js';
+import { memoryAppStore } from '../testing/app-store.js';
+import { makeAskFolder } from '../testing/ask-folder.js';
+import { createIdentityExtension } from '../testing/identity-build.js';
+import { baseSource, fileOf } from '../testing/mapping.js';
+import { SSO_SECRET_ENV } from '../testing/sign-in-mapping.js';
+import { testSourceGate } from '../testing/source-gate.js';
+import { makeWebRoot } from '../testing/web-root.js';
+import { PERSISTED_PAYLOADS, type PersistedPayload } from './persisted-payloads.js';
+import { COMMAND_RULES, ROUTE_RULES, type AuditRule } from './route-rules.js';
+
+type Rules = Readonly<Record<string, AuditRule>>;
+
+const webRoot = makeWebRoot();
+const exportDirectory = mkdtempSync(join(tmpdir(), 'nbx-route-rules-'));
+const mapping = parseMapping(fileOf(baseSource({ id: 'demo' })), 'neburyx.yaml');
+const guide = readFileSync(new URL('../../../../docs/audit-events.md', import.meta.url), 'utf8');
+const listed = new Set([...guide.matchAll(/^\|\s*`([^`]+)`\s*\|\s*[a-z]+\s*\|\s*(queued|durable|privileged)\s*\|/gm)].map((row) => `${row[1]} ${row[2]}`));
+
+const keyOf = ({ method, url }: RegisteredRoute): string => `${method} ${url}`;
+
+function routesWithoutRule(routes: readonly RegisteredRoute[], rules: Rules): string[] {
+  const gets = new Set(routes.filter((route) => route.method === 'GET').map((route) => route.url));
+  const keys = routes.filter((route) => !(route.method === 'HEAD' && gets.has(route.url))).map(keyOf);
+  return [...new Set(keys)].filter((key) => rules[key] === undefined);
+}
+
+const rulesWithout = (names: readonly string[], rules: Rules): string[] => Object.keys(rules).filter((name) => !names.includes(name));
+const namesWithoutRule = (names: readonly string[], rules: Rules): string[] => names.filter((name) => rules[name] === undefined);
+const routeOf = (entry: PersistedPayload): string => entry.route.replace(/\{([A-Za-z]+)\}/g, ':$1');
+
+function faultOf(name: string, rule: AuditRule, payloads: readonly PersistedPayload[]): string | undefined {
+  if ('events' in rule) return rule.events.length === 0 ? 'names no event' : undefined;
+  const unexplained = rule.releases === 'source' ? 'releases source data with no event and no reason' : 'has no event and no reason';
+  if ('none' in rule) {
+    if (payloads.some((entry) => routeOf(entry) === name)) return 'writes a reason of its own for a stored answer';
+    return rule.none.trim() === '' ? unexplained : undefined;
+  }
+  const entry = payloads.find((candidate) => candidate.id === rule.storedAnswer);
+  if (entry === undefined || routeOf(entry) !== name) return 'names a stored answer of another route';
+  if (entry.disposition !== 'exempt') return 'names a stored answer that is recorded, so the row names its event';
+  return entry.reason.trim() === '' ? unexplained : undefined;
+}
+
+const faultsOf = (rules: Rules, payloads: readonly PersistedPayload[] = PERSISTED_PAYLOADS): string[] =>
+  Object.entries(rules).flatMap(([name, rule]) => {
+    const fault = faultOf(name, rule, payloads);
+    return fault === undefined ? [] : [`${name}: ${fault}`];
+  });
+
+const unlistedEventsOf = (rules: Rules): string[] =>
+  Object.entries(rules).flatMap(([name, rule]) => ('events' in rule ? rule.events.filter((event) => !listed.has(`${event.name} ${event.path}`)).map((event) => `${name}: ${event.name} ${event.path}`) : []));
+
+/** The words of each command: the built-in ones, each command of the extensions and each account command under `admin`. */
+function commandNamesOf(builtIn: readonly string[], commands: readonly ExtensionCommand[]): string[] {
+  return [
+    ...builtIn.flatMap((word) => (word === 'source' ? ['source rebind'] : word === 'test-source' ? [word, `${word} --write-probe`] : [word])),
+    ...commands.flatMap((command) => (command.name === 'admin' ? command.usage.split('\n').map((line) => line.split(' ').slice(0, 2).join(' ')) : [command.name])),
+  ];
+}
+
+const extensionCommands = composeProfileExtensions([createIdentityExtension(), createEvidenceExtension(), createEnterpriseExtension()]).commands ?? [];
+const commandNames = commandNamesOf(COMMANDS, extensionCommands);
+
+let routes: RegisteredRoute[] = [];
+
+const appWith = (more: Partial<AppOptions>) =>
+  buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: testSourceGate(mapping).gate, exportFiles: createExportFileStore(exportDirectory), extension: createEvidenceExtension(), previewOn: true, ...more });
+
+const sso = { issuer: 'https://id.example.test', clientId: 'neburyx', clientSecretEnv: 'OIDC_CLIENT_SECRET' };
+
+/** The application as a sign-in mode builds it: the routes of the mode are added when the sign-in code is configured. */
+async function signInAppOf(mode: 'sso' | 'user_based') {
+  const identity = createSignInExtension();
+  const publicOrigin = 'http://localhost:8080';
+  const signIn = mode === 'sso' ? { mode, sso, publicOrigin } : { mode, publicOrigin, totpKeyEnv: 'TOTP_KEY' };
+  expect(await identity.configure?.({}, { ...SSO_SECRET_ENV, TOTP_KEY: Buffer.alloc(32).toString('base64') }, { sourceIds: [], signIn })).toMatchObject({ ok: true });
+  return appWith({ identity, mapping: { ...mapping, auth: mode === 'sso' ? { mode, sso } : { mode } } });
+}
+
+beforeAll(async () => {
+  const apps = [
+    await appWith({}),
+    await signInAppOf('sso'),
+    await signInAppOf('user_based'),
+    appOf(await boot({ ...PROVIDER, [AGENT_ENABLED_VARIABLE]: 'on', NEBURYX_CONFIG: withSource, NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo']) }, { appStore: memoryAppStore() })),
+  ];
+  routes = apps.flatMap((app) => registeredRoutesOf(app));
+  await Promise.all(apps.map((app) => app.close()));
+}, 60_000);
+
+afterAll(() => {
+  rmSync(webRoot, { recursive: true, force: true });
+  rmSync(exportDirectory, { recursive: true, force: true });
+  removeAgentBootFolders();
+});
+
+describe('the written audit rule of each route', () => {
+  it('has a row for every registered route, a HEAD following its GET', () => {
+    expect(routes.map(keyOf)).toEqual(expect.arrayContaining(['GET /v1/auth/oidc/callback', 'POST /v1/auth/local/login', 'POST /v1/assistant/turns', 'GET /v1/evidence-packs/:id', 'HEAD /v1/patterns']));
+    expect(routesWithoutRule(routes, ROUTE_RULES)).toEqual([]);
+  });
+
+  it('has no row for a route that is not registered', () => {
+    expect(rulesWithout(routes.map(keyOf), ROUTE_RULES)).toEqual([]);
+  });
+
+  it('says for every row what it records or why it records nothing', () => {
+    expect(faultsOf(ROUTE_RULES)).toEqual([]);
+    expect(faultsOf(COMMAND_RULES, [])).toEqual([]);
+  });
+
+  it('records nothing for the person’s own facts and settings and for the mapping of a source, and says why', () => {
+    for (const name of ['GET /v1/me', 'GET /v1/me/preferences', 'GET /v1/sources/:id/profile']) expect(ROUTE_RULES[name], name).toHaveProperty('none');
+  });
+
+  it('names a route added without a row, a HEAD with no GET among them', () => {
+    expect(routesWithoutRule([...routes, { method: 'POST', url: '/v1/new-route', permission: 'principal' }, { method: 'HEAD', url: '/v1/new-head', permission: 'principal' }], ROUTE_RULES)).toEqual(['POST /v1/new-route', 'HEAD /v1/new-head']);
+  });
+
+  it('names a row whose route is gone', () => {
+    expect(rulesWithout(routes.map(keyOf), { ...ROUTE_RULES, 'GET /v1/gone': { releases: 'nothing', none: 'gone' } })).toEqual(['GET /v1/gone']);
+  });
+
+  it('names a row that records nothing and gives no reason, and one that releases source data that way', () => {
+    expect(faultsOf({ 'GET /v1/a': { releases: 'application', none: ' ' }, 'GET /v1/b': { releases: 'source', none: '' }, 'GET /v1/c': { releases: 'source', events: [] } })).toEqual([
+      'GET /v1/a: has no event and no reason',
+      'GET /v1/b: releases source data with no event and no reason',
+      'GET /v1/c: names no event',
+    ]);
+  });
+
+  it('takes the reason of a stored answer from the list, and asks for an event once the list records it', () => {
+    expect(faultsOf({ 'GET /v1/sources': { releases: 'source', none: 'a second reason' }, 'GET /v1/other': { releases: 'source', storedAnswer: 'sources.stored-check' } })).toEqual([
+      'GET /v1/sources: writes a reason of its own for a stored answer',
+      'GET /v1/other: names a stored answer of another route',
+    ]);
+    const recorded = PERSISTED_PAYLOADS.map((entry) => ({ ...entry, disposition: 'delivery-event' as const }));
+    expect(faultsOf(ROUTE_RULES, recorded).map((fault) => fault.split(': ')[0])).toEqual(['GET /v1/sources', 'GET /v1/investigations', 'GET /v1/investigations/:id', 'GET /v1/exports/:id']);
+  });
+});
+
+describe('the written audit rule of each command', () => {
+  it('has a row for every command, and no row for another', () => {
+    expect(commandNames).toEqual(expect.arrayContaining(['api', 'source rebind', 'test-source --write-probe', 'admin break-glass', 'grant', 'verify-audit', 'verify-pack']));
+    expect(namesWithoutRule(commandNames, COMMAND_RULES)).toEqual([]);
+    expect(rulesWithout(commandNames, COMMAND_RULES)).toEqual([]);
+  });
+
+  it('names a command added without a row, built in or from an extension', () => {
+    const added: ExtensionCommand = { name: 'new-extension-command', usage: 'new-extension-command', run: async () => 0 };
+    expect(namesWithoutRule(commandNamesOf([...COMMANDS, 'new-command'], [...extensionCommands, added]), COMMAND_RULES)).toEqual(['new-command', 'new-extension-command']);
+  });
+});
+
+describe('the events the rules name', () => {
+  it('are each listed by the audit guide on the same path', () => {
+    expect(unlistedEventsOf(ROUTE_RULES)).toEqual([]);
+    expect(unlistedEventsOf(COMMAND_RULES)).toEqual([]);
+  });
+
+  it('are named when the guide does not list them, or lists another path', () => {
+    expect(unlistedEventsOf({ 'GET /v1/a': { releases: 'source', events: [{ name: 'entity.unknown', path: 'durable' }, { name: 'entity.load', path: 'queued' }] } })).toEqual(['GET /v1/a: entity.unknown durable', 'GET /v1/a: entity.load queued']);
+  });
+});

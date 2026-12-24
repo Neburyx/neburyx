@@ -11,15 +11,16 @@ export interface PersistedPayload {
   /** What of the source the answer holds, as a person would name it. */
   readonly fields: readonly string[];
   readonly disposition: PersistedPayloadDisposition;
+  /** Why the answer is sent with no event of its own while it is `exempt`. */
+  readonly reason: string;
 }
 
 export const PERSISTED_PAYLOADS: readonly PersistedPayload[] = [
-  { id: 'sources.stored-check', route: 'GET /v1/sources', fields: ['server version', 'privilege verdict', 'degree warnings'], disposition: 'exempt' },
-  // an investigation keeps references to elements and counts of what was loaded, never a property value: what the person may see of the elements is read again through the gate when the draft is opened
-  { id: 'investigations.snapshot', route: 'GET /v1/investigations/{id}', fields: ['references of the stored elements', 'counts of the entities and relationships loaded'], disposition: 'exempt' },
-  { id: 'investigations.list', route: 'GET /v1/investigations', fields: ['counts of the entities and relationships loaded'], disposition: 'exempt' },
-  { id: 'investigations.restore', route: 'POST /v1/investigations/{id}/restore', fields: ['references of the stored elements', 'counts of the entities and relationships loaded'], disposition: 'exempt' },
-  { id: 'exports.metadata', route: 'GET /v1/exports/{id}', fields: ['file name', 'size', 'counts of the entities and relationships it holds', 'masked field count'], disposition: 'exempt' },
+  { id: 'sources.stored-check', route: 'GET /v1/sources', fields: ['server version', 'privilege verdict', 'degree warnings'], disposition: 'exempt', reason: 'the figures were read, and recorded, when the check ran' },
+  { id: 'investigations.snapshot', route: 'GET /v1/investigations/{id}', fields: ['references of the stored elements', 'counts of the entities and relationships loaded'], disposition: 'exempt', reason: 'an investigation keeps references and counts, never a property value: what the person may see of the elements is read again through the gate when the draft is opened' },
+  { id: 'investigations.list', route: 'GET /v1/investigations', fields: ['counts of the entities and relationships loaded'], disposition: 'exempt', reason: 'counts of reads that were recorded when they ran' },
+  { id: 'investigations.restore', route: 'POST /v1/investigations/{id}/restore', fields: ['references of the stored elements', 'counts of the entities and relationships loaded'], disposition: 'exempt', reason: 'references and counts only, as the investigation holds them; the restore writes its own event' },
+  { id: 'exports.metadata', route: 'GET /v1/exports/{id}', fields: ['file name', 'size', 'counts of the entities and relationships it holds', 'masked field count'], disposition: 'exempt', reason: 'nothing of what the file holds; a download is recorded' },
 ];
 
 export function dispositionOf(list: readonly PersistedPayload[], id: PersistedPayload['id']): PersistedPayloadDisposition {

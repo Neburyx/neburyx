@@ -1,0 +1,149 @@
+import type { PersistedPayload } from './persisted-payloads.js';
+
+interface RuleEvent {
+  readonly name: string;
+  /** As the path column of docs/audit-events.md says it. */
+  readonly path: 'durable' | 'privileged' | 'queued';
+}
+
+/**
+ * What a route or a host command hands out, and the record it leaves when it does what it is for: the events, why there is none, or the entry of the
+ * stored-answer list that decides it. The events of refusals are not listed. `note` says when a listed event is not written.
+ */
+export type AuditRule = { readonly releases: 'source' | 'application' | 'nothing'; readonly note?: string } & ({ readonly events: readonly RuleEvent[] } | { readonly none: string } | { readonly storedAnswer: PersistedPayload['id'] });
+
+const durable = (...names: string[]): RuleEvent[] => names.map((name) => ({ name, path: 'durable' }));
+const privileged = (...names: string[]): RuleEvent[] => names.map((name) => ({ name, path: 'privileged' }));
+const queued = (...names: string[]): RuleEvent[] => names.map((name) => ({ name, path: 'queued' }));
+
+const PERSONS_OWN_FACTS = 'the person’s own facts: no source and nobody else’s data';
+const PERSONS_OWN_SETTINGS = 'the person’s own settings';
+const PERSONS_OWN_VIEW = 'the person’s own saved view: no event is written for it';
+const VIEW_LIST = 'a list of saved views: no source is read';
+const PACK_LIST = 'a list of packs by title and case reference: no element of a source; opening a pack is recorded';
+const AVAILABILITY = 'which features are available';
+const NOTHING_READ = 'it answers from the mapping and the definition: no source is read';
+const STORED_CONTENT = 'an answer that reads no reference again is sent with no event';
+
+const AGENT_RUN = '/v1/agent/investigations/:id/runs/:runId';
+
+/** Every registered route. A `HEAD` route follows its `GET` and has no row; the web build's file routes are not API routes and have none either. */
+export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
+  'GET /healthz': { releases: 'nothing', none: 'a probe: no person and no source data' },
+  'GET /readyz': { releases: 'nothing', none: 'a probe: counts of the process, no person and no source data' },
+  'GET /v1/auth/sign-in': { releases: 'application', none: 'how to sign in: nothing of a person or a source' },
+  'POST /v1/auth/local/login': { releases: 'application', none: 'only a challenge: the event of a sign-in is written at the code step' },
+  'POST /v1/auth/local/mfa': { releases: 'application', events: privileged('auth.signin', 'auth.break_glass.signin') },
+  'POST /v1/auth/local/links/redeem': { releases: 'application', events: privileged('user.invite.redeem', 'user.password_reset.redeem', 'user.authenticator_reset.redeem'), note: 'reading what a link is for, and a link that no longer works, write nothing' },
+  'POST /v1/auth/links/verify': { releases: 'application', events: queued('link.verify') },
+  'POST /v1/auth/oidc/login': { releases: 'nothing', none: 'a redirect to the identity provider: the event of a sign-in is written when the person comes back' },
+  'GET /v1/auth/oidc/callback': { releases: 'application', events: [...privileged('auth.signin', 'user.role.changed'), ...queued('team.membership.changed')] },
+  'GET /v1/auth/oidc/logout': { releases: 'nothing', none: 'a redirect after the session ended' },
+  'POST /v1/auth/logout': { releases: 'nothing', events: queued('auth.signout') },
+  'GET /v1/me': { releases: 'application', none: PERSONS_OWN_FACTS },
+  'POST /v1/me/password': { releases: 'nothing', events: privileged('user.password.change') },
+  'GET /v1/me/preferences': { releases: 'application', none: PERSONS_OWN_SETTINGS },
+  'PUT /v1/me/preferences': { releases: 'application', none: PERSONS_OWN_SETTINGS },
+  'GET /v1/ai/status': { releases: 'application', none: AVAILABILITY },
+  'GET /v1/evidence-packs/status': { releases: 'application', none: AVAILABILITY },
+
+  'GET /v1/sources': { releases: 'source', storedAnswer: 'sources.stored-check' },
+  'GET /v1/sources/:id/profile': { releases: 'application', none: 'the mapping of the source: no source is read' },
+  'POST /v1/sources/:id/test': { releases: 'source', events: durable('source.connectivity', 'source.capabilities', 'source.privileges', 'source.schema_tokens', 'source.schema_indexes', 'source.stable_id_duplicates', 'source.degree_probe') },
+  'GET /v1/templates': { releases: 'application', none: 'the built-in templates a source supports: no source is read' },
+  'POST /v1/templates/:id/run': { releases: 'source', events: durable('entity.shared_attribute_count', 'entity.shared_attribute_run', 'entity.linked_entities_count', 'entity.linked_entities_run', 'entity.derived_rule_run', 'request.replay') },
+  'GET /v1/watchlists': { releases: 'application', none: 'the names of the registered watchlists: no source is read' },
+  'GET /v1/entities/:sourceId/:entityType/:stableId': { releases: 'source', events: durable('entity.load') },
+  'POST /v1/entities/lookup': { releases: 'source', events: durable('entity.load') },
+  'GET /v1/edges/:ref': { releases: 'source', events: durable('edge.load', 'edge.aggregate_summary', 'edge.aggregate_sample', 'edge.derived_support') },
+  'GET /v1/source-links/:ref': { releases: 'source', events: durable('source.link') },
+  'POST /v1/search/entities': { releases: 'source', events: durable('entity.search', 'entity.search_facets', 'entity.search_context', 'entity.search_evidence', 'entity.search_related') },
+  'POST /v1/search/entities/more': { releases: 'source', events: durable('entity.search', 'entity.search_context', 'entity.search_evidence', 'entity.search_related') },
+  'POST /v1/graph/expand': { releases: 'source', events: durable('graph.expand') },
+  'POST /v1/graph/preview-expansion': { releases: 'source', events: durable('entity.degree_preview') },
+  'POST /v1/graph/derived-neighbors': { releases: 'source', events: durable('entity.derived_rule_run') },
+  'POST /v1/graph/coverage': { releases: 'source', events: durable('entity.degree_preview') },
+  'POST /v1/graph/paths': { releases: 'source', events: durable('graph.shortest_paths_count', 'graph.shortest_paths_run') },
+  'POST /v1/graph/read-refs': { releases: 'source', events: durable('graph.read_refs') },
+  'GET /v1/lookup/destinations': { releases: 'application', none: 'the destinations the mapping declares: no source is read' },
+  'POST /v1/lookup/prepare': { releases: 'source', events: durable('entity.load') },
+  'POST /v1/lookup/send': { releases: 'source', events: durable('entity.load', 'lookup.send', 'lookup.outcome') },
+  'POST /v1/lookup/deny': { releases: 'nothing', events: queued('lookup.approval') },
+
+  'POST /v1/investigations': { releases: 'source', events: durable('entity.load'), note: 'a stored investigation returned without reading the source again writes nothing' },
+  'GET /v1/investigations': { releases: 'source', storedAnswer: 'investigations.list' },
+  'GET /v1/investigations/:id': { releases: 'source', storedAnswer: 'investigations.snapshot' },
+  'PUT /v1/investigations/:id': { releases: 'application', none: 'the person’s own title and notes' },
+  'DELETE /v1/investigations/:id': { releases: 'application', events: privileged('investigation.delete') },
+  'POST /v1/investigations/:id/status': { releases: 'application', events: privileged('investigation.close', 'investigation.archive', 'investigation.reopen') },
+  'POST /v1/investigations/:id/restore': { releases: 'source', events: privileged('investigation.restore') },
+  'PUT /v1/investigations/:id/draft': { releases: 'application', none: 'the autosave of the person’s own draft' },
+  'GET /v1/views': { releases: 'source', none: VIEW_LIST },
+  'GET /v1/investigations/:id/views': { releases: 'source', none: VIEW_LIST },
+  'POST /v1/investigations/:id/views': { releases: 'application', none: PERSONS_OWN_VIEW },
+  'PUT /v1/investigations/:id/views/:viewId': { releases: 'application', none: PERSONS_OWN_VIEW },
+  'POST /v1/investigations/:id/views/:viewId/delete': { releases: 'application', none: PERSONS_OWN_VIEW },
+  'POST /v1/investigations/:id/views/:viewId/restore': { releases: 'source', none: 'stored references are put back into the draft: no source is read and no event is written' },
+
+  'GET /v1/patterns': { releases: 'source', none: 'stored definitions with the values typed into them: no source is read; only a refusal is written' },
+  'POST /v1/patterns': { releases: 'application', events: queued('pattern.save') },
+  'PUT /v1/patterns/:id': { releases: 'application', events: queued('pattern.change', 'pattern.share', 'pattern.unshare') },
+  'DELETE /v1/patterns/:id': { releases: 'application', events: queued('pattern.delete') },
+  'POST /v1/patterns/:id/copy': { releases: 'application', events: queued('pattern.copy') },
+  'POST /v1/patterns/validate': { releases: 'application', none: NOTHING_READ },
+  'POST /v1/patterns/preview': { releases: 'application', none: NOTHING_READ },
+  'POST /v1/patterns/run': { releases: 'source', events: durable('pattern.count', 'pattern.run', 'request.replay') },
+  'POST /v1/patterns/:id/run': { releases: 'source', events: durable('pattern.count', 'pattern.run', 'request.replay') },
+
+  'POST /v1/investigations/:id/exports': { releases: 'source', events: privileged('export.create') },
+  'GET /v1/exports/:id': { releases: 'application', storedAnswer: 'exports.metadata' },
+  'GET /v1/exports/:id/download': { releases: 'source', events: privileged('export.download') },
+  'GET /v1/evidence-packs': { releases: 'source', none: PACK_LIST },
+  'GET /v1/investigations/:id/evidence-packs': { releases: 'source', none: PACK_LIST },
+  'POST /v1/investigations/:id/evidence-packs': { releases: 'source', events: [...durable('graph.read_refs'), ...privileged('evidence.pack.create')] },
+  'GET /v1/evidence-packs/:id': { releases: 'source', events: durable('evidence.pack.read') },
+  'GET /v1/evidence-packs/:id/download': { releases: 'source', events: durable('evidence.pack.download') },
+  'GET /v1/investigations/:id/screenings/:screeningId': { releases: 'source', events: durable('graph.read_refs'), note: STORED_CONTENT },
+
+  'POST /v1/ask': { releases: 'source', events: durable('ask.classify', 'ask.question') },
+  'POST /v1/ask/continue': { releases: 'source', events: durable('ask.continue') },
+  'POST /v1/summary': { releases: 'source', events: durable('ai.case-summary') },
+  'POST /v1/assistant/turns': { releases: 'source', events: durable('assistant.turn.closed') },
+  'GET /v1/assistant/investigations/:id/thread': { releases: 'source', events: durable('assistant.thread.read') },
+  'GET /v1/assistant/threads': { releases: 'source', events: durable('assistant.thread.listed') },
+  'POST /v1/assistant/threads/lookup': { releases: 'application', none: 'which of the named investigations have a thread of the person: identifiers only' },
+  'POST /v1/assistant/investigations/:id/thread/clear': { releases: 'nothing', events: queued('assistant.thread.cleared') },
+  'GET /v1/investigations/:id/draft/ai-notes': { releases: 'source', events: durable('ai.notes.read') },
+  'POST /v1/investigations/:id/draft/ai-notes': { releases: 'source', events: [...durable('ai.case-summary.copy_attempted'), ...queued('ai.case-summary.copied')] },
+  'GET /v1/agent/plan': { releases: 'application', none: 'the steps a run would take: no source is read' },
+  'POST /v1/agent/investigations/:id/runs': { releases: 'source', events: durable('agent.run.started', 'agent.run.closed') },
+  [`GET ${AGENT_RUN}`]: { releases: 'source', none: 'counts of the steps only, which the events of the run and of its reads already record' },
+  [`GET ${AGENT_RUN}/result`]: { releases: 'source', events: durable('graph.read_refs'), note: STORED_CONTENT },
+  [`GET ${AGENT_RUN}/checked-list`]: { releases: 'source', events: durable('graph.read_refs'), note: STORED_CONTENT },
+  [`POST ${AGENT_RUN}/cancel`]: { releases: 'source', none: 'asks a run to stop: the end of the run is recorded by its closing event' },
+  [`GET ${AGENT_RUN}/continuation`]: { releases: 'source', none: 'the step that waits for a decision: nothing is read from the source for the answer' },
+  [`POST ${AGENT_RUN}/continuation`]: { releases: 'application', events: durable('agent.run.decision') },
+  'POST /v1/investigations/:id/checked-lists': { releases: 'application', events: privileged('checked-list.save') },
+  'GET /v1/investigations/:id/checked-list': { releases: 'source', events: durable('graph.read_refs'), note: STORED_CONTENT },
+};
+
+/** Every command of the `neburyx` command line, by its words. */
+export const COMMAND_RULES: Readonly<Record<string, AuditRule>> = {
+  api: { releases: 'nothing', events: privileged('investigation.purge', 'pattern.purge', 'evidence.pack.purge'), note: 'the routes have their own rows; these are the events of the scheduled removals' },
+  migrate: { releases: 'nothing', none: 'it makes the store an event would be written to' },
+  init: { releases: 'source', none: 'it reads a source’s schema before any store is set up for the audit' },
+  'test-source': { releases: 'source', events: durable('source.connectivity', 'source.capabilities', 'source.privileges', 'source.schema_tokens', 'source.schema_indexes', 'source.stable_id_duplicates', 'source.degree_probe') },
+  'test-source --write-probe': { releases: 'nothing', none: 'a write that is rolled back and reads nothing back: no event is written for it' },
+  'source rebind': { releases: 'application', none: 'it moves saved investigations to the new identity of a source: no event is written for it' },
+  'admin invite': { releases: 'application', events: privileged('user.invite') },
+  'admin recovery-link': { releases: 'application', events: privileged('user.password_reset', 'user.authenticator_reset') },
+  'admin disable': { releases: 'application', events: privileged('user.disable', 'user.invite.revoke') },
+  'admin enable': { releases: 'application', events: privileged('user.enable') },
+  'admin break-glass': { releases: 'application', events: privileged('user.break_glass.create', 'user.break_glass.replace', 'user.break_glass.unlock') },
+  grant: { releases: 'application', events: privileged('admin.grants.update') },
+  revoke: { releases: 'application', events: privileged('admin.grants.update') },
+  grants: { releases: 'application', none: 'the operator reads their own database' },
+  link: { releases: 'application', none: 'a signed link grants nothing; opening it is recorded as link.verify' },
+  'verify-audit': { releases: 'application', none: 'a check that only reads the trail' },
+  'verify-pack': { releases: 'application', none: 'a check of a file the person already holds' },
+};

@@ -1,4 +1,5 @@
-export type Command = 'api' | 'migrate' | 'test-source' | 'source' | 'init';
+export const COMMANDS = ['api', 'migrate', 'test-source', 'source', 'init'] as const;
+export type Command = (typeof COMMANDS)[number];
 
 export const USAGE = 'usage: neburyx api | migrate | test-source --name <source> [--write-probe] | source rebind <source> [--confirm <source>] | init --source <source> --uri <uri> [--database <name>] [--username-env <name>] [--password-env <name>] [--connect-wait-ms <ms>] [--out <file>]\n';
 export const INIT_USAGE = 'usage: neburyx init --source <source> --uri <uri> [--database <name>] [--username-env <name>] [--password-env <name>] [--connect-wait-ms <ms>] [--out <file>]\n';
@@ -8,7 +9,7 @@ export const TEST_SOURCE_USAGE = 'usage: neburyx test-source --name <source> [--
 export function parseCommand(args: readonly string[]): Command | undefined {
   const [word] = args;
   if (word === undefined) return 'api';
-  return word === 'api' || word === 'migrate' || word === 'test-source' || word === 'source' || word === 'init' ? word : undefined;
+  return COMMANDS.find((command) => command === word);
 }
 
 export interface TestSourceArgs {

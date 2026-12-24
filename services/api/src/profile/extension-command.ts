@@ -1,4 +1,5 @@
 import type { ExtensionCommandIo, ExtensionCommandTerminal } from '@neburyx/contracts';
+import { COMMANDS } from '../commands.js';
 import { databaseMessage } from '../database-errors.js';
 import { openCommandDeployment, type OpenCommandDeployment } from './command-deployment.js';
 import { CommandPromptClosedError } from './command-terminal.js';
@@ -6,7 +7,7 @@ import { composeProfileExtensions } from './compose.js';
 import { EXTENSION_LOAD_FAILED_MESSAGE, IDENTITY_LOAD_FAILED_MESSAGE, loadIdentityExtension, type ExtensionLoader } from './extension.js';
 
 /** The words the command line itself answers to; an extension cannot take one. */
-const BUILT_IN_COMMANDS: ReadonlySet<string> = new Set(['api', 'migrate', 'test-source', 'source', 'init']);
+const BUILT_IN_COMMANDS: ReadonlySet<string> = new Set(COMMANDS);
 
 const FAILURE = 1;
 
