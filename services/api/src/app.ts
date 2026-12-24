@@ -1160,7 +1160,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = restoreInvestigationRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const answer = await withExtensionAnswer(await extensionFor(principal), await investigations.restore({ traceId: request.id, id: params.data.id, principal: principal, expectedVersion: body.data.expectedVersion }), request.log);
+      const answer = await withExtensionAnswer(await extensionFor(principal), await investigations.restore({ traceId: request.id, id: params.data.id, principal: principal, expectedVersion: body.data.expectedVersion, signal: signalOf(request) }), request.log);
       return reply.header('etag', `"${answer.investigation.version}"`).send(investigationResponseSchema.parse(answer));
     });
 
@@ -1300,7 +1300,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !expected.success || (request.body !== undefined && request.body !== null)) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const answer = await views.restore({ traceId: request.id, id: params.data.id, viewId: params.data.viewId, principal: principal, expectedDraftVersion: expected.data });
+      const answer = await views.restore({ traceId: request.id, id: params.data.id, viewId: params.data.viewId, principal: principal, expectedDraftVersion: expected.data, signal: signalOf(request) });
       return reply.header('etag', `"${answer.draft.version}"`).send(restoreViewResponseSchema.parse(answer));
     });
 
@@ -1308,7 +1308,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const params = profileParamsSchema.safeParse(request.params);
       if (!noQuerySchema.safeParse(request.query).success || !params.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const answer = await withExtensionAnswer(await extensionFor(principal), await investigations.read({ traceId: request.id, id: params.data.id, principal: principal }), request.log);
+      const answer = await withExtensionAnswer(await extensionFor(principal), await investigations.read({ traceId: request.id, id: params.data.id, principal: principal, signal: signalOf(request) }), request.log);
       return reply.header('etag', `"${answer.investigation.version}"`).send(investigationResponseSchema.parse(answer));
     });
   }

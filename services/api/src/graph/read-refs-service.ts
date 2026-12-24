@@ -27,6 +27,8 @@ export interface ReadRefsCall {
   readonly signal?: AbortSignal;
   /** False when the caller has already counted the request it is part of, as an export does for the many calls it makes. */
   readonly countRate?: boolean;
+  /** True when only what is still there matters: an aggregate is read as its ends and one member, never counted, and none is answered. */
+  readonly presenceOnly?: boolean;
   /** A log the reads of this call are added to, for a capture. */
   readonly readLog?: ReadLog;
   /** Told the evidence state of each stored edge the read returned, for a capture: the records come with the same read, so nothing more is read. */
@@ -144,6 +146,10 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
       const [item] = sampled[index]?.items ?? [];
       return isAggregateSample(item) && item.aggregateSample.rows.length > 0 && item.nodes.some((node) => sameEntity(node.ref, aggregate.from)) && item.nodes.some((node) => sameEntity(node.ref, aggregate.to));
     });
+    if (call.presenceOnly === true) {
+      const there = new Set(present);
+      return { edges: [], missing: refs.filter((ref) => !there.has(ref)), unanswered: present.length };
+    }
     const summaries = await ask(AGGREGATE_SUMMARY_ID, 1, present);
     const found = new Map<AggregateEdgeRef, GraphEdge>();
     present.forEach((ref, index) => {
@@ -166,7 +172,7 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
         qualityFlags: [...(row?.stableId === undefined ? [NO_STABLE_ID] : []), ...(members !== undefined && mixed ? ['mixed-time-kinds'] : [])],
       });
     });
-    return { edges: refs.flatMap((ref) => found.get(ref) ?? []), missing: refs.filter((ref) => !found.has(ref)) };
+    return { edges: refs.flatMap((ref) => found.get(ref) ?? []), missing: refs.filter((ref) => !found.has(ref)), unanswered: 0 };
   }
 
   /** A derived relationship is read again by its rule from the mapping, the pairs of one call in one lease, each with the cap of the derived-neighbor read; it comes back only when the rule still finds it. */
@@ -214,7 +220,7 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
       const grouped = await aggregates(planned, source, distinct(request.aggregates));
       const ruled = await derived(planned, source, distinct(request.derived));
       const response = { nodes: found.nodes, edges: [...stored.edges, ...grouped.edges, ...ruled.edges], missing: { entities: found.missing, edges: [...stored.missing, ...grouped.missing, ...ruled.missing] }, ...(mark === undefined ? {} : { access: mark.access }) };
-      await recordRead(deps, call, [found.nodes.length, response.edges.length, found.missing.length + response.missing.edges.length]);
+      await recordRead(deps, call, [found.nodes.length, response.edges.length + grouped.unanswered, found.missing.length + response.missing.edges.length]);
       return response;
     },
   };

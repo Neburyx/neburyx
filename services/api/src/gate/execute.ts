@@ -42,7 +42,7 @@ const cancelled = (context: GateContext): boolean => context.signal?.aborted ===
  * or the read was given less time than the source's timeout because of it). It holds no address, query or value.
  */
 const timedOut = (context: GateContext, byDeadline = false): AppError =>
-  new AppError('QUERY_TIMEOUT', { timeoutMs: byDeadline ? context.budgets.requestTimeoutMs : context.budgets.timeoutMs });
+  new AppError('QUERY_TIMEOUT', { timeoutMs: byDeadline ? context.budgets.requestTimeoutMs : context.budgets.timeoutMs }, byDeadline ? 'request-deadline' : undefined);
 
 /**
  * The lease of a read: granted by the coordinator within the source's slot limits, or the failure the person is told (the source is busy, or unavailable). The wait never runs past the

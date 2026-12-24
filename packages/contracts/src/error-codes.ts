@@ -49,6 +49,9 @@ export const CONFLICT_REASONS = ['status-change-not-allowed', 'investigation-rea
 
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];
 
+/** Why a `CONFLICTED_VIEW_VERSION` is more than a newer version: the draft being saved was made from a read that showed nothing of the source, which shows something now. */
+export const CONFLICTED_VIEW_VERSION_REASONS = ['read-showed-nothing'] as const;
+
 /** Why an `ACCESS_DENIED` was given: the person's access changed since an export was made for them, or the export's source did, an AI route was called while its feature is switched off, or by a person whose role may not use AI features, or the person's access changed while an outside lookup ran, so its result is not given, or by a person whose role may not change saved patterns, or may not look up outside. */
 export const ACCESS_DENIED_REASONS = ['access-changed', 'export-source-changed', 'ai-off', 'role-not-allowed', 'summary-refused', 'export-not-allowed', 'lookup-not-allowed', 'pack-access-changed', 'pack-source-changed', 'lookup-result-withheld', 'pattern-not-allowed'] as const;
 
@@ -95,7 +98,7 @@ export const READ_ONLY_STATUSES = ['closed', 'archived'] as const;
 export const SOURCE_CHANGED_STATES = ['repointed', 'removed'] as const;
 
 const reasonsOf = (code: ErrorCode): readonly string[] =>
-  code === 'QUERY_BUDGET_EXCEEDED' ? QUERY_BUDGET_EXCEEDED_REASONS : code === 'CONFLICT' ? CONFLICT_REASONS : code === 'SOURCE_UNAVAILABLE' ? SOURCE_UNAVAILABLE_REASONS : code === 'ACCESS_DENIED' ? ACCESS_DENIED_REASONS : code === 'INVALID_REQUEST' ? INVALID_REQUEST_REASONS : code === 'ASK_UNSUPPORTED' ? ASK_UNSUPPORTED_REASONS : code === 'EVIDENCE_UNAVAILABLE' ? EVIDENCE_UNAVAILABLE_REASONS : code === 'RATE_LIMITED' ? RATE_LIMITED_REASONS : [];
+  code === 'QUERY_BUDGET_EXCEEDED' ? QUERY_BUDGET_EXCEEDED_REASONS : code === 'CONFLICT' ? CONFLICT_REASONS : code === 'CONFLICTED_VIEW_VERSION' ? CONFLICTED_VIEW_VERSION_REASONS : code === 'SOURCE_UNAVAILABLE' ? SOURCE_UNAVAILABLE_REASONS : code === 'ACCESS_DENIED' ? ACCESS_DENIED_REASONS : code === 'INVALID_REQUEST' ? INVALID_REQUEST_REASONS : code === 'ASK_UNSUPPORTED' ? ASK_UNSUPPORTED_REASONS : code === 'EVIDENCE_UNAVAILABLE' ? EVIDENCE_UNAVAILABLE_REASONS : code === 'RATE_LIMITED' ? RATE_LIMITED_REASONS : [];
 
 export const errorDetailsSchema = z.strictObject({
   retained: retainedSchema.optional(),
@@ -107,7 +110,7 @@ export const errorDetailsSchema = z.strictObject({
   pathResultsCap: z.number().int().positive().optional(),
   retryAfterMs: z.number().int().nonnegative().optional(),
   timeoutMs: z.number().int().positive().optional(),
-  reason: z.enum([...QUERY_BUDGET_EXCEEDED_REASONS, ...SOURCE_UNAVAILABLE_REASONS, ...CONFLICT_REASONS, ...ACCESS_DENIED_REASONS, ...INVALID_REQUEST_REASONS, ...ASK_UNSUPPORTED_REASONS, ...EVIDENCE_UNAVAILABLE_REASONS, ...RATE_LIMITED_REASONS]).optional(),
+  reason: z.enum([...QUERY_BUDGET_EXCEEDED_REASONS, ...SOURCE_UNAVAILABLE_REASONS, ...CONFLICT_REASONS, ...CONFLICTED_VIEW_VERSION_REASONS, ...ACCESS_DENIED_REASONS, ...INVALID_REQUEST_REASONS, ...ASK_UNSUPPORTED_REASONS, ...EVIDENCE_UNAVAILABLE_REASONS, ...RATE_LIMITED_REASONS]).optional(),
   /** What a refused ranking offers instead; only with the reason `ranked-read-too-costly`. */
   offer: z.enum(RANKED_READ_OFFERS).optional(),
   /** `<EntityType>.<property>` as the mapping names them, only with the two refusals of a pattern's condition. Never a value. */

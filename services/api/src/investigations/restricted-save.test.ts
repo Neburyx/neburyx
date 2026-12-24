@@ -1,5 +1,7 @@
 import { investigationResponseSchema, type InvestigationResponse } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
+import { AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID } from '../gate/templates/aggregate-evidence.js';
 import type { Seams } from '../seams/seams.js';
 import type { Hidden } from '../testing/hidden-types-fixtures.js';
 import { documentsOf, graphOf, mappingFor, saved, started, VOCABULARIES, type Options } from '../testing/reopen-rig.js';
@@ -102,12 +104,60 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     await app.close();
   });
 
-  it('keeps all of it where the source gives no answer and they save the empty canvas they were shown', async () => {
-    const { work, app, read, save } = await restricted({ outcome: { status: 'unavailable', reason: 'unreachable' } });
+  /** The check's own deadline is over before its first read. */
+  const outOfTime = () => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    return vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => (ms === 30_000 ? AbortSignal.abort() : timeout(ms)));
+  };
+  const down: Options = { outcome: { status: 'unavailable', reason: 'unreachable' } };
+
+  it('stores nothing from the empty canvas they were shown while the source still gives no answer', async () => {
+    const { app, read, save, stored } = await restricted(down);
     const from = await read();
     expect(from.draft.layout.nodes).toEqual([]);
-    expect((await save(from)).statusCode).toBe(200);
-    expect(await whole(work, words).then(holds)).toEqual(holds(work.before.draft));
+    const before = stored();
+    expect(errorOf(await save(from))).toMatchObject({ code: 'SOURCE_UNAVAILABLE' });
+    expect(stored()).toEqual(before);
+    await app.close();
+  });
+
+  it('refuses as too much, and stores nothing, where the check runs out of its own time', async () => {
+    const { app, read, save, stored } = await restricted();
+    const from = await read();
+    const before = stored();
+    const spy = outOfTime();
+    try {
+      expect(errorOf(await save(from))).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'draft-over-read-limit' } });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(stored()).toEqual(before);
+    await app.close();
+  });
+
+  it('refuses what was made from an empty canvas as a conflicted draft once the source answers, and stores nothing', async () => {
+    const { work, app, save, stored } = await restricted();
+    const blind = await on(work, words, restriction, down);
+    const from = await blind.read();
+    const before = stored();
+    const answer = await save(from, ({ layout }) => ({ layout: { ...layout, viewport: { x: 1, y: 2, zoom: 3 } } }));
+    expect(errorOf(answer)).toMatchObject({ code: 'CONFLICTED_VIEW_VERSION', details: { reason: 'read-showed-nothing' } });
+    expect(stored()).toEqual(before);
+    await blind.app.close();
+    await app.close();
+  });
+
+  it('takes save after save of a canvas they cleared themselves', async () => {
+    const { app, read, put } = await restricted();
+    const from = await read();
+    const cleared = { layout: { ...from.draft.layout, nodes: [], edges: [], groups: [] }, queryContext: { ...from.draft.queryContext, loaded: { nodes: [], edges: [] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } }, notes: null };
+    let basis = from.basis;
+    let version = from.draft.version;
+    for (const sent of [cleared, { ...cleared, notes: 'one' }, { ...cleared, notes: 'two' }]) {
+      const answer = await put({ ...sent, basis }, version);
+      expect(answer.statusCode).toBe(200);
+      ({ basis, version } = answer.json<{ basis: string; version: number }>());
+    }
     await app.close();
   });
 
@@ -236,42 +286,48 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
 
   const manyOf = (count: number) => Array.from({ length: count }, (_, at) => ({ t: words.plain, id: `P-${String(at + 100)}` }));
   const withLoaded = (count: number) => ({ queryContext }: Draft) => ({ queryContext: { ...queryContext, loaded: { ...queryContext.loaded, nodes: [...queryContext.loaded.nodes, ...manyOf(count)] } } });
-
-  it('is refused, and changes nothing, where it would take the draft past what can be read again', async () => {
-    const { app, read, save, stored } = await restricted();
-    const from = await read();
-    const before = stored();
-    // the draft as they are shown it holds three entities, and 300 are the most that are read again
-    const answer = await save(from, withLoaded(298));
-    expect(errorOf(answer)).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'draft-over-read-limit' } });
-    expect(stored()).toEqual(before);
-    expect((await save(from, withLoaded(297))).statusCode).toBe(200);
-    await app.close();
+  /** Aggregated relationships, one statement each in a check: 376 of them are past what a save may make a check cost. */
+  const withAggregates = (count: number) => ({ queryContext }: Draft) => ({
+    queryContext: { ...queryContext, loaded: { ...queryContext.loaded, edges: [...queryContext.loaded.edges, ...manyOf(count).map((to) => ({ t: words.knows, from: { t: words.plain, id: 'P-1' }, to }))] } },
   });
 
-  it('is never refused for what they were not shown: a save that adds nothing is taken at the limit', async () => {
+  it('opens and saves a draft of hundreds of entities in full, with nothing of the hidden type', async () => {
     const work = await saved(words);
     const unrestricted = await on(work, words, {});
-    // 297 more beside the three of the draft that are not of the hidden type
-    expect((await unrestricted.save(await unrestricted.read(), withLoaded(297))).statusCode).toBe(200);
+    expect((await unrestricted.save(await unrestricted.read(), withLoaded(700))).statusCode).toBe(200);
     await unrestricted.app.close();
-    const graph = new Map([...graphOf(words), ...manyOf(297).map(({ id }) => [id, [words.Plain, words.Hidden]] as const)]);
+    const graph = new Map([...graphOf(words), ...manyOf(700).map(({ id }) => [id, [words.Plain]] as const)]);
     const app = await on(work, words, restriction, { graph });
-    const before = holds(await whole(work, words));
-    expect((await app.save(await app.read())).statusCode).toBe(200);
-    expect(holds(await whole(work, words))).toEqual(before);
+    const from = await app.read();
+    expect(from.draft.queryContext.loaded.nodes.length).toBeGreaterThan(700);
+    expect((await app.save(from)).statusCode).toBe(200);
     await app.app.close();
   });
 
-  it('is saved past that where the draft was past it already and they were shown an empty canvas', async () => {
+  it('refuses a save that would take the check past its budget, and takes one that stays within it', async () => {
+    const { app, read, save, stored, executor } = await restricted();
+    const from = await read();
+    const before = stored();
+    expect(errorOf(await save(from, withAggregates(400)))).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'draft-over-read-limit' } });
+    expect(stored()).toEqual(before);
+    expect((await save(from, withAggregates(300))).statusCode).toBe(200);
+    // a check asks only whether an aggregate is there: its members are never counted
+    const run = new Set(executor.calls.map((call) => call.templateId));
+    expect([run.has(AGGREGATE_SAMPLE_ID), run.has(AGGREGATE_SUMMARY_ID)]).toEqual([true, false]);
+    await app.close();
+  });
+
+  it('never refuses removing or moving in a draft that is past the budget already, and refuses adding to it', async () => {
     const work = await saved(words);
     const unrestricted = await on(work, words, {});
-    expect((await unrestricted.save(await unrestricted.read(), withLoaded(300))).statusCode).toBe(200);
+    expect((await unrestricted.save(await unrestricted.read(), withAggregates(400))).statusCode).toBe(200);
     await unrestricted.app.close();
+    // the aggregates are not found by the source here, so the person is shown none of them and they are kept
     const app = await on(work, words, restriction);
     const from = await app.read();
-    expect(from.draft.queryContext.loaded.nodes).toEqual([]);
-    expect((await app.save(from)).statusCode).toBe(200);
+    expect(errorOf(await app.save(from, withAggregates(450)))).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'draft-over-read-limit' } });
+    const removed = await app.save(from, ({ queryContext }) => ({ queryContext: { ...queryContext, expansions: [] } }));
+    expect(removed.statusCode).toBe(200);
     await app.app.close();
   });
 
@@ -311,5 +367,69 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     const answer = await app.app.inject({ method: 'PUT', url: `/v1/investigations/${investigation.id}/draft`, headers: { 'if-match': `"${String(draft.version)}"` }, payload: first });
     expect(answer.statusCode).toBe(200);
     await app.app.close();
+  });
+
+  /** A source whose reads wait, while `hold()` stands, until `release()`; what each read was given is kept. */
+  function held() {
+    const reads: ExecuteCall[] = [];
+    let waiting: (() => void)[] = [];
+    let holding = false;
+    return {
+      reads,
+      hold: () => {
+        holding = true;
+      },
+      release: () => {
+        holding = false;
+        for (const answer of waiting) answer();
+        waiting = [];
+      },
+      readBy: (call: ExecuteCall, answer: () => Promise<ExecuteOutcome>): Promise<ExecuteOutcome> | undefined => {
+        if (!holding) return undefined;
+        reads.push(call);
+        return new Promise((resolve) => waiting.push(() => resolve(answer())));
+      },
+    };
+  }
+
+  /** Sends a request over the network and closes it once the source has been asked. */
+  async function leftBehind(source: ReturnType<typeof held>, url: string, init: RequestInit): Promise<void> {
+    const client = new AbortController();
+    const sent = fetch(url, { ...init, signal: client.signal }).catch(() => undefined);
+    await vi.waitFor(() => expect(source.reads.length).toBeGreaterThan(0));
+    client.abort();
+    await sent;
+  }
+
+  it.each([
+    ['opening it', (id: string) => ({ path: `/v1/investigations/${id}`, method: 'GET' })],
+    ['restoring a view', (id: string, viewId: string) => ({ path: `/v1/investigations/${id}/views/${viewId}/restore`, method: 'POST' })],
+  ])('cancels the read and starts no other where the request goes away while %s', async (_name, requestOf) => {
+    const source = held();
+    const { work, app, stored } = await restricted({ readBy: source.readBy });
+    const base = await app.listen({ port: 0, host: '127.0.0.1' });
+    const { path, method } = requestOf(work.id, work.viewId);
+    const before = stored();
+    source.hold();
+    await leftBehind(source, `${base}${path}`, { method, headers: { 'if-match': `"${String(work.draftVersion)}"` } });
+    await vi.waitFor(() => expect(source.reads[0]?.signal?.aborted).toBe(true));
+    source.release();
+    await app.close();
+    expect(source.reads).toHaveLength(1);
+    expect(stored()).toEqual(before);
+  });
+
+  it('stores the save of a page that has gone, since the page sends one as it closes', async () => {
+    const source = held();
+    const { app, read, stored, path } = await restricted({ readBy: source.readBy });
+    const base = await app.listen({ port: 0, host: '127.0.0.1' });
+    const { draft, basis } = await read();
+    const before = stored();
+    source.hold();
+    await leftBehind(source, `${base}${path}/draft`, { method: 'PUT', headers: { 'content-type': 'application/json', 'if-match': `"${String(draft.version)}"` }, body: JSON.stringify({ layout: draft.layout, queryContext: draft.queryContext, notes: 'typed as it closed', basis }) });
+    expect(source.reads[0]?.signal?.aborted).toBe(false);
+    source.release();
+    await vi.waitFor(() => expect(stored()).not.toEqual(before));
+    await app.close();
   });
 });

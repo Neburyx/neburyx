@@ -10,7 +10,7 @@ type IndexRefusalReason = 'index-unavailable' | 'index-building' | 'index-failed
  * of a read the adapter could not run, `read-cut` on the `INTERNAL_ERROR` of a read of a template that is not paged and returned more rows than its limit, or `unreadable-node` or `unreadable-edge` on the
  * `INTERNAL_ERROR` of an entity read whose row the normalizer left out; and `run-source-unavailable` on the `SOURCE_UNAVAILABLE` of an agent run whose source cannot be read, which says nothing about why.
  */
-export type ErrorReason = UnavailableReason | IndexRefusalReason | 'repeated-timeouts' | 'run-source-unavailable' | 'read-failed' | 'read-cut' | 'unreadable-node' | 'unreadable-edge';
+export type ErrorReason = UnavailableReason | IndexRefusalReason | 'repeated-timeouts' | 'request-deadline' | 'run-source-unavailable' | 'read-failed' | 'read-cut' | 'unreadable-node' | 'unreadable-edge';
 
 /** The reason a `SOURCE_UNAVAILABLE` gives the person: the adapter's `database`, `pool-full` and `closed`, any other tag and none are `unreachable`, and `credentials` is `authentication`. */
 export function unavailableReasonOf(reason: ErrorReason | undefined): SourceUnavailableReason {

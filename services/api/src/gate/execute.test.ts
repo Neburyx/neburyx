@@ -7,7 +7,7 @@ describe('an executor that reports a timeout', () => {
   it('gives QUERY_TIMEOUT and is called exactly once', async () => {
     const executor = new TestExecutor(() => Promise.resolve({ status: 'timeout' }));
     const { gate } = harness({ executor });
-    await expect(gate.run(gateRequest())).rejects.toMatchObject({ code: 'QUERY_TIMEOUT' });
+    await expect(gate.run(gateRequest())).rejects.toMatchObject({ code: 'QUERY_TIMEOUT', reason: undefined });
     expect(executor.calls).toHaveLength(1);
   });
 });
@@ -22,7 +22,8 @@ describe('a request whose deadline has passed before execute', () => {
       seams: { coordinator },
       budgetsFor: () => ({ ...DEFAULT_BUDGETS, requestTimeoutMs: 0 }),
     });
-    await expect(gate.run(gateRequest())).rejects.toMatchObject({ code: 'QUERY_TIMEOUT' });
+    // the reason tells the check of a stored draft to ask in halves, which a statement past the source's own timeout does not
+    await expect(gate.run(gateRequest())).rejects.toMatchObject({ code: 'QUERY_TIMEOUT', reason: 'request-deadline' });
     expect(executor.calls).toEqual([]);
     expect(leases).toBe(0);
   });

@@ -33,7 +33,7 @@ export interface ViewService {
   /** A page of the investigation's named views, newest first. A `limit` of 0 is `INVALID_REQUEST`; above the maximum it is `QUERY_BUDGET_EXCEEDED`; a cursor that was not made for this call is `CURSOR_INVALIDATED`. */
   list(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly limit: number | undefined; readonly cursor: string | undefined }): Promise<ViewListResponse>;
   /** Copies a named view over the caller's draft when `expectedDraftVersion` is the draft's version, and answers the draft as it is now. `CONFLICTED_VIEW_VERSION` when it is not. */
-  restore(call: { readonly traceId: string; readonly id: string; readonly viewId: string; readonly principal: Principal; readonly expectedDraftVersion: number }): Promise<RestoreViewResponse>;
+  restore(call: { readonly traceId: string; readonly id: string; readonly viewId: string; readonly principal: Principal; readonly expectedDraftVersion: number; readonly signal?: AbortSignal }): Promise<RestoreViewResponse>;
   /** Changes the name of a named view when `expectedVersion` is its version; `CONFLICTED_VIEW_VERSION` when it is not. */
   rename(call: { readonly traceId: string; readonly id: string; readonly viewId: string; readonly principal: Principal; readonly expectedVersion: number; readonly name: string }): Promise<NamedView>;
   /** Deletes a named view when `expectedVersion` is its version, keeping the note with it. A closed or archived investigation is refused before the version is checked; `CONFLICTED_VIEW_VERSION` when it is stale; `NOT_FOUND` for a view that is not the caller's, unknown or already deleted. The draft is not changed. */
@@ -141,7 +141,7 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
       if (result.outcome === 'conflict') throw new AppError('CONFLICTED_VIEW_VERSION');
       return { id: result.id, version: result.version, deletedAt: result.deletedAt, draft: result.draft, save: result.save, count: { value: result.count, quality: 'exact', scope: 'named-views' } };
     },
-    async restore({ traceId, id, viewId, principal, expectedDraftVersion }) {
+    async restore({ traceId, id, viewId, principal, expectedDraftVersion, signal }) {
       if (!UUID.test(id) || !UUID.test(viewId)) throw new AppError('NOT_FOUND');
       const stored = await requireOwn(id, principal, traceId);
       const readOnly = readOnlyStatusOf(stored.investigation.status);
@@ -163,7 +163,7 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
         const view = await deps.store.readNamedViewDocuments(id, viewId, principal.id);
         if (view === undefined) throw new AppError('NOT_FOUND');
         const held = answered(view);
-        const [seen = 'withheld'] = await deps.visible({ traceId, principal, sourceId, restriction: stored.restriction, sets: [{ start: startOf(deps.references, stored.investigation, restricted), layout: held.layout, queryContext: held.queryContext }] });
+        const [seen = 'withheld'] = await deps.visible({ traceId, principal, sourceId, restriction: stored.restriction, sets: [{ start: startOf(deps.references, stored.investigation, restricted), layout: held.layout, queryContext: held.queryContext }], ...(signal === undefined ? {} : { signal }) });
         checked = { held: { ...held, ...onlySeen(held, seen) }, seen };
       }
       const result = await deps.store.restoreNamedView({ investigationId: id, viewId, ownerId: principal.id, expectedDraftVersion });

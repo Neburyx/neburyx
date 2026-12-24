@@ -1,7 +1,6 @@
 import { MAX_READ_REFS, type EdgeRef, type ElementRef, type LayoutDocument, type QueryContextDocument } from '@neburyx/contracts';
-import { MAX_EXPORT_AGGREGATES, MAX_EXPORT_ENTITIES, MAX_EXPORT_RELATIONSHIPS } from '../exports/limits.js';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { AppError, RequestCancelled } from '../errors.js';
-import { DEFAULT_BUDGETS } from '../gate/budgets.js';
 import { READ_REFS_AUDIT_ACTION, type ReadRefsService } from '../graph/read-refs-service.js';
 import type { InvestigationRow } from '../db/investigations-repository.js';
 import { restrictionKeyOf, type Restriction } from '../mapping/narrow.js';
@@ -29,25 +28,39 @@ export interface Documents {
 export type StillSeen = 'withheld' | { entity(entityType: string, stableId: string): boolean; edge(edge: StoredEdge): boolean };
 
 export interface SeenCall {
-  /** Sets of items judged each against the limits, and all read in the one request. */
+  /** Sets of items that are all read in the one request. */
   readonly sets: readonly StoredItems[];
   readonly traceId: string;
   readonly principal: Principal;
   readonly sourceId: string;
   /** The restriction of the decision that let the person at their work; the reads are of the same, or refused. */
   readonly restriction: Restriction;
-  /** Told why the source could not be asked, where that is why every set is withheld. */
+  /** Aborted when the client gives up the request: the read in flight is cancelled, no other starts and the call ends as cancelled. */
+  readonly signal?: AbortSignal;
+  /** Told why the check did not finish, where that is why every set is withheld; `ranOutOfTime` tells its own deadline from a failure of the source. */
   readonly onUnchecked?: (failure: AppError) => void;
 }
 
 export interface VisibleItemsDeps {
   readonly access: Pick<SourceAccess, 'requireView'>;
   readonly readRefs: ReadRefsService;
+  /** The deadline of one whole check. */
   readonly timeoutMs?: number;
+  /** How long a chunk that found the source busy waits before it is asked again. */
+  readonly busyPauseMs?: number;
 }
 
 /** Why the source gave no answer, as opposed to a refusal that must reach the person. */
 const UNCHECKABLE = new Set(['SOURCE_UNAVAILABLE', 'SOURCE_BUSY', 'QUERY_TIMEOUT', 'QUERY_BUDGET_EXCEEDED']);
+
+/** The deadline of a whole check, long enough for the largest draft of entities and stored relationships and shorter than the usual limit of a proxy. */
+const CHECK_DEADLINE_MS = 30_000;
+const BUSY_PAUSE_MS = 500;
+
+const outOfTime = new WeakSet<AppError>();
+
+/** Whether a failure told by `onUnchecked` is the check's own deadline passing with no read of it having failed. */
+export const ranOutOfTime = (failure: AppError): boolean => outOfTime.has(failure);
 
 const entityKey = (entityType: string, stableId: string): string => JSON.stringify([entityType, stableId]);
 const storedEdgeKey = (edge: StoredEdge): string => {
@@ -95,22 +108,69 @@ function referencesOf(sourceId: string, { start, layout, queryContext }: StoredI
   };
 }
 
-const chunkAt = <T>(list: readonly T[], at: number): T[] => list.slice(at * MAX_READ_REFS, (at + 1) * MAX_READ_REFS);
-
 type References = ReturnType<typeof referencesOf>;
 
-const withinLimits = ({ entities, stored, aggregates, derived }: References): boolean => entities.length <= MAX_EXPORT_ENTITIES && stored.length <= MAX_EXPORT_RELATIONSHIPS && aggregates.length + derived.length <= MAX_EXPORT_AGGREGATES;
+const byKey = <T>(list: readonly T[], key: (item: T) => string): T[] => [...list].sort((a, b) => key(a).localeCompare(key(b)));
+
+/** The references of one read by reference, each kind in the order of its types, so that the read makes as few statements as it can. */
+function chunksOf({ entities, stored, aggregates, derived }: References): References[] {
+  const ordered: References = {
+    entities: byKey(entities, (ref) => ref.entityType),
+    stored: byKey(stored, (ref) => JSON.stringify([ref.type, ref.from, ref.to])),
+    aggregates: byKey(aggregates, (ref) => ref.aggregate.type),
+    derived: byKey(derived, (ref) => ref.derived.ruleId),
+  };
+  const count = Math.ceil(Math.max(entities.length, stored.length, aggregates.length, derived.length) / MAX_READ_REFS);
+  const at = <T>(list: readonly T[], index: number): T[] => list.slice(index * MAX_READ_REFS, (index + 1) * MAX_READ_REFS);
+  return Array.from({ length: count }, (_unused, index) => ({ entities: at(ordered.entities, index), stored: at(ordered.stored, index), aggregates: at(ordered.aggregates, index), derived: at(ordered.derived, index) }));
+}
+
+const sizeOf = ({ entities, stored, aggregates, derived }: References): number => entities.length + stored.length + aggregates.length + derived.length;
+
+/** A chunk as two of half its references, for one that one request had no time for. */
+function halvesOf(chunk: References): [References, References] {
+  let left = Math.ceil(sizeOf(chunk) / 2);
+  const split = <T>(list: readonly T[]): [T[], T[]] => {
+    const taken = Math.min(left, list.length);
+    left -= taken;
+    return [list.slice(0, taken), list.slice(taken)];
+  };
+  const [entities, moreEntities] = split(chunk.entities);
+  const [stored, moreStored] = split(chunk.stored);
+  const [aggregates, moreAggregates] = split(chunk.aggregates);
+  const [derived, moreDerived] = split(chunk.derived);
+  return [
+    { entities, stored, aggregates, derived },
+    { entities: moreEntities, stored: moreStored, aggregates: moreAggregates, derived: moreDerived },
+  ];
+}
 
 /** The entity an investigation started from, as one of the items to judge; none where the person does not see its type. */
 export function startOf(references: StoredReferences, { sourceId, startingEntityType: type, startingStableId: stored }: InvestigationRow, restricted: RestrictedView | undefined) {
   return type === null || stored === null || restricted?.seesEntityType(type) === false ? null : { entityType: type, stableId: references.entityId(sourceId, type, stored) };
 }
 
-/** Whether the items are few enough to be read again in one request; more are withheld whole. */
-export const canBeSeen = (sourceId: string, items: StoredItems): boolean => withinLimits(referencesOf(sourceId, items));
+/** What one statement of each kind of a check is reckoned to take; a statement of entities or of stored relationships reads up to a page of one type. */
+const STATEMENT_MS = { entities: 50, stored: 50, aggregate: 40, derived: 21 } as const;
+
+/** The time the check of these items is reckoned to take, from the statements it would run; `page` is the most references one statement reads. */
+export function checkCostOf(sourceId: string, items: StoredItems, page: number): number {
+  const { entities, stored, aggregates, derived } = referencesOf(sourceId, items);
+  const runs = <T>(list: readonly T[], key: (ref: T) => string): number => {
+    const sizes = new Map<string, number>();
+    for (const ref of list) sizes.set(key(ref), (sizes.get(key(ref)) ?? 0) + 1);
+    return [...sizes.values()].reduce((total, size) => total + Math.ceil(size / Math.min(page, MAX_READ_REFS)), 0);
+  };
+  return (
+    runs(entities, (ref) => ref.entityType) * STATEMENT_MS.entities +
+    runs(stored, (ref) => JSON.stringify([ref.type, ref.from, ref.to])) * STATEMENT_MS.stored +
+    aggregates.length * STATEMENT_MS.aggregate +
+    derived.length * STATEMENT_MS.derived
+  );
+}
 
 /** Each distinct reference of several sets. */
-function together(sourceId: string, sets: readonly References[]): References {
+function together(sets: readonly References[]): References {
   const distinct = <T>(lists: readonly (readonly T[])[], key: (ref: T) => string): T[] => [...new Map(lists.flat().map((ref) => [key(ref), ref])).values()];
   return {
     entities: distinct(sets.map((set) => set.entities), (ref) => entityKey(ref.entityType, ref.stableId)),
@@ -122,41 +182,56 @@ function together(sourceId: string, sets: readonly References[]): References {
 
 /**
  * Reads stored items again through the gate, for a person something is hidden from: a node may have gained a hidden label since it was stored. The reads are one request against the rate, under one deadline,
- * of the decision the caller began with (another one is `CONFLICT`), and masked as the person's own reads are. Only whether each item comes back is kept. Answers one entry for each set, in order.
+ * of the decision the caller began with (another one is `CONFLICT`), and masked as the person's own reads are. A chunk that finds the source busy is asked again, and one that one request had no time for is
+ * asked in halves. Only whether each item comes back is kept. Answers one entry for each set, in order; a check that did not finish withholds every set.
  */
 export function createVisibleItems(deps: VisibleItemsDeps): (call: SeenCall) => Promise<readonly StillSeen[]> {
-  const timeoutMs = deps.timeoutMs ?? DEFAULT_BUDGETS.requestTimeoutMs;
+  const timeoutMs = deps.timeoutMs ?? CHECK_DEADLINE_MS;
+  const busyPauseMs = deps.busyPauseMs ?? BUSY_PAUSE_MS;
   return async (call) => {
     const { traceId, principal, sourceId } = call;
     const sets = call.sets.map((items) => referencesOf(sourceId, items));
-    const within = sets.map(withinLimits);
     const nothing = (): readonly StillSeen[] => sets.map(() => 'withheld');
     const unchecked = (failure: AppError): readonly StillSeen[] => {
       call.onUnchecked?.(failure);
       return nothing();
     };
-    const asked = together(sourceId, sets.filter((_set, index) => within[index] === true));
 
     const gone = new Set<string>();
     const goneEdges = new Set<string>();
-    const calls = Math.ceil(Math.max(asked.entities.length, asked.stored.length, asked.aggregates.length, asked.derived.length) / MAX_READ_REFS);
-    if (calls > 0) {
+    const queue = chunksOf(together(sets));
+    if (queue.length > 0) {
       const { view, policyVersion, masksValues } = await deps.access.requireView({ traceId, principal, sourceId, auditAction: READ_REFS_AUDIT_ACTION, rate: 'count' });
       if (restrictionKeyOf(view.restriction) !== restrictionKeyOf(call.restriction)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
       const plannedFrom = { restriction: view.restriction, mask: masksValues(false), policyVersion };
-      const signal = AbortSignal.timeout(timeoutMs);
-      try {
-        for (let at = 0; at < calls; at += 1) {
-          if (signal.aborted) return unchecked(new AppError('QUERY_TIMEOUT'));
-          const request = { sourceId, entities: chunkAt(asked.entities, at), edges: chunkAt(asked.stored, at), aggregates: chunkAt(asked.aggregates, at), derived: chunkAt(asked.derived, at) };
-          const { missing } = await deps.readRefs.read({ traceId, principal, request, signal, countRate: false, plannedFrom });
+      const deadline = AbortSignal.timeout(timeoutMs);
+      const signal = call.signal === undefined ? deadline : AbortSignal.any([deadline, call.signal]);
+      let busy: AppError | undefined;
+      for (let chunk = queue[0]; chunk !== undefined; chunk = queue[0]) {
+        if (call.signal?.aborted === true) throw new RequestCancelled();
+        if (deadline.aborted) {
+          if (busy !== undefined) return unchecked(busy);
+          const failure = new AppError('QUERY_TIMEOUT', { timeoutMs });
+          outOfTime.add(failure);
+          return unchecked(failure);
+        }
+        try {
+          const request = { sourceId, entities: chunk.entities, edges: chunk.stored, aggregates: chunk.aggregates, derived: chunk.derived };
+          const { missing } = await deps.readRefs.read({ traceId, principal, request, signal, countRate: false, plannedFrom, presenceOnly: true });
           for (const ref of missing.entities) gone.add(entityKey(ref.entityType, ref.stableId));
           for (const ref of missing.edges) goneEdges.add(refKey(ref));
+          queue.shift();
+          busy = undefined;
+        } catch (error) {
+          // the deadline or the client cut the read: the top of the loop tells which
+          if (error instanceof RequestCancelled && signal.aborted) continue;
+          if (!(error instanceof AppError) || !UNCHECKABLE.has(error.code)) throw error;
+          if (error.code === 'SOURCE_BUSY') {
+            busy = error;
+            await sleep(busyPauseMs, undefined, { signal }).catch(() => undefined);
+          } else if (error.reason === 'request-deadline' && sizeOf(chunk) > 1) queue.splice(0, 1, ...halvesOf(chunk));
+          else return unchecked(error);
         }
-      } catch (error) {
-        if (error instanceof AppError && UNCHECKABLE.has(error.code)) return unchecked(error);
-        if (error instanceof RequestCancelled && signal.aborted) return unchecked(new AppError('QUERY_TIMEOUT'));
-        throw error;
       }
     }
     const entity = (entityType: string, stableId: string): boolean => !gone.has(entityKey(entityType, stableId));
@@ -164,7 +239,7 @@ export function createVisibleItems(deps: VisibleItemsDeps): (call: SeenCall) => 
       entity,
       edge: (edge) => entity(edge.from.t, edge.from.id) && entity(edge.to.t, edge.to.id) && !goneEdges.has(storedEdgeKey(edge)),
     };
-    return within.map((fits) => (fits ? seen : 'withheld'));
+    return sets.map(() => seen);
   };
 }
 

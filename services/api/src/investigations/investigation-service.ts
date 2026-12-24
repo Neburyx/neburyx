@@ -19,7 +19,7 @@ import type { GrantHeld, SourceAccess } from './source-access.js';
 import type { Restriction } from '../mapping/narrow.js';
 import { reviewedFilters, unmappedItemsOf } from './mapping-change.js';
 import { restrictedViewFor, WITHHELD_TITLE, type RestrictedView } from './restricted-view.js';
-import { canBeSeen, onlySeen, startOf, type Documents, type SeenCall, type StillSeen } from './visible-items.js';
+import { checkCostOf, onlySeen, ranOutOfTime, startOf, type Documents, type SeenCall, type StillSeen } from './visible-items.js';
 import type { DraftBasis } from './draft-basis.js';
 import { keepLeftOut } from './left-out.js';
 import type { StoredReferences } from './stored-references.js';
@@ -49,7 +49,8 @@ interface OpenAnswer {
 /** Every member that answers or changes one saved investigation asks, after the investigation is found to be the caller's and before anything else of it is looked at, whether they still hold the grant on its source: without it, `NOT_FOUND`. */
 export interface InvestigationService {
   open(call: OpenCall): Promise<OpenAnswer>;
-  read(call: { readonly traceId: string; readonly id: string; readonly principal: Principal }): Promise<InvestigationResponse>;
+  /** `signal` is aborted when the client gives up the request, which ends the check of a restricted person's draft. */
+  read(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly signal?: AbortSignal }): Promise<InvestigationResponse>;
   /** `read` without asking the grant, for a reader that asks the source itself before it reads or answers anything of it. Never answered to a client. */
   stored(call: { readonly id: string; readonly principal: Principal }): Promise<InvestigationResponse>;
   /** A page of the caller's investigations of one status, newest edit first. A `limit` of 0 is `INVALID_REQUEST`; above the maximum it is `QUERY_BUDGET_EXCEEDED`; a cursor that was not made for this caller and these filters is `CURSOR_INVALIDATED`. */
@@ -73,7 +74,7 @@ export interface InvestigationService {
   /** Deletes the investigation, whatever its status, when `expectedVersion` is its version, restorable until the answer's `purgeAfter`; with one audit event inside the transaction, so a sink that rejects it leaves nothing written and the call answers `INTERNAL_ERROR`. An investigation that is not the caller's, unknown or already deleted is `NOT_FOUND`. */
   delete(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedVersion: number }): Promise<DeleteInvestigationResponse>;
   /** Restores a deleted investigation that has not reached its purge date, when `expectedVersion` is its version, and answers it as `read` does. One that is not deleted, is past `purge_after` or is not the caller's is `NOT_FOUND`. */
-  restore(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedVersion: number }): Promise<InvestigationResponse>;
+  restore(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedVersion: number; readonly signal?: AbortSignal }): Promise<InvestigationResponse>;
 }
 
 interface InvestigationListCall {
@@ -165,6 +166,9 @@ function answerOf(investigation: Investigation, created: boolean, entity: GraphN
 }
 
 type Planned = PlannedFrom & { readonly mask: boolean };
+
+/** What a save may make the check of its draft cost: past it a draft may still be saved, but not made to cost more. */
+const SAVE_CHECK_BUDGET_MS = 15_000;
 
 /** The view an opening is planned from, and the check that the person still has it, which throws `CONFLICT` when they do not. */
 interface HeldView {
@@ -304,7 +308,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
    * Gathers everything an answer with a stored investigation's documents needs, every read of the source included, so that a caller that writes can do so after it. What it gives back builds the answer from
    * that, for the row as it is then.
    */
-  async function prepared(stored: StoredInvestigation, principal: Principal, mark: AccessMark | undefined, asked?: Restricted): Promise<(row: InvestigationRow) => InvestigationResponse> {
+  async function prepared(stored: StoredInvestigation, principal: Principal, mark: AccessMark | undefined, asked?: Restricted, signal?: AbortSignal): Promise<(row: InvestigationRow) => InvestigationResponse> {
     const { sourceId, id } = stored.investigation;
     const restricted = asked === undefined ? undefined : restrictedViewFor(deps.mapping, sourceId, asked.restriction);
     const whole = documentsOf(stored.draft);
@@ -314,7 +318,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     const available = sourceStateOf(deps.mapping, stored.investigation) === 'available';
     // nothing stored of a source that is gone can be checked against it, so a signed-in person is answered none of it
     if (asked !== undefined || (!available && principal.grantsVersion !== undefined)) {
-      const [first = 'withheld'] = available && asked !== undefined ? await deps.visible({ ...asked, principal, sourceId, sets: [{ start: startOf(deps.references, stored.investigation, restricted), ...documents }] }) : [];
+      const [first = 'withheld'] = available && asked !== undefined ? await deps.visible({ ...asked, principal, sourceId, sets: [{ start: startOf(deps.references, stored.investigation, restricted), ...documents }], ...(signal === undefined ? {} : { signal }) }) : [];
       seen = first;
       answered = onlySeen(documents, first);
     }
@@ -334,10 +338,10 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       });
   }
 
-  async function readStored(id: string, principal: Principal, mark: AccessMark | undefined, asked?: Restricted): Promise<InvestigationResponse> {
+  async function readStored(id: string, principal: Principal, mark: AccessMark | undefined, asked?: Restricted, signal?: AbortSignal): Promise<InvestigationResponse> {
     const stored = await deps.store.readInvestigation(id, principal.id);
     if (stored === undefined) throw new AppError('NOT_FOUND');
-    return (await prepared(stored, principal, mark, asked))(stored.investigation);
+    return (await prepared(stored, principal, mark, asked, signal))(stored.investigation);
   }
 
   /** `seen`, which judges references as the API returns them, asked with references as they are stored. */
@@ -347,6 +351,25 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       entity: (type, id) => seen.entity(type, deps.references.entityId(sourceId, type, id)),
       edge: (edge) => seen.edge({ ...edge, from: ref(edge.from), to: ref(edge.to), ...(edge.id === undefined ? {} : { id: decodeStored(edge.id) }) }),
     };
+  }
+
+  /** The time the check of these documents of an investigation is reckoned to take. */
+  function checkCost(row: InvestigationRow, restricted: RestrictedView | undefined, documents: Documents): number {
+    const page = deps.mapping.sources.find((candidate) => candidate.id === row.sourceId)?.budgets.maxPage ?? 1;
+    return checkCostOf(row.sourceId, { start: startOf(deps.references, row, restricted), ...documents }, page);
+  }
+
+  /**
+   * The stored and the sent documents read again for a person something is hidden from. A check that did not finish stores nothing: the draft is refused as too much where the check's own deadline passed, and
+   * otherwise as the source's failure, so that the edits are kept and sent again.
+   */
+  async function checkedForSave(asked: Restricted, principal: Principal, row: InvestigationRow, restricted: RestrictedView | undefined, sets: readonly Documents[]): Promise<Exclude<StillSeen, 'withheld'>> {
+    const start = startOf(deps.references, row, restricted);
+    let unchecked: AppError | undefined;
+    const [seen] = await deps.visible({ ...asked, principal, sourceId: row.sourceId, sets: sets.map((documents) => ({ start, ...documents })), onUnchecked: (failure) => (unchecked = failure) });
+    if (unchecked !== undefined) throw ranOutOfTime(unchecked) ? new AppError('INVALID_REQUEST', { reason: 'draft-over-read-limit' }) : unchecked;
+    if (seen === undefined || seen === 'withheld') throw new Error('a check that finished answers what was seen');
+    return seen;
   }
 
   /**
@@ -359,31 +382,20 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     const restricted = asked === undefined ? undefined : restrictedViewFor(deps.mapping, row.sourceId, asked.restriction);
     const whole = documentsOf(stored.draft);
     const before = projected(row, whole, stored.draft.mappingHash, restricted);
-    let seen: readonly StillSeen[] | undefined;
-    let unchecked: AppError | undefined;
-    if (asked !== undefined) {
-      const start = startOf(deps.references, row, restricted);
-      const sets = [before.documents, projected(row, sent, mappingHash, restricted).documents].map((documents) => ({ start, ...documents }));
-      seen = await deps.visible({ ...asked, principal, sourceId: row.sourceId, sets, onUnchecked: (failure) => (unchecked = failure) });
+    const seen = asked === undefined ? undefined : await checkedForSave(asked, principal, row, restricted, [before.documents, projected(row, sent, mappingHash, restricted).documents]);
+    const basisOf = (stored: Documents, answered: Documents): string => deps.basis({ mark, investigationId: row.id, stored, answered });
+    if (basisOf(whole, seen === undefined ? before.documents : onlySeen(before.documents, seen)) !== save.basis) {
+      // made from a read that showed nothing, of a draft that now shows something: the page holds its edits, where the access conflict would have it read again without a word
+      if (seen !== undefined && basisOf(whole, onlySeen(before.documents, 'withheld')) === save.basis) throw new AppError('CONFLICTED_VIEW_VERSION', { reason: 'read-showed-nothing' });
+      throw new AppError('CONFLICT', { reason: 'read-access-changed' });
     }
-    const [seenBefore = 'withheld', seenSent = 'withheld'] = seen ?? [];
-    const answeredBefore = seen === undefined ? before.documents : onlySeen(before.documents, seenBefore);
-    // where the source could not be asked, whether access changed cannot be told: the save is refused as the source's failure, so that the edits are kept and sent again. One made from a withheld read goes on
-    if (deps.basis({ mark, investigationId: row.id, stored: whole, answered: answeredBefore }) !== save.basis) throw unchecked ?? new AppError('CONFLICT', { reason: 'read-access-changed' });
-    let documents = sent;
-    if (seen !== undefined) {
-      const shownStored = onlySeen(before.stored, seenBefore === 'withheld' ? seenBefore : storedSeen(row.sourceId, seenBefore));
-      documents = keepLeftOut(whole, shownStored, sent, (filters) => deps.references.keptFilters(row.sourceId, filters));
-    }
-    let answered = projected(row, documents, mappingHash, restricted).documents;
-    // what is kept of the stored draft was asked about above, and counts against the limits as the next read will count it
-    if (seen !== undefined) {
-      const fits = canBeSeen(row.sourceId, { start: startOf(deps.references, row, restricted), ...answered });
-      // a draft that would next be read as withheld is not stored for a person who was shown it: what they then took out could not be told from what they were never shown
-      if (!fits && seenBefore !== 'withheld') throw new AppError('INVALID_REQUEST', { reason: 'draft-over-read-limit' });
-      answered = onlySeen(answered, fits ? seenSent : 'withheld');
-    }
-    return { documents, basis: deps.basis({ mark, investigationId: row.id, stored: documents, answered }) };
+    if (seen === undefined) return { documents: sent, basis: basisOf(sent, projected(row, sent, mappingHash, restricted).documents) };
+    const documents = keepLeftOut(whole, onlySeen(before.stored, storedSeen(row.sourceId, seen)), sent, (filters) => deps.references.keptFilters(row.sourceId, filters));
+    const answered = projected(row, documents, mappingHash, restricted).documents;
+    const cost = checkCost(row, restricted, answered);
+    // removing and moving are never refused: only a draft made to cost more than it did
+    if (cost > SAVE_CHECK_BUDGET_MS && cost > checkCost(row, restricted, before.documents)) throw new AppError('INVALID_REQUEST', { reason: 'draft-over-read-limit' });
+    return { documents, basis: basisOf(documents, onlySeen(answered, seen)) };
   }
 
   /** The source of the caller's investigation, a deleted one too, once the person's grant on it is asked for; `NOT_FOUND` for one that is not theirs, before the grant is asked. */
@@ -638,10 +650,10 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       const gone = principal.grantsVersion !== undefined && sourceStateOf(deps.mapping, result.row) !== 'available';
       return { investigation: { ...shown(deps.mapping, deps.references, result.row, restrictedViewFor(deps.mapping, result.row.sourceId, held.restriction), gone ? 'withheld' : seen), closedAt: result.row.closedAt, archivedAt: result.row.archivedAt } };
     },
-    async read({ traceId, id, principal }) {
+    async read({ traceId, id, principal, signal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
       const held = await requireOwnGrant(id, principal, traceId);
-      return { ...(await readStored(id, principal, held.mark, restrictedBy(held, traceId))), ...markFields(held.mark) };
+      return { ...(await readStored(id, principal, held.mark, restrictedBy(held, traceId), signal)), ...markFields(held.mark) };
     },
     async stored({ id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
@@ -661,7 +673,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
       return { id: result.row.id, version: result.row.version, deletedAt: result.deletedAt, purgeAfter: result.purgeAfter };
     },
-    async restore({ traceId, id, principal, expectedVersion }) {
+    async restore({ traceId, id, principal, expectedVersion, signal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
       const held = await requireOwnGrant(id, principal, traceId);
       const asked = restrictedBy(held, traceId);
@@ -670,7 +682,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (asked !== undefined) {
         const deleted = await deps.store.readDeletedInvestigation(id, principal.id);
         if (deleted === undefined) throw new AppError('NOT_FOUND');
-        answer = await prepared(deleted, principal, held.mark, asked);
+        answer = await prepared(deleted, principal, held.mark, asked, signal);
       }
       const result = await deps.store.restoreInvestigation({
         investigationId: id,

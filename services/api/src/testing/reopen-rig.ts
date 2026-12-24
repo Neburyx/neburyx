@@ -93,6 +93,8 @@ export interface Options {
   readonly mapping?: MappingModel;
   /** The source answers this in place of every read by reference. */
   readonly outcome?: ExecuteOutcome;
+  /** Asked first about every read by reference: what it answers stands for the source's answer. */
+  readonly readBy?: (call: ExecuteCall, answer: () => Promise<ExecuteOutcome>) => Promise<ExecuteOutcome> | undefined;
   /** No delivery of a read by reference can be recorded. */
   readonly auditFails?: boolean;
   /** The policy the restriction is wrapped in. */
@@ -102,7 +104,7 @@ export interface Options {
 export async function started(words: Words, hidden: Hidden, store: MemoryAppStore, options: Options = {}) {
   const mapping = options.mapping ?? mappingFor(words);
   const source = answering(words, options.graph ?? graphOf(words));
-  const executor = new TestExecutor(withOnlineIndexes(firstSource(mapping), (call) => (options.outcome !== undefined && call.templateId.endsWith('-load-many') ? Promise.resolve(options.outcome) : source(call))));
+  const executor = new TestExecutor(withOnlineIndexes(firstSource(mapping), (call) => (call.templateId.endsWith('-load-many') ? (options.readBy?.(call, () => source(call)) ?? (options.outcome === undefined ? source(call) : Promise.resolve(options.outcome))) : source(call))));
   const declaredTypesOf = () => ({ entityTypes: new Set([words.plain, words.item, words.hidden]), relationshipTypes: new Set([words.knows, words.owns, words.keptIn, words.opens]) });
   const community = communitySeams();
   const refusingReads: AuditSink = { record: (event, recording) => (event.action === 'graph.read_refs' ? Promise.reject(new Error('the audit store is down')) : community.audit.record(event, recording)) };
