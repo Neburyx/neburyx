@@ -174,3 +174,42 @@ describe('direct requests about a withheld pattern', () => {
     expect(narrowed.executor.calls).toEqual([]);
   });
 });
+
+describe('the stored starting entity for a person with a hidden type', () => {
+  const ANCHOR = { entityType: 'maker', stableId: 'm-1' };
+  const anchorsStored = (context: PatternApp) => context.store.patternRows.map((row) => row.anchorStableId);
+
+  it('is in no answer of the list, a change or a copy, and stays stored', async () => {
+    const { whole, narrowed } = await rig();
+    const held = await save(whole, 'Held', { anchor: ANCHOR });
+    const listed = await list(narrowed);
+    expect(listed.items).toMatchObject([{ id: held.id, anchor: null, askForStartingEntity: false }]);
+    const renamed = savedPatternSchema.parse((await send(narrowed, 'PUT', `/v1/patterns/${held.id}`, { expectedVersion: 1, name: 'Renamed' })).json());
+    expect([renamed.anchor, renamed.askForStartingEntity]).toEqual([null, false]);
+    const copy = savedPatternSchema.parse((await send(narrowed, 'POST', `/v1/patterns/${held.id}/copy`)).json());
+    expect(copy.anchor).toBeNull();
+    expect(anchorsStored(narrowed)).toEqual(['m-1', 'm-1']);
+    expect(JSON.stringify([listed, renamed, copy])).not.toContain('m-1');
+    // the person who sees the whole source is answered it as before
+    expect((await list(whole)).items.map((item) => (item.kind === 'withheld' ? item.kind : item.anchor))).toEqual([ANCHOR, ANCHOR]);
+  });
+
+  it('is not answered to the person who just sent it', async () => {
+    const { narrowed } = await rig();
+    const made = await save(narrowed, 'Mine', { anchor: ANCHOR });
+    expect([made.anchor, made.askForStartingEntity]).toEqual([null, false]);
+    expect(anchorsStored(narrowed)).toEqual(['m-1']);
+  });
+
+  it('is what a run starts from, asked of the source as the same entity sent with the run', async () => {
+    const { whole, narrowed } = await rig();
+    const held = await save(whole, 'Held', { anchor: ANCHOR });
+    const post = (payload: object, key: string) => narrowed.app.inject({ method: 'POST', url: `/v1/patterns/${held.id}/run`, payload, headers: { 'idempotency-key': key } });
+    const fromStored = await post({}, '0192f000-0000-7000-8000-00000000bbbb');
+    const first = narrowed.executor.calls.splice(0).map((call) => [call.templateId, call.parameters]);
+    const fromSent = await post({ anchor: ANCHOR }, '0192f000-0000-7000-8000-00000000cccc');
+    expect(narrowed.executor.calls.map((call) => [call.templateId, call.parameters])).toEqual(first);
+    expect(first.length).toBeGreaterThan(0);
+    expect(fromStored.statusCode).toBe(fromSent.statusCode);
+  });
+});

@@ -97,6 +97,14 @@ function shownWithheldPattern(row: ListedPatternRow, callerId: string, view: Sou
   return { id: row.id, sourceId: row.sourceId, name: row.name, kind: 'withheld', visibility: row.visibility, lastRunAt: row.lastRunAt, createdAt: row.createdAt, updatedAt: row.updatedAt, version: row.version, owner: { name: row.ownerName }, ownedByYou: row.ownerId === callerId, availability: withheldAvailability(row, view) };
 }
 
+/**
+ * The row as a person is answered it. Where something of the source is hidden from them, no stored starting entity is answered, since it is not checked against what they may see; it stays stored,
+ * and a run uses it.
+ */
+function answeredRow<Row extends PatternRow>(row: Row, view: SourceView): Row {
+  return view.restriction === undefined ? row : { ...row, anchorEntityType: null, anchorStableId: null };
+}
+
 const COPY_SUFFIX = ' (copy)';
 
 /** The name of a copy: the original's name with the suffix (" (copy)", then " (copy 2)", " (copy 3)" for the later tries), the original cut by code points (and trimmed) when the whole would be over the name limit. */
@@ -295,7 +303,7 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
       if (result.outcome === 'name-taken') throw new AppError('CONFLICT', { reason: 'pattern-name-taken' });
-      return shownPattern(deps.references, masked ? withoutPersonalValues(result.row, source) : result.row);
+      return shownPattern(deps.references, answeredRow(masked ? withoutPersonalValues(result.row, source) : result.row, view));
     },
     async delete({ traceId, principal, id, expectedVersion }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
@@ -320,7 +328,7 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       const found = await pageOf(principal.id, sourceId, page, position?.data, view);
       const masked = await masksByPolicy(deps.policy, principal);
       // availability is judged from what is stored, and only then are the values taken out of what is shown
-      const shownOf = (row: ListedPatternRow): ListedPattern => (isWithheld(row, view) ? shownWithheldPattern(row, principal.id, view) : shownListedPattern(deps.references, masked ? withoutPersonalValues(row, source) : row, principal.id, availabilityOf(row, source)));
+      const shownOf = (row: ListedPatternRow): ListedPattern => (isWithheld(row, view) ? shownWithheldPattern(row, principal.id, view) : shownListedPattern(deps.references, answeredRow(masked ? withoutPersonalValues(row, source) : row, view), principal.id, availabilityOf(row, source)));
       return { items: found.rows.map(shownOf), nextCursor: found.next === undefined ? null : deps.cursors.mint(binding, { updatedKey: found.next.updatedKey, id: found.next.id }) };
     },
     async copy({ traceId, principal, id }) {
@@ -347,7 +355,7 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       if (result.outcome === 'refused') throw personalRefusal(held ?? {});
       if (result.outcome === 'limit') throw new AppError('INVALID_REQUEST', { reason: 'pattern-limit' });
       if (result.outcome === 'name-taken') throw new AppError('CONFLICT', { reason: 'pattern-name-taken' });
-      return shownPattern(deps.references, masked ? withoutPersonalValues(result.row, source) : result.row);
+      return shownPattern(deps.references, answeredRow(masked ? withoutPersonalValues(result.row, source) : result.row, view));
     },
     async save({ traceId, principal, request }) {
       const { view } = await deps.access.requireView({ traceId, principal, sourceId: request.sourceId, auditAction: PATTERN_SAVE_AUDIT_ACTION });
@@ -356,7 +364,7 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       const result = await deps.store.savePattern(pattern, { principal, traceId, audit: deps.audit, history: deps.history });
       if (result.outcome === 'limit') throw new AppError('INVALID_REQUEST', { reason: 'pattern-limit' });
       if (result.outcome === 'name-taken') throw new AppError('CONFLICT', { reason: 'pattern-name-taken' });
-      return shownPattern(deps.references, result.row);
+      return shownPattern(deps.references, answeredRow(result.row, view));
     },
   };
 }
