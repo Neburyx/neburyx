@@ -23,7 +23,8 @@ export const KEEPALIVE_LIMIT_BYTES = 60000;
 export type DraftStatus =
   | { readonly kind: 'idle' }
   | { readonly kind: 'failing'; readonly stalled: boolean }
-  | { readonly kind: 'rejected' }
+  /** `why` is what the server said, where the person can act on it. */
+  | { readonly kind: 'rejected'; readonly why?: string }
   /** The investigation was deleted (in another tab): nothing more is sent. */
   | { readonly kind: 'deleted' }
   | { readonly kind: 'conflict' };
@@ -70,6 +71,18 @@ interface Session {
   awaitingPlaces: boolean;
   /** The document last stored or read, as text. */
   lastJson: string | undefined;
+  /** The write of this draft made after it was taken off the screen, while it is going on; it answers the failure when the server gave no answer. */
+  sending: Promise<ApiFailure | undefined> | undefined;
+  /** What such a write could not store: it is sent again before the server is asked for the investigation. */
+  unsent: Watched | undefined;
+}
+
+/** The draft of the investigation shown, as it would be written now. */
+interface Watched {
+  readonly id: string;
+  readonly session: Session;
+  readonly body: DraftWriteRequest;
+  readonly json: string;
 }
 
 interface Timers {
@@ -139,6 +152,8 @@ export interface DraftSync {
   readonly leaving: ReadableStore<boolean>;
   /** Whether something is waiting to be written or is being written, so that leaving the investigation shown needs `settle` first. */
   needsSettle(): boolean;
+  /** Waits for the write of a draft taken off the screen, sending once more what such a write could not store; answers the failure when it still cannot, and then the draft is kept. */
+  written(investigationId: string): Promise<ApiFailure | undefined>;
   /** The draft of the investigation shown as it would be written now; none when it cannot be written. */
   snapshot(): Pick<DraftWriteRequest, 'layout' | 'queryContext'> | undefined;
   /** Keeps in the draft the items of `before` that a read did not give back, as a restore does, so that the next write does not drop them. */
@@ -199,8 +214,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
   const sessions = new Map<string, Session>();
   const adoptions = new Map<string, number>();
   let timer: unknown;
-  let deferred: NonNullable<typeof watched> | undefined;
-  let watched: { readonly id: string; readonly session: Session; readonly body: DraftWriteRequest; readonly json: string } | undefined;
+  let deferred: Watched | undefined;
+  let watched: Watched | undefined;
   let writing = false;
   let again = false;
   let failureCount = 0;
@@ -325,6 +340,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       session.notes = result.value.notes;
       session.basis = result.value.basis;
       session.lastJson = json;
+      session.unsent = undefined;
       if (stillShown) {
         endFailing();
         setStatus(IDLE);
@@ -383,15 +399,25 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       return 'reopened';
     }
     if (!stillShown) {
+      // kept to be sent again; something newer of it that waits takes its place
+      if (verdict === 'retry') session.unsent = { id, session, body, json };
       sendDeferred();
       return 'failed';
+    }
+    // for a signed-in person it may be the grant that is gone: what is drawn goes, and the page asks the server again and shows what it says
+    if (verdict === 'deleted' && session.basis !== undefined) {
+      dropForAccessChange(id, session);
+      sendDeferred();
+      return 'reopened';
     }
     if (verdict === 'rejected' || verdict === 'deleted') {
       // an investigation that is gone takes no more writes, whatever the canvas does, and holds nobody back from leaving
       if (verdict === 'deleted') session.writable = false;
       cancel();
       endFailing();
-      setStatus({ kind: verdict });
+      // the one refusal the person can do something about says what that is
+      const why = 'details' in result.failure && result.failure.details?.reason === 'draft-over-read-limit' ? result.failure.message : undefined;
+      setStatus(verdict === 'rejected' && why !== undefined ? { kind: verdict, why } : { kind: verdict });
       return 'failed';
     }
     if (!retrying) {
@@ -420,7 +446,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     // taking it off the screen must not send the draft once more
     session.writable = false;
     if (state.investigation.getState().id !== id) {
-      state.forget(id);
+      // the one taken off the screen to be asked for again keeps what is held beside it
+      state.forget(id, { keepConcealed: true });
       return;
     }
     cancel();
@@ -441,7 +468,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     if (sessions.get(id) !== session) return;
     if (state.investigation.getState().id !== id) {
       sessions.delete(id);
-      state.forget(id);
+      state.forget(id, { keepConcealed: true });
       return;
     }
     cancel();
@@ -456,26 +483,32 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
   }
 
   /** The draft of the investigation that was shown, sent once when another takes its place, since the timer and the page events look at the one shown. A write of the shown one that is still going on is waited for first. A failure leaves it unsaved, and it is written when that investigation is shown again and changes; a conflict is remembered for when it is. */
-  function sendPrevious(previous: NonNullable<typeof watched>): void {
+  function sendPrevious(previous: Watched): void {
     const { id, session, body, json } = previous;
+    session.unsent = undefined;
     if (json === session.lastJson || !session.writable || session.conflicted || session.refused) return;
     if (writing) {
       deferred = previous;
       return;
     }
-    void client.saveDraft(id, session.version, sentOf(session, body)).then((result) => {
+    session.sending = client.saveDraft(id, session.version, sentOf(session, body)).then((result) => {
+      session.sending = undefined;
       if (result.ok) {
         session.version = result.value.version;
         session.notes = result.value.notes;
         session.basis = result.value.basis;
         session.lastJson = json;
-      } else if (verdictOf(result.failure) === 'conflict') {
-        session.conflicted = true;
-      } else if (verdictOf(result.failure) === 'access-changed') {
-        dropForAccessChange(id, session);
-      } else if (verdictOf(result.failure) === 'source-changed') {
-        refusedForSourceChange(id, session, result.failure);
+        return undefined;
       }
+      const verdict = verdictOf(result.failure);
+      if (verdict === 'retry') {
+        session.unsent = previous;
+        return result.failure;
+      }
+      if (verdict === 'conflict') session.conflicted = true;
+      else if (verdict === 'access-changed') dropForAccessChange(id, session);
+      else if (verdict === 'source-changed') refusedForSourceChange(id, session, result.failure);
+      return undefined;
     });
   }
 
@@ -603,7 +636,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
   const onBeforeUnload = (event: Event): void => {
     // a write refused because the source changed leaves the edit on screen and nothing to save, so leaving asks nothing
     if (state.investigation.getState().record?.writeRefused === true) return;
-    if (!differs() && !writing) return;
+    const { concealed } = state.investigation.getState();
+    if (!differs() && !writing && (concealed === undefined || sessions.get(concealed)?.unsent === undefined)) return;
     event.preventDefault();
     Object.assign(event, { returnValue: '' });
   };
@@ -654,6 +688,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     const resume = (): void => {
       writing = false;
       finish();
+      // a draft taken off the screen while it was held is sent now
+      if (deferred !== undefined) sendDeferred();
       if (again || isDirty()) {
         again = false;
         schedule(AUTOSAVE_DELAY_MS);
@@ -706,7 +742,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     adoptionsOf: (investigationId) => adoptions.get(investigationId) ?? 0,
     adopt(investigationId, session) {
       adoptions.set(investigationId, (adoptions.get(investigationId) ?? 0) + 1);
-      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, basis: session.basis, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, awaitingPlaces: false, lastJson: undefined };
+      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, basis: session.basis, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, awaitingPlaces: false, lastJson: undefined, sending: undefined, unsent: undefined };
       sessions.set(investigationId, adopted);
       if (state.investigation.getState().id === investigationId && adopted.writable) {
         applyFilters(adopted);
@@ -734,6 +770,13 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     flush,
     leaving: readable(leaving),
     needsSettle: () => writing || isDirty(),
+    async written(investigationId) {
+      // a write already going on ends first: what waits behind it is sent then
+      if (writing) await inFlight;
+      const session = sessions.get(investigationId);
+      if (session !== undefined && session.sending === undefined && session.unsent !== undefined) sendPrevious(session.unsent);
+      return session?.sending;
+    },
     snapshot() {
       const shown = shownSession();
       if (shown === undefined) return undefined;

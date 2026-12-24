@@ -12,7 +12,7 @@ function textOf(status: DraftStatus): string {
     case 'failing':
       return status.stalled ? CHANGES_STILL_NOT_SAVED : CHANGES_NOT_SAVED;
     case 'rejected':
-      return CHANGES_NOT_BEING_SAVED;
+      return status.why ?? CHANGES_NOT_BEING_SAVED;
     case 'deleted':
       return INVESTIGATION_DELETED_NOT_SAVED;
     case 'conflict':

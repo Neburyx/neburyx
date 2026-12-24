@@ -764,6 +764,72 @@ describe('settling the draft before another investigation is opened', () => {
   });
 });
 
+describe('a write refused because the draft would be too large to read again', () => {
+  it('says what to do about it', async () => {
+    const why = 'Too much here to save. Remove some items and save again.';
+    const { move, sync } = rig(() => fail({ code: 'INVALID_REQUEST', message: why, retryable: false, traceId: 't', details: { reason: 'draft-over-read-limit' } }));
+    move(1);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(sync.status.getState()).toEqual({ kind: 'rejected', why });
+  });
+});
+
+describe('a write that finds no investigation, for a signed-in person', () => {
+  it('takes what is drawn off the screen and has the page ask again, since the grant may be what is gone', async () => {
+    const { writes, move, state, sync } = rig(() => GONE, false);
+    sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, basis: 'b1', writable: true });
+    move(1);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(writes).toHaveLength(1);
+    expect(state.investigation.getState().id).toBeNull();
+    expect(state.loadedGraph().nodes).toEqual([]);
+    expect(state.holds(ID)).toBe(false);
+    expect(droppedOf(state).getState()?.id).toBe(ID);
+    expect(sync.status.getState()).toEqual({ kind: 'idle' });
+  });
+});
+
+describe('a draft taken off the screen while it waited to be written', () => {
+  it('is written before anything else is asked, kept while the write reaches no answer, and sent again', async () => {
+    let down = true;
+    const { writes, move, state, sync, page } = rig((call) => (down ? SERVER_DOWN : OK(call + 1)));
+    move(1);
+    state.conceal(ID);
+    expect(await sync.written(ID)).toMatchObject({ code: 'INTERNAL_ERROR' });
+    expect(writes).toHaveLength(1);
+    // the page asks before it is closed with the edit held
+    expect(page.fire('beforeunload').defaultPrevented).toBe(true);
+    down = false;
+    expect(await sync.written(ID)).toBeUndefined();
+    expect(writes).toHaveLength(2);
+    expect(writes[1]?.body).toEqual(writes[0]?.body);
+    expect(page.fire('beforeunload').defaultPrevented).toBe(false);
+    expect(await sync.written(ID)).toBeUndefined();
+    expect(writes).toHaveLength(2);
+  });
+
+  it('is answered once a write that was going on has ended', async () => {
+    const { writes, move, state, sync } = rig();
+    move(1);
+    sync.flush();
+    move(2);
+    state.conceal(ID);
+    expect(await sync.written(ID)).toBeUndefined();
+    expect(writes.map((write) => write.version)).toEqual([1, 2]);
+  });
+
+  it('keeps what is held beside it when the write is refused for other access', async () => {
+    const refused = fail({ code: 'CONFLICT', message: 'x', retryable: false, traceId: 't', details: { reason: 'read-access-changed' } });
+    const { move, state, sync } = rig(() => refused);
+    const forgot = vi.spyOn(state, 'forget');
+    move(1);
+    state.conceal(ID);
+    expect(await sync.written(ID)).toBeUndefined();
+    expect(forgot).toHaveBeenCalledWith(ID, { keepConcealed: true });
+    expect(state.investigation.getState().concealed).toBe(ID);
+  });
+});
+
 describe('an investigation that was deleted in another tab', () => {
   it('says so, stops retrying, sends nothing more however the canvas changes, and does not hold the person back from leaving', async () => {
     const { writes, move, sync } = rig(() => GONE);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MeResponse } from '@neburyx/contracts';
 import type { ApiClient, ApiResult } from '../api/client.js';
+import { accessNoticesOf } from '../draft/access-notice.js';
 import { createClientState } from '../state/client-state.js';
 import { StateError } from '../state/errors.js';
 import { elementKey } from '../state/keys.js';
@@ -212,6 +213,55 @@ describe('opening again an investigation the session holds, for a signed-in pers
       expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown', activation: 'fresh' });
       expect(calls.getEntity.length).toBe(reads + 1);
     }
+  });
+
+  it('writes what waits before it asks the server, keeps it while the write reaches no answer, and opens what the answer holds', async () => {
+    const sent: string[] = [];
+    let down = true;
+    const { client: base } = knowing([A], {
+      saveDraft: async (_id, version, body) => {
+        sent.push('write');
+        return down ? { ok: false, failure: { code: 'SOURCE_BUSY', message: 'Busy.', retryable: true, traceId: 'tr-9' } } : { ok: true, value: { version: version + 1, save: { state: 'unsaved', savedAt: null }, notes: body.notes } };
+      },
+    });
+    const answering = tagged(base, () => ({ access: 'first', reusable: false }));
+    const client: ApiClient = { ...answering, getInvestigation: (id, signal) => (sent.push('read'), answering.getInvestigation(id, signal)) };
+    const state = createClientState();
+    await openById(client, state, INVESTIGATION_A, SIGNED);
+    state.hide(state.loadedGraph().nodes.map((node) => elementKey(node.ref)));
+    sent.length = 0;
+    expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'failed', failure: { code: 'SOURCE_BUSY' } });
+    expect(sent).toEqual(['write']);
+    expect(state.loadedGraph().nodes).toEqual([]);
+    expect(state.holds(INVESTIGATION_A)).toBe(true);
+    down = false;
+    sent.length = 0;
+    expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown' });
+    expect(sent).toEqual(['write', 'read']);
+  });
+
+  it('says access changed on a resume exactly when this answer does', async () => {
+    let changed: boolean | undefined = true;
+    const { client: base } = knowing([A, B]);
+    const answering = tagged(base, () => ({ access: 'first', reusable: true }));
+    const client: ApiClient = {
+      ...answering,
+      getInvestigation: async (id, signal) => {
+        const read = await answering.getInvestigation(id, signal);
+        return read.ok && id === INVESTIGATION_A && changed === true ? { ok: true, value: { ...read.value, accessChanged: true } } : read;
+      },
+    };
+    const state = createClientState();
+    const notice = () => accessNoticesOf(state).notice.getState();
+    await openById(client, state, INVESTIGATION_A, SIGNED);
+    expect(notice()).toBe(INVESTIGATION_A);
+    await openById(client, state, INVESTIGATION_B, SIGNED);
+    expect(notice()).toBeUndefined();
+    expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown', activation: 'resumed' });
+    expect(notice()).toBe(INVESTIGATION_A);
+    changed = undefined;
+    expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown', activation: 'resumed' });
+    expect(notice()).toBeUndefined();
   });
 
   const recordOf = (access: string): ApiResult<MeResponse> => ({ ok: true, value: me({ identityMode: 'sso', sources: [{ sourceId: 'source-a', viewSensitive: false, maskedByPolicy: false, canReveal: false, synthetic: true, access }] }) });

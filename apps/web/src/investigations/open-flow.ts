@@ -151,7 +151,12 @@ export async function openById(client: ApiClient, state: ClientState, id: string
 /** One opening by ID: shows what the session holds (for a signed-in person, once the server has answered for it, and dropped when it answers that there is no such investigation), else reads the investigation and, when its source is as it was, the items of its draft: its first entity when the draft is no more than that, otherwise every item the draft names, in bounded calls. */
 async function openOnce(client: ApiClient, state: ClientState, id: string, context: OpenContext, signal?: AbortSignal): Promise<OpenOutcome> {
   // nothing of a signed-in person's investigation is on screen while the server is asked
-  if (context.signedIn === true) state.conceal(id);
+  if (context.signedIn === true) {
+    state.conceal(id);
+    // what waited to be written is written before the server is asked, so that the answer holds it and nothing is dropped unwritten
+    const unwritten = await draftSyncOf(state, client).written(id);
+    if (unwritten !== undefined) return { kind: 'failed', failure: unwritten };
+  }
   if (state.investigation.getState().id !== id && !(await draftSyncOf(state, client).settle(signal))) return { kind: 'held' };
   if (signal?.aborted === true) return { kind: 'failed', failure: { code: 'ABORTED' } };
   if (context.signedIn !== true) {
@@ -180,6 +185,8 @@ async function openOnce(client: ApiClient, state: ClientState, id: string, conte
       const refused = await refusedByRecord(read.value, context);
       if (refused !== undefined) return refused;
       const held = resumeHeld(state, id, signal);
+      // what the banner says is this answer's, not an earlier open's
+      if (held?.kind === 'shown') accessNoticesOf(state).set(read.value.accessChanged === true ? investigation.id : undefined);
       if (held !== undefined) return held;
     }
   }
