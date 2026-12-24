@@ -7,7 +7,7 @@ import { messageOf } from '../lifecycle/status-flow.js';
 import { DIALOG_BEHIND_ATTRIBUTE } from '../lifecycle/dialog-behind.js';
 import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, usePeopleSignInWhenProvided, useShellData, useViewOnlyWhenProvided } from '../shell/shell-data.js';
-import { CANNOT_RESTORE, CLEAR_FILTERS, COULD_NOT_DOWNLOAD_PACK, COULD_NOT_READ, EDITION_TAG, EMPTY, NO_DELETED, RESTORED, EVIDENCE_UNAVAILABLE_TAB, EVIDENCE_TAB_WHY, GO_HOME, LOADING, LOADING_MORE, MORE_FAILED, NO_MATCH, NOT_GRANTED_ADMINISTRATOR, NOT_GRANTED_OTHERS, NOT_GRANTED_TITLE, NOTHING_YET_START, NOTHING_YET_TITLE, NOTHING_YET_VIEWER, PAGE_DESCRIPTION, PAGE_TITLE, SHOW_MORE, TABS_LABEL, TAB_EVIDENCE_PACKS, TAB_INVESTIGATIONS, TAB_SAVED_VIEWS, TRY_AGAIN, showing, tabWithCount, VIEWS_FOOTNOTE } from './copy.js';
+import { CANNOT_RESTORE, CLEAR_FILTERS, COULD_NOT_DOWNLOAD_PACK, COULD_NOT_READ, EMPTY, NO_DELETED, RESTORED, EVIDENCE_UNAVAILABLE_TAB, EVIDENCE_TAB_WHY, GO_HOME, LOADING, LOADING_MORE, MORE_FAILED, NO_MATCH, NOT_GRANTED_ADMINISTRATOR, NOT_GRANTED_OTHERS, NOT_GRANTED_TITLE, NOTHING_YET_START, NOTHING_YET_TITLE, NOTHING_YET_VIEWER, PAGE_DESCRIPTION, PAGE_TITLE, SHOW_MORE, TABS_LABEL, TAB_EVIDENCE_PACKS, TAB_INVESTIGATIONS, TAB_SAVED_VIEWS, TRY_AGAIN, showing, tabWithCount, VIEWS_FOOTNOTE } from './copy.js';
 import { DeletedTable } from './deleted-table.js';
 import { EmptyPanel } from './empty-panel.js';
 import { useGrantCheck } from './use-grant-check.js';
@@ -319,7 +319,7 @@ export function InvestigationsPage() {
 
   return (
     <section className="investigations-page" {...{ [DIALOG_BEHIND_ATTRIBUTE]: '' }}>
-        <PageHeading title={PAGE_TITLE} {...(signedIn ? { tag: EDITION_TAG } : {})} description={PAGE_DESCRIPTION} source={notGranted ? NO_SOURCE_GRANTED : onlySource !== undefined && otherSources.length === 0 ? { alias: onlySource.alias, synthetic: onlySource.synthetic } : null} />
+        <PageHeading title={PAGE_TITLE} description={PAGE_DESCRIPTION} source={notGranted ? NO_SOURCE_GRANTED : onlySource !== undefined && otherSources.length === 0 ? { alias: onlySource.alias, synthetic: onlySource.synthetic } : null} />
         <Tabs
           idBase="investigations"
           label={TABS_LABEL}

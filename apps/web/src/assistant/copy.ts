@@ -35,7 +35,6 @@ export const ASSISTANT_COPY = {
   pageNeedsInvestigationTitle: 'Open an investigation first',
   pageNeedsInvestigation: 'The Assistant answers about one investigation. Open an investigation, then come back here.',
   toInvestigations: 'Go to Investigations',
-  lockedTag: 'Enterprise',
   lockedTitle: 'AI features are not available to your role',
   lockedBody: 'Viewers can explore a graph, but cannot use Ask, the Assistant or case summaries. An administrator can change your role.',
   lockedBack: 'Back to investigations',

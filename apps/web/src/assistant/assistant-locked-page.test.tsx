@@ -39,7 +39,7 @@ describe.each(['/assistant', `/assistant/${INVESTIGATION_A}`])('%s for a person 
     const h = setup(path, async () => ({ ok: true, value: viewer }));
     expect(await screen.findByRole('heading', { name: ASSISTANT_COPY.lockedTitle })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Assistant', level: 1 })).toBeTruthy();
-    expect(screen.getByText('Enterprise')).toBeTruthy();
+    expect(screen.queryByText('Enterprise')).toBeNull();
     expect(screen.getByText('Viewers can explore a graph, but cannot use Ask, the Assistant or case summaries. An administrator can change your role.')).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
     await act(async () => undefined);

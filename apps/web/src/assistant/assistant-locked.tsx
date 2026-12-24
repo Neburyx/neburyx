@@ -8,7 +8,7 @@ export function AssistantLockedPage() {
   return (
     <PageFrame>
       <section className="assistant-locked">
-        <PageHeading title={ASSISTANT_COPY.title} source={null} tag={ASSISTANT_COPY.lockedTag} />
+        <PageHeading title={ASSISTANT_COPY.title} source={null} />
         <div className="assistant-locked-card">
           <h2>
             <svg aria-hidden="true" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2">

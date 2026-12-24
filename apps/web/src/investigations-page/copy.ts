@@ -1,5 +1,4 @@
 export const PAGE_TITLE = 'Investigations';
-export const EDITION_TAG = 'Enterprise';
 export const PAGE_DESCRIPTION = 'Find, open and manage your investigations and saved views.';
 
 export const TABS_LABEL = 'Investigations and saved views';

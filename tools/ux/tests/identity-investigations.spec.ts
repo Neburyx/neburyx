@@ -77,7 +77,7 @@ test('lists the person’s own work with each owner’s whole name, and opens a 
   await deployment(context, 'administrator', 2);
   await open(page);
   await expect(page.getByRole('columnheader', { name: 'Owner' })).toBeVisible();
-  await expect(page.locator('.page-title .page-tag')).toHaveText('Enterprise');
+  await expect(page.locator('.page-title .page-tag')).toHaveCount(0);
   await expect(filters(page)).toContainText('Archived are hidden. Counts are shown only on investigations you created.');
   await expect(page.getByText(FOOTNOTE)).toBeVisible();
   const cell = page.getByRole('cell', { name: OWNER }).first();

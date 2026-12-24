@@ -329,16 +329,6 @@
   border-top: var(--border-width) solid var(--color-border);
 }
 
-.investigations-page .page-title .page-tag {
-  margin-left: var(--space-4);
-  padding: var(--space-2) var(--space-8);
-  line-height: var(--line-height-tip);
-  border: 0;
-  border-radius: var(--radius-badge);
-  background: var(--color-badge-surface);
-  color: var(--color-badge-text);
-}
-
 .investigations-views {
   display: flex;
   flex-direction: column;

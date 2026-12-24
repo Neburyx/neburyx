@@ -512,11 +512,11 @@ describe('the Investigations page of a person who signed in', () => {
     expect(bodyRows().map((row) => row.querySelectorAll('td')[5]?.textContent)).toEqual(['Counts not available', '0 / 0']);
   });
 
-  it('carries the Enterprise pill by the heading', async () => {
+  it('carries no edition tag by the heading', async () => {
     const { client } = signedInClient(rowsOf(1));
     await openPage(client);
     await screen.findByRole('link', { name: 'Case 1' });
-    expect(pill()).toBe('Enterprise');
+    expect(pill()).toBeUndefined();
   });
 
   it('says beside the filters of the open list that counts are shown only on their own investigations, and nothing for a closed or archived one', async () => {

@@ -94,6 +94,7 @@ test.describe('AI features for a Viewer', () => {
     await expect(lockedPage(page)).toBeVisible();
     await expect(page.getByText('Viewers can explore a graph, but cannot use Ask, the Assistant or case summaries. An administrator can change your role.')).toBeVisible();
     await expect(page.getByRole('textbox')).toHaveCount(0);
+    await expect(page.locator('.page-title .page-tag')).toHaveCount(0);
     await expectInsideViewport(page, { card: page.locator('.assistant-locked-card') });
     expect(await fitsAcross(page)).toBe(true);
     // the size and type of its frame, taller than the product's other buttons
