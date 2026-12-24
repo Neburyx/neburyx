@@ -4,12 +4,17 @@ import { readOnlyStatusOf, type ReadOnlyStatus } from '../investigations/read-on
 import { lockLiveInvestigation } from './locks.js';
 import { planStatusChange, type StatusChangePlan } from '../investigations/status-change.js';
 
+/** Whether the application made the title from the starting entity or a person typed it. */
+export type TitleSource = 'generated' | 'typed';
+
 export interface InvestigationRow {
   readonly id: string;
   readonly sourceId: string;
   readonly sourceIdentityHash: string;
   readonly ownerId: string;
   readonly title: string;
+  /** Absent or null for a row written before this was recorded; such a title is taken as generated wherever a generated title is withheld. */
+  readonly titleSource?: TitleSource | null;
   readonly caseRef: string | null;
   readonly startingEntityType: string | null;
   readonly startingStableId: string | null;
@@ -275,6 +280,7 @@ interface InvestigationRecord {
   readonly source_identity_hash: string;
   readonly owner_id: string;
   readonly title: string;
+  readonly title_source: TitleSource | null;
   readonly case_ref: string | null;
   readonly starting_entity_type: string | null;
   readonly starting_stable_id: string | null;
@@ -286,7 +292,7 @@ interface InvestigationRecord {
   readonly version: number;
 }
 
-const COLUMNS = `id, source_id, source_identity_hash, owner_id, title, case_ref, starting_entity_type, starting_stable_id, status, created_at, last_edited_at, closed_at, archived_at, version`;
+const COLUMNS = `id, source_id, source_identity_hash, owner_id, title, title_source, case_ref, starting_entity_type, starting_stable_id, status, created_at, last_edited_at, closed_at, archived_at, version`;
 const QUALIFIED_COLUMNS = COLUMNS.split(', ').map((column) => `i.${column}`).join(', ');
 
 function rowOf(record: InvestigationRecord): InvestigationRow {
@@ -296,6 +302,7 @@ function rowOf(record: InvestigationRecord): InvestigationRow {
     sourceIdentityHash: record.source_identity_hash,
     ownerId: record.owner_id,
     title: record.title,
+    titleSource: record.title_source,
     caseRef: record.case_ref,
     startingEntityType: record.starting_entity_type,
     startingStableId: record.starting_stable_id,
@@ -345,8 +352,8 @@ export async function createInvestigation(pool: pg.Pool, input: NewInvestigation
       }
     }
     const created = await client.query<InvestigationRecord>(
-      `INSERT INTO investigations (id, source_id, source_identity_hash, owner_id, title, case_ref, starting_entity_type, starting_stable_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${COLUMNS}`,
+      `INSERT INTO investigations (id, source_id, source_identity_hash, owner_id, title, title_source, case_ref, starting_entity_type, starting_stable_id)
+       VALUES ($1, $2, $3, $4, $5, 'generated', $6, $7, $8) RETURNING ${COLUMNS}`,
       [input.id, input.sourceId, input.sourceIdentityHash, input.ownerId, input.title, input.caseRef, input.startingEntityType, input.startingStableId],
     );
     await client.query(
@@ -565,8 +572,12 @@ export async function renameInvestigation(pool: pg.Pool, change: TitleChange): P
     const readOnly = readOnlyStatusOf(held.status);
     if (readOnly !== undefined) return { outcome: 'read-only', status: readOnly };
     if (held.version !== change.expectedVersion) return { outcome: 'conflict' };
-    if (held.title === change.title) return { outcome: 'unchanged', row: held };
-    const updated = await client.query<InvestigationRecord>(`UPDATE investigations SET title = $2, version = version + 1 WHERE id = $1 RETURNING ${COLUMNS}`, [change.investigationId, change.title]);
+    if (held.title === change.title) {
+      // the person's rename makes the title theirs, whatever it reads; nothing they see changes, so neither does the version
+      if (held.titleSource !== 'typed') await client.query(`UPDATE investigations SET title_source = 'typed' WHERE id = $1`, [change.investigationId]);
+      return { outcome: 'unchanged', row: { ...held, titleSource: 'typed' } };
+    }
+    const updated = await client.query<InvestigationRecord>(`UPDATE investigations SET title = $2, title_source = 'typed', version = version + 1 WHERE id = $1 RETURNING ${COLUMNS}`, [change.investigationId, change.title]);
     const [record] = updated.rows;
     if (record === undefined) throw new Error('the investigation was not returned after its rename');
     return { outcome: 'renamed', row: rowOf(record) };

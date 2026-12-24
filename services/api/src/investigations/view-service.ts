@@ -95,7 +95,7 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
         view: result.view,
         draft: result.draft,
         save: result.save,
-        ...(investigation === undefined ? {} : { investigation: { title: deps.references.title({ ...stored.investigation, title: investigation.title }), version: investigation.version } }),
+        ...(investigation === undefined ? {} : { investigation: { title: deps.references.title({ ...stored.investigation, title: investigation.title, titleSource: 'typed' }), version: investigation.version } }),
       };
     },
     async list({ traceId, id, principal, limit, cursor }) {

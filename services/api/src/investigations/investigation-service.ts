@@ -290,7 +290,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       const entity = await readEntity(call, plannedFrom);
       const type = entityTypeOf(source, request);
       // a generated title that held the value is shown as the masked display title once the node is loaded
-      const title = isKeyed(type) && investigation.title === (type.display.name ?? type.label) ? defaultTitle(type.display.name ?? type.label, await titleSubjectOf(call, type, entity, plannedFrom), MAX_TITLE_LENGTH) : investigation.title;
+      const title = existing.titleSource !== 'typed' && isKeyed(type) && investigation.title === (type.display.name ?? type.label) ? defaultTitle(type.display.name ?? type.label, await titleSubjectOf(call, type, entity, plannedFrom), MAX_TITLE_LENGTH) : investigation.title;
       const draft = await draftOf(existing, call.principal.id);
       await held.hold();
       return { created: false, body: answerOf({ ...investigation, title }, false, entity, draft) };

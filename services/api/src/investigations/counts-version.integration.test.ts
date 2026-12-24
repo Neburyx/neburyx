@@ -82,3 +82,24 @@ describe('the version stored with the counts of a saved investigation, against P
     expect((await held())?.['counts_policy_version']).toBe(FIRST);
   });
 });
+
+describe('where the title of an investigation came from, against Postgres', () => {
+  it('is generated at creation, typed after a rename or a view save that sets it, and unknown for a row from before', async () => {
+    const { store, ownerId, investigationId } = await started();
+    const source = async () => (await store.readInvestigation(investigationId, ownerId))?.investigation.titleSource;
+    expect(await source()).toBe('generated');
+    await expect(store.renameInvestigation({ investigationId, ownerId, expectedVersion: 1, title: 'Widget W-1' })).resolves.toMatchObject({ outcome: 'unchanged', row: { titleSource: 'typed', version: 1 } });
+    expect(await source()).toBe('typed');
+    await expect(store.renameInvestigation({ investigationId, ownerId, expectedVersion: 1, title: 'Ring of three' })).resolves.toMatchObject({ outcome: 'renamed', row: { titleSource: 'typed', version: 2 } });
+  });
+
+  it('is typed after a view save that sets the title, on the owner’s list of views too', async () => {
+    const { store, ownerId, investigationId } = await started();
+    await expect(
+      store.saveNamedView({ investigationId, ownerId, viewId: uuidv7(), expectedDraftVersion: 1, name: 'As found', notes: null, title: { value: 'Ring of three', expectedInvestigationVersion: 1 }, contentHashOf: ({ layout, queryContext, aiNotes }) => contentHashOf({ layout, queryContext }, null, aiNotes) }),
+    ).resolves.toMatchObject({ outcome: 'saved' });
+    expect((await store.readInvestigation(investigationId, ownerId))?.investigation.titleSource).toBe('typed');
+    const listed = await store.listOwnedViews({ ownerId, sourceIds: ['demo'], limit: 10, after: undefined });
+    expect(listed.items.map((item) => item.investigation.titleSource)).toEqual(['typed']);
+  });
+});

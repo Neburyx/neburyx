@@ -204,7 +204,7 @@ export async function saveNamedView(pool: pg.Pool, save: ViewSave): Promise<View
 async function changeTitle(client: pg.PoolClient, save: ViewSave): Promise<{ readonly title: string; readonly version: number } | undefined | 'conflict'> {
   if (save.title === undefined) return undefined;
   const result = await client.query<{ title: string; version: number }>(
-    `UPDATE investigations SET title = $2, version = version + 1 WHERE id = $1 AND version = $3 RETURNING title, version`,
+    `UPDATE investigations SET title = $2, title_source = 'typed', version = version + 1 WHERE id = $1 AND version = $3 RETURNING title, version`,
     [save.investigationId, save.title.value, save.title.expectedInvestigationVersion],
   );
   const [changed] = result.rows;

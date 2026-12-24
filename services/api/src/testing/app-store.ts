@@ -218,7 +218,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const reusable = input.caseRef === null ? undefined : reusableOf(investigations, { ownerId: input.ownerId, sourceId: input.sourceId, caseRef: input.caseRef, entityType: input.startingEntityType, stableId: input.startingStableId });
       if (reusable !== undefined) return Promise.resolve({ row: reusable, created: false });
       const now = new Date(Date.UTC(2026, 10, 5, 12, 0, investigations.length)).toISOString();
-      const row: InvestigationRow = { id: input.id, sourceId: input.sourceId, sourceIdentityHash: input.sourceIdentityHash, ownerId: input.ownerId, title: input.title, caseRef: input.caseRef, startingEntityType: input.startingEntityType, startingStableId: input.startingStableId, status: 'open', createdAt: now, lastEditedAt: now, closedAt: null, archivedAt: null, version: 1 };
+      const row: InvestigationRow = { id: input.id, sourceId: input.sourceId, sourceIdentityHash: input.sourceIdentityHash, ownerId: input.ownerId, title: input.title, titleSource: 'generated', caseRef: input.caseRef, startingEntityType: input.startingEntityType, startingStableId: input.startingStableId, status: 'open', createdAt: now, lastEditedAt: now, closedAt: null, archivedAt: null, version: 1 };
       investigations.push(row);
       drafts.push({ id: draft.id, version: 1, layout: draft.layout, queryContext: draft.queryContext, notes: null, mappingHash: draft.mappingHash, basedOnViewId: null, investigationId: input.id, contentHash: draft.contentHash, counts: { nodeCount: draft.nodeCount, edgeCount: draft.edgeCount, countsPolicyVersion: draft.countsPolicyVersion } });
       return Promise.resolve({ row, created: true });
@@ -280,8 +280,12 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const readOnly = readOnlyStatusOf(held.status);
       if (readOnly !== undefined) return Promise.resolve({ outcome: 'read-only', status: readOnly });
       if (held.version !== change.expectedVersion) return Promise.resolve({ outcome: 'conflict' });
-      if (held.title === change.title) return Promise.resolve({ outcome: 'unchanged', row: held });
-      const row = { ...held, title: change.title, version: held.version + 1 };
+      if (held.title === change.title) {
+        const typed: InvestigationRow = { ...held, titleSource: 'typed' };
+        investigations[investigations.indexOf(held)] = typed;
+        return Promise.resolve({ outcome: 'unchanged', row: typed });
+      }
+      const row: InvestigationRow = { ...held, title: change.title, titleSource: 'typed', version: held.version + 1 };
       investigations[investigations.indexOf(held)] = row;
       return Promise.resolve({ outcome: 'renamed', row });
     },
@@ -314,7 +318,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const createdAt = new Date(Date.UTC(2026, 10, 5, 13, 0, namedViews.length)).toISOString();
       namedViews.push({ id: save.viewId, investigationId: save.investigationId, name: save.name, notes: save.notes, layout, queryContext, contentHash, mappingHash: draft.mappingHash, createdAt, version: 1 });
       drafts[drafts.indexOf(draft)] = { ...draft, version: draft.version + 1, notes: save.notes, basedOnViewId: save.viewId, contentHash };
-      const changed = { ...investigation, lastEditedAt: new Date(Date.parse(investigation.lastEditedAt) + 1000).toISOString(), ...(save.title === undefined ? {} : { title: save.title.value, version: investigation.version + 1 }) };
+      const changed = { ...investigation, lastEditedAt: new Date(Date.parse(investigation.lastEditedAt) + 1000).toISOString(), ...(save.title === undefined ? {} : { title: save.title.value, titleSource: 'typed' as const, version: investigation.version + 1 }) };
       investigations[investigations.indexOf(investigation)] = changed;
       return Promise.resolve({
         outcome: 'saved',
@@ -363,7 +367,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
           createdKey: keyOf(view),
           version: view.version,
           savedByName: LOCAL_IDENTITY.principal.displayName,
-          investigation: { id: investigation.id, title: investigation.title, sourceId: investigation.sourceId, sourceAlias: rows.find((source) => source.id === investigation.sourceId)?.alias ?? investigation.sourceId, status: investigation.status, startingEntityType: investigation.startingEntityType, startingStableId: investigation.startingStableId },
+          investigation: { id: investigation.id, title: investigation.title, titleSource: investigation.titleSource ?? null, sourceId: investigation.sourceId, sourceAlias: rows.find((source) => source.id === investigation.sourceId)?.alias ?? investigation.sourceId, status: investigation.status, startingEntityType: investigation.startingEntityType, startingStableId: investigation.startingStableId },
         })),
         next: rest.length > query.limit && last !== undefined ? { createdKey: keyOf(last.view), id: last.view.id } : undefined,
         count: owned.length,

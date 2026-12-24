@@ -444,8 +444,9 @@ describe('a deployment with the agent off and features switched off, and a role 
     lock();
     const later = marks(off);
     const read = await off.get(url);
-    expect(read.statusCode).toBe(200);
-    expect(read.json()).not.toHaveProperty('savedCheckedList');
+    // a Viewer still reads their own saved work; where the grant on its source cannot be decided, nothing of it is sent
+    expect(read.statusCode).toBe(where === 'the person is a Viewer' ? 200 : 500);
+    expect(read.body).not.toContain('savedCheckedList');
     expect(later().lists).toBe(0);
   });
 

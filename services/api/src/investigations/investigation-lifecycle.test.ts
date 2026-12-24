@@ -255,9 +255,9 @@ describe('PUT /v1/investigations/{id}', () => {
     await rig.app.close();
   });
 
-  it('answers 200 with the same version and writes nothing for the title it already has', async () => {
+  it('answers 200 with the same version for the title it already has, and records only that a person typed it', async () => {
     const rig = await started(seeded());
-    const before = JSON.stringify(rig.store.investigations);
+    const before = JSON.stringify(rig.store.investigations.map((held) => ({ ...held, titleSource: 'typed' })));
     const response = await rename(rig, { title: 'Widget W-1', expectedVersion: 3 });
     expect(response.statusCode).toBe(200);
     expect(response.headers['etag']).toBe('"3"');
@@ -333,7 +333,7 @@ describe('a title typed in the form of a generated title', () => {
   const VALUE = '+1-212-555-0100';
   const keyed = parseMapping(fileOf(baseSource({ id: 'demo', entities: [{ type: 'phone', label: 'Handle', stable_id: 'phoneNumber', pii: [{ property: 'phoneNumber', class: 'phone' }] }, { type: 'person', label: 'Person', stable_id: 'personId' }], relationships: [{ type: 'HAS_PHONE', from: 'person', to: 'phone' }] })), 'neburyx.yaml');
 
-  it('is shown as the existing stored-title rule shows it, and a title the person wrote stays', async () => {
+  it('is shown as the person typed it, while a generated one is shown as the type’s name', async () => {
     const [source] = keyed.sources;
     if (source === undefined) throw new Error('the fixture has a source');
     const store = memoryAppStore();
@@ -342,9 +342,9 @@ describe('a title typed in the form of a generated title', () => {
     const initial = initialDraftDocuments({ entityType: 'phone', stableId: token });
     store.drafts.push({ id: '0192f000-0000-7000-8000-0000000000d1', version: 1, notes: null, basedOnViewId: null, layout: initial.layout, queryContext: initial.queryContext, mappingHash: 'the-mapping-that-was', investigationId: ID, contentHash: contentHashOf(initial) });
     const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping: keyed, gate: testSourceGate(keyed, { referenceKeys: TEST_REFERENCE_KEYS }).gate, referenceKeys: TEST_REFERENCE_KEYS });
-    const generated = await app.inject({ method: 'PUT', url: `/v1/investigations/${ID}`, payload: { title: `Handle ${VALUE}`, expectedVersion: 3 } });
-    expect(generated.statusCode).toBe(200);
-    expect(generated.json().investigation.title).toBe('Handle');
+    const typed = await app.inject({ method: 'PUT', url: `/v1/investigations/${ID}`, payload: { title: `Handle ${VALUE}`, expectedVersion: 3 } });
+    expect(typed.statusCode).toBe(200);
+    expect(typed.json().investigation.title).toBe(`Handle ${VALUE}`);
     const written = await app.inject({ method: 'PUT', url: `/v1/investigations/${ID}`, payload: { title: 'My own title', expectedVersion: 4 } });
     expect(written.json().investigation.title).toBe('My own title');
     await app.close();

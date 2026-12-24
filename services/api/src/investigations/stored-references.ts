@@ -1,4 +1,5 @@
 import { MAX_TITLE_LENGTH, type LayoutDocument, type QueryContextDocument } from '@neburyx/contracts';
+import type { TitleSource } from '../db/investigations-repository.js';
 import { isKeyed, type EntityModel, type MappingModel, type SourceModel } from '../mapping/model.js';
 import type { ReferenceKeys } from '../reference/keys.js';
 import { looksLikeToken, makeToken, readToken } from '../reference/token.js';
@@ -29,7 +30,7 @@ export interface StoredReferences {
   layout(sourceId: string, document: LayoutDocument): LayoutDocument;
   queryContext(sourceId: string, document: QueryContextDocument): QueryContextDocument;
   /** The title of a stored investigation as it may be shown: a generated title that holds a keyed value becomes the entity type's display name; a title the person wrote is theirs and stays. */
-  title(row: { readonly sourceId: string; readonly title: string; readonly startingEntityType: string | null; readonly startingStableId: string | null }): string;
+  title(row: { readonly sourceId: string; readonly title: string; readonly titleSource?: TitleSource | null; readonly startingEntityType: string | null; readonly startingStableId: string | null }): string;
 }
 
 /**
@@ -163,7 +164,7 @@ export function createStoredReferences(mapping: MappingModel, keys: ReferenceKey
       };
     },
     title(row) {
-      if (row.startingEntityType === null || row.startingStableId === null) return row.title;
+      if (row.titleSource === 'typed' || row.startingEntityType === null || row.startingStableId === null) return row.title;
       const type = keyedType(row.sourceId, row.startingEntityType);
       const raw = rawValue(row.sourceId, row.startingEntityType, row.startingStableId);
       if (type === undefined || raw === undefined) return row.title;
