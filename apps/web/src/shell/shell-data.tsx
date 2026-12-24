@@ -98,6 +98,12 @@ export function usePrincipalIdWhenProvided(): string | undefined {
   return principal;
 }
 
+/** Whether people sign in here, so a person's access can change while the page is open; nobody does on a page without shell data. */
+export function usePeopleSignInWhenProvided(): boolean {
+  const store = useContext(ShellDataContext);
+  return useStoreSelector<ShellData | undefined, boolean>(store ?? NO_ONE, (data) => data !== undefined && peopleSignIn(answeredData(data.me)?.identityMode));
+}
+
 /** Whether the person can save nothing and export nothing, so the controls that would are locked; nothing is locked on a page without shell data. */
 export function useViewOnlyWhenProvided(): boolean {
   const store = useContext(ShellDataContext);

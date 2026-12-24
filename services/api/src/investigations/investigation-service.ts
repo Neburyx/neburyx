@@ -39,7 +39,10 @@ interface OpenAnswer {
 
 export interface InvestigationService {
   open(call: OpenCall): Promise<OpenAnswer>;
-  read(call: { readonly id: string; readonly principal: Principal }): Promise<InvestigationResponse>;
+  /** The caller's investigation, once the grant on its source is asked for: without it, `NOT_FOUND`. */
+  read(call: { readonly traceId: string; readonly id: string; readonly principal: Principal }): Promise<InvestigationResponse>;
+  /** `read` without asking the grant, for a reader that asks the source itself before it reads or answers anything of it. Never answered to a client. */
+  stored(call: { readonly id: string; readonly principal: Principal }): Promise<InvestigationResponse>;
   /** A page of the caller's investigations of one status, newest edit first. A `limit` of 0 is `INVALID_REQUEST`; above the maximum it is `QUERY_BUDGET_EXCEEDED`; a cursor that was not made for this caller and these filters is `CURSOR_INVALIDATED`. */
   list(call: InvestigationListCall): Promise<InvestigationListResponse>;
   /** Names the investigations among `ids` (at most `CHAT_INVESTIGATION_IDS_MAX`) that this caller's list shows, each as the list shows it; any other id is left out. More ids than the maximum throws, since only a route's own bug can ask for them. */
@@ -240,6 +243,13 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       ...(unmapped === undefined ? {} : { unmapped }),
       ...(mappingChange === undefined ? {} : { mappingChange }),
     });
+  }
+
+  /** The source of the caller's investigation, a deleted one too, once the person's grant on it is asked for; `NOT_FOUND` for one that is not theirs, before the grant is asked. */
+  async function requireOwnGrant(id: string, principal: Principal, traceId: string): Promise<void> {
+    const sourceId = await deps.store.readInvestigationSourceId(id, principal.id);
+    if (sourceId === undefined) throw new AppError('NOT_FOUND');
+    await deps.access.requireGrant({ traceId, principal, sourceId });
   }
 
   return {
@@ -447,7 +457,12 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (result.outcome === 'not-allowed') throw new AppError('CONFLICT', { reason: 'status-change-not-allowed' });
       return { investigation: { ...shown(deps.mapping, deps.references, result.row), closedAt: result.row.closedAt, archivedAt: result.row.archivedAt } };
     },
-    async read({ id, principal }) {
+    async read({ traceId, id, principal }) {
+      if (!UUID.test(id)) throw new AppError('NOT_FOUND');
+      await requireOwnGrant(id, principal, traceId);
+      return readStored(id, principal);
+    },
+    async stored({ id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
       return readStored(id, principal);
     },

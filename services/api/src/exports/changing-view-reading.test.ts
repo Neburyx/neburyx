@@ -62,7 +62,7 @@ async function started() {
   const { id } = await rig.open();
   const stored: InvestigationResponse = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json());
   const principal = LOCAL_IDENTITY.principal;
-  const investigations = { read: () => Promise.resolve(stored) };
+  const investigations = { stored: () => Promise.resolve(stored) };
   const exports = createExportService({ store: rig.store, files: rig.files, reader: shownReader, mapping: rig.mapping, access, policy, declaredTypesOf, audit, refusalAudit: audit, logger });
   const turning = (at: number, before: Seen, after: Seen): void => {
     asked = 0;

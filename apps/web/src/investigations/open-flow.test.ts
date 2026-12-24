@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ApiClient } from '../api/client.js';
 import { createClientState } from '../state/client-state.js';
 import { StateError } from '../state/errors.js';
 import { elementKey } from '../state/keys.js';
@@ -97,6 +98,72 @@ describe('opening an investigation by its identifier', () => {
     controller.abort();
     expect(await pending).toMatchObject({ kind: 'failed', failure: { code: 'ABORTED' } });
     expect(state.investigation.getState().id).toBeNull();
+  });
+});
+
+describe('opening again an investigation the session holds, for a signed-in person', () => {
+  const SIGNED = { ...CONTEXT, signedIn: true };
+
+  /** A session that holds A, set aside behind B or still the one shown, with one of A’s entities hidden. */
+  async function holding(shown: 'A' | 'B', answer?: () => Promise<Awaited<ReturnType<ApiClient['getInvestigation']>>>) {
+    const { client: base, calls } = knowing([A, B]);
+    let gone = false;
+    const client: ApiClient = { ...base, getInvestigation: (id, signal) => (gone && id === INVESTIGATION_A && answer !== undefined ? answer() : base.getInvestigation(id, signal)) };
+    const state = createClientState();
+    await openById(client, state, INVESTIGATION_A, SIGNED);
+    const [node] = state.loadedGraph().nodes;
+    if (node === undefined) throw new Error('nothing loaded');
+    state.hide([elementKey(node.ref)]);
+    if (shown === 'B') await openById(client, state, INVESTIGATION_B, SIGNED);
+    gone = true;
+    return { client, state, calls, key: elementKey(node.ref) };
+  }
+
+  it.each(['A', 'B'] as const)('asks the server first, draws nothing of it until the answer and shows it as it was left (on screen: %s)', async (shown) => {
+    let release: () => void = () => undefined;
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { client, state, calls, key } = await holding(shown);
+    const gated: ApiClient = { ...client, getInvestigation: async (id, signal) => (await waiting, client.getInvestigation(id, signal)) };
+    const reads = calls.getEntity.length;
+    const opening = openById(gated, state, INVESTIGATION_A, SIGNED);
+    await Promise.resolve();
+    expect(state.investigation.getState().id).toBe(shown === 'A' ? null : INVESTIGATION_B);
+    release();
+    expect(await opening).toMatchObject({ kind: 'shown', activation: 'resumed' });
+    expect(state.investigation.getState().id).toBe(INVESTIGATION_A);
+    expect([...state.presentation.view.getState().hidden]).toEqual([key]);
+    // the items are the ones held: the server is asked about the investigation, not read again for them
+    expect(calls.getEntity.length).toBe(reads);
+  });
+
+  it.each(['A', 'B'] as const)('drops what is held of it when the server answers that there is none (on screen: %s)', async (shown) => {
+    const { client, state } = await holding(shown, async () => ({ ok: false, failure: { code: 'NOT_FOUND', message: 'Not found.', retryable: false, traceId: 'tr-9' } }));
+    const [resultKey] = [openedKey('source-a', CONTEXT.principalId, INVESTIGATION_A, false)];
+    expect(state.server.get(resultKey)).toBeDefined();
+    expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'failed', failure: { code: 'NOT_FOUND' } });
+    expect(state.holds(INVESTIGATION_A)).toBe(false);
+    expect(state.server.get(resultKey)).toBeUndefined();
+    expect(state.investigation.getState().id).toBe(shown === 'A' ? null : INVESTIGATION_B);
+  });
+
+  it.each(['NETWORK_UNAVAILABLE', 'AUDIT_UNAVAILABLE', 'INTERNAL_ERROR'] as const)('shows nothing held after %s and keeps it for the next try', async (code) => {
+    let failing = true;
+    const { client, state, key } = await holding('A', async () => (failing ? { ok: false, failure: { code, message: 'No.', retryable: true, traceId: 'tr-9' } } : knowing([A]).client.getInvestigation(INVESTIGATION_A)));
+    expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'failed', failure: { code } });
+    expect(state.investigation.getState().id).toBeNull();
+    expect(state.loadedGraph().nodes).toEqual([]);
+    failing = false;
+    expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown', activation: 'resumed' });
+    expect([...state.presentation.view.getState().hidden]).toEqual([key]);
+  });
+
+  it('asks nothing where people do not sign in', async () => {
+    const { client, state, calls } = await holding('A');
+    const before = calls.getInvestigation.length;
+    expect(await openById(client, state, INVESTIGATION_A, CONTEXT)).toMatchObject({ kind: 'shown', activation: 'current' });
+    expect(calls.getInvestigation.length).toBe(before);
   });
 });
 

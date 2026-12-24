@@ -28,7 +28,7 @@ function rig(options: { read?: (call: Parameters<ShownReader['read']>[0]) => Ret
   const required: string[] = [];
   const reader = createCaptureReader({
     shownReader,
-    investigations: { read: () => (options.investigation instanceof AppError ? Promise.reject(options.investigation) : Promise.resolve({ investigation: { sourceId: 'demo', sourceState: 'available', ...options.investigation } } as never)) },
+    investigations: { stored: () => (options.investigation instanceof AppError ? Promise.reject(options.investigation) : Promise.resolve({ investigation: { sourceId: 'demo', sourceState: 'available', ...options.investigation } } as never)) },
     access: {
       requireView: async (call) => {
         // the capture counts itself once; the check after its reads counts nothing

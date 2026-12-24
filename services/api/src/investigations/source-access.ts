@@ -11,6 +11,8 @@ import type { RequestLimiter } from '../rate/request-limiter.js';
 import type { Principal, Seams } from '../seams/seams.js';
 
 const ENTITY_LOAD_AUDIT_ACTION = entityLoadTemplate.auditAction;
+/** A saved investigation, or a view of one, asked for by a person who no longer holds the grant on its source. */
+const SAVED_WORK_AUDIT_ACTION = 'investigation.open';
 
 interface SourceAccessCall {
   readonly traceId: string;
@@ -43,6 +45,8 @@ export interface SourceAccess {
     /** Whether a read of this request masks the person's values, as the gate will decide it, given what the request itself asks. */
     readonly masksValues: (asked: boolean) => boolean;
   }>;
+  /** Asks whether the person still holds the grant on the source of work they saved, configured or not: without it the work answers as a record that is not there. Nothing is read and no request is counted. */
+  requireGrant(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): Promise<void>;
   /** Records a denied read and throws `NOT_FOUND`, for a request that names a type the person may not see: it answers as a record that is not there. */
   refuseHidden(call: SourceAccessCall): Promise<never>;
   /** Counts one request of the person on the source against its rate, or throws `RATE_LIMITED`. Asked after `require`, so a source the person may not read never answers it. */
@@ -92,9 +96,26 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     return { policyVersion: decision.policyVersion, view: sourceViewOf(source, restrictionOf(decision)), masksValues };
   }
 
+  async function requireGrant({ traceId, principal, sourceId }: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): Promise<void> {
+    let decision;
+    try {
+      decision = await sourceDecisionOf(deps.seams.policy, { principal, sourceId }, deps.declaredTypesOf);
+    } catch {
+      // whatever the policy throws is answered as one fault, so it never chooses the response
+      deps.logger.warn({ event: 'identity.source_check_failed', traceId }, 'whether the person may read the source could not be read; the request is not run');
+      throw new AppError('INTERNAL_ERROR');
+    }
+    if (decision.allowed) return;
+    await deps.seams.audit.record({ actorId: principal.id, actorRole: principal.role, action: SAVED_WORK_AUDIT_ACTION, result: 'denied', sourceId, traceId }).catch(() => {
+      throw new AppError('AUDIT_UNAVAILABLE');
+    });
+    throw new AppError('NOT_FOUND');
+  }
+
   return {
     admit,
     requireView,
+    requireGrant,
     require: async (call) => (await requireView(call)).policyVersion,
     refuseHidden: (call) => refuse(call, true),
     async list({ principal, sourceIds }) {

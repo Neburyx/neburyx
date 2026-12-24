@@ -1050,7 +1050,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     investigationChecks.current = (context) => createInvestigationCheck({ investigations, ...context });
     investigationIdentities.current = (context) => createInvestigationIdentity({ investigations, sourceIdentityHash: sourceIdentityOf(mapping.sources), ...context });
     investigationAnchors.current = ({ principal }) => async (investigationId, sourceId) => {
-      const { investigation } = await investigations.read({ id: investigationId, principal });
+      const { investigation } = await investigations.stored({ id: investigationId, principal });
       return investigation.sourceId !== sourceId || investigation.startingEntity === null ? undefined : { sourceId, ...investigation.startingEntity };
     };
     chatInvestigationLists.current = ({ principal }) => (ids) => investigations.named({ principal, ids });
@@ -1063,7 +1063,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       if (ids.length > INVESTIGATION_LABEL_IDS_MAX) throw new AppError('INVALID_REQUEST');
       return investigations.labelled({ principal, ids });
     };
-    investigationSources.current = ({ principal }) => async (investigationId) => (await investigations.read({ id: investigationId, principal })).investigation.sourceId;
+    investigationSources.current = ({ principal }) => async (investigationId) => (await investigations.stored({ id: investigationId, principal })).investigation.sourceId;
     aiNotesCapabilities.current = ({ principal }) => ({
       append: (call) => investigations.appendAiNotes({ id: call.investigationId, principal, expectedVersion: call.expectedVersion, entry: call.entry, maxRefs: call.maxRefs }),
       canWrite: (investigationId) => investigations.checkAiNotesWrite({ id: investigationId, principal }),
@@ -1295,7 +1295,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const params = profileParamsSchema.safeParse(request.params);
       if (!noQuerySchema.safeParse(request.query).success || !params.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const answer = await withExtensionAnswer(await extensionFor(principal), await investigations.read({ id: params.data.id, principal: principal }), request.log);
+      const answer = await withExtensionAnswer(await extensionFor(principal), await investigations.read({ traceId: request.id, id: params.data.id, principal: principal }), request.log);
       return reply.header('etag', `"${answer.investigation.version}"`).send(investigationResponseSchema.parse(answer));
     });
   }

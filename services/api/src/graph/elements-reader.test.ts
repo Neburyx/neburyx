@@ -12,7 +12,7 @@ const principal = { id: 'p', displayName: 'P', role: 'investigator' } as Princip
 /** A source with a plain type and a keyed one (its stable ID is also a personal field). */
 const MAPPING = parseMapping(fileOf(baseSource({ id: 'demo', entities: [{ type: 'widget', label: 'Widget', stable_id: 'widgetId' }, { type: 'phone', label: 'Handle', stable_id: 'number', pii: [{ property: 'number', class: 'phone' }] }], relationships: [] })), 'neburyx.yaml');
 const ref = (id: string) => ({ sourceId: 'demo', entityType: 'widget', stableId: id });
-const investigations = (state: 'available' | 'repointed' = 'available', sourceId = 'demo') => ({ read: async () => ({ investigation: { id: 'i', sourceId, sourceState: state } }) as never });
+const investigations = (state: 'available' | 'repointed' = 'available', sourceId = 'demo') => ({ stored: async () => ({ investigation: { id: 'i', sourceId, sourceState: state } }) as never });
 const EXACT = { value: 0, quality: 'exact', scope: 'coverage' } as const;
 const refs = { entities: [ref('W-1')], edges: [], aggregates: [], derived: [] };
 const scope = { investigationId: 'i', sourceId: 'demo', mask: true };

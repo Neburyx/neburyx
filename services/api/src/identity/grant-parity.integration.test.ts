@@ -80,6 +80,7 @@ interface InvestigationCase {
 
 /** Routes that take a saved investigation and reach its source: the answer for one of a source with no grant is the answer for an investigation that does not exist. */
 const INVESTIGATION_CASES: readonly InvestigationCase[] = [
+  { label: 'GET /v1/investigations/:id', send: (id) => ({ method: 'GET', url: `/v1/investigations/${id}` }) },
   { label: 'POST /v1/investigations/:id/evidence-packs', send: (id, key) => post(`/v1/investigations/${id}/evidence-packs`, {}, key) },
   { label: 'POST /v1/assistant/turns', send: (id) => post('/v1/assistant/turns', { sourceId: KNOWN, investigationId: id, message: 'hello', viewElementKeys: [] }) },
   { label: 'POST /v1/investigations/:id/exports', send: (id, key) => post(`/v1/investigations/${id}/exports`, { kind: 'view', format: 'json', entities: [{ sourceId: KNOWN, ...WIDGET }] }, key) },
@@ -127,7 +128,6 @@ const NAMES_NO_SOURCE: Readonly<Record<string, string>> = {
   'GET /v1/evidence-packs/status': 'whether evidence packs are on',
   'GET /v1/assistant/threads': 'the person’s own list',
   'GET /v1/exports/:id/download': 'an export the person made while they held the grant: refused as `access-changed`, proved in the saved-investigation case below',
-  'GET /v1/investigations/:id': OWN_WORK,
   'PUT /v1/investigations/:id': OWN_WORK,
   'DELETE /v1/investigations/:id': OWN_WORK,
   'PUT /v1/investigations/:id/draft': OWN_WORK,
@@ -291,7 +291,7 @@ describe('what describes a source with no grant', () => {
 });
 
 describe('a saved investigation of a source with no grant', () => {
-  it('is left out of the list, cannot be exported, and reads nothing (opening it again is checked in the reopen feature)', async () => {
+  it('is left out of the list, cannot be read or exported, and reads nothing', async () => {
     const { installation, person, grant, revoke } = await setUp();
     await grant();
     const made = await installation.call(person, post('/v1/investigations', { sourceId: KNOWN, entity: { sourceId: KNOWN, ...WIDGET } }));
@@ -332,7 +332,10 @@ describe('a saved investigation of a source with no grant', () => {
     expect(download.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
     expect(installation.executor.calls.length).toBe(reads);
 
+    expect(await deniedEvents(installation, person)).toContainEqual(JSON.stringify(['investigation.open', 'denied', KNOWN]));
+
     await grant();
     expect(await listed()).toBe(1);
+    expect((await installation.call(person, { method: 'GET', url: `/v1/investigations/${id}` })).statusCode).toBe(200);
   });
 });

@@ -78,6 +78,8 @@ export interface ClientState {
   replace(loaded: LoadedInvestigation, results: readonly { readonly key: QueryKey; readonly result: GraphResult }[]): void;
   /** Drops an investigation the session holds, the one shown as well, so that opening it again reads it anew; when it is the one shown, nothing is shown afterwards. */
   forget(id: string): void;
+  /** Takes the investigation off the workspace while the server is asked about it, and keeps it held, so that `resume` brings it back as it was left. One whose items are being read again is not held and is only taken off. */
+  conceal(id: string): void;
   /** Sets what the header shows of the investigation, or clears it; refused while no source is bound. */
   describeInvestigation(record: InvestigationRecord | null): void;
   putResult(key: QueryKey, result: GraphResult): void;
@@ -143,11 +145,14 @@ export function createClientState(): ClientState {
   const current = (held: InvestigationState): boolean => readFor(held.resultKeys, maskFor(held.sourceId));
   const setAside = new Map<string, SetAside>();
   // a workspace of no investigation is never set aside, so what only it held goes once something has taken its place
-  const discardUnsaved = (left: InvestigationState): void => {
-    if (left.id !== null) return;
+  /** Drops what was read for `left` and nothing held still shows. */
+  const dropResults = (left: InvestigationState): void => {
     const held = [investigation.view.getState(), ...[...setAside.values()].map((entry) => entry.investigation)];
     const kept = new Set(held.flatMap((entry) => entry.resultKeys).map(queryKeyText));
     server.drop(left.resultKeys.filter((key) => !kept.has(queryKeyText(key))));
+  };
+  const discardUnsaved = (left: InvestigationState): void => {
+    if (left.id === null) dropResults(left);
   };
   // IDs only, so it is kept when what was read of an investigation is dropped
   const sourceByInvestigation = new Map<string, string>();
@@ -371,10 +376,21 @@ export function createClientState(): ClientState {
     forget(id) {
       const shown = investigation.view.getState();
       if (shown.id !== id) {
+        const held = setAside.get(id);
         setAside.delete(id);
+        if (held !== undefined) dropResults(held.investigation);
         return;
       }
       investigation.restore({ id: null, sourceId: shown.sourceId, record: null, resultKeys: [], nodeRefs: [], edgeRefs: [] });
+      rereading.setState(false);
+      presentation.reset();
+      dropResults(shown);
+    },
+    conceal(id) {
+      const shown = investigation.view.getState();
+      if (shown.id !== id) return;
+      if (!rereading.getState()) setAside.set(id, { investigation: shown, presentation: presentation.snapshot() });
+      investigation.restore({ id: null, sourceId: null, record: null, resultKeys: [], nodeRefs: [], edgeRefs: [] });
       rereading.setState(false);
       presentation.reset();
     },

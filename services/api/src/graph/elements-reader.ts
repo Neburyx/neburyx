@@ -13,7 +13,7 @@ const SUMMARY_READ_AUDIT_ACTION = 'ai.case-summary.read';
 interface ElementsReaderDeps {
   /** The reader the exports use: it reads through the gate in chunks under one deadline, leaves out what the person may not export and counts what is not yet retrieved from the cached degree previews. */
   readonly shownReader: ShownReader;
-  readonly investigations: Pick<InvestigationService, 'read'>;
+  readonly investigations: Pick<InvestigationService, 'stored'>;
   /** Counts the click as one request of the person on the source: the reader's chunks do not count again. */
   readonly access: Pick<SourceAccess, 'require'>;
   readonly principal: Principal;
@@ -22,7 +22,7 @@ interface ElementsReaderDeps {
 }
 
 async function investigationOf(investigations: ElementsReaderDeps['investigations'], principal: Principal, investigationId: string, sourceId: string): Promise<void> {
-  const { investigation } = await investigations.read({ id: investigationId, principal });
+  const { investigation } = await investigations.stored({ id: investigationId, principal });
   if (investigation.sourceId !== sourceId) throw new AppError('NOT_FOUND');
   const changed = sourceChangedRefusal(investigation.sourceState);
   if (changed !== undefined) throw changed;

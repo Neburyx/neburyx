@@ -27,6 +27,8 @@ export interface OpenContext {
   readonly principalId: string;
   /** The person may explore and save nothing, so an entity is opened unsaved. */
   readonly viewOnly?: boolean;
+  /** People sign in here, so access can end while the page is open: what the session holds of an investigation is shown again only once the server has answered for it. */
+  readonly signedIn?: boolean;
 }
 
 const failedIn = (sourceId: string, failure: ApiFailure): OpenOutcome => ({ kind: 'failed', failure, sourceId });
@@ -104,17 +106,38 @@ function openSavedLayout(state: ClientState, read: InvestigationResponse, save: 
   return shown;
 }
 
-/** Opens an investigation by its ID: shows what the session holds without a read, else reads the investigation and, when its source is as it was, the items of its draft: its first entity when the draft is no more than that, otherwise every item the draft names, in bounded calls. */
-export async function openById(client: ApiClient, state: ClientState, id: string, context: OpenContext, signal?: AbortSignal): Promise<OpenOutcome> {
-  if (state.investigation.getState().id !== id && !(await draftSyncOf(state, client).settle(signal))) return { kind: 'held' };
+/** What the session holds of the investigation, shown again, unless the page was left meanwhile; nothing when it holds none. */
+function resumeHeld(state: ClientState, id: string, signal: AbortSignal | undefined): OpenOutcome | undefined {
   if (signal?.aborted === true) return { kind: 'failed', failure: { code: 'ABORTED' } };
   const held = state.resume(id);
-  if (held !== undefined) return { kind: 'shown', id, activation: held };
+  return held === undefined ? undefined : { kind: 'shown', id, activation: held };
+}
+
+/** Opens an investigation by its ID: shows what the session holds (for a signed-in person, once the server has answered for it, and dropped when it answers that there is no such investigation), else reads the investigation and, when its source is as it was, the items of its draft: its first entity when the draft is no more than that, otherwise every item the draft names, in bounded calls. */
+export async function openById(client: ApiClient, state: ClientState, id: string, context: OpenContext, signal?: AbortSignal): Promise<OpenOutcome> {
+  // nothing of a signed-in person's investigation is on screen while the server is asked
+  if (context.signedIn === true) state.conceal(id);
+  if (state.investigation.getState().id !== id && !(await draftSyncOf(state, client).settle(signal))) return { kind: 'held' };
+  if (signal?.aborted === true) return { kind: 'failed', failure: { code: 'ABORTED' } };
+  if (context.signedIn !== true) {
+    const held = resumeHeld(state, id, signal);
+    if (held !== undefined) return held;
+  }
   const presence = savedListPresenceOf(state);
   const started = presence.readStarted();
   const read = await client.getInvestigation(id, signal);
-  if (!read.ok) return { kind: 'failed', failure: read.failure };
+  if (!read.ok) {
+    if (read.failure.code === 'NOT_FOUND') {
+      draftSyncOf(state, client).discard(id);
+      state.forget(id);
+    }
+    return { kind: 'failed', failure: read.failure };
+  }
   presence.fromRead(id, read.value.savedCheckedList, started);
+  if (context.signedIn === true) {
+    const held = resumeHeld(state, id, signal);
+    if (held !== undefined) return held;
+  }
   const { investigation, draft, unmapped } = read.value;
   const save: SaveState = read.value.save.state === 'saved' ? { kind: 'saved', at: read.value.save.savedAt } : { kind: 'unsaved' };
   if (investigation.sourceState !== 'available') return openSavedLayout(state, read.value, save, context, signal);

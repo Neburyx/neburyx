@@ -17,7 +17,7 @@ const UNKNOWN_VERSION = 'unknown';
 interface CaptureReaderDeps {
   /** The reader the exports use, with its own three limits (not the lifted ones of the summary). */
   readonly shownReader: ShownReader;
-  readonly investigations: Pick<InvestigationService, 'read'>;
+  readonly investigations: Pick<InvestigationService, 'stored'>;
   /** Counts the capture as one request of the person on the source (the reader's chunks do not count again) and tells what its reads are planned from. */
   readonly access: Pick<SourceAccess, 'requireView'>;
   /** The configured database of a source, for a capture whose reads gave none. */
@@ -44,7 +44,7 @@ export const sourceDatabaseOf = (sources: readonly SourceModel[]) => (sourceId: 
  */
 export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsScope, refs: ElementRefs) => Promise<CapturedView> {
   return async (scope, refs) => {
-    const { investigation } = await deps.investigations.read({ id: scope.investigationId, principal: deps.principal });
+    const { investigation } = await deps.investigations.stored({ id: scope.investigationId, principal: deps.principal });
     if (investigation.sourceId !== scope.sourceId) throw new AppError('NOT_FOUND');
     const changed = sourceChangedRefusal(investigation.sourceState);
     if (changed !== undefined) throw changed;

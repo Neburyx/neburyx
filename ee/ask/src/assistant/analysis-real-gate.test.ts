@@ -88,7 +88,7 @@ describe.each(SHAPES)('an analysis step over the real gate and the real investig
     const coverageService = createCoverageService({ access, verdicts: NO_DEGREE_VERDICTS, audit: seams.audit, logger });
     const shownReader = createShownReader({ access, readRefs, coverage: coverageService });
     const turn = new AbortController();
-    const reader = createElementsReader({ shownReader, investigations: { read: async () => ({ investigation: { id: 'inv-1', sourceId: investigationSource, sourceState: 'available' } }) as never }, access, principal: principalFixture, traceId: 'tr-1', signal: turn.signal });
+    const reader = createElementsReader({ shownReader, investigations: { stored: async () => ({ investigation: { id: 'inv-1', sourceId: investigationSource, sourceState: 'available' } }) as never }, access, principal: principalFixture, traceId: 'tr-1', signal: turn.signal });
     const seen: { readonly scope: ElementsScope; readonly refs: ElementRefs }[] = [];
     const request = {
       principalId: principalFixture.id,

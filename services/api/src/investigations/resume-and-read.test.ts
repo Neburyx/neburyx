@@ -1,11 +1,14 @@
 import { rmSync } from 'node:fs';
-import { investigationResponseSchema, openInvestigationResponseSchema } from '@neburyx/contracts';
+import { investigationResponseSchema, openInvestigationResponseSchema, type AuditEvent } from '@neburyx/contracts';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import type { InvestigationRow } from '../db/investigations-repository.js';
 import type { ExecuteOutcome } from '../gate/executor.js';
 import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
+import { communitySeams } from '../seams/community-seams.js';
+import type { PolicyProvider } from '../seams/seams.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { LOCAL_IDENTITY, memoryAppStore, type MemoryAppStore } from '../testing/app-store.js';
 import { entityCalls, entityRows, plainNode } from '../testing/entity-fixtures.js';
@@ -26,6 +29,7 @@ const mapping = parseMapping(
 const [demo] = mapping.sources;
 if (demo === undefined) throw new Error('the fixture has a source');
 
+const missingSource = (): never => { throw new Error('the mapping has no source'); };
 const WIDGET = plainNode(['Widget'], { widgetId: 'W-1' });
 const ME = LOCAL_IDENTITY.principal.id;
 const OTHER = '0192f000-0000-7000-8000-0000000000aa';
@@ -284,6 +288,70 @@ describe('GET /v1/investigations/{id}', () => {
     expect(response.statusCode).toBe(400);
     expect(response.json().error.code).toBe('INVALID_REQUEST');
     await app.close();
+  });
+});
+
+describe('GET /v1/investigations/{id} for a signed-in person and the grant on its source', () => {
+  const ID = '0192f000-0000-7000-8000-0000000000c1';
+  const MISSING = '0192f000-0000-7000-8000-0000000000ee';
+
+  async function signedIn(options: { readonly granted: () => boolean; readonly policy?: PolicyProvider; readonly auditFails?: boolean }) {
+    const store = memoryAppStore();
+    store.investigations.push(row({ id: ID }));
+    store.drafts.push(draftFor(ID, '0192f000-0000-7000-8000-0000000000d1'));
+    const events: AuditEvent[] = [];
+    const seams = {
+      ...communitySeams(),
+      policy: options.policy ?? createRolePolicy(),
+      principals: { resolve: async () => ({ id: ME, displayName: 'A person', role: 'investigator' as const, grantsVersion: 1, grants: options.granted() ? [{ sourceId: 'demo', viewSensitive: false }] : [] }) },
+      audit: { record: async (event: AuditEvent) => { if (options.auditFails === true) throw new Error('the store is down'); events.push(event); } },
+    };
+    const executor = new TestExecutor(withOnlineIndexes(demo ?? missingSource(), () => Promise.resolve(entityRows(WIDGET))));
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { executor }).gate, seams });
+    const read = (id: string) => app.inject({ method: 'GET', url: `/v1/investigations/${id}` });
+    return { app, store, events, executor, read };
+  }
+
+  it('answers it while the grant is held, and once it is removed answers as for an identifier that does not exist, with one denied event naming the source', async () => {
+    let granted = true;
+    const { app, events, executor, read } = await signedIn({ granted: () => granted });
+    expect((await read(ID)).statusCode).toBe(200);
+    granted = false;
+    events.length = 0;
+    const refused = await read(ID);
+    const unknown = await read(MISSING);
+    expect(refused.statusCode).toBe(unknown.statusCode);
+    expect({ ...refused.json().error, traceId: undefined }).toEqual({ ...unknown.json().error, traceId: undefined });
+    expect(refused.json().error.code).toBe('NOT_FOUND');
+    expect(refused.headers['etag']).toBeUndefined();
+    expect(events).toEqual([{ actorId: ME, actorRole: 'investigator', action: 'investigation.open', result: 'denied', sourceId: 'demo', traceId: refused.headers['x-trace-id'] }]);
+    expect(executor.calls).toEqual([]);
+    await app.close();
+  });
+
+  it('answers as if the grant were removed when the policy answers what the application cannot honor', async () => {
+    const role = createRolePolicy();
+    const decideSource = role.decideSource;
+    if (decideSource === undefined) throw new Error('the role policy decides sources');
+    const policy: PolicyProvider = { ...role, decideSource: async (request) => { const decision = await decideSource(request); return decision.allowed ? { ...decision, policyVersion: 'another' } : decision; } };
+    const { app, events, read } = await signedIn({ granted: () => true, policy });
+    const refused = await read(ID);
+    expect(refused.statusCode).toBe(404);
+    expect(events).toEqual([expect.objectContaining({ action: 'investigation.open', result: 'denied', sourceId: 'demo' })]);
+    await app.close();
+  });
+
+  it('answers INTERNAL_ERROR when the policy throws and AUDIT_UNAVAILABLE when the refusal cannot be recorded, with nothing of the investigation', async () => {
+    const role = createRolePolicy();
+    const throwing: PolicyProvider = { ...role, decideSource: () => Promise.reject(new Error('lookup failed')) };
+    for (const [options, status, code] of [[{ granted: () => true, policy: throwing }, 500, 'INTERNAL_ERROR'], [{ granted: () => false, auditFails: true }, 503, 'AUDIT_UNAVAILABLE']] as const) {
+      const { app, read } = await signedIn(options);
+      const answer = await read(ID);
+      expect(answer.statusCode, code).toBe(status);
+      expect(answer.json().error.code).toBe(code);
+      expect(answer.body).not.toContain('CASE-1');
+      await app.close();
+    }
   });
 });
 
