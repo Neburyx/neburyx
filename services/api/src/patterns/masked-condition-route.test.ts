@@ -246,6 +246,21 @@ describe('POST /v1/patterns/run with a condition on a masked property', () => {
     await context.app.close();
   });
 
+  // the policy is asked about the source by the repeat guard, then by the run to plan from, then by the gate for each read
+  it.each([
+    ['begins', PHONE_DEFINITION, (question: number) => question > 2],
+    ['ends', definitionOf(), (question: number) => question <= 2],
+  ])('refuses the run as changed, with no read, when masking of the source %s after it is planned', async (_name, definition, maskedAt) => {
+    let asked = 0;
+    const context = await started({ identity: signedIn('investigator'), policy: maskingPolicy(() => false, () => maskedAt((asked += 1))), answer: answerRows });
+    const response = await runDefinition(context, definition);
+    expect(response.statusCode, response.body).toBe(409);
+    expect(errorOf(response)).toMatchObject({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
+    expect(reads(context)).toEqual([]);
+    expect(written(context)).not.toContain(CANARY);
+    await context.app.close();
+  });
+
   it('refuses a grant holder who does not ask for values, and runs for one who does', async () => {
     const context = await started({ identity: signedIn('investigator', 'demo'), policy: revealingPolicy(), answer: answerRows });
     for (const over of [{}, { mask: true }]) expect(errorOf(await runDefinition(context, PHONE_DEFINITION, over))).toMatchObject(refusal('maker.phoneNum'));
