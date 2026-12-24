@@ -9,6 +9,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
+import { notingRefusals } from '../seams/refusal-note.js';
 import type { PolicyProvider } from '../seams/seams.js';
 import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
@@ -84,8 +85,9 @@ async function agentRig(options: RigOptions = {}) {
     if (options.failDurable?.(event.action) === true) throw new Error('the durable writer is down');
     durable.push(event);
   } };
-  extension.attachAudit?.(sink);
-  extension.attachDurableAudit?.(sink);
+  // wrapped as the application wraps both of its writers, so that a repeated request sees what it would in the product
+  extension.attachAudit?.(notingRefusals(sink));
+  extension.attachDurableAudit?.(notingRefusals(sink));
   const wrapped = extension.routeGroups.map((group) => ({ routes: group.routes.map((route) => options.wrapRoute?.(route) ?? route) }));
   const mounted = options.wrapRoute === undefined ? extension : new Proxy(extension, { get: (target, name) => (name === 'routeGroups' ? wrapped : Reflect.get(target, name, target)) });
   const rig = await startExportRig({ extension: mounted, previewOn: true, directAudit: true, ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.patterns === undefined ? {} : { patterns: options.patterns }), ...(options.policy === undefined ? {} : { policy: options.policy }), ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }), ...(options.principals === undefined ? {} : { principals: options.principals }), ...(options.failAudit === undefined ? {} : { failAudit: options.failAudit }), ...(options.name === undefined ? {} : { name: options.name }), ...(options.answer === undefined ? {} : { answer: options.answer }), ...(options.deny === undefined ? {} : { deny: options.deny }), ...(options.grantsVersion === undefined ? {} : { grantsVersion: options.grantsVersion }), ...(options.principalId === undefined ? {} : { principal: () => { const id = options.principalId?.(); return id === undefined ? {} : { id }; } }) });
@@ -581,6 +583,37 @@ describe('a retried start never runs twice (failure cases first)', () => {
     expect(again.headers['idempotent-replay']).toBe('true');
     expect(again.json()).toEqual({ runId });
     expect(rig.runCount()).toBe(1);
+    await rig.stop();
+  });
+
+  it('keeps nothing of a refused step of the run on the stored answer, though the run writes it while the start is being answered', async () => {
+    const gone = { now: false };
+    let rig: Rig | undefined;
+    const refusedStep = () => rig?.durable.find((event) => event.action === 'assistant.turn.step' && event.result === 'denied');
+    rig = await agentRig({
+      // the run's expansion finds no record to start from, which the step records as denied
+      answer: (call) => (gone.now && call.templateId !== 'entity-load-many' ? { status: 'rows', rows: [] } : undefined),
+      wrapRoute: (route) => ({
+        ...route,
+        handler: async (request) => {
+          gone.now = true;
+          const answer = await route.handler(request);
+          await vi.waitFor(() => expect(refusedStep()).toBeDefined(), { timeout: 5_000, interval: 10 });
+          return answer;
+        },
+      }),
+    });
+    const key = newKey();
+    expect((await rig.start(undefined, key)).statusCode).toBe(200);
+    expect(refusedStep()?.traceId).toMatch(/^run-/);
+    const [row, ...others] = rig.rig.store.exports.keys;
+    expect(others).toEqual([]);
+    expect(row?.denied).toBeUndefined();
+    expect(JSON.stringify(row)).not.toMatch(/widget|gadget|assistant\.turn|get_elements|expand/);
+    const recorded = () => [...(rig?.durable ?? []), ...(rig?.rig.events ?? [])].filter((event) => event.result === 'denied').length;
+    const before = recorded();
+    expect((await rig.start(undefined, key)).headers['idempotent-replay']).toBe('true');
+    expect(recorded()).toBe(before);
     await rig.stop();
   });
 
