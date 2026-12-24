@@ -745,7 +745,7 @@ The default catalog has 37 templates (`defaultCatalogTemplates()`, `services/api
 | `edge-load-many` | Up to 100 stored relationships of one type and row in one read | type, from, to, refs[] | `POST /v1/graph/read-refs` |
 | `aggregate-sample` | Both ends of one aggregate relationship and a bounded sample of its members (observed time and mapped properties) | type, ends[2] | `GET /v1/edges/{ref}` (aggregate) |
 | `aggregate-summary` | Member count and earliest and latest observed time of an aggregate, apart from the sample | type, ends[2] | same |
-| `aggregate-presence` | Whether an aggregate still has a member, for a check of stored items: the same lookups and member rule as the sample, stopping at the first, with no property and no count | type, ends[2] | `POST /v1/graph/read-refs`, for a check only |
+| `aggregate-presence` | Whether an aggregate still has a member, for a check of stored items: the same lookups and member rule as the sample, stopping at the first, with no property and no count | type, ends[2] | the check of stored items (`GET /v1/investigations/{id}`, a view restore, `PUT .../draft`) |
 | `entity-search` | Exact match of the typed text (as text and, if it is a canonical 64-bit integer, as that integer) on the mapping's `search` properties; paged by element ID | text, targets[] | `POST /v1/search/entities` (exact group) |
 | `entity-search-prefix` | Starts-with match on `search` properties; paged by matched value, then element ID, or first page only when no ordered index exists | text, targets[] | `POST /v1/search/entities` (type-ahead) |
 | `entity-related` | Records that carry the typed value in a `reference` property, listed apart from exact hits | text, targets[] | search (related group) |
