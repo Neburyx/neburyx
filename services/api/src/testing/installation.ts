@@ -11,6 +11,8 @@ import { totpStepAt } from '@neburyx/ee-auth/testing';
 import { afterAll, beforeAll, expect } from 'vitest';
 import { assembleGate } from '../gate/assemble.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
+import { DEGREE_PREVIEW_BOUNDED_ID } from '../gate/templates/degree-preview.js';
+import { DERIVED_RULE_RUN_ID } from '../gate/templates/derived-rule-run.js';
 import type { SourceGate, SourceGateOptions } from '../gate/source-gate.js';
 import { composeProfileExtensions } from '../profile/compose.js';
 import { parseMapping } from '../mapping/load.js';
@@ -58,6 +60,9 @@ const NO_MATCH = { a: WIDGET, bounded: false, stopListed: false, heavy: [], x: n
 
 /** A source that answers any entity with one widget and any pattern with no match. */
 function scripted(call: ExecuteCall): Promise<ExecuteOutcome> {
+  // one count for the one pair a widget has in SOURCE
+  if (call.templateId === DEGREE_PREVIEW_BOUNDED_ID) return Promise.resolve({ status: 'rows', rows: [{ c0: 1 }] });
+  if (call.templateId === DERIVED_RULE_RUN_ID) return Promise.resolve({ status: 'rows', rows: [] });
   if (call.templateId === 'pattern') return Promise.resolve({ status: 'rows', rows: [NO_MATCH] });
   if (call.templateId === 'pattern-count') return Promise.resolve({ status: 'rows', rows: [{ matches: 0, bounded: false, stopListed: false, supernodes: 0 }] });
   if (call.templateId === 'entity-load-many') {
@@ -106,7 +111,7 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
     chmodSync(keyFile, 0o600);
   });
 
-  return async function install(mode: Mode, { onLoopback = false, auth: more = {}, breakGlass = false, moreEntities = [], moreSources = [], links, env = {} }: { readonly links?: object; readonly env?: Readonly<Record<string, string>>; readonly onLoopback?: boolean; readonly auth?: Readonly<Record<string, unknown>> & { readonly mode?: never }; readonly breakGlass?: boolean; readonly moreEntities?: readonly Declared[]; readonly moreSources?: readonly Declared[] } = {}) {
+  return async function install(mode: Mode, { onLoopback = false, auth: more = {}, breakGlass = false, moreEntities = [], moreSources = [], declares = {}, links, env = {} }: { readonly links?: object; readonly env?: Readonly<Record<string, string>>; readonly onLoopback?: boolean; readonly auth?: Readonly<Record<string, unknown>> & { readonly mode?: never }; readonly breakGlass?: boolean; readonly moreEntities?: readonly Declared[]; readonly moreSources?: readonly Declared[]; readonly declares?: Declared } = {}) {
     if (work === undefined) throw new Error('the installation is used inside a test');
     const provider = mode === 'sso' ? await startTestIdp({ redirectUris: [SECURE_ORIGIN, ORIGIN].map((origin) => `${origin}/v1/auth/oidc/callback`) }) : undefined;
     let stopping: Promise<void> | undefined;
@@ -127,7 +132,7 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
       mode === 'sso'
         ? { mode, sign_in_limits: { per_address: 1000 }, ...(breakGlass ? { totp_key_env: TOTP_KEY_ENV } : {}), sso: { issuer: idp().issuer, client_id: CLIENT_ID, client_secret_env: 'OIDC_CLIENT_SECRET', roles: { investigator: [TEST_GROUPS.investigator] } }, ...more }
         : { ...USER_BASED, sign_in_limits: { per_address: 1000 }, ...more };
-    const declared = { ...SOURCE, entities: [...ENTITIES, ...moreEntities] };
+    const declared = { ...SOURCE, entities: [...ENTITIES, ...moreEntities], ...declares };
     const file = rig.mappingFile(name, { auth, server: { public_url: publicUrl, ...(onLoopback ? {} : { trusted_proxies: ['127.0.0.1'] }) }, sources: [declared, ...moreSources], ...(links === undefined ? {} : { links }) });
     const mapping = parseMapping(fileOf(declared, ...moreSources), 'neburyx.yaml');
     const [source] = mapping.sources;
