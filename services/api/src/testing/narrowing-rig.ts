@@ -12,7 +12,6 @@ import { createSearchService } from '../search/search-service.js';
 import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS, TestExecutor } from './gate.js';
 import { startSearchApp } from './search-app.js';
 import { baseSource, fileOf } from './mapping.js';
-import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import { onlineIndexesOf, schemaAnswer, searchModelOf, withSchema, type StoredNode } from './search-fixtures.js';
 
 export const NEEDLE = 'needle';

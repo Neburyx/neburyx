@@ -57,7 +57,7 @@ async function started() {
   onTestFinished(() => rig.stop());
   const access = createSourceAccess({ mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger });
   const readRefs = createReadRefsService({ gate: rig.gate, access, audit, logger });
-  const coverage = createCoverageService({ mapping: rig.mapping, access, verdicts: NO_DEGREE_VERDICTS, audit, logger });
+  const coverage = createCoverageService({ access, verdicts: NO_DEGREE_VERDICTS, audit, logger });
   const shownReader = createShownReader({ access, readRefs: { read: (call) => counted(() => readRefs.read(call)) }, coverage: { coverage: (call) => counted(() => coverage.coverage(call)) }, limits: { ...DEFAULT_SHOWN_LIMITS, batch: 2 } });
   const { id } = await rig.open();
   const stored: InvestigationResponse = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json());

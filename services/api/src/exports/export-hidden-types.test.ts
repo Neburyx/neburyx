@@ -24,7 +24,6 @@ import { createCoverageService } from '../graph/coverage-service.js';
 import type { DegreeCache } from '../graph/degree-cache.js';
 import { NO_DEGREE_VERDICTS } from '../source-test/usability.js';
 import type { SourceAccess } from '../investigations/source-access.js';
-import type { MappingModel } from '../mapping/model.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -316,10 +315,10 @@ async function packOf(hidden: Hidden) {
 }
 
 /** A coverage service that holds a preview of nine relationships for every entity, kept under a version the person still has. */
-function coverageWithKeptPreviews(mapping: MappingModel, access: SourceAccess) {
+function coverageWithKeptPreviews(access: SourceAccess) {
   const preview: DegreePreview = { ref: { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }, total: { value: 9, quality: 'exact', scope: 'degree' }, byType: [], byNeighborType: [], warnings: [], pageSize: 25, heavyOpThreshold: 1000 };
   const store: DegreeCache = { get: () => undefined, getForCoverage: () => preview, set: () => undefined, size: () => 1 };
-  return createCoverageService({ mapping, access, verdicts: NO_DEGREE_VERDICTS, audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined }, cache: { store } });
+  return createCoverageService({ access, verdicts: NO_DEGREE_VERDICTS, audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined }, cache: { store } });
 }
 
 describe('what is not yet retrieved, for a person a type is hidden from', () => {
@@ -336,7 +335,7 @@ describe('what is not yet retrieved, for a person a type is hidden from', () => 
       const logger = { warn: () => undefined };
       const access = createSourceAccess({ mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger });
       const readRefs = createReadRefsService({ gate: rig.gate, access, audit: { record: () => Promise.resolve() }, logger });
-      const shownReader = createShownReader({ access, readRefs, coverage: coverageWithKeptPreviews(rig.mapping, access) });
+      const shownReader = createShownReader({ access, readRefs, coverage: coverageWithKeptPreviews(access) });
       const { id } = await rig.open();
       const stored = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json());
       const investigations = { read: () => Promise.resolve(stored) };
