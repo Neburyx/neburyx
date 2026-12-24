@@ -218,6 +218,10 @@ export interface ShowOptions {
   readonly failures?: number;
   /** The readers the host binds the investigation for, as it does for one who may open it; its owner alone when absent. */
   readonly readers?: readonly string[];
+  /** Whether the person may still read the source; they may when absent. */
+  readonly readable?: boolean;
+  /** The queued audit writer rejects every event. */
+  readonly queueFails?: boolean;
 }
 
 export function showRig(options: ShowOptions) {
@@ -225,6 +229,8 @@ export function showRig(options: ShowOptions) {
   const lists: Pick<SavedListStore, 'readShown'> = { readShown: async () => (options.stored === undefined ? undefined : { id: SHOWN_LIST_ID, ...options.stored }) };
   const delivered: AuditEvent[] = [];
   const durable = () => ({ record: async (event: AuditEvent) => (options.auditFailure === undefined ? void delivered.push(event) : Promise.reject(options.auditFailure)) });
+  const queued: AuditEvent[] = [];
+  const audit = { record: async (event: AuditEvent) => (options.queueFails === true ? Promise.reject(new Error('down')) : void queued.push(event)) };
   const route = createShowSavedListRoute({ lists, durable, planVersion: () => options.planVersion ?? CURRENT_PLAN });
   const hidden = options.hidden ?? new Set<string>();
   const request = (principalId = PERSON) =>
@@ -237,11 +243,12 @@ export function showRig(options: ShowOptions) {
       query: options.query ?? {},
       // the host binds the investigation only for a reader who may open it: today, its owner
       ...((options.readers ?? [PERSON]).includes(principalId) ? { investigation: { id: INVESTIGATION, sourceId: SOURCE } } : {}),
-      audit: { record: async () => undefined },
+      audit,
+      sourceReadable: async () => options.readable !== false,
       investigationReadable: async () => {
         if (options.unreadable !== undefined) throw options.unreadable;
       },
-      policyVersion: () => Promise.resolve(options.policyVersion ?? 'p1'),
+      policyVersion: () => (options.readable === false ? Promise.reject(new Error('no decision')) : Promise.resolve(options.policyVersion ?? 'p1')),
       mappingVersion: () => options.mappingVersion ?? 'm1',
       readElements: async (scope: { mask: boolean }, refs: ElementRefs) => {
         reads.calls += 1;
@@ -258,5 +265,5 @@ export function showRig(options: ShowOptions) {
       () => undefined,
       (caught: unknown) => caught,
     );
-  return { route, show, thrown, reads, delivered };
+  return { route, show, thrown, reads, delivered, queued };
 }

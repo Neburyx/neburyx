@@ -36,6 +36,7 @@ import { readableKeys } from './result.js';
 import type { AgentRunStore } from './run-store.js';
 import { answerable, shownLabel } from './status.js';
 import { asShownToOthers, isLimitShownToOthers, isShownToOthers, type SavedListAudience } from './shown-to-others.js';
+import { recordLostSource } from './lost-source.js';
 
 /** The plan step whose calls are the pack's patterns: it is not a check itself, each pattern is one. */
 const RUN_PATTERNS = 'run-patterns';
@@ -498,9 +499,15 @@ export function createAgentRunCheckedListRoute(options: AgentRunCheckedListOptio
         await options.reap(row.userId).catch(() => 0);
         row = await options.store.get(runId);
       }
-      if (!theirs(row) || !answerable(row, nowMs) || (await withheldByPolicy(request, row.mask))) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      if (!theirs(row) || !answerable(row, nowMs)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      const lost = { action: CHECKED_LIST_READ_ACTION, investigationId: id, resourceType: 'agent-run', resourceRef: runId };
+      if (await withheldByPolicy(request, row.mask)) {
+        await recordLostSource(request, row.sourceId, lost);
+        throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      }
       if (row.state === 'running' || row.state === 'waiting') throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'run-not-ended' });
       const bindings = await options.bindingsOf(request, row);
+      if (!bindings.ok) await recordLostSource(request, row.sourceId, lost);
       if (!bindings.ok) throw bindings.code === 'NOT_FOUND' ? new ExtensionRefusal({ code: 'NOT_FOUND' }) : UNREADABLE();
       const list = request.packPatterns?.(row.sourceId);
       const labels = list !== undefined && list.version === row.patternListVersion ? list.patterns.map((pattern) => pattern.label) : undefined;

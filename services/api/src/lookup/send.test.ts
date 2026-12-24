@@ -76,6 +76,7 @@ interface Options {
   readonly node?: () => ExecuteOutcome;
   readonly registry?: ReturnType<typeof registryOf>;
   readonly durableFails?: (event: AuditEvent) => boolean;
+  readonly queuedFails?: (event: AuditEvent) => boolean;
   readonly onDurable?: (event: AuditEvent) => void;
   /** Names the address a destination resolves to; a test makes it wait to stop a request before it is written. */
   readonly resolve?: (host: string) => Promise<readonly string[]>;
@@ -91,7 +92,7 @@ async function started(options: Options = {}) {
   const lines: string[] = [];
   const queued: AuditEvent[] = [];
   const durable: AuditEvent[] = [];
-  const queuedSink: AuditSink = { record: (event) => { queued.push(event); return Promise.resolve(); } };
+  const queuedSink: AuditSink = { record: (event) => { if (options.queuedFails?.(event) === true) return Promise.reject(new Error('the queue is down')); queued.push(event); return Promise.resolve(); } };
   const durableSink: AuditSink = {
     record: (event) => {
       if (options.durableFails?.(event) === true) return Promise.reject(new Error('the store is down'));
@@ -152,6 +153,7 @@ describe('an outside lookup of a person the policy masks', () => {
 
 describe('an outside lookup of a person who may reveal on the source', () => {
   const holding = (viewSensitive: boolean): Principal => ({ ...LOCAL_IDENTITY.principal, ...grantedOn(viewSensitive) });
+  const withheldIn = (events: readonly AuditEvent[]) => events.filter((event) => event.action === 'request.withheld');
   const revealsIn = (events: readonly AuditEvent[]) => events.filter((event) => event.action === 'sensitive.access').map((event) => event.result);
 
   it('shows and sends the marked value after the events of the reveal', async () => {
@@ -189,6 +191,7 @@ describe('an outside lookup of a person who may reveal on the source', () => {
     expect([response.statusCode, errorOf(response).details]).toEqual([409, { reason: 'lookup-changed' }]);
     expect(standin.requests).toEqual([]);
     expect(rig.durable.filter((event) => event.action.startsWith('lookup.')).map((event) => [event.action, event.result])).toEqual([['lookup.send', 'success'], ['lookup.outcome', 'failed']]);
+    expect(withheldIn(rig.queued)).toMatchObject([{ result: 'denied', sourceId: 'demo', resourceType: 'lookup-approval' }]);
   });
 
   it.each([
@@ -207,6 +210,20 @@ describe('an outside lookup of a person who may reveal on the source', () => {
     expect(errorResponseSchema.safeParse(response.json()).success).toBe(true);
     expect(response.body).not.toContain(NAME);
     expect(standin.requests).toHaveLength(1);
+    expect(withheldIn(rig.queued)).toMatchObject([{ result: 'denied', sourceId: 'demo', resourceType: 'lookup-approval' }]);
+  });
+
+  it('refuses the withheld result the same when the event of it cannot be stored', async () => {
+    let person = holding(true);
+    reset((...call) => {
+      person = holding(false);
+      json(200, { status: 'found', items: [{ data: { said: NAME } }] })(...call);
+    });
+    const rig = await started({ policy: revealingPolicy(), person: () => person, queuedFails: (event) => event.action === 'request.withheld' });
+    const prepared = await prepare(rig);
+    const response = await sendOf(rig, prepared.approvalToken, { mask: false });
+    expect([response.statusCode, errorOf(response).details]).toEqual([403, { reason: 'lookup-result-withheld', dispatched: 'yes' }]);
+    expect(response.body).not.toContain(NAME);
   });
 
   it.each(['no', 'unknown'] as const)('does not say it was sent when the grant is withdrawn and the host knows dispatch only as %s', async (state) => {

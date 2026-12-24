@@ -1,4 +1,4 @@
-import { ExtensionRefusal, copyToNotesParamsSchema, copyToNotesRequestSchema, copyToNotesResponseSchema, type AuditSink, type CopyToNotesResponse, type ExtensionRequest, type ExtensionRoute, withheldByPolicy, sourceVersionNow } from '@neburyx/contracts';
+import { ExtensionRefusal, copyToNotesParamsSchema, copyToNotesRequestSchema, copyToNotesResponseSchema, type AuditEvent, type AuditSink, type CopyToNotesResponse, type ExtensionRequest, type ExtensionRoute, withheldByPolicy, sourceVersionNow } from '@neburyx/contracts';
 import { storeCopyAttempt } from './notes-delivery.js';
 import { NOTES_WORD_LIST_VERSION } from './notes-words.js';
 import { auditInvestigationOf } from './summarizer.js';
@@ -17,12 +17,6 @@ const LOST_RIGHT: ReadonlySet<string> = new Set(['NOT_FOUND', 'CONFLICT', 'ACCES
 function codeOf(error: unknown): string | undefined {
   const code: unknown = typeof error === 'object' && error !== null ? Object.getOwnPropertyDescriptor(error, 'code')?.value : undefined;
   return typeof code === 'string' ? code : undefined;
-}
-
-/** A refusal of the capability for a lost right is `ACCESS_DENIED` here; a stale version and a list or entry over its bounds keep their own codes. */
-function normalised(error: unknown): unknown {
-  const code = codeOf(error);
-  return code !== undefined && LOST_RIGHT.has(code) ? new ExtensionRefusal({ code: 'ACCESS_DENIED' }) : error;
 }
 
 /**
@@ -45,12 +39,17 @@ export function createCopyToNotesRoute(options: { readonly tokenKeys: () => Toke
       const { investigation, aiNotes } = request;
       if ((role !== 'administrator' && role !== 'investigator') || keys === undefined || investigation === undefined || aiNotes === undefined || !request.caseSummarizer.availability().available) throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
       const body = copyToNotesRequestSchema.parse(request.body);
+      const turnAway = async (): Promise<never> => {
+        const denied: AuditEvent = { actorId: request.principalId, actorRole: role, action: COPY_CLOSING_ACTION, result: 'denied', sourceId: investigation.sourceId, ...auditInvestigationOf(investigation.id), traceId: request.traceId };
+        await request.audit.record(denied).catch(() => request.audit.failed?.(denied));
+        throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
+      };
       const policyVersion = await sourceVersionNow(request, investigation.sourceId);
-      if (policyVersion === undefined) throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
+      if (policyVersion === undefined) return turnAway();
       const opened = openToken(keys, body.summaryToken, { investigationId: investigation.id, actorId: request.principalId, policyVersion, now: Date.now() });
-      if (!opened.ok || opened.payload.wordListVersion !== NOTES_WORD_LIST_VERSION) throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
+      if (!opened.ok || opened.payload.wordListVersion !== NOTES_WORD_LIST_VERSION) return turnAway();
       const { payload } = opened;
-      if (await withheldByPolicy(request, payload.mask)) throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
+      if (await withheldByPolicy(request, payload.mask)) return turnAway();
       const kept = payload.templates.flatMap((template, index) => (template.storable ? [{ template, index }] : []));
       const notCopied = payload.templates.length - kept.length;
       await storeCopyAttempt(options.durable, request, investigation);
@@ -80,7 +79,10 @@ export function createCopyToNotesRoute(options: { readonly tokenKeys: () => Toke
           answer = stored.outcome === 'already-stored' ? { copied: 0, notCopied: 0, alreadyCopied: true, version: stored.version, save: stored.save } : { copied: kept.length, notCopied, alreadyCopied: false, version: stored.version, save: stored.save };
         }
       } catch (error) {
-        throw normalised(error);
+        // a refusal of the capability for a lost right is `ACCESS_DENIED` here; a stale version and a list or entry over its bounds keep their own codes
+        const code = codeOf(error);
+        if (code !== undefined && LOST_RIGHT.has(code)) return turnAway();
+        throw error;
       }
       // the notes are stored and the attempt is on the durable writer: the outcome event is queued by the application, which counts and logs a failure of it, and the copy is answered
       await request.audit

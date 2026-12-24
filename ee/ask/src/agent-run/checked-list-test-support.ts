@@ -110,6 +110,10 @@ export interface RigOptions {
   readonly events?: RunEvents | 'fails' | 'none';
   /** What the durable audit writer rejects with; absent, it takes every event. */
   readonly auditFailure?: Error;
+  /** Whether the person may still read the source; they may when absent. */
+  readonly readable?: boolean;
+  /** The queued audit writer rejects every event. */
+  readonly queueFails?: boolean;
 }
 
 const EMPTY_REFS: ElementRefs = { entities: [], edges: [], aggregates: [], derived: [] };
@@ -135,6 +139,8 @@ export function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
   };
   const delivered: AuditEvent[] = [];
   const durable = () => ({ record: async (event: AuditEvent) => (options.auditFailure === undefined ? void delivered.push(event) : Promise.reject(options.auditFailure)) });
+  const queued: AuditEvent[] = [];
+  const audit = { record: async (event: AuditEvent) => (options.queueFails === true ? Promise.reject(new Error('down')) : void queued.push(event)) };
   const route = createAgentRunCheckedListRoute({ store, durable, bindingsOf, ...(options.events === 'none' ? {} : { runEvents }) });
   const investigationId = options.investigationId ?? INVESTIGATION;
   const hidden = options.hidden ?? new Set<string>();
@@ -152,6 +158,10 @@ export function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
     },
     packPatterns: () => options.patterns ?? PACK_A,
     policyMasks: async () => options.policyMasks === true,
+    audit,
+    principalRole: 'investigator',
+    traceId: 'trace-1',
+    sourceReadable: async () => options.readable !== false,
   } as unknown as ExtensionRequest;
   const list = async (runId = RUN): Promise<AgentCheckedListResponse> => agentCheckedListResponseSchema.parse(await route.handler({ ...request, params: { id: investigationId, runId } } as ExtensionRequest));
   const refusal = async (runId = RUN): Promise<{ code: string; reason: string | undefined }> => {
@@ -163,7 +173,7 @@ export function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
     const refused = error;
     return { code: refused.code, reason: refused.reason };
   };
-  return { route, reads, eventReads, delivered, list, refusal };
+  return { route, reads, eventReads, delivered, queued, list, refusal };
 }
 
 export const states = (answer: AgentCheckedListResponse): Record<string, string> => Object.fromEntries(answer.items.map((item) => [item.checkId, item.reason === undefined ? item.state : `${item.state}/${item.reason}`]));

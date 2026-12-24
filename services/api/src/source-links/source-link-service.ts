@@ -27,6 +27,8 @@ interface SourceLinkRequest {
 export interface SourceLinkService {
   /** The address to redirect to. The success audit event is written first; every refusal is the same `NOT_FOUND`. */
   open(request: SourceLinkRequest): Promise<string>;
+  /** For a request that is not the application's own navigation: records `denied` and throws that same `NOT_FOUND`. */
+  refuseNavigation(request: Pick<SourceLinkRequest, 'traceId' | 'principal' | 'link'>): Promise<never>;
 }
 
 interface Deps {
@@ -108,6 +110,7 @@ export function createSourceLinkService(deps: Deps): SourceLinkService {
   }
 
   return {
+    refuseNavigation: ({ traceId, principal, link }) => deps.access.refuseUnreadable({ traceId, principal, sourceId: link.ref.sourceId, auditAction: SOURCE_LINK_AUDIT_ACTION }),
     async open(request) {
       const { link } = request;
       const sourceId = link.ref.sourceId;

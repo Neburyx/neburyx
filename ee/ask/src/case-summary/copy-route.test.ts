@@ -126,6 +126,20 @@ describe('copy to notes', () => {
     await expect(callOn(h, h.request(sealed({ mask: true }), masks))).resolves.toBeDefined();
   });
 
+  it.each([false, true])('records one denied event for a copy refused for its token, its person, the mask or a lost right, and answers the same with the event writer failing: %s', async (failAudit) => {
+    const refusals = [
+      ['a token of another person', {}, sealed({ generatedBy: 'someone-else' }), {}],
+      ['no decision on the source', {}, sealed(), { policyVersion: () => Promise.reject(new Error('no decision')) }],
+      ['a draft made without the mask', {}, sealed(), { policyMasks: async () => true }],
+      ['a right lost before the append', { failAppend: { code: 'NOT_FOUND' } }, sealed(), {}],
+    ] as const;
+    for (const [name, options, token, over] of refusals) {
+      const h = rig({ ...options, failAudit });
+      await expect(callOn(h, h.request(token, over)), name).rejects.toMatchObject({ name: 'ExtensionRefusal', code: 'ACCESS_DENIED' });
+      expect(h.events, name).toEqual(failAudit ? [] : [{ actorId: ME, actorRole: 'investigator', action: 'ai.case-summary.copied', result: 'denied', sourceId: 'demo', investigationId: INVESTIGATION, traceId: 'tr-1' }]);
+    }
+  });
+
   it('stores the sentences the token says are storable, with what the entry needs, and answers the counts, version and save state', async () => {
     const h = rig();
     const answer = (await call(h.request(sealed()))) as CopyToNotesResponse;

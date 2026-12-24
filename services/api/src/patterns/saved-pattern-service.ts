@@ -314,7 +314,7 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       // a withheld pattern can only be deleted, and only by its creator
       if (isWithheld(row, view)) return refuseWithheld(asked, view, row);
       // only the creator changes what it made; another person sees a pattern only while it is shared, so this is their only refusal
-      if (row.ownerId !== principal.id) throw new AppError('ACCESS_DENIED');
+      if (row.ownerId !== principal.id) return deps.access.refuseNotOwner(asked);
       // the version is looked at before what the request holds, as for an investigation
       if (row.version !== request.expectedVersion) throw new AppError('CONFLICT');
       const changes = await noted(asked, view, namedByPattern(request, request.anchor?.entityType), () => changeOf(row, source, request));
@@ -334,7 +334,7 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       const { view } = await deps.access.requireView(asked);
       if (row.ownerId !== principal.id) {
         if (isWithheld(row, view)) return refuseWithheld(asked, view, row);
-        throw new AppError('ACCESS_DENIED');
+        return deps.access.refuseNotOwner(asked);
       }
       const result = await deps.store.deletePattern({ id, ownerId: principal.id, expectedVersion, retentionDays: retentionOf(deps.mapping).deletedInvestigationsDays }, { principal, traceId, audit: deps.audit, history: deps.history });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');

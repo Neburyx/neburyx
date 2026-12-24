@@ -80,6 +80,8 @@ export interface SourceAccess {
   requireGrant(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): Promise<GrantHeld>;
   /** Records a denied read and throws `NOT_FOUND`, for a request that names a type the person may not see: it answers as a record that is not there. */
   refuseHidden(call: SourceAccessCall): Promise<never>;
+  /** Records a denied change of work that another person made and shared, and throws `ACCESS_DENIED`. */
+  refuseNotOwner(call: SourceAccessCall): Promise<never>;
   /** Records a denied read of a source the person may not read, or one that is not configured, and throws `NOT_FOUND`. */
   refuseUnreadable(call: SourceAccessCall): Promise<never>;
   /** Refuses a type that the source, as the person sees it, does not have, with `NOT_FOUND`: recorded `denied` when something is hidden from them, since the type may be a hidden one, and `refused` otherwise. */
@@ -171,6 +173,10 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     requireGrant,
     require: async (call) => (await requireView(call)).policyVersion,
     refuseHidden: (call) => refuse(call, true),
+    async refuseNotOwner(call) {
+      await noteRefusal(call, true, 'denied');
+      throw new AppError('ACCESS_DENIED');
+    },
     async refuseUnreadable(call) {
       await noteRefusal(call, deps.mapping.sources.some((source) => source.id === call.sourceId), 'denied');
       throw new AppError('NOT_FOUND');

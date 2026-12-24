@@ -33,7 +33,7 @@ async function service(read: ShownReader['read'], audit: { record(event: { actio
     files: rig.files,
     reader: { read },
     mapping: rig.mapping,
-    access: { require: () => Promise.resolve('none'), requireView: maskingViewsOf(rig.mapping, masks), refuseUnreadable: () => Promise.reject(new Error('every source is readable here')), refuseType: () => Promise.reject(new Error('every type is there here')), hides: () => false, noteHidden: () => Promise.resolve(), requireGrant: () => Promise.reject(new Error('no saved work is asked for here')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], restrictedOn: () => false, versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },
+    access: { require: () => Promise.resolve('none'), requireView: maskingViewsOf(rig.mapping, masks), refuseNotOwner: () => Promise.reject(new Error('nothing of another person is changed here')), refuseUnreadable: () => Promise.reject(new Error('every source is readable here')), refuseType: () => Promise.reject(new Error('every type is there here')), hides: () => false, noteHidden: () => Promise.resolve(), requireGrant: () => Promise.reject(new Error('no saved work is asked for here')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], restrictedOn: () => false, versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },
     policy: { authorizeSource: () => Promise.resolve({ allowed: true }) },
     audit,
     refusalAudit,

@@ -6,7 +6,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppStore } from '../app-store.js';
 import { z } from 'zod';
 import { AppError, RequestCancelled, errorResponse, errorStatus } from '../errors.js';
-import { replayDelivery } from '../audit/delivery.js';
+import { noteWithheld, replayDelivery } from '../audit/delivery.js';
 import { principalOf } from '../identity/request-principal.js';
 import { IDEMPOTENT_REPLAY_HEADER, fingerprintOf, idempotencyKeyOf, runOnce } from '../exports/idempotency.js';
 import { AI_ROUTE_CAPABILITY } from '../identity/ai-capability.js';
@@ -197,10 +197,18 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
           };
           // what a reveal shows leaves only while the person may still reveal: their access is read again before every delivery, a stored answer's too
           let showsValues = hasRevealPermit(principal);
+          let withheld = false;
           const stillRevealing = async (): Promise<void> => {
             if (!showsValues) return;
-            await workPerson?.().catch((error: unknown) => {
-              if (route.lostAccessReason !== undefined && error instanceof AppError && error.code === 'ACCESS_DENIED') throw new AppError('ACCESS_DENIED', { reason: route.lostAccessReason });
+            await workPerson?.().catch(async (error: unknown) => {
+              if (!(error instanceof AppError) || error.code !== 'ACCESS_DENIED') throw error;
+              // a stream is checked before each of its parts: one request refused is one event
+              if (!withheld) {
+                withheld = true;
+                const sourceId = investigation?.sourceId ?? route.idempotent?.sourceOf(body, investigation);
+                await noteWithheld(mount.audit, { actorId: principal.id, actorRole: principal.role, ...(sourceId === undefined ? {} : { sourceId }), resourceType: route.url, traceId: request.id }, request.log);
+              }
+              if (route.lostAccessReason !== undefined) throw new AppError('ACCESS_DENIED', { reason: route.lostAccessReason });
               throw error;
             });
           };

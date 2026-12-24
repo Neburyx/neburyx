@@ -2,6 +2,7 @@ import { LOOKUP_APPROVAL_MINUTES, type AuditEvent, type LookupDispatchState, typ
 import type { LookupApprovalStore } from '../db/lookup-approvals-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
 import type { EntityReader } from '../entities/entity-reader.js';
+import { noteWithheld } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
 import { sourceStateOf } from '../investigations/investigation-service.js';
 import { readOnlyStatusOf } from '../investigations/read-only.js';
@@ -148,7 +149,8 @@ export function createLookupSender(deps: Deps): LookupSender {
         // a payload leaves only while the person is who the request started as, asked last, after its record is stored
         try {
           await deps.stillAllowed?.(principal);
-        } catch {
+        } catch (error) {
+          if (error instanceof AppError && error.code === 'ACCESS_DENIED') await noteWithheld(deps.refusalAudit, base, deps.logger);
           if (!(await recordOutcome('cancelled', undefined, 0, 'no'))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: 'no' });
           throw changed();
         }
@@ -187,9 +189,10 @@ export function createLookupSender(deps: Deps): LookupSender {
         if (!(await recordOutcome(outcome, code, read.bytes, read.dispatched))) throw new AppError('AUDIT_UNAVAILABLE', { sent: true, dispatched: read.dispatched });
         // the destination may say the values back, so its answer is given only to a person who may still reveal them
         if (hasRevealPermit(principal)) {
-          await deps.stillAllowed?.(principal).catch((error: unknown) => {
-            if (error instanceof AppError && error.code === 'ACCESS_DENIED') throw new AppError('ACCESS_DENIED', { reason: 'lookup-result-withheld', dispatched: read.dispatched });
-            throw error;
+          await deps.stillAllowed?.(principal).catch(async (error: unknown) => {
+            if (!(error instanceof AppError) || error.code !== 'ACCESS_DENIED') throw error;
+            await noteWithheld(deps.refusalAudit, base, deps.logger);
+            throw new AppError('ACCESS_DENIED', { reason: 'lookup-result-withheld', dispatched: read.dispatched });
           });
         }
         return {

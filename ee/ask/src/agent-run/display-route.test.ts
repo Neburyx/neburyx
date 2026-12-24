@@ -22,6 +22,18 @@ const figuresOf = (answer: SavedCheckedListResponse, checkId: string) => answer.
 const statesOf = (answer: SavedCheckedListResponse) => answer.list.items.map((item) => [item.checkId, item.state, item.reason]);
 
 describe('showing a saved checked list to its saver', () => {
+  it.each([false, true])('writes one denied event for a list asked for after the source is lost, and answers the stale list as it did, with the event writer failing: %s', async (queueFails) => {
+    const document = await savedDocument();
+    const lost = showRig({ stored: { document, saverName: 'One' }, readable: false, queueFails });
+    const answer = await lost.show();
+    expect(statesOf(answer).length).toBeGreaterThan(0);
+    expect(lost.reads.calls).toBe(0);
+    expect(lost.queued).toEqual(queueFails ? [] : [{ actorId: PERSON, actorRole: 'investigator', action: 'checked-list.read', result: 'denied', sourceId: SOURCE, investigationId: INVESTIGATION, resourceType: 'checked-list', resourceRef: expect.any(String), traceId: 'trace-1' }]);
+    const changed = showRig({ stored: { document, saverName: 'One' }, policyVersion: 'p2' });
+    expect(await changed.show()).toEqual(answer);
+    expect(changed.queued).toEqual([]);
+  });
+
   it("OnlyTheSaverAndIdenticalNotFound: answers the saver's list, and one identical not found when they saved none or the investigation is lost", async () => {
     const document = await savedDocument();
     const rig = showRig({ stored: { document, saverName: 'One' } });

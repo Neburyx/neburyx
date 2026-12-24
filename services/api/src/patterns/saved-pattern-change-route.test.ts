@@ -170,6 +170,24 @@ async function failingStore(context: PatternApp) {
   return { ...failing, patternRows: failing.patternRows, patternEvents: failing.patternEvents };
 }
 
+describe('a change or delete of another person’s shared pattern', () => {
+  it.each([false, true])('answers ACCESS_DENIED with one denied event each, the same with the event writer failing: %s', async (auditFails) => {
+    const first = await patternApp();
+    const pattern = await saved(first);
+    expect((await change(first, pattern.id, { expectedVersion: 1, visibility: 'shared' })).statusCode).toBe(200);
+    const second = await patternApp({ sharing: first.store, identity: OTHER_IDENTITY, auditFails });
+    const changed = await change(second, pattern.id, { expectedVersion: 2, name: 'Mine now' });
+    const removed = await second.app.inject({ method: 'DELETE', url: `/v1/patterns/${pattern.id}`, headers: { 'if-match': '"2"' } });
+    expect([changed.statusCode, codeOf(changed), removed.statusCode, codeOf(removed)]).toEqual([403, 'ACCESS_DENIED', 403, 'ACCESS_DENIED']);
+    expect(second.audit.events.map((event) => [event.action, event.result, event.sourceId, event.actorId])).toEqual([
+      ['pattern.change', 'denied', 'demo', OTHER_IDENTITY.principal.id],
+      ['pattern.delete', 'denied', 'demo', OTHER_IDENTITY.principal.id],
+    ]);
+    await first.app.close();
+    await second.app.close();
+  });
+});
+
 describe('DELETE /v1/patterns/{id}', () => {
   const remove = (context: PatternApp, id: string, headers: Record<string, string> = { 'if-match': '"1"' }, extra: { payload?: string; query?: string } = {}) =>
     context.app.inject({ method: 'DELETE', url: `/v1/patterns/${id}${extra.query ?? ''}`, headers, ...(extra.payload === undefined ? {} : { payload: extra.payload }) });

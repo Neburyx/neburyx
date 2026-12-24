@@ -20,6 +20,7 @@ import { TestExecutor } from '../testing/gate.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { plainNode as relatedNode, plainRelationship } from '../testing/normalize-fixtures.js';
 import { onlineIndexesOf, schemaAnswer, withSchema } from '../testing/search-fixtures.js';
+import { sessionGuard } from '../testing/session-guard.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
 
@@ -51,15 +52,16 @@ const edgeRow = (type: string, properties: Record<string, unknown>) => ({ r: pla
 
 type Answer = ExecuteOutcome | ((call: ExecuteCall) => ExecuteOutcome);
 
-async function started(answer: Answer, options: { readonly auditFails?: boolean; readonly policy?: PolicyProvider } = {}) {
+async function started(answer: Answer, options: { readonly auditFails?: boolean; readonly refusalsFail?: boolean; readonly policy?: PolicyProvider; readonly identity?: ReturnType<typeof sessionGuard> } = {}) {
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), (call) => Promise.resolve(typeof answer === 'function' ? answer(call) : answer)));
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
-  const sink = { record: (event: AuditEvent) => (options.auditFails === true && event.action === 'source.link' && event.result === 'success' ? Promise.reject(new Error('sink down')) : Promise.resolve(void events.push(event))) };
+  const fails = (event: AuditEvent): boolean => event.action === 'source.link' && ((options.auditFails === true && event.result === 'success') || (options.refusalsFail === true && event.result === 'denied'));
+  const sink = { record: (event: AuditEvent) => (fails(event) ? Promise.reject(new Error('sink down')) : Promise.resolve(void events.push(event))) };
   const audit = sink;
   const seams = { policy: options.policy ?? defaults.policy, coordinator: defaults.coordinator, audit, readAudit: sink };
   const parts = testSourceGate(mapping, { executor, referenceKeys: keys, seams });
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, referenceKeys: keys, seams });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, referenceKeys: keys, seams, ...options.identity });
   const linkEvents = () => events.filter((event) => event.action === 'source.link');
   return { app, executor, events, linkEvents };
 }
@@ -201,6 +203,18 @@ describe('GET /v1/source-links/{ref} for an entity', () => {
       expect((await get(app, entityUrl('widget', 'W-1'), headers)).statusCode).toBe(302);
       await app.close();
     }
+  });
+
+  it.each([false, true])('records one denied event for a request that is not the application’s own navigation, and answers as every refusal, with the event writer failing: %s', async (refusalsFail) => {
+    const guarded = sessionGuard();
+    const guard = guarded.identity.requestGuard?.();
+    if (guard === undefined) throw new Error('the session guard has no request check');
+    const { app, executor, events } = await started(widgetAnswer, { refusalsFail, identity: { identity: { ...guarded.identity, requestGuard: () => ({ ...guard, allowsNavigation: () => false }) }, server: guarded.server } });
+    const response = await get(app, entityUrl('widget', 'W-1'));
+    expect([response.statusCode, response.headers['location'], response.headers['content-type']]).toEqual([404, undefined, 'text/html; charset=utf-8']);
+    expect(executor.calls.filter((call) => call.templateId === 'entity-load')).toEqual([]);
+    expect(events.map((event) => [event.action, event.result, event.sourceId])).toEqual(refusalsFail ? [] : [['source.link', 'denied', 'demo']]);
+    await app.close();
   });
 
   it('audits denied for an unreadable source and refused for the other refusals', async () => {

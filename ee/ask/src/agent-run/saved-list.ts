@@ -26,6 +26,7 @@ import type { RunRecordAnswer } from './record.js';
 import { readableKeys } from './result.js';
 import type { AgentRunStore } from './run-store.js';
 import type { HeldInvestigation, SavedListStore, SavedListTransaction } from './saved-list-store.js';
+import { recordLostSource } from './lost-source.js';
 
 export const CHECKED_LIST_SAVE_ACTION = 'checked-list.save';
 export const CHECKED_LIST_SAVE_REFUSED_ACTION = 'checked-list.save.refused';
@@ -315,6 +316,8 @@ export function createShowSavedListRoute(options: ShowSavedListOptions): Extensi
       // a reader who asks for no masking is masked, never given the saver's choice; the saver gets the mask they saved under
       const mask = asked === undefined ? audience === 'other' || document.bindings.mask : asked === 'true';
       const display = await displayOf(request, document, bound.id, bound.sourceId, mask);
+      // a source the person lost shows as a stale list, which is still theirs to see
+      if (display.bindings === 'stale') await recordLostSource(request, bound.sourceId, { action: CHECKED_LIST_READ_ACTION, investigationId: bound.id, resourceType: 'checked-list', resourceRef: stored.id });
       const list = savedListOf(document, display, document.bindings.planVersion !== options.planVersion(), audience);
       await storeThreadDelivery(options.durable, request, CHECKED_LIST_READ_ACTION, { id: bound.id, sourceId: bound.sourceId }, { resourceType: 'checked-list', resourceRef: stored.id, detail: { delivered: { items: list.items.length } } });
       return { savedAt: document.savedAt, ...(stored.saverName === '' ? {} : { saverName: stored.saverName }), runShortId: document.runShortId, list };

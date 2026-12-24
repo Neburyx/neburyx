@@ -796,7 +796,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
       let address: string;
       try {
-        if (identity !== undefined && !identity.navigationAllowed(request)) throw new AppError('NOT_FOUND');
+        if (identity !== undefined && !identity.navigationAllowed(request)) await sourceLinks.refuseNavigation({ traceId: request.id, principal, link });
         address = await sourceLinks.open({ traceId: request.id, principal: principal, link, record: query.data.record, mask: query.data.mask === 'true', headers: request.headers, signal: signalOf(request) });
       } catch (error) {
         if (!(error instanceof AppError) || error.code !== 'NOT_FOUND' || asksForJsonOnly(request.headers.accept)) throw error;

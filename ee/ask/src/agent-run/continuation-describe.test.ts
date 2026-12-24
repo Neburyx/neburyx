@@ -142,6 +142,18 @@ describe('the waiting step of a run, described to its owner (failure cases first
     await run.agent.cancel(run.runId);
   });
 
+  it.each([false, true])('writes one denied event for a step asked for after the source is lost, and answers the same with the event writer failing: %s', async (queueFails) => {
+    const r = rig();
+    const run = await startWaiting(r);
+    r.scope = { status: 'not-available' };
+    const queued: AuditEvent[] = [];
+    const audit = { record: async (event: AuditEvent) => (queueFails ? Promise.reject(new Error('down')) : void queued.push(event)) } as AuditSink;
+    const asked = { ...readRequest(run.runId), audit, principalRole: 'investigator', traceId: 'trace-1', sourceReadable: async () => false } as unknown as ExtensionRequest;
+    expect((await refusalOf(routeOf(r).handler(asked) as Promise<unknown>)).code).toBe('SOURCE_UNAVAILABLE');
+    expect(queued).toEqual(queueFails ? [] : [{ actorId: PERSON, actorRole: 'investigator', action: 'agent.run.continuation.read', result: 'denied', sourceId: 'src-1', investigationId: INVESTIGATION, resourceType: 'agent-run', resourceRef: run.runId, traceId: 'trace-1' }]);
+    await run.agent.cancel(run.runId);
+  });
+
   it('describes a masked run whose bindings are unchanged, resolved with the run\'s bound mask', async () => {
     const r = rig(FIRST_DATA, true);
     const run = await startWaiting(r);

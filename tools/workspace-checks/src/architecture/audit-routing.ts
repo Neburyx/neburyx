@@ -212,7 +212,7 @@ function checkExtensionRows(inventory: readonly InventoryRow[], byPath: Readonly
 }
 
 /** The calls that record the refusal of a request under the action they are given, up to the object they are given, spread into another or not. */
-const REFUSAL_CALL = /\b(?:requireView|access\.require|changingPattern|patternWrite|refuseUnreadable|refuseType|refuseHidden|noteHidden)\(\s*(?:\{\s*\.\.\.)?$/;
+const REFUSAL_CALL = /\b(?:requireView|access\.require|changingPattern|patternWrite|refuseUnreadable|refuseType|refuseHidden|refuseNotOwner|noteHidden)\(\s*(?:\{\s*\.\.\.)?$/;
 const REFUSAL_RESULT = /\bresult:\s*'(?:denied|refused|failed)'/;
 
 /** Where a file uses an action: its literal and each constant that names it, without the constant’s declaration and its import. */

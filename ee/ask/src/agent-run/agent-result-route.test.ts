@@ -100,6 +100,10 @@ interface RigOptions {
   readonly investigationId?: string;
   /** What the durable audit writer rejects with; absent, it takes every event. */
   readonly auditFailure?: Error;
+  /** Whether the person may still read the source; they may when absent. */
+  readonly readable?: boolean;
+  /** The queued audit writer rejects every event. */
+  readonly queueFails?: boolean;
 }
 
 function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
@@ -107,6 +111,8 @@ function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
   const resolveScope = async (_request: unknown, _investigationId: string, boundMask: boolean): Promise<ScopeResolution> => ({ status: 'ok', scope: { sourceId: SOURCE, mask: boundMask, policyVersion: 'p1', mappingVersion: 'm1', patternListVersion: LIST, ...options.scope } });
   const delivered: AuditEvent[] = [];
   const durable = () => ({ record: async (event: AuditEvent) => (options.auditFailure === undefined ? void delivered.push(event) : Promise.reject(options.auditFailure)) });
+  const queued: AuditEvent[] = [];
+  const audit = { record: async (event: AuditEvent) => (options.queueFails === true ? Promise.reject(new Error('down')) : void queued.push(event)) };
   const route = createAgentRunResultRoute({ durable, readRecord: createRunRecordReader({ store, resolveScope, planVersion: options.planVersion ?? PLAN }), bounds: BOUNDS });
   const investigationId = options.investigationId ?? INVESTIGATION;
   const request = {
@@ -115,9 +121,13 @@ function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
     investigation: { id: investigationId, sourceId: SOURCE },
     readElements: gateOf(options.hidden ?? new Set(), reads, options.failure),
     packPatterns: () => options.patterns ?? { version: LIST, patterns: [{ id: 'p0', label: 'First pattern', anchorType: 'Item', form: { kind: 'preset', template: 'shared-attribute', parameters: {} } }] },
+    audit,
+    principalRole: 'investigator',
+    traceId: 'trace-1',
+    sourceReadable: async () => options.readable !== false,
   } as unknown as ExtensionRequest;
   const call = async (runId = RUN): Promise<AgentRunResultResponse> => agentRunResultResponseSchema.parse(await route.handler({ ...request, params: { id: investigationId, runId } } as ExtensionRequest));
-  return { route, reads, delivered, call };
+  return { route, reads, delivered, queued, call };
 }
 
 const storeWith = (...rows: RunRow[]): MemoryAgentRunStore => {
@@ -147,6 +157,16 @@ function numbersOf(answer: AgentRunResultResponse): Map<string, number> {
 }
 
 describe('the result route (failure cases first)', () => {
+  it.each([false, true])('records one denied event for a result asked for after the source is lost, and answers the same with the event writer failing: %s', async (queueFails) => {
+    const r = rig(storeWith(row()), { readable: false, queueFails, scope: { policyVersion: 'p2' } });
+    expect(await refusalOf(r.call())).toEqual({ code: 'CONFLICT', reason: 'record-no-longer-valid' });
+    expect(r.queued).toEqual(queueFails ? [] : [{ actorId: PERSON, actorRole: 'investigator', action: 'agent.run.result.read', result: 'denied', sourceId: SOURCE, investigationId: INVESTIGATION, resourceType: 'agent-run', resourceRef: RUN, traceId: 'trace-1' }]);
+    expect(r.reads.calls).toEqual([]);
+    const changed = rig(storeWith(row()), { scope: { policyVersion: 'p2' } });
+    await refusalOf(changed.call());
+    expect(changed.queued).toEqual([]);
+  });
+
   it('answers CONFLICT with the reason record-no-longer-valid, and reads nothing, for each binding that changed, the resolved mask among them', async () => {
     const changes: RigOptions[] = [{ scope: { policyVersion: 'p2' } }, { scope: { mappingVersion: 'm2' } }, { scope: { patternListVersion: 'list.2' } }, { scope: { sourceId: 'src-2' } }, { scope: { mask: true } }, { planVersion: 'plan.2' }];
     for (const change of changes) {

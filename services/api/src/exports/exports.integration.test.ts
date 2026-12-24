@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { exportFileSchema, exportSchema, type CaseSummarizer } from '@neburyx/contracts';
+import { errorResponseSchema, exportFileSchema, exportSchema, type AuditEvent, type CaseSummarizer } from '@neburyx/contracts';
 import { renderForExport, sealToken } from '@neburyx/ee-ask';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { expireExports, purgeDeletedInvestigations, removePurgedFiles } from '../jobs/maintenance.js';
@@ -209,6 +209,21 @@ describe('exports against Postgres', () => {
     expect((await rig.app.inject({ method: 'GET', url: `/v1/exports/${record.id}/download` })).statusCode).toBe(404);
     expect((await rig.restoreInvestigation(opened.investigation.id, opened.investigation.version + 1)).statusCode).toBe(200);
     expect((await rig.app.inject({ method: 'GET', url: `/v1/exports/${record.id}/download` })).statusCode).toBe(200);
+  });
+});
+
+describe('an export ID that is not a UUID', () => {
+  it('answers NOT_FOUND on the record and on the file, as an unknown ID does, with no event', async () => {
+    const events: AuditEvent[] = [];
+    const sink = { record: async (event: AuditEvent) => void events.push(event) };
+    const { rig } = await running({ seams: { ...communitySeams(), audit: sink, readAudit: sink } });
+    const answers = [];
+    for (const url of ['/v1/exports/not-a-uuid', '/v1/exports/not-a-uuid/download', `/v1/exports/${randomUUID()}`, `/v1/exports/${randomUUID()}/download`]) {
+      const response = await rig.app.inject({ method: 'GET', url });
+      answers.push([response.statusCode, errorResponseSchema.parse(response.json()).error.code]);
+    }
+    expect(answers).toEqual(Array.from({ length: 4 }, () => [404, 'NOT_FOUND']));
+    expect(events).toEqual([]);
   });
 });
 

@@ -24,6 +24,8 @@ import { checkEnds, checkSupporting, checkedTableColumns, edgesInRequestOrder, e
 import { zipOf } from './zip.js';
 import { sourceDecisionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const EXPORT_CREATE_AUDIT_ACTION = 'export.create';
 const EXPORT_DOWNLOAD_AUDIT_ACTION = 'export.download';
 const ENTITIES_FILE = 'entities.csv';
@@ -329,12 +331,14 @@ export function createExportService(deps: Deps): ExportService {
     },
 
     async get(call) {
+      if (!UUID.test(call.id)) throw new AppError('NOT_FOUND');
       const found = await deps.store.readExport(call.id, call.principal.id);
       if (found === undefined || found.investigation === undefined || found.investigation.deleted) throw new AppError('NOT_FOUND');
       return exportRecordOf(found.row);
     },
 
     async download(call) {
+      if (!UUID.test(call.id)) throw new AppError('NOT_FOUND');
       const found = await deps.store.readExport(call.id, call.principal.id);
       if (found === undefined || found.investigation === undefined || found.investigation.deleted) throw new AppError('NOT_FOUND');
       const { row, investigation } = found;

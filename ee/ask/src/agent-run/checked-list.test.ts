@@ -1,7 +1,7 @@
 import { AGENT_CHECK_NOT_RUN_REASONS, AGENT_STEP_OUTCOME_CODES, ASSISTANT_STEP_OUTCOMES, ExtensionRefusal, agentCheckedListResponseSchema, type AgentRunEntry, type ExtensionRequest } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { CHECK_OF_CODE, checkStateOf, checkedListOf } from './checked-list.js';
-import { PERSON, OTHER, INVESTIGATION, ELSEWHERE, RUN, UNKNOWN, PLAN, LIST, call, step, finishedRun, PACK_A, PACK_B, storeWith, rig, states } from './checked-list-test-support.js';
+import { PERSON, OTHER, INVESTIGATION, ELSEWHERE, RUN, UNKNOWN, PLAN, LIST, SOURCE, call, step, finishedRun, PACK_A, PACK_B, storeWith, rig, states } from './checked-list-test-support.js';
 import { stepStateOf } from './model.js';
 import { AGENT_PLAN_DESCRIPTOR } from '../agent/plan.js';
 
@@ -179,6 +179,24 @@ describe('the checked list keeps the four states apart and says why a check did 
 });
 
 describe('the event of a checked list that is read', () => {
+  it.each([false, true])('is one denied event for a list asked for after the source is lost, the same answer with the event writer failing: %s', async (queueFails) => {
+    const lost = rig(storeWith(finishedRun()), { readable: false, queueFails, resolution: 'not-available' });
+    expect(await lost.refusal()).toEqual({ code: 'NOT_FOUND', reason: undefined });
+    const masked = rig(storeWith(finishedRun()), { readable: false, queueFails, policyMasks: true });
+    expect(await masked.refusal()).toEqual({ code: 'NOT_FOUND', reason: undefined });
+    const event = { actorId: PERSON, actorRole: 'investigator', action: 'checked-list.read', result: 'denied', sourceId: SOURCE, investigationId: INVESTIGATION, resourceType: 'agent-run', resourceRef: RUN, traceId: 'trace-1' };
+    expect([lost.queued, masked.queued]).toEqual(queueFails ? [[], []] : [[event], [event]]);
+    expect([...lost.delivered, ...masked.delivered]).toEqual([]);
+  });
+
+  it('writes no denied event for a list of another person or an unknown run, with the source lost or not', async () => {
+    const unknown = rig(storeWith(finishedRun()), { readable: false });
+    await unknown.refusal(UNKNOWN);
+    const theirs = rig(storeWith(finishedRun()), { readable: false, principalId: OTHER });
+    await theirs.refusal();
+    expect([unknown.queued, theirs.queued]).toEqual([[], []]);
+  });
+
   it('is stored before the answer and names the run, the investigation and how many checks, for a kept record and for one read from the audit', async () => {
     for (const each of [finishedRun(), finishedRun({ recordCleared: true, planVersion: PLAN })]) {
       const { list, delivered } = rig(storeWith(each));

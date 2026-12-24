@@ -4,6 +4,7 @@ import type { ScopeResolution, StartRequest } from './lifecycle.js';
 import type { RunRow } from './model.js';
 import { DecisionNotRecordedError, type AgentRunStore, type DecisionWrite, type LoggedWrite } from './run-store.js';
 import { answerable, shownLabel } from './status.js';
+import { recordLostSource } from './lost-source.js';
 
 export interface AgentRunContinuationOptions {
   readonly store: AgentRunStore;
@@ -80,7 +81,10 @@ export function createAgentRunContinuationRoute(options: AgentRunContinuationOpt
       const { runId } = request.params as AgentRunStatusParams;
       const row = await ownedRun(options.store, request, runId);
       const checked = await checkContinuation(request, row, options.resolveScope, options.store);
-      if (!checked.ok) throw refusalOf(checked.refusal);
+      if (!checked.ok) {
+        await recordLostSource(request, row.sourceId, { action: RUN_CONTINUATION_READ_ACTION, investigationId: row.investigationId, resourceType: 'agent-run', resourceRef: runId });
+        throw refusalOf(checked.refusal);
+      }
       const list = request.packPatterns?.(row.sourceId);
       const labels = list !== undefined && list.version === row.patternListVersion ? list.patterns.map((pattern) => pattern.label) : undefined;
       return continuationOf(checked.row, checked.nowMs, labels);
@@ -88,6 +92,7 @@ export function createAgentRunContinuationRoute(options: AgentRunContinuationOpt
   };
 }
 
+const RUN_CONTINUATION_READ_ACTION = 'agent.run.continuation.read';
 export const RUN_DECISION_ACTION = 'agent.run.decision';
 export const RUN_DECISION_REFUSED_ACTION = 'agent.run.decision-refused';
 

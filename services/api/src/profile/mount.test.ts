@@ -4,7 +4,7 @@ import { resolvePrincipals } from '../identity/request-principal.js';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
-import { ACCESS_DENIED_ENTRIES, evidencePackFileSchema, ExtensionRefusal, assistantThreadClearRequestSchema, SYSTEM_ACTOR_ID, type AuditEvent, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
+import { ACCESS_DENIED_ENTRIES, EXTENSION_STREAM_MEDIA_TYPE, evidencePackFileSchema, ExtensionRefusal, assistantThreadClearRequestSchema, SYSTEM_ACTOR_ID, type AuditEvent, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
 import Fastify from 'fastify';
 import { z } from 'zod';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -12,6 +12,7 @@ import { buildApp } from '../app.js';
 import { AppError } from '../errors.js';
 import { mountExtensionRoutes } from './mount.js';
 import { createLogger } from '../logger.js';
+import { permittedToReveal } from '../masking/reveal-permit.js';
 import { communityAskClassifier, communityCaseSummarizer, communitySeams } from '../seams/community-seams.js';
 import type { Seams } from '../seams/seams.js';
 import { parseMapping } from '../mapping/load.js';
@@ -149,6 +150,50 @@ describe('the person an extension route acts for', () => {
     const extension: ProfileExtension = { name: 'probe', routeGroups: [{ routes: [{ ...route, permission: 'public' }] }] };
     await expect(started(extension)).rejects.toThrow('must declare the principal permission');
     expect(await loadProfileExtension({ load: async () => extension })).toEqual({ ok: false, message: `the enterprise route GET ${URL_OF_ROUTE} does not declare the principal permission` });
+  });
+});
+
+describe('an answer whose reader loses their access while it is made', () => {
+  const mapping = parseMapping(fileOf(baseSource({ id: 'demo' })), 'neburyx.yaml');
+  const reader: Principal = { id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person a1', role: 'investigator' };
+  const route = { method: 'GET', url: URL_OF_ROUTE, permission: 'principal', responseSchema: z.unknown() } as const;
+
+  async function revealing({ auditFails = false, stream = false } = {}) {
+    let now: Principal = reader;
+    const events: AuditEvent[] = [];
+    const audit = { record: async (event: AuditEvent) => (auditFails ? Promise.reject(new Error('down')) : void events.push(event)) };
+    const handler = async (request: ExtensionRequest): Promise<string> => {
+      now = { ...reader, role: 'viewer' };
+      if (stream) {
+        request.emit?.('part', { text: 'a value' });
+        request.emit?.('part', { text: 'a value' });
+      }
+      return 'a value';
+    };
+    const extension: ProfileExtension = { name: 'probe', routeGroups: [{ routes: [{ ...route, handler, ...(stream ? { stream: { events: { part: z.object({ text: z.string() }) }, maxMs: 5_000 } } : {}) }] }] };
+    const principals = { resolve: async () => permittedToReveal(reader, 'demo', 'p1'), current: async () => now };
+    const { app } = await started(extension, { previewOn: true, app: { mapping, gate: testSourceGate(mapping).gate, seams: { ...communitySeams(), principals, audit, readAudit: audit } } });
+    return { app, events };
+  }
+
+  const WITHHELD = { actorId: reader.id, actorRole: 'investigator', action: 'request.withheld', result: 'denied', resourceType: URL_OF_ROUTE };
+
+  it.each([false, true])('is refused with one denied event, the same with the event writer failing: %s', async (auditFails) => {
+    const { app, events } = await revealing({ auditFails });
+    const response = await app.inject({ url: URL_OF_ROUTE });
+    expect(response.statusCode).toBe(403);
+    expect(response.json().error.code).toBe('ACCESS_DENIED');
+    expect(response.body).not.toContain('a value');
+    expect(events).toEqual(auditFails ? [] : [{ ...WITHHELD, traceId: response.headers['x-trace-id'] }]);
+    await app.close();
+  });
+
+  it('writes one event for a stream, however many of its parts are refused', async () => {
+    const { app, events } = await revealing({ stream: true });
+    const response = await app.inject({ url: URL_OF_ROUTE, headers: { accept: EXTENSION_STREAM_MEDIA_TYPE } });
+    expect(response.body).not.toContain('a value');
+    expect(events.filter((event) => event.action === 'request.withheld')).toHaveLength(1);
+    await app.close();
   });
 });
 
