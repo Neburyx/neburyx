@@ -20,7 +20,6 @@ const queued = (...names: string[]): RuleEvent[] => names.map((name) => ({ name,
 
 const PERSONS_OWN_FACTS = 'the person’s own facts: no source and nobody else’s data';
 const PERSONS_OWN_SETTINGS = 'the person’s own settings';
-const PERSONS_OWN_VIEW = 'the person’s own saved view: no event is written for it';
 const VIEW_LIST = 'a list of saved views: no source is read';
 const PACK_LIST = 'a list of packs by title and case reference: no element of a source; opening a pack is recorded';
 const AVAILABILITY = 'which features are available';
@@ -74,17 +73,17 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'POST /v1/investigations': { releases: 'source', events: durable('entity.load'), note: 'a stored investigation returned without reading the source again writes nothing', refusesHidden: 'type' },
   'GET /v1/investigations': { releases: 'source', storedAnswer: 'investigations.list' },
   'GET /v1/investigations/:id': { releases: 'source', storedAnswer: 'investigations.snapshot' },
-  'PUT /v1/investigations/:id': { releases: 'application', none: 'the person’s own title and notes' },
+  'PUT /v1/investigations/:id': { releases: 'application', none: 'the person’s own title and notes: typed text, which no event holds, so none is written' },
   'DELETE /v1/investigations/:id': { releases: 'application', events: privileged('investigation.delete') },
   'POST /v1/investigations/:id/status': { releases: 'application', events: privileged('investigation.close', 'investigation.archive', 'investigation.reopen') },
   'POST /v1/investigations/:id/restore': { releases: 'source', events: [...privileged('investigation.restore'), ...durable('graph.read_refs')], note: 'the read is written only for a person something is hidden from, whose stored elements are read again before the restore' },
-  'PUT /v1/investigations/:id/draft': { releases: 'application', events: durable('graph.read_refs'), note: 'written only for a person something is hidden from, whose save reads the stored and the sent elements again; anyone else’s autosave writes nothing' },
+  'PUT /v1/investigations/:id/draft': { releases: 'application', events: durable('graph.read_refs'), note: 'written only for a person something is hidden from, whose save reads the stored and the sent elements again; anyone else’s autosave writes nothing: it is written again and again as the person works, and the named views kept from it are recorded' },
   'GET /v1/views': { releases: 'source', none: VIEW_LIST },
   'GET /v1/investigations/:id/views': { releases: 'source', none: VIEW_LIST },
-  'POST /v1/investigations/:id/views': { releases: 'application', none: PERSONS_OWN_VIEW },
-  'PUT /v1/investigations/:id/views/:viewId': { releases: 'application', none: PERSONS_OWN_VIEW },
-  'POST /v1/investigations/:id/views/:viewId/delete': { releases: 'application', none: PERSONS_OWN_VIEW },
-  'POST /v1/investigations/:id/views/:viewId/restore': { releases: 'source', events: durable('graph.read_refs'), note: 'written only for a person something is hidden from, for whom what the view holds is read again first; for anyone else stored references are put back and no source is read' },
+  'POST /v1/investigations/:id/views': { releases: 'application', events: queued('investigation.view.save') },
+  'PUT /v1/investigations/:id/views/:viewId': { releases: 'application', events: queued('investigation.view.rename') },
+  'POST /v1/investigations/:id/views/:viewId/delete': { releases: 'application', events: queued('investigation.view.delete') },
+  'POST /v1/investigations/:id/views/:viewId/restore': { releases: 'source', events: [...privileged('investigation.view.restore'), ...durable('graph.read_refs')], note: 'the read event is written only for a person something is hidden from, for whom what the view holds is read again first; for anyone else stored references are put back and no source is read' },
 
   'GET /v1/patterns': { releases: 'source', events: durable('pattern.list') },
   'POST /v1/patterns': { releases: 'application', events: queued('pattern.save'), refusesHidden: 'type' },

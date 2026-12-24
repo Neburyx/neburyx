@@ -1246,7 +1246,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return reply.code(answer.statusCode).send(answer.body);
     });
 
-    const views = createViewService({ store: options.store, access, references: storedReferences, mapping, cursors: listCursors, visible, basis });
+    const views = createViewService({ store: options.store, access, references: storedReferences, mapping, cursors: listCursors, visible, basis, audit: (options.seams ?? communitySeams()).audit, restoreAudit: privilegedAuditOf(options.seams ?? communitySeams()) });
     app.post('/v1/investigations/:id/views', { config: { permission: 'principal', capability: savingInvestigation } }, async (request, reply) => {
       const params = profileParamsSchema.safeParse(request.params);
       const body = saveViewRequestSchema.safeParse(request.body);

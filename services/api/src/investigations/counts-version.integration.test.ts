@@ -78,7 +78,7 @@ describe('the version stored with the counts of a saved investigation, against P
     await store.saveNamedView({ investigationId, ownerId, viewId, expectedDraftVersion: 1, name: 'As found', notes: null, title: undefined, contentHashOf: ({ layout, queryContext, aiNotes }) => contentHashOf({ layout, queryContext }, null, aiNotes) });
     await expect(save(2, 'changed', 'm1', SECOND)).resolves.toMatchObject({ outcome: 'saved' });
     expect((await held())?.['counts_policy_version']).toBe(SECOND);
-    await expect(store.restoreNamedView({ investigationId, viewId, ownerId, expectedDraftVersion: 3 })).resolves.toMatchObject({ outcome: 'restored' });
+    await expect(store.restoreNamedView({ investigationId, viewId, ownerId, expectedDraftVersion: 3, beforeCommit: () => Promise.resolve() })).resolves.toMatchObject({ outcome: 'restored' });
     expect((await held())?.['counts_policy_version']).toBe(FIRST);
   });
 });

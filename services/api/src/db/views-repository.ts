@@ -1,4 +1,4 @@
-import { layoutDocumentSchema, queryContextDocumentSchema, type InvestigationSave, type LayoutDocument, type NamedView, type QueryContextDocument, commitTransaction } from '@neburyx/contracts';
+import { layoutDocumentSchema, queryContextDocumentSchema, type AuditTransaction, type InvestigationSave, type LayoutDocument, type NamedView, type QueryContextDocument, commitTransaction } from '@neburyx/contracts';
 import type pg from 'pg';
 import { readOnlyStatusOf, type ReadOnlyStatus } from '../investigations/read-only.js';
 import { lockLiveInvestigation } from './locks.js';
@@ -97,6 +97,8 @@ export interface ViewRestore {
   readonly viewId: string;
   readonly ownerId: string;
   readonly expectedDraftVersion: number;
+  /** Called inside the transaction of a restore that changes the draft, with the source of the investigation; when it rejects, the draft is not changed. */
+  readonly beforeCommit: (sourceId: string, transaction: AuditTransaction) => Promise<void>;
 }
 
 /** The draft as the restore wrote it, read in the same transaction; `savedAt` is when the view was made, which the draft now equals. */
@@ -331,8 +333,8 @@ export async function restoreNamedView(pool: pg.Pool, restore: ViewRestore): Pro
   try {
     await client.query('BEGIN');
     await lockLiveInvestigation(client, restore.investigationId, restore.ownerId);
-    const draft = await client.query<{ id: string; version: number; content_hash: string; investigation_status: 'open' | 'closed' | 'archived' }>(
-      `SELECT i.status AS investigation_status, draft.id, draft.version, draft.content_hash
+    const draft = await client.query<{ id: string; version: number; content_hash: string; source_id: string; investigation_status: 'open' | 'closed' | 'archived' }>(
+      `SELECT i.status AS investigation_status, i.source_id, draft.id, draft.version, draft.content_hash
        FROM saved_views draft JOIN investigations i ON i.id = draft.investigation_id AND i.owner_id = draft.created_by
        WHERE i.id = $1 AND i.owner_id = $2 AND i.deleted_at IS NULL AND draft.kind = 'draft'
        FOR UPDATE OF draft`,
@@ -364,6 +366,7 @@ export async function restoreNamedView(pool: pg.Pool, restore: ViewRestore): Pro
     const [draftNow] = written.rows;
     if (draftNow === undefined) throw new Error('the draft was not returned after its restore');
     if (held.content_hash !== from.content_hash) await client.query(`UPDATE investigations SET last_edited_at = now() WHERE id = $1`, [restore.investigationId]);
+    await restore.beforeCommit(held.source_id, client);
     await commitTransaction(client);
     return { outcome: 'restored', savedAt: from.created_at.toISOString(), mappingHash: draftNow.mapping_hash, draft: { version: draftNow.version, layout: draftNow.layout, queryContext: draftNow.query_context, notes: draftNow.notes, basedOnViewId: from.id, access: draftNow.saved_access } };
   } catch (error) {

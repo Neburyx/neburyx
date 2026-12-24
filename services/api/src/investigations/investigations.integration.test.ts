@@ -4,8 +4,11 @@ import { investigationResponseSchema, layoutDocumentSchema, openInvestigationRes
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { createAppStore, type AppStore } from '../app-store.js';
+import { createAuditStore } from '../audit/store-sink.js';
 import { uuidv7 } from '../identity/uuid.js';
 import { createLogger } from '../logger.js';
+import { communitySeams } from '../seams/community-seams.js';
+import type { Seams } from '../seams/seams.js';
 import { parseMapping } from '../mapping/load.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { runCli } from '../testing/cli.js';
@@ -50,11 +53,11 @@ function openStore(database: TestDatabase): AppStore {
   return store;
 }
 
-async function appOn(database: TestDatabase, appMapping = mapping, answer: ExecuteOutcome | (() => Promise<ExecuteOutcome>) = entityRows(WIDGET), wrap: (store: AppStore) => AppStore = (store) => store) {
+async function appOn(database: TestDatabase, appMapping = mapping, answer: ExecuteOutcome | (() => Promise<ExecuteOutcome>) = entityRows(WIDGET), wrap: (store: AppStore) => AppStore = (store) => store, seams?: Seams) {
   const store = wrap(openStore(database));
   const data = typeof answer === 'function' ? answer : () => Promise.resolve(answer);
   const executor = new TestExecutor(withOnlineIndexes(mapping.sources[0] ?? (() => { throw new Error('the mapping has no source'); })(), data));
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping: appMapping, gate: testSourceGate(appMapping, { executor }).gate });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping: appMapping, gate: testSourceGate(appMapping, { executor }).gate, ...(seams === undefined ? {} : { seams }) });
   return { app, store, executor };
 }
 
@@ -708,12 +711,44 @@ describe('restoring a named view against Postgres', () => {
   it('builds the answer from the draft the restore wrote, in the same transaction', async () => {
     const parts = await opened();
     const { saved, draftVersion } = await withViewAndMovedDraft(parts);
-    const result = await parts.store.restoreNamedView({ investigationId: parts.answer.investigation.id, viewId: saved.view.id, ownerId: (await parts.draftRow())?.['created_by'] as string, expectedDraftVersion: draftVersion });
+    const result = await parts.store.restoreNamedView({ investigationId: parts.answer.investigation.id, viewId: saved.view.id, ownerId: (await parts.draftRow())?.['created_by'] as string, expectedDraftVersion: draftVersion, beforeCommit: () => Promise.resolve() });
     if (result.outcome !== 'restored') throw new Error(`expected restored, got ${result.outcome}`);
     const row = await parts.draftRow();
     expect(result.draft).toMatchObject({ version: row?.['version'], notes: 'first note', basedOnViewId: saved.view.id });
     expect(result.draft.layout).toEqual(row?.['layout']);
     await parts.app.close();
+  });
+
+  it('writes the event of a restore in its transaction: one for a restore, none for a refused one, and a draft left as it was when the event cannot be written', async () => {
+    const parts = await opened();
+    const { saved, draftVersion } = await withViewAndMovedDraft(parts);
+    const audit = createAuditStore({ databaseUrl: parts.database.appUrl, poolSize: 1, connectionTimeoutMs: 5000, statementTimeoutMs: 5000, queryTimeoutMs: 5000, newId: uuidv7, onConnectionError: () => undefined });
+    const { app } = await appOn(parts.database, mapping, entityRows(WIDGET), (store) => store, { ...communitySeams(), privilegedAudit: audit.sink });
+    const restore = (version: number) => app.inject({ method: 'POST', url: `${parts.path}/views/${saved.view.id}/restore`, headers: { 'if-match': `"${version}"` } });
+    const written = () => rows(parts.database.ownerUrl, `SELECT result, source_id, investigation_id, resource_type, resource_ref FROM audit_events WHERE action = 'investigation.view.restore'`);
+    try {
+      expect((await restore(draftVersion - 1)).statusCode).toBe(409);
+      expect(await written()).toEqual([]);
+
+      const draft = await parts.draftRow();
+      const lastEdited = await parts.lastEdited();
+      await rows(parts.database.ownerUrl, `REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM ${parts.database.appRole}`);
+      const refused = await restore(draftVersion);
+      expect(refused.statusCode).toBe(500);
+      expect(refused.json()).toMatchObject({ error: { code: 'INTERNAL_ERROR' } });
+      expect(refused.body).not.toContain('GZ-1');
+      expect(await parts.draftRow()).toEqual(draft);
+      expect(await parts.lastEdited()).toBe(lastEdited);
+      expect(await written()).toEqual([]);
+
+      await rows(parts.database.ownerUrl, `GRANT EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) TO ${parts.database.appRole}`);
+      expect((await restore(draftVersion)).statusCode).toBe(200);
+      expect(await written()).toEqual([{ result: 'success', source_id: 'demo', investigation_id: parts.answer.investigation.id, resource_type: 'view', resource_ref: saved.view.id }]);
+    } finally {
+      await app.close();
+      await audit.close();
+      await parts.app.close();
+    }
   });
 
   it('moves last_edited_at only when the draft’s content changed', async () => {

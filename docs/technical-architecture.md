@@ -2147,7 +2147,7 @@ A draft holds references and layout, never property values. An entity of a keyed
 | `POST /v1/investigations/{id}/views/{viewId}/restore` | Copies the view over the caller's draft (`If-Match` carries the draft's version), checks the mapping hash as opening does and answers `{ draft, save, mappingChange? }`. |
 | `POST /v1/investigations/{id}/views/{viewId}/delete` | Marks the view deleted (`deleted_at`, `deleted_by`, optional `deletion_note` of at most 10,000 characters). It is a `POST` because it carries a body. A deleted view is returned by no read and cannot be restored; it is removed with its investigation. |
 
-A named view is a copy: layout, query context, notes, AI notes, the mapping hash and the counts. It does not change after it is saved. [audit-events.md](audit-events.md) lists no event for a draft save or a named-view call; for this area it lists the investigation status, delete, restore and purge events.
+A named view is a copy: layout, query context, notes, AI notes, the mapping hash and the counts. It does not change after it is saved. [audit-events.md](audit-events.md) lists an event for saving, renaming and deleting a named view (queued) and for restoring one (in the restore's transaction), each with IDs only, and none for an autosave of the draft; for this area it also lists the investigation status, delete, restore and purge events.
 
 Saved work is not shared. No route lists or grants access to another person's investigation, draft or view.
 

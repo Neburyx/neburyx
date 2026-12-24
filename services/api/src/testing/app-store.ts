@@ -396,17 +396,18 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const view = liveOf(investigationId, ownerId) === undefined ? undefined : namedViews.find((candidate) => candidate.id === viewId && candidate.investigationId === investigationId && !isDeletedView(candidate));
       return Promise.resolve(view === undefined ? undefined : { layout: view.layout, queryContext: view.queryContext });
     },
-    restoreNamedView: (restore): Promise<ViewRestoreResult> => {
+    restoreNamedView: async (restore): Promise<ViewRestoreResult> => {
       const investigation = liveOf(restore.investigationId, restore.ownerId);
       const draft = drafts.find((candidate) => candidate.investigationId === restore.investigationId);
       const view = namedViews.find((candidate) => candidate.id === restore.viewId && candidate.investigationId === restore.investigationId && !isDeletedView(candidate));
-      if (investigation === undefined || draft === undefined || view === undefined) return Promise.resolve({ outcome: 'not-found' });
+      if (investigation === undefined || draft === undefined || view === undefined) return { outcome: 'not-found' };
       const frozen = readOnlyStatusOf(investigation.status);
-      if (frozen !== undefined) return Promise.resolve({ outcome: 'read-only', status: frozen });
-      if (draft.version !== restore.expectedDraftVersion) return Promise.resolve({ outcome: 'draft-conflict' });
+      if (frozen !== undefined) return { outcome: 'read-only', status: frozen };
+      if (draft.version !== restore.expectedDraftVersion) return { outcome: 'draft-conflict' };
+      await restore.beforeCommit(investigation.sourceId, MEMORY_TRANSACTION);
       drafts[drafts.indexOf(draft)] = { ...draft, version: draft.version + 1, layout: view.layout, queryContext: view.queryContext, notes: view.notes, basedOnViewId: view.id, contentHash: view.contentHash, mappingHash: view.mappingHash ?? draft.mappingHash, access: view.access };
       if (draft.contentHash !== view.contentHash) investigations[investigations.indexOf(investigation)] = { ...investigation, lastEditedAt: new Date(Date.parse(investigation.lastEditedAt) + 1000).toISOString() };
-      return Promise.resolve({ outcome: 'restored', savedAt: view.createdAt, mappingHash: view.mappingHash ?? draft.mappingHash, draft: { version: draft.version + 1, layout: view.layout, queryContext: view.queryContext, notes: view.notes, basedOnViewId: view.id, access: view.access } });
+      return { outcome: 'restored', savedAt: view.createdAt, mappingHash: view.mappingHash ?? draft.mappingHash, draft: { version: draft.version + 1, layout: view.layout, queryContext: view.queryContext, notes: view.notes, basedOnViewId: view.id, access: view.access } };
     },
     purgeExpiredInvestigations: async (beforeDelete) => {
       const expired = investigations.filter((row) => (deletedAt.get(row.id)?.purgeAfter ?? '9999') <= new Date(Date.UTC(2026, 10, 7, 12, 0, deletions)).toISOString());
