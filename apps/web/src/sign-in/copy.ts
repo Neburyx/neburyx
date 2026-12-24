@@ -25,6 +25,9 @@ export const NO_ROLE_COPY = {
   signOutFailed: 'Sign out did not work. Try again.',
 } as const;
 
+/** What the line under a heading and the sidebar say of a person who was admitted and has since lost their last grant. */
+export const NO_SOURCE_GRANTED = 'No source granted';
+
 export const NO_SOURCE_COPY = {
   chip: 'Access denied',
   title: 'Signed in · no source access',

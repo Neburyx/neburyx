@@ -19,6 +19,10 @@ interface ListState {
   readonly matching: number | undefined;
   /** The library's named views, as the first page said; the tab of the saved views shows it. */
   readonly savedViews: number | undefined;
+  /** A signed-in person's investigations of every status, deleted ones that can be restored among them, as the first page said. */
+  readonly all: number | undefined;
+  /** How many first pages have been answered, so that each answer can be told from the one before. */
+  readonly answer: number;
   readonly nextCursor: string | null;
   /** How many days a deleted investigation stays restorable, as the server's last answer said. */
   readonly retentionDays: number | undefined;
@@ -36,7 +40,7 @@ interface ListState {
 
 type Action =
   | { readonly type: 'first-started' }
-  | { readonly type: 'first-answered'; readonly items: readonly InvestigationListItem[]; readonly matching: number; readonly savedViews: number; readonly nextCursor: string | null; readonly retentionDays: number }
+  | { readonly type: 'first-answered'; readonly items: readonly InvestigationListItem[]; readonly matching: number; readonly savedViews: number; readonly all: number | undefined; readonly nextCursor: string | null; readonly retentionDays: number }
   | { readonly type: 'more-started' }
   | { readonly type: 'more-answered'; readonly items: readonly InvestigationListItem[]; readonly matching: number; readonly nextCursor: string | null }
   | { readonly type: 'failed'; readonly where: 'first' | 'more'; readonly failure: ApiFailure }
@@ -47,14 +51,14 @@ type Action =
 /** `focusId` when the row that took the focus was the last one: the caption of the table does. */
 export const NO_ROW_LEFT = '';
 
-const INITIAL: ListState = { items: undefined, matching: undefined, savedViews: undefined, nextCursor: null, retentionDays: undefined, loading: true, loadingMore: false, failure: undefined, focusId: undefined, note: undefined, refocusFirst: false };
+const INITIAL: ListState = { items: undefined, matching: undefined, savedViews: undefined, all: undefined, answer: 0, nextCursor: null, retentionDays: undefined, loading: true, loadingMore: false, failure: undefined, focusId: undefined, note: undefined, refocusFirst: false };
 
 function reduceList(state: ListState, action: Action): ListState {
   switch (action.type) {
     case 'first-started':
       return { ...state, loading: true, loadingMore: false, failure: undefined, note: state.refocusFirst ? state.note : undefined };
     case 'first-answered':
-      return { items: action.items, matching: action.matching, savedViews: action.savedViews, nextCursor: action.nextCursor, retentionDays: action.retentionDays, loading: false, loadingMore: false, failure: undefined, focusId: state.refocusFirst ? action.items[0]?.id : undefined, note: state.refocusFirst ? state.note : undefined, refocusFirst: false };
+      return { items: action.items, matching: action.matching, savedViews: action.savedViews, all: action.all, answer: state.answer + 1, nextCursor: action.nextCursor, retentionDays: action.retentionDays, loading: false, loadingMore: false, failure: undefined, focusId: state.refocusFirst ? action.items[0]?.id : undefined, note: state.refocusFirst ? state.note : undefined, refocusFirst: false };
     case 'more-started':
       return { ...state, loadingMore: true, failure: undefined };
     case 'more-answered':
@@ -110,7 +114,7 @@ export function useInvestigationList(client: ApiClient, filters: ListFilters): I
     dispatch({ type: 'first-started' });
     void boundedRead((signal) => client.listInvestigationPage(querySoFar({ status, sourceId, text, deleted, ...(limit === undefined ? {} : { limit }) }), signal), abort.signal).then((result) => {
       if (generation.current !== mine) return;
-      if (result.ok) dispatch({ type: 'first-answered', items: result.value.items, matching: result.value.matching.value, savedViews: result.value.counts.savedViews.count.value, nextCursor: result.value.nextCursor, retentionDays: result.value.retention.deletedInvestigationsDays });
+      if (result.ok) dispatch({ type: 'first-answered', items: result.value.items, matching: result.value.matching.value, savedViews: result.value.counts.savedViews.count.value, all: result.value.counts.all?.value, nextCursor: result.value.nextCursor, retentionDays: result.value.retention.deletedInvestigationsDays });
       else dispatch({ type: 'failed', where: 'first', failure: result.failure });
     });
   }, [client, status, sourceId, text, deleted, limit]);

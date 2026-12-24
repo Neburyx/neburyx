@@ -5,7 +5,7 @@ import type { MeResponse } from '@neburyx/contracts';
 import type { ApiClient } from '../api/client.js';
 import { INVESTIGATION_A, investigationOf, knowing, nodeOf } from '../investigations/test-data.js';
 import { me, renderApp, source } from '../test-utils.js';
-import { pagedClient, rowsOf, viewsOf } from './page-fixtures.js';
+import { pagedClient, rowsOf, signedInClient, viewsOf } from './page-fixtures.js';
 
 const VIEWER: MeResponse['capabilities'] = ['explore'];
 const INVESTIGATOR: MeResponse['capabilities'] = ['explore', 'save', 'export', 'ai'];
@@ -18,6 +18,7 @@ describe('the Investigations page of a person who can save nothing', () => {
     const view = renderApp('/investigations', signedIn(client, VIEWER));
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: /Case 1/ }));
+    expect(document.querySelector('.investigations-list-footnote')?.textContent).toContain('A named view is a saved copy of exploration state.');
     expect(menuRows()).toEqual([['Open', null], ['Rename', 'true'], ['Close', 'true'], ['Archive', 'true'], ['Delete', 'true']]);
     for (const name of ['Rename', 'Close', 'Archive', 'Delete']) await user.click(screen.getByRole('menuitem', { name }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -69,6 +70,28 @@ describe('the Investigations page of a person who can save nothing', () => {
     const { client } = pagedClient(rowsOf(1), viewsOf(2));
     renderApp('/investigations?tab=views', signedIn(client, INVESTIGATOR));
     for (const button of await screen.findAllByRole('button', { name: /^(Open|Delete) “View/ })) expect(button).toHaveProperty('disabled', false);
+  });
+});
+
+describe('the Investigations page of a signed-in viewer with no investigation', () => {
+  it('says that a viewer cannot start one, with no button, and that evidence packs are not available', async () => {
+    const { client } = signedInClient([], {}, 'viewer');
+    renderApp('/investigations', client);
+    await waitFor(() => expect(document.querySelector('.investigations-nothing')?.textContent).toBe('No investigations yetViewers can explore, but cannot start an investigation.'));
+    expect(screen.queryByRole('link', { name: 'Go to Home' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Filter investigations' })).toBeNull();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Investigations (0)', 'Saved views (0)', 'Evidence packs · not available']);
+    expect(document.querySelector('.investigations-list-footnote')).not.toBeNull();
+  });
+
+  it('asks an administrator for access, for a viewer whose last grant was removed', async () => {
+    const person = me({ identityMode: 'user_based', edition: 'enterprise', capabilities: ['explore'] });
+    const principal = { ...person.principal, role: 'viewer' as const };
+    let reads = 0;
+    const { client } = signedInClient([], { getMe: async () => ({ ok: true, value: { ...person, principal, sources: (reads += 1) === 1 ? person.sources : [] } }) }, 'viewer');
+    renderApp('/investigations', client);
+    await waitFor(() => expect(document.querySelector('.investigations-nothing')?.textContent).toBe('No source is granted to youAn investigation opens on a granted source. Ask an administrator for access.'));
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Investigations (0)', 'Saved views (0)', 'Evidence packs · not available']);
   });
 });
 

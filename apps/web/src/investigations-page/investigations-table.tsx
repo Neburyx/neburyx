@@ -6,7 +6,7 @@ import { EXPLORE_PATH } from '../shell/navigation.js';
 import { CASE_REFERENCE_LABEL } from '../home/copy.js';
 import { utcDateTime } from '../views/format.js';
 import { REMOVED_CHIP, REPOINTED_CHIP } from '../lifecycle/copy.js';
-import { COLUMN_ACTIONS, COLUMN_COUNTS, COLUMN_COUNTS_LOADED, COLUMN_EDITED, COLUMN_ENTITY, COLUMN_SOURCE, COLUMN_TITLE, COUNTS_NOT_AVAILABLE, TABLE_CAPTION } from './copy.js';
+import { COLUMN_ACTIONS, COLUMN_COUNTS, COLUMN_COUNTS_LOADED, COLUMN_EDITED, COLUMN_ENTITY, COLUMN_OWNER, COLUMN_SOURCE, COLUMN_TITLE, COUNTS_NOT_AVAILABLE, TABLE_CAPTION } from './copy.js';
 import { labelOf, type Labels } from './use-row-labels.js';
 import { NO_ROW_LEFT } from './use-investigation-list.js';
 import { RowMenu, type RowMenuProps } from './row-menu.js';
@@ -37,12 +37,14 @@ export interface InvestigationsTableProps extends Pick<RowMenuProps, 'onChanged'
   readonly profiles: ReadonlyMap<string, SourceProfile>;
   readonly labels: Labels;
   readonly busy: boolean;
+  /** Whether people sign in, so that each row says whose it is. */
+  readonly owned: boolean;
   /** The row whose title link takes the focus, or `NO_ROW_LEFT` for the caption; cleared once taken. */
   readonly focusId: string | undefined;
   readonly onFocusTaken: () => void;
 }
 
-export function InvestigationsTable({ items, profiles, labels, busy, focusId, onFocusTaken, ...menu }: InvestigationsTableProps) {
+export function InvestigationsTable({ items, profiles, labels, busy, owned, focusId, onFocusTaken, ...menu }: InvestigationsTableProps) {
   const caption = useRef<HTMLTableCaptionElement>(null);
   const table = useRef<HTMLTableElement>(null);
 
@@ -55,7 +57,7 @@ export function InvestigationsTable({ items, profiles, labels, busy, focusId, on
 
   return (
     <div className="investigations-table-wrap">
-      <table ref={table} className="investigations-table" aria-busy={busy ? true : undefined}>
+      <table ref={table} className={owned ? 'investigations-table investigations-table-owned' : 'investigations-table'} aria-busy={busy ? true : undefined}>
         <caption ref={caption} tabIndex={-1} className="visually-hidden">
           {TABLE_CAPTION}
         </caption>
@@ -64,6 +66,7 @@ export function InvestigationsTable({ items, profiles, labels, busy, focusId, on
           <col className="investigations-col-entity" />
           <col className="investigations-col-source" />
           <col className="investigations-col-edited" />
+          {owned ? <col className="investigations-col-owner" /> : null}
           <col className="investigations-col-counts" />
           <col className="investigations-col-actions" />
         </colgroup>
@@ -73,6 +76,7 @@ export function InvestigationsTable({ items, profiles, labels, busy, focusId, on
             <th scope="col">{COLUMN_ENTITY}</th>
             <th scope="col">{COLUMN_SOURCE}</th>
             <th scope="col">{COLUMN_EDITED}</th>
+            {owned ? <th scope="col">{COLUMN_OWNER}</th> : null}
             <th scope="col">
               {COLUMN_COUNTS}
               <span className="visually-hidden">{COLUMN_COUNTS_LOADED}</span>
@@ -108,6 +112,7 @@ export function InvestigationsTable({ items, profiles, labels, busy, focusId, on
                 <td>
                   <time dateTime={item.lastEditedAt}>{utcDateTime(item.lastEditedAt)}</time>
                 </td>
+                {owned ? <td>{item.owner?.name}</td> : null}
                 <td>
                   {item.nodeCount === null || item.edgeCount === null ? (
                     <span className="visually-hidden">{COUNTS_NOT_AVAILABLE}</span>

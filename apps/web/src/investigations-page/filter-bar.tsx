@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { SourceSummary } from '@neburyx/contracts';
-import { ALL_SOURCES, ARCHIVED_HIDDEN, DELETED_CHIP, DELETED_FOOTNOTE, FILTERS_LABEL, retentionLine, SOURCE_LABEL, STATUS_LABEL, STATUS_OPTIONS, TEXT_LABEL, TEXT_PLACEHOLDER, TEXT_TOO_SHORT } from './copy.js';
+import { ALL_SOURCES, ARCHIVED_HIDDEN, DELETED_CHIP, DELETED_FOOTNOTE, FILTERS_LABEL, retentionLine, SIGNED_IN_OPEN_NOTE, SOURCE_LABEL, STATUS_LABEL, STATUS_OPTIONS, TEXT_LABEL, TEXT_PLACEHOLDER, TEXT_TOO_SHORT } from './copy.js';
 import type { ListFilters } from './use-investigation-list.js';
 
 const TYPING_DELAY_MS = 300;
@@ -12,12 +12,14 @@ export interface FilterBarProps {
   readonly onChange: (next: ListFilters) => void;
   /** How many days a deleted investigation stays restorable, once the list has said. */
   readonly retentionDays?: number | undefined;
+  /** Whether people sign in, so that the line under Open says whose investigations show counts. */
+  readonly signedIn: boolean;
   /** Controls that belong beside the filters, such as another chip. */
   readonly chips?: ReactNode;
 }
 
 /** Status, Source and a text box for a fragment of the title or the referral. Text is applied after a pause in typing and on Enter; one character is not sent. */
-export function FilterBar({ filters, sources, onChange, retentionDays, chips }: FilterBarProps) {
+export function FilterBar({ filters, sources, onChange, retentionDays, signedIn, chips }: FilterBarProps) {
   const [typed, setTyped] = useState(filters.text ?? '');
   const statusId = useId();
   const sourceId = useId();
@@ -91,10 +93,7 @@ export function FilterBar({ filters, sources, onChange, retentionDays, chips }: 
       {filters.deleted === true ? (
         <p className="investigations-filter-note">{DELETED_FOOTNOTE}</p>
       ) : filters.status === 'open' ? (
-        <p className="investigations-filter-note">
-          {ARCHIVED_HIDDEN}
-          {retentionDays === undefined ? '' : ` ${retentionLine(retentionDays)}`}
-        </p>
+        <p className="investigations-filter-note">{signedIn ? SIGNED_IN_OPEN_NOTE : `${ARCHIVED_HIDDEN}${retentionDays === undefined ? '' : ` ${retentionLine(retentionDays)}`}`}</p>
       ) : null}
     </div>
   );

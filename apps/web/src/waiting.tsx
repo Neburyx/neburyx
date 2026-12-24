@@ -48,9 +48,9 @@ export function CardRowsShape({ rows }: { readonly rows: number }) {
 }
 
 /** Rows of a table: two columns of two lines, then three single ones. */
-export function TableShape({ rows }: { readonly rows: number }) {
+export function TableShape({ rows, owned = false }: { readonly rows: number; readonly owned?: boolean }) {
   return rowsOf(rows).map((row) => (
-    <div key={row} className="skeleton-table-row">
+    <div key={row} className={owned ? 'skeleton-table-row skeleton-table-row-owned' : 'skeleton-table-row'}>
       <span>
         <Bar width={inTurn(row, 196, 166)} />
         <Bar width={92} size="second" />
@@ -61,6 +61,7 @@ export function TableShape({ rows }: { readonly rows: number }) {
       </span>
       <Bar width={inTurn(row, 81, 72)} />
       <Bar width={inTurn(row, 115, 98)} />
+      {owned ? <Bar width={inTurn(row, 81, 72)} /> : null}
       <Bar width={inTurn(row, 58, 48)} />
     </div>
   ));

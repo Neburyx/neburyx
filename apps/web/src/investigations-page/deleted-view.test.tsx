@@ -2,7 +2,7 @@ import { configure, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { renderApp } from '../test-utils.js';
-import { pagedClient, rowsOf } from './page-fixtures.js';
+import { pagedClient, rowsOf, signedInClient } from './page-fixtures.js';
 
 beforeAll(() => configure({ reactStrictMode: true }));
 afterAll(() => configure({ reactStrictMode: false }));
@@ -55,6 +55,22 @@ describe('the Deleted view of the Investigations page', () => {
     renderApp('/investigations?deleted=1', client);
     await screen.findByText('Case 1');
     expect(chip().getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('has no Owner column, also for a person who signed in', async () => {
+    const { client } = signedInClient(deletedRows(1));
+    renderApp('/investigations?deleted=1', client);
+    await screen.findByRole('button', { name: /^Restore / });
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).not.toContain('Owner');
+    expect(document.querySelector('.investigations-filter-note')?.textContent).toBe('Restoring puts an investigation back as it was, with its named views and notes. Views deleted earlier stay deleted.');
+    expect(document.querySelector('.investigations-list-footnote')).toBeNull();
+  });
+
+  it('has no footnote under the list where no one signs in', async () => {
+    const { client } = pagedClient(deletedRows(1));
+    renderApp('/investigations?deleted=1', client);
+    await screen.findByRole('button', { name: /^Restore / });
+    expect(document.querySelector('.investigations-list-footnote')).toBeNull();
   });
 
   it('says there is nothing deleted', async () => {

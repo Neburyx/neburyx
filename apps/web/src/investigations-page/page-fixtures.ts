@@ -39,7 +39,7 @@ export interface Recorded {
   readonly restores: { id: string; version: number }[];
 }
 
-function listResponse(items: readonly InvestigationListItem[], matching: number, nextCursor: string | null, savedViews = 0): InvestigationListResponse {
+function listResponse(items: readonly InvestigationListItem[], matching: number, nextCursor: string | null, savedViews = 0, every?: number): InvestigationListResponse {
   return {
     items: [...items],
     nextCursor,
@@ -48,6 +48,7 @@ function listResponse(items: readonly InvestigationListItem[], matching: number,
     counts: {
       investigations: { value: matching, quality: 'exact', scope: 'investigations' },
       sources: { value: 2, quality: 'exact', scope: 'investigation-sources' },
+      ...(every === undefined ? {} : { all: { value: every, quality: 'exact' as const, scope: 'all-investigations' as const } }),
       savedViews: { count: { value: savedViews, quality: 'exact', scope: 'named-views' }, lastEditedAt: null },
     },
   };
@@ -59,7 +60,7 @@ const matches = (item: InvestigationListItem, query: InvestigationPageQuery): bo
 };
 
 /** A client over a list held in memory: the list route pages by an offset cursor and filters as the server does; every call is recorded. */
-export function pagedClient(all: readonly InvestigationListItem[], views: readonly OwnedView[] = [], overrides: Partial<ApiClient> = {}): { readonly client: ApiClient; readonly recorded: Recorded } {
+export function pagedClient(all: readonly InvestigationListItem[], views: readonly OwnedView[] = [], overrides: Partial<ApiClient> = {}, options: { readonly countsEvery?: boolean } = {}): { readonly client: ApiClient; readonly recorded: Recorded } {
   const recorded: Recorded = { pages: [], readRefs: [], views: [], statusChanges: [], deletes: [], restores: [] };
   const data = [...all];
   const client = fakeClient({
@@ -73,7 +74,7 @@ export function pagedClient(all: readonly InvestigationListItem[], views: readon
       const start = query.cursor === undefined ? 0 : Number(query.cursor);
       const limit = query.limit ?? 25;
       const page = found.slice(start, start + limit);
-      return { ok: true, value: listResponse(page, found.length, start + limit < found.length ? String(start + limit) : null, views.length) };
+      return { ok: true, value: listResponse(page, found.length, start + limit < found.length ? String(start + limit) : null, views.length, options.countsEvery === true ? data.length : undefined) };
     },
     listOwnedViews: async (page) => {
       recorded.views.push({ cursor: page.cursor });
@@ -118,4 +119,19 @@ export function pagedClient(all: readonly InvestigationListItem[], views: readon
     ...overrides,
   });
   return { client, recorded };
+}
+
+/** `pagedClient` for a person who signed in, whose answers count every investigation of theirs too. */
+export function signedInClient(all: readonly InvestigationListItem[], overrides: Partial<ApiClient> = {}, role: 'administrator' | 'investigator' | 'viewer' = 'investigator'): { readonly client: ApiClient; readonly recorded: Recorded } {
+  const person = me({ identityMode: 'user_based', edition: 'enterprise', ...(role === 'viewer' ? { capabilities: ['explore'] } : {}) });
+  return pagedClient(
+    all,
+    [],
+    {
+      getMe: async () => ({ ok: true, value: { ...person, principal: { ...person.principal, role } } }),
+      getSignInFacts: async () => ({ ok: true, value: { identityMode: 'user_based', organization: 'Example Bank (synthetic)', syntheticData: true } }),
+      ...overrides,
+    },
+    { countsEvery: true },
+  );
 }

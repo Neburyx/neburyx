@@ -5,7 +5,7 @@ import type { ApiClient } from '../api/client.js';
 import { READ_WAIT_MS } from '../api/read-wait.js';
 import { renderApp } from '../test-utils.js';
 import { drawn, end, ENDINGS, held, press, statuses, timesSaid, wait } from '../waiting-kit.js';
-import { pagedClient, rowsOf, viewsOf } from './page-fixtures.js';
+import { pagedClient, signedInClient, rowsOf, viewsOf } from './page-fixtures.js';
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => {
@@ -47,6 +47,27 @@ describe('the Investigations list while its first read is out', () => {
     expect(document.querySelector('.investigations-page [aria-busy="true"]')).toBeNull();
     if (how === 'answer') expect(bodyRows()).toHaveLength(3);
     else expect(screen.getByText(UNREACHABLE)).toBeTruthy();
+  });
+
+  it.each([
+    ['a person who signed in', signedInClient, 7],
+    ['a person on an installation with no sign-in', pagedClient, 0],
+  ] as const)('gives the skeleton the Owner column of the table it stands for, for %s', async (_who, clientOf, owned) => {
+    const parts = clientOf(rowsOf(3));
+    const reads = held<InvestigationListResponse>();
+    renderApp('/investigations', { ...parts.client, listInvestigationPage: (_query, signal) => reads.read(signal) });
+    await drawn();
+    expect(shape()?.querySelectorAll('.skeleton-table-row-owned')).toHaveLength(owned);
+  });
+
+  it('shows a signed-in person the failure with Try again and no panel where there is nothing to say yet', async () => {
+    const parts = signedInClient([]);
+    const reads = held<InvestigationListResponse>();
+    renderApp('/investigations', { ...parts.client, listInvestigationPage: (_query, signal) => reads.read(signal) });
+    await drawn();
+    await wait(READ_WAIT_MS);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(document.querySelector('.investigations-nothing')).toBeNull();
   });
 
   it('draws the skeleton again for the read of Try again', async () => {

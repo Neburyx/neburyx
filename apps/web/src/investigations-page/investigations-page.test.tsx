@@ -2,8 +2,8 @@ import { act, configure, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ApiClient } from '../api/client.js';
-import { renderApp, source } from '../test-utils.js';
-import { pagedClient, rowsOf, viewsOf } from './page-fixtures.js';
+import { me, renderApp, source } from '../test-utils.js';
+import { pagedClient, rowsOf, signedInClient, viewsOf } from './page-fixtures.js';
 
 beforeAll(() => configure({ reactStrictMode: true }));
 afterAll(() => configure({ reactStrictMode: false }));
@@ -461,3 +461,341 @@ describe('the Investigations page: the heading and a list that runs out of shown
   }, MANY_ARCHIVES_MS);
 });
 
+
+const headers = (): (string | null)[] => screen.getAllByRole('columnheader').map((header) => header.textContent);
+const ownersShown = (): (string | null | undefined)[] => bodyRows().map((row) => row.querySelectorAll('td')[4]?.textContent);
+
+describe('the Investigations page: the owner of each row', () => {
+  const owned = (count: number) => rowsOf(count, (index) => ({ owner: { name: index < 25 ? 'Avery Quinn' : 'Avery Quinn-Lee' } }));
+
+  it('shows a signed-in person an Owner column between the last edit and the counts, on further pages too', async () => {
+    const { client } = signedInClient(owned(27));
+    await openPage(client);
+    await screen.findByRole('link', { name: 'Case 1' });
+    expect(headers()).toEqual(['Title and referral', 'Starting entity', 'Source', 'Last edited (UTC)', 'Owner', 'Entities / relationships (loaded)', 'Actions']);
+    expect(ownersShown()).toEqual(Array.from({ length: 25 }, () => 'Avery Quinn'));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(bodyRows()).toHaveLength(27));
+    expect(ownersShown().slice(25)).toEqual(['Avery Quinn-Lee', 'Avery Quinn-Lee']);
+  });
+
+  it('keeps the rows and their names when another list cannot be read', async () => {
+    const parts = signedInClient(owned(2));
+    const client: ApiClient = { ...parts.client, listInvestigationPage: async (query, signal) => (query.status === 'closed' ? { ok: false, failure: { code: 'INTERNAL_ERROR', message: 'Something went wrong.', retryable: true, traceId: 'tr-1' } } : parts.client.listInvestigationPage(query, signal)) };
+    await openPage(client);
+    await screen.findByRole('link', { name: 'Case 1' });
+    await userEvent.setup().selectOptions(screen.getByLabelText('Status'), 'closed');
+    await screen.findByRole('button', { name: 'Try again' });
+    expect(ownersShown()).toEqual(['Avery Quinn', 'Avery Quinn']);
+  });
+
+  it('has no Owner column where no one signs in', async () => {
+    const { client } = pagedClient(rowsOf(2), []);
+    await openPage(client);
+    await screen.findByRole('link', { name: 'Case 1' });
+    expect(headers()).toEqual(['Title and referral', 'Starting entity', 'Source', 'Last edited (UTC)', 'Entities / relationships (loaded)', 'Actions']);
+  });
+});
+
+const FOOTNOTE = 'A named view is a saved copy of exploration state. It never changes; restoring one copies it into your own draft. An evidence pack is a signed, point-in-time record.';
+const SIGNED_IN_NOTE = 'Archived are hidden. Counts are shown only on investigations you created.';
+const pill = (): string | null | undefined => document.querySelector('.page-title .page-tag')?.textContent;
+const note = (): string | null | undefined => document.querySelector('.investigations-filter-note')?.textContent;
+const footnote = (): string | null | undefined => document.querySelector('.investigations-list-footnote')?.textContent;
+const oneOfEach = () => rowsOf(3, (index) => ({ status: (['open', 'closed', 'archived'] as const)[index] ?? 'open' }));
+
+describe('the Investigations page of a person who signed in', () => {
+  it('shows no number where a row has no counts, and zeros where there is nothing', async () => {
+    const { client } = signedInClient(rowsOf(2, (index) => (index === 0 ? { nodeCount: null, edgeCount: null } : { nodeCount: 0, edgeCount: 0 })));
+    await openPage(client);
+    await screen.findByRole('link', { name: 'Case 1' });
+    expect(bodyRows().map((row) => row.querySelectorAll('td')[5]?.textContent)).toEqual(['Counts not available', '0 / 0']);
+  });
+
+  it('carries the Enterprise pill by the heading', async () => {
+    const { client } = signedInClient(rowsOf(1));
+    await openPage(client);
+    await screen.findByRole('link', { name: 'Case 1' });
+    expect(pill()).toBe('Enterprise');
+  });
+
+  it('says beside the filters of the open list that counts are shown only on their own investigations, and nothing for a closed or archived one', async () => {
+    const { client } = signedInClient(oneOfEach());
+    await openPage(client);
+    const user = userEvent.setup();
+    await screen.findByRole('link', { name: 'Case 1' });
+    expect(note()).toBe(SIGNED_IN_NOTE);
+    for (const [status, title] of [['closed', 'Case 2'], ['archived', 'Case 3']] as const) {
+      await user.selectOptions(screen.getByLabelText('Status'), status);
+      await screen.findByRole('link', { name: title });
+      expect(note()).toBeUndefined();
+    }
+  });
+
+  it.each([
+    ['a person who signed in', signedInClient],
+    ['a person on an installation with no sign-in', pagedClient],
+  ] as const)('has the sentence about named views and evidence packs under the open, closed and archived lists of %s', async (_who, clientOf) => {
+    const { client } = clientOf(oneOfEach());
+    await openPage(client);
+    const user = userEvent.setup();
+    for (const [status, title] of [['open', 'Case 1'], ['closed', 'Case 2'], ['archived', 'Case 3']] as const) {
+      await user.selectOptions(await screen.findByLabelText('Status'), status);
+      await screen.findByRole('link', { name: title });
+      expect(footnote()).toBe(FOOTNOTE);
+    }
+  });
+
+  it('has no pill and the line of today where no one signs in', async () => {
+    const { client } = pagedClient(rowsOf(1), []);
+    await openPage(client);
+    await screen.findByRole('link', { name: 'Case 1' });
+    expect(pill()).toBeUndefined();
+    expect(note()).toBe('Archived investigations are hidden. Deleted ones stay restorable for 30 days.');
+  });
+});
+
+const panel = (): HTMLElement | null => document.querySelector<HTMLElement>('.investigations-nothing');
+const tabLabels = (): (string | null)[] => screen.getAllByRole('tab').map((tab) => tab.textContent);
+const START = 'No investigations yetStart one from Home: search for an entity or open a pattern.Go to Home';
+
+describe('the Investigations page of a signed-in person with no investigation', () => {
+  it('shows an investigator the panel in place of the filter bar, with a way to Home, the footnote and tabs that read 0', async () => {
+    const { client } = signedInClient([]);
+    await openPage(client);
+    await waitFor(() => expect(panel()?.textContent).toBe(START));
+    expect(screen.queryByRole('group', { name: 'Filter investigations' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Go to Home' }).getAttribute('href')).toBe('/');
+    expect(footnote()).toBe(FOOTNOTE);
+    expect(tabLabels().slice(0, 2)).toEqual(['Investigations (0)', 'Saved views (0)']);
+    expect(screen.queryByText('Open one from Home.', { exact: false })).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('keeps the filter row above the panel for an administrator', async () => {
+    const { client } = signedInClient([], {}, 'administrator');
+    await openPage(client);
+    await waitFor(() => expect(panel()?.textContent).toBe(START));
+    expect(screen.getByRole('group', { name: 'Filter investigations' })).toBeTruthy();
+    expect(note()).toBe(SIGNED_IN_NOTE);
+  });
+
+  it('keeps the filter bar and the sentence of today for a person whose investigations are all elsewhere', async () => {
+    const { client } = signedInClient(rowsOf(1, () => ({ status: 'closed' })));
+    await openPage(client);
+    await screen.findByText('No investigations yet. Open one from Home.', { exact: false });
+    expect(panel()).toBeNull();
+    expect(screen.getByRole('group', { name: 'Filter investigations' })).toBeTruthy();
+  });
+
+  it.each([
+    ['another status', '?status=closed', 'No investigations match these filters.'],
+    ['a search', '?q=nothing', 'No investigations match these filters.'],
+    ['the deleted list', '?deleted=1', 'No deleted investigations.'],
+  ])('reads as today for %s', async (_what, search, sentence) => {
+    const { client } = signedInClient([]);
+    await openPage(client, `/investigations${search}`);
+    await screen.findByText(sentence, { exact: false });
+    expect(panel()).toBeNull();
+    expect(screen.getByRole('group', { name: 'Filter investigations' })).toBeTruthy();
+  });
+
+  it('reads as today where no one signs in', async () => {
+    const { client } = pagedClient([], []);
+    await openPage(client);
+    await screen.findByText('No investigations yet. Open one from Home.', { exact: false });
+    expect(panel()).toBeNull();
+  });
+
+  it('gives the panel the focus when it takes the place of a list that had it', async () => {
+    const { client } = signedInClient([]);
+    await openPage(client, '/investigations?status=closed');
+    await screen.findByText('No investigations match these filters.', { exact: false });
+    await userEvent.setup().selectOptions(screen.getByLabelText('Status'), 'open');
+    await waitFor(() => expect(panel()).not.toBeNull());
+    expect(document.activeElement).toBe(panel());
+  });
+
+  it.each(['Close', 'Archive', 'Delete'])('keeps the filter bar after %s of the last open row and focuses the sentence', async (item) => {
+    const parts = signedInClient(rowsOf(1));
+    await openPage(parts.client);
+    const user = userEvent.setup();
+    await screen.findByRole('link', { name: 'Case 1' });
+    await user.click(screen.getByLabelText('Actions for Case 1'));
+    await user.click(within(screen.getByRole('menu')).getByText(item));
+    if (item === 'Delete') await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete investigation' }));
+    const sentence = await screen.findByText('No investigations yet.', { exact: false });
+    await waitFor(() => expect(document.activeElement).toBe(sentence));
+    expect(panel()).toBeNull();
+    expect(screen.getByRole('group', { name: 'Filter investigations' })).toBeTruthy();
+  });
+});
+
+/** A signed-in person whose record names their sources at sign-in, and afterwards what `later` answers. */
+function losingGrants(role: 'administrator' | 'investigator', later: () => Promise<Awaited<ReturnType<ApiClient['getMe']>>>, rows: Parameters<typeof signedInClient>[0] = []) {
+  const person = me({ identityMode: 'user_based', edition: 'enterprise' });
+  const asRole = (sources: typeof person.sources) => ({ ok: true as const, value: { ...person, sources, principal: { ...person.principal, role } } });
+  let reads = 0;
+  const parts = signedInClient(rows, { getMe: async () => ((reads += 1) === 1 ? asRole(person.sources) : later()) }, role);
+  return { ...parts, none: asRole([]), some: asRole(person.sources), reads: () => reads };
+}
+const title = (): string | null | undefined => panel()?.querySelector('h2')?.textContent;
+const text = (): string | null | undefined => panel()?.querySelector('p')?.textContent;
+const underHeading = (): string | null | undefined => document.querySelector('.page-heading .source-note')?.textContent;
+const inSidebar = (): string | null | undefined => screen.getByRole('region', { name: 'Source' }).textContent;
+const UNREACHABLE_FAILURE = { ok: false as const, failure: { code: 'INTERNAL_ERROR' as const, message: 'Something went wrong.', retryable: true, traceId: 'tr-9' } };
+
+describe('the Investigations page after a person\'s last grant was removed', () => {
+  it('shows neither panel while the record is read again, then the failure with Try again, which reads it again', async () => {
+    let settle: (value: Awaited<ReturnType<ApiClient['getMe']>>) => void = () => undefined;
+    const reads: number[] = [];
+    const later = () => new Promise<Awaited<ReturnType<ApiClient['getMe']>>>((resolve) => {
+      reads.push(reads.length);
+      settle = resolve;
+    });
+    const parts = losingGrants('investigator', later);
+    await openPage(parts.client);
+    await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+    expect(panel()).toBeNull();
+    expect(document.querySelector('.loading-shape')).not.toBeNull();
+    expect(screen.queryByText('No investigations yet.', { exact: false })).toBeNull();
+    await act(async () => settle(UNREACHABLE_FAILURE));
+    await screen.findByText('The investigations could not be read.');
+    expect(panel()).toBeNull();
+    const before = reads.length;
+    await userEvent.setup().click(within(document.querySelector<HTMLElement>('.investigations-failure') ?? document.body).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(reads.length).toBeGreaterThan(before));
+    await act(async () => settle(parts.none));
+    await waitFor(() => expect(title()).toBe('No source is granted to you'));
+  });
+
+  it.each([
+    ['administrator', 'An investigation opens on a granted source. Grant a source (the deployment guide shows how), then start one from Home.'],
+    ['investigator', 'An investigation opens on a granted source. Ask an administrator for access.'],
+  ] as const)('tells an %s so, with no button, under the heading, in the sidebar and with tabs that read 0', async (role, sentence) => {
+    const parts = losingGrants(role, async () => parts.none);
+    await openPage(parts.client);
+    await waitFor(() => expect(title()).toBe('No source is granted to you'));
+    expect(text()).toBe(sentence);
+    expect(panel()?.querySelector('a, button')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Filter investigations' })).toBeNull();
+    expect(underHeading()).toBe('No source granted');
+    expect(inSidebar()).toContain('No source granted');
+    expect(tabLabels().slice(0, 2)).toEqual(['Investigations (0)', 'Saved views (0)']);
+    expect(footnote()).toBe(FOOTNOTE);
+    // once at sign-in and once for the list that counted nothing: the second answer asks for nothing more
+    const listed = parts.recorded.pages.length;
+    for (let turn = 0; turn < 5; turn += 1) await act(async () => undefined);
+    expect(parts.reads()).toBe(2);
+    expect(parts.recorded.pages).toHaveLength(listed);
+  });
+
+  it.each(['?status=closed', '?status=archived', '?source=source-a', '?q=nothing', '?deleted=1'])('tells so under the list %s too', async (search) => {
+    const parts = losingGrants('investigator', async () => parts.none);
+    await openPage(parts.client, `/investigations${search}`);
+    await waitFor(() => expect(title()).toBe('No source is granted to you'));
+    expect(tabLabels()[0]).toBe('Investigations (0)');
+  });
+
+  it.each([
+    ['?status=closed', 'No investigations match these filters.'],
+    ['?deleted=1', 'No deleted investigations.'],
+  ])('reads as today under %s where the record still names a source', async (search, sentence) => {
+    const parts = losingGrants('investigator', async () => parts.some);
+    await openPage(parts.client, `/investigations${search}`);
+    await screen.findByText(sentence, { exact: false });
+    expect(panel()).toBeNull();
+    expect(underHeading()).not.toBe('No source granted');
+  });
+
+  it('shows the rows a person still has, with no notice and without reading the record again', async () => {
+    let again = 0;
+    const parts = losingGrants('investigator', async () => {
+      again += 1;
+      return parts.none;
+    }, rowsOf(1, () => ({ sourceState: 'removed' })));
+    await openPage(parts.client);
+    await screen.findByRole('link', { name: 'Case 1' });
+    expect(panel()).toBeNull();
+    expect(again).toBe(0);
+  });
+
+  it('shows only the list\'s failure, not the notice, when a later list cannot be read', async () => {
+    const parts = losingGrants('investigator', async () => parts.none);
+    let failing = false;
+    const client: ApiClient = { ...parts.client, listInvestigationPage: async (query, signal) => (failing ? UNREACHABLE_FAILURE : parts.client.listInvestigationPage(query, signal)) };
+    const view = await openPage(client, '/investigations?status=closed');
+    await waitFor(() => expect(title()).toBe('No source is granted to you'));
+    failing = true;
+    await act(async () => void (await view.router.navigate('/investigations')));
+    await screen.findByText('The investigations could not be read.');
+    expect(panel()).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+  });
+
+  it('shows one failure when the record and then a later list cannot be read', async () => {
+    const parts = losingGrants('administrator', async () => UNREACHABLE_FAILURE);
+    let failing = false;
+    const client: ApiClient = { ...parts.client, listInvestigationPage: async (query, signal) => (failing ? UNREACHABLE_FAILURE : parts.client.listInvestigationPage(query, signal)) };
+    await openPage(client);
+    await screen.findByText('The investigations could not be read.');
+    failing = true;
+    await userEvent.setup().selectOptions(screen.getByLabelText('Status'), 'closed');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy());
+    expect(screen.getAllByText('The investigations could not be read.')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+    expect(panel()).toBeNull();
+  });
+
+  it('leaves the focus where the person has put it since they used the list', async () => {
+    let settle: (value: Awaited<ReturnType<ApiClient['getMe']>>) => void = () => undefined;
+    const parts = losingGrants('investigator', () => new Promise((resolve) => (settle = resolve)));
+    await openPage(parts.client);
+    await waitFor(() => expect(parts.reads()).toBe(2));
+    const filter = screen.getByLabelText('Status');
+    filter.focus();
+    filter.blur();
+    const outside = screen.getAllByRole('link', { name: 'Home' })[0];
+    outside?.focus();
+    await act(async () => settle(parts.none));
+    await waitFor(() => expect(panel()).not.toBeNull());
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it('changes nothing with an answer that comes after the person has left the page', async () => {
+    let settle: (value: Awaited<ReturnType<ApiClient['getMe']>>) => void = () => undefined;
+    const parts = losingGrants('investigator', () => new Promise((resolve) => (settle = resolve)));
+    const view = await openPage(parts.client);
+    await waitFor(() => expect(parts.reads()).toBe(2));
+    await act(async () => void (await view.router.navigate('/patterns')));
+    const focused = document.activeElement;
+    await act(async () => settle(parts.none));
+    expect(view.router.state.location.pathname).toBe('/patterns');
+    expect(screen.queryByText('No source is granted to you')).toBeNull();
+    expect(document.activeElement).toBe(focused);
+  });
+
+  it('changes nothing with an answer that comes after a newer list was read', async () => {
+    const waiting: ((value: Awaited<ReturnType<ApiClient['getMe']>>) => void)[] = [];
+    const parts = losingGrants('administrator', () => new Promise((resolve) => void waiting.push(resolve)));
+    const withRows = rowsOf(1, () => ({ status: 'closed' }));
+    let reads = 0;
+    const client: ApiClient = {
+      ...parts.client,
+      listInvestigationPage: async (query, signal) => {
+        const answer = await parts.client.listInvestigationPage(query, signal);
+        if (!answer.ok || query.status !== 'closed') return answer;
+        reads += 1;
+        return { ok: true, value: { ...answer.value, items: withRows, matching: { ...answer.value.matching, value: 1 }, counts: { ...answer.value.counts, all: { value: 1, quality: 'exact', scope: 'all-investigations' } } } };
+      },
+    };
+    await openPage(client);
+    await waitFor(() => expect(waiting.length).toBeGreaterThan(0));
+    await userEvent.setup().selectOptions(screen.getByLabelText('Status'), 'closed');
+    await screen.findByRole('link', { name: 'Case 1' });
+    expect(reads).toBeGreaterThan(0);
+    await act(async () => waiting.forEach((resolve) => resolve(parts.none)));
+    expect(panel()).toBeNull();
+    expect(screen.getByRole('link', { name: 'Case 1' })).toBeTruthy();
+  });
+});

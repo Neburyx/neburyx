@@ -1,4 +1,5 @@
 export const PAGE_TITLE = 'Investigations';
+export const EDITION_TAG = 'Enterprise';
 export const PAGE_DESCRIPTION = 'Find, open and manage your investigations and saved views.';
 
 export const TABS_LABEL = 'Investigations and saved views';
@@ -11,6 +12,7 @@ export const COLUMN_TITLE = 'Title and referral';
 export const COLUMN_ENTITY = 'Starting entity';
 export const COLUMN_SOURCE = 'Source';
 export const COLUMN_EDITED = 'Last edited (UTC)';
+export const COLUMN_OWNER = 'Owner';
 export const COLUMN_COUNTS = 'Entities / relationships';
 export const COLUMN_COUNTS_LOADED = ' (loaded)';
 export const COLUMN_ACTIONS = 'Actions';
@@ -20,6 +22,12 @@ export const COUNTS_NOT_AVAILABLE = 'Counts not available';
 export const LOADING = 'Loading investigations…';
 export const EMPTY = 'No investigations yet. Open one from Home.';
 export const GO_HOME = 'Go to Home';
+export const NOTHING_YET_TITLE = 'No investigations yet';
+export const NOTHING_YET_START = 'Start one from Home: search for an entity or open a pattern.';
+export const NOTHING_YET_VIEWER = 'Viewers can explore, but cannot start an investigation.';
+export const NOT_GRANTED_TITLE = 'No source is granted to you';
+export const NOT_GRANTED_ADMINISTRATOR = 'An investigation opens on a granted source. Grant a source (the deployment guide shows how), then start one from Home.';
+export const NOT_GRANTED_OTHERS = 'An investigation opens on a granted source. Ask an administrator for access.';
 export const NO_MATCH = 'No investigations match these filters.';
 export const CLEAR_FILTERS = 'Clear filters';
 export const COULD_NOT_READ = 'The investigations could not be read.';
@@ -38,6 +46,7 @@ export const TEXT_LABEL = 'Title or referral';
 export const TEXT_PLACEHOLDER = 'Search title or referral';
 export const TEXT_TOO_SHORT = 'Type at least 2 characters.';
 export const ARCHIVED_HIDDEN = 'Archived investigations are hidden.';
+export const SIGNED_IN_OPEN_NOTE = 'Archived are hidden. Counts are shown only on investigations you created.';
 export const STATUS_OPTIONS = [
   { value: 'open', label: 'Open' },
   { value: 'closed', label: 'Closed' },
