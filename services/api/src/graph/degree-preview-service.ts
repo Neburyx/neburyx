@@ -78,7 +78,7 @@ export function createDegreePreviewService(deps: { readonly gate: Gate; readonly
       const asked = { traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: degreePreviewBoundedTemplate.auditAction };
       const { policyVersion, view, masksValues } = await deps.access.requireView({ ...asked, rate: 'count' });
       const planned = { restriction: view.restriction, mask: masksValues(request.mask) };
-      if (request.plannedFrom !== undefined && viewChanged(request.plannedFrom, planned)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+      if (request.plannedFrom !== undefined && viewChanged(request.plannedFrom, { ...planned, policyVersion })) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
       const { source } = view;
       if (!source.entities.some((entity) => entity.type === request.entityType)) throw new AppError('NOT_FOUND');
       const pairs = degreePairsOf(source.relationships, request.entityType);
@@ -89,13 +89,19 @@ export function createDegreePreviewService(deps: { readonly gate: Gate; readonly
       if (deps.cache !== undefined && held !== undefined) {
         // a served answer skips the gate, so the decision is asked again here, as the gate asks it for a read, and the gate's audit event is kept
         const now = await deps.access.requireView(asked);
-        if (now.policyVersion !== policyVersion || viewChanged(planned, { restriction: now.view.restriction, mask: now.masksValues(request.mask) })) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+        if (viewChanged({ ...planned, policyVersion }, { restriction: now.view.restriction, mask: now.masksValues(request.mask), policyVersion: now.policyVersion })) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
         await recordHit(deps.cache, request, pairs.length === 0 ? entityLoadTemplate.auditAction : degreePreviewBoundedTemplate.auditAction);
         return held;
       }
-      const answered = pairs.length === 0 ? await emptyPreview(deps.entities, { ...request, plannedFrom: planned }, source.budgets.defaultPage, source.budgets.heavyOpThreshold) : await countedPreview(deps, { ...request, plannedFrom: planned }, source, pairs, view.allowlist.hidden !== undefined);
-      // an answer read under a verdict or a policy version that has since changed is returned to its caller and not kept
-      if (key !== undefined && deps.verdicts.revisionOf(request.sourceId) === revision && (await deps.access.requireView(asked)).policyVersion === policyVersion) deps.cache?.store.set(key, answered);
+      // a count that is to be kept is read under the version its key names, not one that passes while it is read
+      const read = { ...request, plannedFrom: { ...request.plannedFrom, ...planned, ...(key === undefined ? {} : { policyVersion }) } };
+      const answered = pairs.length === 0 ? await emptyPreview(deps.entities, read, source.budgets.defaultPage, source.budgets.heavyOpThreshold) : await countedPreview(deps, read, source, pairs, view.allowlist.hidden !== undefined);
+      if (key !== undefined) {
+        const now = await deps.access.requireView(asked);
+        if (viewChanged(planned, { restriction: now.view.restriction, mask: now.masksValues(request.mask) })) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+        // an answer read under a verdict or a policy version that has since changed is returned to its caller and not kept
+        if (deps.verdicts.revisionOf(request.sourceId) === revision && now.policyVersion === policyVersion) deps.cache?.store.set(key, answered);
+      }
       return answered;
     },
   };

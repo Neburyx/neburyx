@@ -294,6 +294,8 @@ export interface Budgets {
 export interface PlannedFrom {
   readonly restriction?: Restriction | undefined;
   readonly mask?: boolean;
+  /** Held only by a plan whose answer is kept under a version, so that it is read under that one. */
+  readonly policyVersion?: string;
 }
 
 export interface GateRequest {

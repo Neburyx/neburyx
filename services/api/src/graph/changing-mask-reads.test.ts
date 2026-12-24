@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { communityDecision, coverageResponseSchema, edgeRefSegmentOf, errorResponseSchema, searchResultSchema, type AggregateEdgeRef } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID } from '../gate/templates/aggregate-evidence.js';
 import { makeToken } from '../reference/token.js';
@@ -108,6 +108,7 @@ async function started(cached = false) {
     },
   });
   const app = await startSearchApp({ mapping, policy, respond: source, between, declaredTypesOf, appOptions: { declaredTypesOf, ...(cached ? { degreeVerdicts: NO_DEGREE_VERDICTS } : {}) } });
+  onTestFinished(() => app.app.close());
   const sent = async (send: Request, given: Answers, during?: { readonly read: number; readonly to: Access }, after?: { readonly read: number; readonly to: Access }) => {
     asked = 0;
     persons = 0;
@@ -167,7 +168,6 @@ describe.each([
   it.each(requestsOf(mask))('refuses %s as changed', async (_request, send) => {
     const app = await started();
     await refusedAfterThePlan(app, send, before, then);
-    await app.app.close();
   });
 });
 
@@ -175,7 +175,6 @@ describe('the reveal right withdrawn after a search with its type-ahead group is
   it('refuses it as changed', async () => {
     const app = await started();
     await refusedAfterThePlan(app, TYPEAHEAD, reveals(1), masks(1));
-    await app.app.close();
   });
 });
 
@@ -186,7 +185,6 @@ describe('a reveal that begins to hold between the plan of a request and its rea
     const { response } = await app.sent(send, (question) => (question === 2 ? reveals(2) : reveals(1)));
     expect(response.statusCode, response.body).toBe(409);
     expect(errorResponseSchema.parse(response.json()).error).toMatchObject(CHANGED);
-    await app.app.close();
   });
 });
 
@@ -197,7 +195,6 @@ describe('a person whose access does not change', () => {
       const { response } = await app.sent(send, always(decision));
       expect(response.statusCode, response.body).toBe(200);
     }
-    await app.app.close();
   });
 });
 
@@ -218,7 +215,6 @@ describe('the next page of a search while the reveal changes', () => {
     const more = await nextPageOf(app, group, reveals(1));
     await refusedAfterThePlan(app, more, reveals(1), masks(1));
     if (group === 'related') expect(app.executor.calls.map((call) => call.templateId)).toContain('entity-related-context');
-    await app.app.close();
   });
 });
 
@@ -237,13 +233,11 @@ describe('a decision that changes for one read alone', () => {
   it.each([...requestsOf({ mask: false }), ['a search with its type-ahead group', TYPEAHEAD] as const])('refuses %s as changed', async (_request, send) => {
     const app = await started();
     await refusedAtEachReadAlone(app, send);
-    await app.app.close();
   });
 
   it.each(['exact', 'related', 'startsWith'] as const)('refuses the next page of the %s group as changed', async (group) => {
     const app = await started();
     await refusedAtEachReadAlone(app, await nextPageOf(app, group, reveals(1)));
-    await app.app.close();
   });
 });
 
@@ -259,7 +253,6 @@ describe('a search of a person masked on the source and not by the masking floor
     expect(answered.counts.exact).toMatchObject({ value: 2, quality: 'lowerBound' });
     expect(answered.related.hits.length).toBeGreaterThan(0);
     expect(searched(app.executor.calls)).not.toContain('nickname');
-    await app.app.close();
   });
 
   it.each(['exact', 'related'] as const)('answers the next page of the %s group the same way', async (group) => {
@@ -268,7 +261,6 @@ describe('a search of a person masked on the source and not by the masking floor
     const { response } = await app.sent(more, always(sourceOnly(1)));
     expect(response.statusCode, response.body).toBe(200);
     expect(searched(app.executor.calls)).not.toContain('nickname');
-    await app.app.close();
   });
 
   it('refuses the type-ahead group before any read', async () => {
@@ -276,7 +268,6 @@ describe('a search of a person masked on the source and not by the masking floor
     const { response } = await app.sent(TYPEAHEAD, always(sourceOnly(1)));
     expect(response.statusCode, response.body).toBe(400);
     expect(app.executor.calls).toEqual([]);
-    await app.app.close();
   });
 
   it('refuses the next page of the type-ahead group before any read', async () => {
@@ -286,7 +277,6 @@ describe('a search of a person masked on the source and not by the masking floor
     const { response } = await app.sent(more, always(sourceOnly(1)));
     expect(response.statusCode, response.body).toBe(400);
     expect(app.executor.calls).toHaveLength(reads);
-    await app.app.close();
   });
 });
 
@@ -306,7 +296,6 @@ describe('a degree preview answered from the cache while the reveal changes', ()
     const { response } = await app.sent(preview, always(reveals(1)));
     expect(response.statusCode, response.body).toBe(200);
     expect(degreeReads(app.executor.calls)).toBe(reads);
-    await app.app.close();
   });
 
   it.each([
@@ -321,7 +310,6 @@ describe('a degree preview answered from the cache while the reveal changes', ()
     expect(response.statusCode, response.body).toBe(409);
     expect(errorResponseSchema.parse(response.json()).error).toMatchObject(CHANGED);
     expect(degreeReads(app.executor.calls)).toBe(reads);
-    await app.app.close();
   });
 });
 
@@ -339,17 +327,28 @@ describe('a degree preview and the coverage counted from it, kept under one vers
     expect(response.statusCode, response.body).toBe(409);
     expect(errorResponseSchema.parse(response.json()).error).toMatchObject(CHANGED);
     expect(degreeReads(app.executor.calls)).toBe(reads);
-    await app.app.close();
   });
 
-  it('is not kept when the version moves while it is read', async () => {
+  it('is not kept when the version has moved by the time it would be', async () => {
     const app = await started(true);
     const moved = await app.sent(preview, from(4, masks(2), masks(1)));
     expect(moved.response.statusCode, moved.response.body).toBe(200);
     const reads = degreeReads(app.executor.calls);
     await app.sent(preview, always(masks(1)));
     expect(degreeReads(app.executor.calls)).toBe(reads + 1);
-    await app.app.close();
+  });
+
+  it.each([
+    ['a type is hidden by the time it would be kept, under the version it was read under', from(4, { ...masks(1), hides: ['item'] }, masks(1))],
+    ['the version moves while it is read and has moved back by the time it would be kept', only(3, masks(2), masks(1))],
+  ])('is refused as changed, and not kept, when %s', async (_name, answers) => {
+    const app = await started(true);
+    const { response } = await app.sent(preview, answers);
+    expect(response.statusCode, response.body).toBe(409);
+    expect(errorResponseSchema.parse(response.json()).error).toMatchObject(CHANGED);
+    const reads = degreeReads(app.executor.calls);
+    await app.sent(preview, always(masks(1)));
+    expect(degreeReads(app.executor.calls)).toBe(reads + 1);
   });
 
   it('is counted for a request that asks for values under the masking the read had', async () => {
@@ -358,7 +357,6 @@ describe('a degree preview and the coverage counted from it, kept under one vers
     const { response } = await app.sent(coverage(false), always(sourceOnly(1)));
     expect(response.statusCode, response.body).toBe(200);
     expect(uncounted(response)).toBe(0);
-    await app.app.close();
   });
 
   it('is counted under the version that authorized the count and no other', async () => {
@@ -368,7 +366,6 @@ describe('a degree preview and the coverage counted from it, kept under one vers
     // the decision that authorizes this count is of another version, whatever is answered to a later question
     const { response } = await app.sent(coverage(true), only(2, masks(2), masks(1)));
     expect(uncounted(response)).toBe(1);
-    await app.app.close();
   });
 });
 
@@ -394,7 +391,6 @@ describe.each([
       expect(errorResponseSchema.parse(response.json()).error).toMatchObject(CHANGED);
     }
     expect(app.store.investigations).toHaveLength(1);
-    await app.app.close();
   });
 
   it('refuses it as changed when the reveal is withdrawn while its entity is read, and keeps nothing', async () => {
@@ -402,7 +398,6 @@ describe.each([
     const { response } = await app.sent(openingOf(entityType, stableId, { mask: false }), always(reveals(1)), { read: 1, to: masks(1) });
     expect(response.statusCode, response.body).toBe(409);
     expect(app.store.investigations).toEqual([]);
-    await app.app.close();
   });
 
   it('refuses it as changed when a type becomes hidden while any of its reads runs, the masked title read too', async () => {
@@ -416,7 +411,6 @@ describe.each([
       expect(errorResponseSchema.parse(response.json()).error).toMatchObject(CHANGED);
     }
     expect(app.store.investigations).toHaveLength(1);
-    await app.app.close();
   });
 
   it.each([
@@ -433,7 +427,6 @@ describe.each([
     expect(response.statusCode, response.body).toBe(409);
     expect(errorResponseSchema.parse(response.json()).error).toMatchObject(CHANGED);
     expect(app.store.investigations).toHaveLength(kept);
-    await app.app.close();
   });
 
   it('answers nothing of an investigation it would reuse', async () => {
@@ -448,6 +441,5 @@ describe.each([
       expect(errorResponseSchema.parse(response.json()).error).toMatchObject(CHANGED);
     }
     expect(app.store.investigations).toHaveLength(1);
-    await app.app.close();
   });
 });

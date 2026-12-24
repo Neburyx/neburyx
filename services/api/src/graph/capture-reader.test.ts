@@ -29,9 +29,14 @@ function rig(options: { read?: (call: Parameters<ShownReader['read']>[0]) => Ret
   const reader = createCaptureReader({
     shownReader,
     investigations: { read: () => (options.investigation instanceof AppError ? Promise.reject(options.investigation) : Promise.resolve({ investigation: { sourceId: 'demo', sourceState: 'available', ...options.investigation } } as never)) },
-    access: { require: (call) => (required.push(call.auditAction ?? ''), Promise.resolve('none')) },
+    access: {
+      requireView: async (call) => {
+        // the capture counts itself once; the check after its reads counts nothing
+        if (call.rate !== undefined) required.push(call.auditAction ?? '');
+        return { policyVersion: (options.policyVersions ?? (() => '7'))(), view: {} as never, masksValues: (asked: boolean) => asked };
+      },
+    },
     databaseOf: () => ('database' in options ? options.database : 'configured-db'),
-    policyVersion: async () => (options.policyVersions ?? (() => '7'))(),
     sourceIdentityHash: () => 'i'.repeat(64),
     clock: (() => {
       let now = Date.parse('2026-12-10T10:00:00.000Z');
@@ -59,6 +64,7 @@ describe('a capture read', () => {
     expect(required).toEqual(['graph.read_refs']);
     expect(view).toMatchObject({
       maskedFields: 3,
+      masked: true,
       window: { from: '2026-12-10T10:00:00.250Z', to: '2026-12-10T10:00:00.500Z' },
       database: 'graph-db',
       serverVersion: 'Neo4j/5.26.0',

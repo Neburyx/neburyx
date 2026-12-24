@@ -1,10 +1,11 @@
 import { rmSync } from 'node:fs';
 import { crc32 } from 'node:zlib';
-import { edgeRefSegmentOf, evidencePackCreatedSchema, EvidencePackError, type AuditEvent, type AuditSink, type AuditWriteOptions, type EvidencePackStore, type EvidenceUnavailableReason, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
+import { communityDecision, edgeRefSegmentOf, evidencePackCreatedSchema, EvidencePackError, type AuditEvent, type AuditSink, type AuditWriteOptions, type EvidencePackStore, type EvidenceUnavailableReason, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
 import { createCaptureRoute, EVIDENCE_PACK_CAPTURE_BODY_LIMIT, readPack, verifyPack } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
 import { afterAll, describe, expect, it } from 'vitest';
 import { DERIVED_EDGE_SUPPORT_ID } from '../gate/templates/derived-edge-support.js';
+import type { PolicyProvider } from '../seams/seams.js';
 import { maskingPolicy } from '../testing/masking-policy.js';
 import { derivedRef, el, exportWebRoot, linkRef, SAME_GADGET_RULE, sameGadgetChain, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
 
@@ -353,6 +354,67 @@ describe('POST /v1/investigations/{id}/evidence-packs', () => {
       await rig.stop();
     });
 
+    /** A person who may reveal, whose grants may move as soon as the next decision on the source has been answered. */
+    const revealing = (personMasked: boolean) => {
+      let version = 1;
+      let moving = false;
+      const person = () => ({ ...communityDecision(), maskSensitive: personMasked, policyVersion: `investigator.g${String(version)}` });
+      const policy: PolicyProvider = {
+        authorizeSource: () => Promise.resolve({ allowed: true }),
+        decidePerson: () => Promise.resolve(person()),
+        decideSource: () => {
+          const answer = { ...person(), maskSensitive: true, sensitiveGrant: true, mayReveal: true, policyVersion: `investigator.g${String(version)}.s1.m1` };
+          if (moving) {
+            moving = false;
+            version += 1;
+          }
+          return Promise.resolve(answer);
+        },
+      };
+      return { policy, moveAfterTheNextDecision: () => void (moving = true) };
+    };
+
+    const manifestOf = (files: ReadonlyMap<string, Uint8Array>): unknown => JSON.parse(Buffer.from(files.get('manifest.json') ?? []).toString('utf8'));
+
+    it('says masked and keeps no picture when the reveal stops holding before the capture is planned', async () => {
+      const { policy, moveAfterTheNextDecision } = revealing(true);
+      const { rig, store, capture } = await started({ rig: { policy, gatePolicy: policy } });
+      const investigation = await rig.open();
+      // the masking floor records the reveal under this version, and the capture is planned under the next
+      moveAfterTheNextDecision();
+      const response = await capture(investigation.id, { ...view, mask: false, viewImage: base64(png()) });
+      expect(response.statusCode, response.body).toBe(201);
+      const { files } = await packOf(store, response);
+      expect(files.has('view.png')).toBe(false);
+      expect(manifestOf(files)).toMatchObject({ policy: { redactionProfile: 'investigator-masked' }, absent: [{ path: 'view.png', reason: 'not-drawn' }] });
+      await rig.stop();
+    });
+
+    it('says plain and keeps the picture while the reveal holds', async () => {
+      const { policy } = revealing(true);
+      const { rig, store, capture } = await started({ rig: { policy, gatePolicy: policy } });
+      const investigation = await rig.open();
+      const response = await capture(investigation.id, { ...view, mask: false, viewImage: base64(png()) });
+      expect(response.statusCode, response.body).toBe(201);
+      const { files } = await packOf(store, response);
+      expect(files.has('view.png')).toBe(true);
+      expect(manifestOf(files)).not.toMatchObject({ policy: { redactionProfile: 'investigator-masked' } });
+      await rig.stop();
+    });
+
+    it.each([[{}], [{ mask: false }]])('says masked and keeps no picture of a request (%j) the source masks and the masking floor does not', async (asked) => {
+      const masking = maskingPolicy();
+      const policy: PolicyProvider = { ...masking, decidePerson: maskingPolicy(() => false).decidePerson };
+      const { rig, store, capture } = await started({ rig: { policy, gatePolicy: policy } });
+      const investigation = await rig.open();
+      const response = await capture(investigation.id, { ...view, ...asked, viewImage: base64(png()) });
+      expect(response.statusCode, response.body).toBe(201);
+      const { files } = await packOf(store, response);
+      expect(files.has('view.png')).toBe(false);
+      expect(manifestOf(files)).toMatchObject({ policy: { redactionProfile: 'investigator-masked' } });
+      await rig.stop();
+    });
+
     it('stores a pack with no view.png and a manifest that says the picture is absent when the capture has none', async () => {
       const { rig, store, capture } = await started();
       const investigation = await rig.open();
@@ -490,7 +552,7 @@ describe('the capture handler on a cancel', () => {
       signal: controller.signal,
       readCapture: () => {
         controller.abort();
-        return Promise.resolve({ reading: { nodes: [node], edges: [], notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 }, maskedFields: 0, window: { from: '2026-12-10T10:00:00.000Z', to: '2026-12-10T10:00:01.000Z' }, database: 'db', serverVersion: 'unknown', bookmarks: [], reads: [] });
+        return Promise.resolve({ reading: { nodes: [node], edges: [], notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 }, maskedFields: 0, masked: false, window: { from: '2026-12-10T10:00:00.000Z', to: '2026-12-10T10:00:01.000Z' }, database: 'db', serverVersion: 'unknown', bookmarks: [], reads: [] });
       },
     } as unknown as ExtensionRequest;
     await expect(route.handler(request)).rejects.toBeInstanceOf(Error);

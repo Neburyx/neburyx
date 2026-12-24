@@ -1,5 +1,6 @@
 import type { CapturedEdgeEvidence, CapturedRead, CapturedView, ElementRefs, ElementsScope } from '@neburyx/contracts';
 import { AppError, RequestCancelled } from '../errors.js';
+import { viewChanged } from '../gate/planned-from.js';
 import type { Clock } from '../gate/types.js';
 import { createReadLog, ReadLogFull, type ReadLogEntry } from '../gate/read-log.js';
 import { DEFAULT_SHOWN_LIMITS, type ShownReader } from '../exports/shown-reader.js';
@@ -17,13 +18,12 @@ interface CaptureReaderDeps {
   /** The reader the exports use, with its own three limits (not the lifted ones of the summary). */
   readonly shownReader: ShownReader;
   readonly investigations: Pick<InvestigationService, 'read'>;
-  /** Counts the capture as one request of the person on the source: the reader's chunks do not count again. */
-  readonly access: Pick<SourceAccess, 'require'>;
+  /** Counts the capture as one request of the person on the source (the reader's chunks do not count again) and tells what its reads are planned from. */
+  readonly access: Pick<SourceAccess, 'requireView'>;
   /** The configured database of a source, for a capture whose reads gave none. */
   readonly databaseOf: (sourceId: string) => string | undefined;
   readonly clock: Clock;
-  /** The policy version and the identity of a source as the application holds them now: read before the reads and after them, and each read must have run under the same. */
-  readonly policyVersion: (sourceId: string) => Promise<string>;
+  /** The identity of a source as the application holds it now: read before the reads and after them, and each read must have run under the same. */
   readonly sourceIdentityHash: (sourceId: string) => string;
   readonly principal: Principal;
   readonly traceId: string;
@@ -48,8 +48,15 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
     if (investigation.sourceId !== scope.sourceId) throw new AppError('NOT_FOUND');
     const changed = sourceChangedRefusal(investigation.sourceState);
     if (changed !== undefined) throw changed;
-    await deps.access.require({ traceId: deps.traceId, principal: deps.principal, sourceId: scope.sourceId, auditAction: CAPTURE_READ_AUDIT_ACTION, rate: 'count' });
-    const policyVersion = await deps.policyVersion(scope.sourceId);
+    const asked = { traceId: deps.traceId, principal: deps.principal, sourceId: scope.sourceId, auditAction: CAPTURE_READ_AUDIT_ACTION };
+    const decided = await deps.access.requireView({ ...asked, rate: 'count' });
+    const { policyVersion } = decided;
+    const plannedFrom = { restriction: decided.view.restriction, mask: decided.masksValues(scope.mask === true), policyVersion };
+    /** Whether the decision is still the one the capture was planned from; one that cannot be had any more is not. */
+    const stillHeld = async (): Promise<boolean> => {
+      const now = await deps.access.requireView(asked).catch(() => undefined);
+      return now !== undefined && !viewChanged(plannedFrom, { restriction: now.view.restriction, mask: now.masksValues(scope.mask === true), policyVersion: now.policyVersion });
+    };
     const sourceIdentityHash = deps.sourceIdentityHash(scope.sourceId);
     const readLog = createReadLog();
     const evidence: CapturedEdgeEvidence[] = [];
@@ -61,6 +68,7 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
         principal: deps.principal,
         sourceId: scope.sourceId,
         mask: scope.mask,
+        plannedFrom,
         signal: scope.signal === undefined ? deps.signal : AbortSignal.any([deps.signal, scope.signal]),
         readLog,
         evidenceStates: (state) => void evidence.push(state),
@@ -69,7 +77,7 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
       });
     } catch (error) {
       // the binding is judged first here too: a read refused because the decision changed under the capture is a changed binding
-      if (!(error instanceof RequestCancelled) && (isViewChange(error) || (await deps.policyVersion(scope.sourceId).catch(() => undefined)) !== policyVersion)) throw new AppError('CONFLICT', { reason: 'pack-binding-changed' });
+      if (!(error instanceof RequestCancelled) && (isViewChange(error) || !(await stillHeld()))) throw new AppError('CONFLICT', { reason: 'pack-binding-changed' });
       if (error instanceof ReadLogFull) {
         throw new AppError('INVALID_REQUEST', { reason: 'pack-too-large', maxEntities: DEFAULT_SHOWN_LIMITS.maxEntities, maxRelationships: DEFAULT_SHOWN_LIMITS.maxRelationships, maxAggregates: DEFAULT_SHOWN_LIMITS.maxAggregates, exceeded: 'aggregates' });
       }
@@ -79,8 +87,7 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
     // the binding is judged first: a view that lost an item because the policy changed is a changed binding, not a changed view
     const entries = readLog.entries();
     const bound = entries.every((entry) => entry.policyVersion === policyVersion && entry.sourceIdentityHash === sourceIdentityHash);
-    const versionNow = await deps.policyVersion(scope.sourceId).catch(() => undefined);
-    if (!bound || versionNow !== policyVersion || deps.sourceIdentityHash(scope.sourceId) !== sourceIdentityHash) throw new AppError('CONFLICT', { reason: 'pack-binding-changed' });
+    if (!bound || !(await stillHeld()) || deps.sourceIdentityHash(scope.sourceId) !== sourceIdentityHash) throw new AppError('CONFLICT', { reason: 'pack-binding-changed' });
     if (read.omitted || read.unresolved) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
     const contexts = entries.flatMap((entry) => (entry.readContext === undefined ? [] : [entry.readContext]));
     const database = contexts[0]?.database ?? deps.databaseOf(scope.sourceId);
@@ -88,6 +95,7 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
     return {
       reading: { nodes: [...read.nodes], edges: [...read.edges], notRetrieved: read.notRetrieved, uncounted: read.uncounted },
       maskedFields: read.maskedFields,
+      masked: plannedFrom.mask,
       window: { from, to },
       database,
       serverVersion: contexts.map((context) => context.serverVersion).find((version) => version !== UNKNOWN_VERSION) ?? UNKNOWN_VERSION,

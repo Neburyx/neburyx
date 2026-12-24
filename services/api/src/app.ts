@@ -70,7 +70,7 @@ import { createCursorCodec, type CursorCodec } from './gate/cursor/codec.js';
 import { createViewService } from './investigations/view-service.js';
 import { createOwnedViewService } from './investigations/owned-view-service.js';
 import { createStoredReferences } from './investigations/stored-references.js';
-import { personAnswerOf, sourceVersionOf, type DeclaredTypesOf } from './identity/source-decision.js';
+import { personAnswerOf, type DeclaredTypesOf } from './identity/source-decision.js';
 import { createSourceAccess } from './investigations/source-access.js';
 import { createRequestLimiter, type RequestLimiter } from './rate/request-limiter.js';
 import { defaultCatalog } from './gate/default-catalog.js';
@@ -1044,7 +1044,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const storedReferences = createStoredReferences(mapping, referenceKeys);
     const listCursors = options.cursors ?? createCursorCodec({ key: fallbackKeyMaterial, clock: Date.now });
     const investigations = createInvestigationService({ cursors: listCursors, store: options.store, entities, mapping, access, references: storedReferences, audit: privilegedAuditOf(options.seams ?? communitySeams()) });
-    captureReaders.current = (context) => createCaptureReader({ shownReader: exportShownReader, investigations, access, databaseOf: sourceDatabaseOf(mapping.sources), clock: Date.now, policyVersion: (sourceId) => sourceVersionOf(runSeams.policy, { principal: context.principal, sourceId }, options.declaredTypesOf), sourceIdentityHash: sourceIdentityOf(mapping.sources), ...context });
+    captureReaders.current = (context) => createCaptureReader({ shownReader: exportShownReader, investigations, access, databaseOf: sourceDatabaseOf(mapping.sources), clock: Date.now, sourceIdentityHash: sourceIdentityOf(mapping.sources), ...context });
     elementReaders.current = (context) => createElementsReader({ shownReader: summaryShownReader, investigations, access, ...context });
     elementReaders.source = (context) => createSourceElementsReader({ shownReader: summaryShownReader, access, ...context });
     investigationChecks.current = (context) => createInvestigationCheck({ investigations, ...context });

@@ -27,6 +27,8 @@ export interface CapturedView {
   readonly reading: Pick<SummaryReading, 'nodes' | 'edges' | 'notRetrieved' | 'uncounted'>;
   /** How many distinct fields in the elements are masked. */
   readonly maskedFields: number;
+  /** Whether the elements were read with masking on, which the request alone does not tell. */
+  readonly masked: boolean;
   /** The start of the first read and the end of the last, UTC with milliseconds. */
   readonly window: { readonly from: string; readonly to: string };
   /** The database the reads ran in: the one the adapter reported, or the source's configured one when it reported none. */

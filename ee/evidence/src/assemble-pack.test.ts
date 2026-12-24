@@ -9,6 +9,7 @@ import { verifyPack } from './verify-pack.js';
 const view = (over: Partial<CapturedView> = {}): CapturedView => ({
   reading: { nodes: [node('g-1'), node('g-2')], edges: [], notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 },
   maskedFields: 0,
+  masked: false,
   window: { from: '2026-12-10T10:00:00.000Z', to: '2026-12-10T10:00:01.500Z' },
   database: 'graph-db',
   serverVersion: 'Neo4j/5.26.0',

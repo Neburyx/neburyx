@@ -5,11 +5,12 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { ExportRequest } from '@neburyx/contracts';
 import { AppError, RequestCancelled } from '../errors.js';
-import type { SourceAccess } from '../investigations/source-access.js';
+import { createSourceAccess, type SourceAccess } from '../investigations/source-access.js';
 import type { MappingModel } from '../mapping/model.js';
 import { exportWebRoot, startExportRig } from '../testing/export-rig.js';
 import { principalFixture } from '../testing/principal-fixture.js';
 import { wholeViewsOf } from '../testing/source-access.js';
+import { communitySeams } from '../seams/community-seams.js';
 import { createExportService } from './export-service.js';
 import type { ShownReader } from './shown-reader.js';
 
@@ -42,7 +43,7 @@ async function service(read: ShownReader['read'], audit: { record(event: { actio
 }
 
 describe('an export whose policy version cannot be resolved', () => {
-  it('is refused with ACCESS_DENIED before anything is read, with no row and no file', async () => {
+  it('is refused before anything is read, with no row and no file', async () => {
     const rig = await startExportRig();
     const opened = await rig.open();
     const reads: unknown[] = [];
@@ -51,13 +52,14 @@ describe('an export whose policy version cannot be resolved', () => {
       files: rig.files,
       reader: { read: (call) => (reads.push(call), Promise.resolve(EMPTY)) },
       mapping: rig.mapping,
-      access: { require: () => Promise.resolve('none'), requireView: wholeViewsOf(rig.mapping).requireView, refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },
+      // the version comes with the decision the export is planned from, so a decision that cannot be had refuses before any read
+      access: createSourceAccess({ mapping: rig.mapping, seams: { policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) }, audit: communitySeams().audit }, logger: { warn: () => undefined } }),
       policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) },
       audit: { record: () => Promise.resolve() },
       refusalAudit: { record: () => Promise.resolve() },
       logger: { warn: () => undefined },
     });
-    await expect(exports.create({ traceId: 't', principal: principalFixture, investigationId: opened.id, request })).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    await expect(exports.create({ traceId: 't', principal: principalFixture, investigationId: opened.id, request })).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(reads).toEqual([]);
     expect(rig.store.exports.rows).toEqual([]);
     await rig.stop();

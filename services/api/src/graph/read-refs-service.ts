@@ -203,11 +203,12 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
         ...request.derived.flatMap((ref) => [ref.sourceId, ref.derived.from.sourceId, ref.derived.to.sourceId]),
       ];
       if (named.some((sourceId) => sourceId !== request.sourceId)) throw new AppError('SOURCE_MISMATCH');
-      const { view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, auditAction: READ_REFS_AUDIT_ACTION, ...(call.countRate === false ? {} : { rate: 'count' as const }) });
+      const { policyVersion, view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, auditAction: READ_REFS_AUDIT_ACTION, ...(call.countRate === false ? {} : { rate: 'count' as const }) });
       const { source } = view;
       const own = { restriction: view.restriction, mask: masksValues(request.mask === true) };
-      if (call.plannedFrom !== undefined && viewChanged(call.plannedFrom, own)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
-      const planned: PlannedCall = { ...call, plannedFrom: own };
+      if (call.plannedFrom !== undefined && viewChanged(call.plannedFrom, { ...own, policyVersion })) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+      // a caller that planned from a version has its reads held to that one too
+      const planned: PlannedCall = { ...call, plannedFrom: { ...call.plannedFrom, ...own } };
       const found = await entities(planned, source, distinct(request.entities));
       const stored = await storedEdges(planned, source, distinct(request.edges));
       const grouped = await aggregates(planned, source, distinct(request.aggregates));

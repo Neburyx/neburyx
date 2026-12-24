@@ -166,7 +166,7 @@ describe('a capture end to end over the local store, the audit table and a scrip
       investigation: { id: investigation.id, sourceId: 'demo' },
       signText: () => 'f'.repeat(64),
       signal: controller.signal,
-      readCapture: () => Promise.resolve({ reading: { nodes: [node], edges: [], notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 }, maskedFields: 0, window: { from: '2026-12-10T10:00:00.000Z', to: '2026-12-10T10:00:01.000Z' }, database: 'db', serverVersion: 'unknown', bookmarks: [], reads: [] }),
+      readCapture: () => Promise.resolve({ reading: { nodes: [node], edges: [], notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 }, maskedFields: 0, masked: false, window: { from: '2026-12-10T10:00:00.000Z', to: '2026-12-10T10:00:01.000Z' }, database: 'db', serverVersion: 'unknown', bookmarks: [], reads: [] }),
     } as unknown as ExtensionRequest;
     // the request is cancelled once the audit event is inserted
     const aborting: AuditSink = { record: async (event, options) => { await writer.record(event, options); controller.abort(); } };

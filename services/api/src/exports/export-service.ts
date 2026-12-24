@@ -22,7 +22,7 @@ import type { ExportFileStore } from './store.js';
 import type { ShownReader } from './shown-reader.js';
 import { checkEnds, checkSupporting, checkedTableColumns, edgesInRequestOrder, endsOfRead, entitiesTableFileOf, entityRefsOf, inRequestOrder, relationshipsTableFileOf, tableLineOf, touchesListed } from './table-file.js';
 import { zipOf } from './zip.js';
-import { sourceDecisionOf, sourceVersionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
+import { sourceDecisionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
 
 const EXPORT_CREATE_AUDIT_ACTION = 'export.create';
 const EXPORT_DOWNLOAD_AUDIT_ACTION = 'export.download';
@@ -248,21 +248,19 @@ export function createExportService(deps: Deps): ExportService {
     throw new AppError('INVALID_REQUEST');
   }
 
-  const versionOf = (principal: Principal, sourceId: string): Promise<string> => sourceVersionOf(deps.policy, { principal, sourceId }, deps.declaredTypesOf);
 
   /** A table export: the request is checked before anything is read, every row and every reference it needs is read through the gate in one call, and the file is written from that read alone in the request's order. */
   async function createTable(call: CreateExportCall & { readonly request: TableExportRequest }, source: Omit<KeptSource, 'policyVersion'>): Promise<ExportRecord> {
     const { request } = call;
-    const { view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION });
-    // the columns are planned from this decision, so the file is read under it
-    const plannedFrom = { restriction: view.restriction, mask: masksValues(request.mask === true) };
+    const { policyVersion, view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION });
+    // the columns are planned from this decision, so the file is read under it and kept under its version
+    const plannedFrom = { restriction: view.restriction, mask: masksValues(request.mask === true), policyVersion };
     const profile = buildSourceProfile(view.source);
     const columns = checkedTableColumns(request, profile);
     checkSupporting(request);
     const ends = checkEnds(request, profile);
     if (ends === undefined) return refuseTable(call, source.sourceId, 'ends-not-matching');
     await deps.access.require({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION, rate: 'count' });
-    const policyVersion = await versionOf(call.principal, source.sourceId);
     const references = request.tab === 'relationships' ? { entities: ends, ...edgeRefsByKind(request) } : { entities: entityRefsOf(request), edges: request.supporting?.edges ?? [], aggregates: request.supporting?.aggregates ?? [], derived: [] };
     const read = await deps.reader.read({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, ...(request.mask === undefined ? {} : { mask: request.mask }), plannedFrom, ...references, ...(call.signal === undefined ? {} : { signal: call.signal }) });
     // the file is exactly the listed table, so a row or a reference the read did not give back refuses it whole rather than leaving something out
@@ -294,10 +292,9 @@ export function createExportService(deps: Deps): ExportService {
       const sourceId = stored.investigation.sourceId;
       const { request } = call;
       if (request.kind === 'table-csv') return createTable({ ...call, request }, { sourceId, sourceIdentityHash: stored.investigation.sourceIdentityHash });
-      const { view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION, rate: 'count' });
-      // every read of the file is held to this view and masking, and the file says and keeps what it was read with
-      const plannedFrom = { restriction: view.restriction, mask: masksValues(request.mask === true) };
-      const policyVersion = await versionOf(call.principal, sourceId);
+      const { policyVersion, view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION, rate: 'count' });
+      // every read of the file is held to this view, masking and version, and the file says and keeps what it was read with
+      const plannedFrom = { restriction: view.restriction, mask: masksValues(request.mask === true), policyVersion };
 
       const { format } = request;
       const read = await deps.reader.read({ traceId: call.traceId, principal: call.principal, sourceId, ...(request.mask === undefined ? {} : { mask: request.mask }), plannedFrom, entities: request.entities, edges: request.edges, aggregates: request.aggregates, derived: request.derived, ...(call.signal === undefined ? {} : { signal: call.signal }) });
