@@ -218,9 +218,12 @@ interface ListFilters {
   readonly text: string | undefined;
 }
 
+/** Whose investigations a list reads: one person's, or `null` for everyone's, which only the oversight list asks for. */
+type Owners = string | null;
+
 interface ListQuery extends ListFilters {
   readonly withheld?: WithheldRows;
-  readonly ownerId: string;
+  readonly ownerId: Owners;
   readonly sourceIds: readonly string[];
   readonly limit: number;
   readonly after: ListPosition | undefined;
@@ -230,6 +233,11 @@ export type MatchQuery = Omit<ListQuery, 'limit' | 'after'>;
 
 interface CountQuery {
   readonly ownerId: string;
+  readonly sourceIds: readonly string[];
+}
+
+interface OpenCountQuery {
+  readonly ownerId: Owners;
   readonly sourceIds: readonly string[];
 }
 
@@ -258,11 +266,11 @@ interface NamedInvestigation extends InvestigationRow {
 
 /** The reads of one list call, all at the snapshot the first of them took. */
 export interface LibraryReader {
-  listInvestigationSourceIds(ownerId: string): Promise<string[]>;
+  listInvestigationSourceIds(ownerId: Owners): Promise<string[]>;
   readNamedInvestigations(query: NamedQuery): Promise<NamedInvestigation[]>;
   listInvestigations(query: ListQuery): Promise<OwnedListedInvestigation[]>;
   countMatching(query: MatchQuery): Promise<number>;
-  countInvestigations(query: CountQuery): Promise<InvestigationCounts>;
+  countInvestigations(query: OpenCountQuery): Promise<InvestigationCounts>;
   /** Those of every status, the deleted ones that can still be restored among them. */
   countEveryInvestigation(query: CountQuery): Promise<number>;
   countNamedViews(query: CountQuery): Promise<NamedViewCounts>;
@@ -696,8 +704,8 @@ interface ListedRecord extends InvestigationRecord {
   readonly saved_at: Date | null;
 }
 
-async function listInvestigationSourceIds(db: pg.Pool | pg.PoolClient, ownerId: string): Promise<string[]> {
-  const result = await db.query<{ source_id: string }>(`SELECT DISTINCT source_id FROM investigations WHERE owner_id = $1 AND deleted_at IS NULL`, [ownerId]);
+async function listInvestigationSourceIds(db: pg.Pool | pg.PoolClient, ownerId: Owners): Promise<string[]> {
+  const result = await db.query<{ source_id: string }>(`SELECT DISTINCT source_id FROM investigations WHERE ($1::uuid IS NULL OR owner_id = $1) AND deleted_at IS NULL`, [ownerId]);
   return result.rows.map((record) => record.source_id);
 }
 
@@ -717,7 +725,7 @@ function textMatches(pattern: number, first: number): string {
 
 const withheldParameters = (withheld: WithheldRows | undefined) => [withheld?.sourceIds ?? [], withheld?.current?.map((each) => each.sourceId) ?? null, withheld?.current?.map((each) => each.identityHash) ?? null, WITHHELD_TITLE];
 
-const FILTER_WHERE = `i.owner_id = $1 AND i.source_id = ANY($2::text[]) AND i.status = $3 AND i.deleted_at IS NULL
+const FILTER_WHERE = `($1::uuid IS NULL OR i.owner_id = $1) AND i.source_id = ANY($2::text[]) AND i.status = $3 AND i.deleted_at IS NULL
      AND ($4::text IS NULL OR i.source_id = $4)
      AND ($5::text IS NULL OR ${textMatches(5, 6)})`;
 
@@ -774,11 +782,11 @@ async function countMatching(db: pg.Pool | pg.PoolClient, query: MatchQuery): Pr
   return result.rows[0]?.total ?? 0;
 }
 
-async function countInvestigations(db: pg.Pool | pg.PoolClient, query: CountQuery): Promise<InvestigationCounts> {
+async function countInvestigations(db: pg.Pool | pg.PoolClient, query: OpenCountQuery): Promise<InvestigationCounts> {
   const result = await db.query<{ investigations: number; sources: number }>(
     `SELECT count(*)::int AS investigations, count(DISTINCT source_id)::int AS sources
      FROM investigations
-     WHERE owner_id = $1 AND source_id = ANY($2::text[]) AND status = 'open' AND deleted_at IS NULL`,
+     WHERE ($1::uuid IS NULL OR owner_id = $1) AND source_id = ANY($2::text[]) AND status = 'open' AND deleted_at IS NULL`,
     [query.ownerId, [...query.sourceIds]],
   );
   const [row] = result.rows;

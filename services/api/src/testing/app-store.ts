@@ -475,11 +475,12 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
         const title = hidden && row.titleSource !== 'typed' ? WITHHELD_TITLE : row.title;
         return title.toLowerCase().includes(fragment) || (row.caseRef?.toLowerCase().includes(fragment) ?? false);
       };
+      const ownedBy = (row: InvestigationRow, ownerId: string | null): boolean => ownerId === null || row.ownerId === ownerId;
       const matching = (query: MatchQuery): InvestigationRow[] => {
         const fragment = query.text?.toLowerCase();
         return snapshot.filter(
           (row) =>
-            row.ownerId === query.ownerId &&
+            ownedBy(row, query.ownerId) &&
             row.status === query.status &&
             query.sourceIds.includes(row.sourceId) &&
             (query.sourceId === undefined || row.sourceId === query.sourceId) &&
@@ -489,7 +490,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       return read({
         listInvestigationSourceIds: (ownerId) => {
           if (options.failList === true) return Promise.reject(new Error('the investigations could not be read'));
-          return Promise.resolve([...new Set(snapshot.filter((row) => row.ownerId === ownerId).map((row) => row.sourceId))]);
+          return Promise.resolve([...new Set(snapshot.filter((row) => ownedBy(row, ownerId)).map((row) => row.sourceId))]);
         },
         listInvestigations: (query) => {
           if (options.failList === true) return Promise.reject(new Error('the investigations could not be read'));
@@ -510,7 +511,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
         countMatching: (query) => Promise.resolve(matching(query).length),
         countInvestigations: (query) => {
           if (options.failCounts === true) return Promise.reject(new Error('the counts could not be read'));
-          const counted = snapshot.filter((row) => row.ownerId === query.ownerId && row.status === 'open' && query.sourceIds.includes(row.sourceId));
+          const counted = snapshot.filter((row) => ownedBy(row, query.ownerId) && row.status === 'open' && query.sourceIds.includes(row.sourceId));
           return Promise.resolve({ investigations: counted.length, sources: new Set(counted.map((row) => row.sourceId)).size });
         },
         countEveryInvestigation: (query) => {

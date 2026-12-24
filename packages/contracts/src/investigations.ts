@@ -71,6 +71,7 @@ export const investigationListQuerySchema = z.strictObject({
   sort: z.enum(INVESTIGATION_LIST_SORTS).optional(),
   status: z.enum(INVESTIGATION_STATUSES).optional(),
   deleted: z.enum(['true', 'false']).optional(),
+  oversight: z.enum(['true', 'false']).optional(),
   source: text.optional(),
   q: listFilterTextSchema.optional(),
 });
@@ -101,11 +102,18 @@ export const investigationListCountsSchema = z.strictObject({
   savedViews: z.strictObject({ count: exactCountOf('named-views'), lastEditedAt: z.iso.datetime().nullable() }),
 });
 
+/** A row of the oversight list: the caller's own as `owner`, another person's as `oversight`, without its save and version. Neither carries a count of what it holds. */
+const oversightRowSchema = investigationListItemSchema.omit({ nodeCount: true, edgeCount: true, deletedAt: true, purgeAfter: true, owner: true }).extend({ owner: z.strictObject({ name: text }) });
+export const oversightListItemSchema = z.discriminatedUnion('access', [oversightRowSchema.extend({ access: z.literal('owner') }), oversightRowSchema.omit({ save: true, version: true }).extend({ access: z.literal('oversight') })]);
+
 /** How long a deleted investigation stays restorable, from the configuration. */
 export const retentionShownSchema = z.strictObject({ deletedInvestigationsDays: z.number().int().min(1) });
 
 /** `matching` is the exact number of investigations the filters select, taken with the page. */
 export const investigationListResponseSchema = z.strictObject({ items: z.array(investigationListItemSchema), nextCursor: z.string().nullable(), counts: investigationListCountsSchema, matching: exactCountOf('investigations-matching'), retention: retentionShownSchema });
+
+/** `GET /v1/investigations?oversight=true`. `counts.investigations` and `counts.sources` are of this list; `counts.savedViews` and `counts.all` stay the caller's own. */
+export const oversightListResponseSchema = investigationListResponseSchema.extend({ items: z.array(oversightListItemSchema) });
 
 /** `POST /v1/investigations`: open an entity as an investigation. The entity names its own source so a reference to another source is refused, not read. */
 const openRequestBase = { sourceId: text, caseRef: caseRefSchema.optional(), mask: z.boolean().optional() };
@@ -321,6 +329,8 @@ export type UnmappedItems = z.infer<typeof unmappedItemsSchema>;
 export type MappingChange = z.infer<typeof mappingChangeSchema>;
 export type InvestigationListItem = z.infer<typeof investigationListItemSchema>;
 export type InvestigationListResponse = z.infer<typeof investigationListResponseSchema>;
+export type OversightListItem = z.infer<typeof oversightListItemSchema>;
+export type OversightListResponse = z.infer<typeof oversightListResponseSchema>;
 export type InvestigationListCounts = z.infer<typeof investigationListCountsSchema>;
 export type InvestigationSave = z.infer<typeof investigationSaveSchema>;
 export type InvestigationSourceState = (typeof INVESTIGATION_SOURCE_STATES)[number];

@@ -99,6 +99,7 @@ describe('the detail of an audit event', () => {
     { clientAddress: '203.0.113.24' },
     { clientAddress: '2001:db8::24' },
     { rebind: { identityHash: 'a'.repeat(64), investigations: 11, oldIdentityHashes: Array.from({ length: 10 }, () => 'b'.repeat(64)), oldIdentityHashCount: 11 } },
+    { oversightList: { status: 'closed', rows: 25 } },
   ])('accepts the shape %j', (detail) => {
     expect(parseAuditDetail(detail)).toEqual(detail);
   });
@@ -118,6 +119,8 @@ describe('the detail of an audit event', () => {
     { rebind: { identityHash: 'a'.repeat(64), investigations: 11, oldIdentityHashes: Array.from({ length: 11 }, () => 'b'.repeat(64)), oldIdentityHashCount: 11 } },
     { rebind: { identityHash: 'a'.repeat(64), investigations: 1, oldIdentityHashes: ['neo4j://host.example.test'], oldIdentityHashCount: 1 } },
     { rebind: { identityHash: 'a'.repeat(64), investigations: 1, oldIdentityHashes: ['b'.repeat(64)], oldIdentityHashCount: 1, uri: 'x' } },
+    { oversightList: { status: 'open', rows: 1, q: 'a name' } },
+    { oversightList: { status: 'deleted', rows: 1 } },
   ])('refuses %j', (detail) => {
     expect(auditDetailSchema.safeParse(detail).success).toBe(false);
   });

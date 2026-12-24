@@ -77,7 +77,7 @@ export interface InvestigationService {
   restore(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedVersion: number; readonly signal?: AbortSignal }): Promise<InvestigationResponse>;
 }
 
-interface InvestigationListCall {
+export interface InvestigationListCall {
   readonly principal: Principal;
   readonly limit?: number | undefined;
   readonly cursor?: string | undefined;
@@ -90,8 +90,8 @@ interface InvestigationListCall {
 
 const LIST_TARGET = 'GET /v1/investigations';
 const DELETED_LIST_SORT = 'deleted-desc';
-const LIST_SORT = 'last-edited-desc';
-const listPositionSchema = z.strictObject({ editedKey: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/), id: z.string().regex(UUID) });
+export const LIST_SORT = 'last-edited-desc';
+export const listPositionSchema = z.strictObject({ editedKey: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/), id: z.string().regex(UUID) });
 
 export interface InvestigationServiceDeps {
   readonly cursors: CursorCodec;
@@ -123,7 +123,7 @@ export function sourceStateOf(mapping: MappingModel, row: InvestigationRow): Inv
 }
 
 /** The investigation as it is answered: without its starting entity, and with a plain title where the generated one would name it, when the person does not get an answer for that entity. */
-function shown(mapping: MappingModel, references: StoredReferences, row: InvestigationRow, restricted?: RestrictedView, seen?: StillSeen): Investigation {
+export function shown(mapping: MappingModel, references: StoredReferences, row: InvestigationRow, restricted?: RestrictedView, seen?: StillSeen): Investigation {
   const { startingEntityType: type, startingStableId: stored } = row;
   const start = type === null || stored === null ? null : { entityType: type, stableId: references.entityId(row.sourceId, type, stored) };
   const startHidden =

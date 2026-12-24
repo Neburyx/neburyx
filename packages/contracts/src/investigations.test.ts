@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { investigationResponseSchema, edgeEntrySchema, queryContextDocumentSchema, investigationListQuerySchema, investigationListResponseSchema, openInvestigationRequestSchema, openInvestigationResponseSchema, renameRequestSchema, statusChangeRequestSchema, statusChangeResponseSchema, layoutDocumentSchema } from './investigations.js';
+import { investigationResponseSchema, edgeEntrySchema, queryContextDocumentSchema, investigationListQuerySchema, investigationListResponseSchema, openInvestigationRequestSchema, openInvestigationResponseSchema, oversightListItemSchema, renameRequestSchema, statusChangeRequestSchema, statusChangeResponseSchema, layoutDocumentSchema } from './investigations.js';
 
 const investigation = {
   id: '0192f000-0000-7000-8000-0000000000a1',
@@ -109,6 +109,26 @@ describe('the list of investigations', () => {
     ['a count of every investigation that is not exact', { items: [], nextCursor: null, matching: matchingOf(0), retention: { deletedInvestigationsDays: 30 }, counts: { ...countsOf(0, 0), all: { value: 2, quality: 'lowerBound', scope: 'all-investigations' } } }],
   ])('refuses %s', (_name, answer) => {
     expect(investigationListResponseSchema.safeParse(answer).success).toBe(false);
+  });
+});
+
+describe('a row of the oversight list', () => {
+  const { nodeCount: _nodes, edgeCount: _edges, ...own } = { ...listed, owner: { name: 'Avery Quinn' }, access: 'owner' as const };
+  const { save: _save, version: _version, ...others } = { ...own, access: 'oversight' as const };
+
+  it.each([['the caller\'s own', own], ['another person\'s', others]])('accepts %s', (_name, item) => {
+    expect(oversightListItemSchema.safeParse(item).success).toBe(true);
+  });
+
+  it.each([
+    ['the caller\'s own with a count', { ...own, nodeCount: 1 }],
+    ['another person\'s with a count', { ...others, edgeCount: 0 }],
+    ['another person\'s with its save', { ...others, save: own.save }],
+    ['another person\'s with its version', { ...others, version: 1 }],
+    ['a row with no owner', { ...others, owner: undefined }],
+    ['a row with no access', { ...others, access: undefined }],
+  ])('refuses %s', (_name, item) => {
+    expect(oversightListItemSchema.safeParse(item).success).toBe(false);
   });
 });
 

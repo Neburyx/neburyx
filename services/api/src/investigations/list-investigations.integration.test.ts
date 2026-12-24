@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { investigationListResponseSchema, ownedViewListResponseSchema } from '@neburyx/contracts';
+import { investigationListResponseSchema, oversightListResponseSchema, ownedViewListResponseSchema } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { createAppStore, type AppStore } from '../app-store.js';
@@ -11,7 +11,7 @@ import { parseMapping } from '../mapping/load.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { communitySeams } from '../seams/community-seams.js';
-import type { Principal, Seams } from '../seams/seams.js';
+import type { AuditSink, Principal, Seams } from '../seams/seams.js';
 import { runCli } from '../testing/cli.js';
 import { rows } from '../testing/database.js';
 import { TestExecutor } from '../testing/gate.js';
@@ -59,7 +59,7 @@ const policyThatMayFail = (policy: Seams['policy'], fails: (() => boolean) | und
   return { ...policy, decideSource: (request) => (fails() ? Promise.reject(new Error('the policy could not answer')) : decideSource(request)) };
 };
 
-async function running(refused: readonly string[] = ['secret'], hooks: { afterDiscovery?: () => Promise<unknown>; betweenReads?: () => Promise<unknown>; connectionTimeoutMs?: number; signedIn?: Session; policyFails?: () => boolean } = {}) {
+async function running(refused: readonly string[] = ['secret'], hooks: { afterDiscovery?: () => Promise<unknown>; betweenReads?: () => Promise<unknown>; connectionTimeoutMs?: number; readAudit?: AuditSink; signedIn?: Session; policyFails?: () => boolean } = {}) {
   const database: TestDatabase = await postgres.newDatabase();
   expect((await runCli(['migrate'], { DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole }).done).code).toBe(0);
   const opened = createAppStore(database.appUrl, () => undefined, { migrationsDirectory: SHIPPED, ...(hooks.connectionTimeoutMs === undefined ? {} : { connectionTimeoutMs: hooks.connectionTimeoutMs }) });
@@ -82,7 +82,7 @@ async function running(refused: readonly string[] = ['secret'], hooks: { afterDi
   const person = hooks.signedIn;
   let session = person;
   let grantsVersion = 1;
-  const seams: Seams = person === undefined ? open : { ...open, policy: policyThatMayFail(createRolePolicy(), hooks.policyFails), principals: { resolve: () => Promise.resolve(principalOf(session ?? person, ownerId, grantsVersion)) } };
+  const seams: Seams = { ...(person === undefined ? open : { ...open, policy: policyThatMayFail(createRolePolicy(), hooks.policyFails), principals: { resolve: () => Promise.resolve(principalOf(session ?? person, ownerId, grantsVersion)) } }), ...(hooks.readAudit === undefined ? {} : { readAudit: hooks.readAudit }) };
   const executor = new TestExecutor(withOnlineIndexes(mapping.sources[0] ?? (() => { throw new Error('the mapping has no source'); })(), () => Promise.resolve(entityRows(plainNode(['Widget'], { widgetId: 'W-1' })))));
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, gate: testSourceGate(mapping, { executor, seams }).gate });
   const [owner] = await rows(database.ownerUrl, `SELECT id FROM users WHERE issuer = 'local'`);
@@ -113,7 +113,7 @@ async function running(refused: readonly string[] = ['secret'], hooks: { afterDi
     session = next;
     grantsVersion += 1;
   };
-  return { database, app, store, ownerId, list, add, signIn };
+  return { database, app, store, executor, ownerId, list, add, signIn };
 }
 
 const at = (minute: number): string => new Date(Date.UTC(2026, 10, 5, 12, minute)).toISOString();
@@ -222,6 +222,51 @@ describe('the list of investigations against Postgres', () => {
     expect(answer.body.nextCursor).toBeNull();
     await add('demo', at(4));
     expect((await list('?limit=3')).body.nextCursor).not.toBeNull();
+    await app.close();
+  });
+});
+
+describe('the oversight list against Postgres', () => {
+  const SECOND = uuidv7();
+  const oversightOf = async (app: Awaited<ReturnType<typeof running>>['app'], query = '') => {
+    const response = await app.inject({ method: 'GET', url: `/v1/investigations?oversight=true${query}` });
+    return { status: response.statusCode, body: response.json() as unknown };
+  };
+
+  it('lists everyone\'s on the granted sources at one snapshot, leaves another\'s deleted and an ungranted source out of every number, and records the page', async () => {
+    const events: Parameters<AuditSink['record']>[0][] = [];
+    const { database, app, add, executor, ownerId } = await running([], { signedIn: { role: 'administrator', grants: ['demo', 'other'] }, readAudit: { record: async (event) => void events.push(event) } });
+    await rows(database.ownerUrl, `UPDATE users SET display_name = 'Avery Quinn' WHERE id = $1`, [ownerId]);
+    await rows(database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name) VALUES ($1, 'issuer', 'second', 'Maya Chen')`, [SECOND]);
+    const mine = await add('demo', at(5));
+    const theirs = await add('other', at(4), { owner: SECOND });
+    const moved = await add('demo', at(3), { owner: SECOND, model: 'other' });
+    await add('demo', at(2), { owner: SECOND, status: 'closed' });
+    await add('demo', at(7), { owner: SECOND, deleted: true });
+    await add('secret', at(8), { owner: SECOND });
+    await add('retired', at(9), { owner: SECOND });
+    const answer = oversightListResponseSchema.parse((await oversightOf(app)).body);
+    expect(answer.items.map((item) => [item.id, item.owner.name, item.access, item.sourceState])).toEqual([
+      [mine, 'Avery Quinn', 'owner', 'available'],
+      [theirs, 'Maya Chen', 'oversight', 'available'],
+      [moved, 'Maya Chen', 'oversight', 'repointed'],
+    ]);
+    expect(answer.items[2]).toMatchObject({ title: 'Investigation', startingEntity: null });
+    expect([answer.matching.value, answer.counts.investigations.value, answer.counts.sources.value, answer.counts.all?.value]).toEqual([3, 3, 2, 1]);
+    const searched = oversightListResponseSchema.parse((await oversightOf(app, '&q=investigation')).body);
+    expect([searched.items.map((item) => item.id), searched.matching.value, searched.counts.investigations.value]).toEqual([[moved], 1, 3]);
+    expect(oversightListResponseSchema.parse((await oversightOf(app, '&source=secret')).body).items).toEqual([]);
+    expect(events.map((event) => [event.action, event.sourceId, event.detail])).toEqual([3, 1, 0].map((count) => ['investigation.list.oversight', undefined, { oversightList: { status: 'open', rows: count } }]));
+    expect(executor.calls).toEqual([]);
+    await app.close();
+  });
+
+  it('answers AUDIT_UNAVAILABLE with no row and no count when the page cannot be recorded', async () => {
+    const { app, add } = await running([], { signedIn: { role: 'administrator', grants: ['demo'] }, readAudit: { record: () => Promise.reject(new Error('the store is down')) } });
+    await add('demo', at(1));
+    const answer = await oversightOf(app);
+    expect(answer.status).toBe(503);
+    expect(Object.keys(answer.body as object)).toEqual(['error']);
     await app.close();
   });
 });
