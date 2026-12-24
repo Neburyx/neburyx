@@ -155,7 +155,8 @@ describe('the event of a rebind on PostgreSQL', () => {
     const before = JSON.stringify(await hashesOf(database));
     await rows(database.ownerUrl, `CREATE FUNCTION refuse_at_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused at commit'; END $$`);
     await rows(database.ownerUrl, 'CREATE CONSTRAINT TRIGGER refuse_at_commit AFTER UPDATE ON investigations DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_at_commit()');
-    expect(await rebind(database)).toMatchObject({ code: 1, out: '' });
+    // refused at COMMIT, after the event was inserted: the sentence is not the one of an event that could not be stored
+    expect(await rebind(database)).toEqual({ code: 1, out: '', err: 'the source could not be rebound; nothing was changed\n' });
     expect(JSON.stringify(await hashesOf(database))).toBe(before);
     expect(await written(database)).toEqual([]);
   });
