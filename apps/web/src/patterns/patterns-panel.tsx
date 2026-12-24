@@ -210,10 +210,10 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
     [editing, copiedFrom],
   );
   /** A stored pattern as a draft. Only under a policy's mask was a person not given its values, which are then typed again. */
-  const stored = (item: ListedPattern): ReturnType<typeof fromDefinition> => fromDefinition(item.kind === 'definition' ? item.definition : undefined, state.maskRuleOf(sourceId) === undefined ? undefined : withheldBy(profile));
+  const stored = (item: ReadablePattern): ReturnType<typeof fromDefinition> => fromDefinition(item.kind === 'definition' ? item.definition : undefined, state.maskRuleOf(sourceId) === undefined ? undefined : withheldBy(profile));
   // under a policy's mask it is the profile that tells what was withheld, so a pattern opened before it arrives is read again when it does; the builder shows nothing of the draft until then
-  const [toRead, setToRead] = useState<{ readonly item: ListedPattern; readonly asOwn: boolean } | undefined>(undefined);
-  const openStored = (item: ListedPattern, asOwn: boolean): void => {
+  const [toRead, setToRead] = useState<{ readonly item: ReadablePattern; readonly asOwn: boolean } | undefined>(undefined);
+  const openStored = (item: ReadablePattern, asOwn: boolean): void => {
     const opened = stored(item);
     setBuilder({ draft: opened.draft });
     setEditing(asOwn ? { item, whole: opened.whole, baseline: JSON.stringify(opened.draft) } : undefined);
