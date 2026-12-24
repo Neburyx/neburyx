@@ -1,8 +1,8 @@
 import neo4j from 'neo4j-driver';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { allowlistFromMapping } from '../gate/allowlist.js';
 import { createTemplateCatalog } from '../gate/catalog.js';
 import { renderTemplate } from '../gate/render.js';
+import { sourceViewOf } from '../gate/source-view.js';
 import { SEARCH_PREFIX_ID, searchPrefixTemplate } from '../gate/templates/search-prefix.js';
 import { baseSource, firstSource, load } from '../testing/mapping.js';
 import { runAdmin, runAll, startNeo4j, NEO4J_SERIES, type RunningNeo4j } from '../testing/neo4j-server.js';
@@ -57,7 +57,7 @@ async function codes(label: string, text: string): Promise<string[]> {
 }
 
 const SEEKS = /IndexSeek/;
-const SCANS = /NodeByLabelScan|AllNodesScan|NodeIndexScan|IndexContainsScan|IndexEndsWithScan/;
+const SCANS = /NodeByLabels?Scan|AllNodesScan|NodeIndexScan|IndexContainsScan|IndexEndsWithScan/;
 const names = (outcome: Profiled): string => outcome.operators.map((operator) => operator.name).join(' > ');
 const seeks = (outcome: Profiled): number => outcome.operators.filter((operator) => SEEKS.test(operator.name)).length;
 const scans = (outcome: Profiled): boolean => outcome.operators.some((operator) => SCANS.test(operator.name));
@@ -65,18 +65,34 @@ const totalHits = (outcome: Profiled): number => outcome.operators.reduce((sum, 
 
 const PAGED_CEILING = 1000;
 
+const HIDDEN_LABEL = 'PfxHidden';
+
+/**
+ * A label of `matches` entities that a prefix finds through two properties and `others` that it does not, those the condition on `i` picks carrying the label of the hidden type too.
+ * The indexes are made after the data, so the planner's statistics of them are those of the data.
+ */
+async function seedShare(label: string, matches: number, others: number, hidden: string): Promise<void> {
+  await runAdmin(server, `UNWIND range(1, ${matches + others}) AS i CREATE (n:${label} {a: CASE WHEN i <= ${matches} THEN 'common-' ELSE 'other-' END + toString(i), b: CASE WHEN i <= ${matches} THEN 'common-' ELSE 'other-' END + toString(i + 100000)}) WITH n, i WHERE ${hidden} SET n:${HIDDEN_LABEL}`);
+  await runAdmin(server, `CREATE INDEX ${label.toLowerCase()}_a FOR (n:${label}) ON (n.a)`);
+  await runAdmin(server, `CREATE INDEX ${label.toLowerCase()}_b FOR (n:${label}) ON (n.b)`);
+}
+
 interface PageRead {
+  readonly statement: string;
+  readonly hidden: number;
   readonly profiled: Profiled;
   readonly next: { readonly value: string; readonly after: string } | undefined;
 }
 
-/** One page of the paged prefix statement as the gate writes it, for each property of the label as one target, read from the cursor given. */
-async function pagedPage(label: string, properties: readonly [string, ...string[]], text: string, cursor: { readonly value: string; readonly after: string } | null): Promise<PageRead> {
-  const source = firstSource(load(baseSource({ entities: [{ type: 't', label, stable_id: properties[0], search: properties }], relationships: [] })));
+/** One page of the paged prefix statement as the gate writes it, for each property of the label as one target, read from the cursor given, for a person the hidden type is hidden from or not. */
+async function pagedPage(label: string, properties: readonly [string, ...string[]], text: string, cursor: { readonly value: string; readonly after: string } | null, hides = false): Promise<PageRead> {
+  const entities = [{ type: 't', label, stable_id: properties[0], search: properties }, { type: 'hidden', label: HIDDEN_LABEL, stable_id: properties[0] }];
+  const source = firstSource(load(baseSource({ entities, relationships: [] })));
+  const view = sourceViewOf(source, hides ? { entityTypes: ['hidden'], relationshipTypes: [] } : undefined);
   const targets = properties.map((property) => ({ entityType: 't', property, match: 'value' }));
   const template = createTemplateCatalog({ templates: [searchPrefixTemplate] }).find(SEARCH_PREFIX_ID);
   if (template === undefined) throw new Error('no template');
-  const rendered = renderTemplate(template, template.paramsSchema.parse({ text, targets }), allowlistFromMapping(source), LIMIT);
+  const rendered = renderTemplate(template, template.paramsSchema.parse({ text, targets }), view.allowlist, LIMIT);
   const parameters = { ...rendered.parameters, limit: neo4j.int(LIMIT), cursor };
   const session = server.admin.session({ database: server.database });
   try {
@@ -84,7 +100,8 @@ async function pagedPage(label: string, properties: readonly [string, ...string[
     const rows = profiled.records;
     const last = rows[LIMIT - 1];
     const next = rows.length > LIMIT && last !== undefined ? { value: String(last.get('matched')), after: String(last.get('n').elementId) } : undefined;
-    return { profiled: { operators: flatten(profiled.summary.profile), rows: rows.length }, next };
+    const hidden = rows.filter((row) => row.get('n').labels.includes(HIDDEN_LABEL)).length;
+    return { statement: rendered.cypher, hidden, profiled: { operators: flatten(profiled.summary.profile), rows: rows.length }, next };
   } finally {
     await session.close();
   }
@@ -108,6 +125,11 @@ beforeAll(async () => {
   await runAdmin(server, 'CREATE (:PfxI {code: 123456789}), (:PfxC {code: 987654321}), (:PfxT {code: 4567}), (:PfxNone {code: 123456789})');
   await runAdmin(server, `UNWIND range(1, ${COMMON}) AS i CREATE (:PfxCommon {a: 'common-' + toString(i), b: 'common-' + toString(i + 100000)})`);
   await runAdmin(server, 'UNWIND range(1, 150000) AS i CREATE (:PfxBuild {code: \'bld-\' + toString(i)})');
+  await seedShare('PfxShare0', COMMON, 0, 'false');
+  await seedShare('PfxShare10', COMMON, 0, 'i % 10 = 0');
+  await seedShare('PfxShare3', COMMON, 0, 'i % 3 = 0');
+  await seedShare('PfxAllSmall', 1000, COMMON, 'true');
+  await seedShare('PfxAllLarge', COMMON, COMMON, 'true');
   await runAdmin(server, 'CALL db.awaitIndexes(120)');
 }, 900_000);
 
@@ -186,17 +208,45 @@ describe(`the prefix statement on ${NEO4J_SERIES}`, () => {
     expect(seeks(outcome), names(outcome)).toBe(2);
   });
 
-  it('reads a page of the paged statement for a prefix thousands of entities carry within a ceiling, on the first page and after a cursor, and sorts no more than the rows its parts cut', async () => {
-    const first = await pagedPage('PfxCommon', ['a', 'b'], 'common-', null);
+  const expectWithinLimits = async (label: string, hides: boolean): Promise<void> => {
+    const first = await pagedPage(label, ['a', 'b'], 'common-', null, hides);
     expect(first.profiled.rows).toBe(LIMIT + 1);
     expect(first.next).toBeDefined();
-    const second = await pagedPage('PfxCommon', ['a', 'b'], 'common-', first.next ?? null);
-    for (const [name, page] of [['first', first.profiled], ['second', second.profiled]] as const) {
-      expect(totalHits(page), `${name}: ${names(page)}`).toBeLessThan(PAGED_CEILING);
-      expect(seeks(page), `${name}: ${names(page)}`).toBeGreaterThanOrEqual(2);
-      expect(scans(page), `${name}: ${names(page)}`).toBe(false);
-      const widest = Math.max(...page.operators.map((operator) => operator.rows));
-      expect(widest, `${name}: ${names(page)}`).toBeLessThanOrEqual(4 * (LIMIT + 1));
+    const second = await pagedPage(label, ['a', 'b'], 'common-', first.next ?? null, hides);
+    for (const [name, page] of [['first', first], ['second', second]] as const) {
+      const { profiled } = page;
+      expect(page.statement.includes(`NOT n:\`${HIDDEN_LABEL}\``)).toBe(hides);
+      expect(page.hidden).toBe(0);
+      expect(totalHits(profiled), `${name}: ${names(profiled)}`).toBeLessThan(PAGED_CEILING);
+      expect(seeks(profiled), `${name}: ${names(profiled)}`).toBeGreaterThanOrEqual(2);
+      expect(scans(profiled), `${name}: ${names(profiled)}`).toBe(false);
+      const widest = Math.max(...profiled.operators.map((operator) => operator.rows));
+      expect(widest, `${name}: ${names(profiled)}`).toBeLessThanOrEqual(4 * (LIMIT + 1));
     }
+  };
+
+  it('reads a page of the paged statement for a prefix thousands of entities carry within a ceiling, on the first page and after a cursor, and sorts no more than the rows its parts cut', async () => {
+    await expectWithinLimits('PfxCommon', false);
+  });
+
+  it.each([
+    ['none', 'PfxShare0'],
+    ['one in ten', 'PfxShare10'],
+    ['one in three', 'PfxShare3'],
+  ])('stays within the same limits for a person a type is hidden from, when %s of the matches carry its label', async (_share, label) => {
+    await expectWithinLimits(label, true);
+  });
+
+  it.each([
+    [1000, 'PfxAllSmall'],
+    [3000, 'PfxAllLarge'],
+  ])('seeks and does not scan when all of %i matches carry the label of the hidden type, and reads them all at a cost set by their number', async (matches, label) => {
+    const page = await pagedPage(label, ['a', 'b'], 'common-', null, true);
+    const { profiled } = page;
+    expect(profiled.rows).toBe(0);
+    expect(seeks(profiled), names(profiled)).toBeGreaterThanOrEqual(2);
+    expect(profiled.operators.some((operator) => operator.name.includes('Scan')), names(profiled)).toBe(false);
+    expect(totalHits(profiled), names(profiled)).toBeGreaterThanOrEqual(2 * matches);
+    expect(totalHits(profiled), names(profiled)).toBeLessThanOrEqual(7 * matches);
   });
 });

@@ -50,7 +50,9 @@ const LOWEST_COLUMN = 'lowest';
  * Matches the start of each target property against the whole typed text, as stored and case-sensitive, with no function on the property, so an index seeks it. A value equal to the text is left out
  * because it belongs to the exact group; the filter sits before the branch's limit, so it does not use up the branch's rows. The text is a parameter and never a pattern. A stored integer is never
  * matched by a prefix of its digits. It pages by the matched value and then the element ID (`PREFIX_SORT`): each branch and the combined result are cut at `$limit + 1` in that order, so a common
- * prefix never makes the source read every match. An entity matched through two properties is placed by the lowest of its values and may come again on a later page, through the other.
+ * prefix does not make the source read every match. The exception is a person an entity type is hidden from: a match that also carries its label is left out after the index has found it and before the
+ * limit, so when many do, a page can read every match, within the source's query timeout. An entity matched through two properties is placed by the lowest of its values and may come again on a later
+ * page, through the other.
  */
 export const searchPrefixTemplate: TemplateDefinition = {
   id: SEARCH_PREFIX_ID,
