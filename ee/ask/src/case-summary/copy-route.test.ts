@@ -131,7 +131,7 @@ describe('copy to notes', () => {
       ['a token of another person', {}, sealed({ generatedBy: 'someone-else' }), {}],
       ['no decision on the source', {}, sealed(), { policyVersion: () => Promise.reject(new Error('no decision')) }],
       ['a draft made without the mask', {}, sealed(), { policyMasks: async () => true }],
-      ['a right lost before the append', { failAppend: { code: 'NOT_FOUND' } }, sealed(), {}],
+      ['a right lost before the append', { failAppend: { code: 'ACCESS_DENIED' } }, sealed(), {}],
     ] as const;
     for (const [name, options, token, over] of refusals) {
       const h = rig({ ...options, failAudit });
@@ -190,6 +190,17 @@ describe('copy to notes', () => {
     await expect(call(closed.request(sealed({ templates: [refused(), refused()] })))).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
     const gone = rig({ failCanWrite: Object.assign(new Error('gone'), { code: 'NOT_FOUND' }) });
     await expect(call(gone.request(sealed({ templates: [refused(), refused()] })))).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+  });
+
+  it.each([
+    ['closed', Object.assign(new Error('closed'), { code: 'CONFLICT', details: { reason: 'investigation-read-only', status: 'closed' } }), ['refused']],
+    ['over a source that changed', Object.assign(new Error('changed'), { code: 'CONFLICT', details: { reason: 'source-changed', sourceState: 'repointed' } }), ['denied']],
+    ['no longer granted', Object.assign(new Error('denied'), { code: 'ACCESS_DENIED' }), ['denied']],
+    ['not there, which the application records where a grant was lost', Object.assign(new Error('gone'), { code: 'NOT_FOUND' }), []],
+  ])('records a copy into an investigation that is %s by the reason it was turned away', async (_name, failAppend, results) => {
+    const h = rig({ failAppend });
+    await expect(callOn(h, h.request(sealed()))).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    expect(h.events.map((event) => event.result)).toEqual(results);
   });
 
   it('stores the storable sentences of a summary whose generation sent property values, and not the others', async () => {

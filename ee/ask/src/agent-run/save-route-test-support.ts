@@ -218,8 +218,8 @@ export interface ShowOptions {
   readonly failures?: number;
   /** The readers the host binds the investigation for, as it does for one who may open it; its owner alone when absent. */
   readonly readers?: readonly string[];
-  /** Whether the person may still read the source; they may when absent. */
-  readonly readable?: boolean;
+  /** Whether the person may still read the source; they may when absent, and `unknown` is a check that cannot answer. */
+  readonly readable?: boolean | 'unknown';
   /** The queued audit writer rejects every event. */
   readonly queueFails?: boolean;
 }
@@ -244,7 +244,10 @@ export function showRig(options: ShowOptions) {
       // the host binds the investigation only for a reader who may open it: today, its owner
       ...((options.readers ?? [PERSON]).includes(principalId) ? { investigation: { id: INVESTIGATION, sourceId: SOURCE } } : {}),
       audit,
-      sourceReadable: async () => options.readable !== false,
+      sourceReadable: async () => {
+        if (options.readable === 'unknown') throw new Error('no decision');
+        return options.readable !== false;
+      },
       investigationReadable: async () => {
         if (options.unreadable !== undefined) throw options.unreadable;
       },

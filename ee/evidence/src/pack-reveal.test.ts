@@ -126,6 +126,7 @@ describe('an evidence pack captured with values', () => {
     expect(answer.json()).toMatchObject({ error: { details: { reason: 'pack-access-changed' } } });
     expect(answer.body).not.toContain(VALUE);
     expect(answer.headers['content-type']).toContain('application/json');
+    expect([...held.rig.events, ...held.events].filter((event) => event.action === 'request.withheld')).toEqual([expect.objectContaining({ result: 'denied', sourceId: 'demo' })]);
     expect(await held.stored()).toHaveLength(1);
     await held.rig.stop();
   });

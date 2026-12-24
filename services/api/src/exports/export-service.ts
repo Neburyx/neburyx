@@ -23,8 +23,7 @@ import type { ShownReader } from './shown-reader.js';
 import { checkEnds, checkSupporting, checkedTableColumns, edgesInRequestOrder, endsOfRead, entitiesTableFileOf, entityRefsOf, inRequestOrder, relationshipsTableFileOf, tableLineOf, touchesListed } from './table-file.js';
 import { zipOf } from './zip.js';
 import { sourceDecisionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { UUID } from '../investigations/investigation-service.js';
 
 const EXPORT_CREATE_AUDIT_ACTION = 'export.create';
 const EXPORT_DOWNLOAD_AUDIT_ACTION = 'export.download';

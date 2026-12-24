@@ -11,7 +11,7 @@ import { principalOf } from '../identity/request-principal.js';
 import { IDEMPOTENT_REPLAY_HEADER, fingerprintOf, idempotencyKeyOf, runOnce } from '../exports/idempotency.js';
 import { AI_ROUTE_CAPABILITY } from '../identity/ai-capability.js';
 import { maskWasRaised, replayedBodyOf } from '../masking/floor.js';
-import { hasRevealPermit } from '../masking/reveal-permit.js';
+import { hasRevealPermit, revealedSourceOf } from '../masking/reveal-permit.js';
 import { communityAskClassifier, communityCaseSummarizer } from '../seams/community-seams.js';
 import { masksByPolicy, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { confirmedStream, createStreamWriter, wantsStream } from './stream.js';
@@ -196,17 +196,17 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             return currentGate(built, { person: workPerson, gateOf: (person) => gateOf(person, traceId, signal) });
           };
           // what a reveal shows leaves only while the person may still reveal: their access is read again before every delivery, a stored answer's too
-          let showsValues = hasRevealPermit(principal);
+          let shownSource = revealedSourceOf(principal);
           let withheld = false;
           const stillRevealing = async (): Promise<void> => {
-            if (!showsValues) return;
+            const sourceId = shownSource;
+            if (sourceId === undefined) return;
             await workPerson?.().catch(async (error: unknown) => {
               if (!(error instanceof AppError) || error.code !== 'ACCESS_DENIED') throw error;
               // a stream is checked before each of its parts: one request refused is one event
               if (!withheld) {
                 withheld = true;
-                const sourceId = investigation?.sourceId ?? route.idempotent?.sourceOf(body, investigation);
-                await noteWithheld(mount.audit, { actorId: principal.id, actorRole: principal.role, ...(sourceId === undefined ? {} : { sourceId }), resourceType: route.url, traceId: request.id }, request.log);
+                await noteWithheld(mount.audit, { actorId: principal.id, actorRole: principal.role, sourceId, resourceType: route.url, traceId: request.id }, request.log);
               }
               if (route.lostAccessReason !== undefined) throw new AppError('ACCESS_DENIED', { reason: route.lostAccessReason });
               throw error;
@@ -218,7 +218,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               ? undefined
               : async (sourceId: string): Promise<boolean> => {
                   const given = await askForValues(sourceId);
-                  showsValues ||= given;
+                  if (given) shownSource ??= sourceId;
                   return given;
                 };
           const build = (): ExtensionRequest => {
@@ -321,7 +321,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               writer.fail('QUERY_TIMEOUT');
               mount.abortOf?.(request);
             }, route.stream.maxMs);
-            const confirmed = showsValues ? confirmedStream(writer, stillRevealing, () => mount.abortOf?.(request)) : undefined;
+            const confirmed = shownSource !== undefined ? confirmedStream(writer, stillRevealing, () => mount.abortOf?.(request)) : undefined;
             try {
               const answer = await produce(confirmed?.emit ?? writer.emit);
               await confirmed?.settled();

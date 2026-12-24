@@ -53,9 +53,12 @@ describe('GET /v1/exports/{id}', () => {
   it('answers NOT_FOUND with one body for an unknown export and for another person\'s', async () => {
     const rig = await startExportRig();
     const { record } = await ready(rig);
+    const recorded = rig.events.length;
     const unknown = await rig.get('00000000-0000-4000-8000-000000000000');
     rig.store.exports.rows.splice(0, 1, { ...firstRow(rig), requestedBy: '00000000-0000-4000-8000-0000000000aa' });
     const other = await rig.get(record.id);
+    // an ID that is nobody's, or another person's, names no record of the caller, so there is nothing to put on their trail
+    expect(rig.events.slice(recorded)).toEqual([]);
     expect(unknown.statusCode).toBe(404);
     expect(other.statusCode).toBe(404);
     expect({ ...other.json(), error: { ...other.json().error, traceId: 'x' } }).toEqual({ ...unknown.json(), error: { ...unknown.json().error, traceId: 'x' } });

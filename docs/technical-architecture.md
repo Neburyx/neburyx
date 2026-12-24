@@ -1165,10 +1165,10 @@ The mapping may set a `link` template per entity type and an `evidence_link` per
 - A request another site started (`Sec-Fetch-Site` neither `same-origin` nor `none`) or a prefetch is refused the same way.
 - For a keyed type the link is built only for an unmasked request on a type that opted in with `link_carries_value`; any other case is the same `404`. It is also refused when the stable-ID property of the node read came back masked.
 
-**Audit.** Audit action `source.link`, result `success`, `refused`, `denied` or `failed`, with `detail { target: 'entity' | 'evidence', type }` (names from the mapping, never the ID, the record or the address). `denied` comes from the source-access check.
+**Audit.** Audit action `source.link`, result `success`, `refused`, `denied` or `failed`, with `detail { target: 'entity' | 'evidence', type }` (names from the mapping, never the ID, the record or the address). `denied` comes from the source-access check, from a type hidden from the person and from the navigation check of a sign-in.
 
 - The success event is stored on the durable read sink before the redirect is sent (`recordDelivery`, `audit/delivery.ts`). If it cannot be stored, no redirect is sent and the answer is `AUDIT_UNAVAILABLE` (503, retryable).
-- Refusal and failure events are best effort. A lost one is logged (`source_link.audit_failed`) and the refusal answer stands. A request the client cancels writes no event, and neither does the refusal of a navigation another site started, which is decided before the service runs.
+- Refusal and failure events are best effort. A lost one is logged (`source_link.audit_failed`) and the refusal answer stands. A request the client cancels writes no event. A navigation that the sign-in does not accept as the application's own is refused before anything is looked up and queued as `denied`.
 - Code: `services/api/src/source-links/source-link-service.ts`. See also [audit events](audit-events.md).
 
 **Profile.** The source profile reports `recordLink` and never the template. For an entity type it is `none`, `always` or `unmasked` (`unmasked` is a keyed type with the opt-in); for a relationship type it is a boolean. The client shows an entry only for a type that has a link.

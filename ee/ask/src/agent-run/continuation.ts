@@ -64,8 +64,8 @@ function continuationOf(row: RunRow & { readonly wait: NonNullable<RunRow['wait'
 }
 
 /**
- * `GET /v1/agent/investigations/{id}/runs/{runId}/continuation`: the waiting step of a run, for the person who started it, answered from the run's row so every copy answers the same. It makes no gate call and no source read and writes
- * nothing. Every way the run is not the caller's is the one identical NOT_FOUND; a source the person may no longer read is SOURCE_UNAVAILABLE; anything else that keeps the step from being decided now is CONTINUATION_UNAVAILABLE.
+ * `GET /v1/agent/investigations/{id}/runs/{runId}/continuation`: the waiting step of a run, for the person who started it, answered from the run's row so every copy answers the same. It makes no gate call and no source read; it writes nothing
+ * but the `denied` event of a source the person has lost. Every way the run is not the caller's is the one identical NOT_FOUND; a source the person may no longer read is SOURCE_UNAVAILABLE; anything else that keeps the step from being decided now is CONTINUATION_UNAVAILABLE.
  */
 export function createAgentRunContinuationRoute(options: AgentRunContinuationOptions): ExtensionRoute {
   return {

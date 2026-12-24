@@ -309,7 +309,12 @@ export function createShowSavedListRoute(options: ShowSavedListOptions): Extensi
       const bound = request.investigation;
       if (bound === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       const stored = await options.lists.readShown(bound.id, request.principalId);
-      if (stored === undefined || (await withheldByPolicy(request, stored.document.bindings.mask))) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      if (stored === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      const lost = { action: CHECKED_LIST_READ_ACTION, investigationId: bound.id, resourceType: 'checked-list', resourceRef: stored.id };
+      if (await withheldByPolicy(request, stored.document.bindings.mask)) {
+        await recordLostSource(request, bound.sourceId, lost);
+        throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      }
       const { document } = stored;
       const audience = document.savedBy === request.principalId ? 'saver' : 'other';
       const asked = savedCheckedListQuerySchema.parse(request.query ?? {}).mask;
@@ -317,7 +322,7 @@ export function createShowSavedListRoute(options: ShowSavedListOptions): Extensi
       const mask = asked === undefined ? audience === 'other' || document.bindings.mask : asked === 'true';
       const display = await displayOf(request, document, bound.id, bound.sourceId, mask);
       // a source the person lost shows as a stale list, which is still theirs to see
-      if (display.bindings === 'stale') await recordLostSource(request, bound.sourceId, { action: CHECKED_LIST_READ_ACTION, investigationId: bound.id, resourceType: 'checked-list', resourceRef: stored.id });
+      if (display.bindings === 'stale') await recordLostSource(request, bound.sourceId, lost, { stillShown: true });
       const list = savedListOf(document, display, document.bindings.planVersion !== options.planVersion(), audience);
       await storeThreadDelivery(options.durable, request, CHECKED_LIST_READ_ACTION, { id: bound.id, sourceId: bound.sourceId }, { resourceType: 'checked-list', resourceRef: stored.id, detail: { delivered: { items: list.items.length } } });
       return { savedAt: document.savedAt, ...(stored.saverName === '' ? {} : { saverName: stored.saverName }), runShortId: document.runShortId, list };

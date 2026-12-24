@@ -182,16 +182,16 @@ describe('an outside lookup of a person who may reveal on the source', () => {
     expect(standin.requests).toEqual([]);
   });
 
-  it('sends nothing when the grant is withdrawn while the record of the send is stored, and records that nothing left', async () => {
+  it.each([false, true])('sends nothing when the grant is withdrawn while the record of the send is stored, and records that nothing left, with the queue failing: %s', async (queueFails) => {
     reset();
     let person = holding(true);
-    const rig = await started({ policy: revealingPolicy(), person: () => person, onDurable: (event) => void (event.action === 'lookup.send' && (person = holding(false))) });
+    const rig = await started({ policy: revealingPolicy(), person: () => person, queuedFails: (event) => queueFails && event.action === 'request.withheld', onDurable: (event) => void (event.action === 'lookup.send' && (person = holding(false))) });
     const prepared = await prepare(rig);
     const response = await sendOf(rig, prepared.approvalToken, { mask: false });
     expect([response.statusCode, errorOf(response).details]).toEqual([409, { reason: 'lookup-changed' }]);
     expect(standin.requests).toEqual([]);
     expect(rig.durable.filter((event) => event.action.startsWith('lookup.')).map((event) => [event.action, event.result])).toEqual([['lookup.send', 'success'], ['lookup.outcome', 'failed']]);
-    expect(withheldIn(rig.queued)).toMatchObject([{ result: 'denied', sourceId: 'demo', resourceType: 'lookup-approval' }]);
+    expect(withheldIn(rig.queued)).toMatchObject(queueFails ? [] : [{ result: 'denied', sourceId: 'demo', resourceType: 'lookup-approval' }]);
   });
 
   it.each([

@@ -22,6 +22,11 @@ export function hasRevealPermit(principal: Principal): boolean {
   return permits.has(principal);
 }
 
+/** The source of the reveal this person holds, if they hold one. */
+export function revealedSourceOf(principal: Principal): string | undefined {
+  return permits.get(principal)?.sourceId;
+}
+
 export function isRevealPermitted(principal: Principal, sourceId: string, policyVersion: string): boolean {
   const permit = permits.get(principal);
   return permit?.sourceId === sourceId && permit.policyVersion === policyVersion;

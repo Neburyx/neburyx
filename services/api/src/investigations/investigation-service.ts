@@ -30,7 +30,7 @@ import { retentionOf } from '../mapping/retention.js';
 import { contentHashOf, defaultTitle, initialDraftDocuments } from './draft.js';
 import type { ListPosition } from '../db/investigations-repository.js';
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface OpenCall {
   readonly traceId: string;

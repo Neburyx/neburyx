@@ -176,7 +176,7 @@ describe('an answer whose reader loses their access while it is made', () => {
     return { app, events };
   }
 
-  const WITHHELD = { actorId: reader.id, actorRole: 'investigator', action: 'request.withheld', result: 'denied', resourceType: URL_OF_ROUTE };
+  const WITHHELD = { actorId: reader.id, actorRole: 'investigator', action: 'request.withheld', result: 'denied', sourceId: 'demo', resourceType: URL_OF_ROUTE };
 
   it.each([false, true])('is refused with one denied event, the same with the event writer failing: %s', async (auditFails) => {
     const { app, events } = await revealing({ auditFails });

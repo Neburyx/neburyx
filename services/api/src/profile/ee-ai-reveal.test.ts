@@ -46,6 +46,7 @@ async function started(first: Principal = HOLDER, agent = false, secondSource = 
   return { rig, person, events, hooks, sentToModel, reveals };
 }
 type Rig = Awaited<ReturnType<typeof started>>;
+const withheld = ({ events }: Rig): readonly AuditEvent[] => events.filter((event) => event.action === 'request.withheld');
 
 const turn = ({ rig }: Rig, over: Record<string, unknown> = {}, stream = false) => {
   rig.stub.script(ROUTE_TO_W1, DONE, ANSWER);
@@ -100,6 +101,7 @@ describe.each([
     expect(answer.statusCode, answer.body).toBe(403);
     expect(answer.body).not.toContain(VALUE);
     expect(answer.body).not.toContain(ANSWER_TEXT);
+    expect(withheld(held)).toEqual([expect.objectContaining({ result: 'denied', sourceId: 'demo' })]);
     await held.rig.stop();
   });
 });
@@ -114,6 +116,7 @@ describe('a streamed assistant turn under a reveal', () => {
     const answer = await turn(held, { mask: false }, true);
     const lines = answer.body.trim().split('\n').map((line) => JSON.parse(line) as { readonly event: string; readonly code?: string });
     expect(lines.at(-1)).toMatchObject({ event: 'error', code: 'ACCESS_DENIED' });
+    expect(withheld(held)).toEqual([expect.objectContaining({ result: 'denied', sourceId: 'demo' })]);
     expect(lines.filter((line) => line.event === 'answer')).toEqual([]);
     expect(lines.length).toBeGreaterThan(1);
     await held.rig.stop();

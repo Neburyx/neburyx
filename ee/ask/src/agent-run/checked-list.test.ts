@@ -189,6 +189,12 @@ describe('the event of a checked list that is read', () => {
     expect([...lost.delivered, ...masked.delivered]).toEqual([]);
   });
 
+  it('is one denied event for a refused list when the source check cannot answer, since access could not be confirmed', async () => {
+    const r = rig(storeWith(finishedRun()), { readable: 'unknown', resolution: 'not-available' });
+    await r.refusal();
+    expect(r.queued).toEqual([expect.objectContaining({ action: 'checked-list.read', result: 'denied', resourceRef: RUN })]);
+  });
+
   it('writes no denied event for a list of another person or an unknown run, with the source lost or not', async () => {
     const unknown = rig(storeWith(finishedRun()), { readable: false });
     await unknown.refusal(UNKNOWN);

@@ -1,4 +1,5 @@
 import { ExtensionRefusal, copyToNotesParamsSchema, copyToNotesRequestSchema, copyToNotesResponseSchema, type AuditEvent, type AuditSink, type CopyToNotesResponse, type ExtensionRequest, type ExtensionRoute, withheldByPolicy, sourceVersionNow } from '@neburyx/contracts';
+import { z } from 'zod';
 import { storeCopyAttempt } from './notes-delivery.js';
 import { NOTES_WORD_LIST_VERSION } from './notes-words.js';
 import { auditInvestigationOf } from './summarizer.js';
@@ -13,6 +14,9 @@ const LABEL = 'AI-drafted';
 
 /** What the application's refusals for an investigation or a draft that cannot be written come to for the person: they lost the right, so the draft must be generated again. */
 const LOST_RIGHT: ReadonlySet<string> = new Set(['NOT_FOUND', 'CONFLICT', 'ACCESS_DENIED']);
+
+/** The application's refusal of a write to a closed or archived investigation: a conflict with its state, not with the person's access. */
+const readOnlySchema = z.object({ details: z.object({ reason: z.literal('investigation-read-only') }) });
 
 function codeOf(error: unknown): string | undefined {
   const code: unknown = typeof error === 'object' && error !== null ? Object.getOwnPropertyDescriptor(error, 'code')?.value : undefined;
@@ -39,9 +43,10 @@ export function createCopyToNotesRoute(options: { readonly tokenKeys: () => Toke
       const { investigation, aiNotes } = request;
       if ((role !== 'administrator' && role !== 'investigator') || keys === undefined || investigation === undefined || aiNotes === undefined || !request.caseSummarizer.availability().available) throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
       const body = copyToNotesRequestSchema.parse(request.body);
-      const turnAway = async (): Promise<never> => {
-        const denied: AuditEvent = { actorId: request.principalId, actorRole: role, action: COPY_CLOSING_ACTION, result: 'denied', sourceId: investigation.sourceId, ...auditInvestigationOf(investigation.id), traceId: request.traceId };
-        await request.audit.record(denied).catch(() => request.audit.failed?.(denied));
+      const turnAway = async (result: 'denied' | 'refused' = 'denied'): Promise<never> => {
+        const refusalAudit = request.audit;
+        const turnedAway: AuditEvent = { actorId: request.principalId, actorRole: role, action: COPY_CLOSING_ACTION, result, sourceId: investigation.sourceId, ...auditInvestigationOf(investigation.id), traceId: request.traceId };
+        await refusalAudit.record(turnedAway).catch(() => refusalAudit.failed?.(turnedAway));
         throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
       };
       const policyVersion = await sourceVersionNow(request, investigation.sourceId);
@@ -81,8 +86,10 @@ export function createCopyToNotesRoute(options: { readonly tokenKeys: () => Toke
       } catch (error) {
         // a refusal of the capability for a lost right is `ACCESS_DENIED` here; a stale version and a list or entry over its bounds keep their own codes
         const code = codeOf(error);
-        if (code !== undefined && LOST_RIGHT.has(code)) return turnAway();
-        throw error;
+        if (code === undefined || !LOST_RIGHT.has(code)) throw error;
+        // what is not found is a grant lost under the copy, which the application has recorded, or an investigation that is gone, looked up by its owner: neither is written here
+        if (code === 'NOT_FOUND') throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
+        return turnAway(readOnlySchema.safeParse(error).success ? 'refused' : 'denied');
       }
       // the notes are stored and the attempt is on the durable writer: the outcome event is queued by the application, which counts and logs a failure of it, and the copy is answered
       await request.audit

@@ -110,8 +110,8 @@ export interface RigOptions {
   readonly events?: RunEvents | 'fails' | 'none';
   /** What the durable audit writer rejects with; absent, it takes every event. */
   readonly auditFailure?: Error;
-  /** Whether the person may still read the source; they may when absent. */
-  readonly readable?: boolean;
+  /** Whether the person may still read the source; they may when absent, and `unknown` is a check that cannot answer. */
+  readonly readable?: boolean | 'unknown';
   /** The queued audit writer rejects every event. */
   readonly queueFails?: boolean;
 }
@@ -161,7 +161,10 @@ export function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
     audit,
     principalRole: 'investigator',
     traceId: 'trace-1',
-    sourceReadable: async () => options.readable !== false,
+    sourceReadable: async () => {
+      if (options.readable === 'unknown') throw new Error('no decision');
+      return options.readable !== false;
+    },
   } as unknown as ExtensionRequest;
   const list = async (runId = RUN): Promise<AgentCheckedListResponse> => agentCheckedListResponseSchema.parse(await route.handler({ ...request, params: { id: investigationId, runId } } as ExtensionRequest));
   const refusal = async (runId = RUN): Promise<{ code: string; reason: string | undefined }> => {

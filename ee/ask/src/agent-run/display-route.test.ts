@@ -34,6 +34,24 @@ describe('showing a saved checked list to its saver', () => {
     expect(changed.queued).toEqual([]);
   });
 
+  it('writes one denied event when the unmasked list of a lost source is not shown to a person the policy masks', async () => {
+    const document = await savedDocument();
+    expect(document.bindings.mask).toBe(false);
+    const lost = showRig({ stored: { document, saverName: 'One' }, readable: false, policyMasks: true });
+    expect(((await lost.thrown()) as ExtensionRefusal).code).toBe('NOT_FOUND');
+    expect(lost.queued).toEqual([expect.objectContaining({ action: 'checked-list.read', result: 'denied', sourceId: SOURCE, resourceType: 'checked-list' })]);
+    const masked = showRig({ stored: { document, saverName: 'One' }, policyMasks: true });
+    expect(((await masked.thrown()) as ExtensionRefusal).code).toBe('NOT_FOUND');
+    expect(masked.queued).toEqual([]);
+  });
+
+  it('writes no denied event for a list that is still shown when the source check cannot answer', async () => {
+    const document = await savedDocument();
+    const rig = showRig({ stored: { document, saverName: 'One' }, readable: 'unknown', policyVersion: 'p2' });
+    expect(statesOf(await rig.show()).length).toBeGreaterThan(0);
+    expect(rig.queued).toEqual([]);
+  });
+
   it("OnlyTheSaverAndIdenticalNotFound: answers the saver's list, and one identical not found when they saved none or the investigation is lost", async () => {
     const document = await savedDocument();
     const rig = showRig({ stored: { document, saverName: 'One' } });
