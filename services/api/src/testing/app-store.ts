@@ -52,6 +52,7 @@ export interface MemoryNamedView {
   readonly version: number;
   readonly deletedAt?: string;
   readonly deletionNote?: string | null;
+  readonly access?: unknown;
 }
 
 /** The draft of one investigation as the double keeps it, with the counts a list shows for it when a write has stored them. */
@@ -227,7 +228,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const now = new Date(Date.UTC(2026, 10, 5, 12, 0, investigations.length)).toISOString();
       const row: InvestigationRow = { id: input.id, sourceId: input.sourceId, sourceIdentityHash: input.sourceIdentityHash, ownerId: input.ownerId, title: input.title, titleSource: 'generated', caseRef: input.caseRef, startingEntityType: input.startingEntityType, startingStableId: input.startingStableId, status: 'open', createdAt: now, lastEditedAt: now, closedAt: null, archivedAt: null, version: 1 };
       investigations.push(row);
-      drafts.push({ id: draft.id, version: 1, layout: draft.layout, queryContext: draft.queryContext, notes: null, mappingHash: draft.mappingHash, basedOnViewId: null, investigationId: input.id, contentHash: draft.contentHash, counts: { nodeCount: draft.nodeCount, edgeCount: draft.edgeCount, countsPolicyVersion: draft.countsPolicyVersion } });
+      drafts.push({ id: draft.id, version: 1, layout: draft.layout, queryContext: draft.queryContext, notes: null, mappingHash: draft.mappingHash, basedOnViewId: null, investigationId: input.id, contentHash: draft.contentHash, counts: { nodeCount: draft.nodeCount, edgeCount: draft.edgeCount, countsPolicyVersion: draft.countsPolicyVersion }, access: draft.access });
       return Promise.resolve({ row, created: true });
     },
     findReusableInvestigation: (query) => Promise.resolve(reusableOf(investigations, query)),
@@ -242,13 +243,16 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       if (readOnly !== undefined) return Promise.resolve({ outcome: 'read-only', status: readOnly });
       if (draft.version !== write.expectedVersion) return Promise.resolve({ outcome: 'conflict' });
       const contentHash = write.contentHashOf({ aiNotes: draft.aiNotes ?? null });
+      // every accepted write keeps its writer's access, one that changes nothing else too
+      const kept = { ...draft, access: write.access };
+      drafts[drafts.indexOf(draft)] = kept;
       if (contentHash === draft.contentHash && draft.mappingHash === write.mappingHash) return Promise.resolve({ outcome: 'unchanged', version: draft.version, save: { state: 'unsaved', savedAt: null } });
       if (contentHash === draft.contentHash) {
-        drafts[drafts.indexOf(draft)] = { ...draft, version: draft.version + 1, mappingHash: write.mappingHash };
+        drafts[drafts.indexOf(kept)] = { ...kept, version: draft.version + 1, mappingHash: write.mappingHash };
         return Promise.resolve({ outcome: 'saved', version: draft.version + 1, save: { state: 'unsaved', savedAt: null } });
       }
-      const saved = { ...draft, version: draft.version + 1, layout: write.layout, queryContext: write.queryContext, notes: write.notes, mappingHash: write.mappingHash, contentHash, counts: { nodeCount: write.nodeCount, edgeCount: write.edgeCount, countsPolicyVersion: write.countsPolicyVersion } };
-      drafts[drafts.indexOf(draft)] = saved;
+      const saved = { ...kept, version: draft.version + 1, layout: write.layout, queryContext: write.queryContext, notes: write.notes, mappingHash: write.mappingHash, contentHash, counts: { nodeCount: write.nodeCount, edgeCount: write.edgeCount, countsPolicyVersion: write.countsPolicyVersion } };
+      drafts[drafts.indexOf(kept)] = saved;
       investigations[investigations.indexOf(investigation)] = { ...investigation, lastEditedAt: new Date(Date.parse(investigation.lastEditedAt) + 1000).toISOString() };
       return Promise.resolve({ outcome: 'saved', version: saved.version, save: { state: 'unsaved', savedAt: null } });
     },
@@ -318,7 +322,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const queryContext = queryContextDocumentSchema.parse(draft.queryContext);
       const contentHash = save.contentHashOf({ layout, queryContext, aiNotes: draft.aiNotes ?? null });
       const createdAt = new Date(Date.UTC(2026, 10, 5, 13, 0, namedViews.length)).toISOString();
-      namedViews.push({ id: save.viewId, investigationId: save.investigationId, name: save.name, notes: save.notes, layout, queryContext, contentHash, mappingHash: draft.mappingHash, createdAt, version: 1 });
+      namedViews.push({ id: save.viewId, investigationId: save.investigationId, name: save.name, notes: save.notes, layout, queryContext, contentHash, mappingHash: draft.mappingHash, createdAt, version: 1, access: draft.access });
       drafts[drafts.indexOf(draft)] = { ...draft, version: draft.version + 1, notes: save.notes, basedOnViewId: save.viewId, contentHash };
       const changed = { ...investigation, lastEditedAt: new Date(Date.parse(investigation.lastEditedAt) + 1000).toISOString(), ...(save.title === undefined ? {} : { title: save.title.value, titleSource: 'typed' as const, version: investigation.version + 1 }) };
       investigations[investigations.indexOf(investigation)] = changed;
@@ -398,9 +402,9 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const frozen = readOnlyStatusOf(investigation.status);
       if (frozen !== undefined) return Promise.resolve({ outcome: 'read-only', status: frozen });
       if (draft.version !== restore.expectedDraftVersion) return Promise.resolve({ outcome: 'draft-conflict' });
-      drafts[drafts.indexOf(draft)] = { ...draft, version: draft.version + 1, layout: view.layout, queryContext: view.queryContext, notes: view.notes, basedOnViewId: view.id, contentHash: view.contentHash, mappingHash: view.mappingHash ?? draft.mappingHash };
+      drafts[drafts.indexOf(draft)] = { ...draft, version: draft.version + 1, layout: view.layout, queryContext: view.queryContext, notes: view.notes, basedOnViewId: view.id, contentHash: view.contentHash, mappingHash: view.mappingHash ?? draft.mappingHash, access: view.access };
       if (draft.contentHash !== view.contentHash) investigations[investigations.indexOf(investigation)] = { ...investigation, lastEditedAt: new Date(Date.parse(investigation.lastEditedAt) + 1000).toISOString() };
-      return Promise.resolve({ outcome: 'restored', savedAt: view.createdAt, mappingHash: view.mappingHash ?? draft.mappingHash, draft: { version: draft.version + 1, layout: view.layout, queryContext: view.queryContext, notes: view.notes, basedOnViewId: view.id } });
+      return Promise.resolve({ outcome: 'restored', savedAt: view.createdAt, mappingHash: view.mappingHash ?? draft.mappingHash, draft: { version: draft.version + 1, layout: view.layout, queryContext: view.queryContext, notes: view.notes, basedOnViewId: view.id, access: view.access } });
     },
     purgeExpiredInvestigations: async (beforeDelete) => {
       const expired = investigations.filter((row) => (deletedAt.get(row.id)?.purgeAfter ?? '9999') <= new Date(Date.UTC(2026, 10, 7, 12, 0, deletions)).toISOString());

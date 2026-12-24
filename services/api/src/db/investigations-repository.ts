@@ -1,5 +1,6 @@
 import { layoutDocumentSchema, queryContextDocumentSchema, storedAiNotesSchema, type AiNotesEntryInput, type AuditTransaction, type InvestigationSave, type LayoutDocument, type QueryContextDocument, commitTransaction } from '@neburyx/contracts';
 import type pg from 'pg';
+import type { SavedAccess } from '../identity/saved-access.js';
 import { readOnlyStatusOf, type ReadOnlyStatus } from '../investigations/read-only.js';
 import { WITHHELD_TITLE } from '../investigations/restricted-view.js';
 import { lockLiveInvestigation } from './locks.js';
@@ -35,6 +36,8 @@ export interface DraftRow {
   readonly notes: string | null;
   readonly mappingHash: string;
   readonly basedOnViewId: string | null;
+  /** The access the draft was last saved under, as stored: nothing for a person no sign-in resolved, and for a row from before it was kept. */
+  readonly access?: unknown;
 }
 
 export interface NewDraft {
@@ -46,6 +49,7 @@ export interface NewDraft {
   readonly nodeCount: number;
   readonly edgeCount: number;
   readonly countsPolicyVersion: string;
+  readonly access?: SavedAccess | undefined;
 }
 
 export interface NewInvestigation {
@@ -73,6 +77,8 @@ export interface DraftWrite {
   readonly edgeCount: number;
   /** The writer's version of the source, stored with the counts when the content changes. */
   readonly countsPolicyVersion: string;
+  /** The writer's access, kept by every accepted write, one that changes no content too. */
+  readonly access?: SavedAccess | undefined;
   readonly contentHashOf: (held: { readonly aiNotes: unknown }) => string;
 }
 
@@ -370,9 +376,9 @@ export async function createInvestigation(pool: pg.Pool, input: NewInvestigation
       [input.id, input.sourceId, input.sourceIdentityHash, input.ownerId, input.title, input.caseRef, input.startingEntityType, input.startingStableId],
     );
     await client.query(
-      `INSERT INTO saved_views (id, investigation_id, kind, layout, query_context, mapping_hash, content_hash, node_count, edge_count, counts_policy_version, created_by)
-       VALUES ($1, $2, 'draft', $3, $4, $5, $6, $7, $8, $9, $10)`,
-      [draft.id, input.id, JSON.stringify(draft.layout), JSON.stringify(draft.queryContext), draft.mappingHash, draft.contentHash, draft.nodeCount, draft.edgeCount, draft.countsPolicyVersion, input.ownerId],
+      `INSERT INTO saved_views (id, investigation_id, kind, layout, query_context, mapping_hash, content_hash, node_count, edge_count, counts_policy_version, created_by, saved_access)
+       VALUES ($1, $2, 'draft', $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [draft.id, input.id, JSON.stringify(draft.layout), JSON.stringify(draft.queryContext), draft.mappingHash, draft.contentHash, draft.nodeCount, draft.edgeCount, draft.countsPolicyVersion, input.ownerId, accessColumn(draft.access)],
     );
     await commitTransaction(client);
     const [row] = created.rows;
@@ -393,6 +399,7 @@ export function findReusableInvestigation(db: pg.Pool, query: ReusableQuery): Pr
 }
 
 interface StoredRecord extends InvestigationRecord {
+  readonly saved_access: unknown;
   readonly draft_id: string;
   readonly draft_version: number;
   readonly layout: unknown;
@@ -413,7 +420,7 @@ export function readDeletedInvestigation(db: pg.Pool, id: string, ownerId: strin
 
 async function readStoredRow(db: pg.Pool, state: 'i.deleted_at IS NULL' | 'i.deleted_at IS NOT NULL AND i.purge_after > now()', id: string, ownerId: string): Promise<StoredInvestigation | undefined> {
   const result = await db.query<StoredRecord>(
-    `SELECT ${QUALIFIED_COLUMNS}, v.id AS draft_id, v.version AS draft_version, v.layout, v.query_context, v.notes, v.mapping_hash, named.id AS based_on_view_id, CASE WHEN named.content_hash = v.content_hash THEN named.created_at END AS saved_at
+    `SELECT ${QUALIFIED_COLUMNS}, v.id AS draft_id, v.version AS draft_version, v.layout, v.query_context, v.notes, v.mapping_hash, v.saved_access, named.id AS based_on_view_id, CASE WHEN named.content_hash = v.content_hash THEN named.created_at END AS saved_at
      FROM investigations i JOIN saved_views v ON v.investigation_id = i.id AND v.kind = 'draft' AND v.created_by = i.owner_id
      LEFT JOIN saved_views named ON named.id = v.based_on_view_id AND named.kind = 'named' AND named.deleted_at IS NULL
      WHERE i.id = $1 AND i.owner_id = $2 AND ${state}`,
@@ -421,7 +428,7 @@ async function readStoredRow(db: pg.Pool, state: 'i.deleted_at IS NULL' | 'i.del
   );
   const [record] = result.rows;
   if (record === undefined) return undefined;
-  return { investigation: rowOf(record), draft: { id: record.draft_id, version: record.draft_version, layout: record.layout, queryContext: record.query_context, notes: record.notes, basedOnViewId: record.based_on_view_id, mappingHash: record.mapping_hash }, savedAt: record.saved_at === null ? null : record.saved_at.toISOString() };
+  return { investigation: rowOf(record), draft: { id: record.draft_id, version: record.draft_version, layout: record.layout, queryContext: record.query_context, notes: record.notes, basedOnViewId: record.based_on_view_id, mappingHash: record.mapping_hash, access: record.saved_access }, savedAt: record.saved_at === null ? null : record.saved_at.toISOString() };
 }
 
 export async function readInvestigationSourceId(db: pg.Pool, id: string, ownerId: string): Promise<string | undefined> {
@@ -445,6 +452,9 @@ const DRAFT_STATE = `SELECT i.status AS investigation_status, draft.id, draft.ve
      JOIN investigations i ON i.id = draft.investigation_id AND i.owner_id = draft.created_by
      LEFT JOIN saved_views named ON named.id = draft.based_on_view_id AND named.kind = 'named' AND named.deleted_at IS NULL
      WHERE i.id = $1 AND i.owner_id = $2 AND i.deleted_at IS NULL AND draft.kind = 'draft'`;
+
+/** The `saved_access` column of a write. */
+const accessColumn = (access: SavedAccess | undefined): string | null => (access === undefined ? null : JSON.stringify(access));
 
 const saveOf = (savedAt: Date | null): InvestigationSave => (savedAt === null ? { state: 'unsaved', savedAt: null } : { state: 'saved', savedAt: savedAt.toISOString() });
 
@@ -471,6 +481,7 @@ export async function saveDraft(pool: pg.Pool, write: DraftWrite): Promise<Draft
       return { outcome: 'conflict' };
     }
     const contentHash = write.contentHashOf({ aiNotes: held.ai_notes });
+    await client.query(`UPDATE saved_views SET saved_access = $2 WHERE id = $1`, [held.id, accessColumn(write.access)]);
     if (contentHash === held.content_hash) {
       if (held.mapping_hash === write.mappingHash) {
         await commitTransaction(client);

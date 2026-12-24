@@ -39,6 +39,7 @@ interface HeldDraft {
   readonly node_count: number;
   readonly edge_count: number;
   readonly counts_policy_version: string;
+  readonly saved_access: unknown;
 }
 
 interface InsertedView {
@@ -50,7 +51,7 @@ interface InsertedView {
   readonly display_name: string;
 }
 
-const LOCK_DRAFT = `SELECT i.status AS investigation_status, draft.id, draft.version, draft.layout, draft.query_context, draft.ai_notes, draft.mapping_hash, draft.node_count, draft.edge_count, draft.counts_policy_version
+const LOCK_DRAFT = `SELECT i.status AS investigation_status, draft.id, draft.version, draft.layout, draft.query_context, draft.ai_notes, draft.mapping_hash, draft.node_count, draft.edge_count, draft.counts_policy_version, draft.saved_access
      FROM saved_views draft
      JOIN investigations i ON i.id = draft.investigation_id AND i.owner_id = draft.created_by
      WHERE i.id = $1 AND i.owner_id = $2 AND i.deleted_at IS NULL AND draft.kind = 'draft'
@@ -100,7 +101,7 @@ export interface ViewRestore {
 
 /** The draft as the restore wrote it, read in the same transaction; `savedAt` is when the view was made, which the draft now equals. */
 export type ViewRestoreResult =
-  | { readonly outcome: 'restored'; readonly savedAt: string; readonly mappingHash: string; readonly draft: { readonly version: number; readonly layout: unknown; readonly queryContext: unknown; readonly notes: string | null; readonly basedOnViewId: string } }
+  | { readonly outcome: 'restored'; readonly savedAt: string; readonly mappingHash: string; readonly draft: { readonly version: number; readonly layout: unknown; readonly queryContext: unknown; readonly notes: string | null; readonly basedOnViewId: string; readonly access?: unknown } }
   | { readonly outcome: 'draft-conflict' }
   | { readonly outcome: 'read-only'; readonly status: ReadOnlyStatus }
   | { readonly outcome: 'not-found' };
@@ -177,11 +178,11 @@ export async function saveNamedView(pool: pg.Pool, save: ViewSave): Promise<View
     const contentHash = save.contentHashOf({ layout: layoutDocumentSchema.parse(held.layout), queryContext: queryContextDocumentSchema.parse(held.query_context), aiNotes: held.ai_notes });
     const inserted = await client.query<InsertedView>(
       `WITH inserted AS (
-         INSERT INTO saved_views (id, investigation_id, kind, name, notes, ai_notes, layout, query_context, mapping_hash, content_hash, node_count, edge_count, counts_policy_version, created_by)
-         VALUES ($1, $2, 'named', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+         INSERT INTO saved_views (id, investigation_id, kind, name, notes, ai_notes, layout, query_context, mapping_hash, content_hash, node_count, edge_count, counts_policy_version, created_by, saved_access)
+         VALUES ($1, $2, 'named', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          RETURNING id, name, notes, created_at, version, created_by)
        SELECT inserted.id, inserted.name, inserted.notes, inserted.created_at, inserted.version, u.display_name FROM inserted JOIN users u ON u.id = inserted.created_by`,
-      [save.viewId, save.investigationId, save.name, save.notes, held.ai_notes === null ? null : JSON.stringify(held.ai_notes), JSON.stringify(held.layout), JSON.stringify(held.query_context), held.mapping_hash, contentHash, held.node_count, held.edge_count, held.counts_policy_version, save.ownerId],
+      [save.viewId, save.investigationId, save.name, save.notes, held.ai_notes === null ? null : JSON.stringify(held.ai_notes), JSON.stringify(held.layout), JSON.stringify(held.query_context), held.mapping_hash, contentHash, held.node_count, held.edge_count, held.counts_policy_version, save.ownerId, held.saved_access === null ? null : JSON.stringify(held.saved_access)],
     );
     const [view] = inserted.rows;
     if (view === undefined) throw new Error('the view was not returned after it was written');
@@ -353,18 +354,18 @@ export async function restoreNamedView(pool: pg.Pool, restore: ViewRestore): Pro
       await client.query('ROLLBACK');
       return { outcome: 'draft-conflict' };
     }
-    const written = await client.query<{ version: number; layout: unknown; query_context: unknown; notes: string | null; mapping_hash: string }>(
+    const written = await client.query<{ version: number; layout: unknown; query_context: unknown; notes: string | null; mapping_hash: string; saved_access: unknown }>(
       `UPDATE saved_views AS draft SET layout = v.layout, query_context = v.query_context, notes = v.notes, ai_notes = v.ai_notes, mapping_hash = v.mapping_hash, node_count = v.node_count, edge_count = v.edge_count,
-         counts_policy_version = v.counts_policy_version, content_hash = v.content_hash, based_on_view_id = v.id, version = draft.version + 1, updated_at = now()
+         counts_policy_version = v.counts_policy_version, saved_access = v.saved_access, content_hash = v.content_hash, based_on_view_id = v.id, version = draft.version + 1, updated_at = now()
        FROM saved_views v WHERE draft.id = $1 AND v.id = $2 AND v.deleted_at IS NULL
-       RETURNING draft.version, draft.layout, draft.query_context, draft.notes, draft.mapping_hash`,
+       RETURNING draft.version, draft.layout, draft.query_context, draft.notes, draft.mapping_hash, draft.saved_access`,
       [held.id, from.id],
     );
     const [draftNow] = written.rows;
     if (draftNow === undefined) throw new Error('the draft was not returned after its restore');
     if (held.content_hash !== from.content_hash) await client.query(`UPDATE investigations SET last_edited_at = now() WHERE id = $1`, [restore.investigationId]);
     await commitTransaction(client);
-    return { outcome: 'restored', savedAt: from.created_at.toISOString(), mappingHash: draftNow.mapping_hash, draft: { version: draftNow.version, layout: draftNow.layout, queryContext: draftNow.query_context, notes: draftNow.notes, basedOnViewId: from.id } };
+    return { outcome: 'restored', savedAt: from.created_at.toISOString(), mappingHash: draftNow.mapping_hash, draft: { version: draftNow.version, layout: draftNow.layout, queryContext: draftNow.query_context, notes: draftNow.notes, basedOnViewId: from.id, access: draftNow.saved_access } };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;

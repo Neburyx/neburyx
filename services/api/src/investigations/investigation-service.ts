@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { AppError } from '../errors.js';
 import { markFields, type AccessMark } from '../identity/access-tag.js';
+import { narrowedSince } from '../identity/saved-access.js';
 import { decodeStored } from '../reference/stored-text.js';
 import { viewChanged } from '../gate/planned-from.js';
 import type { PlannedFrom } from '../gate/types.js';
@@ -208,7 +209,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       caseRef: request.caseRef ?? null,
       startingEntityType: request.entity.entityType,
       startingStableId: stored,
-      draft: { id: uuidv7(), layout: documents.layout, queryContext: documents.queryContext, mappingHash: source.configHash, contentHash: contentHashOf(documents), nodeCount: 1, edgeCount: 0, countsPolicyVersion },
+      draft: { id: uuidv7(), layout: documents.layout, queryContext: documents.queryContext, mappingHash: source.configHash, contentHash: contentHashOf(documents), nodeCount: 1, edgeCount: 0, countsPolicyVersion, access: held.mark?.record },
     });
     let basis: string | undefined;
     // a reused row has a draft of its own, which its reader reads before saving
@@ -317,6 +318,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     const unmapped = source === undefined ? undefined : unmappedItemsOf(source, answered.layout, answered.queryContext);
     const change = seen === 'withheld' ? undefined : mappingChange;
     const basis = mark === undefined ? undefined : deps.basis({ mark, investigationId: id, stored: whole, answered });
+    const accessChanged = sourceStateOf(deps.mapping, stored.investigation) === 'available' && narrowedSince(stored.draft.access, mark?.record);
     return (row) =>
       investigationResponseSchema.parse({
         investigation: shown(deps.mapping, deps.references, row, restricted, seen),
@@ -325,6 +327,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         ...(unmapped === undefined ? {} : { unmapped }),
         ...(change === undefined ? {} : { mappingChange: change }),
         ...(basis === undefined ? {} : { basis }),
+        ...(accessChanged ? { accessChanged } : {}),
       });
   }
 
@@ -521,6 +524,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         nodeCount: documents.queryContext.loaded.nodes.length,
         edgeCount: documents.queryContext.loaded.edges.length,
         countsPolicyVersion: await countsVersionOf(principal, sourceId),
+        access: mark?.record,
         contentHashOf: ({ aiNotes }) => contentHashOf(documents, draft.notes, aiNotes),
       });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');

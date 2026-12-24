@@ -5,6 +5,7 @@ import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
 import type { ViewDocuments, ViewStore } from '../db/views-repository.js';
 import { AppError } from '../errors.js';
 import { markFields } from '../identity/access-tag.js';
+import { narrowedSince } from '../identity/saved-access.js';
 import { uuidv7 } from '../identity/uuid.js';
 import type { Principal } from '../seams/seams.js';
 import type { MappingModel } from '../mapping/model.js';
@@ -179,7 +180,8 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
         stored.mark === undefined
           ? undefined
           : deps.basis({ mark: stored.mark, investigationId: id, stored: { layout: layoutDocumentSchema.parse(result.draft.layout), queryContext: queryContextDocumentSchema.parse(result.draft.queryContext) }, answered: { layout, queryContext: answeredContext } });
-      return { ...markFields(stored.mark), ...(basis === undefined ? {} : { basis }), draft: { version: result.draft.version, layout, queryContext: answeredContext, notes: result.draft.notes, basedOnViewId: result.draft.basedOnViewId }, save: { state: 'saved', savedAt: result.savedAt }, ...(mappingChange === undefined ? {} : { mappingChange }) };
+      const accessChanged = narrowedSince(result.draft.access, stored.mark?.record);
+      return { ...markFields(stored.mark), ...(basis === undefined ? {} : { basis }), ...(accessChanged ? { accessChanged } : {}), draft: { version: result.draft.version, layout, queryContext: answeredContext, notes: result.draft.notes, basedOnViewId: result.draft.basedOnViewId }, save: { state: 'saved', savedAt: result.savedAt }, ...(mappingChange === undefined ? {} : { mappingChange }) };
     },
   };
 }

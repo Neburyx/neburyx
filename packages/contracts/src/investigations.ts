@@ -293,8 +293,9 @@ export const mappingChangeSchema = z.strictObject({ droppedFilters: z.array(drop
 /**
  * `unmapped` is present whenever the source is as it was; `mappingChange` only when the mapping changed since the draft was written; `save` is whether the draft equals a named view, with the time of that view;
  * `savedCheckedList` is whether the caller has a saved checked list of the investigation, present only where the build can tell and the caller may use AI features, and never more than that.
+ * `accessChanged` says that the person is shown less of the source than when the draft was saved, and nothing of what.
  */
-export const investigationResponseSchema = z.strictObject({ investigation: investigationSchema, draft: draftSchema, save: investigationSaveSchema, unmapped: unmappedItemsSchema.optional(), mappingChange: mappingChangeSchema.optional(), savedCheckedList: z.boolean().optional(), ...answeredUnder });
+export const investigationResponseSchema = z.strictObject({ investigation: investigationSchema, draft: draftSchema, save: investigationSaveSchema, unmapped: unmappedItemsSchema.optional(), mappingChange: mappingChangeSchema.optional(), savedCheckedList: z.boolean().optional(), ...answeredUnder, accessChanged: z.literal(true).optional() });
 
 export type Investigation = z.infer<typeof investigationSchema>;
 export type OpenInvestigationRequest = z.infer<typeof openInvestigationRequestSchema>;

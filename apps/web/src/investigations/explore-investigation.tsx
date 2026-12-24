@@ -19,6 +19,7 @@ import { useOpenInvestigation } from './use-open-investigation.js';
 import { SOME_ITEMS_UNAVAILABLE } from '../draft/copy.js';
 import { restoreNoticeOf } from '../views/restore-notice.js';
 import { DraftAnnouncer, DraftConflictBanner, DraftStatusLine } from '../draft/draft-status.js';
+import { AccessChangedBanner } from '../draft/access-banner.js';
 import { MappingChangeBanner } from '../draft/mapping-banner.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
 import { ReadOnlyBannerSync } from '../lifecycle/read-only-banner.js';
@@ -117,8 +118,9 @@ export function ExploreInvestigation({ client }: { readonly client: ApiClient })
     <DraftAnnouncer sync={sync} />
     <TableCsvAnnouncer />
     <DraftConflictBanner sync={sync} />
-    {/* the order matters: both use the one standing-banner slot, and the read-only sync clears it before the mapping banner sets it again on a reopen */}
+    {/* the order matters: both use the one standing-banner slot, and the read-only sync clears it before the access or the mapping banner sets it again on a reopen */}
     <ReadOnlyBannerSync client={client} />
+    <AccessChangedBanner />
     <MappingChangeBanner />
     </>
   );

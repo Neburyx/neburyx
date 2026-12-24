@@ -12,6 +12,7 @@ import {
 import { WorkspaceDeleteDialog } from './investigation-menu.js';
 import { changeStatus, statusChangeBusy } from './status-flow.js';
 import { unsavedChangesOf } from '../draft/draft-sync.js';
+import { useAccessNotice } from '../draft/access-banner.js';
 
 /** The banner of a closed or archived investigation; it names changes made in this tab that were not saved, as the pill does, so that they are told without its tip when a narrow header cuts its note. */
 function standingBannerOf(status: Exclude<InvestigationStatus, 'open'>, reopen: BannerState['actions'], unsavedChanges: boolean): BannerState {
@@ -52,6 +53,7 @@ export function ReadOnlyBannerSync({ client, viewOnlyWorkspace = false }: { read
   const canDelete = useStoreSelector(state.investigation, (held) => held.record?.canDelete !== false);
   const notSaved = useStoreSelector(state.investigation, (held) => held.record?.writeRefused === true);
   const unsavedChanges = useStoreSelector(unsavedChangesOf(state), (value) => value);
+  const accessNotice = useAccessNotice();
   const busy = useStoreSelector(statusChangeBusy(state), (value) => value);
   const [deleting, setDeleting] = useState(false);
   const previous = useRef<string | undefined>(undefined);
@@ -66,7 +68,8 @@ export function ReadOnlyBannerSync({ client, viewOnlyWorkspace = false }: { read
   const holds = useRef(false);
   useEffect(() => {
     const changed = sourceState !== undefined && sourceState !== 'available' ? sourceState : undefined;
-    const cause = changed ?? (viewOnly ? 'view-only' : status === undefined || status === 'open' ? undefined : status);
+    // for a person who can save nothing, what their access no longer shows is said before that they can only view
+    const cause = changed ?? (viewOnly ? (accessNotice ? undefined : 'view-only') : status === undefined || status === 'open' ? undefined : status);
     if (cause === undefined) {
       if (holds.current) banner.setStanding(undefined);
       holds.current = false;
@@ -86,7 +89,7 @@ export function ReadOnlyBannerSync({ client, viewOnlyWorkspace = false }: { read
     }
     const reopen = [{ id: 'reopen', label: REOPEN, disabled: busy, primary: true, run: () => void changeStatus({ client, state, banner }, 'open') }];
     banner.setStanding({ ...standingBannerOf(cause as Exclude<InvestigationStatus, 'open'>, reopen, unsavedChanges), ...(announce ? { announce: true } : {}) });
-  }, [banner, canDelete, client, state, status, sourceState, viewOnly, busy, notSaved, unsavedChanges]);
+  }, [banner, canDelete, client, state, status, sourceState, viewOnly, busy, notSaved, unsavedChanges, accessNotice]);
   useEffect(() => () => { if (holds.current) banner.setStanding(undefined); }, [banner]);
   return deleting && isSourceChanged(sourceState) ? <WorkspaceDeleteDialog client={client} onClose={() => { refocus.current = true; setDeleting(false); }} /> : null;
 }

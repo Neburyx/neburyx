@@ -3,6 +3,7 @@ import { COMMUNITY_POLICY_VERSION, type PolicyDecision } from '@neburyx/contract
 import type { SourceModel } from '../mapping/model.js';
 import { restrictionKeyOf, restrictionOf } from '../mapping/narrow.js';
 import { identityHashOf } from '../registry/identity-hash.js';
+import { savedAccessOf, type SavedAccess } from './saved-access.js';
 
 /** What a signed-in person may see of one source, as the browser is told it: a text to compare, and whether what was read under it may be kept. */
 export interface AccessMark {
@@ -11,6 +12,8 @@ export interface AccessMark {
   readonly reusable: boolean;
   /** What of the decision bears on the source itself, so a change of the grants on other sources leaves it: an input to a draft's basis, never sent. */
   readonly onSource: string;
+  /** What a draft saved under this decision keeps, so that a later open can tell that less is shown: never sent. */
+  readonly record: SavedAccess;
 }
 
 export interface AccessTags {
@@ -33,7 +36,7 @@ export function createAccessTags(key: Buffer): AccessTags {
       const restriction = restrictionOf(decision);
       const onSource = [personId, decision.maskSensitive, decision.mayReveal === true, restrictionKeyOf(restriction), source === undefined ? null : [identityHashOf(source), source.configHash]];
       const access = createHmac('sha256', key).update(JSON.stringify([decision.policyVersion, ...onSource])).digest('base64url');
-      return { access, reusable: restriction === undefined, onSource: JSON.stringify(onSource) };
+      return { access, reusable: restriction === undefined, onSource: JSON.stringify(onSource), record: savedAccessOf(decision) };
     },
   };
 }

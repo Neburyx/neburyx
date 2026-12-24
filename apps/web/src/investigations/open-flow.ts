@@ -13,6 +13,7 @@ import { draftSyncOf } from '../draft/draft-sync.js';
 import { carriedOf, type CarriedContext, type KeptItems } from '../draft/draft-document.js';
 import { isOpeningDraft, readDraftItems } from '../draft/restore.js';
 import { isUnmappedStart, notReadEdge, notReadNode } from '../draft/unmapped.js';
+import { accessNoticesOf } from '../draft/access-notice.js';
 import { mappingNoticesOf } from '../draft/mapping-notice.js';
 import { savedListPresenceOf } from './saved-list-presence.js';
 import { dropOutsideReads } from './outside-reads.js';
@@ -88,6 +89,7 @@ function adoptDraft(state: ClientState, sync: ReturnType<typeof draftSyncOf>, re
   const { investigation, draft, unmapped, mappingChange } = read;
   const canChange = investigation.status === 'open' && !viewOnly;
   const rehash = mappingChange !== undefined && canChange;
+  accessNoticesOf(state).set(read.accessChanged === true ? investigation.id : undefined);
   mappingNoticesOf(state).set(mappingChange === undefined ? undefined : { investigationId: investigation.id, droppedFilters: mappingChange.droppedFilters, hasUnmapped: (unmapped?.nodes.length ?? 0) + (unmapped?.edges.length ?? 0) > 0, canChange, ...(rehash ? { onShown: () => sync.releaseRehash(investigation.id) } : {}) });
   const basis = read.basis === undefined ? {} : { basis: read.basis };
   sync.adopt(investigation.id, { version: draft.version, basedOnViewId: draft.basedOnViewId, ...basis, ...held, writable: true, ...(rehash ? { rehash: true } : {}) });

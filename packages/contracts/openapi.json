@@ -42636,6 +42636,10 @@
           "basis": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "accessChanged": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -46245,6 +46249,10 @@
           "basis": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "accessChanged": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [

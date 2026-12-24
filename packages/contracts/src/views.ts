@@ -112,6 +112,8 @@ export const restoreViewResponseSchema = z.strictObject({
   reusable: z.boolean().optional(),
   /** For a signed-in person: what the next save of the restored draft sends back. */
   basis: draftBasisSchema.optional(),
+  /** Present where the person is shown less of the source than when the view was saved; it says nothing of what. */
+  accessChanged: z.literal(true).optional(),
 });
 
 export type RestoreViewResponse = z.infer<typeof restoreViewResponseSchema>;
