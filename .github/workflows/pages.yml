@@ -1,7 +1,7 @@
 name: Pages
 
-# Publishes the documentation website (docs/, built with MkDocs from docs-site/) at https://neburyx.github.io/neburyx/.
-# Needs Settings > Pages > Source set to "GitHub Actions" once. See docs/contributing-docs.md.
+# Publishes the documentation website (docs/, built with MkDocs from docs-site/) at https://neburyx.github.io/neburyx/docs/.
+# It is copied into neburyx/docs/ of Neburyx/neburyx.github.io when the variable DOCS_PUBLISH is "on". See docs/contributing-docs.md.
 
 on:
   push:
@@ -26,9 +26,6 @@ jobs:
   build:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
-    permissions:
-      contents: read
-      pages: read
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -36,7 +33,6 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.12'
-      - uses: actions/configure-pages@v6.0.0
       # The tools are pinned with their checksums in docs-site/requirements.txt; nothing of the product is installed.
       - name: Install the site tools
         run: |
@@ -46,24 +42,14 @@ jobs:
         run: '"$RUNNER_TEMP/docs-venv/bin/python" -m unittest discover -s docs-site/tests -v'
       - name: Build the site (strict, so a broken link, anchor or page fails the build)
         run: '"$RUNNER_TEMP/docs-venv/bin/mkdocs" build --strict -f docs-site/mkdocs.yml'
-      # only the main branch produces an artifact; the deploy job below also refuses any other ref
-      - uses: actions/upload-pages-artifact@v5.0.1
-        if: github.ref == 'refs/heads/main'
-        with:
-          path: docs-site/build
-
-  deploy:
-    needs: build
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v5.0.1
+      # GitHub Pages of this repository stays off; the website repository serves the pages.
+      - name: Publish
+        if: vars.DOCS_PUBLISH == 'on' && github.ref == 'refs/heads/main'
+        env:
+          DOCS_KEY: ${{ secrets.DOCS_KEY }}
+        run: |
+          install -m 600 /dev/null "$RUNNER_TEMP/key"
+          printf '%s\n' "$DOCS_KEY" > "$RUNNER_TEMP/key"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          docs-site/publish.sh git@github.com:Neburyx/neburyx.github.io.git
+          rm -f "$RUNNER_TEMP/key"
