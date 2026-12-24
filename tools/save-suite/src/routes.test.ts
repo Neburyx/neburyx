@@ -32,6 +32,7 @@ const DRIVEN: Readonly<Record<string, { readonly file: string; readonly calls: R
 
 /** The routes of those families this suite does not drive, with the reason. */
 const EXEMPT: Readonly<Record<string, string>> = {
+  'GET /v1/investigations/:id/oversight': 'an Administrator reads another person\'s investigation: it saves nothing and changes nothing stored; the API tests of the route and the browser spec of oversight cover it',
   'GET /v1/exports/:id': 'the web client never reads an export row by itself, only creates and downloads; the API tests of exports cover it',
   'GET /v1/evidence-packs/:id': 'the web client does not open a stored pack yet; the API tests of the route cover it',
   'GET /v1/evidence-packs/:id/download': 'the web client does not download a pack yet; the API tests of the route cover it',
