@@ -46,6 +46,7 @@ export const WIDTH_DEPENDENT: readonly string[] = [
   'identity-password.spec.ts',
   'identity-recovery.spec.ts',
   'identity-investigations.spec.ts',
+  'identity-oversight.spec.ts',
   'inspector.spec.ts',
   'layouts.spec.ts',
   'page-shell.spec.ts',

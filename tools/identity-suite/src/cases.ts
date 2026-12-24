@@ -78,4 +78,7 @@ export const SCREENS: readonly string[] = [
   'The Investigations list of a signed-in person',
   'The Investigations list of a signed-in person with no investigation',
   'The Investigations list after a person’s last grant was removed',
+  'The Investigations list of everyone, in oversight',
+  'Another person’s investigation open read-only in oversight',
+  'The refusal of an oversight open whose source is no longer granted',
 ];
