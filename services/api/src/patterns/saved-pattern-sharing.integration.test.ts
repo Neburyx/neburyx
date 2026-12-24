@@ -251,7 +251,6 @@ describe('copying in Postgres', () => {
       audit: context.audit,
       history: { record: () => Promise.resolve() },
       cursors: createCursorCodec({ key: Buffer.alloc(32, 3), clock: Date.now }),
-      policy: communitySeams().policy,
     });
     await expect(service.copy({ traceId: 't', principal: context.b, id: original.id })).rejects.toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'pattern-personal-condition', property: 'maker.tier' } });
     expect(await rows(context.seeded.database.ownerUrl, `SELECT count(*)::int AS n FROM saved_patterns WHERE owner_id = $1`, [context.b.id])).toEqual([{ n: 0 }]);

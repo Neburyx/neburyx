@@ -10,7 +10,7 @@ import type { StoredReferences } from '../investigations/stored-references.js';
 import type { SourceView } from '../gate/source-view.js';
 import type { MappingModel, PresetModel, SourceModel } from '../mapping/model.js';
 import { FULL_MASK } from '../gate/redact/mask.js';
-import { masksByPolicy, type PolicyProvider, type Principal } from '../seams/seams.js';
+import type { Principal } from '../seams/seams.js';
 import { validatePattern } from './validate.js';
 import { availabilityOf } from './availability.js';
 import { presetTemplateOf } from './preset-template.js';
@@ -170,7 +170,7 @@ function withoutPersonalValues<Row extends PatternRow>(row: Row, source: SourceM
   return { ...row, definition: { ...parsed.data, steps } };
 }
 
-export function createSavedPatternService(deps: { readonly store: PatternStore; readonly mapping: MappingModel; readonly access: SourceAccess; readonly references: StoredReferences; readonly audit: AuditSink; readonly history: PatternHistory; readonly cursors: CursorCodec; readonly policy: PolicyProvider }): SavedPatternService {
+export function createSavedPatternService(deps: { readonly store: PatternStore; readonly mapping: MappingModel; readonly access: SourceAccess; readonly references: StoredReferences; readonly audit: AuditSink; readonly history: PatternHistory; readonly cursors: CursorCodec }): SavedPatternService {
   /** The held starting entity as it is stored: of the type the pattern starts at, a type the mapping names, and a keyed type's id only as a token of this deployment. */
   function storedAnchor(source: SourceModel, startType: string, anchor: { readonly entityType: string; readonly stableId: string }): { readonly entityType: string; readonly stableId: string } {
     if (anchor.entityType !== startType || !source.entities.some((entity) => entity.type === anchor.entityType)) throw new AppError('INVALID_REQUEST');
@@ -288,7 +288,7 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
       const row = await deps.store.readRunnablePattern(id, principal.id);
       if (row === undefined) throw new AppError('NOT_FOUND');
-      const { view } = await deps.access.requireView({ traceId, principal, sourceId: row.sourceId, auditAction: PATTERN_CHANGE_AUDIT_ACTION });
+      const { view, masksValues } = await deps.access.requireView({ traceId, principal, sourceId: row.sourceId, auditAction: PATTERN_CHANGE_AUDIT_ACTION });
       const { source } = view;
       // a withheld pattern can only be deleted, and only by its creator
       if (isWithheld(row, view)) throw new AppError('NOT_FOUND');
@@ -297,8 +297,8 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       // the version is looked at before what the request holds, as for an investigation
       if (row.version !== request.expectedVersion) throw new AppError('CONFLICT');
       const changes = changeOf(row, source, request);
-      // asked before the write: a policy that cannot answer must leave the pattern as it was
-      const masked = await masksByPolicy(deps.policy, principal);
+      // no reveal is granted on this request, so this is the mask of the decision above
+      const masked = masksValues(false);
       const result = await deps.store.changePattern({ id, ownerId: principal.id, expectedVersion: request.expectedVersion, ...changes }, { principal, traceId, audit: deps.audit, history: deps.history });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
@@ -319,14 +319,14 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
     async list({ traceId, principal, sourceId, limit, cursor }) {
       if (limit !== undefined && limit < 1) throw new AppError('INVALID_REQUEST');
       if (limit !== undefined && limit > MAX_PATTERN_LIST_LIMIT) throw new AppError('QUERY_BUDGET_EXCEEDED', { maxPage: MAX_PATTERN_LIST_LIMIT });
-      const { policyVersion: allowedUnder, view } = await deps.access.requireView({ traceId, principal, sourceId, auditAction: PATTERN_LIST_AUDIT_ACTION });
+      const { policyVersion: allowedUnder, view, masksValues } = await deps.access.requireView({ traceId, principal, sourceId, auditAction: PATTERN_LIST_AUDIT_ACTION });
       const { source } = view;
       const binding = bindingOf(sourceId, principal, allowedUnder);
       const position = cursor === undefined ? undefined : positionSchema.safeParse(deps.cursors.verify(cursor, binding));
       if (position !== undefined && !position.success) throw new AppError('CURSOR_INVALIDATED');
       const page = limit ?? DEFAULT_PATTERN_LIST_LIMIT;
       const found = await pageOf(principal.id, sourceId, page, position?.data, view);
-      const masked = await masksByPolicy(deps.policy, principal);
+      const masked = masksValues(false);
       // availability is judged from what is stored, and only then are the values taken out of what is shown
       const shownOf = (row: ListedPatternRow): ListedPattern => (isWithheld(row, view) ? shownWithheldPattern(row, principal.id, view) : shownListedPattern(deps.references, answeredRow(masked ? withoutPersonalValues(row, source) : row, view), principal.id, availabilityOf(row, source)));
       return { items: found.rows.map(shownOf), nextCursor: found.next === undefined ? null : deps.cursors.mint(binding, { updatedKey: found.next.updatedKey, id: found.next.id }) };
@@ -335,7 +335,7 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
       const row = await deps.store.readRunnablePattern(id, principal.id);
       if (row === undefined) throw new AppError('NOT_FOUND');
-      const { view } = await deps.access.requireView({ traceId, principal, sourceId: row.sourceId, auditAction: PATTERN_COPY_AUDIT_ACTION });
+      const { view, masksValues } = await deps.access.requireView({ traceId, principal, sourceId: row.sourceId, auditAction: PATTERN_COPY_AUDIT_ACTION });
       if (isWithheld(row, view)) throw new AppError('NOT_FOUND');
       const { source } = view;
       // the original is judged again as it is copied: it may have changed since it was read
@@ -348,8 +348,7 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
         held = storedPersonalCondition(original, view.source);
         return held === undefined;
       };
-      // asked before the write: a policy that cannot answer must leave nothing copied
-      const masked = await masksByPolicy(deps.policy, principal);
+      const masked = masksValues(false);
       const result = await deps.store.copyPattern({ originalId: id, nameOf: copyNameOf, accept }, { principal, traceId, audit: deps.audit, history: deps.history });
       if (result.outcome === 'not-found' || withheld) throw new AppError('NOT_FOUND');
       if (result.outcome === 'refused') throw personalRefusal(held ?? {});
