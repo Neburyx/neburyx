@@ -205,6 +205,8 @@ export interface WithheldRows {
   readonly sourceIds: readonly string[];
   /** Where given, also every row that was not made on one of these sources as it is now. */
   readonly current?: readonly { readonly sourceId: string; readonly identityHash: string }[];
+  /** Entity types whose ID is personal data now. A generated title of one that holds the ID, stored while it was not, is shown as the type's `name`, so a search matches that in its place. */
+  readonly keyed?: readonly { readonly sourceId: string; readonly entityType: string; readonly name: string }[];
 }
 
 /** Where a page of the deleted list starts: after the row deleted at `editedKey` (microsecond text) with this `id`. */
@@ -738,18 +740,30 @@ async function listInvestigationSourceIds(db: pg.Pool | pg.PoolClient, ownerId: 
 const EDITED_KEY = `to_char(i.last_edited_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 /**
- * Whether the title a row shows, or its case reference, matches the pattern at `$pattern`: the plain title stands in place of a generated one that is withheld. Takes the four parameters of
- * `withheldParameters`, from position `first` on. The stored title is compared as it is, so that its trigram index still serves.
+ * Whether the title a row shows, or its case reference, matches the pattern at `$pattern`: the plain title stands in place of a generated one that is withheld, and the type's name in place of one that
+ * holds a keyed ID. Takes the seven parameters of `withheldParameters`, from position `first` on. The stored title is compared as it is, so that its trigram index still serves.
  */
 function textMatches(pattern: number, first: number): string {
-  const [sources, ids, hashes, plain] = [first, first + 1, first + 2, first + 3].map((position) => `$${position}`);
+  const [sources, ids, hashes, plain, keyedSources, keyedTypes, keyedNames] = [0, 1, 2, 3, 4, 5, 6].map((offset) => `$${first + offset}`);
   const withheld = `(i.title_source IS DISTINCT FROM 'typed' AND (i.source_id = ANY(${sources}::text[])
             OR (${ids}::text[] IS NOT NULL AND NOT EXISTS (SELECT 1 FROM unnest(${ids}::text[], ${hashes}::text[]) AS now(source_id, identity_hash)
                   WHERE now.source_id = i.source_id AND now.identity_hash = i.source_identity_hash))))`;
-  return `(i.title ILIKE $${pattern} AND NOT ${withheld}) OR (${withheld} AND ${plain}::text ILIKE $${pattern}) OR i.case_ref ILIKE $${pattern}`;
+  const keyed = `unnest(${keyedSources}::text[], ${keyedTypes}::text[], ${keyedNames}::text[]) AS keyed(source_id, entity_type, name) WHERE keyed.source_id = i.source_id AND keyed.entity_type = i.starting_entity_type`;
+  // a generated title is cut only at the limit, so one that ends in an ellipsis may hold the front of the ID
+  const holdsKeyed = `coalesce(i.title_source IS DISTINCT FROM 'typed' AND (strpos(i.title, i.starting_stable_id) > 0 OR right(i.title, 1) = '…') AND EXISTS (SELECT 1 FROM ${keyed}), false)`;
+  return `(i.title ILIKE $${pattern} AND NOT ${withheld} AND NOT ${holdsKeyed}) OR (${withheld} AND ${plain}::text ILIKE $${pattern})
+            OR (NOT ${withheld} AND ${holdsKeyed} AND EXISTS (SELECT 1 FROM ${keyed} AND keyed.name ILIKE $${pattern})) OR i.case_ref ILIKE $${pattern}`;
 }
 
-const withheldParameters = (withheld: WithheldRows | undefined) => [withheld?.sourceIds ?? [], withheld?.current?.map((each) => each.sourceId) ?? null, withheld?.current?.map((each) => each.identityHash) ?? null, WITHHELD_TITLE];
+const withheldParameters = (withheld: WithheldRows | undefined) => [
+  withheld?.sourceIds ?? [],
+  withheld?.current?.map((each) => each.sourceId) ?? null,
+  withheld?.current?.map((each) => each.identityHash) ?? null,
+  WITHHELD_TITLE,
+  withheld?.keyed?.map((each) => each.sourceId) ?? [],
+  withheld?.keyed?.map((each) => each.entityType) ?? [],
+  withheld?.keyed?.map((each) => each.name) ?? [],
+];
 
 const FILTER_WHERE = `($1::uuid IS NULL OR i.owner_id = $1) AND i.source_id = ANY($2::text[]) AND i.status = $3 AND i.deleted_at IS NULL
      AND ($4::text IS NULL OR i.source_id = $4)
@@ -774,9 +788,9 @@ async function listInvestigations(db: pg.Pool | pg.PoolClient, query: ListQuery)
      LEFT JOIN saved_views draft ON draft.investigation_id = i.id AND draft.kind = 'draft' AND draft.created_by = i.owner_id
      LEFT JOIN saved_views named ON named.id = draft.based_on_view_id AND named.kind = 'named' AND named.deleted_at IS NULL
      WHERE ${FILTER_WHERE}
-       AND ($10::text IS NULL OR (i.last_edited_at, i.id) < ($10::timestamptz, $11::uuid))
+       AND ($13::text IS NULL OR (i.last_edited_at, i.id) < ($13::timestamptz, $14::uuid))
      ORDER BY i.last_edited_at DESC, i.id DESC
-     LIMIT $12`,
+     LIMIT $15`,
     [...filterParameters(query), after?.editedKey ?? null, after?.id ?? null, query.limit],
   );
   return result.rows.map((record) => ({
@@ -861,9 +875,9 @@ async function listDeletedInvestigations(db: pg.Pool | pg.PoolClient, query: Del
      LEFT JOIN saved_views draft ON draft.investigation_id = i.id AND draft.kind = 'draft' AND draft.created_by = i.owner_id
      LEFT JOIN saved_views named ON named.id = draft.based_on_view_id AND named.kind = 'named' AND named.deleted_at IS NULL
      WHERE ${DELETED_WHERE}
-       AND ($9::text IS NULL OR (i.deleted_at, i.id) < ($9::timestamptz, $10::uuid))
+       AND ($12::text IS NULL OR (i.deleted_at, i.id) < ($12::timestamptz, $13::uuid))
      ORDER BY i.deleted_at DESC, i.id DESC
-     LIMIT $11`,
+     LIMIT $14`,
     [...deletedParameters(query), after?.editedKey ?? null, after?.id ?? null, query.limit],
   );
   return result.rows.map((record) => ({

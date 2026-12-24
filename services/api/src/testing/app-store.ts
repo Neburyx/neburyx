@@ -480,7 +480,9 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       // whether a row's title or case reference holds the text, the title being the one the row shows
       const holdsText = (row: InvestigationRow, fragment: string, withheld: WithheldRows | undefined): boolean => {
         const hidden = withheld !== undefined && (withheld.sourceIds.includes(row.sourceId) || (withheld.current?.some((each) => each.sourceId === row.sourceId && each.identityHash === row.sourceIdentityHash) === false));
-        const title = hidden && row.titleSource !== 'typed' ? WITHHELD_TITLE : row.title;
+        const keyed = withheld?.keyed?.find((each) => each.sourceId === row.sourceId && each.entityType === row.startingEntityType);
+        const holdsKeyed = keyed !== undefined && row.titleSource !== 'typed' && (row.title.includes(row.startingStableId ?? '') || row.title.endsWith('…'));
+        const title = hidden && row.titleSource !== 'typed' ? WITHHELD_TITLE : holdsKeyed ? keyed.name : row.title;
         return title.toLowerCase().includes(fragment) || (row.caseRef?.toLowerCase().includes(fragment) ?? false);
       };
       const ownedBy = (row: InvestigationRow, ownerId: string | null): boolean => ownerId === null || row.ownerId === ownerId;

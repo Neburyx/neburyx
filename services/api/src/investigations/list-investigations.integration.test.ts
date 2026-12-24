@@ -587,6 +587,34 @@ describe('paging, filters and counts of the list against Postgres', () => {
     await app.close();
   });
 
+  it('matches the name of the type, not the title, where a generated title holds an ID that is personal data now', async () => {
+    const { database, app, store, ownerId, add } = await running();
+    const older = await add('demo', at(1));
+    const typed = await add('demo', at(2));
+    const clear = await add('demo', at(3));
+    const cut = await add('demo', at(4));
+    const stored = (id: string, title: string, source: string) => rows(database.ownerUrl, `UPDATE investigations SET title = $2, title_source = $3, starting_entity_type = 'phone', starting_stable_id = '555-0100' WHERE id = $1`, [id, title, source]);
+    await stored(older, 'Call box 555-0100', 'generated');
+    await stored(typed, 'Call box 555-0100', 'typed');
+    await stored(clear, 'Call box spare', 'generated');
+    await stored(cut, 'Call box 555-01…', 'generated');
+    const keyed = [{ sourceId: 'demo', entityType: 'phone', name: 'Handle' }];
+    const found = (text: string, withheld: { sourceIds: readonly string[]; keyed?: typeof keyed }) =>
+      store.readLibrary(async (reader) => {
+        const filters = { ownerId, sourceIds: ['demo'], status: 'open' as const, sourceId: undefined, text, withheld };
+        const listed = await reader.listInvestigations({ ...filters, limit: 10, after: undefined });
+        expect(await reader.countMatching(filters)).toBe(listed.length);
+        return listed.map((row) => row.id);
+      });
+    expect(await found('555', { sourceIds: [] })).toEqual([cut, typed, older]);
+    expect(await found('555', { sourceIds: [], keyed })).toEqual([typed]);
+    expect(await found('call box', { sourceIds: [], keyed })).toEqual([clear, typed]);
+    expect(await found('handle', { sourceIds: [], keyed })).toEqual([cut, older]);
+    // a source that is withheld shows the plain title, and no type's name
+    expect(await found('handle', { sourceIds: ['demo'], keyed })).toEqual([]);
+    await app.close();
+  });
+
   it('can use the trigram indexes of the title and the case reference for a fragment of 3 or more characters over 5,000 rows, when the other indexes are not there to be chosen', async () => {
     const { database, app, ownerId } = await running();
     await rows(

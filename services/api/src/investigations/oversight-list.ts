@@ -4,7 +4,7 @@ import { recordDelivery } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
 import type { InvestigationStore, OwnedListedInvestigation } from '../db/investigations-repository.js';
-import type { MappingModel } from '../mapping/model.js';
+import { isKeyed, type MappingModel } from '../mapping/model.js';
 import { retentionOf } from '../mapping/retention.js';
 import { personDecisionOf, type AuditSink, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { LIST_SORT, listPositionSchema, shown, type InvestigationListCall } from './investigation-service.js';
@@ -49,6 +49,9 @@ interface OversightListDeps extends AdministratorCheck {
   readonly audit: AuditSink;
 }
 
+/** The types whose ID is personal data now, each with the name a row shows in place of a generated title that holds one. */
+const keyedTypesOf = (mapping: MappingModel) => mapping.sources.flatMap((source) => source.entities.filter(isKeyed).map((type) => ({ sourceId: source.id, entityType: type.type, name: type.display.name ?? type.label })));
+
 /** Every undeleted investigation on the sources an Administrator holds a grant for, whoever owns it. */
 export function createOversightList(deps: OversightListDeps): OversightList {
   function itemOf(row: OwnedListedInvestigation, principal: Principal, without: boolean): OversightListItem {
@@ -72,7 +75,8 @@ export function createOversightList(deps: OversightListDeps): OversightList {
     if (position !== undefined && !position.success) throw new AppError('CURSOR_INVALIDATED');
     const withheld = withheldOf(deps.mapping, principal, access);
     const page = await deps.store.readLibrary(async (reader): Promise<OversightListResponse> => {
-      const filters = { ownerId: null, sourceIds, status, sourceId, text, withheld: withheld.rows };
+      // another person's search must not find a value the row does not show
+      const filters = { ownerId: null, sourceIds, status, sourceId, text, withheld: { ...withheld.rows, keyed: keyedTypesOf(deps.mapping) } };
       const found = await reader.listInvestigations({ ...filters, limit: limit + 1, after: position?.data });
       const matching = await reader.countMatching(filters);
       const counts = await reader.countInvestigations({ ownerId: null, sourceIds });
