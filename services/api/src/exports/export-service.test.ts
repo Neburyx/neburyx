@@ -133,7 +133,7 @@ describe('the path of the events of an export', () => {
     expect(queued).toEqual([]);
     await expect(exports.create({ traceId: 't', principal: principalFixture, investigationId: id, request: { ...request, summaryToken: 'not-a-token' } })).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
     expect(direct).toEqual(['export.create:success']);
-    expect(queued).toEqual(['export.create:refused']);
+    expect(queued).toEqual(['export.create:denied']);
     await rig.stop();
   });
 });

@@ -139,7 +139,7 @@ export function createAgentRunDecisionRoute(options: AgentRunDecisionOptions): E
       const refuse = async (refusal: ContinuationRefusal): Promise<never> => {
         // the refusal is recorded before it is answered; when it cannot be, nothing is written to the run
         try {
-          await record(eventOf(request, row, RUN_DECISION_REFUSED_ACTION, 'denied', { phase: 'decision-refused', runId, cause: refusal }));
+          await record(eventOf(request, row, RUN_DECISION_REFUSED_ACTION, refusal === 'unavailable' ? 'refused' : 'denied', { phase: 'decision-refused', runId, cause: refusal }));
         } catch {
           throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
         }

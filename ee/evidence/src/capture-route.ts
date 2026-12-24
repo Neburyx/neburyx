@@ -9,10 +9,12 @@ import {
   evidencePackCaptureRequestSchema,
   evidencePackCreatedSchema,
   ExtensionRefusal,
+  type AuditEvent,
   type AuditSink,
   type EvidencePackCreated,
   type EvidencePackStore,
   type EvidenceUnavailableReason,
+  type ExtensionLogger,
   type ExtensionRequest,
   type ExtensionRoute,
 } from '@neburyx/contracts';
@@ -34,8 +36,30 @@ export interface CaptureDeps {
   readonly current: () => { readonly ready: true; readonly store: EvidencePackStore; readonly signer: PackSigner } | { readonly ready: false; readonly reason: Reason };
   /** The writer that takes an event in the transaction of the pack's record. */
   readonly audit: () => AuditSink | undefined;
+  /** Where the warning goes when the event of a refusal could not be queued. */
+  readonly logger?: () => ExtensionLogger | undefined;
   readonly clock?: () => Date;
   readonly newId?: () => string;
+}
+
+/** The event of a capture refused for the person's role, through the queue: the refusal releases nothing, so it is never withheld for its event. */
+async function recordRoleRefusal(request: ExtensionRequest, deps: CaptureDeps): Promise<void> {
+  const { investigation } = request;
+  const event: AuditEvent = {
+    actorId: request.principalId,
+    actorRole: request.principalRole,
+    action: CAPTURE_AUDIT_ACTION,
+    result: 'denied',
+    traceId: request.traceId,
+    ...(investigation === undefined ? {} : { sourceId: investigation.sourceId, resourceType: 'investigation', resourceRef: investigation.id }),
+    detail: { evidencePackAccess: { cause: 'role' } },
+  };
+  const refusalAudit = request.audit;
+  try {
+    await refusalAudit.record(event);
+  } catch {
+    deps.logger?.()?.warn({ event: 'evidence.pack.refusal_not_queued', traceId: request.traceId }, 'the event of a refused pack call could not be queued');
+  }
 }
 
 /** The bytes of a base64 text that is canonical, or undefined for text that is not (padding wrong, stray bits, a length no base64 text has). */
@@ -75,7 +99,11 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
         return investigation.sourceId;
       },
       recheck: async (request) => {
-        if ((request.principalRole !== 'administrator' && request.principalRole !== 'investigator') || !deps.current().ready || request.investigation === undefined || request.investigationReadable === undefined) return false;
+        if (request.principalRole !== 'administrator' && request.principalRole !== 'investigator') {
+          await recordRoleRefusal(request, deps);
+          return false;
+        }
+        if (!deps.current().ready || request.investigation === undefined || request.investigationReadable === undefined) return false;
         try {
           await request.investigationReadable(request.investigation.id, request.investigation.sourceId);
           return true;
@@ -86,7 +114,10 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
     },
     async handler(request): Promise<EvidencePackCreated> {
       const role = request.principalRole;
-      if (role !== 'administrator' && role !== 'investigator') throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
+      if (role !== 'administrator' && role !== 'investigator') {
+        await recordRoleRefusal(request, deps);
+        throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
+      }
       const held = deps.current();
       if (!held.ready) throw new ExtensionRefusal({ code: 'EVIDENCE_UNAVAILABLE', reason: held.reason });
       const { investigation, readCapture } = request;

@@ -52,8 +52,8 @@ const requests: readonly (readonly [string, (type: string) => Request])[] = [
   ['a source link of an entity', (type) => get(`/v1/source-links/${segment(sourceLinkSegmentOf({ form: 'entity', ref: { sourceId: 'demo', entityType: type, stableId: TOKEN } }))}`)],
 ];
 
-async function answerTo(request: Request) {
-  const started = await startSearchApp({ mapping, declaredTypesOf: DECLARED, policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: [HIDDEN] } }), respond: () => Promise.resolve({ status: 'rows', rows: [] }) });
+async function answerTo(request: Request, restriction: Parameters<typeof restrictingPolicy>[0] = { [LOCAL_IDENTITY.principal.id]: { entityTypes: [HIDDEN] } }) {
+  const started = await startSearchApp({ mapping, declaredTypesOf: DECLARED, policy: restrictingPolicy(restriction), respond: () => Promise.resolve({ status: 'rows', rows: [] }) });
   const response = await started.app.inject({ method: request.method, url: request.url, headers: { accept: 'application/json' }, ...(request.payload === undefined ? {} : { payload: request.payload }) });
   const { code, details } = errorResponseSchema.parse(response.json()).error;
   const answer = { status: response.statusCode, code, details, location: response.headers['location'], statements: started.executor.calls.map((call) => call.cypher), events: started.events.map((event) => [event.action, event.result]) };
@@ -66,5 +66,11 @@ describe('a person a type is hidden from asks for something of it', () => {
     const hidden = await answerTo(request(HIDDEN));
     expect(hidden).toEqual(await answerTo(request(UNDECLARED)));
     expect([hidden.status, hidden.statements, hidden.location]).toEqual([404, [], undefined]);
+    expect(hidden.events.map(([, result]) => result)).toEqual(['denied']);
+  });
+
+  it('records a type the source does not declare as before for a person nothing is hidden from', async () => {
+    const unrestricted = await answerTo(get(`/v1/entities/demo/${UNDECLARED}/v1`), {});
+    expect([unrestricted.status, unrestricted.events.map(([, result]) => result)]).toEqual([400, ['refused']]);
   });
 });

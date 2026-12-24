@@ -182,7 +182,7 @@ describe('the summary in a CSV export, the absence everywhere else, the audit an
     await rig.stop();
   });
 
-  it('audits an export with a summary with the run id and the counts, never a sentence, and a refused token as refused without it', async () => {
+  it('audits an export with a summary with the run id and the counts, never a sentence, and a refused token as denied without it', async () => {
     const { rig, id } = await rigOf();
     const token = tokenOf(id);
     await rig.create(id, { ...two, summaryToken: token });
@@ -190,7 +190,7 @@ describe('the summary in a CSV export, the absence everywhere else, the audit an
     const events = rig.events.filter((event) => event.action === 'export.create');
     expect(events).toEqual([
       expect.objectContaining({ result: 'success', detail: { export: { format: 'json', entities: 2, relationships: 0, maskedFields: 0, summary: { runId: RUN, kept: 2, dropped: 0 } } } }),
-      expect.objectContaining({ result: 'refused', detail: { export: { format: 'json', refusal: 'summary-refused' } } }),
+      expect.objectContaining({ result: 'denied', detail: { export: { format: 'json', refusal: 'summary-refused' } } }),
     ]);
     expect(JSON.stringify(rig.events)).not.toMatch(/Widget one|AI-drafted|summaryToken/u);
     await rig.stop();

@@ -55,6 +55,7 @@ describe('a decision on a waiting step refused (failure cases first)', () => {
         expect(answer, `${name} ${decision}`).toEqual({ code: 'CONTINUATION_UNAVAILABLE', reason: undefined, message: '' });
         expect(r.decide).not.toHaveBeenCalled();
         expect(refusedCauses(r.events)).toEqual([{ phase: 'decision-refused', runId: r.runId, cause: 'binding' }]);
+        expect(r.events.find((event) => event.action === RUN_DECISION_REFUSED_ACTION)?.result).toBe('denied');
         expect(r.events.map((event) => event.action).indexOf(RUN_DECISION_REFUSED_ACTION)).toBeLessThan(r.events.map((event) => event.action).indexOf(RUN_CLOSED_ACTION));
         await r.settled;
         expect(r.row()).toMatchObject({ state: 'cancelled', cause: 'access-lost' });
@@ -99,6 +100,7 @@ describe('a decision on a waiting step refused (failure cases first)', () => {
     }
     expect(r.decide).not.toHaveBeenCalled();
     expect(refusedCauses(r.events)[0]).toEqual({ phase: 'decision-refused', runId: r.runId, cause: 'access' });
+    expect(r.events.find((event) => event.action === RUN_DECISION_REFUSED_ACTION)?.result).toBe('denied');
     await r.settled;
     expect(r.row()).toMatchObject({ state: 'cancelled', cause: 'access-lost' });
     expect(r.patternCalls()).toEqual([]);

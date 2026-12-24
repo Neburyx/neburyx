@@ -89,8 +89,8 @@ async function started(setup: Setup = {}) {
   const read = routeUnderTest === 'download' ? download : summary;
   const refusals = async () => {
     // the event is queued before the answer is sent, so it is there once the answer is: the wait is for the queue to hand it to the sink
-    await vi.waitFor(() => expect(rig.events.some((event) => event.result === 'refused' && (event.action === 'evidence.pack.read' || event.action === 'evidence.pack.download'))).toBe(true));
-    return rig.events.filter((event) => event.result === 'refused' && (event.action === 'evidence.pack.read' || event.action === 'evidence.pack.download'));
+    await vi.waitFor(() => expect(rig.events.some((event) => event.result !== 'success' && (event.action === 'evidence.pack.read' || event.action === 'evidence.pack.download'))).toBe(true));
+    return rig.events.filter((event) => event.result !== 'success' && (event.action === 'evidence.pack.read' || event.action === 'evidence.pack.download'));
   };
   return { rig, store, packId, investigation, writer, successes, read, summary, download, reads, refusals, fileReads: () => fileReads };
 }
@@ -118,7 +118,7 @@ describe.each(['summary', 'download'] as const)('the %s route under the masking 
     const response = await read();
     expect(response.statusCode).toBe(403);
     expect(errorOf(response).details).toMatchObject({ reason: 'pack-access-changed' });
-    expect((await refusals())[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'unmasked-record' } } });
+    expect((await refusals())[0]).toMatchObject({ result: 'denied', detail: { evidencePackAccess: { cause: 'unmasked-record' } } });
     await rig.stop();
   });
 });
@@ -174,7 +174,7 @@ describe.each(['summary', 'download'] as const)('the refusals of the %s route, w
     expect(successes).toHaveLength(1);
     const events = await refusals();
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ result: 'refused', sourceId: 'demo', detail: { evidencePackAccess: { cause: 'grant' } } });
+    expect(events[0]).toMatchObject({ result: 'denied', sourceId: 'demo', detail: { evidencePackAccess: { cause: 'grant' } } });
     await rig.stop();
   });
 
@@ -186,7 +186,7 @@ describe.each(['summary', 'download'] as const)('the refusals of the %s route, w
     expect(response.statusCode).toBe(403);
     expect(errorOf(response).details).toEqual({ reason: 'pack-access-changed' });
     expect(fileReads()).toBe(0);
-    expect((await refusals())[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'role' } } });
+    expect((await refusals())[0]).toMatchObject({ result: 'denied', detail: { evidencePackAccess: { cause: 'role' } } });
     await rig.stop();
   });
 
@@ -201,7 +201,7 @@ describe.each(['summary', 'download'] as const)('the refusals of the %s route, w
     expect(errorOf(response)).toEqual({ ...errorOf(unknown), traceId: expect.any(String) });
     expect(fileReads()).toBe(0);
     expect(reads()).toBe(before);
-    expect((await refusals())[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'not-found' } } });
+    expect((await refusals())[0]).toMatchObject({ result: 'refused', detail: { evidencePackAccess: { cause: 'not-found' } } });
     expect(JSON.stringify(await refusals())).not.toContain(packId);
     await rig.stop();
   });
@@ -226,7 +226,7 @@ describe.each(['summary', 'download'] as const)('the refusals of the %s route, w
     const response = await read();
     expect(response.statusCode).toBe(404);
     expect(successes).toEqual([]);
-    expect((await refusals())[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'not-found' } } });
+    expect((await refusals())[0]).toMatchObject({ result: 'refused', detail: { evidencePackAccess: { cause: 'not-found' } } });
     await rig.stop();
   });
 
@@ -239,7 +239,7 @@ describe.each(['summary', 'download'] as const)('the refusals of the %s route, w
     expect(response.statusCode).toBe(403);
     expect(errorOf(response).details).toEqual({ reason: 'pack-access-changed' });
     expect(fileReads()).toBe(1);
-    expect((await refusals())[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'policy-version' } } });
+    expect((await refusals())[0]).toMatchObject({ result: 'denied', detail: { evidencePackAccess: { cause: 'policy-version' } } });
     await rig.stop();
   });
 
@@ -252,7 +252,7 @@ describe.each(['summary', 'download'] as const)('the refusals of the %s route, w
     expect(response.statusCode).toBe(403);
     expect(response.json()).toEqual({ error: { code: 'ACCESS_DENIED', message: 'The source of this pack has changed since it was made, so it cannot be downloaded. Make a new pack from the investigation.', retryable: false, traceId: expect.any(String), details: { reason: 'pack-source-changed' } } });
     expect(fileReads()).toBe(0);
-    expect((await refusals())[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'source-changed' } } });
+    expect((await refusals())[0]).toMatchObject({ result: 'denied', detail: { evidencePackAccess: { cause: 'source-changed' } } });
     await rig.stop();
   });
 
@@ -265,7 +265,7 @@ describe.each(['summary', 'download'] as const)('the refusals of the %s route, w
     expect(response.statusCode).toBe(403);
     expect(errorOf(response).details).toEqual({ reason: 'pack-access-changed' });
     expect(fileReads()).toBe(0);
-    expect((await refusals())[0]).toMatchObject({ detail: { evidencePackAccess: { cause } } });
+    expect((await refusals())[0]).toMatchObject({ result: 'denied', detail: { evidencePackAccess: { cause } } });
     await rig.stop();
   });
 
@@ -275,7 +275,7 @@ describe.each(['summary', 'download'] as const)('the refusals of the %s route, w
     expect(response.statusCode).toBe(500);
     expect(response.json()).toEqual({ error: { code: 'EVIDENCE_PACK_DAMAGED', message: 'This evidence pack no longer matches what was stored, so it was not returned.', retryable: false, traceId: expect.any(String) } });
     expect(successes).toEqual([]);
-    expect((await refusals())[0]).toMatchObject({ detail: { evidencePackAccess: { cause: 'integrity' } } });
+    expect((await refusals())[0]).toMatchObject({ result: 'refused', detail: { evidencePackAccess: { cause: 'integrity' } } });
     await rig.stop();
   });
 

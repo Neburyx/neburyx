@@ -81,7 +81,8 @@ async function openFor(request: ExtensionRequest, deps: PackRoutesDeps, action: 
       actorId: request.principalId,
       actorRole: request.principalRole,
       action,
-      result: 'refused',
+      // an unknown pack and a damaged one say nothing of the person's access
+      result: cause === 'not-found' || cause === 'integrity' ? 'refused' : 'denied',
       traceId: request.traceId,
       // an unknown pack and one that is not the caller's leave the same event: the cause, and nothing of any pack
       ...(record === undefined || cause === 'not-found' ? {} : { sourceId: record.sourceId, resourceType: 'investigation', resourceRef: record.investigationId }),

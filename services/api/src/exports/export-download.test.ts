@@ -147,13 +147,13 @@ describe('GET /v1/exports/{id}/download', () => {
       await rig.stop();
     });
 
-    it('audits the refusal once, as refused, with the format and the reason only', async () => {
+    it('audits the refusal once, as denied, with the format and the reason only', async () => {
       const rig = await startExportRig();
       const { record } = await ready(rig);
       rig.store.exports.rows.splice(0, 1, { ...firstRow(rig), sourceIdentityHash: 'another-database' });
       await rig.download(record.id);
       const downloads = rig.events.filter((event) => event.action === 'export.download');
-      expect(downloads).toEqual([expect.objectContaining({ result: 'refused', sourceId: 'demo', detail: { export: { format: 'json', refusal: 'export-source-changed' } } })]);
+      expect(downloads).toEqual([expect.objectContaining({ result: 'denied', sourceId: 'demo', detail: { export: { format: 'json', refusal: 'export-source-changed' } } })]);
       await rig.stop();
     });
 
@@ -191,13 +191,13 @@ describe('GET /v1/exports/{id}/download', () => {
     await rig.stop();
   });
 
-  it('audits a refusal for changed access as refused, with the format and the reason only', async () => {
+  it('audits a refusal for changed access as denied, with the format and the reason only', async () => {
     let denied = false;
     const rig = await startExportRig({ deny: () => denied });
     const { record } = await ready(rig);
     denied = true;
     await rig.download(record.id);
-    expect(rig.events.filter((event) => event.action === 'export.download')).toEqual([expect.objectContaining({ result: 'refused', detail: { export: { format: 'json', refusal: 'access-changed' } } })]);
+    expect(rig.events.filter((event) => event.action === 'export.download')).toEqual([expect.objectContaining({ result: 'denied', detail: { export: { format: 'json', refusal: 'access-changed' } } })]);
     await rig.stop();
   });
 

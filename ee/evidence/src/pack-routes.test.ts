@@ -82,7 +82,7 @@ describe.each(['investigationReadable', 'investigationIdentity', 'sourceReadable
       expect(invented).toEqual(real);
       expect(r.calls).toEqual([]);
       expect(r.queued).toHaveLength(2);
-      expect(r.queued[0]).toMatchObject({ result: 'refused', detail: { evidencePackAccess: { cause: 'access-unchecked' } } });
+      expect(r.queued[0]).toMatchObject({ result: 'denied', detail: { evidencePackAccess: { cause: 'access-unchecked' } } });
       expect(r.written).toEqual([]);
     }
   });
@@ -93,7 +93,7 @@ describe.each(['read', 'download'] as const)('the %s route when the policy versi
     const r = await rig();
     expect(await refusalOf(r[route].handler(r.request({ policyVersion: () => Promise.reject(new Error('no decision')) })))).toEqual({ code: 'ACCESS_DENIED', reason: 'pack-access-changed' });
     expect(r.calls).not.toContain('read');
-    expect(r.queued[0]).toMatchObject({ result: 'refused', detail: { evidencePackAccess: { cause: 'access-unchecked' } } });
+    expect(r.queued[0]).toMatchObject({ result: 'denied', detail: { evidencePackAccess: { cause: 'access-unchecked' } } });
   });
 });
 
@@ -123,7 +123,7 @@ describe.each(['read', 'download'] as const)('the %s route for a person the poli
     const r = await rig({ hooks: masks });
     expect(await refusalOf(r[route].handler(r.request()))).toEqual({ code: 'ACCESS_DENIED', reason: 'pack-access-changed' });
     expect(r.written).toEqual([]);
-    expect(r.queued[0]).toMatchObject({ result: 'refused', detail: { evidencePackAccess: { cause: 'unmasked-record' } } });
+    expect(r.queued[0]).toMatchObject({ result: 'denied', detail: { evidencePackAccess: { cause: 'unmasked-record' } } });
   });
 
   it('serves one that was captured masked', async () => {

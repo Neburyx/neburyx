@@ -1,4 +1,4 @@
-import { AppError, RequestCancelled, type ErrorReason } from '../errors.js';
+import { AppError, HiddenTypeRefusal, RequestCancelled, type ErrorReason } from '../errors.js';
 import type { AuditResult } from '../seams/seams.js';
 import type { ErrorCode } from '@neburyx/contracts';
 
@@ -12,7 +12,7 @@ const INDEX_REFUSALS: ReadonlySet<ErrorReason> = new Set<ErrorReason>(['index-un
 export function auditResultFor(failure: AppError | RequestCancelled | undefined): AuditResult {
   if (!failure) return 'success';
   if (failure instanceof RequestCancelled) return 'failed';
-  if (failure.code === 'ACCESS_DENIED') return 'denied';
+  if (failure.code === 'ACCESS_DENIED' || failure instanceof HiddenTypeRefusal) return 'denied';
   if (failure.code === 'SOURCE_UNAVAILABLE' && failure.reason !== undefined && INDEX_REFUSALS.has(failure.reason)) return 'refused';
   return REFUSED_CODES.has(failure.code) ? 'refused' : 'failed';
 }

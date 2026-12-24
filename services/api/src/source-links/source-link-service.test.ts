@@ -59,8 +59,8 @@ describe('the source link of a keyed type', () => {
   it('refuses the link of a type that is hidden from the person as one the view does not declare, and reads nothing', async () => {
     const token = makeToken(keys, { sourceId: 'demo', entityType: 'person' }, 'ID-1');
     const { result, events, reads } = await open(nodeWith(token, false), false, 'ID-1', ['person']);
-    await expect(result).rejects.toEqual(new AppError('NOT_FOUND'));
-    expect(events.map((event) => event.result)).toEqual(['refused']);
+    await expect(result).rejects.toMatchObject({ code: 'NOT_FOUND', details: undefined });
+    expect(events.map((event) => event.result)).toEqual(['denied']);
     expect(reads).toEqual([]);
   });
 

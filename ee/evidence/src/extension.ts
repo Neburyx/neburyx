@@ -46,6 +46,7 @@ export function createEvidenceExtension(): ProfileExtension {
           createCaptureRoute({
             current,
             audit: () => durableAudit,
+            logger: packRoutes.logger,
           }),
           createPackReadRoute(packRoutes),
           createPackDownloadRoute(packRoutes),

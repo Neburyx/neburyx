@@ -84,9 +84,9 @@ afterEach(() => {
 
 describe('a start that is refused', () => {
   it.each([
-    ['not-available', 'NOT_AVAILABLE', 'not-available'],
-    ['closed', 'INVESTIGATION_CLOSED', 'closed'],
-  ] as const)('answers %s with one stable code, keeps no row, reads nothing and queues only its own event', async (status, code, reason) => {
+    ['not-available', 'NOT_AVAILABLE', 'not-available', 'denied'],
+    ['closed', 'INVESTIGATION_CLOSED', 'closed', 'refused'],
+  ] as const)('answers %s with one stable code, keeps no row, reads nothing and queues only its own event', async (status, code, reason, result) => {
     const r = rig({ resolveScope: () => Promise.resolve({ status }) });
     const started = await createAgentRuns(r.deps).start(input(finishes));
     expect(started).toEqual({ ok: false, code });
@@ -94,7 +94,15 @@ describe('a start that is refused', () => {
     expect(r.durable).toEqual([]);
     expect(r.queued).toHaveLength(1);
     expect(r.queued[0]?.detail).toEqual({ run: { phase: 'refused', reason } });
+    expect(r.queued[0]?.result).toBe(result);
     expect(r.contexts).toEqual([]);
+  });
+
+  it('records a start from a pattern list that changed as refused, which says nothing of access', async () => {
+    const r = rig();
+    const started = await createAgentRuns(r.deps).start({ ...input(finishes), patternListVersion: 'another-list' });
+    expect(started).toEqual({ ok: false, code: 'NOT_AVAILABLE' });
+    expect(r.queued.map((event) => event.result)).toEqual(['refused']);
   });
 
   it('labels a step count with the weakest quality of the gate\'s coverage, and gives a count whose quality is unknown no number', async () => {

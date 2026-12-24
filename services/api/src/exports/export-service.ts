@@ -182,14 +182,14 @@ export function createExportService(deps: Deps): ExportService {
 
   /** The refusal of a file with values to a request that did not ask for them: audited as any refusal, and the export stays as it is. */
   async function refuseUnasked(call: { readonly traceId: string; readonly principal: Principal }, row: { readonly format: 'json' | 'csv' }, sourceId: string): Promise<never> {
-    await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_DOWNLOAD_AUDIT_ACTION, result: 'refused', sourceId, traceId: call.traceId, detail: { export: { format: row.format, refusal: 'access-changed' } } });
+    await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_DOWNLOAD_AUDIT_ACTION, result: 'denied', sourceId, traceId: call.traceId, detail: { export: { format: row.format, refusal: 'access-changed' } } });
     throw new AppError('ACCESS_DENIED', { reason: 'access-changed' });
   }
 
-  /** A refused download deletes the file, expires the export and is audited through the queue; the refusal stands whatever becomes of the event, since nothing is handed out either way. A person who may not export at all is `denied`, any other refusal `refused`. */
+  /** A refused download deletes the file, expires the export and is audited through the queue; the refusal stands whatever becomes of the event, since nothing is handed out either way. Every one of these is about the person's access or a source that changed under them, so it is `denied`. */
   async function refuseDownload(call: { readonly traceId: string; readonly principal: Principal }, row: ExportRow & { readonly storageKey: string; readonly format: 'json' | 'csv' }, sourceId: string, reason: 'access-changed' | 'export-source-changed' | 'export-not-allowed'): Promise<never> {
     await expire(row.id, row.storageKey);
-    await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_DOWNLOAD_AUDIT_ACTION, result: reason === 'export-not-allowed' ? 'denied' : 'refused', sourceId, traceId: call.traceId, detail: { export: { format: row.format, refusal: reason } } });
+    await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_DOWNLOAD_AUDIT_ACTION, result: 'denied', sourceId, traceId: call.traceId, detail: { export: { format: row.format, refusal: reason } } });
     throw new AppError('ACCESS_DENIED', { reason });
   }
 
@@ -313,7 +313,7 @@ export function createExportService(deps: Deps): ExportService {
           included = renderSummary({ ...call, request }, policyVersion, read);
         } catch (error) {
           // the refusal says nothing of which check failed
-          await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_CREATE_AUDIT_ACTION, result: 'refused', sourceId, traceId: call.traceId, detail: { export: { format, refusal: 'summary-refused' } } });
+          await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_CREATE_AUDIT_ACTION, result: error instanceof AppError && error.code === 'ACCESS_DENIED' ? 'denied' : 'refused', sourceId, traceId: call.traceId, detail: { export: { format, refusal: 'summary-refused' } } });
           throw error;
         }
       }

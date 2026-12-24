@@ -3,7 +3,7 @@ import { crc32 } from 'node:zlib';
 import { communityDecision, edgeRefSegmentOf, evidencePackCreatedSchema, EvidencePackError, type AuditEvent, type AuditSink, type AuditWriteOptions, type EvidencePackStore, type EvidenceUnavailableReason, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
 import { createCaptureRoute, EVIDENCE_PACK_CAPTURE_BODY_LIMIT, readPack, verifyPack } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { DERIVED_EDGE_SUPPORT_ID } from '../gate/templates/derived-edge-support.js';
 import type { PolicyProvider } from '../seams/seams.js';
 import { maskingPolicy } from '../testing/masking-policy.js';
@@ -98,6 +98,38 @@ describe('POST /v1/investigations/{id}/evidence-packs, the refusals', () => {
     const own = await viewer.rig.open();
     expect((await viewer.capture(own.id)).statusCode).toBe(403);
     await viewer.rig.stop();
+  });
+
+  it.each([[false], [true]])('answers a viewer as before and writes one denied event for each request, the same key included, also when that write fails (%s)', async (down) => {
+    let role: 'investigator' | 'viewer' = 'viewer';
+    const { rig, store, audits, capture } = await started({
+      rig: {
+        principal: () => ({ role }),
+        failAudit: (action) => down && action === 'evidence.pack.create',
+      },
+    });
+    role = 'investigator';
+    const investigation = await rig.open();
+    const captured = await capture(investigation.id, view, 'capture-key-demoted-0001-abc');
+    expect(captured.statusCode).toBe(201);
+    role = 'viewer';
+    const answers = [
+      await capture(investigation.id, view, 'capture-key-viewer-00001-abc'),
+      await capture(investigation.id, view, 'capture-key-viewer-00001-abc'),
+      await capture(investigation.id, view, 'capture-key-demoted-0001-abc'),
+    ];
+    for (const answer of answers) {
+      expect(answer.statusCode).toBe(403);
+      expect(errorOf(answer).code).toBe('ACCESS_DENIED');
+    }
+    expect((await store.list({ limit: 10 })).packs).toHaveLength(1);
+    expect(audits.map(({ event }) => event.result)).toEqual(['success']);
+    if (!down) {
+      const denied = { action: 'evidence.pack.create', result: 'denied', sourceId: 'demo', resourceType: 'investigation', resourceRef: investigation.id, detail: { evidencePackAccess: { cause: 'role' } } };
+      await vi.waitFor(() => expect(rig.events.filter((event) => event.action === 'evidence.pack.create')).toHaveLength(3));
+      for (const event of rig.events.filter((entry) => entry.action === 'evidence.pack.create')) expect(event).toMatchObject(denied);
+    }
+    await rig.stop();
   });
 
   it('answers NOT_FOUND for an investigation that is not the caller\'s, and reads nothing', async () => {

@@ -84,6 +84,7 @@ describe('a confirm of a waiting step (failure cases first)', () => {
     expect(actions(r.log).filter((action) => action === RUN_DECISION_ACTION)).toHaveLength(1);
     const refused = r.log.events.filter((event) => event.action === RUN_DECISION_REFUSED_ACTION);
     expect(refused.map(runDetail)).toEqual([{ phase: 'decision-refused', runId: r.runId, cause: 'unavailable' }]);
+    expect(refused.map((event) => event.result)).toEqual(['refused']);
     expect(r.patternCalls()).toEqual([packPatternToolName(0)]);
   });
 

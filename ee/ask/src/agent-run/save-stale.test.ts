@@ -19,7 +19,7 @@ describe('a save whose list is no longer what the saver saw', () => {
     expect(Object.entries(answers[0] ?? {}).filter(([, value]) => value !== undefined).map(([name]) => name).sort()).toEqual(['code', 'name', 'reason']);
     for (const rig of [...rigs, underLock]) {
       expect(rig.rows.size).toBe(0);
-      expect(rig.queued.map((event) => event.detail)).toEqual([{ savedList: { phase: 'refused', reason: 'record-no-longer-valid' } }]);
+      expect(rig.queued.map((event) => [event.result, event.detail])).toEqual([['denied', { savedList: { phase: 'refused', reason: 'record-no-longer-valid' } }]]);
     }
   });
 

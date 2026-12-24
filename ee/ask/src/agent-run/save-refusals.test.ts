@@ -31,6 +31,7 @@ describe('what refuses a save: a read-only or missing investigation, a run that 
       expect(rig.reads.keys).toBe(0);
       expect(rig.rows.size).toBe(0);
       expect(reasonsOf(rig.queued)).toEqual([{ savedList: { phase: 'refused', reason: 'source-changed' } }]);
+      expect(rig.queued[0]?.result).toBe('denied');
     }
   });
 

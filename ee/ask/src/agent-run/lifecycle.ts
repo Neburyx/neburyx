@@ -436,11 +436,11 @@ export function createAgentRuns(deps: AgentRunDeps) {
     return removed.length;
   }
 
-  const refusedEvent = (request: StartRequest, reason: 'not-available' | 'closed' | 'already-running' | 'invalid-plan', binding?: { readonly sourceId: string; readonly investigationId: string }): AuditEvent => ({
+  const refusedEvent = (request: StartRequest, reason: 'not-available' | 'closed' | 'already-running' | 'invalid-plan', binding?: { readonly sourceId: string; readonly investigationId: string }, result: AuditResult = 'refused'): AuditEvent => ({
     actorId: request.principalId,
     actorRole: request.principalRole,
     action: RUN_REFUSED_ACTION,
-    result: 'refused',
+    result,
     ...(binding === undefined ? {} : binding),
     traceId: request.traceId,
     detail: { run: { phase: 'refused', reason } },
@@ -463,7 +463,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
     await expire();
     const resolved = await deps.resolveScope(request, input.investigationId);
     if (resolved.status !== 'ok') {
-      deps.queue(refusedEvent(request, resolved.status === 'closed' ? 'closed' : 'not-available'));
+      deps.queue(resolved.status === 'closed' ? refusedEvent(request, 'closed') : refusedEvent(request, 'not-available', undefined, 'denied'));
       return { ok: false, code: resolved.status === 'closed' ? 'INVESTIGATION_CLOSED' : 'NOT_AVAILABLE' };
     }
     if (input.patternListVersion !== undefined && input.patternListVersion !== (resolved.scope.patternListVersion ?? '')) {

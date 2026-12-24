@@ -218,7 +218,9 @@ export function createSaveCheckedListRoute(options: SaveCheckedListOptions): Ext
       } catch (error) {
         if (!(error instanceof SaveRefused)) throw error;
         const refusalAudit = request.audit;
-        const refused = event(CHECKED_LIST_SAVE_REFUSED_ACTION, 'refused', { phase: 'refused', reason: error.reason });
+        // a reference the person may no longer read and a changed binding or source are about access; the rest is not
+        const result = error.reason === 'record-no-longer-valid' || error.reason === 'source-changed' ? 'denied' : 'refused';
+        const refused = event(CHECKED_LIST_SAVE_REFUSED_ACTION, result, { phase: 'refused', reason: error.reason });
         refusalAudit.record(refused).catch(() => refusalAudit.failed?.(refused));
         throw error.answer;
       }

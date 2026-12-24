@@ -1,4 +1,4 @@
-import { AppError } from '../errors.js';
+import { AppError, HiddenTypeRefusal } from '../errors.js';
 import type { ReferenceKeys } from '../reference/keys.js';
 import { readToken } from '../reference/token.js';
 import { mapPositionReferences } from './cursor/references.js';
@@ -124,7 +124,7 @@ function refuseHiddenReference(template: Template, params: unknown, context: Gat
     return Array.isArray(entries) ? entries.map((entry: unknown) => textAt(entry, 'entityType')) : [];
   });
   const named = [...(name === undefined ? [] : [textAt(params, name)]), ...listed];
-  if (named.some((entityType) => typeof entityType === 'string' && !context.allowlist.entityLabels.has(entityType))) throw new AppError('NOT_FOUND');
+  if (named.some((entityType) => typeof entityType === 'string' && !context.allowlist.entityLabels.has(entityType))) throw new HiddenTypeRefusal();
 }
 
 export function validateRequest(catalog: TemplateCatalog, template: Template, request: Pick<GateRequest, 'params' | 'limit' | 'cursor'>, context: GateContext, cursors: CursorCodec, references: ReferenceKeys, fileQueries?: FileQueryDeps): Validated {
