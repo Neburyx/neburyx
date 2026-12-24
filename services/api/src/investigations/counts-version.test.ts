@@ -117,4 +117,25 @@ describe('the counts a list shows for a saved investigation', () => {
     expect(await shownCounts()).toEqual([null, null]);
     await app.close();
   });
+
+  it.each([
+    ['is no longer configured', { sourceId: 'retired' }],
+    ['points at another database now', { sourceIdentityHash: 'as-it-was' }],
+  ] as const)('shows no count of a source that %s to a person no sign-in resolved either, whose version is unchanged', async (_name, changed) => {
+    const seams = communitySeams();
+    const store = memoryAppStore();
+    const executor = new TestExecutor(withOnlineIndexes(mapping.sources[0] ?? (() => { throw new Error('the mapping has no source'); })(), () => Promise.resolve(entityRows(plainNode(['Widget'], { widgetId: 'W-1' })))));
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, gate: testSourceGate(mapping, { executor, seams }).gate });
+    const counts = async () => {
+      const [item] = investigationListResponseSchema.parse((await app.inject({ method: 'GET', url: '/v1/investigations' })).json()).items;
+      return [item?.nodeCount, item?.edgeCount];
+    };
+    expect((await app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: 'north', caseRef: 'CASE-1', entity: { sourceId: 'north', entityType: 'widget', stableId: 'W-1' } } })).statusCode).toBe(201);
+    expect(await counts()).toEqual([1, 0]);
+    const [row] = store.investigations;
+    if (row === undefined) throw new Error('nothing was stored');
+    store.investigations[0] = { ...row, ...changed };
+    expect(await counts()).toEqual([null, null]);
+    await app.close();
+  });
 });

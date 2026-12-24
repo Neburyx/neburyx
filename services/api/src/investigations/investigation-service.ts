@@ -454,7 +454,8 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         const last = page.at(-1);
         const items = page.map((row: ListedInvestigation) => {
           const without = withheld.withholds(row);
-          const countsShown = !without && row.countsPolicyVersion === access.versionOf(row.sourceId);
+          // counted on this source as it is now, under the access the person has now
+          const countsShown = !without && sourceStateOf(deps.mapping, row) === 'available' && row.countsPolicyVersion === access.versionOf(row.sourceId);
           return { ...shown(deps.mapping, deps.references, row, undefined, without ? 'withheld' : undefined), sourceAlias: row.sourceAlias, save: row.save, nodeCount: countsShown ? row.nodeCount : null, edgeCount: countsShown ? row.edgeCount : null };
         });
         return {
