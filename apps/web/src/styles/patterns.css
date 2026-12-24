@@ -4,21 +4,56 @@
   flex-direction: column;
   gap: var(--space-12);
   padding: var(--space-16);
-  /* below six button heights of room a footer would cover what it stands under: this turns large and negative there, which leaves the footer in the flow, and large and positive with room */
-  --pinned-footer-room: calc((var(--floating-panel-height-limit, var(--full-height)) - 6 * var(--button-height)) * 1000);
-  /* the floating panel sets only a largest height, so a percentage would not bind: without the limit here this box never scrolls and a pinned footer in it never sticks */
-  max-height: calc(var(--floating-panel-height-limit, calc(var(--full-height) - var(--header-height) - 2 * var(--space-16))) - 2 * var(--border-width));
+  max-height: 100%;
   box-sizing: border-box;
-  /* inside the host's rounded border, so a footer at the foot does not paint over the corners */
-  border-radius: calc(var(--radius-host-panel) - var(--border-width));
   overflow-y: auto;
   color: var(--color-text-strong);
   font-size: var(--font-size-body);
 }
 
-/* a control the keyboard reaches is brought up above the pinned footer, not under it; a screen kept out of view has no footer to clear, and with no room the negative figure is held at zero */
-.patterns-panel:has(.run-footer:not([hidden] *), .pattern-editor-actions:not([hidden] *)) {
+/* The pattern screens alone: the path panel shares the class above. */
+.pattern-screens {
+  /* each turns large and negative below so many button heights of room, which leaves the footer or the heading in the flow, where pinned they would cover what stands between them */
+  --pinned-footer-room: calc((var(--floating-panel-height-limit, var(--full-height)) - 6 * var(--button-height)) * 1000);
+  --pinned-head-room: calc((var(--floating-panel-height-limit, var(--full-height)) - 9 * var(--button-height)) * 1000);
+  /* the floating panel sets only a largest height, so a percentage would not bind: without the limit here this box never scrolls and nothing pinned in it stays */
+  max-height: calc(var(--floating-panel-height-limit, calc(var(--full-height) - var(--header-height) - 2 * var(--space-16))) - 2 * var(--border-width));
+  /* inside the host's rounded border, so what is pinned does not paint over the corners */
+  border-radius: calc(var(--radius-host-panel) - var(--border-width));
+  /* a control the keyboard reaches is brought down below the pinned heading; a negative figure is held at zero */
+  scroll-padding-top: min(calc(var(--pinned-head-height, var(--panel-heading-height)) + 2 * var(--space-12) + var(--border-width)), var(--pinned-head-room));
+}
+
+/* and up above the pinned footer; a screen kept out of view has no footer to clear */
+.pattern-screens:has(.run-footer:not([hidden] *), .pattern-editor-actions:not([hidden] *)) {
   scroll-padding-bottom: min(calc(var(--button-height) + 2 * var(--space-12) + var(--border-width)), var(--pinned-footer-room));
+}
+
+/* the heading stays at the top, over its line, while the body scrolls under it */
+.patterns-head {
+  position: sticky;
+  z-index: 1;
+  top: min(calc(var(--space-16) * -1), var(--pinned-head-room));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: calc(var(--space-16) * -1) calc(var(--space-16) * -1) var(--space-4);
+  padding: var(--space-12) var(--space-16);
+  border-bottom: var(--border-width) solid var(--color-border);
+  background: var(--color-surface);
+}
+
+/* the close button stands beside the title and the line under it together */
+.patterns-head .legend-close {
+  position: absolute;
+  top: calc(50% - var(--legend-close-size) / 2);
+  right: var(--space-16);
+}
+
+.patterns-head .search-panel-heading,
+.patterns-head .patterns-subhead {
+  padding-right: calc(var(--legend-close-size) + var(--space-12));
+  overflow-wrap: anywhere;
 }
 
 .patterns-cards {

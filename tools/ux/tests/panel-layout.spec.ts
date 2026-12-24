@@ -312,8 +312,8 @@ test.describe('the Patterns panel layout', () => {
     await expect(panel.getByLabel('Starting account')).toBeVisible();
     expect(await panel.locator('.patterns-panel').evaluate((element) => getComputedStyle(element).rowGap), 'the panel\'s row gap').toBe('12px');
     const start = panel.locator('.patterns-field').filter({ has: page.getByLabel('Starting account') }).first();
-    const header = panel.locator('.patterns-panel > .search-panel-header');
-    await expectGap('the heading row to the next top-level row', header, header.locator('xpath=following-sibling::*[1]'), 12);
+    const header = panel.locator('.patterns-panel > .patterns-head');
+    await expectGap('the line under the heading to the body', header, header.locator('xpath=following-sibling::*[1]'), 16);
     const rows = panel.locator('.patterns-panel > .patterns-actions');
     await expectGap('the link row to the actions row', panel.locator('.patterns-panel > a.link'), rows.first(), 12);
     await expectGap('a label to its control', start.locator('label'), start.locator('select'), 4);

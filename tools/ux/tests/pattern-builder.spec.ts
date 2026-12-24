@@ -256,23 +256,43 @@ test.describe('conditions and a window in the builder', () => {
   });
 });
 
-test.describe('the footer of a pattern screen in a window too short for it', () => {
+test.describe('the heading and the footer of a pattern screen in a window too short for it', () => {
   test.use({ viewport: { width: 1280, height: 560 } });
 
-  // whichever boxes of the panel scroll: the footer is judged by what is seen
+  // whichever boxes of the panel scroll: what is pinned is judged by what is seen
   const boxesOf = (page: Page) => panelOf(page).locator('.panel-content, .patterns-panel');
-  const scrollTo = (page: Page, end: boolean) => boxesOf(page).evaluateAll((elements, toEnd) => elements.forEach((element) => (element.scrollTop = toEnd ? element.scrollHeight : 0)), end);
+  const headOf = (page: Page) => panelOf(page).locator('.patterns-head');
+  const headingOf = (page: Page) => panelOf(page).getByRole('heading', { level: 2 });
+  const closeOf = (page: Page) => headOf(page).getByRole('button', { name: /^Close/ });
+  const POSITIONS = [0, 0.5, 1] as const;
+  const scrollTo = (page: Page, share: number) => boxesOf(page).evaluateAll((elements, part) => elements.forEach((element) => (element.scrollTop = (element.scrollHeight - element.clientHeight) * part)), share);
   const scrolledBy = (page: Page) => boxesOf(page).evaluateAll((elements) => Math.max(...elements.map((element) => element.scrollTop)));
-  const scrollPadding = (page: Page) => panelOf(page).locator('.patterns-panel').evaluate((element) => getComputedStyle(element).scrollPaddingBottom);
+  const scrollPadding = (page: Page) =>
+    panelOf(page).locator('.patterns-panel').evaluate((element) => {
+      const style = getComputedStyle(element);
+      return [style.scrollPaddingTop, style.scrollPaddingBottom];
+    });
   const bottomOf = async (locator: Locator) => {
     const box = await boxOf(locator);
     return box.y + box.height;
   };
 
-  /** The whole footer stands on the panel's bottom border, at the top of the scroll and at its end, and the last line stands above it. */
+  /** The heading and its close button stand at the top of the panel at the start, the middle and the end of the scroll. */
+  async function expectHeadingAtTheTop(page: Page): Promise<void> {
+    for (const share of POSITIONS) {
+      await scrollTo(page, share);
+      await expect(headingOf(page)).toBeInViewport({ ratio: 1 });
+      await expect(closeOf(page)).toBeInViewport({ ratio: 1 });
+      const above = (await boxOf(headOf(page))).y - (await boxOf(panelOf(page))).y;
+      expect(above, 'the heading is inside the panel').toBeGreaterThanOrEqual(0);
+      expect(above, 'nothing shows over the heading').toBeLessThan(1.5);
+    }
+  }
+
+  /** The same for the whole footer on the panel's bottom border, and the last line stands above it at the end. */
   async function expectFooterAtTheFoot(page: Page, footer: Locator, lastLine: Locator): Promise<void> {
-    for (const end of [false, true]) {
-      await scrollTo(page, end);
+    for (const share of POSITIONS) {
+      await scrollTo(page, share);
       await expect(footer).toBeInViewport({ ratio: 1 });
       const below = (await bottomOf(panelOf(page))) - (await bottomOf(footer));
       expect(below, 'the footer is inside the panel').toBeGreaterThanOrEqual(0);
@@ -283,40 +303,89 @@ test.describe('the footer of a pattern screen in a window too short for it', () 
     expect(await bottomOf(lastLine), 'the last line is not behind the footer').toBeLessThanOrEqual((await boxOf(footer)).y);
   }
 
+  /** Where the focused control of the body stands against the pinned heading and footer; undefined for one that is part of either, or outside the panel. */
+  const hiddenBy = (page: Page) =>
+    page.evaluate(() => {
+      const focused = document.activeElement;
+      const pane = focused?.closest('.patterns-panel');
+      const head = pane?.querySelector('.patterns-head');
+      const foot = [...(pane?.querySelectorAll('.pattern-editor-actions, .run-footer') ?? [])].find((element) => element.getClientRects().length > 0);
+      if (focused === null || head === null || head === undefined || head.contains(focused) || foot?.contains(focused) === true) return undefined;
+      const box = focused.getBoundingClientRect();
+      return { control: focused.textContent ?? focused.tagName, underHeading: head.getBoundingClientRect().bottom - box.top, underFooter: foot === undefined ? 0 : box.bottom - foot.getBoundingClientRect().top };
+    });
+
+  /** Tabs from one end of the panel's body to the other and back: no focused control is behind the heading or the footer. */
+  async function expectNothingFocusedHidden(page: Page): Promise<void> {
+    let seen = 0;
+    for (const [key, share] of [['Shift+Tab', 1], ['Tab', 0]] as const) {
+      await closeOf(page).focus();
+      await scrollTo(page, share);
+      // back from the end of the panel, or on from its close button
+      if (key === 'Shift+Tab') await panelOf(page).locator('button:visible:enabled, select:visible:enabled, input:visible:enabled, a:visible').last().focus();
+      for (let step = 0; step < 30; step += 1) {
+        await page.keyboard.press(key);
+        if (!(await panelOf(page).evaluate((element) => element.contains(document.activeElement)))) break;
+        const hidden = await hiddenBy(page);
+        if (hidden === undefined) continue;
+        seen += 1;
+        expect(hidden.underHeading, `"${hidden.control}" is below the heading on ${key}`).toBeLessThanOrEqual(0.5);
+        expect(hidden.underFooter, `"${hidden.control}" is above the footer on ${key}`).toBeLessThanOrEqual(0.5);
+      }
+    }
+    expect(seen, 'the walk reached controls of the body').toBeGreaterThan(3);
+  }
+
   test.beforeEach(async ({ page }) => {
     await openOneEntity(page, SOURCE, 'AC-1');
     await openPatternList(page);
     await buildTwoSteps(page);
   });
 
-  test('stays at the foot of the panel while the builder and the preview scroll above it, and covers nothing', async ({ page }) => {
+  test('stay at the top and the foot of the panel while the builder and the preview scroll between them, and cover nothing focused', async ({ page }) => {
     const builder = builderOf(page);
     const actions = panelOf(page).locator('.pattern-editor-actions');
+    await expectHeadingAtTheTop(page);
     await expectFooterAtTheFoot(page, actions, builder.getByText(/^Checked by the source at/));
-
-    // a control the keyboard reaches is brought up above the footer, not left under it
-    await scrollTo(page, false);
-    const arrives = stepOf(page, 2).getByLabel('Arrives at');
-    await arrives.focus();
-    expect(await bottomOf(arrives)).toBeLessThanOrEqual((await boxOf(actions)).y);
+    await expectNothingFocusedHidden(page);
 
     await builder.getByRole('button', { name: 'Preview' }).click();
     await expect(panelOf(page).getByText('Follows USES_DEVICE outgoing to a device.')).toBeVisible();
+    await expectHeadingAtTheTop(page);
     await expectFooterAtTheFoot(page, panelOf(page).locator('.run-footer:visible'), panelOf(page).getByRole('button', { name: /^Save pattern/ }));
+    await expectNothingFocusedHidden(page);
 
     // the result has no footer, and the builder kept out of view behind it asks for no room
     await panelOf(page).getByRole('button', { name: 'Run pattern' }).click();
     await expect(panelOf(page).getByRole('heading', { name: 'Pattern result' })).toBeVisible();
-    expect(await scrollPadding(page)).toBe('auto');
+    expect((await scrollPadding(page))[1]).toBe('auto');
+    await expectHeadingAtTheTop(page);
   });
 
-  test('is left in the flow where there is no room to pin it, so the body can still be read', async ({ page }) => {
+  test('bring the control a problem points to between them', async ({ page }) => {
+    const builder = builderOf(page);
+    const refused = { status: 'invalid', problems: [{ path: ['steps', 0, 'relationshipTypes', 0], code: 'relationship-does-not-join' }] };
+    await page.route('**/v1/patterns/validate', (route) => route.fulfill({ json: refused }));
+    // any change of the draft asks the source again
+    await stepOf(page, 2).getByRole('radio', { name: 'Either' }).click();
+    const show = builder.getByRole('button', { name: /^Show/ }).first();
+    await show.focus();
+    await page.keyboard.press('Enter');
+    const hidden = await hiddenBy(page);
+    expect(hidden, 'the focus moved to a control of the body').toBeDefined();
+    expect(hidden?.underHeading).toBeLessThanOrEqual(0.5);
+    expect(hidden?.underFooter).toBeLessThanOrEqual(0.5);
+  });
+
+  test('are left in the flow where there is no room to pin them, so the body can still be read', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 300 });
     const preview = builderOf(page).getByRole('button', { name: 'Preview' });
-    await scrollTo(page, false);
+    await scrollTo(page, 0);
+    await expect(headingOf(page)).toBeInViewport({ ratio: 1 });
     await expect(preview).not.toBeInViewport();
-    expect(await scrollPadding(page)).toBe('0px');
-    await scrollTo(page, true);
+    expect(await scrollPadding(page)).toEqual(['0px', '0px']);
+    await scrollTo(page, 1);
     await expect(preview).toBeInViewport({ ratio: 1 });
+    await expect(headingOf(page)).not.toBeInViewport();
   });
 });

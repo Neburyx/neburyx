@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { patternDefinitionSchema, type BuiltInDefinition, type GraphNode, type ListedPattern, type PatternDefinition, type SavedPattern, type TemplateListResponse, type TemplateRunOk } from '@neburyx/contracts';
 import { withoutReadsWhileSourceChanged } from '../api/changed-source-guard.js';
 import { useApiClient } from '../api/client-context.js';
@@ -16,6 +16,7 @@ import { useEvidenceHandle } from './evidence-handle.js';
 import { isSourceChanged } from '../state/investigation-state.js';
 import { addResultToGraph, type AddedOutcome } from './add-to-graph.js';
 import { useExpandStoreWhenProvided } from '../workspace/expand-context.js';
+import { useElementSize } from '../workspace/use-element-size.js';
 import { useStoreSelector } from '../state/store.js';
 import { canRetry, offersRetry } from '../failure-notice.js';
 import type { ApiFailure } from '../api/client.js';
@@ -106,6 +107,10 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
   const shell = useShellData();
   const sourceName = (sourceId === null ? undefined : answeredData(shell.sources)?.items.find((item) => item.id === sourceId)?.alias) ?? sourceId ?? '';
   const root = useRef<HTMLDivElement>(null);
+  const [head, setHead] = useState<HTMLDivElement | null>(null);
+  const headHeight = useElementSize(head).height;
+  // a custom property is not among the style names React types
+  const headStyle = headHeight === undefined ? undefined : ({ '--pinned-head-height': `${headHeight}px` } as CSSProperties);
   const close = (): void => {
     state.presentation.setPatternsOpen(false);
     focusPatternsTool();
@@ -394,16 +399,18 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
     return () => frame.removeEventListener('keydown', onKey);
   }, []);
   return (
-    <div className="patterns-panel" ref={root}>
-      <div className="search-panel-header">
-        <h2 className="search-panel-heading">{view === 'list' ? PATTERNS_COPY.title : view === 'run' ? (runHeader?.title ?? RUN_COPY.previewTitle) : view === 'saved-preset' ? (savedItem?.name ?? PATTERNS_COPY.title) : (editingView?.title ?? SHELL_COPY.newPattern)}</h2>
-        <button type="button" className="legend-close" aria-label={view === 'builder' ? PATTERNS_COPY.closeBuilder : PATTERNS_COPY.close} onClick={view === 'builder' || (view === 'run' && savedItem === undefined) ? closeGuarded : close}>
-          <span className="icon icon-clear" aria-hidden="true" />
-        </button>
+    <div className="patterns-panel pattern-screens" ref={root} style={headStyle}>
+      <div className="patterns-head" ref={setHead}>
+        <div className="search-panel-header">
+          <h2 className="search-panel-heading">{view === 'list' ? PATTERNS_COPY.title : view === 'run' ? (runHeader?.title ?? RUN_COPY.previewTitle) : view === 'saved-preset' ? (savedItem?.name ?? PATTERNS_COPY.title) : (editingView?.title ?? SHELL_COPY.newPattern)}</h2>
+          <button type="button" className="legend-close" aria-label={view === 'builder' ? PATTERNS_COPY.closeBuilder : PATTERNS_COPY.close} onClick={view === 'builder' || (view === 'run' && savedItem === undefined) ? closeGuarded : close}>
+            <span className="icon icon-clear" aria-hidden="true" />
+          </button>
+        </div>
+        {sourceId === null || view === 'list' ? null : (
+          <p className="search-panel-note patterns-subhead">{view === 'run' ? (runHeader?.subtitle ?? RUN_COPY.draft) : view === 'saved-preset' ? (savedItem === undefined ? '' : kindLineOf(savedItem, templateData?.presets)) : editing === undefined ? EDITOR_SUBTITLE : changed ? `${editing.item.name} · ${RUN_COPY.changesNotSaved}` : editing.item.name}</p>
+        )}
       </div>
-      {sourceId === null || view === 'list' ? null : (
-        <p className="search-panel-note patterns-subhead">{view === 'run' ? (runHeader?.subtitle ?? RUN_COPY.draft) : view === 'saved-preset' ? (savedItem === undefined ? '' : kindLineOf(savedItem, templateData?.presets)) : editing === undefined ? EDITOR_SUBTITLE : changed ? `${editing.item.name} · ${RUN_COPY.changesNotSaved}` : editing.item.name}</p>
-      )}
       {view === 'list' ? <p className="search-panel-note">{PATTERNS_COPY.intro}</p> : null}
       {view === 'list' && sourceId !== null ? (
         <Link className="link" to={`${PATTERNS_PATH}?source=${encodeURIComponent(sourceId)}`}>
