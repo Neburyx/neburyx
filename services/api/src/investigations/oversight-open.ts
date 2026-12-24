@@ -1,12 +1,12 @@
-import { oversightOpenResponseSchema, queryContextDocumentSchema, type OversightOpenResponse, type QueryContextDocument } from '@neburyx/contracts';
+import { oversightOpenResponseSchema, queryContextDocumentSchema, type OversightOpenResponse } from '@neburyx/contracts';
 import { recordDelivery } from '../audit/delivery.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
 import { AppError } from '../errors.js';
-import type { MappingModel, SourceModel } from '../mapping/model.js';
 import type { AuditSink, Principal } from '../seams/seams.js';
 import type { InvestigationService } from './investigation-service.js';
 import { requireAdministrator, type AdministratorCheck } from './oversight-list.js';
 import type { SourceAccess } from './source-access.js';
+import type { StoredReferences } from './stored-references.js';
 
 const OVERSIGHT_OPEN_ACTION = 'investigation.open.oversight';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -15,18 +15,12 @@ export type OversightOpen = (call: { readonly traceId: string; readonly id: stri
 
 interface OversightOpenDeps extends AdministratorCheck {
   readonly store: InvestigationStore;
-  readonly mapping: MappingModel;
+  /** A filter on personal data holds values of it, which the person reading may not be shown: the whole filter is left out, and is not listed as dropped. */
+  readonly references: Pick<StoredReferences, 'keptFilters'>;
   readonly access: SourceAccess;
   readonly investigations: Pick<InvestigationService, 'answerFor'>;
   /** The durable sink: nothing of the investigation is sent before its event is stored. */
   readonly audit: AuditSink;
-}
-
-/** A filter on personal data holds values of it, which the person reading may not be shown: the whole filter is left out, and is not listed as dropped. */
-function withoutPersonalFilters(source: SourceModel | undefined, queryContext: QueryContextDocument): QueryContextDocument {
-  const personal = (entry: QueryContextDocument['filters']['properties'][number]): boolean =>
-    (source?.entities ?? []).some((type) => (entry.type === undefined || (entry.on === 'entity' && entry.type === type.type)) && type.pii.includes(entry.key));
-  return { ...queryContext, filters: { ...queryContext.filters, properties: queryContext.filters.properties.filter((entry) => !personal(entry)) } };
 }
 
 /** Another person's investigation, read-only: recorded before it is shown, and nothing stored of it changes. */
@@ -41,8 +35,8 @@ export function createOversightOpen(deps: OversightOpenDeps): OversightOpen {
     const { investigation: row, ownerName } = found;
     const held = await deps.access.requireGrant({ traceId, principal, sourceId: row.sourceId, auditAction: OVERSIGHT_OPEN_ACTION, refusesUnrecorded: true });
     await recordDelivery(deps.audit, { actorId: principal.id, actorRole: principal.role, action: OVERSIGHT_OPEN_ACTION, result: 'success', sourceId: row.sourceId, investigationId: row.id, resourceType: 'user', resourceRef: row.ownerId, traceId }, deps.logger);
-    const source = deps.mapping.sources.find((candidate) => candidate.id === row.sourceId);
-    const queryContext = withoutPersonalFilters(source, queryContextDocumentSchema.parse(found.queryContext));
+    const stored = queryContextDocumentSchema.parse(found.queryContext);
+    const queryContext = { ...stored, filters: deps.references.keptFilters(row.sourceId, stored.filters) };
     const answer = await deps.investigations.answerFor({
       traceId,
       principal,

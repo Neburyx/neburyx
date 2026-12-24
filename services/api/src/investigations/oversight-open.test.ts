@@ -213,6 +213,19 @@ describe('an open under oversight', () => {
     expect((await get()).text).not.toMatch(/holder|Sam Rivera/);
   });
 
+  it('leaves out, unlisted, a filter that names a type the mapping no longer has and a key that is personal data on another', async () => {
+    const properties = [{ key: 'holder', op: 'in', values: ['Sam Rivera'], on: 'entity' as const, type: 'retired', kind: 'text' as const }];
+    const { save, get, open, store } = await started();
+    await save({ properties });
+    // saved under an earlier mapping, so what no longer fits is listed
+    const draft = store.drafts[0];
+    if (draft !== undefined) store.drafts[0] = { ...draft, mappingHash: 'earlier' };
+    const answer = await open();
+    expect(answer.queryContext.filters.properties).toEqual([]);
+    expect(answer.mappingChange?.droppedFilters ?? []).toEqual([]);
+    expect((await get()).text).not.toMatch(/holder|Sam Rivera/);
+  });
+
   it('holds nothing of a type restricted for the reader, and no sign that anything was left out', async () => {
     const roles = createRolePolicy();
     const policy: PolicyProvider = { ...roles, decideSource: async (request) => { const decision = await roles.decideSource?.(request); if (decision === undefined) throw new Error('the role policy decides sources'); return decision.allowed ? { ...decision, restrictedEntityTypes: ['widget'] } : decision; } };
