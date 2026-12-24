@@ -280,6 +280,7 @@ describe('the sweep can fail', () => {
 /** The operations this file does not drive and that are not listed as returning no value, each with the test that proves its masking. */
 const PROVED_ELSEWHERE: Readonly<Record<string, readonly string[]>> = {
   'services/api/src/patterns/saved-pattern-masked.test.ts': ['GET /v1/patterns', 'PUT /v1/patterns/:id'],
+  'services/api/src/masking/delivery-inventory.test.ts': ['GET /v1/investigations/:id/oversight'],
   'services/api/src/lookup/send.test.ts': ['POST /v1/lookup/prepare', 'POST /v1/lookup/send'],
   'services/api/src/evidence/pack-read-route.test.ts': ['POST /v1/investigations/:id/evidence-packs', 'GET /v1/evidence-packs/:id', 'GET /v1/evidence-packs/:id/download'],
   'ee/ask/src/agent-run/run-status.test.ts': ['GET /v1/agent/investigations/:id/runs/:runId'],

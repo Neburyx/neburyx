@@ -292,6 +292,7 @@ const OTHER_CASES: Readonly<Record<string, string>> = {
   'POST /v1/patterns/preview': 'reads no source: it answers from the mapping and the definition, so there is nothing to cancel',
   'GET /v1/investigations': 'reads no source',
   'GET /v1/investigations/:id': 'reads the source only to check the stored items of a person something is hidden from; a request that goes away cancels it (investigations/restricted-save.test.ts)',
+  'GET /v1/investigations/:id/oversight': 'as the owner\'s open: reads the source only to check the stored items of a person something is hidden from; a request that goes away cancels it (investigations/oversight-open.test.ts)',
   'PUT /v1/investigations/:id/draft': 'reads the source only for a person something is hidden from, and is not cancelled: the page sends one as it closes (investigations/restricted-save.test.ts)',
   'PUT /v1/investigations/:id': 'reads no source',
   'DELETE /v1/investigations/:id': 'reads no source',

@@ -135,6 +135,7 @@ const NOT_SWEPT_HERE: Readonly<Record<string, string>> = {
   'POST /v1/patterns/:id/copy': 'answers the person\'s copied pattern: a structure of mapped names and typed values, never an element ID of the source',
   'GET /v1/investigations': 'answers the person\'s saved investigations (references, never element IDs of the source)',
   'GET /v1/investigations/:id': 'answers a saved investigation (references, never element IDs of the source)',
+  'GET /v1/investigations/:id/oversight': 'answers another person\'s saved investigation as a read does (references, never element IDs of the source)',
   'PUT /v1/investigations/:id': 'answers the investigation with its new title, no element ID',
   'DELETE /v1/investigations/:id': 'answers the id, version and the dates of the delete, no element ID',
   'POST /v1/investigations/:id/restore': 'answers the saved investigation as a read does (references, never element IDs of the source)',

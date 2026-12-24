@@ -21,6 +21,7 @@ const WITHOUT_MASK: Readonly<Record<string, 'stays masked'>> = {
   'GET /v1/assistant/threads': 'stays masked',
   'GET /v1/investigations': 'stays masked',
   'GET /v1/investigations/:id': 'stays masked',
+  'GET /v1/investigations/:id/oversight': 'stays masked',
   'GET /v1/investigations/:id/views': 'stays masked',
   'GET /v1/views': 'stays masked',
   'GET /v1/exports/:id': 'stays masked',
@@ -41,9 +42,12 @@ describe('the delivery inventory of the reveal', () => {
   it('gives no value on a route that stays masked, to a person who may reveal and has just revealed', async () => {
     const value = 'Zed Marker';
     const person = { ...LOCAL_PRINCIPAL, ...grantedOn(true) };
+    // an open under oversight is an Administrator's, of another person's investigation
+    const overseer = { ...person, id: '0198c0de-0000-7000-8000-00000000000a', role: 'administrator' as const };
+    let asking: typeof person | typeof overseer = person;
     const events: AuditEvent[] = [];
     const sink: AuditSink = { record: (event) => Promise.resolve(void events.push(event)) };
-    const rig = await startDeliveryRig({ sink }, { policy: revealingPolicy(), principals: { resolve: () => Promise.resolve(person), current: () => Promise.resolve(person) }, auditMember: sink, name: (id) => `${value} ${id}` });
+    const rig = await startDeliveryRig({ sink }, { policy: revealingPolicy(), principals: { resolve: () => Promise.resolve(asking), current: () => Promise.resolve(asking) }, auditMember: sink, name: (id) => `${value} ${id}` });
     // values are first kept: in a turn of the assistant and in an export
     rig.stub.script(ROUTE_TO_W1, DONE, '{"sentences":[{"text":"Widget W-1 is listed.","cites":["r1"]}]}');
     expect((await rig.turn('Which accounts are shown?', { mask: false })).statusCode).toBe(200);
@@ -56,6 +60,7 @@ describe('the delivery inventory of the reveal', () => {
       const template = route.slice('GET '.length);
       const [base] = Object.keys(ids).filter((each) => template.startsWith(each));
       const url = `${template.replace(':id', base === undefined ? '' : (ids[base] ?? ''))}${['/v1/templates', '/v1/patterns'].includes(template) ? '?sourceId=demo' : ''}`;
+      asking = template.endsWith('/oversight') ? overseer : person;
       const answer = await rig.app.inject({ method: 'GET', url, headers: { [REVEAL_MARKER_HEADER]: '6f1c3a52-9d2e-4a58-9a57-0f4a1c2b3d4e' } });
       expect(answer.statusCode, `${url} ${answer.body}`).toBe(200);
       expect(answer.body, url).not.toContain(value);

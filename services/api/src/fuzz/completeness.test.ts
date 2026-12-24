@@ -39,6 +39,7 @@ export const NOT_IN_THE_CLOSED_SET: Readonly<Record<string, string>> = {
   'POST /v1/patterns/preview': 'reads no source: it answers from the mapping and the definition, never from the source',
   'GET /v1/investigations': 'reads no source: the application database',
   'GET /v1/investigations/:id': 'reads no source: the application database',
+  'GET /v1/investigations/:id/oversight': 'reads the application database; only for a person something is hidden from does it check the stored references, through the reference read whose statements POST /v1/graph/read-refs builds here',
   'PUT /v1/investigations/:id/draft': 'reads no source: the application database',
   'PUT /v1/investigations/:id': 'reads no source: the application database',
   'DELETE /v1/investigations/:id': 'reads no source: the application database',

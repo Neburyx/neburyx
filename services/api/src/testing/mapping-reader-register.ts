@@ -89,6 +89,7 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'services/api/src/init/bare-source.ts': operator(0, 'writes the first mapping file from the command line'),
   'services/api/src/investigations/investigation-service.ts': view(8, api('investigations/hidden-types-open.test.ts', 'answers NOT_FOUND for the hidden type %s, reads nothing and makes no investigation')),
   'services/api/src/investigations/mapping-change.ts': stored(5, 'says what of a saved draft the mapping no longer holds, when a saved investigation or view is opened again'),
+  'services/api/src/investigations/oversight-list.ts': view(0, api('investigations/oversight-list.test.ts', 'withholds a row of a source on which a type is restricted for the reader')),
   'services/api/src/investigations/owned-view-service.ts': identity(0, 'hands the mapping to the rule for saved work of a source that changed'),
   'services/api/src/investigations/restricted-view.ts': view(12, api('investigations/hidden-types-reopen.test.ts', 'holds nothing of the type: no node, edge, group, expansion, filter, and no word that anything was left out')),
   'services/api/src/investigations/source-access.ts': view(17, api('investigations/hidden-types-open.test.ts', 'opens as today for a person nothing is hidden from'), api('audit/hidden-refusal-sweep.test.ts', 'records one denied event for a hidden type, naming no type, and reads nothing'), SWEEP),
