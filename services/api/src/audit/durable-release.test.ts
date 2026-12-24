@@ -165,6 +165,7 @@ const AI: Readonly<Record<string, () => Promise<void>>> = {
 const ELSEWHERE: Readonly<Record<string, { readonly file: string; readonly title: string }>> = {
   'POST /v1/sources/:id/test': { file: '../source-test/route.test.ts', title: 'answers AUDIT_UNAVAILABLE, with no report and no stored check, when the event of a read of the test cannot be stored' },
   'GET /v1/source-links/:ref': { file: '../source-links/source-link-route.test.ts', title: 'refuses with AUDIT_UNAVAILABLE, and sends no Location header, when the success event cannot be stored' },
+  'POST /v1/investigations/:id/exports': { file: '../exports/export-durable.test.ts', title: 'is refused whole with AUDIT_UNAVAILABLE when the store refuses the event of the %s export read: no row, no file, and no event of the export' },
   'POST /v1/investigations/:id/evidence-packs': { file: '../evidence/capture-route.test.ts', title: 'answers AUDIT_UNAVAILABLE and keeps no pack when the audit event cannot be written, or when there is no writer' },
   'GET /v1/evidence-packs/:id': { file: '../evidence/pack-read-route.test.ts', title: 'answers AUDIT_UNAVAILABLE and sends no summary when the event cannot be stored, or there is no writer' },
   'GET /v1/evidence-packs/:id/download': { file: '../evidence/pack-read-route.test.ts', title: 'answers AUDIT_UNAVAILABLE and sends no summary when the event cannot be stored, or there is no writer' },
@@ -188,7 +189,7 @@ describe('a durable writer that rejects', () => {
   });
 
   it.each(Object.entries(ELSEWHERE))('%s is proved by a test that is declared where this says', (_route, { file, title }) => {
-    expect(readFileSync(new URL(file, import.meta.url), 'utf8')).toContain(`it('${title}'`);
+    expect(readFileSync(new URL(file, import.meta.url), 'utf8')).toContain(`'${title}'`);
   });
 
   it('has a case for every route whose answer waits for a durable event, a HEAD included, and fails for one without', () => {

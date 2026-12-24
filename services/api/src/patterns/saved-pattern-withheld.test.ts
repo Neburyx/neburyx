@@ -122,12 +122,13 @@ describe('direct requests about a withheld pattern', () => {
   it.each([
     ['a definition', { definition: TO_TOOL }, { definition: TO_NOTHING }],
     ['a preset', { kind: 'preset-run', definition: undefined, presetId: 'shared-tools', params: {} }, { kind: 'preset-run', definition: undefined, presetId: 'no-such', params: {} }],
-  ])('refuses saving %s outside the view as one naming nothing declared, and writes nothing', async (_name, hidden, undeclared) => {
+  ])('refuses saving %s outside the view as one naming nothing declared, writes nothing and records the hidden one as denied', async (_name, hidden, undeclared) => {
     const { narrowed } = await rig();
     const [asked, unknown] = [await send(narrowed, 'POST', '/v1/patterns', bodyOf('A', hidden)), await send(narrowed, 'POST', '/v1/patterns', bodyOf('A', undeclared))];
     expect(answerOf(asked)).toEqual(answerOf(unknown));
     expect(codeOf(asked)).toBe('INVALID_REQUEST');
     expect(narrowed.store.patternRows).toEqual([]);
+    expect(narrowed.audit.events.map((event) => [event.action, event.result])).toEqual([['pattern.save', 'denied']]);
   });
 
   it('refuses a change of a listed pattern to a definition outside the view, and writes nothing', async () => {
@@ -170,6 +171,7 @@ describe('direct requests about a withheld pattern', () => {
       await remove(narrowed, pattern.id, 2),
     ];
     expect(answers.map(codeOf)).toEqual(['NOT_FOUND', 'NOT_FOUND', 'NOT_FOUND', 'NOT_FOUND']);
+    expect(narrowed.audit.events.map((event) => [event.action, event.result])).toEqual([['pattern.copy', 'denied'], ['pattern.run', 'denied'], ['pattern.change', 'denied'], ['pattern.delete', 'denied']]);
     expect(asRows(other)).toBe(before);
     expect(narrowed.executor.calls).toEqual([]);
   });

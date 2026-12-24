@@ -59,7 +59,9 @@ describe('POST /v1/graph/coverage for a person with a hidden type', () => {
     const undeclared = await post('/v1/graph/coverage', asked('cellar'));
     expect(hidden.status).toBe(404);
     expect(hidden).toEqual(undeclared);
-    expect([afterHidden, events.length]).toEqual([0, 0]);
+    expect([afterHidden, events.length]).toEqual([1, 2]);
+    expect(events.map((event) => ({ ...event, traceId: '' }))).toEqual([events[0], events[0]].map((event) => ({ ...event, traceId: '' })));
+    expect(events[0]).toMatchObject({ action: 'entity.degree_preview', result: 'denied', sourceId: 'demo' });
     expect(executor.calls).toEqual([]);
   });
 

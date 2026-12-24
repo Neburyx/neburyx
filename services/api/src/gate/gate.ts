@@ -290,7 +290,7 @@ async function recordAudit(deps: GateDeps, request: GateRequest, progress: Progr
     actorId: request.principal.id,
     actorRole: request.principal.role,
     action: progress.action,
-    result: failure === undefined && progress.partial === true ? 'partial' : auditResultFor(failure),
+    result: failure === undefined && progress.partial === true ? 'partial' : auditResultFor(failure, request.namesHidden),
     sourceId: request.sourceId,
     traceId: request.traceId,
     ...detailOf(progress, failure),

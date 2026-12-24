@@ -2,6 +2,7 @@ import type { PatternValidateResponse } from '@neburyx/contracts';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { Principal } from '../seams/seams.js';
 import { validatePattern } from './validate.js';
+import { typesNamedBy } from './named-types.js';
 
 const PATTERN_VALIDATE_AUDIT_ACTION = 'pattern.validate';
 
@@ -21,7 +22,9 @@ export interface PatternValidateService {
 export function createPatternValidateService(deps: { readonly access: SourceAccess }): PatternValidateService {
   return {
     async validate(call) {
-      const { view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: PATTERN_VALIDATE_AUDIT_ACTION, rate: 'count' });
+      const asked = { traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: PATTERN_VALIDATE_AUDIT_ACTION };
+      const { view, masksValues } = await deps.access.requireView({ ...asked, rate: 'count' });
+      await deps.access.noteHidden(asked, view, typesNamedBy(call.definition));
       const problems = validatePattern(call.definition, view.source, { mask: masksValues(call.mask) });
       return problems.length === 0 ? { status: 'ok' } : { status: 'invalid', problems };
     },

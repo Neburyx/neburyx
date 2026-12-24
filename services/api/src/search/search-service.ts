@@ -371,9 +371,10 @@ export function createSearchService(deps: { readonly gate: Gate; readonly access
    * Runs a search on the view and the masking it begins with. Every read of it names both, and the policy is asked once more before anything is answered, a failure included, so that no result,
    * note, partial answer or error of a view the person no longer has is sent, and no answer mixes masked and unmasked values. A refused source and a change a read has seen are answered as they stand.
    */
-  const onOneView = async <T>(request: Pick<SearchRequest, 'traceId' | 'principal' | 'sourceId' | 'mask'>, run: (view: SourceView, planned: PlannedFrom) => Promise<T>): Promise<T> => {
+  const onOneView = async <T>(request: Pick<SearchRequest, 'traceId' | 'principal' | 'sourceId' | 'mask' | 'entityTypes'> & Pick<SearchMoreRequest, 'exactRefs'>, run: (view: SourceView, planned: PlannedFrom) => Promise<T>): Promise<T> => {
     const asked = { traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: searchExactTemplate.auditAction };
     const { view, masksValues } = await deps.access.requireView({ ...asked, rate: 'count' });
+    await deps.access.noteHidden(asked, view, { entityTypes: [...(request.entityTypes ?? []), ...(request.exactRefs ?? []).map((ref) => ref.entityType)] });
     const planned = { restriction: view.restriction, mask: masksValues(request.mask) };
     const holdToView = async (): Promise<void> => {
       const now = await deps.access.requireView(asked);

@@ -39,11 +39,12 @@ export function createCoverageService(deps: CoverageDeps): CoverageService {
     async coverage(call) {
       if (call.entities.some((entity) => entity.ref.sourceId !== call.sourceId)) throw new AppError('SOURCE_MISMATCH');
       if (new Set(call.entities.map((entity) => `${entity.ref.entityType}\u0000${entity.ref.stableId}`)).size !== call.entities.length) throw new AppError('INVALID_REQUEST');
-      const { policyVersion, view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: degreePreviewBoundedTemplate.auditAction, ...(call.countRate === false ? {} : { rate: 'count' as const }) });
+      const asked = { traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: degreePreviewBoundedTemplate.auditAction };
+      const { policyVersion, view, masksValues } = await deps.access.requireView({ ...asked, ...(call.countRate === false ? {} : { rate: 'count' as const }) });
       const mask = masksValues(call.mask);
       if (call.plannedFrom !== undefined && viewChanged(call.plannedFrom, { restriction: view.restriction, mask, policyVersion })) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
       const { source } = view;
-      if (call.entities.some((entity) => !source.entities.some((known) => known.type === entity.ref.entityType))) throw new AppError('NOT_FOUND');
+      if (call.entities.some((entity) => !source.entities.some((known) => known.type === entity.ref.entityType))) await deps.access.refuseType(asked, view);
       // a count made from whole previews includes what is hidden from this person, and one kept from before the restriction still does
       if (view.allowlist.hidden !== undefined) {
         await recordRead(deps, call);

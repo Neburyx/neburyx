@@ -6,7 +6,7 @@ import type { PatternHistory } from './pattern-events.js';
 import { recordDelivery } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
-import type { SourceAccess } from '../investigations/source-access.js';
+import type { NamedTypes, SourceAccess } from '../investigations/source-access.js';
 import type { StoredReferences } from '../investigations/stored-references.js';
 import type { SourceView } from '../gate/source-view.js';
 import type { MappingModel, PresetModel, SourceModel } from '../mapping/model.js';
@@ -15,6 +15,7 @@ import type { Principal } from '../seams/seams.js';
 import { validatePattern } from './validate.js';
 import { availabilityOf } from './availability.js';
 import { presetTemplateOf } from './preset-template.js';
+import { namedByPattern } from './named-types.js';
 import { isWithheld, withheldAvailability } from './withheld.js';
 
 /** The audit action of a source the person may not read, for a save. */
@@ -171,6 +172,8 @@ function withoutPersonalValues<Row extends PatternRow>(row: Row, source: SourceM
   return { ...row, definition: { ...parsed.data, steps } };
 }
 
+type Asked = Parameters<SourceAccess['noteHidden']>[0];
+
 export function createSavedPatternService(deps: { readonly store: PatternStore; readonly mapping: MappingModel; readonly access: SourceAccess; readonly references: StoredReferences; readonly audit: AuditSink; readonly deliveryAudit: AuditSink; readonly logger: { warn(fields: object, message: string): void }; readonly history: PatternHistory; readonly cursors: CursorCodec }): SavedPatternService {
   /** The held starting entity as it is stored: of the type the pattern starts at, a type the mapping names, and a keyed type's id only as a token of this deployment. */
   function storedAnchor(source: SourceModel, startType: string, anchor: { readonly entityType: string; readonly stableId: string }): { readonly entityType: string; readonly stableId: string } {
@@ -284,20 +287,37 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
     return { rows: rows.slice(0, limit), next: rows.length > limit ? rows[limit - 1]?.position : undefined };
   }
 
+  /** What a request's checks refuse is on record as denied when it names something hidden from the person. */
+  async function noted<T>(asked: Asked, view: SourceView, named: NamedTypes, checked: () => T): Promise<T> {
+    try {
+      return checked();
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'INVALID_REQUEST') await deps.access.noteHidden(asked, view, named);
+      throw error;
+    }
+  }
+
+  /** A withheld pattern is not there for this person, and its refusal is on record. */
+  async function refuseWithheld(asked: Asked, view: SourceView, row: PatternRow): Promise<never> {
+    await deps.access.noteHidden(asked, view, namedByPattern(row));
+    throw new AppError('NOT_FOUND');
+  }
+
   return {
     async change({ traceId, principal, id, request }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
       const row = await deps.store.readRunnablePattern(id, principal.id);
       if (row === undefined) throw new AppError('NOT_FOUND');
-      const { view, masksValues } = await deps.access.requireView({ traceId, principal, sourceId: row.sourceId, auditAction: PATTERN_CHANGE_AUDIT_ACTION });
+      const asked = { traceId, principal, sourceId: row.sourceId, auditAction: PATTERN_CHANGE_AUDIT_ACTION };
+      const { view, masksValues } = await deps.access.requireView(asked);
       const { source } = view;
       // a withheld pattern can only be deleted, and only by its creator
-      if (isWithheld(row, view)) throw new AppError('NOT_FOUND');
+      if (isWithheld(row, view)) return refuseWithheld(asked, view, row);
       // only the creator changes what it made; another person sees a pattern only while it is shared, so this is their only refusal
       if (row.ownerId !== principal.id) throw new AppError('ACCESS_DENIED');
       // the version is looked at before what the request holds, as for an investigation
       if (row.version !== request.expectedVersion) throw new AppError('CONFLICT');
-      const changes = changeOf(row, source, request);
+      const changes = await noted(asked, view, namedByPattern(request, request.anchor?.entityType), () => changeOf(row, source, request));
       // no reveal is granted on this request, so this is the mask of the decision above
       const masked = masksValues(false);
       const result = await deps.store.changePattern({ id, ownerId: principal.id, expectedVersion: request.expectedVersion, ...changes }, { principal, traceId, audit: deps.audit, history: deps.history });
@@ -310,8 +330,12 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
       const row = await deps.store.readRunnablePattern(id, principal.id);
       if (row === undefined) throw new AppError('NOT_FOUND');
-      const { view } = await deps.access.requireView({ traceId, principal, sourceId: row.sourceId, auditAction: PATTERN_DELETE_AUDIT_ACTION });
-      if (row.ownerId !== principal.id) throw new AppError(isWithheld(row, view) ? 'NOT_FOUND' : 'ACCESS_DENIED');
+      const asked = { traceId, principal, sourceId: row.sourceId, auditAction: PATTERN_DELETE_AUDIT_ACTION };
+      const { view } = await deps.access.requireView(asked);
+      if (row.ownerId !== principal.id) {
+        if (isWithheld(row, view)) return refuseWithheld(asked, view, row);
+        throw new AppError('ACCESS_DENIED');
+      }
       const result = await deps.store.deletePattern({ id, ownerId: principal.id, expectedVersion, retentionDays: retentionOf(deps.mapping).deletedInvestigationsDays }, { principal, traceId, audit: deps.audit, history: deps.history });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
@@ -338,31 +362,34 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
       const row = await deps.store.readRunnablePattern(id, principal.id);
       if (row === undefined) throw new AppError('NOT_FOUND');
-      const { view, masksValues } = await deps.access.requireView({ traceId, principal, sourceId: row.sourceId, auditAction: PATTERN_COPY_AUDIT_ACTION });
-      if (isWithheld(row, view)) throw new AppError('NOT_FOUND');
+      const asked = { traceId, principal, sourceId: row.sourceId, auditAction: PATTERN_COPY_AUDIT_ACTION };
+      const { view, masksValues } = await deps.access.requireView(asked);
+      if (isWithheld(row, view)) return refuseWithheld(asked, view, row);
       const { source } = view;
       // the original is judged again as it is copied: it may have changed since it was read
-      let withheld = false;
+      let withheld: PatternRow | undefined;
       // the property is that of the row the store judged under its lock
       let held: { readonly property?: string } | undefined;
       const accept = (original: PatternRow): boolean => {
-        withheld = isWithheld(original, view);
-        if (withheld) return false;
+        withheld = isWithheld(original, view) ? original : undefined;
+        if (withheld !== undefined) return false;
         held = storedPersonalCondition(original, view.source);
         return held === undefined;
       };
       const masked = masksValues(false);
       const result = await deps.store.copyPattern({ originalId: id, nameOf: copyNameOf, accept }, { principal, traceId, audit: deps.audit, history: deps.history });
-      if (result.outcome === 'not-found' || withheld) throw new AppError('NOT_FOUND');
+      if (withheld !== undefined) return refuseWithheld(asked, view, withheld);
+      if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'refused') throw personalRefusal(held ?? {});
       if (result.outcome === 'limit') throw new AppError('INVALID_REQUEST', { reason: 'pattern-limit' });
       if (result.outcome === 'name-taken') throw new AppError('CONFLICT', { reason: 'pattern-name-taken' });
       return shownPattern(deps.references, answeredRow(masked ? withoutPersonalValues(result.row, source) : result.row, view));
     },
     async save({ traceId, principal, request }) {
-      const { view } = await deps.access.requireView({ traceId, principal, sourceId: request.sourceId, auditAction: PATTERN_SAVE_AUDIT_ACTION });
+      const asked = { traceId, principal, sourceId: request.sourceId, auditAction: PATTERN_SAVE_AUDIT_ACTION };
+      const { view } = await deps.access.requireView(asked);
       const { source } = view;
-      const pattern = request.kind === 'definition' ? definitionOf(request, source) : presetRunOf(request, source);
+      const pattern = await noted(asked, view, namedByPattern(request, request.anchor?.entityType), () => (request.kind === 'definition' ? definitionOf(request, source) : presetRunOf(request, source)));
       const result = await deps.store.savePattern(pattern, { principal, traceId, audit: deps.audit, history: deps.history });
       if (result.outcome === 'limit') throw new AppError('INVALID_REQUEST', { reason: 'pattern-limit' });
       if (result.outcome === 'name-taken') throw new AppError('CONFLICT', { reason: 'pattern-name-taken' });

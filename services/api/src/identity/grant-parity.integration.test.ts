@@ -63,9 +63,9 @@ const RAW_VALUE_PATHS: readonly Pick<Path, 'label' | 'send'>[] = [
 ];
 
 /** Routes that describe one source and read nothing: a source with no grant answers as one that is not configured, and nothing is recorded. */
-const DESCRIPTIONS: readonly Pick<Path, 'label' | 'send'>[] = [
-  { label: 'GET /v1/sources/:id/profile', send: (sourceId) => ({ method: 'GET', url: `/v1/sources/${sourceId}/profile` }) },
-  { label: 'GET /v1/templates', send: (sourceId) => ({ method: 'GET', url: `/v1/templates?sourceId=${sourceId}` }) },
+const DESCRIPTIONS: readonly (Pick<Path, 'label' | 'send'> & { readonly action: string })[] = [
+  { label: 'GET /v1/sources/:id/profile', action: 'source.profile', send: (sourceId) => ({ method: 'GET', url: `/v1/sources/${sourceId}/profile` }) },
+  { label: 'GET /v1/templates', action: 'template.list', send: (sourceId) => ({ method: 'GET', url: `/v1/templates?sourceId=${sourceId}` }) },
 ];
 
 /** Routes that list sources, with the ids each answer names. */
@@ -273,14 +273,14 @@ describe('a masked raw value that names a source with no grant', () => {
 });
 
 describe('what describes a source with no grant', () => {
-  it.each(DESCRIPTIONS)('answers $label as for a source that is not configured, records nothing, and answers once the grant is back', async ({ send }) => {
+  it.each(DESCRIPTIONS)('answers $label as for a source that is not configured, records each refusal as denied, and answers once the grant is back', async ({ send, action }) => {
     const { installation, person, grant, revoke } = await setUp();
     await revoke();
     const before = (await deniedEvents(installation, person)).length;
     const unknown = plain(await installation.call(person, send(UNKNOWN)));
     expect(plain(await installation.call(person, send(KNOWN)))).toEqual(unknown);
     expect(unknown.status).toBe(404);
-    expect(await deniedEvents(installation, person)).toHaveLength(before);
+    expect((await deniedEvents(installation, person)).slice(before)).toEqual([JSON.stringify([action, 'denied', null]), JSON.stringify([action, 'denied', KNOWN])]);
     await grant();
     expect((await installation.call(person, send(KNOWN))).statusCode).toBe(200);
   });

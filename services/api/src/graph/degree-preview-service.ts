@@ -80,7 +80,7 @@ export function createDegreePreviewService(deps: { readonly gate: Gate; readonly
       const planned = { restriction: view.restriction, mask: masksValues(request.mask) };
       if (request.plannedFrom !== undefined && viewChanged(request.plannedFrom, { ...planned, policyVersion })) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
       const { source } = view;
-      if (!source.entities.some((entity) => entity.type === request.entityType)) throw new AppError('NOT_FOUND');
+      if (!source.entities.some((entity) => entity.type === request.entityType)) await deps.access.refuseType(asked, view);
       const pairs = degreePairsOf(source.relationships, request.entityType);
       const revision = deps.verdicts.revisionOf(request.sourceId);
       // nothing is kept or served for a person something is hidden from; a count is kept and served under the version and the masking it was authorized with

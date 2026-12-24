@@ -1626,6 +1626,7 @@ export function buildOpenApiDocument(
             '422': { description: 'The limit is above the maximum (`details.maxPage`)', content: jsonBody('ErrorResponse') },
             '429': { description: 'Too many requests from this person to this source in the last minute: details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait', content: jsonBody('ErrorResponse') },
             '500': { description: 'The answer could not be built', content: jsonBody('ErrorResponse') },
+            '503': { description: 'The list could not be recorded as delivered (`AUDIT_UNAVAILABLE`); nothing is returned', content: jsonBody('ErrorResponse') },
           },
         },
         post: {

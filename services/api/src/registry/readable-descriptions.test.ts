@@ -55,14 +55,14 @@ describe('the entity tag of a profile', () => {
 });
 
 describe.each(ROUTES)('%s of a source', (_name, url) => {
-  it.each(['no-grant', 'policy-unavailable'])('answers a source refused as %s as it answers a source that does not exist, also to a caller that sends its entity tag, and records nothing', async (reason) => {
+  it.each(['no-grant', 'policy-unavailable'])('answers a source refused as %s as it answers a source that does not exist, also to a caller that sends its entity tag, and records each refusal as denied', async (reason) => {
     const { app, recorded, seen } = await started(async () => ({ allowed: false, reason }));
     const headers = { 'if-none-match': ALPHA_TAG };
     const unknown = await seen(url('nowhere'));
     expect(unknown).toMatchObject({ status: 404, etag: undefined });
     expect(await seen(url('alpha'))).toEqual(unknown);
     expect(await seen(url('alpha'), headers)).toEqual(await seen(url('nowhere'), headers));
-    expect(recorded).toEqual([]);
+    expect(recorded).toEqual([expect.objectContaining({ result: 'denied' }), expect.objectContaining({ result: 'denied' }), expect.objectContaining({ result: 'denied' }), expect.objectContaining({ result: 'denied' })]);
     await app.close();
   });
 

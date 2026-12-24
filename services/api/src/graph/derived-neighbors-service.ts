@@ -54,13 +54,14 @@ function resultOf(rule: { readonly id: string; readonly ruleVersion: number }, p
 export function createDerivedNeighborsService(deps: { readonly gate: Gate; readonly access: SourceAccess; readonly entities: EntityReader }): DerivedNeighborsService {
   return {
     async derive(request) {
-      const { view, policyVersion, masksValues } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: derivedRuleRunTemplate.auditAction, rate: 'count' });
+      const call = { traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: derivedRuleRunTemplate.auditAction };
+      const { view, policyVersion, masksValues } = await deps.access.requireView({ ...call, rate: 'count' });
       const { source, allowlist } = view;
       // every read of the request is made as it was planned, or refused: the count's quality is chosen from this view, and no answer mixes masked and unmasked values
       const planned = { restriction: view.restriction, mask: masksValues(request.mask), policyVersion };
       // a rule that left the view since the caller looked for it is never counted as none
       if (request.plannedFrom !== undefined && viewChanged(request.plannedFrom, planned)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
-      if (!allowlist.entityLabels.has(request.entityType)) throw new AppError('NOT_FOUND');
+      if (!allowlist.entityLabels.has(request.entityType)) await deps.access.refuseType(call, view);
       const ref = { sourceId: request.sourceId, entityType: request.entityType, stableId: request.stableId };
       const rules = source.derived.filter((rule) => rule.from === request.entityType);
       // a source that lowered `max_page` said how much one read may return, so the cap is the lower of the two; a raised `max_page` does not raise it

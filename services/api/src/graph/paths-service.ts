@@ -58,6 +58,7 @@ export function createPathsService(deps: { readonly gate: Gate; readonly access:
         limit: request.continue === true && !beyondBounds ? continueLimit : request.limit,
         mask: request.mask,
         plannedFrom: view,
+        namesHidden: deps.access.hides(request.sourceId, view, { entityTypes: [request.from.entityType, request.to.entityType], relationshipTypes: request.relTypes }),
         ...(request.signal === undefined ? {} : { signal: request.signal }),
       };
       let estimate: Count | undefined;

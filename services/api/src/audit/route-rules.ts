@@ -8,9 +8,11 @@ interface RuleEvent {
 
 /**
  * What a route or a host command hands out, and the record it leaves when it does what it is for: the events, why there is none, or the entry of the
- * stored-answer list that decides it. The events of refusals are not listed. `note` says when a listed event is not written.
+ * stored-answer list that decides it. The events of refusals are not listed. `note` says when a listed event is not written. `refusesHidden` is set where
+ * the route itself sees to the record of a refusal of a source or a type hidden from the person: it writes it, or tells the gate that the request names one. A read by references also writes the gate’s own
+ * events (`entity.load`, `edge.load` and the other edge actions), for which its `graph.read_refs` stands.
  */
-export type AuditRule = { readonly releases: 'source' | 'application' | 'nothing'; readonly note?: string } & ({ readonly events: readonly RuleEvent[] } | { readonly none: string } | { readonly storedAnswer: PersistedPayload['id'] });
+export type AuditRule = { readonly releases: 'source' | 'application' | 'nothing'; readonly note?: string; readonly refusesHidden?: 'source' | 'type' } & ({ readonly events: readonly RuleEvent[] } | { readonly none: string } | { readonly storedAnswer: PersistedPayload['id'] });
 
 const durable = (...names: string[]): RuleEvent[] => names.map((name) => ({ name, path: 'durable' }));
 const privileged = (...names: string[]): RuleEvent[] => names.map((name) => ({ name, path: 'privileged' }));
@@ -47,29 +49,29 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'GET /v1/evidence-packs/status': { releases: 'application', none: AVAILABILITY },
 
   'GET /v1/sources': { releases: 'source', storedAnswer: 'sources.stored-check' },
-  'GET /v1/sources/:id/profile': { releases: 'application', none: 'the mapping of the source: no source is read' },
+  'GET /v1/sources/:id/profile': { releases: 'application', none: 'the mapping of the source: no source is read', refusesHidden: 'source' },
   'POST /v1/sources/:id/test': { releases: 'source', events: durable('source.connectivity', 'source.capabilities', 'source.privileges', 'source.schema_tokens', 'source.schema_indexes', 'source.stable_id_duplicates', 'source.degree_probe') },
-  'GET /v1/templates': { releases: 'application', none: 'the built-in templates a source supports: no source is read' },
-  'POST /v1/templates/:id/run': { releases: 'source', events: durable('entity.shared_attribute_count', 'entity.shared_attribute_run', 'entity.linked_entities_count', 'entity.linked_entities_run', 'entity.derived_rule_run', 'request.replay') },
+  'GET /v1/templates': { releases: 'application', none: 'the built-in templates a source supports: no source is read', refusesHidden: 'source' },
+  'POST /v1/templates/:id/run': { releases: 'source', events: durable('entity.shared_attribute_count', 'entity.shared_attribute_run', 'entity.linked_entities_count', 'entity.linked_entities_run', 'entity.derived_rule_run', 'request.replay'), refusesHidden: 'type' },
   'GET /v1/watchlists': { releases: 'application', none: 'the names of the registered watchlists: no source is read' },
   'GET /v1/entities/:sourceId/:entityType/:stableId': { releases: 'source', events: durable('entity.load') },
   'POST /v1/entities/lookup': { releases: 'source', events: durable('entity.load') },
-  'GET /v1/edges/:ref': { releases: 'source', events: durable('edge.load', 'edge.aggregate_summary', 'edge.aggregate_sample', 'edge.derived_support') },
-  'GET /v1/source-links/:ref': { releases: 'source', events: durable('source.link') },
-  'POST /v1/search/entities': { releases: 'source', events: durable('entity.search', 'entity.search_facets', 'entity.search_context', 'entity.search_evidence', 'entity.search_related') },
-  'POST /v1/search/entities/more': { releases: 'source', events: durable('entity.search', 'entity.search_context', 'entity.search_evidence', 'entity.search_related') },
-  'POST /v1/graph/expand': { releases: 'source', events: durable('graph.expand') },
-  'POST /v1/graph/preview-expansion': { releases: 'source', events: durable('entity.degree_preview') },
-  'POST /v1/graph/derived-neighbors': { releases: 'source', events: durable('entity.derived_rule_run') },
-  'POST /v1/graph/coverage': { releases: 'source', events: durable('entity.degree_preview') },
-  'POST /v1/graph/paths': { releases: 'source', events: durable('graph.shortest_paths_count', 'graph.shortest_paths_run') },
+  'GET /v1/edges/:ref': { releases: 'source', events: durable('edge.load', 'edge.aggregate_summary', 'edge.aggregate_sample', 'edge.derived_support'), refusesHidden: 'type' },
+  'GET /v1/source-links/:ref': { releases: 'source', events: durable('source.link'), refusesHidden: 'type' },
+  'POST /v1/search/entities': { releases: 'source', events: durable('entity.search', 'entity.search_facets', 'entity.search_context', 'entity.search_evidence', 'entity.search_related'), refusesHidden: 'type' },
+  'POST /v1/search/entities/more': { releases: 'source', events: durable('entity.search', 'entity.search_context', 'entity.search_evidence', 'entity.search_related'), refusesHidden: 'type' },
+  'POST /v1/graph/expand': { releases: 'source', events: durable('graph.expand'), refusesHidden: 'type' },
+  'POST /v1/graph/preview-expansion': { releases: 'source', events: durable('entity.degree_preview'), refusesHidden: 'type' },
+  'POST /v1/graph/derived-neighbors': { releases: 'source', events: durable('entity.derived_rule_run'), refusesHidden: 'type' },
+  'POST /v1/graph/coverage': { releases: 'source', events: durable('entity.degree_preview'), refusesHidden: 'type' },
+  'POST /v1/graph/paths': { releases: 'source', events: durable('graph.shortest_paths_count', 'graph.shortest_paths_run'), refusesHidden: 'type' },
   'POST /v1/graph/read-refs': { releases: 'source', events: durable('graph.read_refs') },
-  'GET /v1/lookup/destinations': { releases: 'application', none: 'the destinations the mapping declares: no source is read' },
-  'POST /v1/lookup/prepare': { releases: 'source', events: durable('entity.load') },
+  'GET /v1/lookup/destinations': { releases: 'application', none: 'the destinations the mapping declares: no source is read', refusesHidden: 'source' },
+  'POST /v1/lookup/prepare': { releases: 'source', events: durable('entity.load'), refusesHidden: 'type' },
   'POST /v1/lookup/send': { releases: 'source', events: durable('entity.load', 'lookup.send', 'lookup.outcome') },
   'POST /v1/lookup/deny': { releases: 'nothing', events: queued('lookup.approval') },
 
-  'POST /v1/investigations': { releases: 'source', events: durable('entity.load'), note: 'a stored investigation returned without reading the source again writes nothing' },
+  'POST /v1/investigations': { releases: 'source', events: durable('entity.load'), note: 'a stored investigation returned without reading the source again writes nothing', refusesHidden: 'type' },
   'GET /v1/investigations': { releases: 'source', storedAnswer: 'investigations.list' },
   'GET /v1/investigations/:id': { releases: 'source', storedAnswer: 'investigations.snapshot' },
   'PUT /v1/investigations/:id': { releases: 'application', none: 'the person’s own title and notes' },
@@ -85,16 +87,16 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'POST /v1/investigations/:id/views/:viewId/restore': { releases: 'source', none: 'stored references are put back into the draft: no source is read and no event is written' },
 
   'GET /v1/patterns': { releases: 'source', events: durable('pattern.list') },
-  'POST /v1/patterns': { releases: 'application', events: queued('pattern.save') },
-  'PUT /v1/patterns/:id': { releases: 'application', events: queued('pattern.change', 'pattern.share', 'pattern.unshare') },
-  'DELETE /v1/patterns/:id': { releases: 'application', events: queued('pattern.delete') },
-  'POST /v1/patterns/:id/copy': { releases: 'application', events: queued('pattern.copy') },
-  'POST /v1/patterns/validate': { releases: 'application', none: NOTHING_READ },
-  'POST /v1/patterns/preview': { releases: 'application', none: NOTHING_READ },
-  'POST /v1/patterns/run': { releases: 'source', events: durable('pattern.count', 'pattern.run', 'request.replay') },
-  'POST /v1/patterns/:id/run': { releases: 'source', events: durable('pattern.count', 'pattern.run', 'request.replay') },
+  'POST /v1/patterns': { releases: 'application', events: queued('pattern.save'), refusesHidden: 'type' },
+  'PUT /v1/patterns/:id': { releases: 'application', events: queued('pattern.change', 'pattern.share', 'pattern.unshare'), refusesHidden: 'type' },
+  'DELETE /v1/patterns/:id': { releases: 'application', events: queued('pattern.delete'), refusesHidden: 'type' },
+  'POST /v1/patterns/:id/copy': { releases: 'application', events: queued('pattern.copy'), refusesHidden: 'type' },
+  'POST /v1/patterns/validate': { releases: 'application', none: NOTHING_READ, refusesHidden: 'type' },
+  'POST /v1/patterns/preview': { releases: 'application', none: NOTHING_READ, refusesHidden: 'type' },
+  'POST /v1/patterns/run': { releases: 'source', events: durable('pattern.count', 'pattern.run', 'request.replay'), refusesHidden: 'type' },
+  'POST /v1/patterns/:id/run': { releases: 'source', events: durable('pattern.count', 'pattern.run', 'request.replay'), refusesHidden: 'type' },
 
-  'POST /v1/investigations/:id/exports': { releases: 'source', events: privileged('export.create') },
+  'POST /v1/investigations/:id/exports': { releases: 'source', events: [...durable('graph.read_refs', 'entity.degree_preview'), ...privileged('export.create')] },
   'GET /v1/exports/:id': { releases: 'application', storedAnswer: 'exports.metadata' },
   'GET /v1/exports/:id/download': { releases: 'source', events: privileged('export.download') },
   'GET /v1/evidence-packs': { releases: 'source', none: PACK_LIST },

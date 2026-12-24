@@ -13,6 +13,7 @@ import type { Principal } from '../seams/seams.js';
 import { availabilityOf, startTypeOf } from './availability.js';
 import { isWithheld } from './withheld.js';
 import type { PatternRunService } from './run-service.js';
+import { namedByPattern } from './named-types.js';
 
 interface SavedPatternRunCall {
   readonly traceId: string;
@@ -69,7 +70,10 @@ export function createSavedPatternRunService(deps: {
     },
     async run(call) {
       const { pattern: row, principal } = call;
-      const { view, policyVersion, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal, sourceId: row.sourceId, auditAction: auditActionOf(row) });
+      const asked = { traceId: call.traceId, principal, sourceId: row.sourceId, auditAction: auditActionOf(row) };
+      const { view, policyVersion, masksValues } = await deps.access.requireView(asked);
+      // before the pattern is judged against the view, so that one that names a hidden type is on record whoever owns it
+      await deps.access.noteHidden(asked, view, namedByPattern(row, call.anchor?.entityType));
       const { source } = view;
       const plannedFrom = { restriction: view.restriction, mask: masksValues(call.mask), policyVersion };
       // another person's withheld pattern is not there for this person; their own says why it cannot run, and nothing is read

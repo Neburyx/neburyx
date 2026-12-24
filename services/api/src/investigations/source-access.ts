@@ -6,7 +6,7 @@ import { listDecisionOf, sourceDecisionOf, type DeclaredTypesOf } from '../ident
 import { sourceViewOf, type SourceView } from '../gate/source-view.js';
 import { entityLoadTemplate } from '../gate/templates/entity-load.js';
 import { restrictionOf, type Restriction } from '../mapping/narrow.js';
-import type { MappingModel } from '../mapping/model.js';
+import type { MappingModel, SourceModel } from '../mapping/model.js';
 import { isRevealed } from '../masking/reveal-permit.js';
 import type { RequestLimiter } from '../rate/request-limiter.js';
 import type { Principal, Seams } from '../seams/seams.js';
@@ -43,6 +43,26 @@ export interface GrantHeld {
   readonly restriction: Restriction | undefined;
 }
 
+/** What a request names of a source's mapping. */
+export interface NamedTypes {
+  readonly entityTypes?: readonly string[];
+  readonly relationshipTypes?: readonly string[];
+  readonly ruleIds?: readonly string[];
+  readonly presetIds?: readonly string[];
+}
+
+/** Whether the request names something the mapping declares and the person does not see. */
+function namesHidden(whole: SourceModel, seen: SourceModel, named: NamedTypes): boolean {
+  const hidden = <T>(all: readonly T[], left: readonly T[], keyOf: (item: T) => string, names: readonly string[] = []): boolean =>
+    names.some((name) => all.some((item) => keyOf(item) === name) && !left.some((item) => keyOf(item) === name));
+  return (
+    hidden(whole.entities, seen.entities, (entity) => entity.type, named.entityTypes) ||
+    hidden(whole.relationships, seen.relationships, (row) => row.type, named.relationshipTypes) ||
+    hidden(whole.derived, seen.derived, (rule) => rule.id, named.ruleIds) ||
+    hidden(whole.presets, seen.presets, (preset) => preset.id, named.presetIds)
+  );
+}
+
 /** Whether the person may read a source, asked before anything else about it is looked at. A source that is not configured and one the person may not read answer the same `NOT_FOUND`, so a link never tells them apart. The gate still authorizes the read. */
 export interface SourceAccess {
   /** Answers the version of the decision that allowed it. */
@@ -60,6 +80,14 @@ export interface SourceAccess {
   requireGrant(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): Promise<GrantHeld>;
   /** Records a denied read and throws `NOT_FOUND`, for a request that names a type the person may not see: it answers as a record that is not there. */
   refuseHidden(call: SourceAccessCall): Promise<never>;
+  /** Records a denied read of a source the person may not read, or one that is not configured, and throws `NOT_FOUND`. */
+  refuseUnreadable(call: SourceAccessCall): Promise<never>;
+  /** Refuses a type that the source, as the person sees it, does not have, with `NOT_FOUND`: recorded `denied` when something is hidden from them, since the type may be a hidden one, and `refused` otherwise. */
+  refuseType(call: SourceAccessCall, view: SourceView): Promise<never>;
+  /** Whether the request names something of the source that is hidden from the person. */
+  hides(sourceId: string, view: SourceView, named: NamedTypes): boolean;
+  /** For a request that its checks are about to refuse: records `denied` when it names something hidden from the person, and nothing otherwise. */
+  noteHidden(call: SourceAccessCall, view: SourceView, named: NamedTypes): Promise<void>;
   /** Counts one request of the person on the source against its rate, or throws `RATE_LIMITED`. Asked after `require`, so a source the person may not read never answers it. */
   admit(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): void;
   /** A source no longer in the configuration is kept: it is the person's own work and the policy cannot be asked about it. Nothing is audited, because nothing was read. */
@@ -74,8 +102,15 @@ export interface SourceAccess {
 const unconfiguredVersion = (principal: Principal): string | undefined => (principal.grantsVersion === undefined ? COMMUNITY_POLICY_VERSION : undefined);
 
 export function createSourceAccess(deps: { readonly mapping: MappingModel; readonly seams: Pick<Seams, 'policy' | 'audit'>; readonly declaredTypesOf?: DeclaredTypesOf | undefined; readonly logger: Pick<FastifyBaseLogger, 'warn'> & Partial<Pick<FastifyBaseLogger, 'info'>>; readonly limiter?: RequestLimiter; readonly tags?: AccessTags | undefined }): SourceAccess {
-  async function recordDenied(call: SourceAccessCall, configured: boolean): Promise<void> {
-    await deps.seams.audit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: call.auditAction ?? ENTITY_LOAD_AUDIT_ACTION, result: 'denied', ...(configured ? { sourceId: call.sourceId } : {}), traceId: call.traceId });
+  async function recordRefusal(call: SourceAccessCall, configured: boolean, result: 'denied' | 'refused'): Promise<void> {
+    await deps.seams.audit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: call.auditAction ?? ENTITY_LOAD_AUDIT_ACTION, result, ...(configured ? { sourceId: call.sourceId } : {}), traceId: call.traceId });
+  }
+
+  /** As `recordRefusal`, for a refusal whose answer is the same whether or not the event could be written. */
+  async function noteRefusal(call: SourceAccessCall, configured: boolean, result: 'denied' | 'refused'): Promise<void> {
+    await recordRefusal(call, configured, result).catch(() => {
+      deps.logger.warn({ event: 'identity.refusal_not_recorded', traceId: call.traceId }, 'the event of a refusal could not be written');
+    });
   }
 
   function admit(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): void {
@@ -94,7 +129,7 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
   }
 
   async function refuse(call: SourceAccessCall, configured: boolean): Promise<never> {
-    await recordDenied(call, configured);
+    await recordRefusal(call, configured, 'denied');
     throw new AppError('NOT_FOUND');
   }
 
@@ -124,12 +159,29 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     throw new AppError('NOT_FOUND');
   }
 
+  function hides(sourceId: string, view: SourceView, named: NamedTypes): boolean {
+    const whole = deps.mapping.sources.find((source) => source.id === sourceId);
+    return whole !== undefined && namesHidden(whole, view.source, named);
+  }
+
   return {
+    hides,
     admit,
     requireView,
     requireGrant,
     require: async (call) => (await requireView(call)).policyVersion,
     refuseHidden: (call) => refuse(call, true),
+    async refuseUnreadable(call) {
+      await noteRefusal(call, deps.mapping.sources.some((source) => source.id === call.sourceId), 'denied');
+      throw new AppError('NOT_FOUND');
+    },
+    async refuseType(call, view) {
+      await noteRefusal(call, true, view.allowlist.hidden === undefined ? 'refused' : 'denied');
+      throw new AppError('NOT_FOUND');
+    },
+    async noteHidden(call, view, named) {
+      if (hides(call.sourceId, view, named)) await noteRefusal(call, true, 'denied');
+    },
     async list({ principal, sourceIds }) {
       const configured = deps.mapping.sources.map((source) => source.id);
       // a signed-in person's grant is asked for a source that is no longer configured too

@@ -184,6 +184,9 @@ export interface AppOptions {
 const API_PREFIX = '/v1';
 /** The audit action of a denied test of a source through the route. */
 const SOURCE_TEST_AUDIT_ACTION = 'source.test';
+const SOURCE_PROFILE_AUDIT_ACTION = 'source.profile';
+const TEMPLATE_LIST_AUDIT_ACTION = 'template.list';
+const LOOKUP_DESTINATIONS_AUDIT_ACTION = 'lookup.destinations';
 /** The router answers a path parameter longer than its limit as an unknown route (404). No limit here leaves the length of a stable ID to its schema, which answers INVALID_REQUEST, and the length of the whole request line to the HTTP parser. */
 const NO_PATH_PARAMETER_LIMIT = Number.MAX_SAFE_INTEGER;
 const noQuerySchema = z.strictObject({});
@@ -672,7 +675,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const query = lookupDestinationsQuerySchema.safeParse(request.query);
     if (!query.success) throw new AppError('INVALID_REQUEST');
     const view = await describedView((options.seams ?? communitySeams()).policy, mapping, principalOf(request), query.data.sourceId, options.declaredTypesOf);
-    if (view === undefined) throw new AppError('NOT_FOUND');
+    if (view === undefined) return access.refuseUnreadable({ traceId: request.id, principal: principalOf(request), sourceId: query.data.sourceId, auditAction: LOOKUP_DESTINATIONS_AUDIT_ACTION });
     const lookup = options.lookup ?? EMPTY_LOOKUP;
     void reply.header('Cache-Control', 'no-store');
     return lookupDestinationsResponseSchema.parse({ configured: lookup.configured, destinations: lookup.summaries(view.source) });
@@ -686,8 +689,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.get('/v1/sources/:id/profile', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request, reply) => {
     if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
     const params = profileParamsSchema.safeParse(request.params);
-    const view = params.success ? await describedView((options.seams ?? communitySeams()).policy, mapping, principalOf(request), params.data.id, options.declaredTypesOf) : undefined;
-    if (view === undefined) throw new AppError('NOT_FOUND');
+    if (!params.success) throw new AppError('NOT_FOUND');
+    const view = await describedView((options.seams ?? communitySeams()).policy, mapping, principalOf(request), params.data.id, options.declaredTypesOf);
+    if (view === undefined) return access.refuseUnreadable({ traceId: request.id, principal: principalOf(request), sourceId: params.data.id, auditAction: SOURCE_PROFILE_AUDIT_ACTION });
     const profile = buildSourceProfile(view.source);
     const tag = profileTagOf(view, profile);
     reply.header('etag', tag);
@@ -866,7 +870,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const query = templateListQuerySchema.safeParse(request.query);
       if (!query.success) throw new AppError('INVALID_REQUEST');
       const view = await describedView((options.seams ?? communitySeams()).policy, mapping, principalOf(request), query.data.sourceId, options.declaredTypesOf);
-      if (view === undefined) throw new AppError('NOT_FOUND');
+      if (view === undefined) return access.refuseUnreadable({ traceId: request.id, principal: principalOf(request), sourceId: query.data.sourceId, auditAction: TEMPLATE_LIST_AUDIT_ACTION });
       return templateListResponseSchema.parse(templateList.list(view.source));
     });
 

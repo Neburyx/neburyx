@@ -91,7 +91,7 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'services/api/src/investigations/mapping-change.ts': stored(5, 'says what of a saved draft the mapping no longer holds, when a saved investigation or view is opened again'),
   'services/api/src/investigations/owned-view-service.ts': identity(0, 'hands the mapping to the rule for saved work of a source that changed'),
   'services/api/src/investigations/restricted-view.ts': view(12, api('investigations/hidden-types-reopen.test.ts', 'holds nothing of the type: no node, edge, group, expansion, filter, and no word that anything was left out')),
-  'services/api/src/investigations/source-access.ts': view(6, api('investigations/hidden-types-open.test.ts', 'opens as today for a person nothing is hidden from'), SWEEP),
+  'services/api/src/investigations/source-access.ts': view(17, api('investigations/hidden-types-open.test.ts', 'opens as today for a person nothing is hidden from'), api('audit/hidden-refusal-sweep.test.ts', 'records one denied event for a hidden type, naming no type, and reads nothing'), SWEEP),
   'services/api/src/investigations/stored-references.ts': stored(5, 'turns the identifiers of saved investigations and views into references and back'),
   'services/api/src/investigations/view-service.ts': stored(1, 'restores a saved view'),
   'services/api/src/investigations/withheld-rows.ts': identity(1, 'the identity of each configured source, which tells a saved investigation whose source changed and names nothing'),

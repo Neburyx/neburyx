@@ -59,7 +59,7 @@ function rig(options: Options = {}) {
   const counted = { requests: 0 };
   const access: SourceAccess = {
     requireView: (call) => (call.rate === 'count' && (counted.requests += 1), real.requireView(call)),
-    requireGrant: () => Promise.reject(new Error('no saved work is asked for here')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')),
+    refuseUnreadable: () => Promise.reject(new Error('every source is readable here')), refuseType: () => Promise.reject(new Error('every type is there here')), hides: () => false, noteHidden: () => Promise.resolve(), requireGrant: () => Promise.reject(new Error('no saved work is asked for here')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')),
     require: (call) => (call.rate === 'count' && (counted.requests += 1), real.require(call)),
     admit: (call) => ((counted.requests += 1), real.admit(call)),
     readable: (call) => real.readable(call),

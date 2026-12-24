@@ -12,6 +12,7 @@ import { expandWindowInstantsOf } from '../graph/expand-window.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { Principal } from '../seams/seams.js';
 import { validatePattern } from './validate.js';
+import { typesNamedBy } from './named-types.js';
 
 const PATTERN_SCOPE = 'template:pattern';
 
@@ -47,7 +48,10 @@ export function createPatternRunService(deps: { readonly gate: Gate; readonly ac
   const probes = deps.probes ?? defaultTemplateProbes();
   return {
     async run(call) {
-      const { view, policyVersion, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: patternTemplate.auditAction, rate: 'count' });
+      const asked = { traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: patternTemplate.auditAction };
+      const { view, policyVersion, masksValues } = await deps.access.requireView({ ...asked, rate: 'count' });
+      const named = typesNamedBy(call.definition);
+      await deps.access.noteHidden(asked, view, { ...named, entityTypes: [...named.entityTypes, call.anchor.entityType] });
       const { source, allowlist } = view;
       const masked = masksValues(call.mask);
       const planned = { restriction: view.restriction, mask: masked, policyVersion };
