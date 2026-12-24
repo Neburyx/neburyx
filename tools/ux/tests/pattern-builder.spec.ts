@@ -336,56 +336,83 @@ test.describe('the heading and the footer of a pattern screen in a window too sh
     expect(seen, 'the walk reached controls of the body').toBeGreaterThan(3);
   }
 
-  test.beforeEach(async ({ page }) => {
+  test.describe('of a new draft', () => {
+    test.beforeEach(async ({ page }) => {
+      await openOneEntity(page, SOURCE, 'AC-1');
+      await openPatternList(page);
+      await buildTwoSteps(page);
+    });
+
+    test('stay at the top and the foot of the panel while the builder and the preview scroll between them, and cover nothing focused', async ({ page }) => {
+      const builder = builderOf(page);
+      const actions = panelOf(page).locator('.pattern-editor-actions');
+      await expectHeadingAtTheTop(page);
+      await expectFooterAtTheFoot(page, actions, builder.getByText(/^Checked by the source at/));
+      await expectNothingFocusedHidden(page);
+
+      await builder.getByRole('button', { name: 'Preview' }).click();
+      await expect(panelOf(page).getByText('Follows USES_DEVICE outgoing to a device.')).toBeVisible();
+      await expectHeadingAtTheTop(page);
+      await expectFooterAtTheFoot(page, panelOf(page).locator('.run-footer:visible'), panelOf(page).getByRole('button', { name: /^Save pattern/ }));
+      await expectNothingFocusedHidden(page);
+
+      // the result has no footer, and the builder kept out of view behind it asks for no room
+      await panelOf(page).getByRole('button', { name: 'Run pattern' }).click();
+      await expect(panelOf(page).getByRole('heading', { name: 'Pattern result' })).toBeVisible();
+      expect((await scrollPadding(page))[1]).toBe('auto');
+      await expectHeadingAtTheTop(page);
+    });
+
+    test('bring the control a problem points to between them', async ({ page }) => {
+      const builder = builderOf(page);
+      const refused = { status: 'invalid', problems: [{ path: ['steps', 0, 'relationshipTypes', 0], code: 'relationship-does-not-join' }] };
+      await page.route('**/v1/patterns/validate', (route) => route.fulfill({ json: refused }));
+      // any change of the draft asks the source again
+      await stepOf(page, 2).getByRole('radio', { name: 'Either' }).click();
+      const show = builder.getByRole('button', { name: /^Show/ }).first();
+      await show.focus();
+      await page.keyboard.press('Enter');
+      await expect(stepOf(page, 1).getByRole('radio', { name: 'Outgoing' })).toBeFocused();
+      const hidden = await hiddenBy(page);
+      expect(hidden, 'the focused control is one of the body').toBeDefined();
+      expect(hidden?.underHeading).toBeLessThanOrEqual(0.5);
+      expect(hidden?.underFooter).toBeLessThanOrEqual(0.5);
+    });
+
+    test('are left in the flow where there is no room to pin them, so the body can still be read', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 300 });
+      const preview = builderOf(page).getByRole('button', { name: 'Preview' });
+      await scrollTo(page, 0);
+      await expect(headingOf(page)).toBeInViewport({ ratio: 1 });
+      await expect(preview).not.toBeInViewport();
+      expect(await scrollPadding(page)).toEqual(['0px', '0px']);
+      await scrollTo(page, 1);
+      await expect(preview).toBeInViewport({ ratio: 1 });
+      await expect(headingOf(page)).not.toBeInViewport();
+    });
+  });
+
+  test('of a saved pattern with a long name leave room for the body: the heading scrolls where it is too tall to pin', async ({ page }) => {
+    const name = 'Accounts that share a device with a recently opened account of the northern desk and its branches';
+    const definition = { anchorType: 'account', steps: [{ relationshipTypes: ['USES_DEVICE'], direction: 'out', arrivesAt: 'device' }] };
+    const stored = { id: '0192f000-0000-7000-8000-000000000001', sourceId: SOURCE, name, kind: 'definition', definition, askForStartingEntity: true, anchor: null, visibility: 'private', lastRunAt: null, createdAt: '2026-01-01T10:00:00.000Z', updatedAt: '2026-01-01T10:00:00.000Z', version: 1, owner: { name: 'Me' }, ownedByYou: true, availability: { status: 'available' } };
+    await page.route('**/v1/patterns?*', (route) => route.fulfill({ json: { items: [stored], nextCursor: null } }));
     await openOneEntity(page, SOURCE, 'AC-1');
     await openPatternList(page);
-    await buildTwoSteps(page);
-  });
+    await panelOf(page).getByRole('button', { name: `More: ${name}` }).click();
+    await page.getByRole('menuitem', { name: 'Change' }).click();
+    await expect(headingOf(page)).toContainText(name);
+    expect((await boxOf(headOf(page))).height, 'the name wraps to several lines').toBeGreaterThan(100);
+    await expectHeadingAtTheTop(page);
+    await expectNothingFocusedHidden(page);
 
-  test('stay at the top and the foot of the panel while the builder and the preview scroll between them, and cover nothing focused', async ({ page }) => {
-    const builder = builderOf(page);
+    // lower, where a heading of one line would still be pinned
+    await page.setViewportSize({ width: 1280, height: 460 });
     const actions = panelOf(page).locator('.pattern-editor-actions');
-    await expectHeadingAtTheTop(page);
-    await expectFooterAtTheFoot(page, actions, builder.getByText(/^Checked by the source at/));
-    await expectNothingFocusedHidden(page);
-
-    await builder.getByRole('button', { name: 'Preview' }).click();
-    await expect(panelOf(page).getByText('Follows USES_DEVICE outgoing to a device.')).toBeVisible();
-    await expectHeadingAtTheTop(page);
-    await expectFooterAtTheFoot(page, panelOf(page).locator('.run-footer:visible'), panelOf(page).getByRole('button', { name: /^Save pattern/ }));
-    await expectNothingFocusedHidden(page);
-
-    // the result has no footer, and the builder kept out of view behind it asks for no room
-    await panelOf(page).getByRole('button', { name: 'Run pattern' }).click();
-    await expect(panelOf(page).getByRole('heading', { name: 'Pattern result' })).toBeVisible();
-    expect((await scrollPadding(page))[1]).toBe('auto');
-    await expectHeadingAtTheTop(page);
-  });
-
-  test('bring the control a problem points to between them', async ({ page }) => {
-    const builder = builderOf(page);
-    const refused = { status: 'invalid', problems: [{ path: ['steps', 0, 'relationshipTypes', 0], code: 'relationship-does-not-join' }] };
-    await page.route('**/v1/patterns/validate', (route) => route.fulfill({ json: refused }));
-    // any change of the draft asks the source again
-    await stepOf(page, 2).getByRole('radio', { name: 'Either' }).click();
-    const show = builder.getByRole('button', { name: /^Show/ }).first();
-    await show.focus();
-    await page.keyboard.press('Enter');
-    const hidden = await hiddenBy(page);
-    expect(hidden, 'the focus moved to a control of the body').toBeDefined();
-    expect(hidden?.underHeading).toBeLessThanOrEqual(0.5);
-    expect(hidden?.underFooter).toBeLessThanOrEqual(0.5);
-  });
-
-  test('are left in the flow where there is no room to pin them, so the body can still be read', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 300 });
-    const preview = builderOf(page).getByRole('button', { name: 'Preview' });
-    await scrollTo(page, 0);
-    await expect(headingOf(page)).toBeInViewport({ ratio: 1 });
-    await expect(preview).not.toBeInViewport();
-    expect(await scrollPadding(page)).toEqual(['0px', '0px']);
     await scrollTo(page, 1);
-    await expect(preview).toBeInViewport({ ratio: 1 });
+    await expect(actions).toBeInViewport({ ratio: 1 });
     await expect(headingOf(page)).not.toBeInViewport();
+    const room = (await boxOf(actions)).y - Math.max(await bottomOf(headOf(page)), (await boxOf(panelOf(page))).y);
+    expect(room, 'the body has room between them').toBeGreaterThanOrEqual(4 * 34);
   });
 });

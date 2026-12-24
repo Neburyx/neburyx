@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
 import { patternDefinitionSchema, type BuiltInDefinition, type GraphNode, type ListedPattern, type PatternDefinition, type SavedPattern, type TemplateListResponse, type TemplateRunOk } from '@neburyx/contracts';
 import { withoutReadsWhileSourceChanged } from '../api/changed-source-guard.js';
 import { useApiClient } from '../api/client-context.js';
@@ -16,7 +16,6 @@ import { useEvidenceHandle } from './evidence-handle.js';
 import { isSourceChanged } from '../state/investigation-state.js';
 import { addResultToGraph, type AddedOutcome } from './add-to-graph.js';
 import { useExpandStoreWhenProvided } from '../workspace/expand-context.js';
-import { useElementSize } from '../workspace/use-element-size.js';
 import { useStoreSelector } from '../state/store.js';
 import { canRetry, offersRetry } from '../failure-notice.js';
 import type { ApiFailure } from '../api/client.js';
@@ -29,6 +28,7 @@ import { buildParams, fieldsOf, labelOf, observedAtOf, type FormValues } from '.
 import { PatternForm } from './pattern-form.js';
 import { RunFailure } from './run-failure.js';
 import { PatternResult } from './pattern-result.js';
+import { useHeadHeight } from './use-head-height.js';
 import { focusPatternsTool } from './patterns-tool.js';
 import { StartEntityField } from './start-entity.js';
 import type { RunAsk } from './pattern-run-store.js';
@@ -107,10 +107,8 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
   const shell = useShellData();
   const sourceName = (sourceId === null ? undefined : answeredData(shell.sources)?.items.find((item) => item.id === sourceId)?.alias) ?? sourceId ?? '';
   const root = useRef<HTMLDivElement>(null);
-  const [head, setHead] = useState<HTMLDivElement | null>(null);
-  const headHeight = useElementSize(head).height;
-  // a custom property is not among the style names React types
-  const headStyle = headHeight === undefined ? undefined : ({ '--pinned-head-height': `${headHeight}px` } as CSSProperties);
+  // called before the effects below that move the focus: they need the heading measured
+  const head = useHeadHeight(root);
   const close = (): void => {
     state.presentation.setPatternsOpen(false);
     focusPatternsTool();
@@ -399,8 +397,8 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
     return () => frame.removeEventListener('keydown', onKey);
   }, []);
   return (
-    <div className="patterns-panel pattern-screens" ref={root} style={headStyle}>
-      <div className="patterns-head" ref={setHead}>
+    <div className="patterns-panel pattern-screens" ref={root}>
+      <div className="patterns-head" ref={head}>
         <div className="search-panel-header">
           <h2 className="search-panel-heading">{view === 'list' ? PATTERNS_COPY.title : view === 'run' ? (runHeader?.title ?? RUN_COPY.previewTitle) : view === 'saved-preset' ? (savedItem?.name ?? PATTERNS_COPY.title) : (editingView?.title ?? SHELL_COPY.newPattern)}</h2>
           <button type="button" className="legend-close" aria-label={view === 'builder' ? PATTERNS_COPY.closeBuilder : PATTERNS_COPY.close} onClick={view === 'builder' || (view === 'run' && savedItem === undefined) ? closeGuarded : close}>
