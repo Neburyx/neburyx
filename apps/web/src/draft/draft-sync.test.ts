@@ -810,7 +810,8 @@ describe('a write that finds no investigation, for a signed-in person', () => {
 describe('a draft taken off the screen while it waited to be written', () => {
   it('is written before anything else is asked, kept while the write reaches no answer, and sent again', async () => {
     let down = true;
-    const { writes, move, state, sync, page } = rig((call) => (down ? SERVER_DOWN : OK(call + 1)));
+    const { writes, move, state, sync, page } = rig((call) => (down ? SERVER_DOWN : OK(call + 1)), false);
+    sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, basis: 'b1', writable: true });
     move(1);
     state.conceal(ID);
     expect(await sync.written(ID)).toMatchObject({ code: 'INTERNAL_ERROR' });
@@ -824,6 +825,39 @@ describe('a draft taken off the screen while it waited to be written', () => {
     expect(page.fire('beforeunload').defaultPrevented).toBe(false);
     expect(await sync.written(ID)).toBeUndefined();
     expect(writes).toHaveLength(2);
+  });
+
+  const signedInRig = (answers: (call: number) => ApiResult<DraftWriteResponse>) => {
+    const made = rig(answers, false);
+    made.sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, basis: 'b1', writable: true });
+    const asks = () => made.page.fire('beforeunload').defaultPrevented;
+    return { ...made, asks };
+  };
+
+  it('asks before the page is closed while the write of it is on its way', async () => {
+    let answer: (result: ApiResult<DraftWriteResponse>) => void = () => undefined;
+    const waiting = new Promise<ApiResult<DraftWriteResponse>>((resolve) => {
+      answer = resolve;
+    });
+    const { move, state, sync, asks } = signedInRig(() => waiting as unknown as ApiResult<DraftWriteResponse>);
+    move(1);
+    state.conceal(ID);
+    expect(asks()).toBe(true);
+    answer(OK(2));
+    expect(await sync.written(ID)).toBeUndefined();
+    expect(asks()).toBe(false);
+  });
+
+  it('asks before the page is closed also once another investigation is on screen, until the person says to go on without it', async () => {
+    const { move, state, sync, asks } = signedInRig(() => SERVER_DOWN);
+    move(1);
+    state.conceal(ID);
+    await sync.written(ID);
+    state.bindSource('demo');
+    expect(state.investigation.getState().concealed).toBeUndefined();
+    expect([asks(), sync.holdsUnsaved()]).toEqual([true, true]);
+    sync.dropUnsaved();
+    expect([asks(), sync.holdsUnsaved()]).toEqual([false, false]);
   });
 
   it('is answered once a write that was going on has ended', async () => {

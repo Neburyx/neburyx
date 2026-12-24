@@ -35,6 +35,9 @@ function tagged(client: ApiClient, now: () => { readonly access: string; readonl
   };
 }
 
+/** The read of a restore, for a source that holds what the one known investigation is about. */
+const readingBack: ApiClient['readRefs'] = async (request) => ({ ok: true, value: { nodes: request.entities.length === 0 ? [] : [A.node], edges: [], missing: { entities: [], edges: [] } } as never });
+
 describe('opening an investigation by its identifier', () => {
   it('reads the investigation and its first entity, then shows both with the record in the header and the entity as the whole graph', async () => {
     const { client, calls } = knowing([A]);
@@ -241,12 +244,13 @@ describe('opening again an investigation the session holds, for a signed-in pers
   });
 
   it.each([
-    ['the same read', 'b1', 'resumed'],
-    ['another read', 'b2', 'fresh'],
-  ] as const)('keeps work the server would not keep on screen again only where the server answers %s', async (_name, second, activation) => {
+    ['the same read', 'b1', 1],
+    ['another read', 'b2', 0],
+  ] as const)('shows work the server would not keep again only where the server answers %s', async (_name, second, hidden) => {
     let basis = 'b1';
     const { client: base } = knowing([A], {
       saveDraft: async () => ({ ok: false, failure: { code: 'INVALID_REQUEST', message: 'Too much.', retryable: false, traceId: 'tr-9', details: { reason: 'draft-over-read-limit' } } }),
+      readRefs: readingBack,
     });
     const answering = tagged(base, () => ({ access: 'first', reusable: false }));
     const client: ApiClient = {
@@ -260,8 +264,40 @@ describe('opening again an investigation the session holds, for a signed-in pers
     await openById(client, state, INVESTIGATION_A, SIGNED);
     state.hide(state.loadedGraph().nodes.map((node) => elementKey(node.ref)));
     basis = second;
-    expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown', activation });
-    expect(state.presentation.view.getState().hidden.size).toBe(activation === 'resumed' ? 1 : 0);
+    expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown', activation: 'fresh' });
+    expect(state.loadedGraph().nodes).toHaveLength(1);
+    expect(state.presentation.view.getState().hidden.size).toBe(hidden);
+  });
+
+  it('reads the items of work the server would not keep again, leaving out what no longer comes back, and keeps the work while that read fails', async () => {
+    let answers: 'all' | 'down' | 'gone' = 'all';
+    const { client: base } = knowing([A], {
+      saveDraft: async () => ({ ok: false, failure: { code: 'INVALID_REQUEST', message: 'Too much.', retryable: false, traceId: 'tr-9', details: { reason: 'draft-over-read-limit' } } }),
+      readRefs: readingBack,
+    });
+    const answering = tagged(base, () => ({ access: 'first', reusable: false }));
+    const client: ApiClient = {
+      ...answering,
+      getInvestigation: async (id, signal) => {
+        const read = await answering.getInvestigation(id, signal);
+        return read.ok ? { ok: true, value: { ...read.value, basis: 'b1' } } : read;
+      },
+      readRefs: async (request, signal) => {
+        if (answers === 'down') return { ok: false, failure: { code: 'SOURCE_BUSY', message: 'Busy.', retryable: true, traceId: 'tr-9' } };
+        const read = await answering.readRefs(request, signal);
+        return read.ok && answers === 'gone' ? { ok: true, value: { ...read.value, nodes: [], missing: { ...read.value.missing, entities: [...request.entities] } } } : read;
+      },
+    };
+    const state = createClientState();
+    await openById(client, state, INVESTIGATION_A, SIGNED);
+    state.hide(state.loadedGraph().nodes.map((node) => elementKey(node.ref)));
+    answers = 'down';
+    expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'failed', failure: { code: 'SOURCE_BUSY' } });
+    expect(state.loadedGraph().nodes).toEqual([]);
+    expect(state.holds(INVESTIGATION_A)).toBe(true);
+    answers = 'gone';
+    expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown' });
+    expect(state.loadedGraph().nodes).toEqual([]);
   });
 
   it('says access changed on a resume exactly when this answer does', async () => {

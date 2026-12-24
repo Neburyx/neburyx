@@ -75,8 +75,10 @@ interface Session {
   sending: Promise<ApiFailure | undefined> | undefined;
   /** What such a write could not store: it is sent again before the server is asked for the investigation. */
   unsent: Watched | undefined;
-  /** The server would not keep as much as is drawn: what was drawn since the last save is held only here. */
-  tooMuch: boolean;
+  /** The draft the server would not keep as too much: what was drawn since the last save is held only here. */
+  tooMuch: DraftWriteRequest | undefined;
+  /** The person chose to go on without saving it: it no longer holds them back. */
+  abandoned: boolean;
 }
 
 /** The draft of the investigation shown, as it would be written now. */
@@ -156,8 +158,14 @@ export interface DraftSync {
   needsSettle(): boolean;
   /** Waits for the write of a draft taken off the screen, sending once more what such a write could not store; answers the failure when it still cannot, and then the draft is kept. */
   written(investigationId: string): Promise<ApiFailure | undefined>;
-  /** Whether work the server would not keep is held for the investigation, drawn from the read `basis` names. */
-  holdsRefused(investigationId: string, basis: string | undefined): boolean;
+  /** The work the server would not keep of the investigation, where it was drawn from the read `basis` names. */
+  refusedWork(investigationId: string, basis: string | undefined): Pick<DraftWriteRequest, 'layout' | 'queryContext'> | undefined;
+  /** Applies the filters of work that is shown again, once the mapping of its source is known. */
+  restoreFilters(investigationId: string, filters: QueryContextDocument['filters']): void;
+  /** Whether a signed-in person's work is held only here for some investigation. */
+  holdsUnsaved(): boolean;
+  /** The person chose to go on without what is held: it no longer holds them back. */
+  dropUnsaved(): void;
   /** The draft of the investigation shown as it would be written now; none when it cannot be written. */
   snapshot(): Pick<DraftWriteRequest, 'layout' | 'queryContext'> | undefined;
   /** Keeps in the draft the items of `before` that a read did not give back, as a restore does, so that the next write does not drop them. */
@@ -350,7 +358,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       session.basis = result.value.basis;
       session.lastJson = json;
       session.unsent = undefined;
-      session.tooMuch = false;
+      session.tooMuch = undefined;
       if (stillShown) {
         endFailing();
         setStatus(IDLE);
@@ -370,7 +378,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       return 'saved';
     }
     again = false;
-    if (tooMuchOf(result.failure) !== undefined) session.tooMuch = true;
+    if (tooMuchOf(result.failure) !== undefined) session.tooMuch = body;
     const verdict = verdictOf(result.failure);
     if (verdict === 'read-only') {
       if (stillShown) {
@@ -509,10 +517,10 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
         session.notes = result.value.notes;
         session.basis = result.value.basis;
         session.lastJson = json;
-        session.tooMuch = false;
+        session.tooMuch = undefined;
         return undefined;
       }
-      if (tooMuchOf(result.failure) !== undefined) session.tooMuch = true;
+      if (tooMuchOf(result.failure) !== undefined) session.tooMuch = body;
       const verdict = verdictOf(result.failure);
       if (verdict === 'retry') {
         session.unsent = previous;
@@ -587,6 +595,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     const body = documentOf(shown.session);
     const next = JSON.stringify(body);
     if (shown.session.awaitingFit || shown.session.awaitingPlaces) absorbFit(shown.session, body, next);
+    if (watched?.id !== shown.id) shown.session.abandoned = false;
     // the draft of a person who can save nothing is never held for a later write, so nothing is sent when another investigation takes its place
     watched = state.investigation.getState().record?.viewOnly === true ? undefined : { id: shown.id, session: shown.session, body, json: next };
     const told = status.getState();
@@ -594,7 +603,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       if (!retrying && !writing) cancel();
       // what is drawn is what is stored again
       if (told.kind === 'rejected') setStatus(IDLE);
-      shown.session.tooMuch = false;
+      shown.session.tooMuch = undefined;
       return;
     }
     if (told.kind === 'rejected' && told.why === undefined) setStatus(IDLE);
@@ -650,12 +659,14 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     if (doc?.visibilityState === 'hidden') flush();
   };
 
+  /** Whether a signed-in person's work is held only here for some investigation, shown or not: being written, not yet written, or more than the server keeps. */
+  const holdsUnsaved = (): boolean =>
+    [...sessions.values()].some((session) => session.basis !== undefined && !session.abandoned && !session.conflicted && !session.refused && (session.sending !== undefined || session.unsent !== undefined || session.tooMuch !== undefined));
+
   const onBeforeUnload = (event: Event): void => {
     // a write refused because the source changed leaves the edit on screen and nothing to save, so leaving asks nothing
     if (state.investigation.getState().record?.writeRefused === true) return;
-    const { concealed } = state.investigation.getState();
-    const held = concealed === undefined ? undefined : sessions.get(concealed);
-    if (!differs() && !writing && held?.unsent === undefined && held?.tooMuch !== true) return;
+    if (!differs() && !writing && !holdsUnsaved()) return;
     event.preventDefault();
     Object.assign(event, { returnValue: '' });
   };
@@ -760,7 +771,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     adoptionsOf: (investigationId) => adoptions.get(investigationId) ?? 0,
     adopt(investigationId, session) {
       adoptions.set(investigationId, (adoptions.get(investigationId) ?? 0) + 1);
-      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, basis: session.basis, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, awaitingPlaces: false, lastJson: undefined, sending: undefined, unsent: undefined, tooMuch: false };
+      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, basis: session.basis, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, awaitingPlaces: false, lastJson: undefined, sending: undefined, unsent: undefined, tooMuch: undefined, abandoned: false };
       sessions.set(investigationId, adopted);
       if (state.investigation.getState().id === investigationId && adopted.writable) {
         applyFilters(adopted);
@@ -795,9 +806,19 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       if (session !== undefined && session.sending === undefined && session.unsent !== undefined) sendPrevious(session.unsent);
       return session?.sending;
     },
-    holdsRefused(investigationId, basis) {
+    refusedWork(investigationId, basis) {
       const session = sessions.get(investigationId);
-      return session?.tooMuch === true && basis !== undefined && session.basis === basis;
+      return basis !== undefined && session?.basis === basis ? session.tooMuch : undefined;
+    },
+    restoreFilters(investigationId, filters) {
+      const session = sessions.get(investigationId);
+      if (session === undefined) return;
+      session.pendingFilters = filters;
+      handleChange();
+    },
+    holdsUnsaved,
+    dropUnsaved() {
+      for (const session of sessions.values()) session.abandoned = true;
     },
     snapshot() {
       const shown = shownSession();
@@ -843,7 +864,11 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
         leaving.setState(true);
       });
     },
-    leaveAnyway: () => releaseGate(true),
+    leaveAnyway() {
+      const shown = shownSession();
+      if (shown !== undefined) shown.session.abandoned = true;
+      releaseGate(true);
+    },
     retry() {
       const { kind } = status.getState();
       if (kind !== 'rejected' && kind !== 'failing') {

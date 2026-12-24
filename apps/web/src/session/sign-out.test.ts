@@ -65,7 +65,7 @@ describe('ending the session on the server', () => {
   });
 });
 
-function draftOf(outcomes: readonly ('held' | 'failed' | 'conflict' | 'none')[], status: DraftStatus = { kind: 'idle' }) {
+function draftOf(outcomes: readonly ('held' | 'failed' | 'conflict' | 'none')[], status: DraftStatus = { kind: 'idle' }, unsaved = false) {
   const release = vi.fn();
   let at = 0;
   const hold = vi.fn(async () => {
@@ -74,8 +74,9 @@ function draftOf(outcomes: readonly ('held' | 'failed' | 'conflict' | 'none')[],
   });
   // the parts of the draft a sign-out uses
   const written = createStore<DraftStatus>(status);
-  const draft = { hold, status: written } as unknown as DraftSync;
-  return { draft, hold, release, written };
+  const dropUnsaved = vi.fn();
+  const draft = { hold, status: written, holdsUnsaved: () => unsaved, dropUnsaved } as unknown as DraftSync;
+  return { draft, hold, release, written, dropUnsaved };
 }
 
 function attempt(draft: DraftSync, api = server(['ended']), atProvider = false, signInPath?: string) {
@@ -115,6 +116,17 @@ describe('signing out here', () => {
     const { leave, result } = attempt(draft, server([answer], who), true);
     expect(await result).toBe('left');
     expect(leave).toHaveBeenCalledWith(to);
+  });
+
+  it('stays where work is held only here for an investigation that is not on screen, and drops it when asked again', async () => {
+    const { draft, dropUnsaved } = draftOf(['none'], { kind: 'idle' }, true);
+    const first = attempt(draft);
+    expect(await first.result).toBe('unsaved');
+    expect(first.api.signOut).not.toHaveBeenCalled();
+    expect(dropUnsaved).not.toHaveBeenCalled();
+    const second = attempt(draft);
+    expect(await second.result).toBe('left');
+    expect(dropUnsaved).toHaveBeenCalledTimes(1);
   });
 
   it.each(['failed', 'conflict'] as const)('stays where the draft answers %s, and drops the changes when asked again', async (outcome) => {

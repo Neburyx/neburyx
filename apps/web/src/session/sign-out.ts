@@ -57,7 +57,7 @@ export async function signOutHere({ client, draft, principalId, atProvider, sign
     if (held.kind === 'held') held.hold.release();
   };
   const { kind } = draft.status.getState();
-  if (!discard && (held.kind === 'failed' || held.kind === 'conflict' || kind === 'failing' || kind === 'rejected' || kind === 'conflict')) {
+  if (!discard && (held.kind === 'failed' || held.kind === 'conflict' || kind === 'failing' || kind === 'rejected' || kind === 'conflict' || draft.holdsUnsaved())) {
     remember(draft);
     release();
     return 'unsaved';
@@ -68,6 +68,8 @@ export async function signOutHere({ client, draft, principalId, atProvider, sign
     return 'failed';
   }
   if (outcome === 'out') channel.tell({ kind: 'signed-out' });
+  // told once already, or nothing to tell: leaving asks nothing more
+  draft.dropUnsaved();
   leave(outcome === 'out' ? (atProvider ? PROVIDER_SIGN_OUT : signInPath) : '/');
   return 'left';
 }

@@ -141,6 +141,30 @@ async function refusedByRecord(read: InvestigationResponse, context: OpenContext
 const shortOf = (answer: InvestigationResponse, missing: boolean): ApiFailure | undefined => (missing && answer.reusable === false ? ACCESS_CHANGED : undefined);
 
 /**
+ * Shows again the work the server would not keep. What the session held of it is dropped and its items are read by reference, in the chunks of a restore and under the access the answer names: one that no longer
+ * comes back is left out, since a node may have gained a hidden label since it was drawn. Until that read succeeds the work stays held. The draft sync keeps the stored draft, so the work is written again, and refused again, as before.
+ */
+async function showRefusedWork(client: ApiClient, state: ClientState, read: InvestigationResponse, work: Pick<InvestigationResponse['draft'], 'layout' | 'queryContext'>, context: OpenContext, signal: AbortSignal | undefined): Promise<OpenOutcome> {
+  const { investigation, unmapped, access } = read;
+  const draft = { ...read.draft, ...work };
+  const mask = state.maskFor(investigation.sourceId);
+  const restore = await readDraftItems(client, investigation.sourceId, mask, draft, unmapped, signal, { access });
+  if (!restore.ok) return failedIn(investigation.sourceId, restore.failure);
+  const refused = await refusedByRecord(read, context);
+  if (refused !== undefined) return refused;
+  if (signal?.aborted === true) return { kind: 'failed', failure: { code: 'ABORTED' } };
+  state.forget(investigation.id, { keepConcealed: true });
+  dropOutsideReads(state);
+  const save: SaveState = read.save.state === 'saved' ? { kind: 'saved', at: read.save.savedAt } : { kind: 'unsaved' };
+  const shown = show(state, investigation, access, restore.restored, context, mask, signal, save);
+  if (shown.kind !== 'shown') return shown;
+  applyPresentation(state, draft, restore.restored.nodes);
+  draftSyncOf(state, client).restoreFilters(investigation.id, draft.queryContext.filters);
+  accessNoticesOf(state).set(read.accessChanged === true ? investigation.id : undefined);
+  return shown;
+}
+
+/**
  * Opens an investigation by its ID. Where the access changed while it was read, everything read is discarded and it is opened once more; a second change is the failure.
  */
 export async function openById(client: ApiClient, state: ClientState, id: string, context: OpenContext, signal?: AbortSignal): Promise<OpenOutcome> {
@@ -177,9 +201,10 @@ async function openOnce(client: ApiClient, state: ClientState, id: string, conte
   const { investigation, draft, unmapped, access, reusable } = read.value;
   if (context.signedIn === true && state.holds(id)) {
     // what is held was read under the access it was opened with: under another, or where a type is hidden, it is dropped and the investigation opens as new
-    // work the server would not keep is nowhere else: it is shown again where the server answers the same read it was drawn from, access and items unchanged
-    const onlyHere = state.accessOf(id) === access && draftSyncOf(state, client).holdsRefused(id, read.value.basis);
-    if (!onlyHere && (reusable !== true || access === undefined || state.accessOf(id) !== access)) {
+    // work the server would not keep is nowhere else: where the server answers the same access and the same read it was drawn from, it is shown again, read anew
+    const work = state.accessOf(id) === access ? draftSyncOf(state, client).refusedWork(id, read.value.basis) : undefined;
+    if (work !== undefined && access !== undefined) return showRefusedWork(client, state, read.value, work, context, signal);
+    if (reusable !== true || access === undefined || state.accessOf(id) !== access) {
       draftSyncOf(state, client).discard(id);
       state.forget(id, { keepConcealed: true });
       dropOutsideReads(state);
