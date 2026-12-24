@@ -1,6 +1,7 @@
 import { layoutDocumentSchema, queryContextDocumentSchema, storedAiNotesSchema, type AiNotesEntryInput, type AuditTransaction, type InvestigationSave, type LayoutDocument, type QueryContextDocument, commitTransaction } from '@neburyx/contracts';
 import type pg from 'pg';
 import { readOnlyStatusOf, type ReadOnlyStatus } from '../investigations/read-only.js';
+import { WITHHELD_TITLE } from '../investigations/restricted-view.js';
 import { lockLiveInvestigation } from './locks.js';
 import { planStatusChange, type StatusChangePlan } from '../investigations/status-change.js';
 
@@ -179,7 +180,16 @@ export interface ListPosition {
 }
 
 /** Where a page of the deleted list starts: after the row deleted at `editedKey` (microsecond text) with this `id`. */
+/** The rows of a list whose generated title is not shown to the person asking: the text of a search is matched against what each row shows. */
+export interface WithheldRows {
+  /** Every row of these sources. */
+  readonly sourceIds: readonly string[];
+  /** Where given, also every row that was not made on one of these sources as it is now. */
+  readonly current?: readonly { readonly sourceId: string; readonly identityHash: string }[];
+}
+
 interface DeletedListQuery {
+  readonly withheld?: WithheldRows;
   readonly ownerId: string;
   readonly sourceIds: readonly string[];
   readonly sourceId: string | undefined;
@@ -198,6 +208,7 @@ interface ListFilters {
 }
 
 interface ListQuery extends ListFilters {
+  readonly withheld?: WithheldRows;
   readonly ownerId: string;
   readonly sourceIds: readonly string[];
   readonly limit: number;
@@ -674,16 +685,30 @@ async function listInvestigationSourceIds(db: pg.Pool | pg.PoolClient, ownerId: 
 
 const EDITED_KEY = `to_char(i.last_edited_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
+/**
+ * Whether the title a row shows, or its case reference, matches the pattern at `$pattern`: the plain title stands in place of a generated one that is withheld. Takes the four parameters of
+ * `withheldParameters`, from position `first` on. The stored title is compared as it is, so that its trigram index still serves.
+ */
+function textMatches(pattern: number, first: number): string {
+  const [sources, ids, hashes, plain] = [first, first + 1, first + 2, first + 3].map((position) => `$${position}`);
+  const withheld = `(i.title_source IS DISTINCT FROM 'typed' AND (i.source_id = ANY(${sources}::text[])
+            OR (${ids}::text[] IS NOT NULL AND NOT EXISTS (SELECT 1 FROM unnest(${ids}::text[], ${hashes}::text[]) AS now(source_id, identity_hash)
+                  WHERE now.source_id = i.source_id AND now.identity_hash = i.source_identity_hash))))`;
+  return `(i.title ILIKE $${pattern} AND NOT ${withheld}) OR (${withheld} AND ${plain}::text ILIKE $${pattern}) OR i.case_ref ILIKE $${pattern}`;
+}
+
+const withheldParameters = (withheld: WithheldRows | undefined) => [withheld?.sourceIds ?? [], withheld?.current?.map((each) => each.sourceId) ?? null, withheld?.current?.map((each) => each.identityHash) ?? null, WITHHELD_TITLE];
+
 const FILTER_WHERE = `i.owner_id = $1 AND i.source_id = ANY($2::text[]) AND i.status = $3 AND i.deleted_at IS NULL
      AND ($4::text IS NULL OR i.source_id = $4)
-     AND ($5::text IS NULL OR i.title ILIKE $5 OR i.case_ref ILIKE $5)`;
+     AND ($5::text IS NULL OR ${textMatches(5, 6)})`;
 
 /** The text becomes an ILIKE pattern that matches it as a fragment, with `\`, `%` and `_` standing for themselves. */
 function containsPattern(text: string | undefined): string | null {
   return text === undefined ? null : `%${text.replace(/[\\%_]/g, '\\$&')}%`;
 }
 
-const filterParameters = (query: MatchQuery) => [query.ownerId, [...query.sourceIds], query.status, query.sourceId ?? null, containsPattern(query.text)];
+const filterParameters = (query: MatchQuery) => [query.ownerId, [...query.sourceIds], query.status, query.sourceId ?? null, containsPattern(query.text), ...withheldParameters(query.withheld)];
 
 async function listInvestigations(db: pg.Pool | pg.PoolClient, query: ListQuery): Promise<ListedInvestigation[]> {
   const after = query.after;
@@ -696,9 +721,9 @@ async function listInvestigations(db: pg.Pool | pg.PoolClient, query: ListQuery)
      LEFT JOIN saved_views draft ON draft.investigation_id = i.id AND draft.kind = 'draft' AND draft.created_by = i.owner_id
      LEFT JOIN saved_views named ON named.id = draft.based_on_view_id AND named.kind = 'named' AND named.deleted_at IS NULL
      WHERE ${FILTER_WHERE}
-       AND ($6::text IS NULL OR (i.last_edited_at, i.id) < ($6::timestamptz, $7::uuid))
+       AND ($10::text IS NULL OR (i.last_edited_at, i.id) < ($10::timestamptz, $11::uuid))
      ORDER BY i.last_edited_at DESC, i.id DESC
-     LIMIT $8`,
+     LIMIT $12`,
     [...filterParameters(query), after?.editedKey ?? null, after?.id ?? null, query.limit],
   );
   return result.rows.map((record) => ({
@@ -763,9 +788,9 @@ const DELETED_KEY = `to_char(i.deleted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24
 
 const DELETED_WHERE = `i.owner_id = $1 AND i.source_id = ANY($2::text[]) AND i.deleted_at IS NOT NULL AND i.purge_after > now()
      AND ($3::text IS NULL OR i.source_id = $3)
-     AND ($4::text IS NULL OR i.title ILIKE $4 OR i.case_ref ILIKE $4)`;
+     AND ($4::text IS NULL OR ${textMatches(4, 5)})`;
 
-const deletedParameters = (query: DeletedMatchQuery) => [query.ownerId, [...query.sourceIds], query.sourceId ?? null, containsPattern(query.text)];
+const deletedParameters = (query: DeletedMatchQuery) => [query.ownerId, [...query.sourceIds], query.sourceId ?? null, containsPattern(query.text), ...withheldParameters(query.withheld)];
 
 async function listDeletedInvestigations(db: pg.Pool | pg.PoolClient, query: DeletedListQuery): Promise<ListedInvestigation[]> {
   const after = query.after;
@@ -777,9 +802,9 @@ async function listDeletedInvestigations(db: pg.Pool | pg.PoolClient, query: Del
      LEFT JOIN saved_views draft ON draft.investigation_id = i.id AND draft.kind = 'draft' AND draft.created_by = i.owner_id
      LEFT JOIN saved_views named ON named.id = draft.based_on_view_id AND named.kind = 'named' AND named.deleted_at IS NULL
      WHERE ${DELETED_WHERE}
-       AND ($5::text IS NULL OR (i.deleted_at, i.id) < ($5::timestamptz, $6::uuid))
+       AND ($9::text IS NULL OR (i.deleted_at, i.id) < ($9::timestamptz, $10::uuid))
      ORDER BY i.deleted_at DESC, i.id DESC
-     LIMIT $7`,
+     LIMIT $11`,
     [...deletedParameters(query), after?.editedKey ?? null, after?.id ?? null, query.limit],
   );
   return result.rows.map((record) => ({

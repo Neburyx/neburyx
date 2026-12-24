@@ -83,12 +83,14 @@ export async function listDecisionOf(
   policy: PolicyProvider,
   { principal, configured, listed }: { readonly principal: SourceAuthorizationRequest['principal']; readonly configured: readonly string[]; readonly listed: readonly string[] },
   declaredTypesOf?: DeclaredTypesOf,
-): Promise<{ readonly version: string; readonly versions: ReadonlyMap<string, string> }> {
+): Promise<{ readonly version: string; readonly versions: ReadonlyMap<string, string>; readonly restricted: ReadonlySet<string> }> {
   const person = await personAnswerOf(policy, principal);
   const community = person.allowed && person.policyVersion === COMMUNITY_POLICY_VERSION && principal.grantsVersion === undefined;
   const asked = configured.filter((sourceId) => !community || listed.includes(sourceId)).sort();
   const decided = await Promise.all(asked.map(async (sourceId) => ({ sourceId, decision: await sourceDecisionOf(policy, { principal, sourceId }, declaredTypesOf) })));
   const versions = new Map(decided.flatMap(({ sourceId, decision }) => (decision.allowed ? [[sourceId, decision.policyVersion] as const] : [])));
   const version = community ? COMMUNITY_POLICY_VERSION : createHash('sha256').update(JSON.stringify([person.allowed ? person.policyVersion : null, [...versions]])).digest('hex');
-  return { version, versions };
+  // the sources something of which is hidden from the person
+  const restricted = new Set(decided.flatMap(({ sourceId, decision }) => (decision.allowed && (decision.restrictedEntityTypes.length > 0 || decision.restrictedRelationshipTypes.length > 0) ? [sourceId] : [])));
+  return { version, versions, restricted };
 }

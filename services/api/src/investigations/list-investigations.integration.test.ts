@@ -458,6 +458,47 @@ describe('paging, filters and counts of the list against Postgres', () => {
     await app.close();
   });
 
+  it('matches a search, counts and pages against the plain title where a generated one is withheld, and against the stored title otherwise', async () => {
+    const { database, app, store, ownerId, add } = await running();
+    const made = await add('demo', at(1));
+    const typed = await add('demo', at(2));
+    const older = await add('demo', at(3));
+    const gone = await add('retired', at(4));
+    const elsewhere = await add('other', at(5), { model: 'demo' });
+    await rows(database.ownerUrl, `UPDATE investigations SET title = 'Widget Alder', title_source = 'generated' WHERE id = ANY($1::uuid[])`, [[made, gone, elsewhere]]);
+    await rows(database.ownerUrl, `UPDATE investigations SET title = 'Alder plan', title_source = 'typed' WHERE id = $1`, [typed]);
+    await rows(database.ownerUrl, `UPDATE investigations SET title = 'Widget Birch', title_source = NULL, deleted_at = now(), purge_after = now() + interval '1 day' WHERE id = $1`, [older]);
+    const current = mapping.sources.map((source) => ({ sourceId: source.id, identityHash: identityHashOf(source) }));
+    const found = (text: string, withheld: { sourceIds: readonly string[]; current?: typeof current }) =>
+      store.readLibrary(async (reader) => {
+        const filters = { ownerId, sourceIds: ['demo', 'other', 'retired'], status: 'open' as const, sourceId: undefined, text, withheld };
+        const listed = await reader.listInvestigations({ ...filters, limit: 10, after: undefined });
+        expect(await reader.countMatching(filters)).toBe(listed.length);
+        return listed.map((row) => row.id);
+      });
+    // nothing withheld: the stored titles
+    expect(await found('alder', { sourceIds: [] })).toEqual([elsewhere, gone, typed, made]);
+    // one source restricted: its generated title is the plain one, a typed one stays
+    expect(await found('alder', { sourceIds: ['demo'] })).toEqual([elsewhere, gone, typed]);
+    expect(await found('investigation', { sourceIds: ['demo'] })).toEqual([made]);
+    // a signed-in person: also a source no longer configured, or pointing elsewhere since
+    expect(await found('alder', { sourceIds: [], current })).toEqual([typed, made]);
+    expect(await found('investigation', { sourceIds: [], current })).toEqual([elsewhere, gone]);
+    const deleted = (text: string) =>
+      store.readLibrary(async (reader) => {
+        const filters = { ownerId, sourceIds: ['demo'], sourceId: undefined, text, withheld: { sourceIds: ['demo'] } };
+        expect(await reader.countDeletedMatching(filters)).toBe((await reader.listDeletedInvestigations({ ...filters, limit: 10, after: undefined })).length);
+        return reader.countDeletedMatching(filters);
+      });
+    expect([await deleted('birch'), await deleted('investigation')]).toEqual([0, 1]);
+    const first = await store.readLibrary((reader) => reader.listInvestigations({ ownerId, sourceIds: ['demo', 'other', 'retired'], status: 'open', sourceId: undefined, text: 'investigation', withheld: { sourceIds: [], current }, limit: 1, after: undefined }));
+    const [top] = first;
+    if (top === undefined) throw new Error('there is a row');
+    const rest = await store.readLibrary((reader) => reader.listInvestigations({ ownerId, sourceIds: ['demo', 'other', 'retired'], status: 'open', sourceId: undefined, text: 'investigation', withheld: { sourceIds: [], current }, limit: 10, after: { editedKey: top.lastEditedKey, id: top.id } }));
+    expect([...first, ...rest].map((row) => row.id)).toEqual([elsewhere, gone]);
+    await app.close();
+  });
+
   it('can use the trigram indexes of the title and the case reference for a fragment of 3 or more characters over 5,000 rows, when the other indexes are not there to be chosen', async () => {
     const { database, app, ownerId } = await running();
     await rows(

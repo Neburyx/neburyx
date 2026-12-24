@@ -7,7 +7,8 @@ import type { SourceRow } from '../db/sources-repository.js';
 import type { Identity } from '../identity/identity.js';
 import { readOnlyStatusOf } from '../investigations/read-only.js';
 import { planStatusChange } from '../investigations/status-change.js';
-import { validatedDraft, type DeleteResult, type RestoreResult, type CreatedInvestigation, type DraftRow, type DraftWriteResult, type AiNotesAppendResult, type AiNotesReadResult, type StatusChangeResult, type TitleChangeResult, type InvestigationRow, type ListedInvestigation, type MatchQuery, type NewDraft, type NewInvestigation, type ReusableQuery, type StoredInvestigation } from '../db/investigations-repository.js';
+import { validatedDraft, type DeleteResult, type RestoreResult, type CreatedInvestigation, type DraftRow, type DraftWriteResult, type AiNotesAppendResult, type AiNotesReadResult, type StatusChangeResult, type TitleChangeResult, type InvestigationRow, type ListedInvestigation, type MatchQuery, type NewDraft, type NewInvestigation, type ReusableQuery, type StoredInvestigation, type WithheldRows } from '../db/investigations-repository.js';
+import { WITHHELD_TITLE } from '../investigations/restricted-view.js';
 import type { ViewDeleteResult, ViewListResult, ViewRenameResult, ViewRestoreResult, ViewSaveResult } from '../db/views-repository.js';
 import type { SourceModel } from '../mapping/model.js';
 import { memoryExports, type MemoryExports } from './memory-exports.js';
@@ -461,6 +462,12 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     // The double has no named views: every draft is unsaved. The Postgres suite proves the saved rule.
     readLibrary: (read) => {
       const snapshot = investigations.filter((row) => !deletedAt.has(row.id));
+      // whether a row's title or case reference holds the text, the title being the one the row shows
+      const holdsText = (row: InvestigationRow, fragment: string, withheld: WithheldRows | undefined): boolean => {
+        const hidden = withheld !== undefined && (withheld.sourceIds.includes(row.sourceId) || (withheld.current?.some((each) => each.sourceId === row.sourceId && each.identityHash === row.sourceIdentityHash) === false));
+        const title = hidden && row.titleSource !== 'typed' ? WITHHELD_TITLE : row.title;
+        return title.toLowerCase().includes(fragment) || (row.caseRef?.toLowerCase().includes(fragment) ?? false);
+      };
       const matching = (query: MatchQuery): InvestigationRow[] => {
         const fragment = query.text?.toLowerCase();
         return snapshot.filter(
@@ -469,7 +476,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
             row.status === query.status &&
             query.sourceIds.includes(row.sourceId) &&
             (query.sourceId === undefined || row.sourceId === query.sourceId) &&
-            (fragment === undefined || row.title.toLowerCase().includes(fragment) || (row.caseRef?.toLowerCase().includes(fragment) ?? false)),
+            (fragment === undefined || holdsText(row, fragment, query.withheld)),
         );
       };
       return read({
@@ -509,7 +516,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
           const listed: ListedInvestigation[] = investigations
             .flatMap((row) => {
               const marks = deletedAt.get(row.id);
-              return marks === undefined || row.ownerId !== query.ownerId || !query.sourceIds.includes(row.sourceId) || (query.sourceId !== undefined && row.sourceId !== query.sourceId) || (fragment !== undefined && !row.title.toLowerCase().includes(fragment) && !(row.caseRef?.toLowerCase().includes(fragment) ?? false)) ? [] : [{ row, marks }];
+              return marks === undefined || row.ownerId !== query.ownerId || !query.sourceIds.includes(row.sourceId) || (query.sourceId !== undefined && row.sourceId !== query.sourceId) || (fragment !== undefined && !holdsText(row, fragment, query.withheld)) ? [] : [{ row, marks }];
             })
             .map(({ row, marks }) => ({ ...row, deletedAt: marks.deletedAt, purgeAfter: marks.purgeAfter, sourceAlias: rows.find((source) => source.id === row.sourceId)?.alias ?? row.sourceId, save: { state: 'unsaved' as const, savedAt: null }, nodeCount: 0, edgeCount: 0, countsPolicyVersion: 'none', lastEditedKey: `${marks.deletedAt.slice(0, -1)}000Z` }))
             .sort((left, right) => (left.lastEditedKey < right.lastEditedKey ? 1 : left.lastEditedKey > right.lastEditedKey ? -1 : left.id < right.id ? 1 : -1))
@@ -518,7 +525,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
         },
         countDeletedMatching: (query) => {
           const fragment = query.text?.toLowerCase();
-          return Promise.resolve(investigations.filter((row) => deletedAt.has(row.id) && row.ownerId === query.ownerId && query.sourceIds.includes(row.sourceId) && (query.sourceId === undefined || row.sourceId === query.sourceId) && (fragment === undefined || row.title.toLowerCase().includes(fragment) || (row.caseRef?.toLowerCase().includes(fragment) ?? false))).length);
+          return Promise.resolve(investigations.filter((row) => deletedAt.has(row.id) && row.ownerId === query.ownerId && query.sourceIds.includes(row.sourceId) && (query.sourceId === undefined || row.sourceId === query.sourceId) && (fragment === undefined || holdsText(row, fragment, query.withheld))).length);
         },
       });
     },

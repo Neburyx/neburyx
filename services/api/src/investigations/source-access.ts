@@ -33,6 +33,8 @@ interface ListAccess {
   readonly sourceIds: readonly string[];
   /** As `sourceVersion`, for one of the sources asked about. */
   versionOf(sourceId: string): string | undefined;
+  /** Whether something of the source is hidden from the person. */
+  restrictedOn(sourceId: string): boolean;
 }
 
 /** What the decision that let a person at their saved work says of it: the mark the answer carries, for a signed-in person, and the types to leave out of it. */
@@ -130,11 +132,12 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     refuseHidden: (call) => refuse(call, true),
     async list({ principal, sourceIds }) {
       const configured = deps.mapping.sources.map((source) => source.id);
-      const { version, versions } = await listDecisionOf(deps.seams.policy, { principal, configured, listed: sourceIds }, deps.declaredTypesOf);
+      const { version, versions, restricted } = await listDecisionOf(deps.seams.policy, { principal, configured, listed: sourceIds }, deps.declaredTypesOf);
       return {
         version,
         sourceIds: sourceIds.filter((id) => !configured.includes(id) || versions.has(id)),
         versionOf: (sourceId) => (configured.includes(sourceId) ? versions.get(sourceId) : unconfiguredVersion(principal)),
+        restrictedOn: (sourceId) => restricted.has(sourceId),
       };
     },
     async sourceVersion({ principal, sourceId }) {

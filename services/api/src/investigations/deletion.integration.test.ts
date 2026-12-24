@@ -11,6 +11,7 @@ import { webRoot } from '../testing/start-api.js';
 
 const mapping = parseMapping(fileOf(baseSource({ id: 'demo', entities: [{ type: 'widget', label: 'Widget', stable_id: 'widgetId' }], relationships: [] })), 'neburyx.yaml');
 const json = { 'content-type': 'application/json' };
+const SOMEONE_ELSE = '0192f000-0000-7000-8000-0000000000ee';
 
 let postgres: TestPostgres;
 
@@ -137,7 +138,7 @@ describe('restoring an investigation against Postgres', () => {
     await rig.removeInvestigation(id, 1);
     expect((await rig.store.readDeletedInvestigation(id, owner))?.draft).toEqual(live?.draft);
     expect(await rig.store.readInvestigation(id, owner)).toBeUndefined();
-    expect(await rig.store.readDeletedInvestigation(id, 'another-person')).toBeUndefined();
+    expect(await rig.store.readDeletedInvestigation(id, SOMEONE_ELSE)).toBeUndefined();
     await rows(rig.database.ownerUrl, `UPDATE investigations SET purge_after = now() - interval '1 second' WHERE id = $1`, [id]);
     expect(await rig.store.readDeletedInvestigation(id, owner)).toBeUndefined();
     await rig.app.close();
@@ -151,7 +152,7 @@ describe('restoring an investigation against Postgres', () => {
     const owner = (await investigationRow(rig.database, id))?.['owner_id'] as string;
     const [stored] = await rows(rig.database.ownerUrl, `SELECT layout, query_context FROM saved_views WHERE id = $1`, [saved.view.id]);
     expect(await rig.store.readNamedViewDocuments(id, saved.view.id, owner)).toEqual({ layout: stored?.['layout'], queryContext: stored?.['query_context'] });
-    expect(await rig.store.readNamedViewDocuments(id, saved.view.id, 'another-person')).toBeUndefined();
+    expect(await rig.store.readNamedViewDocuments(id, saved.view.id, SOMEONE_ELSE)).toBeUndefined();
     await rig.removeView(id, saved.view.id, 1);
     expect(await rig.store.readNamedViewDocuments(id, saved.view.id, owner)).toBeUndefined();
     await rig.app.close();
