@@ -2,12 +2,14 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { createAuditStore } from '../audit/store-sink.js';
 import { assembleGate } from '../gate/assemble.js';
 import type { SourceGateOptions } from '../gate/source-gate.js';
 import { createNeo4jExecutor } from '../sources/executor.js';
 import { createMemoryAuditStore } from '../testing/memory-audit-store.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { Seams } from '../seams/seams.js';
+import { uuidv7 } from '../identity/uuid.js';
 import { memoryAppStore, memoryStoreWith, type MemoryAppStore } from '../testing/app-store.js';
 import { fakeProbeDriver, type FakeProbeBehaviour } from '../testing/fake-probe-driver.js';
 import { fakeDrivers, neo4jError, type FakeBehaviour } from '../testing/fake-source-driver.js';
@@ -458,9 +460,15 @@ describe('the event of the write probe', () => {
     expect(probeEvents(audit)).toEqual([{ actorId: principal.id, actorRole: principal.role, action: 'source.write_probe', result: 'success', sourceId: 'alpha', traceId: expect.stringMatching(/^tr-cli-\d+$/) }]);
   });
 
+  /** The store's own writer over a pool that never answers: its write ends at its deadline. */
+  const stalled = createAuditStore(
+    { databaseUrl: DATABASE_URL, poolSize: 1, connectionTimeoutMs: 20, statementTimeoutMs: 20, queryTimeoutMs: 20, newId: uuidv7, onConnectionError: () => undefined },
+    { createPool: () => ({ query: () => new Promise<never>(() => undefined), connect: () => new Promise<never>(() => undefined), end: () => Promise.resolve(), on: () => undefined }) },
+  );
+
   it.each([
     ['rejects', () => Promise.reject(new Error('MARKER_STORE_DOWN'))],
-    ['times out', () => new Promise<void>((_resolve, reject) => setTimeout(() => reject(new Error('MARKER_TIMEOUT')), 50))],
+    ['does not answer before the writer’s deadline', () => stalled.sink.record({ actorId: 'system', actorRole: 'system', action: 'source.write_probe', result: 'success', traceId: 'tr-test' })],
   ])('opens no write transaction, says so and exits 1 when the store %s', async (_name, answer) => {
     const probes = fakeProbeDriver();
     const result = await run(PROBE_ARGS, env(), READ_ONLY, { openProbeDriver: probes.factory, openAuditStore: () => refusingTheProbe(answer) });

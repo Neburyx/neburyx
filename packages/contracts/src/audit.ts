@@ -408,10 +408,10 @@ export const retentionAuditDetailSchema = z.union([
   z.strictObject({ events: wholeCount }),
 ]);
 
-/** The per-action fields of an audit event, one shape at a time: every shape holds counts and codes only. */
 /** What a rebind of a source left: the identity its investigations have now, how many were changed, and the identities they had before, the first ten of them, with how many there were. */
 const rebindAuditDetailSchema = z.strictObject({ identityHash: sha256Hex, investigations: wholeCount, oldIdentityHashes: z.array(sha256Hex).max(10), oldIdentityHashCount: wholeCount });
 
+/** The per-action fields of an audit event, one shape at a time: every shape holds counts and codes only. */
 export const auditDetailSchema = z.union([
   z.strictObject({ rebind: rebindAuditDetailSchema }),
   z.strictObject({ retention: retentionAuditDetailSchema }),

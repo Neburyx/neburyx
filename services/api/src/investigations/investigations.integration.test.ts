@@ -742,6 +742,15 @@ describe('restoring a named view against Postgres', () => {
       expect(await written()).toEqual([]);
 
       await rows(parts.database.ownerUrl, `GRANT EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) TO ${parts.database.appRole}`);
+
+      // the event is inserted and the commit then fails: the event goes with the restore
+      await rows(parts.database.ownerUrl, `CREATE FUNCTION refuse_at_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused at commit'; END $$`);
+      await rows(parts.database.ownerUrl, 'CREATE CONSTRAINT TRIGGER refuse_at_commit AFTER UPDATE ON saved_views DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_at_commit()');
+      expect((await restore(draftVersion)).statusCode).toBe(500);
+      expect(await parts.draftRow()).toEqual(draft);
+      expect(await written()).toEqual([]);
+      await rows(parts.database.ownerUrl, 'DROP TRIGGER refuse_at_commit ON saved_views');
+
       expect((await restore(draftVersion)).statusCode).toBe(200);
       expect(await written()).toEqual([{ result: 'success', source_id: 'demo', investigation_id: parts.answer.investigation.id, resource_type: 'view', resource_ref: saved.view.id }]);
     } finally {

@@ -73,7 +73,7 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'POST /v1/investigations': { releases: 'source', events: durable('entity.load'), note: 'a stored investigation returned without reading the source again writes nothing', refusesHidden: 'type' },
   'GET /v1/investigations': { releases: 'source', storedAnswer: 'investigations.list' },
   'GET /v1/investigations/:id': { releases: 'source', storedAnswer: 'investigations.snapshot' },
-  'PUT /v1/investigations/:id': { releases: 'application', none: 'the person’s own title and notes: typed text, which no event holds, so none is written' },
+  'PUT /v1/investigations/:id': { releases: 'application', events: durable('graph.read_refs'), note: 'the read event is written only for a person something is hidden from, whose start is read again for the answer; the rename itself writes none: a person’s new title for their own investigation changes nothing kept of the case and releases nothing' },
   'DELETE /v1/investigations/:id': { releases: 'application', events: privileged('investigation.delete') },
   'POST /v1/investigations/:id/status': { releases: 'application', events: privileged('investigation.close', 'investigation.archive', 'investigation.reopen') },
   'POST /v1/investigations/:id/restore': { releases: 'source', events: [...privileged('investigation.restore'), ...durable('graph.read_refs')], note: 'the read is written only for a person something is hidden from, whose stored elements are read again before the restore' },

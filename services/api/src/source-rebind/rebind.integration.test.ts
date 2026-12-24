@@ -150,6 +150,16 @@ describe('the event of a rebind on PostgreSQL', () => {
     expect(await written(database)).toEqual(events);
   });
 
+  it('leaves no event when the transaction fails after the event was inserted', async () => {
+    const database = await stale(2);
+    const before = JSON.stringify(await hashesOf(database));
+    await rows(database.ownerUrl, `CREATE FUNCTION refuse_at_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused at commit'; END $$`);
+    await rows(database.ownerUrl, 'CREATE CONSTRAINT TRIGGER refuse_at_commit AFTER UPDATE ON investigations DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_at_commit()');
+    expect(await rebind(database)).toMatchObject({ code: 1, out: '' });
+    expect(JSON.stringify(await hashesOf(database))).toBe(before);
+    expect(await written(database)).toEqual([]);
+  });
+
   it('changes no investigation and exits 1 when the event cannot be written', async () => {
     const database = await stale(2);
     const before = JSON.stringify(await hashesOf(database));

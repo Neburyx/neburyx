@@ -112,6 +112,16 @@ describe('the events of a change to a named view', () => {
     await app.close();
   });
 
+  it('writes no event for a rename of the investigation itself', async () => {
+    const store = seeded();
+    const { app, events } = await started(store);
+    const response = await app.inject({ method: 'PUT', url: path, payload: { title: 'MARKER_TITLE', expectedVersion: 1 } });
+    expect(response.statusCode).toBe(200);
+    expect(store.investigations[0]?.title).toBe('MARKER_TITLE');
+    expect(events).toEqual([]);
+    await app.close();
+  });
+
   it('writes no event for an autosave of the draft', async () => {
     const { app, events } = await started(seeded());
     const response = await app.inject({ method: 'PUT', url: `${path}/draft`, headers: matching(3), payload: { ...documents, notes: 'typed' } });

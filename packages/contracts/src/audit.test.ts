@@ -98,6 +98,7 @@ describe('the detail of an audit event', () => {
     { ai: AI },
     { clientAddress: '203.0.113.24' },
     { clientAddress: '2001:db8::24' },
+    { rebind: { identityHash: 'a'.repeat(64), investigations: 11, oldIdentityHashes: Array.from({ length: 10 }, () => 'b'.repeat(64)), oldIdentityHashCount: 11 } },
   ])('accepts the shape %j', (detail) => {
     expect(parseAuditDetail(detail)).toEqual(detail);
   });
@@ -114,6 +115,9 @@ describe('the detail of an audit event', () => {
     { export: { format: 'csv', fileName: 'a.csv' } },
     { ai: { ...AI, summary: 'x' } },
     { reason: 'timeout', ai: AI },
+    { rebind: { identityHash: 'a'.repeat(64), investigations: 11, oldIdentityHashes: Array.from({ length: 11 }, () => 'b'.repeat(64)), oldIdentityHashCount: 11 } },
+    { rebind: { identityHash: 'a'.repeat(64), investigations: 1, oldIdentityHashes: ['neo4j://host.example.test'], oldIdentityHashCount: 1 } },
+    { rebind: { identityHash: 'a'.repeat(64), investigations: 1, oldIdentityHashes: ['b'.repeat(64)], oldIdentityHashCount: 1, uri: 'x' } },
   ])('refuses %j', (detail) => {
     expect(auditDetailSchema.safeParse(detail).success).toBe(false);
   });
