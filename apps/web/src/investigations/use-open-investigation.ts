@@ -5,12 +5,14 @@ import { draftSyncOf } from '../draft/draft-sync.js';
 import { EXPLORE_PATH } from '../shell/navigation.js';
 import { usePeopleSignInWhenProvided, useReloadMeWhenProvided, useViewOnlyWhenProvided } from '../shell/shell-data.js';
 import { useClientState } from '../state/context.js';
+import { droppedOf } from './lost-sources.js';
 import { openById } from './open-flow.js';
 
 export type OpenStatus =
   | { readonly kind: 'loading' }
   | { readonly kind: 'ready'; readonly someMissing?: true }
-  | { readonly kind: 'not-found'; readonly sourceId?: string }
+  /** `takesFocus` where the page was showing the investigation when it was lost, so that the person is told where they stand. */
+  | { readonly kind: 'not-found'; readonly sourceId?: string; readonly takesFocus?: true }
   | { readonly kind: 'failed'; readonly failure: ApiFailure; readonly sourceId?: string };
 
 /**
@@ -26,12 +28,23 @@ export function useOpenInvestigation(client: ApiClient, investigationId: string 
   const reloadMe = useReloadMeWhenProvided();
   const [status, setStatus] = useState<OpenStatus>(() => (!signedIn && investigationId !== undefined && state.holds(investigationId) ? { kind: 'ready' } : { kind: 'loading' }));
   const loadingNow = useRef(false);
+  const droppedShown = useRef<string | undefined>(undefined);
   loadingNow.current = status.kind === 'loading';
 
   const viewOnly = useViewOnlyWhenProvided();
 
   // a change of the masking setting while the investigation is being opened opens it again with the new setting; once it is shown, the setting changes the view where it stands
   useEffect(() => state.maskSettings.subscribe(() => loadingNow.current && setAttempt((count) => count + 1)), [state]);
+
+  // the investigation of this address was dropped with a source the person lost: the server is asked again, and its answer is what the page shows
+  useEffect(() => {
+    const dropped = droppedOf(state);
+    return dropped.subscribe(() => {
+      if (dropped.getState()?.id !== investigationId) return;
+      droppedShown.current = investigationId;
+      setAttempt((count) => count + 1);
+    });
+  }, [state, investigationId]);
 
   // A layout effect, so that a new address never paints the previous investigation before the page has marked it as loading.
   useLayoutEffect(() => {
@@ -56,7 +69,8 @@ export function useOpenInvestigation(client: ApiClient, investigationId: string 
       if (outcome.kind === 'shown') setStatus(outcome.someMissing === true ? { kind: 'ready', someMissing: true } : { kind: 'ready' });
       else {
         const tried = outcome.sourceId === undefined ? {} : { sourceId: outcome.sourceId };
-        setStatus(outcome.failure.code === 'NOT_FOUND' ? { kind: 'not-found', ...tried } : { kind: 'failed', failure: outcome.failure, ...tried });
+        const lostWhileShown = droppedShown.current === investigationId;
+        setStatus(outcome.failure.code === 'NOT_FOUND' ? { kind: 'not-found', ...tried, ...(lostWhileShown ? { takesFocus: true as const } : {}) } : { kind: 'failed', failure: outcome.failure, ...tried });
         // a signed-in person who no longer finds an investigation may have lost a source, which what they may do says
         if (outcome.failure.code === 'NOT_FOUND' && signedIn) reloadMe();
       }

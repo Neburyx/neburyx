@@ -21,11 +21,11 @@ import { useAssistantPageWindow } from '../windows/assistant-window.js';
 import { SourceSelectionProvider } from './source-selection-context.js';
 import { ScreeningHostContext } from './screening-notes.js';
 
-function Message({ title, text, children }: { readonly title: string; readonly text?: string; readonly children?: React.ReactNode }) {
+function Message({ title, text, focused = false, children }: { readonly title: string; readonly text?: string; readonly focused?: boolean; readonly children?: React.ReactNode }) {
   return (
     <PageFrame>
       <section>
-        <PageHeading title={title} description={text} source={null} />
+        <PageHeading title={title} description={text} source={null} focused={focused} />
         {children}
         <p>
           <Link to="/">{BACK_TO_HOME}</Link>
@@ -121,7 +121,7 @@ function OpenAssistantPage({ client }: { readonly client: ApiClient }) {
     };
   });
   useAssistantPageWindow();
-  if (status.kind === 'not-found') return <Message title={NOT_FOUND_TITLE} text={NOT_FOUND_TEXT}>{status.sourceId === undefined ? null : <AttemptedSource sourceId={status.sourceId} />}</Message>;
+  if (status.kind === 'not-found') return <Message title={NOT_FOUND_TITLE} text={NOT_FOUND_TEXT} focused={status.takesFocus === true}>{status.sourceId === undefined ? null : <AttemptedSource sourceId={status.sourceId} />}</Message>;
   if (status.kind === 'failed') {
     const { failure } = status;
     return (

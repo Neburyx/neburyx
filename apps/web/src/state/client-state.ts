@@ -80,6 +80,12 @@ export interface ClientState {
   forget(id: string): void;
   /** Takes the investigation off the workspace while the server is asked about it, and keeps it held, so that `resume` brings it back as it was left. One whose items are being read again is not held and is only taken off. */
   conceal(id: string): void;
+  /**
+   * Drops what is held of every source that is not in `listed`, the sources the person’s record names: the investigations set aside, a workspace of no investigation and the results read. The
+   * investigation on screen and what it shows are left, since a source that was only removed from the configuration leaves an open tab as it was; its ID is answered, so that the caller asks
+   * the server about it.
+   */
+  dropLostSources(listed: ReadonlySet<string>): string | undefined;
   /** Sets what the header shows of the investigation, or clears it; refused while no source is bound. */
   describeInvestigation(record: InvestigationRecord | null): void;
   putResult(key: QueryKey, result: GraphResult): void;
@@ -393,6 +399,21 @@ export function createClientState(): ClientState {
       investigation.restore({ id: null, sourceId: null, record: null, resultKeys: [], nodeRefs: [], edgeRefs: [] });
       rereading.setState(false);
       presentation.reset();
+    },
+    dropLostSources(listed) {
+      const lost = (sourceId: string | null): sourceId is string => sourceId !== null && !listed.has(sourceId);
+      for (const [id, held] of setAside) if (lost(held.investigation.sourceId)) setAside.delete(id);
+      let shown = investigation.view.getState();
+      if (shown.id === null && lost(shown.sourceId)) {
+        presentation.reset();
+        investigation.restore({ id: null, sourceId: null, record: null, resultKeys: [], nodeRefs: [], edgeRefs: [] });
+        rereading.setState(false);
+        shown = investigation.view.getState();
+      }
+      const spared = new Set(shown.resultKeys.map(queryKeyText));
+      const sources = new Set([...server.view.getState().results.values()].map((result) => result.sourceId));
+      for (const sourceId of sources) if (lost(sourceId)) server.dropSource(sourceId, spared);
+      return shown.id !== null && lost(shown.sourceId) ? shown.id : undefined;
     },
     describeInvestigation: (record) => investigation.describe(record),
     putResult(key, result) {

@@ -22,7 +22,7 @@ const demo = source('source-a', { synthetic: true, demoCase: { entityType: 'kind
 async function showing(list: ListState, sources: readonly SourceSummary[] = [source('source-a', { synthetic: false })]) {
   const state = createStore<RecentState>({ list, profiles: new Map(), readBy: undefined });
   const calls = { reloads: 0 };
-  const recent: RecentInvestigations = { ...readable(state), ensure: () => undefined, reload: () => void (calls.reloads += 1) };
+  const recent: RecentInvestigations = { ...readable(state), ensure: () => undefined, reload: () => void (calls.reloads += 1), clear: () => undefined };
   const shell = createShellData(fakeClient({ getSources: async () => ({ ok: true, value: { items: [...sources], nextCursor: null } }), getMe: async () => ({ ok: false, failure: FAILURE }) }));
   render(
     <MemoryRouter>

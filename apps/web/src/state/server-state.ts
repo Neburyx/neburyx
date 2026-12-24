@@ -17,7 +17,8 @@ export interface ServerStore {
   readonly view: ReadableStore<ServerState>;
   put(key: QueryKey, result: GraphResult): void;
   get(key: QueryKey): GraphResult | undefined;
-  dropSource(sourceId: string): void;
+  /** Drops every result of a source but those of `kept`, which names them by the text of their keys. */
+  dropSource(sourceId: string, kept?: ReadonlySet<string>): void;
   drop(keys: readonly QueryKey[]): void;
   /** Drops every result read with another masking setting than its source now has. */
   dropOtherMasks(maskFor: (sourceId: string) => boolean): void;
@@ -37,8 +38,8 @@ export function createServerStore(): ServerStore {
       store.setState({ results: new Map(store.getState().results).set(queryKeyText(key), result) });
     },
     get: (key) => store.getState().results.get(queryKeyText(key)),
-    dropSource(sourceId) {
-      const kept = [...store.getState().results].filter(([, result]) => result.sourceId !== sourceId);
+    dropSource(sourceId, spared) {
+      const kept = [...store.getState().results].filter(([text, result]) => result.sourceId !== sourceId || spared?.has(text) === true);
       for (const text of [...masks.keys()]) if (!kept.some(([held]) => held === text)) masks.delete(text);
       if (kept.length !== store.getState().results.size) store.setState({ results: new Map(kept) });
     },

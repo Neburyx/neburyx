@@ -23,6 +23,7 @@ import { ExcerptsProvider } from './sources/excerpts-context.js';
 import { createTestRuns } from './sources/test-runs.js';
 import { TestRunsProvider } from './sources/test-runs-context.js';
 import { bindMaskFloor } from './mask/mask-floor.js';
+import { bindLostSources } from './investigations/lost-sources.js';
 import { answeredData, createShellData, ShellDataProvider, type ShellDataStore } from './shell/shell-data.js';
 import { createCoverageStore } from './api/coverage-store.js';
 import { createDerivedStore } from './api/derived-store.js';
@@ -142,6 +143,10 @@ export function appRoutes(client: ApiClient, state: ClientState, banner?: Banner
   bindMaskFloor(state, client, shellData);
   const expansions = createExpandStore(reads, state, person, report, banner === undefined ? undefined : createHeavyGuard(previews, banner, state), tracker);
   const recent = createRecentInvestigations(client);
+  bindLostSources(state, client, shellData, () => {
+    for (const store of [previews, derived, entityReads, edgeReads, coverage]) store.clear();
+    recent.clear();
+  });
   const presence = createWorkspacePresence();
   return [
     // outside the application: the person has no session, and each page asks for nothing but its own two things

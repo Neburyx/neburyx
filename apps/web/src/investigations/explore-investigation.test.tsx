@@ -375,3 +375,29 @@ describe('/explore', () => {
     });
   });
 });
+
+describe('/explore/{id} of a source the person loses while the page is open', () => {
+  const listed = (...ids: readonly string[]) => me({ identityMode: 'user_based', edition: 'enterprise', sources: ids.map((sourceId) => ({ sourceId, viewSensitive: false, maskedByPolicy: false, canReveal: false, synthetic: true })) });
+
+  it('asks the server again, shows the not-found state and holds nothing of it', async () => {
+    let sources = ['source-a'];
+    let gone = false;
+    const { client: base } = knowing([A]);
+    const { client } = knowing([A], {
+      getMe: async () => ({ ok: true, value: listed(...sources) }),
+      getInvestigation: (id, signal) => (gone ? Promise.resolve({ ok: false as const, failure: failure('NOT_FOUND') }) : base.getInvestigation(id, signal)),
+    });
+    const state = createClientState();
+    renderApp(`/explore/${INVESTIGATION_A}`, client, state);
+    expect(await screen.findByRole('heading', { name: 'kind-a A-1', level: 1 })).toBeTruthy();
+    sources = [];
+    gone = true;
+    // any change that has the record read again
+    act(() => state.lockMask('another-source'));
+    const heading = await screen.findByRole('heading', { name: NOT_FOUND_TITLE });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(state.investigation.getState().id).toBeNull();
+    expect(state.server.getState().results.size).toBe(0);
+    expect(screen.queryByText('kind-a A-1')).toBeNull();
+  });
+});
