@@ -342,7 +342,7 @@ describe('GET /v1/source-links/{edgeRef}?record=', () => {
     const events: AuditEvent[] = [];
     const cancelled = { read: cancelledRead };
     const defaults = communitySeams();
-    const service = createSourceLinkService({ access: createSourceAccess({ mapping, seams: defaults, logger: { warn: () => undefined } }), entities: cancelled, edges: cancelled, audit: { record: (event) => Promise.resolve(void events.push(event)) }, references: keys, logger: { warn: () => undefined } });
+    const service = createSourceLinkService({ access: createSourceAccess({ durableAudit: defaults.audit, mapping, seams: defaults, logger: { warn: () => undefined } }), entities: cancelled, edges: cancelled, audit: { record: (event) => Promise.resolve(void events.push(event)) }, references: keys, logger: { warn: () => undefined } });
     const principal = (await memoryAppStore().localPrincipal());
     await expect(service.open({ traceId: 'tr-1', principal, link: { form: 'stored', ref: edgeRef() }, record: 'R-1', mask: false, headers: {} })).rejects.toBeInstanceOf(RequestCancelled);
     expect(events).toEqual([]);

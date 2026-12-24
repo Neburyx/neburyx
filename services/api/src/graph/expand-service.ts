@@ -102,7 +102,7 @@ export function createExpandService(deps: { readonly gate: Gate; readonly access
     async expand(request) {
       const asked = { traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: expandNeighborsTemplate.auditAction };
       const { view, masksValues } = await deps.access.requireView({ ...asked, rate: 'count' });
-      await deps.access.noteHidden(asked, view, { entityTypes: [request.entityType, ...request.neighborTypes], ...(request.relTypes === undefined ? {} : { relationshipTypes: request.relTypes }) });
+      deps.access.noteHidden(asked, view, { entityTypes: [request.entityType, ...request.neighborTypes], ...(request.relTypes === undefined ? {} : { relationshipTypes: request.relTypes }) });
       const { source, allowlist } = view;
       // every read of the request is made as it was planned, or refused
       const planned = { restriction: view.restriction, mask: masksValues(request.mask) };

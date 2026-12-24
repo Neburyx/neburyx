@@ -192,7 +192,7 @@ export function createTemplateRunService(deps: { readonly gate: Gate; readonly m
       if (request.plannedFrom !== undefined && viewChanged(request.plannedFrom, planned)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
       const resolved = resolveId(source, request.id);
       if (resolved === undefined) {
-        await deps.access.noteHidden(call, view, { presetIds: [request.id] });
+        deps.access.noteHidden(call, view, { presetIds: [request.id] });
         throw new AppError('NOT_FOUND');
       }
       let taken: ReturnType<typeof linkedEntitiesParamsOf>;
@@ -201,7 +201,7 @@ export function createTemplateRunService(deps: { readonly gate: Gate; readonly m
       } catch (error) {
         // the one `NOT_FOUND` of the parameters is an anchor of a type the view does not have
         if (error instanceof AppError && error.code === 'NOT_FOUND') await deps.access.refuseType(call, view);
-        if (error instanceof AppError && error.code === 'INVALID_REQUEST') await deps.access.noteHidden(call, view, typesNamedByParams(request.params));
+        if (error instanceof AppError && error.code === 'INVALID_REQUEST') deps.access.noteHidden(call, view, typesNamedByParams(request.params));
         throw error;
       }
       const { params, limit: asked } = taken;

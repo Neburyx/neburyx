@@ -97,7 +97,7 @@ async function started(options: Started = {}) {
   const executor = new TestExecutor(withOnlineIndexes(demo as NonNullable<typeof demo>, () => Promise.resolve(options.answer ?? entityRows(NODE))));
   const gate = testSourceGate(used, { executor, seams: { ...communitySeams(), ...rules, audit, readAudit: options.readAudit ?? audit }, ...declared }).gate;
   const store = options.store ?? seeded();
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping: used, gate, seams: { ...communitySeams(), ...rules, audit }, ...declared, lookup: registry(used, ...(options.destinations ?? [withThree()])), ...(options.running === undefined ? {} : { lookupRunning: options.running }) });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping: used, gate, seams: { ...communitySeams(), ...rules, audit, readAudit: options.readAudit ?? audit }, ...declared, lookup: registry(used, ...(options.destinations ?? [withThree()])), ...(options.running === undefined ? {} : { lookupRunning: options.running }) });
   return { app, store, executor, events, lines };
 }
 
@@ -245,6 +245,20 @@ describe('POST /v1/lookup/prepare for a person with a hidden type', () => {
       expect(rig.executor.calls).toEqual([]);
     }
     for (const made of approvals) expect(made).not.toHaveBeenCalled();
+  });
+
+  it('answers a hidden type, an undeclared one and a missing record alike when the event cannot be stored: the audit is unavailable', async () => {
+    const down: AuditSink = { record: () => Promise.reject(new Error('the audit store is down')) };
+    const twins = [
+      await prepare(await started({ hidden: ['node_b'], readAudit: down }), ask('node_b')),
+      await prepare(await started({ hidden: ['node_b'], readAudit: down }), ask('node_z')),
+      await prepare(await started({ hidden: ['node_b'], readAudit: down, answer: entityRows() }), ask('node_a')),
+    ];
+    for (const response of twins) {
+      expect(response.statusCode).toBe(503);
+      expect(bodyOf(response).error?.code).toBe('AUDIT_UNAVAILABLE');
+    }
+    expect((await prepare(await started({ hidden: ['node_b'], answer: entityRows() }), ask('node_a'))).statusCode).toBe(404);
   });
 
   it('answers a visible type as for a person with nothing hidden', async () => {

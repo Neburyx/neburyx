@@ -29,7 +29,7 @@ function rig(options: { readonly now?: () => Date; readonly mapping?: ReturnType
   const gateSeams = options.denyGate === true ? { policy: { authorizeSource: () => Promise.resolve({ allowed: false as const, reason: 'no' }) }, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit } : undefined;
   const parts = testSourceGate(mapping, { executor, ...(gateSeams === undefined ? {} : { seams: gateSeams }) });
   const seams = options.deny === true ? { ...defaults, policy: { authorizeSource: () => Promise.resolve({ allowed: false as const, reason: 'no' }) } } : defaults;
-  const real = createSourceAccess({ mapping, seams, logger: { warn: () => undefined } });
+  const real = createSourceAccess({ durableAudit: seams.audit, mapping, seams, logger: { warn: () => undefined } });
   let requires = 0;
   const access: typeof real = { ...real, requireView: (...args: Parameters<typeof real.requireView>) => ((requires += 1), real.requireView(...args)) };
   const service = createPatternRunService({ gate: parts.gate, access, now: options.now ?? (() => NOW), probes: options.probes ?? new Map() });

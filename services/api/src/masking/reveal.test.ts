@@ -187,7 +187,7 @@ describe('a gate read that says mask: false', () => {
   const version = 'investigator.g3.s1.m1';
   const read = async (principal: Principal) => {
     const { seams, gate } = revealRig({ principal });
-    const reader = createEntityReader({ gate, mapping: REVEAL_MAPPING, access: createSourceAccess({ mapping: REVEAL_MAPPING, seams, declaredTypesOf: undefined, logger: createLogger({ write: () => undefined }) }) });
+    const reader = createEntityReader({ gate, mapping: REVEAL_MAPPING, access: createSourceAccess({ durableAudit: seams.audit, mapping: REVEAL_MAPPING, seams, declaredTypesOf: undefined, logger: createLogger({ write: () => undefined }) }) });
     return JSON.stringify(await reader.read({ traceId: 'tr-reveal', principal, sourceId: 'demo', entityType: 'person', stableId: 'p-1', mask: false }));
   };
 

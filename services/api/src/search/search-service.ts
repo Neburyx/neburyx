@@ -374,7 +374,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly access
   const onOneView = async <T>(request: Pick<SearchRequest, 'traceId' | 'principal' | 'sourceId' | 'mask' | 'entityTypes'> & Pick<SearchMoreRequest, 'exactRefs'>, run: (view: SourceView, planned: PlannedFrom) => Promise<T>): Promise<T> => {
     const asked = { traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: searchExactTemplate.auditAction };
     const { view, masksValues } = await deps.access.requireView({ ...asked, rate: 'count' });
-    await deps.access.noteHidden(asked, view, { entityTypes: [...(request.entityTypes ?? []), ...(request.exactRefs ?? []).map((ref) => ref.entityType)] });
+    deps.access.noteHidden(asked, view, { entityTypes: [...(request.entityTypes ?? []), ...(request.exactRefs ?? []).map((ref) => ref.entityType)] });
     const planned = { restriction: view.restriction, mask: masksValues(request.mask) };
     const holdToView = async (): Promise<void> => {
       const now = await deps.access.requireView(asked);

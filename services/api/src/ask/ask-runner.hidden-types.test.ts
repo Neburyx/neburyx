@@ -20,7 +20,7 @@ const REF = { entityType: 'person', stableId: 'p1' };
 function rig(hidden: Hidden) {
   const derive = vi.fn(() => Promise.resolve({ ref: { sourceId: 'demo', ...REF }, results: [] }));
   const run = vi.fn(() => Promise.resolve({ status: 'ok' }));
-  const views = createSourceAccess({ mapping, seams: { policy: restrictingPolicy({ [principalFixture.id]: hidden }), audit: communitySeams().audit }, declaredTypesOf: DECLARED, logger: { warn: () => undefined } });
+  const views = createSourceAccess({ durableAudit: communitySeams().audit, mapping, seams: { policy: restrictingPolicy({ [principalFixture.id]: hidden }), audit: communitySeams().audit }, declaredTypesOf: DECLARED, logger: { warn: () => undefined } });
   const search = vi.fn(() => Promise.resolve({ sourceId: 'demo' }));
   const more = vi.fn(() => Promise.resolve({ sourceId: 'demo' }));
   // asserted, because a run of these intents calls only these services and the whole set needs a built application
@@ -39,7 +39,7 @@ function rig(hidden: Hidden) {
 describe('an Ask run of a derived rule whose access changes between the checks made before it reads', () => {
   const changed = (after: Parameters<typeof changingPolicy>[0]) => {
     const { policy, arm } = changingPolicy(after);
-    const views = createSourceAccess({ mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf: DECLARED, logger: { warn: () => undefined } });
+    const views = createSourceAccess({ durableAudit: communitySeams().audit, mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf: DECLARED, logger: { warn: () => undefined } });
     const runMany = vi.fn(() => Promise.reject(new Error('the source was read')));
     const derivedNeighbors = createDerivedNeighborsService({ gate: { runMany } as never, access: views, entities: { read: runMany } as never });
     const runner = createAskRunnerFactory({ derivedNeighbors, mapping, views } as unknown as AskRunnerServices)({ principal: principalFixture, traceId: 't' })({ sourceId: 'demo', mask: false });

@@ -51,7 +51,7 @@ export function createPatternRunService(deps: { readonly gate: Gate; readonly ac
       const asked = { traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: patternTemplate.auditAction };
       const { view, policyVersion, masksValues } = await deps.access.requireView({ ...asked, rate: 'count' });
       const named = typesNamedBy(call.definition);
-      await deps.access.noteHidden(asked, view, { ...named, entityTypes: [...named.entityTypes, call.anchor.entityType] });
+      deps.access.noteHidden(asked, view, { ...named, entityTypes: [...named.entityTypes, call.anchor.entityType] });
       const { source, allowlist } = view;
       const masked = masksValues(call.mask);
       const planned = { restriction: view.restriction, mask: masked, policyVersion };

@@ -284,7 +284,10 @@ function detailOf(progress: Progress, failure: AppError | RequestCancelled | und
   return { detail: { ...progress.detail, ...(said === undefined ? {} : { reason: said }) } };
 }
 
-/** `strict`: the loss of the event is an error even for a read that failed, for the event of an index read whose answer a data read goes on with. */
+/**
+ * `strict`: the loss of the event is an error even for a read that failed, for the event of an index read whose answer a data read goes on with. It always is for a read that answers `NOT_FOUND`: a refused type would
+ * otherwise still say so while a record that is not there, whose read succeeded, says that the audit is unavailable.
+ */
 async function recordAudit(deps: GateDeps, request: GateRequest, progress: Progress, failure: AppError | RequestCancelled | undefined, strict = false): Promise<void> {
   const event: AuditEvent = {
     actorId: request.principal.id,
@@ -302,8 +305,8 @@ async function recordAudit(deps: GateDeps, request: GateRequest, progress: Progr
     deps.observer?.stage('audit', 'failed');
     // fixed fields only: the sink's error can hold the row
     deps.logger.warn({ event: 'gate.audit_failed', action: progress.action, traceId: request.traceId }, 'the event of a read could not be stored');
-    // a read that succeeded is refused, so no data leaves without its stored event; a read that already failed keeps its own error, since nothing is returned either way
-    if (failure === undefined || strict) throw new AppError('AUDIT_UNAVAILABLE');
+    // a read that succeeded is refused, so no data leaves without its stored event; a read that already failed keeps its own error, since nothing is returned either way, `NOT_FOUND` excepted
+    if (failure === undefined || strict || (failure instanceof AppError && failure.code === 'NOT_FOUND')) throw new AppError('AUDIT_UNAVAILABLE');
     return;
   }
   deps.observer?.stage('audit', 'ok');

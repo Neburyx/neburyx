@@ -229,7 +229,7 @@ describe('the rate flag', () => {
     const row = entityRows(plainNode(['NodeA'], { id: 'H-1' }));
     const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), () => Promise.resolve(row)));
     const parts = testSourceGate(mapping, { executor });
-    const access = createSourceAccess({ mapping, seams: communitySeams(), logger: { warn: () => undefined }, limiter: createRequestLimiter({ startSweep: () => () => undefined }) });
+    const access = createSourceAccess({ durableAudit: communitySeams().audit, mapping, seams: communitySeams(), logger: { warn: () => undefined }, limiter: createRequestLimiter({ startSweep: () => () => undefined }) });
     const reader = createEntityReader({ gate: parts.gate, mapping, access });
     const request = { traceId: 'tr-1', principal: (await memoryAppStore().localPrincipal()), sourceId: 'demo', entityType: 'node_a', stableId: 'H-1', mask: false };
     await reader.read(request);

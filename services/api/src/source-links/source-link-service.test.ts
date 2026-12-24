@@ -37,7 +37,7 @@ async function open(node: GraphNode, mask = false, value = 'ID-1', hidden: reado
   const defaults = communitySeams();
   const principal = (await memoryAppStore().localPrincipal());
   const service = createSourceLinkService({
-    access: createSourceAccess({ mapping, seams: { ...defaults, policy: restrictingPolicy({ [principal.id]: { entityTypes: hidden } }) }, declaredTypesOf: () => ({ entityTypes: new Set(['person']), relationshipTypes: new Set<string>() }), logger: { warn: () => undefined } }),
+    access: createSourceAccess({ durableAudit: defaults.audit, mapping, seams: { ...defaults, policy: restrictingPolicy({ [principal.id]: { entityTypes: hidden } }) }, declaredTypesOf: () => ({ entityTypes: new Set(['person']), relationshipTypes: new Set<string>() }), logger: { warn: () => undefined } }),
     entities: { read: () => (reads.push(1), Promise.resolve(node)) },
     edges: { read: noEdgeRead },
     audit: { record: (event) => Promise.resolve(void events.push(event)) },

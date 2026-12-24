@@ -16,7 +16,7 @@ export function createPatternPreviewService(deps: { readonly access: SourceAcces
     async preview(call) {
       const asked = { traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: PATTERN_PREVIEW_AUDIT_ACTION };
       const { view, masksValues } = await deps.access.requireView({ ...asked, rate: 'count' });
-      await deps.access.noteHidden(asked, view, typesNamedBy(call.definition));
+      deps.access.noteHidden(asked, view, typesNamedBy(call.definition));
       return previewOrProblems(call.definition, view.source, { mask: masksValues(call.mask) });
     },
   };

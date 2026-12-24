@@ -152,7 +152,7 @@ export function createEdgeReader(deps: { readonly gate: Gate; readonly access: S
     const { view } = await viewFor(request, derivedEdgeSupportTemplate.auditAction);
     const { source } = view;
     const { from, to, ruleId } = ref.derived;
-    await deps.access.noteHidden({ traceId: request.traceId, principal: request.principal, sourceId: ref.sourceId, auditAction: derivedEdgeSupportTemplate.auditAction }, view, { entityTypes: [from.entityType, to.entityType], ruleIds: [ruleId] });
+    deps.access.noteHidden({ traceId: request.traceId, principal: request.principal, sourceId: ref.sourceId, auditAction: derivedEdgeSupportTemplate.auditAction }, view, { entityTypes: [from.entityType, to.entityType], ruleIds: [ruleId] });
     const rule = source.derived.find((candidate) => candidate.id === ruleId);
     if (rule === undefined || rule.from !== from.entityType || rule.to !== to.entityType || from.sourceId !== ref.sourceId || to.sourceId !== ref.sourceId || sameEntity(from, to)) throw new AppError('INVALID_REQUEST');
     // the effective cap of the derived-neighbor read: a source that lowered `max_page` lowers it, a raised one does not raise it

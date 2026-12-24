@@ -147,7 +147,7 @@ describe('a case summary whose elements were read under other access than the re
       const { policy, arm } = changingPolicy(after, 0);
       const catalogs = await routeCatalogsFor(policy, mapping, principalFixture, declaredTypesOf);
       arm();
-      const access = createSourceAccess({ mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger: { warn: () => undefined } });
+      const access = createSourceAccess({ durableAudit: communitySeams().audit, mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger: { warn: () => undefined } });
       const shownReader = { read: () => Promise.resolve({ nodes: [], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: { quality: 'exact' as const, value: 0, scope: 'coverage' }, uncounted: 0 }) };
       const investigations = { stored: () => Promise.resolve({ investigation: { id: INVESTIGATION, sourceId: 'demo', sourceState: 'available' } } as never) };
       const read = createElementsReader({ mapping, shownReader, investigations, access, principal: principalFixture, traceId: 'tr-1', signal: new AbortController().signal });

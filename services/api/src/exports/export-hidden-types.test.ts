@@ -135,7 +135,7 @@ describe('exports of a person a type is hidden from', () => {
     const policy = restrictingPolicy({ [principalFixture.id]: { entityTypes: ['gadget'] } });
     const logger = { warn: () => undefined };
     const { gate } = rig;
-    const access = createSourceAccess({ mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger });
+    const access = createSourceAccess({ durableAudit: communitySeams().audit, mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger });
     const readRefs = createReadRefsService({ gate, access, audit: { record: () => Promise.resolve() }, logger });
     const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) };
     const { id } = await rig.open();
@@ -200,7 +200,7 @@ describe('exports of a derived reference that its read leaves out', () => {
     const rig = await ruledRig(principalFixture.id);
     const policy = restrictingPolicy({ [principalFixture.id]: { entityTypes: ['secret'] } });
     const logger = { warn: () => undefined };
-    const access = createSourceAccess({ mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf: withSecret, logger });
+    const access = createSourceAccess({ durableAudit: communitySeams().audit, mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf: withSecret, logger });
     const readRefs = createReadRefsService({ gate: rig.gate, access, audit: { record: () => Promise.resolve() }, logger });
     const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) };
     const { id } = await rig.open();
@@ -333,7 +333,7 @@ describe('what is not yet retrieved, for a person a type is hidden from', () => 
       const rig = await counted(hidden);
       const policy = restrictingPolicy({ [principalFixture.id]: hidden });
       const logger = { warn: () => undefined };
-      const access = createSourceAccess({ mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger });
+      const access = createSourceAccess({ durableAudit: communitySeams().audit, mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger });
       const readRefs = createReadRefsService({ gate: rig.gate, access, audit: { record: () => Promise.resolve() }, logger });
       const shownReader = createShownReader({ access, readRefs, coverage: coverageWithKeptPreviews(access) });
       const { id } = await rig.open();

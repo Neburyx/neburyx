@@ -160,7 +160,7 @@ describe('every entry point asks the one resolver', () => {
   const mapping = mappingOf(baseSource({ id: 'demo', entities: [{ type: 'item', label: 'Item', stable_id: 'itemId' }], relationships: [] }));
 
   it('the check of a route and of a list', async () => {
-    const access = createSourceAccess({ mapping, seams: { policy: broken, audit: { record: () => Promise.resolve() } }, logger: { warn: () => undefined } });
+    const access = createSourceAccess({ durableAudit: { record: () => Promise.resolve() }, mapping, seams: { policy: broken, audit: { record: () => Promise.resolve() } }, logger: { warn: () => undefined } });
     await expect(access.require({ traceId: 't', principal: signedIn, sourceId: 'demo' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(await access.readable({ principal: signedIn, sourceIds: ['demo'] })).toEqual([]);
   });

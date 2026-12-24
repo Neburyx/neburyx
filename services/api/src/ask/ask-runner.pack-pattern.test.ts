@@ -52,7 +52,7 @@ describe('the run of a pack pattern whose access changes between the checks made
   const changed = (after: Parameters<typeof changingPolicy>[0], patternId: string) => {
     const { policy, arm } = changingPolicy(after);
     const declaredTypesOf = () => ({ entityTypes: new Set(source.entities.map((entity) => entity.type)), relationshipTypes: new Set(source.relationships.map((relationship) => relationship.type)) });
-    const views = createSourceAccess({ mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger: { warn: () => undefined } });
+    const views = createSourceAccess({ durableAudit: communitySeams().audit, mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger: { warn: () => undefined } });
     const run = vi.fn(() => Promise.reject(new Error('the source was read')));
     const gate = { run } as never;
     const services = { patternRuns: createPatternRunService({ gate, access: views }), templateRuns: createTemplateRunService({ gate, mapping, access: views }), mapping, views } as unknown as AskRunnerServices;

@@ -80,9 +80,22 @@ const STORED_CASES = ['GET /v1/edges/:ref', 'POST /v1/patterns/:id/run', 'POST /
 const ELSEWHERE = [{ route: 'DELETE /v1/patterns/:id', file: '../patterns/saved-pattern-withheld.test.ts', title: 'answers every request about another person’s withheld shared pattern as not found, with nothing written or read' }, { route: 'POST /v1/lookup/prepare', file: '../lookup/prepare.test.ts', title: 'answers a hidden type as one the source does not declare where %s, with one denied event, no read and no approval' }];
 
 const down: Seams['audit'] = { record: () => Promise.reject(new Error('the writer is down')) };
+/** A writer that takes an event and never says it is stored, as a very slow one would. */
+const held: Seams['audit'] = { record: () => new Promise<void>(() => undefined) };
+const quiet: Seams['audit'] = { record: () => Promise.resolve() };
+const UNAVAILABLE = { status: 503, body: { code: 'AUDIT_UNAVAILABLE' } };
 
-async function started(policy: Seams['policy'], audit?: Seams['audit']) {
-  const rig = await startSearchApp({ mapping, declaredTypesOf: DECLARED, policy, ...(audit === undefined ? {} : { audit }) });
+/** `no answer` when the request has not been answered in far longer than any answer of the rig takes. */
+const within = <T>(answer: Promise<T>): Promise<T | 'no answer'> => {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<'no answer'>((resolve) => {
+    timer = setTimeout(() => resolve('no answer'), 2_000);
+  });
+  return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+};
+
+async function started(policy: Seams['policy'], audit?: Seams['audit'], options: Parameters<typeof startSearchApp>[0] = {}) {
+  const rig = await startSearchApp({ mapping, declaredTypesOf: DECLARED, policy, ...(audit === undefined ? {} : { audit }), ...options });
   const answer = async (asked: Asked) => {
     const response = await rig.app.inject({ method: asked.method, url: asked.url, headers: { accept: 'application/json', ...asked.headers }, ...(asked.payload === undefined ? {} : { payload: asked.payload }) });
     const failed = errorResponseSchema.safeParse(response.json());
@@ -94,8 +107,8 @@ async function started(policy: Seams['policy'], audit?: Seams['audit']) {
 const restricted = (hidden: Hidden = VAULT) => restrictingPolicy({ [ME]: hidden });
 const recorded = (events: readonly AuditEvent[]) => events.map((event) => [event.action, event.result]);
 
-async function asked(request: Asked, policy: Seams['policy'], audit?: Seams['audit']) {
-  const rig = await started(policy, audit);
+async function asked(request: Asked, policy: Seams['policy'], audit?: Seams['audit'], options?: Parameters<typeof startSearchApp>[0]) {
+  const rig = await started(policy, audit, options);
   const answer = await rig.answer(request);
   await rig.app.close();
   return { answer, events: rig.events, statements: rig.executor.calls.length };
@@ -149,8 +162,51 @@ describe.each(TYPE_CASES)('%s that names a type', (_name, { action, missing, det
     expect(recorded(undeclared.events)).toEqual(missing === 'not-found' ? [[action, result]] : []);
   });
 
-  it('answers the same when the event cannot be written', async () => {
-    expect((await asked(ask('vault'), restricted(), down)).answer).toEqual((await asked(ask('vault'), restricted())).answer);
+  it('answers a hidden type as one the source does not declare when the event cannot be written, which where the answer is not found is that the audit is unavailable', async () => {
+    const [asHidden, undeclared] = [await asked(ask('vault'), restricted(), down), await asked(ask('cellar'), restricted(), down)];
+    if (missing === 'not-found') expect(asHidden.answer).toMatchObject(UNAVAILABLE);
+    else expect(asHidden.answer).toEqual((await asked(ask('vault'), restricted())).answer);
+    expect(JSON.stringify(undeclared.answer).replaceAll('cellar', 'vault')).toBe(JSON.stringify(asHidden.answer));
+  });
+
+  it('answers without waiting for the queued writer, however slow it is, so the time taken says nothing', async () => {
+    const answers = await Promise.all(['vault', 'cellar'].map((type) => within(asked(ask(type), restricted(), undefined, { audit: held, readAudit: quiet }))));
+    for (const answer of answers) expect(answer).not.toBe('no answer');
+  });
+});
+
+/** Each route that answers `NOT_FOUND`, asked for a type, and for a record the source does not hold where the route answers `NOT_FOUND` for one. */
+const PARITY_CASES: readonly (readonly [string, (entityType: string) => Asked, 'not found for a missing record' | 'answers for a missing record'])[] = [
+  ['an entity read', (type) => get(`/v1/entities/demo/${type}/v1`), 'not found for a missing record'],
+  ['an entity lookup by reference', (type) => post('/v1/entities/lookup', { sourceId: 'demo', ref: ref(type) }), 'not found for a missing record'],
+  ['an entity lookup by value', (type) => post('/v1/entities/lookup', { sourceId: 'demo', value: { entityType: type, value: 'v1' } }), 'not found for a missing record'],
+  ['a stored edge', (type) => get(`/v1/edges/${encodeURIComponent(edgeRefSegmentOf({ sourceId: 'demo', type: 'OWNS', from: 'person', to: type === 'person' ? 'item' : type, stableId: 'k1' }))}`), 'not found for a missing record'],
+  ['an expansion preview', (type) => post('/v1/graph/preview-expansion', { sourceId: 'demo', ref: ref(type) }), 'not found for a missing record'],
+  ['derived neighbors', (type) => post('/v1/graph/derived-neighbors', { sourceId: 'demo', ref: ref(type) }), 'not found for a missing record'],
+  ['coverage', (type) => post('/v1/graph/coverage', { sourceId: 'demo', entities: [{ ref: onSource(type), loadedRelationships: 0, loadedQuality: 'exact' }] }), 'answers for a missing record'],
+  ['a path', (type) => path(type, 'KNOWS'), 'not found for a missing record'],
+  ['a template anchor', (type) => post('/v1/templates/shared-attribute/run', { sourceId: 'demo', params: { ref: ref(type), attributeType: 'item', via: 'OWNS' } }, KEY), 'not found for a missing record'],
+  ['an opened investigation', investigation, 'not found for a missing record'],
+  ['a source link', sourceLink, 'not found for a missing record'],
+];
+
+describe.each(PARITY_CASES)('%s with the audit store down', (_name, ask, records) => {
+  const nothingThere: Parameters<typeof startSearchApp>[0] = { rows: [], held: [] };
+  const twins = async (types: readonly string[], audit?: Seams['audit'], options?: Parameters<typeof startSearchApp>[0]) => (await Promise.all(types.map((type) => asked(ask(type), restricted(), audit, { ...nothingThere, ...options })))).map(({ answer }) => answer);
+  /** A hidden type, an undeclared one and a record the source does not hold. */
+  const ALL = ['vault', 'cellar', 'person'];
+  const NOT_FOUND = records === 'not found for a missing record' ? ALL : ['vault', 'cellar'];
+
+  it('says that the audit is unavailable for a hidden type, an undeclared one and a missing record alike', async () => {
+    for (const answer of await twins(ALL, down)) expect(answer).toMatchObject(UNAVAILABLE);
+  });
+
+  it('answers each of them as not found while the store works', async () => {
+    for (const answer of await twins(NOT_FOUND)) expect(answer).toMatchObject({ status: 404, body: { code: 'NOT_FOUND' } });
+  });
+
+  it('writes the event of a refusal on the writer that is awaited', async () => {
+    for (const answer of await twins(ALL, undefined, { readAudit: down })) expect(answer).toMatchObject(UNAVAILABLE);
   });
 });
 
@@ -211,6 +267,20 @@ describe.each([
 });
 
 describe('a stored thing that names a type hidden since', () => {
+  it('answers a saved pattern run, a preset run and a derived edge without waiting for the queued writer', async () => {
+    const hidden: Record<string, Hidden> = {};
+    let stuck = false;
+    const rig = await started(restrictingPolicy(hidden), { record: (event) => (stuck ? held.record(event) : Promise.resolve()) }, { readAudit: quiet });
+    const saved = await rig.answer(post('/v1/patterns', { sourceId: 'demo', kind: 'definition', name: 'To a vault', definition: definition('vault', 'OPENS') }));
+    expect(saved.status).toBe(201);
+    hidden[ME] = VAULT;
+    stuck = true;
+    const anchored = { sourceId: 'demo', params: { ref: { entityType: 'person', stableId: 'p1' } } };
+    const answers = await Promise.all([post(`/v1/patterns/${Reflect.get(saved.body as object, 'id')}/run`, {}, KEY), post('/v1/templates/own-vault/run', anchored, { 'idempotency-key': 'hidden-refusal-key-0004' }), derivedEdge('through-vault')].map((request) => within(rig.answer(request))));
+    for (const answer of answers) expect(answer).not.toBe('no answer');
+    await rig.app.close();
+  });
+
   it('records a denied event for a saved pattern run and a preset run, and none for a preset the source does not have', async () => {
     const hidden: Record<string, Hidden> = {};
     const rig = await started(restrictingPolicy(hidden));

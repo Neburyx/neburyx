@@ -9,7 +9,7 @@ import { restrictionOf, type Restriction } from '../mapping/narrow.js';
 import type { MappingModel, SourceModel } from '../mapping/model.js';
 import { isRevealed } from '../masking/reveal-permit.js';
 import type { RequestLimiter } from '../rate/request-limiter.js';
-import type { Principal, Seams } from '../seams/seams.js';
+import type { AuditEvent, AuditSink, Principal, Seams } from '../seams/seams.js';
 
 const ENTITY_LOAD_AUDIT_ACTION = entityLoadTemplate.auditAction;
 /** A saved investigation, or a view of one, asked for by a person who no longer holds the grant on its source. */
@@ -78,18 +78,18 @@ export interface SourceAccess {
   }>;
   /** Asks whether the person still holds the grant on the source of work they saved, configured or not: without it the work answers as a record that is not there. Nothing is read and no request is counted. Answers the mark of the decision, for a signed-in person. */
   requireGrant(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): Promise<GrantHeld>;
-  /** Records a denied read and throws `NOT_FOUND`, for a request that names a type the person may not see: it answers as a record that is not there. */
+  /** Stores a denied read and throws `NOT_FOUND`, for a request that names a type the person may not see: it answers as a record that is not there, and `AUDIT_UNAVAILABLE` when the event cannot be stored. */
   refuseHidden(call: SourceAccessCall): Promise<never>;
   /** Records a denied change of work that another person made and shared, and throws `ACCESS_DENIED`. */
   refuseNotOwner(call: SourceAccessCall): Promise<never>;
   /** Records a denied read of a source the person may not read, or one that is not configured, and throws `NOT_FOUND`. */
   refuseUnreadable(call: SourceAccessCall): Promise<never>;
-  /** Refuses a type that the source, as the person sees it, does not have, with `NOT_FOUND`: recorded `denied` when something is hidden from them, since the type may be a hidden one, and `refused` otherwise. */
+  /** Refuses a type that the source, as the person sees it, does not have, with `NOT_FOUND`: recorded `denied` when something is hidden from them, since the type may be a hidden one, and `refused` otherwise. `AUDIT_UNAVAILABLE` when the event cannot be stored. */
   refuseType(call: SourceAccessCall, view: SourceView): Promise<never>;
   /** Whether the request names something of the source that is hidden from the person. */
   hides(sourceId: string, view: SourceView, named: NamedTypes): boolean;
-  /** For a request that its checks are about to refuse: records `denied` when it names something hidden from the person, and nothing otherwise. */
-  noteHidden(call: SourceAccessCall, view: SourceView, named: NamedTypes): Promise<void>;
+  /** For a request that its checks are about to refuse: records `denied` when it names something hidden from the person, and nothing otherwise. The event is not waited for, so the time taken does not say which it was. */
+  noteHidden(call: SourceAccessCall, view: SourceView, named: NamedTypes): void;
   /** Counts one request of the person on the source against its rate, or throws `RATE_LIMITED`. Asked after `require`, so a source the person may not read never answers it. */
   admit(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): void;
   /** A source no longer in the configuration is kept: it is the person's own work and the policy cannot be asked about it. Nothing is audited, because nothing was read. */
@@ -103,9 +103,11 @@ export interface SourceAccess {
 /** A source that is no longer configured cannot be asked about: only for a person no sign-in resolved, whose access never changes, does it have a version. */
 const unconfiguredVersion = (principal: Principal): string | undefined => (principal.grantsVersion === undefined ? COMMUNITY_POLICY_VERSION : undefined);
 
-export function createSourceAccess(deps: { readonly mapping: MappingModel; readonly seams: Pick<Seams, 'policy' | 'audit'>; readonly declaredTypesOf?: DeclaredTypesOf | undefined; readonly logger: Pick<FastifyBaseLogger, 'warn'> & Partial<Pick<FastifyBaseLogger, 'info'>>; readonly limiter?: RequestLimiter; readonly tags?: AccessTags | undefined }): SourceAccess {
+export function createSourceAccess(deps: { readonly mapping: MappingModel; readonly seams: Pick<Seams, 'policy' | 'audit'>; /** The writer that stores an event before it returns, for a refusal that answers as something that is not there. */ readonly durableAudit: AuditSink; readonly declaredTypesOf?: DeclaredTypesOf | undefined; readonly logger: Pick<FastifyBaseLogger, 'warn'> & Partial<Pick<FastifyBaseLogger, 'info'>>; readonly limiter?: RequestLimiter; readonly tags?: AccessTags | undefined }): SourceAccess {
+  const refusalOf = (call: SourceAccessCall, configured: boolean, result: 'denied' | 'refused'): AuditEvent => ({ actorId: call.principal.id, actorRole: call.principal.role, action: call.auditAction ?? ENTITY_LOAD_AUDIT_ACTION, result, ...(configured ? { sourceId: call.sourceId } : {}), traceId: call.traceId });
+
   async function recordRefusal(call: SourceAccessCall, configured: boolean, result: 'denied' | 'refused'): Promise<void> {
-    await deps.seams.audit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: call.auditAction ?? ENTITY_LOAD_AUDIT_ACTION, result, ...(configured ? { sourceId: call.sourceId } : {}), traceId: call.traceId });
+    await deps.seams.audit.record(refusalOf(call, configured, result));
   }
 
   /** As `recordRefusal`, for a refusal whose answer is the same whether or not the event could be written. */
@@ -128,6 +130,17 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
       }
       throw error;
     }
+  }
+
+  /** A type refusal answers as a record that is not there, which is answered only once its event is stored: so is this, on the same writer, and the two answer alike when the store is down. */
+  async function refuseAsMissing(call: SourceAccessCall, result: 'denied' | 'refused'): Promise<never> {
+    await deps.durableAudit
+      .record(refusalOf(call, true, result))
+      .catch(() => {
+        deps.logger.warn({ event: 'identity.refusal_not_recorded', traceId: call.traceId }, 'the event of a refusal could not be written');
+        throw new AppError('AUDIT_UNAVAILABLE');
+      });
+    throw new AppError('NOT_FOUND');
   }
 
   async function refuse(call: SourceAccessCall, configured: boolean): Promise<never> {
@@ -172,7 +185,7 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     requireView,
     requireGrant,
     require: async (call) => (await requireView(call)).policyVersion,
-    refuseHidden: (call) => refuse(call, true),
+    refuseHidden: (call) => refuseAsMissing(call, 'denied'),
     async refuseNotOwner(call) {
       await noteRefusal(call, true, 'denied');
       throw new AppError('ACCESS_DENIED');
@@ -181,12 +194,9 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
       await noteRefusal(call, deps.mapping.sources.some((source) => source.id === call.sourceId), 'denied');
       throw new AppError('NOT_FOUND');
     },
-    async refuseType(call, view) {
-      await noteRefusal(call, true, view.allowlist.hidden === undefined ? 'refused' : 'denied');
-      throw new AppError('NOT_FOUND');
-    },
-    async noteHidden(call, view, named) {
-      if (hides(call.sourceId, view, named)) await noteRefusal(call, true, 'denied');
+    refuseType: (call, view) => refuseAsMissing(call, view.allowlist.hidden === undefined ? 'refused' : 'denied'),
+    noteHidden(call, view, named) {
+      if (hides(call.sourceId, view, named)) void noteRefusal(call, true, 'denied');
     },
     async list({ principal, sourceIds }) {
       const configured = deps.mapping.sources.map((source) => source.id);

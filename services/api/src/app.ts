@@ -492,7 +492,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.addHook('onClose', async () => limiter.close());
   const referenceKeys = options.referenceKeys ?? deriveReferenceKeys(randomBytes(32));
   const accessTags = createAccessTags(referenceKeys.accessTag);
-  const access = createSourceAccess({ mapping, tags: accessTags, seams: options.seams ?? communitySeams(), declaredTypesOf: options.declaredTypesOf, logger: options.logger, limiter });
+  const access = createSourceAccess({ mapping, tags: accessTags, seams: options.seams ?? communitySeams(), durableAudit: readAuditOf(options.seams ?? communitySeams()), declaredTypesOf: options.declaredTypesOf, logger: options.logger, limiter });
 
   app.get('/v1/auth/sign-in', { exposeHeadRoute: false, config: { permission: 'public', signIn: true } }, async (request, reply) => {
     void reply.header('Cache-Control', 'no-store');

@@ -6,7 +6,7 @@ import { communitySeams } from '../seams/community-seams.js';
 
 export function communityAccess(mapping: MappingModel) {
   const { policy, audit } = communitySeams();
-  return createSourceAccess({ mapping, seams: { policy, audit }, logger: { warn: () => undefined } });
+  return createSourceAccess({ durableAudit: audit, mapping, seams: { policy, audit }, logger: { warn: () => undefined } });
 }
 
 /** The views of a person nothing is hidden from, for a test whose stubs need no decision. */

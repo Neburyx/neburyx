@@ -112,7 +112,7 @@ describe('a read by references for a person a type is hidden from', () => {
     ['judges a hidden keyed type as one the source does not declare', { entityTypes: ['vault'] }, [person, entity('vault', 'v1')]],
   ])('of an element read for an AI feature: it %s', async (_name, hidden, read) => {
     const keyed = hiddenMapping({ entities: [{ type: 'person', label: 'Person', stable_id: 'id' }, { type: 'member', label: 'Person', stable_id: 'memberId' }, { type: 'item', label: 'Item', stable_id: 'id' }, { type: 'vault', label: 'Vault', stable_id: 'id', pii: [{ property: 'id', class: 'phone' }] }], style_rules: [], demo_case: undefined });
-    const access = createSourceAccess({ mapping: keyed, seams: { policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }), audit: communitySeams().audit }, declaredTypesOf: DECLARED, logger: { warn: () => undefined } });
+    const access = createSourceAccess({ durableAudit: communitySeams().audit, mapping: keyed, seams: { policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }), audit: communitySeams().audit }, declaredTypesOf: DECLARED, logger: { warn: () => undefined } });
     const asked: (readonly unknown[])[] = [];
     const shownReader: ShownReader = { read: (call) => (asked.push(call.entities), Promise.resolve({ nodes: [], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 })) };
     const elements = createSourceElementsReader({ shownReader, access, principal: LOCAL_IDENTITY.principal, traceId: 't', signal: new AbortController().signal });

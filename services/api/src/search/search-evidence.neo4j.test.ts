@@ -137,7 +137,7 @@ describe(`an unreadable source, on ${NEO4J_SERIES}`, () => {
   it('answers NOT_FOUND and sends no statement to the server', async () => {
     const source = sourceOf(RELATIONSHIPS);
     const from = statements.length;
-    const access = createSourceAccess({ mapping: { sources: [source] }, seams: { policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'not for this person' }) }, audit: { record: () => Promise.resolve() } }, logger: { warn: () => undefined } });
+    const access = createSourceAccess({ durableAudit: { record: () => Promise.resolve() }, mapping: { sources: [source] }, seams: { policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'not for this person' }) }, audit: { record: () => Promise.resolve() } }, logger: { warn: () => undefined } });
     const refused = createSearchService({ gate: denied.gate, indexes: denied.indexes, access });
     await expect(refused.search({ traceId: 'tr-denied', principal: LOCAL_PRINCIPAL, sourceId: 'graph', text: 'REC-1', mask: false })).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(statements.slice(from)).toEqual([]);

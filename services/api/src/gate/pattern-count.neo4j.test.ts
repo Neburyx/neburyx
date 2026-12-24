@@ -139,7 +139,7 @@ describe(`the count of a pattern run on ${NEO4J_SERIES}`, () => {
 function serviceOver(which: 'parts' | 'small') {
   const mapping = mappings[which];
   const seams = communitySeams();
-  const access = createSourceAccess({ mapping, seams, logger: { warn: () => undefined } });
+  const access = createSourceAccess({ durableAudit: seams.audit, mapping, seams, logger: { warn: () => undefined } });
   const service = createPatternRunService({ gate: (which === 'parts' ? parts : small).gate, access, probes: defaultTemplateProbes() });
   return (stableId: string, steps: Record<string, unknown>[], extra: Record<string, unknown> = {}) =>
     service.run({ traceId: 'tr-neo4j', principal: LOCAL_PRINCIPAL, sourceId: 'graph', definition: { anchorType: 'maker', steps }, anchor: { entityType: 'maker', stableId }, mask: false, ...extra }).then((answer) => patternRunResponseSchema.parse(answer));

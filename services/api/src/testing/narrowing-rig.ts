@@ -106,7 +106,7 @@ export function narrowingRig(names: NarrowingNames, options: { readonly bulk?: n
     readAudit: { record: (event) => (store.down ? Promise.reject(new Error('the store is down')) : (events.push(event), Promise.resolve())) },
   };
   const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: () => 1_000_000, referenceKeys: TEST_REFERENCE_KEYS, ...declared });
-  const access = createSourceAccess({ mapping, seams, ...declared, logger: { warn: () => undefined } });
+  const access = createSourceAccess({ durableAudit: seams.audit, mapping, seams, ...declared, logger: { warn: () => undefined } });
   const searching = createSearchService({ gate: parts.gate, access, indexes: parts.indexes, references: TEST_REFERENCE_KEYS, clock: () => 1_000_000 });
   const unused = { run: () => Promise.reject(new Error('not used by a search')) } as never;
   const factory = createAskRunnerFactory({ templateRuns: unused, entities: unused, degrees: unused, expansions: unused, derivedNeighbors: unused, edges: unused, searching, paths: unused, savedRuns: unused, fileQueries: unused, mapping, access, views: access });

@@ -74,11 +74,12 @@ export function createSourceLinkService(deps: Deps): SourceLinkService {
   async function recordFailure(request: SourceLinkRequest, error: unknown, sourceId: string, detail: AuditEvent['detail']): Promise<void> {
     const result = resultOf(error);
     if (result === undefined) return;
-    // a refusal keeps its own answer: the loss of its event is logged, never the answer
+    // a refusal keeps its own answer and the loss of its event is logged, `NOT_FOUND` excepted: a record that is not there answers that the audit is unavailable, so every "not found" here does
     try {
       await deps.audit.record(event(request, result, sourceId, detail));
     } catch {
       deps.logger.warn({ event: 'source_link.audit_failed', traceId: request.traceId }, 'the event of a refused source link could not be stored');
+      if (error instanceof AppError && error.code === 'NOT_FOUND') throw new AppError('AUDIT_UNAVAILABLE');
     }
   }
 

@@ -157,6 +157,18 @@ describe('an audit event that cannot be stored', () => {
     expect(sink.events.map((event) => event.result)).toEqual(['denied']);
   });
 
+  it('answers AUDIT_UNAVAILABLE for a read that answers NOT_FOUND and whose event cannot be stored, as for one that succeeded', async () => {
+    const sink = rejecting();
+    const { gate } = harness({
+      seams: { audit: recordingAudit(), readAudit: sink },
+      redact: () => {
+        throw new AppError('NOT_FOUND');
+      },
+    });
+    await expect(gate.run(gateRequest())).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(sink.events.map((event) => event.result)).toEqual(['refused']);
+  });
+
   it('holds the page until the event is stored: nothing is returned while the write is held, and the page is the normal one after it', async () => {
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => {

@@ -55,11 +55,11 @@ function rig(options: Options = {}) {
   const seams = { ...defaults, ...restricted, audit: { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) }, readAudit: { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) }, ...(options.deny === true ? { policy: { authorizeSource: () => Promise.resolve({ allowed: false as const, reason: 'no' }) } } : {}) };
   const declaredTypesOf = () => ({ entityTypes: new Set(source.entities.map((entity) => entity.type)), relationshipTypes: new Set(source.relationships.map((row) => row.type)) });
   const parts = testSourceGate(mapping, { executor, seams: { policy: seams.policy, coordinator: defaults.coordinator, audit: seams.audit, readAudit: seams.readAudit }, declaredTypesOf });
-  const real = createSourceAccess({ mapping, seams, declaredTypesOf, logger: { warn: () => undefined } });
+  const real = createSourceAccess({ durableAudit: seams.audit, mapping, seams, declaredTypesOf, logger: { warn: () => undefined } });
   const counted = { requests: 0 };
   const access: SourceAccess = {
     requireView: (call) => (call.rate === 'count' && (counted.requests += 1), real.requireView(call)),
-    refuseNotOwner: () => Promise.reject(new Error('nothing of another person is changed here')), refuseUnreadable: () => Promise.reject(new Error('every source is readable here')), refuseType: () => Promise.reject(new Error('every type is there here')), hides: () => false, noteHidden: () => Promise.resolve(), requireGrant: () => Promise.reject(new Error('no saved work is asked for here')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')),
+    refuseNotOwner: () => Promise.reject(new Error('nothing of another person is changed here')), refuseUnreadable: () => Promise.reject(new Error('every source is readable here')), refuseType: () => Promise.reject(new Error('every type is there here')), hides: () => false, noteHidden: () => undefined, requireGrant: () => Promise.reject(new Error('no saved work is asked for here')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')),
     require: (call) => (call.rate === 'count' && (counted.requests += 1), real.require(call)),
     admit: (call) => ((counted.requests += 1), real.admit(call)),
     readable: (call) => real.readable(call),

@@ -292,14 +292,14 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
     try {
       return checked();
     } catch (error) {
-      if (error instanceof AppError && error.code === 'INVALID_REQUEST') await deps.access.noteHidden(asked, view, named);
+      if (error instanceof AppError && error.code === 'INVALID_REQUEST') deps.access.noteHidden(asked, view, named);
       throw error;
     }
   }
 
   /** A withheld pattern is not there for this person, and its refusal is on record. */
   async function refuseWithheld(asked: Asked, view: SourceView, row: PatternRow): Promise<never> {
-    await deps.access.noteHidden(asked, view, namedByPattern(row));
+    deps.access.noteHidden(asked, view, namedByPattern(row));
     throw new AppError('NOT_FOUND');
   }
 

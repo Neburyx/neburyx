@@ -22,7 +22,7 @@ let named = 0;
 
 function rig(access?: SourceAccess, mapping = savedMappingOf()) {
   const patterns: MemoryPatterns = memoryPatterns();
-  const real = createSourceAccess({ mapping, seams: communitySeams(), logger: { warn: () => undefined } });
+  const real = createSourceAccess({ durableAudit: communitySeams().audit, mapping, seams: communitySeams(), logger: { warn: () => undefined } });
   let reads = 0;
   const store: Pick<PatternStore, 'listOwnPatterns' | 'readPattern'> = { listOwnPatterns: (query) => ((reads += 1), patterns.listOwnPatterns(query)), readPattern: (id, ownerId) => patterns.readPattern(id, ownerId) };
   const deps = { store, access: access ?? real };
@@ -55,7 +55,7 @@ describe('the saved patterns offered to Ask', () => {
     if (source === undefined) throw new Error('no source');
     const declaredTypesOf = () => ({ entityTypes: new Set(source.entities.map((entity) => entity.type)), relationshipTypes: new Set(source.relationships.map((relationship) => relationship.type)) });
     const seams = { ...communitySeams(), policy: restrictingPolicy({ [OWNER.id]: { entityTypes: ['tool'] } }) };
-    const { save, list, find } = rig(createSourceAccess({ mapping, seams, declaredTypesOf, logger: { warn: () => undefined } }), mapping);
+    const { save, list, find } = rig(createSourceAccess({ durableAudit: seams.audit, mapping, seams, declaredTypesOf, logger: { warn: () => undefined } }), mapping);
     const seen = await save();
     const withTool = await save({ anchorType: 'maker', steps: [{ relationshipTypes: ['USES_TOOL'], direction: 'out', arrivesAt: 'tool' }] });
     expect((await list(OWNER)).offers.map((offer) => offer.id)).toEqual([seen.id]);
@@ -148,7 +148,7 @@ describe('the saved patterns offered to Ask', () => {
     if (source === undefined) throw new Error('no source');
     const declaredTypesOf = () => ({ entityTypes: new Set(source.entities.map((entity) => entity.type)), relationshipTypes: new Set(source.relationships.map((relationship) => relationship.type)) });
     const seams = { ...communitySeams(), policy: restrictingPolicy({ [OWNER.id]: { entityTypes: ['tool'] } }) };
-    const { save, list } = rig(createSourceAccess({ mapping, seams, declaredTypesOf, logger: { warn: () => undefined } }), mapping);
+    const { save, list } = rig(createSourceAccess({ durableAudit: seams.audit, mapping, seams, declaredTypesOf, logger: { warn: () => undefined } }), mapping);
     for (let index = 0; index < ASK_PATTERN_READ_PAGES * 25; index += 1) await save({ anchorType: 'maker', steps: [{ relationshipTypes: ['USES_TOOL'], direction: 'out', arrivesAt: 'tool' }] });
     const seen = await save();
     for (let index = 0; index < 3; index += 1) await save({ anchorType: 'maker', steps: [{ relationshipTypes: ['USES_TOOL'], direction: 'out', arrivesAt: 'tool' }] });
@@ -176,7 +176,7 @@ describe('the saved patterns offered to Ask', () => {
   });
 
   it('answers NOT_FOUND, and reads no pattern, for a source the caller may not read and for a source that is not configured', async () => {
-    const denying: SourceAccess = { require: () => Promise.reject(new AppError('NOT_FOUND')), requireView: () => Promise.reject(new AppError('NOT_FOUND')), requireGrant: () => Promise.reject(new AppError('NOT_FOUND')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), refuseNotOwner: () => Promise.reject(new Error('nothing of another person is changed here')), refuseUnreadable: () => Promise.reject(new AppError('NOT_FOUND')), refuseType: () => Promise.reject(new AppError('NOT_FOUND')), hides: () => false, noteHidden: () => Promise.resolve(), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], restrictedOn: () => false, versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') };
+    const denying: SourceAccess = { require: () => Promise.reject(new AppError('NOT_FOUND')), requireView: () => Promise.reject(new AppError('NOT_FOUND')), requireGrant: () => Promise.reject(new AppError('NOT_FOUND')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), refuseNotOwner: () => Promise.reject(new Error('nothing of another person is changed here')), refuseUnreadable: () => Promise.reject(new AppError('NOT_FOUND')), refuseType: () => Promise.reject(new AppError('NOT_FOUND')), hides: () => false, noteHidden: () => undefined, admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], restrictedOn: () => false, versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') };
     const denied = rig(denying);
     await denied.save();
     expect((await failureOf(denied.list(OWNER)))?.code).toBe('NOT_FOUND');
@@ -246,7 +246,7 @@ describe('the saved patterns offered to Ask', () => {
     });
 
     it('answers NOT_FOUND for a source the caller may not read or that is not configured', async () => {
-      const denying: SourceAccess = { require: () => Promise.reject(new AppError('NOT_FOUND')), requireView: () => Promise.reject(new AppError('NOT_FOUND')), requireGrant: () => Promise.reject(new AppError('NOT_FOUND')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), refuseNotOwner: () => Promise.reject(new Error('nothing of another person is changed here')), refuseUnreadable: () => Promise.reject(new AppError('NOT_FOUND')), refuseType: () => Promise.reject(new AppError('NOT_FOUND')), hides: () => false, noteHidden: () => Promise.resolve(), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], restrictedOn: () => false, versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') };
+      const denying: SourceAccess = { require: () => Promise.reject(new AppError('NOT_FOUND')), requireView: () => Promise.reject(new AppError('NOT_FOUND')), requireGrant: () => Promise.reject(new AppError('NOT_FOUND')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), refuseNotOwner: () => Promise.reject(new Error('nothing of another person is changed here')), refuseUnreadable: () => Promise.reject(new AppError('NOT_FOUND')), refuseType: () => Promise.reject(new AppError('NOT_FOUND')), hides: () => false, noteHidden: () => undefined, admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], restrictedOn: () => false, versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') };
       const denied = rig(denying);
       const row = await denied.save();
       expect((await failureOf(denied.find(OWNER, row.id)))?.code).toBe('NOT_FOUND');

@@ -114,7 +114,7 @@ function rig(pack: Pack = packA): Rig {
     readAudit: { record: (event) => (store.down ? Promise.reject(new Error('the store is down')) : (events.push(event), Promise.resolve())) },
   };
   const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: () => clock.now, referenceKeys: TEST_REFERENCE_KEYS });
-  const access = createSourceAccess({ mapping, seams, logger: { warn: () => undefined } });
+  const access = createSourceAccess({ durableAudit: seams.audit, mapping, seams, logger: { warn: () => undefined } });
   const entitiesReader = createEntityReader({ gate: parts.gate, mapping, access });
   const expansions = createExpandService({ gate: parts.gate, access, entities: entitiesReader, rankedReads: { check: () => Promise.resolve() }, now: () => new Date(clock.now) });
   const searching = createSearchService({ gate: parts.gate, access, indexes: parts.indexes, references: TEST_REFERENCE_KEYS, clock: () => clock.now });
