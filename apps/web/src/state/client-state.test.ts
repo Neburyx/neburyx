@@ -778,3 +778,20 @@ describe('the count of openings', () => {
     expect(state.investigation.getState().opened).toBe(opened);
   });
 });
+
+describe('sources the person no longer has', () => {
+  it('take a workspace of no investigation with them, its graph and its results', () => {
+    const state = loaded();
+    expect(state.dropLostSources(new Set(['source-b']))).toBeUndefined();
+    expect(state.investigation.getState().sourceId).toBeNull();
+    expect(state.loadedGraph().nodes).toEqual([]);
+    expect(state.server.getState().results.size).toBe(0);
+  });
+
+  it('take nothing where the source is still named', () => {
+    const state = loaded();
+    const before = [state.investigation.getState(), state.server.getState()];
+    expect(state.dropLostSources(new Set(['source-a', 'source-b']))).toBeUndefined();
+    expect([state.investigation.getState(), state.server.getState()]).toEqual(before);
+  });
+});
