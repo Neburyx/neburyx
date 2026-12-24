@@ -154,6 +154,7 @@ const WORK_ROWS = [
   'SELECT * FROM checked_lists t ORDER BY t::text',
   'SELECT * FROM evidence_packs t ORDER BY t::text',
   'SELECT * FROM agent_runs t ORDER BY t::text',
+  'SELECT * FROM assistant_threads t ORDER BY t::text',
 ];
 
 const workRows = async (installation: Installation): Promise<string> => JSON.stringify(await Promise.all(WORK_ROWS.map((statement) => installation.sql(statement))));
@@ -334,6 +335,30 @@ const ROUTES_WITHOUT_A_CALL: Readonly<Record<string, string>> = {
   'GET /v1/agent/plan': NO_ID,
 };
 
+/** The calls that answer another person's ID otherwise than as not found. Each answers an unknown ID the same way. */
+const ANSWERED_OTHERWISE: Readonly<Record<string, string>> = {
+  // answers for the IDs that are the caller's own, so another person's is left out of the list as an unknown one is
+  'a lookup of chats': '200',
+  // the route answers an investigation that is not the caller's as refused access
+  'a write of AI notes': '403 ACCESS_DENIED',
+  // this installation offers no summaries, which is refused before the investigation is looked at
+  'a case summary': '422 ASK_UNSUPPORTED',
+};
+
+/** The calls above that their owner is not asked to make here, each with why. */
+const NOT_ASKED_OF_THE_OWNER: Readonly<Record<string, string>> = {
+  'a case summary': 'no summaries are offered here; the reader a summary takes its elements from reads the investigation by the caller’s own ID',
+  'a write of AI notes': 'its token is one nobody holds, refused for anyone; the AI notes Postgres tests hold a draft and ask as another person',
+  'an assistant turn': 'goes on to a model; the turn route’s own tests refuse another person’s investigation with no model call',
+  'an agent run': 'goes on to a model, which this installation does not stand in for',
+  'a screening': 'a screening that is not held is found for nobody; the screening route’s own tests hold one and ask as another person',
+  'a lookup outside': 'an unknown destination is refused before the investigation is read; preparing reads it by the caller’s own ID',
+  'a lookup of chats': 'asked of a chat that is there',
+};
+
+/** The status and the error code of an answer. */
+const outcomeOf = (answer: { readonly status: number; readonly body: string }): string => `${answer.status} ${/"code":"([A-Z_]+)"/.exec(answer.body)?.[1] ?? ''}`.trim();
+
 /** The registered routes that have neither a call of their own nor a reason, and the reasons left for a route that is not registered. */
 function unregistered(routes: readonly string[], calls: readonly Call[], reasons: Readonly<Record<string, string>>): { readonly routes: readonly string[]; readonly reasons: readonly string[] } {
   const called = (route: string): boolean => {
@@ -357,19 +382,33 @@ async function ownerAndAdministrator() {
 
 describe('an Administrator and another person\'s investigation', () => {
   it('reaches nothing of it by any other route: each answers as for an ID that does not exist, with nothing read or changed', async () => {
-    const { installation, administrator, theirs } = await ownerAndAdministrator();
+    const { installation, owner, administrator, theirs } = await ownerAndAdministrator();
+    await installation.sql('INSERT INTO assistant_threads (id, investigation_id, user_id, created_at, last_turn_at) VALUES ($1, $2, $3, clock_timestamp(), clock_timestamp())', [randomUUID(), theirs.investigationId, owner.userId]);
     const before = { rows: await workRows(installation), files: installation.files(), reads: installation.executor.calls.length };
     const same = (real: string) => real;
+    const refused: Record<string, string> = {};
     for (const [name, callOf] of [...CALLS, ...ADMINISTRATOR_EXTRA]) {
       const work = targetOf(name, theirs);
       const foreign = plainOf(await installation.call(administrator, callOf(work, same)));
       const missing = plainOf(await installation.call(administrator, callOf(work, () => UNKNOWN)));
       expect({ name, ...foreign }).toEqual({ name, ...missing });
-      if (CALLS.some(([label]) => label === name)) expect({ name, status: foreign.status }).toEqual({ name, status: 404 });
+      refused[name] = outcomeOf(foreign);
     }
+    expect(refused).toEqual(Object.fromEntries([...CALLS, ...ADMINISTRATOR_EXTRA].map(([name]) => [name, ANSWERED_OTHERWISE[name] ?? '404 NOT_FOUND'])));
+    const chats = ADMINISTRATOR_EXTRA.find(([name]) => name === 'a lookup of chats')?.[1];
+    if (chats === undefined) throw new Error('no lookup of chats');
+    expect((await installation.call(administrator, chats(theirs, same))).json()).toEqual({ withChat: [] });
     expect(await workRows(installation)).toBe(before.rows);
     expect(installation.files()).toEqual(before.files);
     expect(installation.executor.calls.length).toBe(before.reads);
+    // the same calls by the person whose work it is get further, so it is whose it is that refused them
+    expect((await installation.call(owner, chats(theirs, same))).json()).toEqual({ withChat: [theirs.investigationId] });
+    const same404: string[] = [];
+    for (const [name, callOf] of ADMINISTRATOR_EXTRA) {
+      if (NOT_ASKED_OF_THE_OWNER[name] !== undefined) continue;
+      if (outcomeOf(plainOf(await installation.call(owner, callOf(targetOf(name, theirs), same)))) === '404 NOT_FOUND') same404.push(name);
+    }
+    expect(same404).toEqual([]);
   });
 
   it('has a call or a reason for every route of the application', async () => {

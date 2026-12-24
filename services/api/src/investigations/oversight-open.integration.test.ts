@@ -12,11 +12,13 @@ import { identityHashOf } from '../registry/identity-hash.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { AuditEvent, Principal, Seams } from '../seams/seams.js';
 import { runCli } from '../testing/cli.js';
+import { plainNode } from '../testing/entity-fixtures.js';
 import { rows } from '../testing/database.js';
-import { TestExecutor } from '../testing/gate.js';
+import { TestExecutor, rowsOf } from '../testing/gate.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { startPostgres, type TestPostgres } from '../testing/postgres.js';
 import { testSourceGate } from '../testing/source-gate.js';
+import { withOnlineIndexes } from '../testing/search-fixtures.js';
 import { webRoot } from '../testing/start-api.js';
 import { initialDraftDocuments } from './draft.js';
 
@@ -48,7 +50,10 @@ afterAll(async () => {
 async function running({ restricted = [] }: { readonly restricted?: readonly string[] } = {}) {
   const database = await postgres.newDatabase();
   expect((await runCli(['migrate'], { DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole }).done).code).toBe(0);
-  const store = createAppStore(database.appUrl, () => undefined, { migrationsDirectory: SHIPPED });
+  const opened = createAppStore(database.appUrl, () => undefined, { migrationsDirectory: SHIPPED });
+  // the application closes its store when it closes, and the pool can be ended only once
+  let closing: Promise<void> | undefined;
+  const store: AppStore = { ...opened, close: () => (closing ??= opened.close()) };
   stores.push(store);
   await store.initialize();
   await store.syncSources(withRetired.sources);
@@ -71,7 +76,14 @@ async function running({ restricted = [] }: { readonly restricted?: readonly str
     principals: { resolve: () => Promise.resolve(principal()) },
     readAudit: { record: (event) => Promise.resolve(void events.push(event)) },
   };
-  const executor = new TestExecutor();
+  const source = mapping.sources[0];
+  if (source === undefined) throw new Error('the mapping has a source');
+  // a batched read answers a row for each reference it holds, with the position of the reference in the list
+  const executor = new TestExecutor(withOnlineIndexes(source, (call) => {
+    const refs = call.parameters['refs'];
+    if (call.templateId !== 'entity-load-many' || !Array.isArray(refs)) return Promise.resolve(rowsOf(0));
+    return Promise.resolve({ status: 'rows', rows: refs.map((_ref, i) => ({ i, dup: false, n: plainNode(['Gadget'], { gadgetId: 'gadget-one' }) })) });
+  }));
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, declaredTypesOf, gate: testSourceGate(mapping, { executor, seams, declaredTypesOf }).gate });
   const [admin] = await rows(database.ownerUrl, `SELECT id FROM users WHERE issuer = 'local'`);
   adminId = String(admin?.['id']);
@@ -90,9 +102,9 @@ async function running({ restricted = [] }: { readonly restricted?: readonly str
     const documents = documentsOf(stableId);
     await rows(
       database.ownerUrl,
-      `INSERT INTO saved_views (id, investigation_id, kind, name, notes, layout, query_context, mapping_hash, content_hash, node_count, edge_count, counts_policy_version, created_by, created_at, deleted_at)
-       VALUES ($1, $2, 'named', 'A name nobody else sees', 'a note nobody else sees', $3, $4, $5, 'c2', 1, 0, 'none', $6, $7, $8)`,
-      [uuidv7(), investigationId, JSON.stringify(documents.layout), JSON.stringify(documents.queryContext), mapping.sources[0]?.configHash, otherId, createdAt, deletedAt],
+      `INSERT INTO saved_views (id, investigation_id, kind, name, notes, layout, query_context, mapping_hash, content_hash, node_count, edge_count, counts_policy_version, created_by, created_at, deleted_at, deleted_by)
+       VALUES ($1, $2, 'named', 'A name nobody else sees', 'a note nobody else sees', $3, $4, $5, 'c2', 1, 0, 'none', $6, $7, $8, $9)`,
+      [uuidv7(), investigationId, JSON.stringify(documents.layout), JSON.stringify(documents.queryContext), mapping.sources[0]?.configHash, otherId, createdAt, deletedAt, deletedAt === null ? null : otherId],
     );
   }
   const get = async (id: string) => {
