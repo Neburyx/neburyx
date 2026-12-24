@@ -1,4 +1,4 @@
-import type { GraphNode } from '@neburyx/contracts';
+import type { EntityReadResponse, GraphNode } from '@neburyx/contracts';
 import { AppError } from '../errors.js';
 import type { Normalized } from '../gate/normalize/index.js';
 import { ENTITY_LOAD_ID } from '../gate/templates/entity-load.js';
@@ -32,19 +32,32 @@ function isNormalized(item: unknown): item is Normalized {
   return typeof item === 'object' && item !== null && 'nodes' in item && Array.isArray(item.nodes);
 }
 
+/** The node of the type the request names, read through the gate. */
+async function nodeThrough(gate: Gate, request: EntityReadRequest): Promise<GraphNode> {
+  const page = await readThroughGate(gate, request);
+  const [item] = page.items;
+  if (!isNormalized(item)) throw new AppError('INTERNAL_ERROR');
+  // the entity read refuses a row it cannot make a node of, so a page with no node of the type is a read that found no row
+  const node = item.nodes.find((candidate) => candidate.ref.entityType === request.entityType);
+  if (node === undefined) throw new AppError('NOT_FOUND');
+  return node;
+}
+
 export function createEntityReader(deps: { readonly gate: Gate; readonly mapping: MappingModel; readonly access: SourceAccess }): EntityReader {
   return {
     async read(request) {
       await deps.access.require(request);
-      const page = await readThroughGate(deps.gate, request);
-      const [item] = page.items;
-      if (!isNormalized(item)) throw new AppError('INTERNAL_ERROR');
-      // the entity read refuses a row it cannot make a node of, so a page with no node of the type is a read that found no row
-      const node = item.nodes.find((candidate) => candidate.ref.entityType === request.entityType);
-      if (node === undefined) throw new AppError('NOT_FOUND');
-      return node;
+      return nodeThrough(deps.gate, request);
     },
   };
+}
+
+/** A read of an entity for its own request: held to one decision on the source, with the mark of that decision beside the node. */
+export async function readMarked(deps: { readonly gate: Gate; readonly access: Pick<SourceAccess, 'requireView'> }, request: EntityReadRequest): Promise<EntityReadResponse> {
+  const { view, masksValues, mark } = await deps.access.requireView(request);
+  if (mark === undefined) return nodeThrough(deps.gate, request);
+  const node = await nodeThrough(deps.gate, { ...request, plannedFrom: { restriction: view.restriction, mask: masksValues(request.mask) } });
+  return { ...node, access: mark.access };
 }
 
 /** A read the gate refuses answers the same `NOT_FOUND` as a source the person may not read, so the two are never told apart; the gate has already recorded the denial. */

@@ -203,7 +203,7 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
         ...request.derived.flatMap((ref) => [ref.sourceId, ref.derived.from.sourceId, ref.derived.to.sourceId]),
       ];
       if (named.some((sourceId) => sourceId !== request.sourceId)) throw new AppError('SOURCE_MISMATCH');
-      const { policyVersion, view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, auditAction: READ_REFS_AUDIT_ACTION, ...(call.countRate === false ? {} : { rate: 'count' as const }) });
+      const { policyVersion, view, masksValues, mark } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, auditAction: READ_REFS_AUDIT_ACTION, ...(call.countRate === false ? {} : { rate: 'count' as const }) });
       const { source } = view;
       const own = { restriction: view.restriction, mask: masksValues(request.mask === true) };
       if (call.plannedFrom !== undefined && viewChanged(call.plannedFrom, { ...own, policyVersion })) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
@@ -213,7 +213,7 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
       const stored = await storedEdges(planned, source, distinct(request.edges));
       const grouped = await aggregates(planned, source, distinct(request.aggregates));
       const ruled = await derived(planned, source, distinct(request.derived));
-      const response = { nodes: found.nodes, edges: [...stored.edges, ...grouped.edges, ...ruled.edges], missing: { entities: found.missing, edges: [...stored.missing, ...grouped.missing, ...ruled.missing] } };
+      const response = { nodes: found.nodes, edges: [...stored.edges, ...grouped.edges, ...ruled.edges], missing: { entities: found.missing, edges: [...stored.missing, ...grouped.missing, ...ruled.missing] }, ...(mark === undefined ? {} : { access: mark.access }) };
       await recordRead(deps, call, [found.nodes.length, response.edges.length, found.missing.length + response.missing.edges.length]);
       return response;
     },

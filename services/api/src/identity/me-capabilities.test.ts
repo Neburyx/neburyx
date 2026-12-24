@@ -44,7 +44,7 @@ describe('GET /v1/me capabilities', () => {
 
   const holding = (role: ResolvedPrincipal['role'], viewSensitive: boolean): ResolvedPrincipal => ({ ...person(role), grants: [{ sourceId: 'alpha', viewSensitive }] });
   const sourcesOf = async (principal: ResolvedPrincipal, policy?: PolicyProvider) => meResponseSchema.parse((await meOf(principal, [ALPHA], policy)).json()).sources;
-  const answer = (viewSensitive: boolean, canReveal: boolean) => [{ sourceId: 'alpha', viewSensitive, maskedByPolicy: true, canReveal, synthetic: true }];
+  const answer = (viewSensitive: boolean, canReveal: boolean) => [{ sourceId: 'alpha', viewSensitive, maskedByPolicy: true, canReveal, synthetic: true, access: expect.any(String) }];
 
   it.each([
     ['an Administrator with a grant on it', 'administrator', false],

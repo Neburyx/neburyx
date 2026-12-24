@@ -2,6 +2,7 @@ import { type AuditTransaction, type ChatInvestigation, CHAT_INVESTIGATION_IDS_M
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { AppError } from '../errors.js';
+import { markFields, type AccessMark } from '../identity/access-tag.js';
 import { viewChanged } from '../gate/planned-from.js';
 import type { PlannedFrom } from '../gate/types.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
@@ -130,13 +131,13 @@ function entityTypeOf(source: SourceModel, request: ReferenceOpenRequest): Entit
 }
 
 /** What the answer says of an investigation: with the entity that was read when its source is as it was, and without one when it is not, since nothing is read from a source that changed. */
-function answerOf(investigation: Investigation, created: boolean, entity: GraphNode | undefined, draft: OpenDraft): OpenInvestigationResponse {
+function answerOf(investigation: Investigation, created: boolean, entity: GraphNode | undefined, draft: OpenDraft, mark: AccessMark | undefined): OpenInvestigationResponse {
   const { sourceState } = investigation;
   if (sourceState === 'available') {
     if (entity === undefined) throw new Error('an available investigation is answered with its entity');
-    return { investigation: { ...investigation, sourceState }, created, entity, draft };
+    return { investigation: { ...investigation, sourceState }, created, entity, draft, ...markFields(mark) };
   }
-  return { investigation: { ...investigation, sourceState }, created: false, draft };
+  return { investigation: { ...investigation, sourceState }, created: false, draft, ...markFields(mark) };
 }
 
 type Planned = PlannedFrom & { readonly mask: boolean };
@@ -144,6 +145,7 @@ type Planned = PlannedFrom & { readonly mask: boolean };
 /** The view an opening is planned from, and the check that the person still has it, which throws `CONFLICT` when they do not. */
 interface HeldView {
   readonly plannedFrom: Planned;
+  readonly mark: AccessMark | undefined;
   hold(): Promise<void>;
 }
 
@@ -185,7 +187,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       startingStableId: stored,
       draft: { id: uuidv7(), layout: documents.layout, queryContext: documents.queryContext, mappingHash: source.configHash, contentHash: contentHashOf(documents), nodeCount: 1, edgeCount: 0, countsPolicyVersion },
     });
-    return { created, body: answerOf(shown(deps.mapping, deps.references, row), created, entity, await draftOf(row, call.principal.id)) };
+    return { created, body: answerOf(shown(deps.mapping, deps.references, row), created, entity, await draftOf(row, call.principal.id), held.mark) };
   }
 
   /** The event is inserted through the change's own transaction, so a sink that cannot take it rolls the change back and a rollback leaves no event. */
@@ -246,21 +248,22 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
   }
 
   /** The source of the caller's investigation, a deleted one too, once the person's grant on it is asked for; `NOT_FOUND` for one that is not theirs, before the grant is asked. */
-  async function requireOwnGrant(id: string, principal: Principal, traceId: string): Promise<void> {
+  async function requireOwnGrant(id: string, principal: Principal, traceId: string): Promise<AccessMark | undefined> {
     const sourceId = await deps.store.readInvestigationSourceId(id, principal.id);
     if (sourceId === undefined) throw new AppError('NOT_FOUND');
-    await deps.access.requireGrant({ traceId, principal, sourceId });
+    return deps.access.requireGrant({ traceId, principal, sourceId });
   }
 
   return {
     async open(call) {
       const { request } = call;
       const asked = { traceId: call.traceId, principal: call.principal, sourceId: request.sourceId };
-      const { policyVersion: allowedUnder, view, masksValues } = await deps.access.requireView(asked);
+      const { policyVersion: allowedUnder, view, masksValues, mark } = await deps.access.requireView(asked);
       // every read of the source is of this view and masking, and the decision is asked once more before the answer
       const plannedFrom = { restriction: view.restriction, mask: masksValues(request.mask === true) };
       const held: HeldView = {
         plannedFrom,
+        mark,
         hold: async () => {
           const now = await deps.access.requireView(asked);
           if (viewChanged(plannedFrom, { restriction: now.view.restriction, mask: now.masksValues(request.mask === true) })) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
@@ -285,7 +288,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (existing === undefined) return create(call, source, entityTypeOf(source, request), allowedUnder, held);
       const investigation = shown(deps.mapping, deps.references, existing);
       // an investigation whose source now points at another database is returned as it is: nothing is read from the new database under the old investigation, and the mapping that replaced the old one need not hold the type
-      if (investigation.sourceState !== 'available') return { created: false, body: answerOf(investigation, false, undefined, await draftOf(existing, call.principal.id)) };
+      if (investigation.sourceState !== 'available') return { created: false, body: answerOf(investigation, false, undefined, await draftOf(existing, call.principal.id), mark) };
       entityTypeOf(source, request);
       const entity = await readEntity(call, plannedFrom);
       const type = entityTypeOf(source, request);
@@ -293,7 +296,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       const title = existing.titleSource !== 'typed' && isKeyed(type) && investigation.title === (type.display.name ?? type.label) ? defaultTitle(type.display.name ?? type.label, await titleSubjectOf(call, type, entity, plannedFrom), MAX_TITLE_LENGTH) : investigation.title;
       const draft = await draftOf(existing, call.principal.id);
       await held.hold();
-      return { created: false, body: answerOf({ ...investigation, title }, false, entity, draft) };
+      return { created: false, body: answerOf({ ...investigation, title }, false, entity, draft, mark) };
     },
     async list({ principal, limit = DEFAULT_INVESTIGATION_LIST_LIMIT, cursor, status, deleted = false, sourceId, text }) {
       if (status !== undefined && deleted) throw new AppError('INVALID_REQUEST');
@@ -465,8 +468,8 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     },
     async read({ traceId, id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
-      await requireOwnGrant(id, principal, traceId);
-      return readStored(id, principal);
+      const mark = await requireOwnGrant(id, principal, traceId);
+      return { ...(await readStored(id, principal)), ...markFields(mark) };
     },
     async stored({ id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
@@ -488,7 +491,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     },
     async restore({ traceId, id, principal, expectedVersion }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
-      await requireOwnGrant(id, principal, traceId);
+      const mark = await requireOwnGrant(id, principal, traceId);
       const result = await deps.store.restoreInvestigation({
         investigationId: id,
         ownerId: principal.id,
@@ -497,7 +500,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
-      return readStored(id, principal);
+      return { ...(await readStored(id, principal)), ...markFields(mark) };
     },
   };
 }

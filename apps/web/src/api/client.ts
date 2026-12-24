@@ -39,7 +39,8 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   preferencesResponseSchema,
   type PreferencesResponse,
   type PreferencesWriteRequest,
-  nodeSchema,
+  entityReadResponseSchema,
+  type EntityReadResponse,
   openInvestigationResponseSchema,
   pathSegmentOf,
   searchMoreAnswerSchema,
@@ -725,6 +726,13 @@ export interface ApiClientOptions {
   readonly reveal?: RevealOf;
 }
 
+/** The node of an entity answer without the access it was read under, which is no part of the node and is never sent back. */
+function nodeOnly(result: ApiResult<EntityReadResponse>): ApiResult<GraphNode> {
+  if (!result.ok) return result;
+  const { access: _access, ...node } = result.value;
+  return { ...result, value: node };
+}
+
 export function createApiClient(transport: Fetcher = (input, init) => fetch(input, init), { signInRequired = false, onMaskFloor, reveal }: ApiClientOptions = {}): ApiClient {
   const proof = proofKeeper(noticingMaskFloor(revealing(transport, reveal, signInRequired), onMaskFloor));
   // the guard is inside the hold: who the person is, is read when a request is sent, not while it waits
@@ -821,7 +829,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
       return result.ok && !sameEdgeRef(result.value.ref, ref) ? failed('SCHEMA_MISMATCH') : result;
     },
     lookupEntity: async (lookup, signal) => {
-      const result = await request(fetcher, '/v1/entities/lookup', nodeSchema, signal, 'POST', lookup);
+      const result = nodeOnly(await request(fetcher, '/v1/entities/lookup', entityReadResponseSchema, signal, 'POST', lookup));
       if (!result.ok) return result;
       const asked = 'ref' in lookup ? lookup.ref : lookup.value;
       const exact = 'ref' in lookup ? result.value.ref.stableId === lookup.ref.stableId : true;
@@ -829,11 +837,11 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     },
     getEntity: async (ref, options, signal) => {
       if (!canCarryInPath(ref.stableId) || !canCarryInPath(ref.entityType)) {
-        const result = await request(fetcher, '/v1/entities/lookup', nodeSchema, signal, 'POST', { sourceId: ref.sourceId, ...(options?.mask === true ? { mask: true } : {}), ref: { entityType: ref.entityType, stableId: ref.stableId } });
+        const result = nodeOnly(await request(fetcher, '/v1/entities/lookup', entityReadResponseSchema, signal, 'POST', { sourceId: ref.sourceId, ...(options?.mask === true ? { mask: true } : {}), ref: { entityType: ref.entityType, stableId: ref.stableId } }));
         return result.ok && !sameRef(result.value.ref, ref) ? failed('SCHEMA_MISMATCH') : result;
       }
       const path = `/v1/entities/${encodeURIComponent(ref.sourceId)}/${encodeURIComponent(pathSegmentOf(ref.entityType))}/${encodeURIComponent(pathSegmentOf(ref.stableId))}${options?.mask === true ? '?mask=true' : ''}`;
-      const result = await request(fetcher, path, nodeSchema, signal);
+      const result = nodeOnly(await request(fetcher, path, entityReadResponseSchema, signal));
       return result.ok && !sameRef(result.value.ref, ref) ? failed('SCHEMA_MISMATCH') : result;
     },
     verifyLink: (body, signal) => request(fetcher, '/v1/auth/links/verify', linkCheckResponseSchema, signal, 'POST', body),

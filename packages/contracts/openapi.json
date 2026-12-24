@@ -4355,11 +4355,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The entity",
+            "description": "The entity; for a signed-in person, with the access it was read under",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GraphNode"
+                  "$ref": "#/components/schemas/EntityReadResponse"
                 }
               }
             }
@@ -4482,11 +4482,11 @@
         "description": "Answers the same node as the GET of an entity, for a reference that a path cannot carry (a reference or a value of any length up to the limit of a body, with any characters). ref is a reference as the API returned it: for an entity type whose stable ID is also personal data (a keyed type) a token that is valid only for the source and entity type it was made for, for any other type the ID as it is. value is a raw value to resolve: for a keyed type it is accepted only when the request is not masked (mask true is INVALID_REQUEST), and the node answered carries the token as its reference; for any other type it is the ID. A token of another source or entity type, a malformed token and a masked raw value of a keyed type are INVALID_REQUEST, one answer for all. No value or token is logged.",
         "responses": {
           "200": {
-            "description": "The entity, with its reference",
+            "description": "The entity, with its reference; for a signed-in person, with the access it was read under",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GraphNode"
+                  "$ref": "#/components/schemas/EntityReadResponse"
                 }
               }
             }
@@ -41278,6 +41278,181 @@
         ],
         "additionalProperties": false
       },
+      "EntityReadResponse": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "object",
+            "properties": {
+              "sourceId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "entityType": {
+                "type": "string",
+                "minLength": 1
+              },
+              "stableId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "sourceId",
+              "entityType",
+              "stableId"
+            ],
+            "additionalProperties": false
+          },
+          "display": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "minLength": 1
+              },
+              "styleRules": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "truncated": {
+                "type": "object",
+                "properties": {
+                  "limit": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "limit"
+                ],
+                "additionalProperties": false
+              },
+              "masked": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "title",
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          "properties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {},
+                "dataClass": {
+                  "type": "string",
+                  "enum": [
+                    "text",
+                    "number",
+                    "boolean",
+                    "date",
+                    "dateTime",
+                    "localDateTime",
+                    "time",
+                    "localTime",
+                    "duration",
+                    "point",
+                    "list",
+                    "other",
+                    "unknown",
+                    "name",
+                    "email",
+                    "phone"
+                  ]
+                },
+                "masked": {
+                  "type": "boolean"
+                },
+                "maskedBy": {
+                  "type": "string",
+                  "enum": [
+                    "policy",
+                    "request"
+                  ]
+                },
+                "truncated": {
+                  "type": "object",
+                  "properties": {
+                    "limit": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "limit"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "key",
+                "dataClass",
+                "masked"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "qualityFlags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "provenanceRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "authorization": {
+            "type": "object",
+            "properties": {
+              "canInspect": {
+                "type": "boolean"
+              },
+              "canExport": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "canInspect",
+              "canExport"
+            ],
+            "additionalProperties": false
+          },
+          "access": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          }
+        },
+        "required": [
+          "ref",
+          "display",
+          "properties",
+          "qualityFlags",
+          "provenanceRefs",
+          "authorization"
+        ],
+        "additionalProperties": false
+      },
       "HealthResponse": {
         "type": "object",
         "properties": {
@@ -42442,6 +42617,13 @@
           },
           "savedCheckedList": {
             "type": "boolean"
+          },
+          "access": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "reusable": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -42541,6 +42723,10 @@
                 },
                 "synthetic": {
                   "type": "boolean"
+                },
+                "access": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
                 }
               },
               "required": [
@@ -42861,6 +43047,13 @@
                   "basedOnViewId"
                 ],
                 "additionalProperties": false
+              },
+              "access": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "reusable": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -43014,6 +43207,13 @@
                   "basedOnViewId"
                 ],
                 "additionalProperties": false
+              },
+              "access": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "reusable": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -45059,6 +45259,10 @@
               "edges"
             ],
             "additionalProperties": false
+          },
+          "access": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
           }
         },
         "required": [
@@ -46010,6 +46214,13 @@
               "droppedFilters"
             ],
             "additionalProperties": false
+          },
+          "access": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "reusable": {
+            "type": "boolean"
           }
         },
         "required": [

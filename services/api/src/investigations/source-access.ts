@@ -1,6 +1,7 @@
 import { COMMUNITY_POLICY_VERSION } from '@neburyx/contracts';
 import type { FastifyBaseLogger } from 'fastify';
 import { AppError } from '../errors.js';
+import type { AccessMark, AccessTags } from '../identity/access-tag.js';
 import { listDecisionOf, sourceDecisionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
 import { sourceViewOf, type SourceView } from '../gate/source-view.js';
 import { entityLoadTemplate } from '../gate/templates/entity-load.js';
@@ -44,9 +45,11 @@ export interface SourceAccess {
     readonly view: SourceView;
     /** Whether a read of this request masks the person's values, as the gate will decide it, given what the request itself asks. */
     readonly masksValues: (asked: boolean) => boolean;
+    /** The mark of that decision, for a signed-in person. */
+    readonly mark?: AccessMark;
   }>;
-  /** Asks whether the person still holds the grant on the source of work they saved, configured or not: without it the work answers as a record that is not there. Nothing is read and no request is counted. */
-  requireGrant(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): Promise<void>;
+  /** Asks whether the person still holds the grant on the source of work they saved, configured or not: without it the work answers as a record that is not there. Nothing is read and no request is counted. Answers the mark of the decision, for a signed-in person. */
+  requireGrant(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): Promise<AccessMark | undefined>;
   /** Records a denied read and throws `NOT_FOUND`, for a request that names a type the person may not see: it answers as a record that is not there. */
   refuseHidden(call: SourceAccessCall): Promise<never>;
   /** Counts one request of the person on the source against its rate, or throws `RATE_LIMITED`. Asked after `require`, so a source the person may not read never answers it. */
@@ -62,7 +65,7 @@ export interface SourceAccess {
 /** A source that is no longer configured cannot be asked about: only for a person no sign-in resolved, whose access never changes, does it have a version. */
 const unconfiguredVersion = (principal: Principal): string | undefined => (principal.grantsVersion === undefined ? COMMUNITY_POLICY_VERSION : undefined);
 
-export function createSourceAccess(deps: { readonly mapping: MappingModel; readonly seams: Pick<Seams, 'policy' | 'audit'>; readonly declaredTypesOf?: DeclaredTypesOf | undefined; readonly logger: Pick<FastifyBaseLogger, 'warn'> & Partial<Pick<FastifyBaseLogger, 'info'>>; readonly limiter?: RequestLimiter }): SourceAccess {
+export function createSourceAccess(deps: { readonly mapping: MappingModel; readonly seams: Pick<Seams, 'policy' | 'audit'>; readonly declaredTypesOf?: DeclaredTypesOf | undefined; readonly logger: Pick<FastifyBaseLogger, 'warn'> & Partial<Pick<FastifyBaseLogger, 'info'>>; readonly limiter?: RequestLimiter; readonly tags?: AccessTags | undefined }): SourceAccess {
   async function recordDenied(call: SourceAccessCall, configured: boolean): Promise<void> {
     await deps.seams.audit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: call.auditAction ?? ENTITY_LOAD_AUDIT_ACTION, result: 'denied', ...(configured ? { sourceId: call.sourceId } : {}), traceId: call.traceId });
   }
@@ -93,10 +96,11 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     if (source === undefined || decision?.allowed !== true) return refuse(call, source !== undefined);
     if (call.rate === 'count') admit(call);
     const masksValues = (asked: boolean): boolean => asked || (decision.maskSensitive && !isRevealed(decision, call.principal, call.sourceId, asked));
-    return { policyVersion: decision.policyVersion, view: sourceViewOf(source, restrictionOf(decision)), masksValues };
+    const mark = deps.tags?.markOf(call.principal.id, decision, source);
+    return { policyVersion: decision.policyVersion, view: sourceViewOf(source, restrictionOf(decision)), masksValues, ...(mark === undefined ? {} : { mark }) };
   }
 
-  async function requireGrant({ traceId, principal, sourceId }: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): Promise<void> {
+  async function requireGrant({ traceId, principal, sourceId }: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): ReturnType<SourceAccess['requireGrant']> {
     let decision;
     try {
       decision = await sourceDecisionOf(deps.seams.policy, { principal, sourceId }, deps.declaredTypesOf);
@@ -105,7 +109,7 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
       deps.logger.warn({ event: 'identity.source_check_failed', traceId }, 'whether the person may read the source could not be read; the request is not run');
       throw new AppError('INTERNAL_ERROR');
     }
-    if (decision.allowed) return;
+    if (decision.allowed) return deps.tags?.markOf(principal.id, decision, deps.mapping.sources.find((candidate) => candidate.id === sourceId));
     await deps.seams.audit.record({ actorId: principal.id, actorRole: principal.role, action: SAVED_WORK_AUDIT_ACTION, result: 'denied', sourceId, traceId }).catch(() => {
       throw new AppError('AUDIT_UNAVAILABLE');
     });

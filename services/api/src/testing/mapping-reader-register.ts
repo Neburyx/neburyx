@@ -50,7 +50,7 @@ const PROGRESS = ee('assistant/step-events.test.ts', 'tells no value of a read t
 const TYPOLOGY = ee('assistant/agent-turn.test.ts', 'asks for its instructions and the typology without what is hidden from the person');
 
 export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
-  'services/api/src/app.ts': view(20, SWEEP, PROFILE, SOURCE_LIST, SOURCE_TEST),
+  'services/api/src/app.ts': view(21, SWEEP, PROFILE, SOURCE_LIST, SOURCE_TEST),
   'services/api/src/app-store.ts': operator(2, 'hands the stored check reports to the store, whose rows are judged where they are listed'),
   'services/api/src/ask/ask-runner.ts': view(7, api('ask/ask-runner.hidden-types.test.ts', 'answers a pack pattern that names a hidden type as one the list does not hold, and runs one that does not'), api('ask/ask-runner.searchable.test.ts', 'are those of the types they may see, and no hidden type is named')),
   'services/api/src/ask/patterns-lister.ts': view(1, api('ask/patterns-lister.test.ts', 'holds none that names a type the person may not see, in the list and by id')),
@@ -84,11 +84,12 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'services/api/src/graph/read-refs-service.ts': view(16, api('graph/read-refs-hidden-types.test.ts', 'asks nothing about a restricted reference and answers it as missing, in its place')),
   'services/api/src/graph/template-list-service.ts': view(1, PROFILE, SWEEP),
   'services/api/src/graph/template-run-service.ts': view(2, api('graph/template-hidden-types.test.ts', 'answers a restricted relationship type as an undeclared one')),
+  'services/api/src/identity/access-tag.ts': identity(0, 'takes the database and the mapping of a source into a keyed hash, which names nothing'),
   'services/api/src/identity/mode.ts': operator(2, 'whether every source is synthetic, which decides how sign-in may be set up'),
   'services/api/src/init/bare-source.ts': operator(0, 'writes the first mapping file from the command line'),
   'services/api/src/investigations/investigation-service.ts': view(7, api('investigations/hidden-types-open.test.ts', 'answers NOT_FOUND for the hidden type %s, reads nothing and makes no investigation')),
   'services/api/src/investigations/mapping-change.ts': stored(5, 'says what of a saved draft the mapping no longer holds, when a saved investigation or view is opened again'),
-  'services/api/src/investigations/source-access.ts': view(5, api('investigations/hidden-types-open.test.ts', 'opens as today for a person nothing is hidden from'), SWEEP),
+  'services/api/src/investigations/source-access.ts': view(6, api('investigations/hidden-types-open.test.ts', 'opens as today for a person nothing is hidden from'), SWEEP),
   'services/api/src/investigations/stored-references.ts': stored(5, 'turns the identifiers of saved investigations and views into references and back'),
   'services/api/src/investigations/view-service.ts': stored(1, 'restores a saved view'),
   'services/api/src/lookup/load.ts': operator(2, 'checks the destinations file against the mapping at start-up'),

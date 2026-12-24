@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { capabilitySchema } from './policy.js';
 import { identityModeSchema } from './sign-in.js';
+import { accessTagSchema } from './graph.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -16,6 +17,8 @@ export const permittedSourceSchema = z.strictObject({
   /** Whether the person may turn masking off on this source, which they ask for on each request. Saying so permits nothing. */
   canReveal: z.boolean(),
   synthetic: z.boolean(),
+  /** For a signed-in person: what was read of this source under another text is not to be reused. */
+  access: accessTagSchema.optional(),
 });
 
 export const meResponseSchema = z.strictObject({

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { aggregateEdgeRefSchema, derivedEdgeRefSchema } from './edge-detail.js';
-import { edgeRefSchema, edgeSchema, elementRefSchema, nodeSchema, storedEdgeRefSchema } from './graph.js';
+import { accessTagSchema, edgeRefSchema, edgeSchema, elementRefSchema, nodeSchema, storedEdgeRefSchema } from './graph.js';
 
 const text = z.string().min(1);
 
@@ -27,6 +27,8 @@ export const readRefsResponseSchema = z.strictObject({
   nodes: z.array(nodeSchema),
   edges: z.array(edgeSchema),
   missing: z.strictObject({ entities: z.array(elementRefSchema), edges: z.array(edgeRefSchema) }),
+  /** For a signed-in person: the access these were read under. */
+  access: accessTagSchema.optional(),
 });
 
 export type ReadRefsRequest = z.infer<typeof readRefsRequestSchema>;

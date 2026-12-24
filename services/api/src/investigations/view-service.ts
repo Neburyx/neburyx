@@ -4,6 +4,7 @@ import type { InvestigationStore } from '../db/investigations-repository.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
 import type { ViewStore } from '../db/views-repository.js';
 import { AppError } from '../errors.js';
+import { markFields } from '../identity/access-tag.js';
 import { uuidv7 } from '../identity/uuid.js';
 import type { Principal } from '../seams/seams.js';
 import type { MappingModel } from '../mapping/model.js';
@@ -48,8 +49,8 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
   async function requireOwn(id: string, principal: Principal, traceId: string) {
     const stored = await deps.store.readInvestigation(id, principal.id);
     if (stored === undefined) throw new AppError('NOT_FOUND');
-    await deps.access.requireGrant({ traceId, principal, sourceId: stored.investigation.sourceId });
-    return stored;
+    const mark = await deps.access.requireGrant({ traceId, principal, sourceId: stored.investigation.sourceId });
+    return { ...stored, mark };
   }
 
   const bindingOf = async (investigationId: string, principal: Principal, traceId: string): Promise<CursorBinding> => {
@@ -150,7 +151,7 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
       // the check compares the mapping only; the stored hash is the one the restore wrote, the view's own
       const reviewed = source === undefined ? { queryContext: deps.references.queryContext(sourceId, storedContext) } : reviewedFilters(source, result.mappingHash !== source.configHash, storedContext.filters, deps.references.queryContext(sourceId, storedContext));
       const mappingChange = 'mappingChange' in reviewed ? reviewed.mappingChange : undefined;
-      return { draft: { version: result.draft.version, layout, queryContext: reviewed.queryContext, notes: result.draft.notes, basedOnViewId: result.draft.basedOnViewId }, save: { state: 'saved', savedAt: result.savedAt }, ...(mappingChange === undefined ? {} : { mappingChange }) };
+      return { ...markFields(stored.mark), draft: { version: result.draft.version, layout, queryContext: reviewed.queryContext, notes: result.draft.notes, basedOnViewId: result.draft.basedOnViewId }, save: { state: 'saved', savedAt: result.savedAt }, ...(mappingChange === undefined ? {} : { mappingChange }) };
     },
   };
 }

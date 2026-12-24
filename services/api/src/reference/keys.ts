@@ -8,18 +8,20 @@ export const KEY_LABELS = {
   tokenMac: 'neburyx reference token mac v1',
   tokenEncryption: 'neburyx reference token encryption v1',
   filterHash: 'neburyx filter hash v1',
+  accessTag: 'neburyx access tag mac v1',
 } as const;
 
 export interface ReferenceKeys {
   readonly tokenMac: Buffer;
   readonly tokenEncryption: Buffer;
   readonly filterHash: Buffer;
+  readonly accessTag: Buffer;
 }
 
 const derive = (master: Buffer, label: string): Buffer => Buffer.from(hkdfSync('sha256', master, Buffer.alloc(0), label, KEY_BYTES));
 
-/** The three keys of a deployment, derived from its one reference key with HKDF-SHA-256; a master key of another length is refused. */
+/** The four keys of a deployment, derived from its one reference key with HKDF-SHA-256; a master key of another length is refused. */
 export function deriveReferenceKeys(master: Buffer): ReferenceKeys {
   if (master.length !== REFERENCE_KEY_BYTES) throw new Error('the reference key must be 32 bytes');
-  return { tokenMac: derive(master, KEY_LABELS.tokenMac), tokenEncryption: derive(master, KEY_LABELS.tokenEncryption), filterHash: derive(master, KEY_LABELS.filterHash) };
+  return { tokenMac: derive(master, KEY_LABELS.tokenMac), tokenEncryption: derive(master, KEY_LABELS.tokenEncryption), filterHash: derive(master, KEY_LABELS.filterHash), accessTag: derive(master, KEY_LABELS.accessTag) };
 }

@@ -47,6 +47,13 @@ export const nodeSchema = z.strictObject({
   authorization: z.strictObject({ canInspect: z.boolean(), canExport: z.boolean() }),
 });
 
+/** An opaque text of fixed length that changes with what a signed-in person may see of a source. */
+export const accessTagSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+
+/** The answer of a read of one entity: the node, with, for a signed-in person, the access it was read under. */
+export const entityReadResponseSchema = nodeSchema.extend({ access: accessTagSchema.optional() });
+
+export type EntityReadResponse = z.infer<typeof entityReadResponseSchema>;
 export type Count = z.infer<typeof countSchema>;
 export type ElementRef = z.infer<typeof elementRefSchema>;
 export type DataClass = (typeof DATA_CLASSES)[number];

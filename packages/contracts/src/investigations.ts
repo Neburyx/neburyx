@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { referenceTextSchema, referenceValueSchema } from './entities.js';
 import { FILTER_KINDS, MAX_FILTER_TEXT, MAX_FILTER_VALUES } from './expand.js';
-import { elementRefSchema, nodeSchema } from './graph.js';
+import { accessTagSchema, elementRefSchema, nodeSchema } from './graph.js';
 import { momentKey } from './moment-key.js';
 import { compareStyleValue, isDecimalText, isOrdered } from './value.js';
 
@@ -127,9 +127,12 @@ const availableInvestigationSchema = investigationSchema.extend({ sourceState: z
 const unavailableInvestigationSchema = investigationSchema.extend({ sourceState: z.enum(INVESTIGATION_SOURCE_STATES).exclude(['available']) });
 
 /** An investigation whose source is as it was comes with the entity that was read. One whose source is not (removed or pointing at another database) was resumed, and nothing was read from the source, so there is no entity. */
+/** For a signed-in person, the access an investigation was answered under, and whether what a page read of it under that access may be kept for another open. */
+const answeredUnder = { access: accessTagSchema.optional(), reusable: z.boolean().optional() };
+
 export const openInvestigationResponseSchema = z.union([
-  z.strictObject({ investigation: availableInvestigationSchema, created: z.boolean(), entity: nodeSchema, draft: openDraftSchema }),
-  z.strictObject({ investigation: unavailableInvestigationSchema, created: z.literal(false), draft: openDraftSchema }),
+  z.strictObject({ investigation: availableInvestigationSchema, created: z.boolean(), entity: nodeSchema, draft: openDraftSchema, ...answeredUnder }),
+  z.strictObject({ investigation: unavailableInvestigationSchema, created: z.literal(false), draft: openDraftSchema, ...answeredUnder }),
 ]);
 
 const refEntry = z.strictObject({ t: text, id: text });
@@ -285,7 +288,7 @@ export const mappingChangeSchema = z.strictObject({ droppedFilters: z.array(drop
  * `unmapped` is present whenever the source is as it was; `mappingChange` only when the mapping changed since the draft was written; `save` is whether the draft equals a named view, with the time of that view;
  * `savedCheckedList` is whether the caller has a saved checked list of the investigation, present only where the build can tell and the caller may use AI features, and never more than that.
  */
-export const investigationResponseSchema = z.strictObject({ investigation: investigationSchema, draft: draftSchema, save: investigationSaveSchema, unmapped: unmappedItemsSchema.optional(), mappingChange: mappingChangeSchema.optional(), savedCheckedList: z.boolean().optional() });
+export const investigationResponseSchema = z.strictObject({ investigation: investigationSchema, draft: draftSchema, save: investigationSaveSchema, unmapped: unmappedItemsSchema.optional(), mappingChange: mappingChangeSchema.optional(), savedCheckedList: z.boolean().optional(), ...answeredUnder });
 
 export type Investigation = z.infer<typeof investigationSchema>;
 export type OpenInvestigationRequest = z.infer<typeof openInvestigationRequestSchema>;

@@ -3,7 +3,7 @@ import type { Socket } from 'node:net';
 import { basename } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import { entryPageOf } from './identity/entry-page.js';
-import { type ExtensionCursorBinding, EVIDENCE_PACK_CAPTURE_URL, EVIDENCE_PACK_INVESTIGATION_LIST_URL, EVIDENCE_PACK_LIST_MAX_LIMIT, EVIDENCE_PACK_LIST_URL, evidencePackListQuerySchema, INVESTIGATION_LABEL_IDS_MAX, EVIDENCE_PACK_DOWNLOAD_URL, EVIDENCE_PACK_READ_URL, evidencePackReadParamsSchema, evidencePackReadQuerySchema, type EvidencePackStatus, type AuditCounts, type ErrorCode, type ProfileExtension, aiStatusResponseSchema, evidencePackStatusSchema, lookupDestinationsQuerySchema, lookupDestinationsResponseSchema, lookupDenyRequestSchema, lookupDenyResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, lookupSendRequestSchema, lookupSendResponseSchema, preferencesResponseSchema, preferencesWriteRequestSchema, deleteInvestigationResponseSchema, deleteViewRequestSchema, pathsRequestSchema, pathsResponseSchema, deleteViewResponseSchema, restoreInvestigationRequestSchema, MAX_DRAFT_DOCUMENT_BYTES, readRefsRequestSchema, readRefsResponseSchema, exportRequestSchema, exportSchema, createExportResponseSchema, draftWriteRequestSchema, draftWriteResponseSchema, renameRequestSchema, renameResponseSchema, statusChangeRequestSchema, statusChangeResponseSchema, derivedNeighborsRequestSchema, derivedNeighborsResponseSchema, templateListQuerySchema, patternValidateRequestSchema, patternRunRequestSchema, patternRunResponseSchema, savedPatternRunRequestSchema, savedPatternRunResponseSchema, patternPreviewResponseSchema, patternValidateResponseSchema, savePatternRequestSchema, savedPatternSchema, patternListQuerySchema, patternListResponseSchema, changePatternRequestSchema, deletePatternResponseSchema, templateListResponseSchema, templateRunRequestSchema, templateRunResponseSchema, coverageRequestSchema, coverageResponseSchema, degreePreviewRequestSchema, edgeDetailSchema, edgePathSchema, entityLookupRequestSchema, degreePreviewSchema, entityPathSchema, entityQuerySchema, expandRequestSchema, expandResponseSchema, healthResponseSchema, signInFactsSchema, investigationListQuerySchema, investigationListResponseSchema, investigationResponseSchema, meResponseSchema, nodeSchema, parseEdgeRefSegment, parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, openInvestigationRequestSchema, openInvestigationResponseSchema, readyResponseSchema, searchMoreRequestSchema, searchMoreAnswerSchema, searchRequestSchema, searchResultSchema, sourceProfileSchema, sourceTestReportSchema, sourcesResponseSchema, watchlistsResponseSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewListQuerySchema, viewListResponseSchema, ownedViewListResponseSchema, namedViewSchema } from '@neburyx/contracts';
+import { type ExtensionCursorBinding, EVIDENCE_PACK_CAPTURE_URL, EVIDENCE_PACK_INVESTIGATION_LIST_URL, EVIDENCE_PACK_LIST_MAX_LIMIT, EVIDENCE_PACK_LIST_URL, evidencePackListQuerySchema, INVESTIGATION_LABEL_IDS_MAX, EVIDENCE_PACK_DOWNLOAD_URL, EVIDENCE_PACK_READ_URL, evidencePackReadParamsSchema, evidencePackReadQuerySchema, type EvidencePackStatus, type AuditCounts, type ErrorCode, type ProfileExtension, aiStatusResponseSchema, evidencePackStatusSchema, lookupDestinationsQuerySchema, lookupDestinationsResponseSchema, lookupDenyRequestSchema, lookupDenyResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, lookupSendRequestSchema, lookupSendResponseSchema, preferencesResponseSchema, preferencesWriteRequestSchema, deleteInvestigationResponseSchema, deleteViewRequestSchema, pathsRequestSchema, pathsResponseSchema, deleteViewResponseSchema, restoreInvestigationRequestSchema, MAX_DRAFT_DOCUMENT_BYTES, readRefsRequestSchema, readRefsResponseSchema, exportRequestSchema, exportSchema, createExportResponseSchema, draftWriteRequestSchema, draftWriteResponseSchema, renameRequestSchema, renameResponseSchema, statusChangeRequestSchema, statusChangeResponseSchema, derivedNeighborsRequestSchema, derivedNeighborsResponseSchema, templateListQuerySchema, patternValidateRequestSchema, patternRunRequestSchema, patternRunResponseSchema, savedPatternRunRequestSchema, savedPatternRunResponseSchema, patternPreviewResponseSchema, patternValidateResponseSchema, savePatternRequestSchema, savedPatternSchema, patternListQuerySchema, patternListResponseSchema, changePatternRequestSchema, deletePatternResponseSchema, templateListResponseSchema, templateRunRequestSchema, templateRunResponseSchema, coverageRequestSchema, coverageResponseSchema, degreePreviewRequestSchema, edgeDetailSchema, edgePathSchema, entityLookupRequestSchema, degreePreviewSchema, entityPathSchema, entityQuerySchema, expandRequestSchema, expandResponseSchema, healthResponseSchema, signInFactsSchema, investigationListQuerySchema, investigationListResponseSchema, investigationResponseSchema, meResponseSchema, entityReadResponseSchema, parseEdgeRefSegment, parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, openInvestigationRequestSchema, openInvestigationResponseSchema, readyResponseSchema, searchMoreRequestSchema, searchMoreAnswerSchema, searchRequestSchema, searchResultSchema, sourceProfileSchema, sourceTestReportSchema, sourcesResponseSchema, watchlistsResponseSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewListQuerySchema, viewListResponseSchema, ownedViewListResponseSchema, namedViewSchema } from '@neburyx/contracts';
 import { z } from 'zod';
 import Fastify, {
   type FastifyBaseLogger,
@@ -59,7 +59,8 @@ import { createRankedReadGuard } from './graph/ranked-read-guard.js';
 import { createDegreeCache, type DegreeCacheOptions } from './graph/degree-cache.js';
 import { NO_DEGREE_VERDICTS, type DegreeVerdicts } from './source-test/usability.js';
 import { createEdgeReader } from './edges/edge-reader.js';
-import { createEntityReader } from './entities/entity-reader.js';
+import { createEntityReader, readMarked } from './entities/entity-reader.js';
+import { createAccessTags } from './identity/access-tag.js';
 import { asksForJsonOnly, REFUSAL_PAGE_CSP, refusalPage } from './source-links/refusal-page.js';
 import { createSourceLinkService } from './source-links/source-link-service.js';
 import { createSearchService } from './search/search-service.js';
@@ -484,7 +485,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const mapping: MappingModel = options.mapping ?? { sources: [] };
   const limiter = options.limiter ?? createRequestLimiter();
   app.addHook('onClose', async () => limiter.close());
-  const access = createSourceAccess({ mapping, seams: options.seams ?? communitySeams(), declaredTypesOf: options.declaredTypesOf, logger: options.logger, limiter });
+  const referenceKeys = options.referenceKeys ?? deriveReferenceKeys(randomBytes(32));
+  const accessTags = createAccessTags(referenceKeys.accessTag);
+  const access = createSourceAccess({ mapping, tags: accessTags, seams: options.seams ?? communitySeams(), declaredTypesOf: options.declaredTypesOf, logger: options.logger, limiter });
 
   app.get('/v1/auth/sign-in', { exposeHeadRoute: false, config: { permission: 'public', signIn: true } }, async (request, reply) => {
     void reply.header('Cache-Control', 'no-store');
@@ -511,7 +514,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     if (!decision.allowed && decision.reason === 'policy-unavailable') throw new AppError('INTERNAL_ERROR');
     const sources = summariesOf(rows, mapping, undefined, options.referenceKeys).flatMap(({ id: sourceId, synthetic }) => {
       const held = readable.get(sourceId);
-      return held === undefined ? [] : [{ sourceId, viewSensitive: held.sensitiveGrant, maskedByPolicy: held.maskSensitive, canReveal: held.mayReveal === true, synthetic }];
+      if (held === undefined) return [];
+      const mark = accessTags.markOf(principal.id, held, mapping.sources.find((source) => source.id === sourceId));
+      return [{ sourceId, viewSensitive: held.sensitiveGrant, maskedByPolicy: held.maskSensitive, canReveal: held.mayReveal === true, synthetic, ...(mark === undefined ? {} : { access: mark.access }) }];
     });
     return meResponseSchema.parse({ ...deployment, principal: { id: principal.id, displayName: principal.displayName, role: principal.role, ...(principal.localAccount === true ? { localAccount: true } : {}) }, capabilities: decision.allowed ? decision.capabilities : [], edition: options.edition ?? (options.extension === undefined ? 'community' : 'enterprise'), sources });
   });
@@ -702,17 +707,17 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
 
   if (options.gate !== undefined) {
-    const referenceKeys = options.referenceKeys ?? deriveReferenceKeys(randomBytes(32));
     /** The mapping a typed value is read with: the source as the person sees it, so how a value is taken does not tell that a type hidden from them is keyed. A reference needs none. */
     const seenBy = async (traceId: string, principal: Principal, sourceId: string): Promise<Pick<MappingModel, 'sources'>> => ({ sources: [(await access.requireView({ traceId, principal, sourceId })).view.source] });
     const entities = createEntityReader({ gate: options.gate, mapping, access });
+    const marked = { gate: options.gate, access };
     app.get('/v1/entities/:sourceId/:entityType/:stableId', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
       const path = entityPathSchema.safeParse(request.params);
       const query = entityQuerySchema.safeParse(request.query);
       if (!path.success || !query.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const node = await entities.read({ traceId: request.id, principal: principal, ...path.data, mask: query.data.mask === 'true', rate: 'count', signal: signalOf(request) });
-      return nodeSchema.parse(node);
+      const node = await readMarked(marked, { traceId: request.id, principal: principal, ...path.data, mask: query.data.mask === 'true', rate: 'count', signal: signalOf(request) });
+      return entityReadResponseSchema.parse(node);
     });
 
     const lookupPreparer = createLookupPreparer({
@@ -801,8 +806,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       // a typed value is read with the source as the person sees it, so the access check, with its one denied event, comes before the mapping says anything about the value
       const read = 'value' in body.data ? await seenBy(request.id, principal, body.data.sourceId) : mapping;
       const lookup = canonicalLookup(read, referenceKeys, body.data);
-      const node = await entities.read({ traceId: request.id, principal: principal, sourceId: body.data.sourceId, ...lookup, mask: body.data.mask === true, rate: 'count', signal: signalOf(request) });
-      return nodeSchema.parse(node);
+      const node = await readMarked(marked, { traceId: request.id, principal: principal, sourceId: body.data.sourceId, ...lookup, mask: body.data.mask === true, rate: 'count', signal: signalOf(request) });
+      return entityReadResponseSchema.parse(node);
     });
 
     const searching = createSearchService({ gate: options.gate, access, references: referenceKeys, ...(options.indexes === undefined ? {} : { indexes: options.indexes }) });
