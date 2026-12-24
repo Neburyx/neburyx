@@ -528,7 +528,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
 
     const controller = new AbortController();
     /** The start request with what it asks about the person built again for the run, so the run's checks ask about the person as they are when it asks, not as they were at the start. */
-    const standing: StartRequest = { ...request, ...request.gateFor?.({ traceId: request.traceId, signal: controller.signal }) };
+    const standing: StartRequest = { ...request, ...request.gateFor?.({ traceId: runTraceOf(id), signal: controller.signal }) };
     const started = now();
     let usage: RunUsage = EMPTY_USAGE;
     const calls = new Map<string, Call[]>();

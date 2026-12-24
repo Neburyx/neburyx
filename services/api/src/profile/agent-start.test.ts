@@ -617,6 +617,24 @@ describe('a retried start never runs twice (failure cases first)', () => {
     await rig.stop();
   });
 
+  it('builds every gate of the run under the run\'s own trace, so nothing the run records later counts as the start\'s', async () => {
+    const traces: string[] = [];
+    const rig = await agentRig({
+      wrapRoute: (route) => ({
+        ...route,
+        handler: (request) => {
+          const { gateFor } = request;
+          return route.handler(gateFor === undefined ? request : { ...request, gateFor: (context) => (traces.push(context.traceId), gateFor(context)) });
+        },
+      }),
+    });
+    const { runId } = (await rig.start()).json<{ runId: string }>();
+    await rig.ended(runId);
+    expect(traces.length).toBeGreaterThan(1);
+    expect(new Set(traces)).toEqual(new Set([runTraceOf(runId)]));
+    await rig.stop();
+  });
+
   it('stores the version of the decision on the source with the run', async () => {
     const rig = await agentRig({ grantsVersion: () => 4 });
     const started = await rig.start();
