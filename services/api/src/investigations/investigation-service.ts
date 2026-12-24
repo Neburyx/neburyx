@@ -19,7 +19,7 @@ import type { GrantHeld, SourceAccess } from './source-access.js';
 import type { Restriction } from '../mapping/narrow.js';
 import { reviewedFilters, unmappedItemsOf } from './mapping-change.js';
 import { restrictedViewFor, WITHHELD_TITLE, type RestrictedView } from './restricted-view.js';
-import { canBeSeen, onlySeen, type Documents, type SeenCall, type StillSeen } from './visible-items.js';
+import { canBeSeen, onlySeen, startOf, type Documents, type SeenCall, type StillSeen } from './visible-items.js';
 import type { DraftBasis } from './draft-basis.js';
 import { keepLeftOut } from './left-out.js';
 import type { StoredReferences } from './stored-references.js';
@@ -293,11 +293,6 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     return { stored, documents: { layout, queryContext }, source, mappingChange };
   }
 
-  /** The entity the investigation started from, as a read names it, where the person may see its type. */
-  function startOf({ sourceId, startingEntityType: type, startingStableId: stored }: InvestigationRow, restricted: RestrictedView | undefined) {
-    return type === null || stored === null || restricted?.seesEntityType(type) === false ? null : { entityType: type, stableId: deps.references.entityId(sourceId, type, stored) };
-  }
-
   /**
    * Gathers everything an answer with a stored investigation's documents needs, every read of the source included, so that a caller that writes can do so after it. What it gives back builds the answer from
    * that, for the row as it is then.
@@ -312,7 +307,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     const available = sourceStateOf(deps.mapping, stored.investigation) === 'available';
     // nothing stored of a source that is gone can be checked against it, so a signed-in person is answered none of it
     if (asked !== undefined || (!available && principal.grantsVersion !== undefined)) {
-      const [first = 'withheld'] = available && asked !== undefined ? await deps.visible({ ...asked, principal, sourceId, sets: [{ start: startOf(stored.investigation, restricted), ...documents }] }) : [];
+      const [first = 'withheld'] = available && asked !== undefined ? await deps.visible({ ...asked, principal, sourceId, sets: [{ start: startOf(deps.references, stored.investigation, restricted), ...documents }] }) : [];
       seen = first;
       answered = onlySeen(documents, first);
     }
@@ -358,14 +353,16 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     const whole = documentsOf(stored.draft);
     const before = projected(row, whole, stored.draft.mappingHash, restricted);
     let seen: readonly StillSeen[] | undefined;
+    let unchecked: AppError | undefined;
     if (asked !== undefined) {
-      const start = startOf(row, restricted);
+      const start = startOf(deps.references, row, restricted);
       const sets = [before.documents, projected(row, sent, mappingHash, restricted).documents].map((documents) => ({ start, ...documents }));
-      seen = await deps.visible({ ...asked, principal, sourceId: row.sourceId, sets });
+      seen = await deps.visible({ ...asked, principal, sourceId: row.sourceId, sets, onUnchecked: (failure) => (unchecked = failure) });
     }
     const [seenBefore = 'withheld', seenSent = 'withheld'] = seen ?? [];
     const answeredBefore = seen === undefined ? before.documents : onlySeen(before.documents, seenBefore);
-    if (deps.basis({ mark, investigationId: row.id, stored: whole, answered: answeredBefore }) !== save.basis) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+    // where the source could not be asked, whether access changed cannot be told: the save is refused as the source's failure, so that the edits are kept and sent again. One made from a withheld read goes on
+    if (deps.basis({ mark, investigationId: row.id, stored: whole, answered: answeredBefore }) !== save.basis) throw unchecked ?? new AppError('CONFLICT', { reason: 'read-access-changed' });
     let documents = sent;
     if (seen !== undefined) {
       const shownStored = onlySeen(before.stored, seenBefore === 'withheld' ? seenBefore : storedSeen(row.sourceId, seenBefore));
@@ -373,7 +370,12 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     }
     let answered = projected(row, documents, mappingHash, restricted).documents;
     // what is kept of the stored draft was asked about above, and counts against the limits as the next read will count it
-    if (seen !== undefined) answered = onlySeen(answered, canBeSeen(row.sourceId, { start: startOf(row, restricted), ...answered }) ? seenSent : 'withheld');
+    if (seen !== undefined) {
+      const fits = canBeSeen(row.sourceId, { start: startOf(deps.references, row, restricted), ...answered });
+      // a draft that would next be read as withheld is not stored for a person who was shown it: what they then took out could not be told from what they were never shown
+      if (!fits && seenBefore !== 'withheld') throw new AppError('INVALID_REQUEST', { reason: 'draft-over-read-limit' });
+      answered = onlySeen(answered, fits ? seenSent : 'withheld');
+    }
     return { documents, basis: deps.basis({ mark, investigationId: row.id, stored: documents, answered }) };
   }
 

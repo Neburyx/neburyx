@@ -3,9 +3,12 @@ import { MAX_EXPORT_AGGREGATES, MAX_EXPORT_ENTITIES, MAX_EXPORT_RELATIONSHIPS } 
 import { AppError, RequestCancelled } from '../errors.js';
 import { DEFAULT_BUDGETS } from '../gate/budgets.js';
 import { READ_REFS_AUDIT_ACTION, type ReadRefsService } from '../graph/read-refs-service.js';
+import type { InvestigationRow } from '../db/investigations-repository.js';
 import { restrictionKeyOf, type Restriction } from '../mapping/narrow.js';
 import type { Principal } from '../seams/seams.js';
+import type { RestrictedView } from './restricted-view.js';
 import type { SourceAccess } from './source-access.js';
+import type { StoredReferences } from './stored-references.js';
 
 type StoredEdge = QueryContextDocument['loaded']['edges'][number];
 type StoredNode = QueryContextDocument['loaded']['nodes'][number];
@@ -33,6 +36,8 @@ export interface SeenCall {
   readonly sourceId: string;
   /** The restriction of the decision that let the person at their work; the reads are of the same, or refused. */
   readonly restriction: Restriction;
+  /** Told why the source could not be asked, where that is why every set is withheld. */
+  readonly onUnchecked?: (failure: AppError) => void;
 }
 
 export interface VisibleItemsDeps {
@@ -96,6 +101,11 @@ type References = ReturnType<typeof referencesOf>;
 
 const withinLimits = ({ entities, stored, aggregates, derived }: References): boolean => entities.length <= MAX_EXPORT_ENTITIES && stored.length <= MAX_EXPORT_RELATIONSHIPS && aggregates.length + derived.length <= MAX_EXPORT_AGGREGATES;
 
+/** The entity an investigation started from, as one of the items to judge; none where the person does not see its type. */
+export function startOf(references: StoredReferences, { sourceId, startingEntityType: type, startingStableId: stored }: InvestigationRow, restricted: RestrictedView | undefined) {
+  return type === null || stored === null || restricted?.seesEntityType(type) === false ? null : { entityType: type, stableId: references.entityId(sourceId, type, stored) };
+}
+
 /** Whether the items are few enough to be read again in one request; more are withheld whole. */
 export const canBeSeen = (sourceId: string, items: StoredItems): boolean => withinLimits(referencesOf(sourceId, items));
 
@@ -121,6 +131,10 @@ export function createVisibleItems(deps: VisibleItemsDeps): (call: SeenCall) => 
     const sets = call.sets.map((items) => referencesOf(sourceId, items));
     const within = sets.map(withinLimits);
     const nothing = (): readonly StillSeen[] => sets.map(() => 'withheld');
+    const unchecked = (failure: AppError): readonly StillSeen[] => {
+      call.onUnchecked?.(failure);
+      return nothing();
+    };
     const asked = together(sourceId, sets.filter((_set, index) => within[index] === true));
 
     const gone = new Set<string>();
@@ -133,15 +147,15 @@ export function createVisibleItems(deps: VisibleItemsDeps): (call: SeenCall) => 
       const signal = AbortSignal.timeout(timeoutMs);
       try {
         for (let at = 0; at < calls; at += 1) {
-          if (signal.aborted) return nothing();
+          if (signal.aborted) return unchecked(new AppError('QUERY_TIMEOUT'));
           const request = { sourceId, entities: chunkAt(asked.entities, at), edges: chunkAt(asked.stored, at), aggregates: chunkAt(asked.aggregates, at), derived: chunkAt(asked.derived, at) };
           const { missing } = await deps.readRefs.read({ traceId, principal, request, signal, countRate: false, plannedFrom });
           for (const ref of missing.entities) gone.add(entityKey(ref.entityType, ref.stableId));
           for (const ref of missing.edges) goneEdges.add(refKey(ref));
         }
       } catch (error) {
-        if (error instanceof AppError && UNCHECKABLE.has(error.code)) return nothing();
-        if (error instanceof RequestCancelled && signal.aborted) return nothing();
+        if (error instanceof AppError && UNCHECKABLE.has(error.code)) return unchecked(error);
+        if (error instanceof RequestCancelled && signal.aborted) return unchecked(new AppError('QUERY_TIMEOUT'));
         throw error;
       }
     }

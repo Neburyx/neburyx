@@ -193,6 +193,21 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     await app.close();
   });
 
+  it('takes the first save of a restored view that holds as many as are read again beside the starting entity', async () => {
+    const { work, app, path } = await restricted();
+    const nodes = manyOf(300);
+    const [view] = work.store.namedViews;
+    if (view === undefined) throw new Error('a view was saved');
+    const context = view.queryContext as Draft['queryContext'];
+    Object.assign(view, { queryContext: { ...context, loaded: { ...context.loaded, nodes } } });
+    const restored = await app.inject({ method: 'POST', url: `${path}/views/${work.viewId}/restore`, headers: { 'if-match': `"${String(work.draftVersion)}"` } });
+    const { draft, basis } = restored.json<{ draft: Draft; basis: string }>();
+    const { layout, queryContext, notes, version } = draft;
+    const answer = await app.inject({ method: 'PUT', url: `${path}/draft`, headers: { 'if-match': `"${String(version)}"` }, payload: { layout, queryContext, notes, basis } });
+    expect(answer.statusCode).toBe(200);
+    await app.close();
+  });
+
   it('stores no kept filter on a property that is personal data now', async () => {
     const personal = mappingFor(words, ['tier'], [words.hiddenKey]);
     const work = await saved(words);
@@ -217,6 +232,45 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     expect(errorOf(answer)).toMatchObject({ code: 'INVALID_REQUEST' });
     expect(app.stored()).toEqual(before);
     await app.app.close();
+  });
+
+  const manyOf = (count: number) => Array.from({ length: count }, (_, at) => ({ t: words.plain, id: `P-${String(at + 100)}` }));
+  const withLoaded = (count: number) => ({ queryContext }: Draft) => ({ queryContext: { ...queryContext, loaded: { ...queryContext.loaded, nodes: [...queryContext.loaded.nodes, ...manyOf(count)] } } });
+
+  it('is refused, and changes nothing, where it would take the draft past what can be read again', async () => {
+    const { app, read, save, stored } = await restricted();
+    const from = await read();
+    const before = stored();
+    // the draft as they are shown it holds three entities, and 300 are the most that are read again
+    const answer = await save(from, withLoaded(298));
+    expect(errorOf(answer)).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'draft-over-read-limit' } });
+    expect(stored()).toEqual(before);
+    expect((await save(from, withLoaded(297))).statusCode).toBe(200);
+    await app.close();
+  });
+
+  it('is saved past that where the draft was past it already and they were shown an empty canvas', async () => {
+    const work = await saved(words);
+    const unrestricted = await on(work, words, {});
+    expect((await unrestricted.save(await unrestricted.read(), withLoaded(300))).statusCode).toBe(200);
+    await unrestricted.app.close();
+    const app = await on(work, words, restriction);
+    const from = await app.read();
+    expect(from.draft.queryContext.loaded.nodes).toEqual([]);
+    expect((await app.save(from)).statusCode).toBe(200);
+    await app.app.close();
+  });
+
+  it('says the source gave no answer, and not that access changed, where it cannot be asked at a save', async () => {
+    const { work, app, read, stored } = await restricted();
+    const from = await read();
+    const down = await on(work, words, restriction, { outcome: { status: 'unavailable', reason: 'unreachable' } });
+    const before = stored();
+    const answer = await down.save(from);
+    expect(errorOf(answer)).toMatchObject({ code: 'SOURCE_UNAVAILABLE' });
+    expect(stored()).toEqual(before);
+    await down.app.close();
+    await app.close();
   });
 
   it('holds the same length of basis whether or not anything was left out, and none for a person who is not signed in', async () => {

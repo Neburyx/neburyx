@@ -14,7 +14,7 @@ import { sourceStateOf } from './investigation-service.js';
 import { reviewedFilters } from './mapping-change.js';
 import { readOnlyRefusal, readOnlyStatusOf, sourceChangedRefusal } from './read-only.js';
 import { restrictedViewFor } from './restricted-view.js';
-import { onlySeen, type SeenCall, type StillSeen } from './visible-items.js';
+import { onlySeen, startOf, type SeenCall, type StillSeen } from './visible-items.js';
 import type { DraftBasis } from './draft-basis.js';
 import type { StoredReferences } from './stored-references.js';
 import type { SourceAccess } from './source-access.js';
@@ -163,7 +163,7 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
         const view = await deps.store.readNamedViewDocuments(id, viewId, principal.id);
         if (view === undefined) throw new AppError('NOT_FOUND');
         const held = answered(view);
-        const [seen = 'withheld'] = await deps.visible({ traceId, principal, sourceId, restriction: stored.restriction, sets: [{ start: null, layout: held.layout, queryContext: held.queryContext }] });
+        const [seen = 'withheld'] = await deps.visible({ traceId, principal, sourceId, restriction: stored.restriction, sets: [{ start: startOf(deps.references, stored.investigation, restricted), layout: held.layout, queryContext: held.queryContext }] });
         checked = { held: { ...held, ...onlySeen(held, seen) }, seen };
       }
       const result = await deps.store.restoreNamedView({ investigationId: id, viewId, ownerId: principal.id, expectedDraftVersion });
