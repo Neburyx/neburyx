@@ -21,17 +21,18 @@ const LIST_SORT = 'created-desc';
 
 const positionSchema = z.strictObject({ createdKey: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/), id: z.string().regex(UUID) });
 
+/** Every member asks, after the investigation is found to be the caller's and before anything else, whether they still hold the grant on its source: without it, `NOT_FOUND`. */
 export interface ViewService {
   /** Copies the caller's draft into a new named view, with the note given, when `expectedDraftVersion` is the draft's version. `CONFLICTED_VIEW_VERSION` when it is not, `CONFLICT` when the title was read at another version of the investigation. */
-  save(call: { readonly id: string; readonly principal: Principal; readonly expectedDraftVersion: number; readonly request: SaveViewRequest }): Promise<SaveViewResponse>;
+  save(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedDraftVersion: number; readonly request: SaveViewRequest }): Promise<SaveViewResponse>;
   /** A page of the investigation's named views, newest first. A `limit` of 0 is `INVALID_REQUEST`; above the maximum it is `QUERY_BUDGET_EXCEEDED`; a cursor that was not made for this call is `CURSOR_INVALIDATED`. */
-  list(call: { readonly id: string; readonly principal: Principal; readonly limit: number | undefined; readonly cursor: string | undefined }): Promise<ViewListResponse>;
+  list(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly limit: number | undefined; readonly cursor: string | undefined }): Promise<ViewListResponse>;
   /** Copies a named view over the caller's draft when `expectedDraftVersion` is the draft's version, and answers the draft as it is now. `CONFLICTED_VIEW_VERSION` when it is not. */
-  restore(call: { readonly id: string; readonly viewId: string; readonly principal: Principal; readonly expectedDraftVersion: number }): Promise<RestoreViewResponse>;
+  restore(call: { readonly traceId: string; readonly id: string; readonly viewId: string; readonly principal: Principal; readonly expectedDraftVersion: number }): Promise<RestoreViewResponse>;
   /** Changes the name of a named view when `expectedVersion` is its version; `CONFLICTED_VIEW_VERSION` when it is not. */
-  rename(call: { readonly id: string; readonly viewId: string; readonly principal: Principal; readonly expectedVersion: number; readonly name: string }): Promise<NamedView>;
+  rename(call: { readonly traceId: string; readonly id: string; readonly viewId: string; readonly principal: Principal; readonly expectedVersion: number; readonly name: string }): Promise<NamedView>;
   /** Deletes a named view when `expectedVersion` is its version, keeping the note with it. A closed or archived investigation is refused before the version is checked; `CONFLICTED_VIEW_VERSION` when it is stale; `NOT_FOUND` for a view that is not the caller's, unknown or already deleted. The draft is not changed. */
-  delete(call: { readonly id: string; readonly viewId: string; readonly principal: Principal; readonly expectedVersion: number; readonly note: string | null }): Promise<DeleteViewResponse>;
+  delete(call: { readonly traceId: string; readonly id: string; readonly viewId: string; readonly principal: Principal; readonly expectedVersion: number; readonly note: string | null }): Promise<DeleteViewResponse>;
 }
 
 export interface ViewServiceDeps {
@@ -39,22 +40,28 @@ export interface ViewServiceDeps {
   readonly references: StoredReferences;
   readonly cursors: CursorCodec;
   readonly mapping: MappingModel;
-  readonly access: Pick<SourceAccess, 'sourceVersion'>;
+  readonly access: Pick<SourceAccess, 'sourceVersion' | 'requireGrant'>;
 }
 
 export function createViewService(deps: ViewServiceDeps): ViewService {
-  const bindingOf = async (investigationId: string, principal: Principal): Promise<CursorBinding> => {
-    const stored = await deps.store.readInvestigation(investigationId, principal.id);
+  /** The caller's investigation, once the grant on its source is asked for. */
+  async function requireOwn(id: string, principal: Principal, traceId: string) {
+    const stored = await deps.store.readInvestigation(id, principal.id);
     if (stored === undefined) throw new AppError('NOT_FOUND');
-    // the list shows the views of an investigation whose source the person may not read, so no version is a value of its own here rather than a refusal
+    await deps.access.requireGrant({ traceId, principal, sourceId: stored.investigation.sourceId });
+    return stored;
+  }
+
+  const bindingOf = async (investigationId: string, principal: Principal, traceId: string): Promise<CursorBinding> => {
+    const stored = await requireOwn(investigationId, principal, traceId);
+    // a source that is no longer configured has no version for a signed-in person, so no version is a value of its own here rather than a refusal
     const policyVersion = (await deps.access.sourceVersion({ principal, sourceId: stored.investigation.sourceId })) ?? 'refused';
     return { source: null, principal: principal.id, policyVersion, filterHash: investigationId, sort: LIST_SORT, target: LIST_TARGET, targetVersion: '1' };
   };
 
-  /** The owner's investigation, or the refusal a write gets: not found, then closed or archived, then a changed source, all before a version guard. */
-  async function requireWritable(id: string, principal: Principal): Promise<void> {
-    const stored = await deps.store.readInvestigation(id, principal.id);
-    if (stored === undefined) throw new AppError('NOT_FOUND');
+  /** The owner's investigation, or the refusal a write gets: not found, then the grant, then closed or archived, then a changed source, all before a version guard. */
+  async function requireWritable(id: string, principal: Principal, traceId: string): Promise<void> {
+    const stored = await requireOwn(id, principal, traceId);
     const readOnly = readOnlyStatusOf(stored.investigation.status);
     if (readOnly !== undefined) throw readOnlyRefusal(readOnly);
     const changed = sourceChangedRefusal(sourceStateOf(deps.mapping, stored.investigation));
@@ -62,10 +69,9 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
   }
 
   return {
-    async save({ id, principal, expectedDraftVersion, request }) {
+    async save({ traceId, id, principal, expectedDraftVersion, request }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
-      const stored = await deps.store.readInvestigation(id, principal.id);
-      if (stored === undefined) throw new AppError('NOT_FOUND');
+      const stored = await requireOwn(id, principal, traceId);
       const readOnly = readOnlyStatusOf(stored.investigation.status);
       if (readOnly !== undefined) throw readOnlyRefusal(readOnly);
       const changed = sourceChangedRefusal(sourceStateOf(deps.mapping, stored.investigation));
@@ -92,11 +98,11 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
         ...(investigation === undefined ? {} : { investigation: { title: deps.references.title({ ...stored.investigation, title: investigation.title }), version: investigation.version } }),
       };
     },
-    async list({ id, principal, limit, cursor }) {
+    async list({ traceId, id, principal, limit, cursor }) {
       if (limit !== undefined && limit < 1) throw new AppError('INVALID_REQUEST');
       if (limit !== undefined && limit > MAX_VIEW_PAGE) throw new AppError('QUERY_BUDGET_EXCEEDED', { maxPage: MAX_VIEW_PAGE });
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
-      const binding = await bindingOf(id, principal);
+      const binding = await bindingOf(id, principal, traceId);
       const position = cursor === undefined ? undefined : positionSchema.safeParse(deps.cursors.verify(cursor, binding));
       if (position !== undefined && !position.success) throw new AppError('CURSOR_INVALIDATED');
       const result = await deps.store.listNamedViews({ investigationId: id, ownerId: principal.id, limit: limit ?? DEFAULT_VIEW_PAGE, after: position?.data });
@@ -108,28 +114,27 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
         draft: result.draft,
       };
     },
-    async rename({ id, viewId, principal, expectedVersion, name }) {
+    async rename({ traceId, id, viewId, principal, expectedVersion, name }) {
       if (!UUID.test(id) || !UUID.test(viewId)) throw new AppError('NOT_FOUND');
-      await requireWritable(id, principal);
+      await requireWritable(id, principal, traceId);
       const result = await deps.store.renameNamedView({ investigationId: id, viewId, ownerId: principal.id, expectedVersion, name });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
       if (result.outcome === 'conflict') throw new AppError('CONFLICTED_VIEW_VERSION');
       return result.view;
     },
-    async delete({ id, viewId, principal, expectedVersion, note }) {
+    async delete({ traceId, id, viewId, principal, expectedVersion, note }) {
       if (!UUID.test(id) || !UUID.test(viewId)) throw new AppError('NOT_FOUND');
-      await requireWritable(id, principal);
+      await requireWritable(id, principal, traceId);
       const result = await deps.store.deleteNamedView({ investigationId: id, viewId, ownerId: principal.id, expectedVersion, note: note === null || note === '' ? null : note });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
       if (result.outcome === 'conflict') throw new AppError('CONFLICTED_VIEW_VERSION');
       return { id: result.id, version: result.version, deletedAt: result.deletedAt, draft: result.draft, save: result.save, count: { value: result.count, quality: 'exact', scope: 'named-views' } };
     },
-    async restore({ id, viewId, principal, expectedDraftVersion }) {
+    async restore({ traceId, id, viewId, principal, expectedDraftVersion }) {
       if (!UUID.test(id) || !UUID.test(viewId)) throw new AppError('NOT_FOUND');
-      const stored = await deps.store.readInvestigation(id, principal.id);
-      if (stored === undefined) throw new AppError('NOT_FOUND');
+      const stored = await requireOwn(id, principal, traceId);
       const readOnly = readOnlyStatusOf(stored.investigation.status);
       if (readOnly !== undefined) throw readOnlyRefusal(readOnly);
       const changed = sourceChangedRefusal(sourceStateOf(deps.mapping, stored.investigation));

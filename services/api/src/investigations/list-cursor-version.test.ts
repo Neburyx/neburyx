@@ -91,14 +91,19 @@ describe('a page of a list of the person\'s saved work and their access', () => 
     await app.close();
   });
 
-  it.each([
-    ...CHANGES.slice(0, 3),
-    ['the grant on its source was removed', person({ grantsVersion: 2, grants: granted('west') })] as const,
-  ])('ends the pages of one investigation\'s views once %s', async (_name, after) => {
+  it.each(CHANGES.slice(0, 3))('ends the pages of one investigation\'s views once %s', async (_name, after) => {
     const { app, who, paged, lists } = await started();
     const next = await paged(lists.viewsOfOne);
     who.person = after;
     expect(await next()).toBe('CURSOR_INVALIDATED');
+    await app.close();
+  });
+
+  it('answers the views of an investigation as not found once the grant on its source was removed', async () => {
+    const { app, who, paged, lists } = await started();
+    const next = await paged(lists.viewsOfOne);
+    who.person = person({ grantsVersion: 2, grants: granted('west') });
+    expect(await next()).toBe('NOT_FOUND');
     await app.close();
   });
 });

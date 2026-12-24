@@ -37,9 +37,9 @@ interface OpenAnswer {
   readonly body: OpenInvestigationResponse;
 }
 
+/** Every member that answers or changes one saved investigation asks, after the investigation is found to be the caller's and before anything else of it is looked at, whether they still hold the grant on its source: without it, `NOT_FOUND`. */
 export interface InvestigationService {
   open(call: OpenCall): Promise<OpenAnswer>;
-  /** The caller's investigation, once the grant on its source is asked for: without it, `NOT_FOUND`. */
   read(call: { readonly traceId: string; readonly id: string; readonly principal: Principal }): Promise<InvestigationResponse>;
   /** `read` without asking the grant, for a reader that asks the source itself before it reads or answers anything of it. Never answered to a client. */
   stored(call: { readonly id: string; readonly principal: Principal }): Promise<InvestigationResponse>;
@@ -50,15 +50,15 @@ export interface InvestigationService {
   /** Title, REF and source of the caller's own investigations among the ids, of any status, whose source the caller may read and is as the investigation left it; nothing for any other id. */
   labelled(call: { readonly principal: Principal; readonly ids: readonly string[] }): Promise<{ id: string; title: string; caseRef: string | null; sourceId: string }[]>;
   /** Replaces the caller's draft when `expectedVersion` is the draft's version; `CONFLICTED_VIEW_VERSION` when it is not. */
-  saveDraft(call: { readonly id: string; readonly principal: Principal; readonly expectedVersion: number; readonly draft: DraftWriteRequest }): Promise<DraftWriteResponse>;
+  saveDraft(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedVersion: number; readonly draft: DraftWriteRequest }): Promise<DraftWriteResponse>;
   /** Adds an entry to the AI notes of the caller's draft; a token id already stored changes nothing, `CONFLICTED_VIEW_VERSION` for a stale version, `INVALID_REQUEST` with `ai-notes-full` or `ai-notes-entry-too-large` for a list or an entry over its bounds, and the refusals of a draft write for a closed, archived or source-changed investigation. */
-  appendAiNotes(call: { readonly id: string; readonly principal: Principal; readonly expectedVersion: number; readonly entry: AiNotesEntryInput; readonly maxRefs: number }): Promise<AiNotesAppended>;
+  appendAiNotes(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedVersion: number; readonly entry: AiNotesEntryInput; readonly maxRefs: number }): Promise<AiNotesAppended>;
   /** Resolves when the caller's draft may be written, and refuses as a draft write does; nothing is written. */
-  checkAiNotesWrite(call: { readonly id: string; readonly principal: Principal }): Promise<void>;
+  checkAiNotesWrite(call: { readonly traceId: string; readonly id: string; readonly principal: Principal }): Promise<void>;
   /** The AI notes of the caller's draft with the draft's version and save state; `NOT_FOUND` for an investigation that is not the caller's. */
-  readAiNotes(call: { readonly id: string; readonly principal: Principal }): Promise<AiNotesRead>;
+  readAiNotes(call: { readonly traceId: string; readonly id: string; readonly principal: Principal }): Promise<AiNotesRead>;
   /** Stores the title as typed when `expectedVersion` is the investigation's version; a closed or archived investigation is refused first. */
-  rename(call: { readonly id: string; readonly principal: Principal; readonly expectedVersion: number; readonly title: string }): Promise<RenameResponse>;
+  rename(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedVersion: number; readonly title: string }): Promise<RenameResponse>;
   /** Closes, archives or reopens the investigation, with one audit event, recorded after the commit; if the event cannot be recorded the change is kept and the call answers `INTERNAL_ERROR`. */
   changeStatus(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedVersion: number; readonly status: InvestigationShown['status'] }): Promise<StatusChangeResponse>;
   /** Deletes the investigation, whatever its status, when `expectedVersion` is its version, restorable until the answer's `purgeAfter`; with one audit event inside the transaction, so a sink that rejects it leaves nothing written and the call answers `INTERNAL_ERROR`. An investigation that is not the caller's, unknown or already deleted is `NOT_FOUND`. */
@@ -353,8 +353,9 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       const rows = await deps.store.readLibrary((reader) => reader.readNamedInvestigations({ ownerId: principal.id, ids: asked, sourceIds, anyStatus: true }));
       return rows.map((row) => shown(deps.mapping, deps.references, row)).filter((each) => each.sourceState === 'available').map(({ id, title, caseRef, sourceId }) => ({ id, title, caseRef, sourceId }));
     },
-    async saveDraft({ id, principal, expectedVersion, draft }) {
+    async saveDraft({ traceId, id, principal, expectedVersion, draft }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
+      await requireOwnGrant(id, principal, traceId);
       const stored = await deps.store.readInvestigation(id, principal.id);
       if (stored === undefined) throw new AppError('NOT_FOUND');
       const readOnly = readOnlyStatusOf(stored.investigation.status);
@@ -383,8 +384,9 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (result.outcome === 'conflict') throw new AppError('CONFLICTED_VIEW_VERSION');
       return { version: result.version, save: result.save, notes: draft.notes };
     },
-    async appendAiNotes({ id, principal, expectedVersion, entry, maxRefs }) {
+    async appendAiNotes({ traceId, id, principal, expectedVersion, entry, maxRefs }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
+      await requireOwnGrant(id, principal, traceId);
       if (entry.sentences.length > AI_NOTES_MAX_SENTENCES || entry.inputRefs.length > maxRefs) throw new AppError('INVALID_REQUEST', { reason: 'ai-notes-entry-too-large' });
       const stored = await deps.store.readInvestigation(id, principal.id);
       if (stored === undefined) throw new AppError('NOT_FOUND');
@@ -406,8 +408,9 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (result.outcome === 'full') throw new AppError('INVALID_REQUEST', { reason: 'ai-notes-full' });
       return { outcome: result.outcome, version: result.version, save: result.save };
     },
-    async checkAiNotesWrite({ id, principal }) {
+    async checkAiNotesWrite({ traceId, id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
+      await requireOwnGrant(id, principal, traceId);
       const stored = await deps.store.readInvestigation(id, principal.id);
       if (stored === undefined) throw new AppError('NOT_FOUND');
       const readOnly = readOnlyStatusOf(stored.investigation.status);
@@ -415,14 +418,16 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       const state = sourceStateOf(deps.mapping, stored.investigation);
       if (state !== 'available') throw sourceChangedError(state);
     },
-    async readAiNotes({ id, principal }) {
+    async readAiNotes({ traceId, id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
+      await requireOwnGrant(id, principal, traceId);
       const result = await deps.store.readAiNotes(id, principal.id);
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       return { entries: result.entries, version: result.version, save: result.save };
     },
-    async rename({ id, principal, expectedVersion, title }) {
+    async rename({ traceId, id, principal, expectedVersion, title }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
+      await requireOwnGrant(id, principal, traceId);
       const stored = await deps.store.readInvestigation(id, principal.id);
       if (stored === undefined) throw new AppError('NOT_FOUND');
       const frozen = readOnlyStatusOf(stored.investigation.status);
@@ -437,6 +442,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     },
     async changeStatus({ traceId, id, principal, expectedVersion, status }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
+      await requireOwnGrant(id, principal, traceId);
       const event = { actorId: principal.id, actorRole: principal.role, action: auditActionOf(status), traceId };
       let result;
       try {
@@ -468,6 +474,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     },
     async delete({ traceId, id, principal, expectedVersion }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
+      await requireOwnGrant(id, principal, traceId);
       const result = await deps.store.deleteInvestigation({
         investigationId: id,
         ownerId: principal.id,
@@ -481,6 +488,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     },
     async restore({ traceId, id, principal, expectedVersion }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
+      await requireOwnGrant(id, principal, traceId);
       const result = await deps.store.restoreInvestigation({
         investigationId: id,
         ownerId: principal.id,

@@ -2,6 +2,7 @@ import { edgeRefSegmentOf, meResponseSchema, pathSegmentOf, readyResponseSchema,
 import { describe, expect, it, vi } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
 import { useInstallations, type Installation, type Sent, type Session } from '../testing/installation.js';
+import { initialDraftDocuments } from '../investigations/draft.js';
 
 const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 
@@ -86,7 +87,24 @@ const INVESTIGATION_CASES: readonly InvestigationCase[] = [
   { label: 'POST /v1/investigations/:id/exports', send: (id, key) => post(`/v1/investigations/${id}/exports`, { kind: 'view', format: 'json', entities: [{ sourceId: KNOWN, ...WIDGET }] }, key) },
 ];
 
-const OWN_WORK = 'the person’s own saved work: it reads the store and no source; the check of access on reopen is a later feature';
+const OWN_WORK = 'the person’s own stored work of an assistant, an agent, a screening, a checked list or a file: what is shown of it after a grant is lost is a later feature';
+const VIEW = '01a27c1e-0000-7000-8000-000000000001';
+const DRAFT = { notes: null, ...initialDraftDocuments({ entityType: 'widget', stableId: 'W-1' }) };
+
+/** Each route that answers or changes a saved investigation or a view of one. */
+const SAVED_WORK: readonly InvestigationCase[] = [
+  { label: 'PUT /v1/investigations/:id', send: (id) => ({ method: 'PUT', url: `/v1/investigations/${id}`, payload: { title: 'Another title', expectedVersion: 1 } }) },
+  { label: 'DELETE /v1/investigations/:id', send: (id) => ({ method: 'DELETE', url: `/v1/investigations/${id}`, headers: { 'if-match': '"1"' } }) },
+  { label: 'PUT /v1/investigations/:id/draft', send: (id) => ({ method: 'PUT', url: `/v1/investigations/${id}/draft`, headers: { 'if-match': '"1"' }, payload: DRAFT }) },
+  { label: 'POST /v1/investigations/:id/status', send: (id) => post(`/v1/investigations/${id}/status`, { status: 'closed', expectedVersion: 1 }) },
+  { label: 'POST /v1/investigations/:id/restore', send: (id) => post(`/v1/investigations/${id}/restore`, { expectedVersion: 1 }) },
+  { label: 'GET /v1/investigations/:id/views', send: (id) => ({ method: 'GET', url: `/v1/investigations/${id}/views` }) },
+  { label: 'POST /v1/investigations/:id/views', send: (id) => post(`/v1/investigations/${id}/views`, { name: 'A view', notes: null }, { 'if-match': '"1"' }) },
+  { label: 'PUT /v1/investigations/:id/views/:viewId', send: (id) => ({ method: 'PUT', url: `/v1/investigations/${id}/views/${VIEW}`, headers: { 'if-match': '"1"' }, payload: { name: 'Another view' } }) },
+  { label: 'POST /v1/investigations/:id/views/:viewId/delete', send: (id) => post(`/v1/investigations/${id}/views/${VIEW}/delete`, {}, { 'if-match': '"1"' }) },
+  { label: 'POST /v1/investigations/:id/views/:viewId/restore', send: (id) => ({ method: 'POST', url: `/v1/investigations/${id}/views/${VIEW}/restore`, headers: { 'if-match': '"1"' } }) },
+  { label: 'GET /v1/investigations/:id/draft/ai-notes', send: (id) => ({ method: 'GET', url: `/v1/investigations/${id}/draft/ai-notes?mask=true` }) },
+];
 const REACHES_SOURCE = 'reaches the source through the check of the host (`access.require` or the `sourceReadable` of the extension mount); no case here, so it is not proved end to end';
 
 /** Routes that have a case of their own in the saved-investigation test below. */
@@ -128,18 +146,7 @@ const NAMES_NO_SOURCE: Readonly<Record<string, string>> = {
   'GET /v1/evidence-packs/status': 'whether evidence packs are on',
   'GET /v1/assistant/threads': 'the person’s own list',
   'GET /v1/exports/:id/download': 'an export the person made while they held the grant: refused as `access-changed`, proved in the saved-investigation case below',
-  'PUT /v1/investigations/:id': OWN_WORK,
-  'DELETE /v1/investigations/:id': OWN_WORK,
-  'PUT /v1/investigations/:id/draft': OWN_WORK,
-  'POST /v1/investigations/:id/status': OWN_WORK,
-  'POST /v1/investigations/:id/restore': OWN_WORK,
-  'GET /v1/investigations/:id/views': OWN_WORK,
-  'POST /v1/investigations/:id/views': OWN_WORK,
-  'PUT /v1/investigations/:id/views/:viewId': OWN_WORK,
-  'POST /v1/investigations/:id/views/:viewId/delete': OWN_WORK,
-  'POST /v1/investigations/:id/views/:viewId/restore': OWN_WORK,
   'GET /v1/investigations/:id/checked-list': OWN_WORK,
-  'GET /v1/investigations/:id/draft/ai-notes': OWN_WORK,
   'GET /v1/investigations/:id/evidence-packs': OWN_WORK,
   'GET /v1/investigations/:id/screenings/:screeningId': OWN_WORK,
   'GET /v1/assistant/investigations/:id/thread': OWN_WORK,
@@ -176,7 +183,7 @@ describe('a source with no grant', () => {
     const { installation } = await setUp();
     const principal = registeredRoutesOf(installation.app).filter((route) => route.permission === 'principal' && route.method !== 'HEAD');
     const labels = principal.map((route) => `${route.method} ${route.url}`);
-    const cases = [...PATHS, ...DESCRIPTIONS, ...LISTS, ...INVESTIGATION_CASES].map((each) => each.label);
+    const cases = [...PATHS, ...DESCRIPTIONS, ...LISTS, ...INVESTIGATION_CASES, ...SAVED_WORK].map((each) => each.label);
     const named = new Set([...cases, ...Object.keys(NAMES_NO_SOURCE), ...Object.keys(NOT_RUN_HERE), ...Object.keys(RUN_BELOW)]);
     expect([...named].length).toBe(cases.length + Object.keys(NAMES_NO_SOURCE).length + Object.keys(NOT_RUN_HERE).length + Object.keys(RUN_BELOW).length);
     const stray = labels.filter((label) => !named.has(label));
@@ -333,6 +340,15 @@ describe('a saved investigation of a source with no grant', () => {
     expect(installation.executor.calls.length).toBe(reads);
 
     expect(await deniedEvents(installation, person)).toContainEqual(JSON.stringify(['investigation.open', 'denied', KNOWN]));
+    const stored = async (): Promise<string> => JSON.stringify([await installation.sql('SELECT * FROM investigations ORDER BY id'), await installation.sql('SELECT * FROM saved_views ORDER BY id')]);
+    const before = await stored();
+    for (const { label, send } of SAVED_WORK) {
+      const ungranted = plain(await installation.call(person, send(id, newKey())));
+      const missing = plain(await installation.call(person, send(NO_SUCH, newKey())));
+      expect({ label, ...ungranted }).toEqual({ label, ...missing });
+      expect({ label, status: ungranted.status }).toEqual({ label, status: 404 });
+    }
+    expect(await stored()).toBe(before);
 
     await grant();
     expect(await listed()).toBe(1);
