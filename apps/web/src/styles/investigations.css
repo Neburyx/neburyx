@@ -149,6 +149,15 @@
   width: 7%;
 }
 
+/* with no counts column, its share goes to the owner and to the row's link, which the frames draw on one line */
+.investigations-table-oversight .investigations-col-owner {
+  width: 18%;
+}
+
+.investigations-table-oversight .investigations-col-actions {
+  width: 14%;
+}
+
 .investigations-view-col-name {
   width: 20%;
 }

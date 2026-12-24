@@ -99,7 +99,7 @@ describe('the oversight list: who has it', () => {
 });
 
 describe('the oversight list: what it shows', () => {
-  it('marks itself, names each owner, shows no count, and offers only an open on each row', async () => {
+  it('marks itself, names each owner, has no counts column, and offers only an open on each row', async () => {
     const route = oversight(everyone(3));
     const { client } = administrator(rowsOf(2), route);
     const { router } = renderApp('/investigations', client);
@@ -116,13 +116,18 @@ describe('the oversight list: what it shows', () => {
     expect(screen.queryByRole('button', { name: /Actions for/ })).toBeNull();
     for (const [index, row] of bodyRows().entries()) {
       expect(row.textContent).toContain(index === 0 ? 'Avery Quinn' : 'Maya Chen');
-      expect(row.textContent).toContain('Counts not available');
-      expect(row.textContent).not.toContain('0 / 0');
+      expect(row.querySelectorAll('td')).toHaveLength(6);
+      expect(row.textContent).not.toContain('Counts not available');
       expect(within(row).queryByRole('link', { name: `Theirs ${index + 1}` })).toBeNull();
     }
     expect(screen.getByRole('link', { name: /^Open ?: Theirs 1$/ }).getAttribute('href')).toBe('/explore/0192f000-0000-7000-8000-000000000001');
     expect(screen.getByRole('link', { name: /^Open read-only ?: Theirs 2$/ }).getAttribute('href')).toBe('/explore/oversight/0192f000-0000-7000-8000-000000000002');
     expect(screen.getAllByRole('link', { name: /^Open read-only/ })).toHaveLength(2);
+    const headers = (): (string | null)[] => screen.getAllByRole('columnheader').map((header) => header.textContent);
+    expect(headers()).toEqual(['Title and referral', 'Starting entity', 'Source', 'Last edited (UTC)', 'Owner', 'Actions']);
+    await userEvent.click(chip());
+    await screen.findByRole('link', { name: 'Case 1' });
+    expect(headers()).toContain('Entities / relationships (loaded)');
   });
 
   it('reads the labels of the rows as the reader\'s own masked reads, and none for a row with no entity to show or a source that is gone', async () => {

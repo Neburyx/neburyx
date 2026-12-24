@@ -57,9 +57,12 @@ export function InvestigationsTable({ items, profiles, labels, busy, owned, focu
     onFocusTaken();
   }, [focusId, onFocusTaken]);
 
+  // nothing is counted for the oversight list, so it has no column for counts
+  const oversight = items.some(isOversightRow);
+
   return (
     <div className="investigations-table-wrap">
-      <table ref={table} className={owned ? 'investigations-table investigations-table-owned' : 'investigations-table'} aria-busy={busy ? true : undefined}>
+      <table ref={table} className={['investigations-table', owned ? 'investigations-table-owned' : '', oversight ? 'investigations-table-oversight' : ''].filter(Boolean).join(' ')} aria-busy={busy ? true : undefined}>
         <caption ref={caption} tabIndex={-1} className="visually-hidden">
           {TABLE_CAPTION}
         </caption>
@@ -69,7 +72,7 @@ export function InvestigationsTable({ items, profiles, labels, busy, owned, focu
           <col className="investigations-col-source" />
           <col className="investigations-col-edited" />
           {owned ? <col className="investigations-col-owner" /> : null}
-          <col className="investigations-col-counts" />
+          {oversight ? null : <col className="investigations-col-counts" />}
           <col className="investigations-col-actions" />
         </colgroup>
         <thead>
@@ -79,10 +82,12 @@ export function InvestigationsTable({ items, profiles, labels, busy, owned, focu
             <th scope="col">{COLUMN_SOURCE}</th>
             <th scope="col">{COLUMN_EDITED}</th>
             {owned ? <th scope="col">{COLUMN_OWNER}</th> : null}
-            <th scope="col">
-              {COLUMN_COUNTS}
-              <span className="visually-hidden">{COLUMN_COUNTS_LOADED}</span>
-            </th>
+            {oversight ? null : (
+              <th scope="col">
+                {COLUMN_COUNTS}
+                <span className="visually-hidden">{COLUMN_COUNTS_LOADED}</span>
+              </th>
+            )}
             <th scope="col">
               <span className="visually-hidden">{COLUMN_ACTIONS}</span>
             </th>
@@ -119,15 +124,17 @@ export function InvestigationsTable({ items, profiles, labels, busy, owned, focu
                   <time dateTime={item.lastEditedAt}>{utcDateTime(item.lastEditedAt)}</time>
                 </td>
                 {owned ? <td>{item.owner?.name}</td> : null}
-                <td>
-                  {isOversightRow(item) || item.nodeCount === null || item.edgeCount === null ? (
-                    <span className="visually-hidden">{COUNTS_NOT_AVAILABLE}</span>
-                  ) : (
-                    <span>
-                      {item.nodeCount} / {item.edgeCount}
-                    </span>
-                  )}
-                </td>
+                {isOversightRow(item) ? null : (
+                  <td>
+                    {item.nodeCount === null || item.edgeCount === null ? (
+                      <span className="visually-hidden">{COUNTS_NOT_AVAILABLE}</span>
+                    ) : (
+                      <span>
+                        {item.nodeCount} / {item.edgeCount}
+                      </span>
+                    )}
+                  </td>
+                )}
                 <td className="investigations-actions">
                   {isOversightRow(item) ? (
                     <Link to={item.access === 'oversight' ? oversightPathOf(item.id) : `${EXPLORE_PATH}/${item.id}`} state={item.access === 'oversight' && item.sourceState !== 'removed' ? oversightRowState(item) : undefined} data-investigation-link={item.id}>
