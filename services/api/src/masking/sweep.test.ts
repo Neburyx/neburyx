@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { MASK_FLOOR_HEADER } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import type { InjectOptions, LightMyRequestResponse } from 'fastify';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -259,17 +260,20 @@ describe('the sweep can fail', () => {
   });
 
   it('sees the request hook missing even though the gate still masks', async () => {
-    // a check of a definition reads nothing from the source, so what it says of a condition on a masked property is the hook's doing alone
-    const statusOf = async (app: PolicyProvider): Promise<string> => {
-      const rig = await startExportRig({ policy: app, gatePolicy: maskingPolicy(), gadgetMapping: { filterable: ['region'], pii: [{ property: 'region', class: 'text' }] } });
+    // a check of a definition reads nothing from the source and takes its mask from the request and from the person's decision. The policy here masks in its first answer about the person alone: with the hook
+    // that answer is the hook's, so what the route says of a condition on a masked property is the hook's doing, and the answer carries the header only the hook sets
+    const checkedBy = async (first: boolean): Promise<{ readonly status: string; readonly floor: unknown }> => {
+      let asked = 0;
+      const policy: PolicyProvider = { ...maskingPolicy(() => false), decidePerson: maskingPolicy(() => (asked += 1) === 1 && first).decidePerson };
+      const rig = await startExportRig({ policy, gatePolicy: maskingPolicy(), gadgetMapping: { filterable: ['region'], pii: [{ property: 'region', class: 'text' }] } });
       const condition = { op: 'eq', on: 'neighbor', property: 'region', value: { kind: 'text', value: 'a' } };
       const definition = { anchorType: 'widget', steps: [{ relationshipTypes: ['MADE_FROM'], direction: 'out', arrivesAt: 'gadget', conditions: [condition] }] };
       const response = await rig.app.inject({ method: 'POST', url: '/v1/patterns/validate', payload: { sourceId: 'demo', definition } });
       await rig.stop();
-      return (response.json() as { readonly status: string }).status;
+      return { status: (response.json() as { readonly status: string }).status, floor: response.headers[MASK_FLOOR_HEADER] };
     };
-    expect(await statusOf(maskingPolicy())).toBe('invalid');
-    expect(await statusOf({ ...maskingPolicy(), decidePerson: maskingPolicy(() => false).decidePerson })).toBe('ok');
+    expect(await checkedBy(true)).toEqual({ status: 'invalid', floor: 'policy' });
+    expect(await checkedBy(false)).toEqual({ status: 'ok', floor: undefined });
   });
 });
 

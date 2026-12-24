@@ -300,7 +300,7 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
       if (result.outcome === 'name-taken') throw new AppError('CONFLICT', { reason: 'pattern-name-taken' });
-      return shownPattern(deps.references, masked ? withoutPersonalValues(result.row, view.source) : result.row);
+      return shownPattern(deps.references, masked ? withoutPersonalValues(result.row, source) : result.row);
     },
     async delete({ traceId, principal, id, expectedVersion }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
@@ -334,6 +334,7 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       if (row === undefined) throw new AppError('NOT_FOUND');
       const { view } = await deps.access.requireView({ traceId, principal, sourceId: row.sourceId, auditAction: PATTERN_COPY_AUDIT_ACTION });
       if (isWithheld(row, view)) throw new AppError('NOT_FOUND');
+      const { source } = view;
       // the original is judged again as it is copied: it may have changed since it was read
       let withheld = false;
       // the property is that of the row the store judged under its lock
@@ -351,7 +352,7 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
       if (result.outcome === 'refused') throw personalRefusal(held ?? {});
       if (result.outcome === 'limit') throw new AppError('INVALID_REQUEST', { reason: 'pattern-limit' });
       if (result.outcome === 'name-taken') throw new AppError('CONFLICT', { reason: 'pattern-name-taken' });
-      return shownPattern(deps.references, masked ? withoutPersonalValues(result.row, view.source) : result.row);
+      return shownPattern(deps.references, masked ? withoutPersonalValues(result.row, source) : result.row);
     },
     async save({ traceId, principal, request }) {
       const { view } = await deps.access.requireView({ traceId, principal, sourceId: request.sourceId, auditAction: PATTERN_SAVE_AUDIT_ACTION });
