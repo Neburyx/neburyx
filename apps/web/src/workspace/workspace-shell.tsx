@@ -18,7 +18,7 @@ import { KEY_SCOPE_ATTRIBUTE, useKeyHandler } from './key-binding-handler.js';
 import { StartingEntityHint } from './starting-hint.js';
 import { NavigationRail } from './navigation-rail.js';
 import { StatusBanner } from '../banner/status-banner.js';
-import { OversightBanner } from './oversight-banner.js';
+import { OversightAnnouncer, OversightBanner } from './oversight-banner.js';
 import { NoticeStrip } from './notice-strip.js';
 import { useWorkspaceMark } from './workspace-presence.js';
 import { SelectionBar } from './selection-bar.js';
@@ -36,6 +36,7 @@ export function WorkspaceShell({ canvasView, notice, status, busy = false }: { r
         <NoticeStrip extra={notice} />
         <OversightBanner />
         <StatusBanner />
+        <OversightAnnouncer />
         {status === undefined ? null : <div className="status-strip">{status}</div>}
         <div className="workspace-stage">
           <div className="canvas-column">

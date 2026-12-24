@@ -6,6 +6,7 @@ import { useStoreSelector } from '../state/store.js';
 import { useAgentRunContext, useRunSession, useRunSessionState } from './agent-context.js';
 import { SAVE_COPY } from './checked-list-copy.js';
 import { AGENT_COPY } from './copy.js';
+import { OversightLocked, useOversightShown } from '../workspace/oversight-lock.js';
 import { SearchMark } from './search-mark.js';
 import { ENDED_STATES, type RunSessionState } from './run-session.js';
 
@@ -64,7 +65,16 @@ export function LookForMeControl() {
   const showingSaved = useStoreSelector(saved?.view ?? NOT_SHOWING, (showing) => showing);
   const readOnly = useStoreSelector(state?.investigation ?? NO_INVESTIGATION, (investigation) => investigation?.record?.readOnly === true);
   const reasonId = useId();
+  const oversight = useOversightShown();
   if ((availability !== 'available' && availability !== 'locked') || state === undefined) return null;
+  if (oversight) {
+    return (
+      <OversightLocked className="header-ai header-ai-unavailable header-agent">
+        <SearchMark className="header-ai-icon" />
+        {AGENT_COPY.title}
+      </OversightLocked>
+    );
+  }
   const greyedBy = availability === 'locked' ? ROLE_REASON : readOnly ? SAVE_COPY.closedTip : undefined;
   if (greyedBy !== undefined) {
     return (

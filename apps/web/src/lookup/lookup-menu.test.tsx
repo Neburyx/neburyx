@@ -82,6 +82,33 @@ describe('Look up outside… in the menus', () => {
     expect(store.dialog.getState()).toBeUndefined();
   });
 
+  it.each([
+    ['a destination takes the element', configured({ ...REGISTRY, entityTypes: [TYPE] })],
+    ['the destinations were never read', 'unread' as const],
+  ])('is greyed over another person\'s investigation, with its own tag and reason, and asks for nothing, when %s', async (_name, response) => {
+    const store = createLookupStore();
+    const registry = withBuiltIns();
+    const client = response === 'unread' ? fakeClient() : takes(response);
+    registerLookupMenu(registry, store, client, accessOf());
+    if (response !== 'unread') await store.loadDestinations(client, SOURCE);
+    const reads = [vi.spyOn(client, 'lookupDestinations'), vi.spyOn(client, 'lookupPrepare')];
+    const state = shownState('open');
+    const { record } = state.investigation.getState();
+    if (record === null) throw new Error('nothing is shown');
+    state.describeInvestigation({ ...record, readOnly: true, viewOnly: true, oversight: true });
+    const subject = state.visibleGraph().nodes[0]?.ref;
+    if (subject === undefined) throw new Error('the investigation shows no entity');
+    show(state, {}, registry);
+    act(() => state.presentation.setOpenMenu({ kind: 'node', key: elementKey(subject), x: 40, y: 40, leaveOut: [] }));
+    const row = screen.getByRole('menuitem', { name: /Look up outside…/ });
+    expect(row.getAttribute('aria-disabled')).toBe('true');
+    expect(row.textContent).toContain('not in oversight');
+    expect(row.textContent).toContain('You can explore, but cannot look up outside.');
+    await userEvent.setup().click(row);
+    for (const read of reads) expect(read).not.toHaveBeenCalled();
+    expect(store.dialog.getState()).toBeUndefined();
+  });
+
   it('greys an open menu when the person stops being allowed to look up', async () => {
     const access = accessOf();
     await open(configured({ ...REGISTRY, entityTypes: [TYPE] }), 'inspector', access);

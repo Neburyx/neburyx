@@ -63,6 +63,7 @@
     { "name": "Explore with the delete view dialog open", "route": "explore/:investigationId" },
     { "name": "Explore with a closed investigation", "route": "explore/:investigationId" },
     { "name": "Explore without an investigation", "route": "explore" },
+    { "name": "An oversight address where nobody signs in", "route": "explore/oversight/:investigationId" },
     { "name": "Assistant with the empty thread", "route": "assistant/:investigationId" },
     { "name": "Assistant without an investigation", "route": "assistant" },
     { "name": "The deep-link page failed", "route": ":sourceId/entity/:entityType/:stableId" },

@@ -9,6 +9,7 @@ import { SavedFooter } from './checked-list-save.js';
 import { CheckedListItems } from './checked-list-view.js';
 import { AGENT_COPY } from './copy.js';
 import { savedListPresenceOf } from '../investigations/saved-list-presence.js';
+import { useOversightShown } from '../workspace/oversight-lock.js';
 
 type SavedListClient = Pick<ApiClient, 'getSavedCheckedList'>;
 
@@ -139,7 +140,9 @@ export function SavedListEntry({ binding }: { readonly binding: SavedListBinding
   const open = useStoreSelector(state?.presentation.view ?? NO_PRESENTATION, (view) => view.agentOpen);
   const showing = useStoreSelector(binding?.view ?? { getState: () => false, subscribe: () => () => undefined }, (held) => held);
   const gate = usePersonAiGateWhenProvided();
-  if (state === undefined || binding === undefined || !exists || gate !== undefined) return null;
+  const oversight = useOversightShown();
+  // a saved checked list is its person's own, and none is offered of another's investigation
+  if (state === undefined || binding === undefined || !exists || gate !== undefined || oversight) return null;
   const active = open && showing;
   return (
     <span className="header-ai-wrap">

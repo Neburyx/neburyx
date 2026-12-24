@@ -4,6 +4,7 @@ import { useBanner } from '../banner/banner-context.js';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { useViewOnlyWhenProvided } from '../shell/shell-data.js';
+import { useOversightShown } from '../workspace/oversight-lock.js';
 import { CsvActions, type Blocked } from './csv-actions.js';
 import type { ListedTable } from './table-csv.js';
 import { closeMessages, tableCsvStore, useTableCsv, useTableCsvLifecycle } from './use-table-csv.js';
@@ -15,11 +16,12 @@ const focusLost = (): boolean => document.activeElement === null || document.act
 export function TableCsvSection({ listed }: { readonly listed: ListedTable | undefined }) {
   const state = useClientState();
   const viewOnly = useViewOnlyWhenProvided();
+  const oversight = useOversightShown();
   const rows = listed === undefined ? 0 : listed.tab === 'entities' ? listed.entityRows.length : listed.relationshipRows.length;
   const investigationId = useStoreSelector(state.investigation, (held) => held.id);
   const allCollapsed = rows === 0 && listed?.allCollapsed === true;
-  const blocked: Blocked = { viewer: viewOnly, noRows: rows === 0 && !allCollapsed, allCollapsed, noInvestigation: investigationId === null };
-  const csv = useTableCsv(listed, { state, client: useApiClient(), banner: useBanner(), sourceName: listed?.sourceName ?? '', blocked: blocked.viewer || blocked.noRows || blocked.allCollapsed || blocked.noInvestigation });
+  const blocked: Blocked = { viewer: viewOnly, oversight, noRows: rows === 0 && !allCollapsed, allCollapsed, noInvestigation: investigationId === null };
+  const csv = useTableCsv(listed, { state, client: useApiClient(), banner: useBanner(), sourceName: listed?.sourceName ?? '', blocked: blocked.viewer || oversight || blocked.noRows || blocked.allCollapsed || blocked.noInvestigation });
   const exportRef = useRef<HTMLButtonElement>(null);
   const divider = useRef<HTMLHRElement>(null);
   const before = useRef(csv.csv.exporting.kind);

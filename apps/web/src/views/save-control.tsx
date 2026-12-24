@@ -4,6 +4,7 @@ import { isSourceChanged } from '../state/investigation-state.js';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { useViewOnlyWhenProvided } from '../shell/shell-data.js';
+import { OversightLocked, useOversightShown } from '../workspace/oversight-lock.js';
 import { SAVE_CONTROL } from './copy.js';
 import { SaveDialog } from './save-dialog.js';
 
@@ -15,9 +16,11 @@ export function SaveControl() {
   const shown = record !== null;
   const readOnly = record?.readOnly === true;
   const viewOnly = useViewOnlyWhenProvided();
+  const oversight = useOversightShown();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const reasonId = useId();
+  if (oversight) return <OversightLocked className="primary header-save">{SAVE_CONTROL}</OversightLocked>;
   if (!shown) {
     return viewOnly && sourceBound ? (
       <button type="button" className="primary header-save" disabled>

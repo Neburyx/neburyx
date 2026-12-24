@@ -23,16 +23,18 @@ export function registerLookupMenu(registry: MenuRegistry, store: LookupStore, c
     state: (context): MenuItemState => {
       const known = store.destinations.getState();
       const ref = refOf(context.key);
+      // another person's investigation: offered greyed, whatever is configured, and nothing is asked about it
+      if (context.state.investigation.getState().record?.oversight === true) return ref === undefined ? 'hidden' : 'disabled';
       if (known.status !== 'ready' || ref === undefined || known.sourceId !== context.state.investigation.getState().sourceId) return 'hidden';
       if (known.value.configured && destinationsFor(known, ref.sourceId, ref.entityType).length === 0) return 'hidden';
       return access.allowed.getState() && known.value.configured ? 'enabled' : 'disabled';
     },
     watches: derived(() => [store.destinations.getState(), access.allowed.getState()], [store.destinations, access.allowed]),
     onMenuOpen: (context) => {
-      const sourceId = context.state.investigation.getState().sourceId;
-      if (sourceId !== null) void store.revalidateDestinations(client, sourceId);
+      const { sourceId, record } = context.state.investigation.getState();
+      if (sourceId !== null && record?.oversight !== true) void store.revalidateDestinations(client, sourceId);
     },
-    disabledNote: () => (access.allowed.getState() ? { tag: LOOKUP_COPY.notSetUpTag, reason: LOOKUP_COPY.notSetUpReason } : { tag: LOOKUP_COPY.viewerTag, reason: LOOKUP_COPY.viewerReason }),
+    disabledNote: (context) => (context.state.investigation.getState().record?.oversight === true ? { tag: LOOKUP_COPY.oversightTag, reason: LOOKUP_COPY.oversightReason } : access.allowed.getState() ? { tag: LOOKUP_COPY.notSetUpTag, reason: LOOKUP_COPY.notSetUpReason } : { tag: LOOKUP_COPY.viewerTag, reason: LOOKUP_COPY.viewerReason }),
     run: (context) => {
       const ref = refOf(context.key);
       const { id: investigationId, sourceId } = context.state.investigation.getState();

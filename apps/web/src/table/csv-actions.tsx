@@ -20,6 +20,8 @@ export type ExportState =
 /** Why the actions cannot be used: a Viewer may copy but not export; with no listed row, or with every group collapsed, there is nothing to carry. With both, the Viewer's reason is read. With no investigation yet there is nothing to export from, and Export is unusable without a reason, as the view's Export is. */
 export interface Blocked {
   readonly viewer: boolean;
+  /** Another person's investigation is shown, of which nothing is exported. */
+  readonly oversight?: boolean;
   readonly noRows: boolean;
   /** The table is grouped and every group is collapsed: rows are listed, none is carried. */
   readonly allCollapsed: boolean;
@@ -120,7 +122,8 @@ export function CsvActions(props: CsvActionsProps) {
   const reasonId = useId();
   const { copy, exporting, blocked } = props;
   const nothingCarried = blocked.noRows || blocked.allCollapsed;
-  const reason = blocked.viewer ? CSV_WORDS.viewer : blocked.noRows ? CSV_WORDS.noRows : blocked.allCollapsed ? CSV_WORDS.allCollapsed : undefined;
+  const notTheirs = blocked.viewer || blocked.oversight === true;
+  const reason = blocked.oversight === true ? CSV_WORDS.oversight : blocked.viewer ? CSV_WORDS.viewer : blocked.noRows ? CSV_WORDS.noRows : blocked.allCollapsed ? CSV_WORDS.allCollapsed : undefined;
   return (
     <div className="table-csv-actions">
       {/* one button through the confirmation too, so the focus it holds stays when the copy is confirmed and when it goes back; an action that cannot be used stays in the Tab order and reads its reason, so it is marked rather than disabled (T8s, rule 3) */}
@@ -146,9 +149,9 @@ export function CsvActions(props: CsvActionsProps) {
         ref={props.exportRef}
         className="table-csv-action"
         data-busy={exporting.kind === 'exporting' ? '' : undefined}
-        aria-disabled={exporting.kind === 'exporting' || blocked.viewer || nothingCarried || blocked.noInvestigation ? true : undefined}
+        aria-disabled={exporting.kind === 'exporting' || notTheirs || nothingCarried || blocked.noInvestigation ? true : undefined}
         aria-describedby={reason === undefined || exporting.kind === 'exporting' ? undefined : reasonId}
-        onClick={exporting.kind === 'exporting' || blocked.viewer || nothingCarried || blocked.noInvestigation ? undefined : props.onExport}
+        onClick={exporting.kind === 'exporting' || notTheirs || nothingCarried || blocked.noInvestigation ? undefined : props.onExport}
       >
         {exporting.kind === 'exporting' ? <span className="table-csv-spinner" aria-hidden="true" /> : <span className="icon icon-download" aria-hidden="true" />}
         {exporting.kind === 'exporting' ? exportingText(exporting.rows) : CSV_WORDS.export}

@@ -117,6 +117,19 @@ describe('the copy and export actions', () => {
     expect(calls.copy).toHaveBeenCalledOnce();
   });
 
+  it('keeps the export in the Tab order in oversight, reading why, and leaves the copy usable', () => {
+    const calls = draw(IDLE, IDLE, { viewer: false, oversight: true, noRows: false, allCollapsed: false, noInvestigation: false });
+    const action = screen.getByRole('button', { name: 'Export table (CSV)' });
+    expect(action.getAttribute('aria-disabled')).toBe('true');
+    expect(action.hasAttribute('disabled')).toBe(false);
+    expect(reasonOf(action)).toContain('Not available in oversight.');
+    expect(reasonOf(action)).toContain('You can explore, but cannot save, export or use AI features.');
+    fireEvent.click(action);
+    expect(calls.export).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy table as CSV' }));
+    expect(calls.copy).toHaveBeenCalledOnce();
+  });
+
   it('marks both actions unusable with no listed row, each reading why', () => {
     const calls = draw(IDLE, IDLE, { viewer: false, noRows: true, allCollapsed: false, noInvestigation: false });
     for (const name of ['Copy table as CSV', 'Export table (CSV)']) {

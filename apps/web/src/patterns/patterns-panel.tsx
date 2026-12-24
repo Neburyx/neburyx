@@ -6,6 +6,7 @@ import { heavyDecisionOfRun } from '../api/heavy-estimate.js';
 import { useRequest } from '../api/use-request.js';
 import { useProfile, useProfileReload, useProfileState } from '../canvas/profile-context.js';
 import { useContextEpoch } from '../search/use-context-epoch.js';
+import { OversightLocked, useOversightShown } from '../workspace/oversight-lock.js';
 import { answeredData, usePatternRoleWhenProvided, useReloadMeWhenProvided, useShellData } from '../shell/shell-data.js';
 import { Link } from 'react-router';
 import { PATTERNS_PATH } from '../shell/navigation.js';
@@ -44,7 +45,7 @@ import { INITIAL, reduce, type Action, type BuilderState } from './builder/model
 import { PatternEditor, type EditingView, type ProfileView } from './builder/pattern-editor.js';
 import { RunFlow, type RunHeader } from './run/run-flow.js';
 import { SAVED_COPY, UNAVAILABLE_TEXT, isRoleRefusal, refusalText } from './saved/saved-copy.js';
-import { ViewerSaveOff } from './saved/viewer-save-off.js';
+import { OversightSaveOff, ViewerSaveOff } from './saved/viewer-save-off.js';
 import { SavedPresetRun } from './saved/saved-run-area.js';
 import { createSavedRunStore } from './saved/saved-run-store.js';
 import { isReadable, kindLineOf, type ReadablePattern } from './saved/saved-model.js';
@@ -145,7 +146,10 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
   const saved = useSavedPatterns(client, sourceId);
   const rows = useRowActions(client, saved.reload, setNotice);
-  const role = usePatternRoleWhenProvided();
+  const oversight = useOversightShown();
+  // in oversight nothing is saved, so the saved patterns are offered to run and no more
+  const held = usePatternRoleWhenProvided();
+  const role = oversight ? 'unknown' : held;
   const reloadMe = useReloadMeWhenProvided();
   const presetStore = useMemo(() => createSavedRunStore(client, sourceId, mask), [client, sourceId, mask]);
   useEffect(() => () => presetStore.dispose(), [presetStore]);
@@ -676,6 +680,7 @@ function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId,
   const [added, setAdded] = useState<{ readonly result: TemplateRunOk; readonly outcome: AddedOutcome } | undefined>(undefined);
   const expansions = useExpandStoreWhenProvided();
   const role = usePatternRoleWhenProvided();
+  const oversight = useOversightShown();
   const [saving, setSaving] = useState<Readonly<Record<string, unknown>> | undefined>(undefined);
   useEffect(() => setSaving(undefined), [sourceId, mask]);
   const startField = useRef<HTMLSelectElement>(null);
@@ -817,7 +822,7 @@ function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId,
           </button>
         )}
         {timeout === undefined ? null : <span className="search-panel-note">{timeoutLabel(timeout)}</span>}
-        {role !== 'writer' ? null : (
+        {oversight ? <OversightLocked className="link">{PATTERNS_COPY.savePattern}</OversightLocked> : role !== 'writer' ? null : (
           <button type="button" className="link" ref={saveButton} onClick={save}>
             {PATTERNS_COPY.savePattern}
           </button>
@@ -905,7 +910,7 @@ function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId,
           sharedHeading={result.links !== undefined ? PATTERNS_COPY.reachedHeading : `Shared ${typeName(preset.bind.attribute).toLowerCase() || 'attribute'}`}
         />
       )}
-      {role !== 'viewer' || result === undefined ? null : <ViewerSaveOff />}
+      {result === undefined ? null : oversight ? <OversightSaveOff /> : role === 'viewer' ? <ViewerSaveOff /> : null}
     </>
   );
 }

@@ -265,6 +265,15 @@ async function openOnce(client: ApiClient, state: ClientState, id: string, conte
   return showRead(client, state, read.value, context, signal);
 }
 
+/** No AI panel left open over one's own work stays open over another person's. */
+function closeAiPanels(state: ClientState): void {
+  state.presentation.setAskOpen(false);
+  state.presentation.setAssistantOpen(false);
+  state.presentation.setSummaryOpen(false);
+  state.presentation.setAgentOpen(false);
+  state.presentation.closeScreening();
+}
+
 /**
  * Another person's investigation, for an Administrator: read from the oversight route on every showing, which records it. Nothing the session holds under its ID is shown again, and nothing of it is
  * written. Where the access changed while it was read it is read once more, as an open by ID is.
@@ -275,6 +284,7 @@ export async function openOversight(client: ApiClient, state: ClientState, id: s
     state.forget(id);
     if (!(await draftSyncOf(state, client).settle(signal))) return { kind: 'held' };
     if (signal?.aborted === true) return { kind: 'failed', failure: { code: 'ABORTED' } };
+    closeAiPanels(state);
     const answer = await client.readOversight(id, signal);
     if (!answer.ok) return { kind: 'failed', failure: answer.failure };
     const { investigation, layout, queryContext, unmapped, mappingChange, access, reusable } = answer.value;

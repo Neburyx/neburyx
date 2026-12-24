@@ -107,3 +107,8 @@ button.primary.confirm-danger:not(:disabled) {
   font-size: var(--font-size-small);
   resize: vertical;
 }
+
+.investigation-menu-button[aria-disabled='true'] {
+  cursor: default;
+  opacity: var(--header-control-dimmed-opacity);
+}

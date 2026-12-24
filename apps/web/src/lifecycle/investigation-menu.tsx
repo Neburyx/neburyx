@@ -14,6 +14,7 @@ import { DeleteInvestigationDialog } from './delete-dialog.js';
 import { INVESTIGATIONS_PATH } from '../shell/navigation.js';
 import { MENU_BUTTON_LABEL, MENU_LABEL, investigationDeleted } from './copy.js';
 import { refreshRecord } from './refresh-record.js';
+import { OversightLocked, useOversightShown } from '../workspace/oversight-lock.js';
 import { lifecycleActionsOf } from './menu-items.js';
 import { RenameDialog } from './rename-dialog.js';
 import { changeStatus, statusChangeBusy } from './status-flow.js';
@@ -28,6 +29,7 @@ export function InvestigationMenu({ client }: { readonly client: ApiClient }) {
   const sourceChanged = useStoreSelector(state.investigation, (held) => isSourceChanged(held.record?.sourceState));
   const busy = useStoreSelector(statusChangeBusy(state), (value) => value);
   const viewOnly = useViewOnlyWhenProvided();
+  const oversight = useOversightShown();
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -43,6 +45,15 @@ export function InvestigationMenu({ client }: { readonly client: ApiClient }) {
   const summaryAvailable = useAiAvailabilityWhenProvided('summary') === 'available';
   const notesHandler = useStoreSelector(useAiActions().view, (handlers) => handlers.get('notes'));
   if (status === undefined) return null;
+  if (oversight) {
+    return (
+      <div className="investigation-menu">
+        <OversightLocked className="investigation-menu-button" label={MENU_BUTTON_LABEL}>
+          <span aria-hidden="true">···</span>
+        </OversightLocked>
+      </div>
+    );
+  }
   const notesItem: ActionMenuItem | undefined =
     summaryAvailable && notesHandler !== undefined
       ? {

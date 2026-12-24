@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { OversightLocked } from '../../workspace/oversight-lock.js';
 import { RUN_COPY } from '../run/run-copy.js';
 import { SAVED_COPY } from './saved-copy.js';
 
@@ -16,5 +17,14 @@ export function ViewerSaveOff() {
         {SAVED_COPY.viewerOnly}
       </p>
     </>
+  );
+}
+
+/** The same control over another person's investigation, where nothing is saved. */
+export function OversightSaveOff() {
+  return (
+    <div className="run-save">
+      <OversightLocked className="secondary">{RUN_COPY.save}</OversightLocked>
+    </div>
   );
 }

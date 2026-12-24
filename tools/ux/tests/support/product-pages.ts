@@ -515,6 +515,10 @@ export const REACH: Readonly<Record<string, (page: Page) => Promise<void>>> = {
     await page.goto('/explore');
     await expect(page.locator('main, [role="application"]').first()).toBeVisible();
   },
+  'An oversight address where nobody signs in': async (page) => {
+    await page.goto('/explore/oversight/0192f000-0000-7000-8000-000000000001');
+    await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  },
   'Assistant with the empty thread': async (page) => {
     await page.route((url) => url.pathname === '/v1/ai/status', (route) => route.fulfill({ json: { ask: { available: true }, summary: { available: true }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' } } }));
     await page.route((url) => /^\/v1\/assistant\/investigations\/[^/]+\/thread$/.test(url.pathname), (route) => route.fulfill({ json: { turns: [], earlierTurns: 0, previousThreadClearedAt: null } }));

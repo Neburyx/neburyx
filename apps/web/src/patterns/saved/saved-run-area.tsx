@@ -16,7 +16,8 @@ import { PatternResult } from '../pattern-result.js';
 import { RunFailure } from '../run-failure.js';
 import { StartEntityField } from '../start-entity.js';
 import { SAVED_COPY } from './saved-copy.js';
-import { ViewerSaveOff } from './viewer-save-off.js';
+import { useOversightShown } from '../../workspace/oversight-lock.js';
+import { OversightSaveOff, ViewerSaveOff } from './viewer-save-off.js';
 import { labelOf } from '../form-model.js';
 import { definitionStartType, type ReadablePattern } from './saved-model.js';
 import type { SavedAsk, SavedHeavy, SavedRunStore, SavedRunView } from './saved-run-store.js';
@@ -60,6 +61,7 @@ const heavyParts = (heavy: SavedHeavy): { readonly headline: string; readonly li
 export function SavedPresetRun({ client, sourceId, sourceName, mask, store, target, presets, profile, timeoutMs, onBack, onStale, onRan }: Props) {
   const view: SavedRunView = useStoreSelector(store, (current) => current);
   const role = usePatternRoleWhenProvided();
+  const oversight = useOversightShown();
   const startType = startTypeOf(target, presets);
   const start = useStartEntity(startType);
   const asks = target.askForStartingEntity;
@@ -165,7 +167,7 @@ export function SavedPresetRun({ client, sourceId, sourceName, mask, store, targ
           {...(added === undefined ? {} : { added })}
         />
       )}
-      {role !== 'viewer' || shown === undefined ? null : <ViewerSaveOff />}
+      {shown === undefined ? null : oversight ? <OversightSaveOff /> : role === 'viewer' ? <ViewerSaveOff /> : null}
     </section>
   );
 }

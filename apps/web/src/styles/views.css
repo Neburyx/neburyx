@@ -247,7 +247,8 @@ button.header-save {
 }
 
 /* where the investigation cannot be saved or exported the control keeps its look and fades, as the frames draw it */
-button.primary.header-save:disabled {
+button.primary.header-save:disabled,
+button.primary.header-save[aria-disabled='true'] {
   border-color: var(--color-accent);
   background: var(--color-accent);
   color: var(--color-surface);

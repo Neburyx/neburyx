@@ -12,6 +12,7 @@ export const CSV_WORDS = {
   download: 'Download CSV',
   tryAgain: 'Try again',
   viewer: 'A Viewer cannot export.',
+  oversight: ['Not available in oversight.', 'You can explore, but cannot save, export or use AI features.'],
   noRows: 'No rows are listed.',
   /** Every group of the table is collapsed, so no row is carried; one sentence to a line. */
   allCollapsed: ['Every group is collapsed.', 'Expand a group to copy or export its rows.'],

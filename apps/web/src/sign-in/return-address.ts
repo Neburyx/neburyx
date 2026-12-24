@@ -8,7 +8,7 @@ const REFERRAL_PARAMETER = 'referral';
 const STAYS = 'stays';
 
 /** The pages a person can be sent back to. An address of the server, or of a page that takes a one-time link, is not among them. */
-const PAGES = ['/', '/investigations', '/search', '/patterns', '/sources', `/${DEEP_LINK_ROUTE}`, '/assistant', '/assistant/:investigationId', '/explore', '/explore/:investigationId'];
+const PAGES = ['/', '/investigations', '/search', '/patterns', '/sources', `/${DEEP_LINK_ROUTE}`, '/assistant', '/assistant/:investigationId', '/explore', '/explore/:investigationId', '/explore/oversight/:investigationId'];
 
 /** The address when it is a page of this application other than sign-in; anything else is not followed. */
 export function ownPath(address: string | null | undefined, origin: string = window.location.origin): string | undefined {

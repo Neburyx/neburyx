@@ -2,6 +2,7 @@ import { shownTitleOf } from '../../cut/cut-label.js';
 import { useEffect, useId, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { GraphNode, PatternDefinition, SavedPattern, SourceProfile } from '@neburyx/contracts';
 import type { ApiClient } from '../../api/client.js';
+import { OversightLocked, useOversightShown } from '../../workspace/oversight-lock.js';
 import { usePatternRoleWhenProvided } from '../../shell/shell-data.js';
 import { useClientState, useLoadedGraph, useVisibleGraph } from '../../state/context.js';
 import { edgeKey, elementKey } from '../../state/keys.js';
@@ -90,6 +91,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
   const maskLocked = useStoreSelector(state.maskLocked, (held) => held);
   const loaded = useLoadedGraph();
   const role = usePatternRoleWhenProvided();
+  const oversight = useOversightShown();
   const roleLine = useId();
   const visible = useVisibleGraph();
   const evidence = useEvidenceHandle();
@@ -249,8 +251,13 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
   }, [previewHolds, preview.state.kind, key]);
   const refusedForMask = previewHolds || heldKey === key || runRefused !== undefined;
 
+  const lockedSave = (label: string): React.ReactNode => (
+    <div className="run-save">
+      <OversightLocked className="link">{label}</OversightLocked>
+    </div>
+  );
   const saveLinks = (labels: { readonly isNew: string }): React.ReactNode =>
-    role !== 'writer' || !savable ? null : (
+    oversight && savable ? lockedSave(labels.isNew) : role !== 'writer' || !savable ? null : (
       <div className="run-save">
         {editing === undefined ? (
           <button type="button" className="link" disabled={refusedForMask} onClick={() => setSaving(true)}>
@@ -320,7 +327,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
         add={add}
         evidenceOpener={evidenceOpener}
         notice={failureNotice}
-        saveLink={role === 'viewer' ? offPatternSave(RUN_COPY.save) : saveLinks({ isNew: RUN_COPY.save })}
+        saveLink={role === 'viewer' && !oversight ? offPatternSave(RUN_COPY.save) : saveLinks({ isNew: RUN_COPY.save })}
         roleLine={viewerLine}
         editOff={editOff}
         onEdit={onEdit}
@@ -366,7 +373,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
             failureNotice
           ) : null
         }
-        saveLinks={role === 'viewer' && savable ? offPatternSave(RUN_COPY.savePattern) : saveLinks({ isNew: RUN_COPY.savePattern })}
+        saveLinks={role === 'viewer' && savable && !oversight ? offPatternSave(RUN_COPY.savePattern) : saveLinks({ isNew: RUN_COPY.savePattern })}
         roleLine={viewerLine}
         editOff={editOff}
         onEdit={onEdit}

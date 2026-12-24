@@ -4,6 +4,7 @@ import { useClientStateWhenProvided } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { useAiActions, type AiActionName } from './ai-actions.js';
 import { AI_LABELS, ROLE_REASON, UNAVAILABLE_REASON, notAvailableText } from './copy.js';
+import { OversightLocked, useOversightShown } from '../workspace/oversight-lock.js';
 
 function Chat() {
   return (
@@ -47,9 +48,18 @@ export function AiHeaderControl({ action }: { readonly action: AiActionName }) {
   const handler = useStoreSelector(handlers.view, (held) => held.get(action));
   const [note, setNote] = useState<string | undefined>(undefined);
   const panelOpen = usePanelOpen(action);
+  const oversight = useOversightShown();
   const reasonId = useId();
   if (availability === 'pending') return null;
   const label = AI_LABELS[action];
+  if (oversight) {
+    return (
+      <OversightLocked className="header-ai header-ai-unavailable">
+        {action === 'assistant' ? <Chat /> : <Sparkle />}
+        {label}
+      </OversightLocked>
+    );
+  }
   if (availability !== 'available') {
     const locked = availability === 'locked';
     const reason = locked ? ROLE_REASON : UNAVAILABLE_REASON;

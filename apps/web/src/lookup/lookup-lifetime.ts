@@ -29,8 +29,9 @@ export function bindLookupLifetime(state: ClientState, navigation: Navigation, c
     store.closePanel();
   };
   const load = (): void => {
-    const { id, sourceId } = state.investigation.getState();
-    if (id !== null && sourceId !== null) void store.loadDestinations(client, sourceId);
+    const { id, sourceId, record } = state.investigation.getState();
+    // nothing is looked up from another person's investigation
+    if (id !== null && sourceId !== null && record?.oversight !== true) void store.loadDestinations(client, sourceId);
   };
   const onInvestigation = (): void => {
     const id = state.investigation.getState().id;

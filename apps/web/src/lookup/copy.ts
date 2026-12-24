@@ -4,6 +4,8 @@ export const LOOKUP_COPY = {
   notSetUpReason: 'No destination is set up. An operator can add one.',
   viewerTag: 'not for Viewers',
   viewerReason: 'Viewers can explore, but cannot look up outside.',
+  oversightTag: 'not in oversight',
+  oversightReason: 'You can explore, but cannot look up outside.',
   title: 'Look this up outside?',
   close: 'Close',
   introRest: 'Check what leaves before you confirm. Nothing is sent until you do.',

@@ -11,6 +11,7 @@ import { viewListOf } from './view-list.js';
 import { ViewsPanel } from './views-panel.js';
 import { IconLabel } from '../shell/ui-icon.js';
 import { useViewOnlyWhenProvided } from '../shell/shell-data.js';
+import { OversightLocked, useOversightShown } from '../workspace/oversight-lock.js';
 
 /** The space kept between the banner above the canvas and the panel, in pixels. */
 const BANNER_GAP_PX = 8;
@@ -33,6 +34,7 @@ export function ViewsControl() {
   const readOnly = useStoreSelector(state.investigation, (current) => current.record?.readOnly === true);
   const sourceBound = useStoreSelector(state.investigation, (current) => current.sourceId !== null);
   const viewOnly = useViewOnlyWhenProvided();
+  const oversight = useOversightShown();
   const [open, setOpen] = useState(false);
   const [top, setTop] = useState<number | undefined>(undefined);
   const [restoring, setRestoring] = useState<NamedView | undefined>(undefined);
@@ -80,6 +82,15 @@ export function ViewsControl() {
     setMessage(undefined);
   }, [investigationId]);
 
+  if (oversight) {
+    return (
+      <div className="views-control">
+        <OversightLocked className="header-link">
+          <IconLabel icon="triangle-down">{VIEWS_CONTROL}</IconLabel>
+        </OversightLocked>
+      </div>
+    );
+  }
   if (!shown) {
     return viewOnly && sourceBound ? (
       <div className="views-control">

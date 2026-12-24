@@ -5,6 +5,7 @@ import { exportBlockedOf } from '../state/investigation-state.js';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { useViewOnlyWhenProvided } from '../shell/shell-data.js';
+import { OversightLocked, useOversightShown } from '../workspace/oversight-lock.js';
 import { DONE_ANNOUNCEMENT, EXPORT_BUTTON, EXPORT_DISABLED_SOURCE, EXPORT_ROLE_LOCKED, EXPORT_VIEWERS_LOCKED } from './copy.js';
 import { ExportDialog } from './export-dialog.js';
 import { showDownloadRefused, showDownloadSourceChanged } from './refused-banner.js';
@@ -18,6 +19,7 @@ export function ExportButton({ client }: { readonly client: ApiClient }) {
   const reasonId = useId();
   const tipId = useId();
   const viewOnly = useViewOnlyWhenProvided();
+  const oversight = useOversightShown();
   // a changed source is the cause an operator must act on, so it is shown before the role
   const locked = viewOnly && !blocked;
   const [tipDismissed, setTipDismissed] = useState(false);
@@ -37,6 +39,7 @@ export function ExportButton({ client }: { readonly client: ApiClient }) {
     setOpen(false);
     queueMicrotask(() => button.current?.focus());
   };
+  if (oversight) return <OversightLocked className="header-link">{EXPORT_BUTTON}</OversightLocked>;
   return (
     <>
       <span className={locked ? 'export-locked' : 'export-offered'} data-dismissed={tipDismissed ? '' : undefined} onPointerLeave={() => setTipDismissed(false)}>
