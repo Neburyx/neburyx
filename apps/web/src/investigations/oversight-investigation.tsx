@@ -3,6 +3,7 @@ import { useLocation, useParams } from 'react-router';
 import type { ApiClient } from '../api/client.js';
 import { MappingChangeBanner } from '../draft/mapping-banner.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
+import { DraftAnnouncer, DraftStatusLine } from '../draft/draft-status.js';
 import { SOME_ITEMS_UNAVAILABLE } from '../draft/copy.js';
 import { offersRetry, FailureNotice } from '../failure-notice.js';
 import { ReadOnlyBannerSync } from '../lifecycle/read-only-banner.js';
@@ -10,12 +11,13 @@ import { NotFound } from '../shell/not-found.js';
 import { PageFrame } from '../shell/page-shell.js';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
 import { useClientState } from '../state/context.js';
+import { useStoreSelector } from '../state/store.js';
 import { TableCsvAnnouncer } from '../table/table-csv-section.js';
 import { useMaskFailureNotice } from '../workspace/mask-failure-notice.js';
 import { WorkspaceShell } from '../workspace/workspace-shell.js';
 import { AttemptedSource } from './attempted-source.js';
 import { InvestigationMessage } from './investigation-message.js';
-import { NOT_FOUND_TEXT, NOT_FOUND_TITLE, OPENING, TRY_AGAIN } from './messages.js';
+import { NOT_FOUND_TEXT, NOT_FOUND_TITLE, OPENING, openingOver, TRY_AGAIN } from './messages.js';
 import { oversightRowOf } from './oversight-row.js';
 import { dropOutsideReads } from './outside-reads.js';
 import { RefusedSource } from './refused-source.js';
@@ -45,6 +47,12 @@ export function OversightInvestigation({ client }: { readonly client: ApiClient 
   const { status, again } = useOpenInvestigation(client, investigationId, reviewer ? person.principal.id : undefined, { oversight: true });
   const maskNotice = useMaskFailureNotice(client);
   const row = oversightRowOf(useLocation().state);
+  const state = useClientState();
+  const sync = draftSyncOf(state, client);
+  // until the answer arrives the graph on screen is the person's own: it is named, and what became of its saving is still said
+  const onScreen = useStoreSelector(state.investigation, (held) => held);
+  const ownTitle = onScreen.id !== null && onScreen.id !== investigationId && onScreen.record?.oversight !== true ? (onScreen.record?.title ?? null) : null;
+  const ownShown = onScreen.record?.oversight !== true;
   // read as the page is opened: a source that is lost is not listed afterwards
   const [synthetic] = useState(() => answeredData(shell.sources)?.items.some((source) => source.id === row?.sourceId && source.synthetic) === true);
   if (person !== undefined && !reviewer) {
@@ -63,6 +71,7 @@ export function OversightInvestigation({ client }: { readonly client: ApiClient 
     if (person === undefined) shell.reload();
     again();
   };
+  const statusLine = status.kind === 'loading' && failure === undefined ? <p role="status">{ownTitle === null ? OPENING : openingOver(ownTitle)}</p> : status.kind === 'ready' && status.someMissing === true ? <p role="status">{SOME_ITEMS_UNAVAILABLE}</p> : undefined;
   return (
     <>
       <WorkspaceShell
@@ -80,8 +89,9 @@ export function OversightInvestigation({ client }: { readonly client: ApiClient 
           ) : maskNotice
         }
         busy={status.kind === 'loading' && failure === undefined}
-        status={status.kind === 'loading' && failure === undefined ? <p role="status">{OPENING}</p> : status.kind === 'ready' && status.someMissing === true ? <p role="status">{SOME_ITEMS_UNAVAILABLE}</p> : undefined}
+        status={ownShown ? <>{statusLine}<DraftStatusLine sync={sync} /></> : statusLine}
       />
+      {ownShown ? <DraftAnnouncer sync={sync} /> : null}
       <TableCsvAnnouncer />
       <ReadOnlyBannerSync client={client} />
       <MappingChangeBanner />
