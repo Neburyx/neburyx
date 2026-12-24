@@ -1,3 +1,4 @@
+import { AppError } from '../errors.js';
 import { rmSync } from 'node:fs';
 import { investigationResponseSchema, openInvestigationResponseSchema } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -194,6 +195,24 @@ describe('the audit of a refused attempt', () => {
     expect(response.statusCode).toBe(404);
     expect(response.json().error.code).toBe('NOT_FOUND');
     await failing.app.close();
+  });
+});
+
+describe('a policy that fails', () => {
+  it.each(['AppError', 'Error'])('answers an open and an entity read as one internal fault for a configured source and an unknown one, whatever it threw (%s)', async (thrown) => {
+    const { app, post, get, store, executor, events, asks } = await started(() => {
+      throw thrown === 'AppError' ? new AppError('NOT_FOUND') : new Error('the policy is down');
+    });
+    const answers = [await post(request('secret')), await post(request('nowhere')), await get('/v1/entities/secret/widget/W-1'), await get('/v1/entities/nowhere/widget/W-1')];
+    for (const answer of answers) expect(answer.statusCode).toBe(500);
+    expect(new Set(answers.map((answer) => withoutTrace(answer.json()))).size).toBe(1);
+    expect(answers[0]?.json().error.code).toBe('INTERNAL_ERROR');
+    // asked for the unknown ID too
+    expect(asks).toContain('nowhere');
+    expect(executor.calls).toEqual([]);
+    expect(store.investigations).toEqual([]);
+    expect(events).toEqual([]);
+    await app.close();
   });
 });
 

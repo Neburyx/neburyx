@@ -3,6 +3,7 @@ import { IDEMPOTENCY_KEY_PATTERN } from '@neburyx/contracts';
 import type { ExportStore, IdempotencyStart } from '../db/exports-repository.js';
 import { AppError } from '../errors.js';
 import { canonicalJson } from '../gate/cursor/binding.js';
+import { policyAnswer } from '../registry/readable-sources.js';
 import { withRefusalNote, type DeniedEvent, type RefusalNote } from '../seams/refusal-note.js';
 import type { PolicyProvider, Principal } from '../seams/seams.js';
 import { sourceDecisionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
@@ -111,7 +112,8 @@ export async function runOnce(
   work: () => Promise<Answer>,
   describeFailure: (error: unknown) => { readonly statusCode: number; readonly body: unknown } | undefined,
 ): Promise<Answer> {
-  const decision = await sourceDecisionOf(deps.policy, { principal: call.principal, sourceId: call.sourceId }, deps.declaredTypesOf);
+  // whatever the policy throws is answered as one fault, so it never chooses the response
+  const decision = await policyAnswer(() => sourceDecisionOf(deps.policy, { principal: call.principal, sourceId: call.sourceId }, deps.declaredTypesOf));
   const policyVersion = decision.allowed ? decision.policyVersion : NO_SOURCE_VERSION;
   const started = await deps.store.startIdempotent({ userId: call.principal.id, key: call.key, fingerprint: call.fingerprint, policyVersion });
   if (started.outcome === 'conflict') throw new AppError('CONFLICT');

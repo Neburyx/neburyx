@@ -15,7 +15,7 @@ export const SENSITIVE_ACCESS_ACTION = 'sensitive.access';
 export interface RevealRecorder {
   readonly declaredTypesOf: DeclaredTypesOf | undefined;
   /** The source the request reads, when it can be told before the handler runs. */
-  sourceOf(from: SourceFrom, request: FastifyRequest): Promise<string | undefined>;
+  sourceOf(from: SourceFrom, request: FastifyRequest): Promise<{ readonly sourceId: string; readonly configured: boolean } | undefined>;
   /** Stores the event of the reveal of this source, once for the turn of the switch the request names unless it is to have its own, or refuses the request with `AUDIT_UNAVAILABLE`. */
   record(request: FastifyRequest, sourceId: string, policyVersion: string, ownEvent: boolean): Promise<void>;
   /** Notes that a person asked for values of a source they may read and may not reveal. A loss of this event changes nothing: they are answered masked either way. */
@@ -122,7 +122,7 @@ export function createRevealRecorder(deps: {
     declaredTypesOf: deps.declaredTypesOf,
     async sourceOf(from, request) {
       const named = await namedSource(from, request, deps.records);
-      return typeof named === 'string' && deps.mapping.sources.some((source) => source.id === named) ? named : undefined;
+      return typeof named === 'string' ? { sourceId: named, configured: deps.mapping.sources.some((source) => source.id === named) } : undefined;
     },
     async record(request, sourceId, policyVersion, ownEvent) {
       const marker = ownEvent ? undefined : markerOf(request);

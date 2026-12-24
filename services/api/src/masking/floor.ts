@@ -151,10 +151,12 @@ function asksForValues(request: FastifyRequest, where: 'body' | 'query'): boolea
 async function decidedSource(from: SourceFrom, request: FastifyRequest, policy: PolicyProvider, recorder: RevealRecorder): Promise<{ readonly sourceId: string; readonly policyVersion: string; readonly mayReveal: boolean | undefined } | undefined> {
   // a policy that can permit no reveal is not asked about the source a second time
   if (!decidesOnSources(policy)) return undefined;
-  const sourceId = await recorder.sourceOf(from, request);
-  if (sourceId === undefined) return undefined;
+  const named = await recorder.sourceOf(from, request);
+  if (named === undefined) return undefined;
+  const { sourceId, configured } = named;
+  // asked for an ID the mapping does not hold too, so that a policy that fails answers both alike
   const decision = await decidedBy(request, () => sourceDecisionOf(policy, { principal: principalOf(request), sourceId }, recorder.declaredTypesOf));
-  return decision.allowed ? { sourceId, policyVersion: decision.policyVersion, mayReveal: decision.mayReveal } : undefined;
+  return configured && decision.allowed ? { sourceId, policyVersion: decision.policyVersion, mayReveal: decision.mayReveal } : undefined;
 }
 
 /** Whether the floor turned on the mask of this request's body though it had not asked for it. */

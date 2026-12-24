@@ -42,7 +42,7 @@ export async function listableViews(policy: PolicyProvider, mapping: MappingMode
  */
 export async function describedView(policy: PolicyProvider, mapping: MappingModel, principal: Principal, sourceId: string, declaredTypesOf?: DeclaredTypesOf): Promise<SourceView | undefined> {
   const source = mapping.sources.find(({ id }) => id === sourceId);
-  if (source === undefined) return undefined;
+  // asked for an ID the mapping does not hold too, so that a policy that fails answers both alike
   const decision = await policyAnswer(() => sourceDecisionOf(policy, { principal, sourceId }, declaredTypesOf));
-  return decision.allowed ? sourceViewOf(source, restrictionOf(decision)) : undefined;
+  return source !== undefined && decision.allowed ? sourceViewOf(source, restrictionOf(decision)) : undefined;
 }

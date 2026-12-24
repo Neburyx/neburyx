@@ -430,6 +430,11 @@ app.get('/v1/me', { config: { permission: 'principal', withoutRole: true } }, ha
 - A route of an extension's route groups is always `principal`; one that declares anything else stops the start. The sign-in
   routes are the exception: they live under `/v1/auth/` (and `POST /v1/me/password`, the password change) and may be `public`.
 
+A source that is not configured and one the person may not read are the same `NOT_FOUND`. When the policy cannot answer
+(it throws), a request that names a source is `INTERNAL_ERROR` whether or not the ID is configured: the policy is asked
+about an ID before the answer depends on whether the mapping holds it, so an outage of the policy shows nothing about
+which sources exist. Nothing is read.
+
 ## Types a person may not see
 
 Where an access policy hides entity types or relationship types of a source from a person, every answer about the source is made from the mapping without them, and what is hidden is answered as what the source does not declare. This holds for the source list, the profile, the source test's answer, the template list, pattern validation and preview, coverage, saved patterns, lookups and the catalogs of the AI features. See [restricted types](technical-architecture.md#restricted-types).

@@ -100,7 +100,7 @@ export interface SourceAccess {
   sourceVersion(call: { readonly principal: Principal; readonly sourceId: string }): Promise<string | undefined>;
 }
 
-/** A source that is no longer configured cannot be asked about: only for a person no sign-in resolved, whose access never changes, does it have a version. */
+/** A source that is no longer configured has no decision to take a version from: only for a person no sign-in resolved, whose access never changes, does it have one. */
 const unconfiguredVersion = (principal: Principal): string | undefined => (principal.grantsVersion === undefined ? COMMUNITY_POLICY_VERSION : undefined);
 
 export function createSourceAccess(deps: { readonly mapping: MappingModel; readonly seams: Pick<Seams, 'policy' | 'audit'>; /** The writer that stores an event before it returns, for a refusal that answers as something that is not there. */ readonly durableAudit: AuditSink; readonly declaredTypesOf?: DeclaredTypesOf | undefined; readonly logger: Pick<FastifyBaseLogger, 'warn'> & Partial<Pick<FastifyBaseLogger, 'info'>>; readonly limiter?: RequestLimiter; readonly tags?: AccessTags | undefined }): SourceAccess {
@@ -148,10 +148,21 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     throw new AppError('NOT_FOUND');
   }
 
+  /** The policy's decision on a source. Whatever the policy throws is answered as one fault, so it never chooses the response. */
+  async function decisionOn({ traceId, principal, sourceId }: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): ReturnType<typeof sourceDecisionOf> {
+    try {
+      return await sourceDecisionOf(deps.seams.policy, { principal, sourceId }, deps.declaredTypesOf);
+    } catch {
+      deps.logger.warn({ event: 'identity.source_check_failed', traceId }, 'whether the person may read the source could not be read; the request is not run');
+      throw new AppError('INTERNAL_ERROR');
+    }
+  }
+
   async function requireView(call: SourceAccessCall): ReturnType<SourceAccess['requireView']> {
     const source = deps.mapping.sources.find((candidate) => candidate.id === call.sourceId);
-    const decision = source === undefined ? undefined : await sourceDecisionOf(deps.seams.policy, { principal: call.principal, sourceId: call.sourceId }, deps.declaredTypesOf);
-    if (source === undefined || decision?.allowed !== true) return refuse(call, source !== undefined);
+    // asked for an ID no source has too, so that a policy that fails answers both alike
+    const decision = await decisionOn(call);
+    if (source === undefined || !decision.allowed) return refuse(call, source !== undefined);
     if (call.rate === 'count') admit(call);
     const masksValues = (asked: boolean): boolean => asked || (decision.maskSensitive && !isRevealed(decision, call.principal, call.sourceId, asked));
     const mark = deps.tags?.markOf(call.principal.id, decision, source);
@@ -159,14 +170,7 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
   }
 
   async function requireGrant({ traceId, principal, sourceId }: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): ReturnType<SourceAccess['requireGrant']> {
-    let decision;
-    try {
-      decision = await sourceDecisionOf(deps.seams.policy, { principal, sourceId }, deps.declaredTypesOf);
-    } catch {
-      // whatever the policy throws is answered as one fault, so it never chooses the response
-      deps.logger.warn({ event: 'identity.source_check_failed', traceId }, 'whether the person may read the source could not be read; the request is not run');
-      throw new AppError('INTERNAL_ERROR');
-    }
+    const decision = await decisionOn({ traceId, principal, sourceId });
     if (decision.allowed) return { mark: deps.tags?.markOf(principal.id, decision, deps.mapping.sources.find((candidate) => candidate.id === sourceId)), restriction: restrictionOf(decision) };
     await deps.seams.audit.record({ actorId: principal.id, actorRole: principal.role, action: SAVED_WORK_AUDIT_ACTION, result: 'denied', sourceId, traceId }).catch(() => {
       throw new AppError('AUDIT_UNAVAILABLE');

@@ -390,7 +390,11 @@ const policyMasksOf = (policy: PolicyProvider, principal: Principal) => async ()
 
 /** Whether the person may read a source now, by the rule a replay is checked by: the source is configured and the policy allows it. */
 function sourceReadableOf(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<boolean> {
-  return async (sourceId) => (await idempotency.stillReadable(sourceId)) && (await sourceDecisionOf(idempotency.policy, { principal, sourceId }, idempotency.declaredTypesOf)).allowed;
+  return async (sourceId) => {
+    // asked first, so that a policy that fails is a fault for a source no longer configured too
+    const decision = await sourceDecisionOf(idempotency.policy, { principal, sourceId }, idempotency.declaredTypesOf);
+    return decision.allowed && (await idempotency.stillReadable(sourceId));
+  };
 }
 
 function mayRevealOf(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<boolean> {
