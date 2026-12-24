@@ -748,6 +748,12 @@ importers:
 
   tools/authorization-suite:
     devDependencies:
+      '@neburyx/api':
+        specifier: workspace:*
+        version: link:../../services/api
+      '@neburyx/test-register':
+        specifier: workspace:*
+        version: link:../test-register
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
@@ -757,6 +763,9 @@ importers:
       vitest:
         specifier: 5.0.5
         version: 5.0.5(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3)(vite@8.3.5(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   tools/cancellation-suite:
     dependencies:

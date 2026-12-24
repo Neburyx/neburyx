@@ -1,0 +1,175 @@
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join, matchesGlob } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parse } from 'yaml';
+
+/** The job that runs the named cases again, with a check taken out: it is not the job a test belongs to. */
+export const MUTATION_JOB = 'authorization';
+
+/** One `vitest run` a CI job makes, in a package of the repository. */
+export interface Invocation {
+  readonly job: string;
+  /** Where the package is, from the root of the repository. */
+  readonly directory: string;
+  readonly config: string;
+  readonly environment: Readonly<Record<string, string>>;
+  /** Parts of a path: where there are any, only files holding one of them run. */
+  readonly filters: readonly string[];
+  readonly excluded: readonly string[];
+}
+
+interface Package {
+  readonly name: string;
+  readonly directory: string;
+  readonly scripts: Readonly<Record<string, string>>;
+}
+export interface Scripts {
+  readonly root: Readonly<Record<string, string>>;
+  readonly packages: readonly Package[];
+}
+/** The commands each CI job runs, by job, with the values of a matrix put in. */
+export type Jobs = Readonly<Record<string, readonly string[]>>;
+
+interface Conditional {
+  readonly if?: unknown;
+  readonly 'continue-on-error'?: unknown;
+}
+interface Job extends Conditional {
+  readonly strategy?: { readonly matrix?: Readonly<Record<string, unknown>> };
+  readonly steps: readonly (Conditional & { readonly run?: string })[];
+}
+
+/** A job or a step that may be left out, or whose failure is let pass, proves nothing by naming a test. */
+const mayNotHold = (each: Conditional) => each.if !== undefined || (each['continue-on-error'] ?? false) !== false;
+
+export function jobsOfWorkflow(text: string): Jobs {
+  const { jobs } = parse(text) as { jobs: Record<string, Job> };
+  return Object.fromEntries(
+    Object.entries(jobs).map(([name, job]) => {
+      let commands = mayNotHold(job) ? [] : job.steps.flatMap((step) => (mayNotHold(step) ? [] : (step.run ?? [])));
+      for (const [key, values] of Object.entries(job.strategy?.matrix ?? {})) {
+        const place = `\${{ matrix.${key} }}`;
+        if (Array.isArray(values)) commands = commands.flatMap((command) => (command.includes(place) ? values.map((value) => command.replaceAll(place, String(value))) : [command]));
+      }
+      return [name, commands];
+    }),
+  );
+}
+
+const manifest = (directory: string) => JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as { name: string; scripts?: Record<string, string> };
+
+export function scriptsOf(repository: string): Scripts {
+  const packages = ['apps', 'services', 'ee', 'packages', 'tools'].flatMap((group) =>
+    (existsSync(join(repository, group)) ? readdirSync(join(repository, group)) : [])
+      .filter((name) => existsSync(join(repository, group, name, 'package.json')))
+      .map((name) => {
+        const { name: packageName, scripts = {} } = manifest(join(repository, group, name));
+        return { name: packageName, directory: `${group}/${name}`, scripts };
+      }),
+  );
+  return { root: manifest(repository).scripts ?? {}, packages };
+}
+
+const words = (step: string): string[] => (step.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((word) => word.replace(/^["']|["']$/g, ''));
+
+const unknown = (what: string, command: string): never => {
+  throw new Error(`cannot tell which files this runs, for ${what}: ${command}`);
+};
+
+/** The flags of `vitest run` whose effect on the files is known; with a value after them where they take one. */
+const VITEST_FLAGS = /^--(config|exclude|passWithNoTests|reporter(=.+)?)$/;
+const PNPM_FLAGS = /^(-r|--recursive|--if-present|--fail-if-no-match|--filter|--workspace-concurrency=\d+)$/;
+
+/** The `vitest run`s of a package script, with the words the command adds after its name. */
+function runsOfScript(script: string, added: readonly string[]): Omit<Invocation, 'job' | 'directory'>[] {
+  const steps = script.split('&&');
+  return steps.flatMap((step, place) => {
+    const all = words(step);
+    const at = all.indexOf('vitest');
+    if (at < 0 || all[at + 1] !== 'run') return [];
+    if (/\|\||;|\|/.test(script)) unknown('an operator', script);
+    const environment = Object.fromEntries(all.slice(0, at).map((word) => word.split('=') as [string, string]));
+    // pnpm adds what follows the name of a script to the end of the script
+    const rest = [...all.slice(at + 2), ...(place === steps.length - 1 ? added : [])];
+    for (const word of rest) if (word.startsWith('-') && !VITEST_FLAGS.test(word)) unknown(`the flag ${word}`, script);
+    if (rest.some((word) => word.includes('${{'))) unknown('a value of the workflow', rest.join(' '));
+    const valueOf = (flag: string) => rest.filter((_word, index) => rest[index - 1] === flag);
+    const taken = new Set([...valueOf('--config'), ...valueOf('--exclude')]);
+    return [{ config: valueOf('--config')[0] ?? 'vitest.config.ts', environment, excluded: valueOf('--exclude'), filters: rest.filter((word) => !word.startsWith('-') && !taken.has(word)) }];
+  });
+}
+
+/** The `vitest run`s a command at the root of the repository leads to. */
+function runsOfCommand(command: string, scripts: Scripts, added: readonly string[] = []): Omit<Invocation, 'job'>[] {
+  const steps = command.split(/&&|\n/).filter((step) => step.trim() !== '');
+  const found = steps.flatMap((step, place) => {
+    const all = words(step);
+    if (all[0] !== 'pnpm') return [];
+    let at = 1;
+    const filters: string[] = [];
+    let everywhere = false;
+    while (all[at]?.startsWith('-') === true) {
+      const flag = all[at] ?? '';
+      if (!PNPM_FLAGS.test(flag)) unknown(`the flag ${flag}`, step);
+      if (flag === '--filter') filters.push(all[(at += 1)] ?? '');
+      everywhere ||= flag === '-r' || flag === '--recursive';
+      at += 1;
+    }
+    if (all[at] === 'run') at += 1;
+    // an operator written against the name is still found below, once it is known what the script runs
+    const script = (all[at] ?? '').replace(/;$/, '');
+    // flags of pnpm may also follow the name of a script of the root, as `--if-present` does
+    const after = [...all.slice(at + 1), ...(place === steps.length - 1 ? added : [])];
+    // with no filter and not run in every package, it is a script of the root
+    if (filters.length === 0 && !everywhere) return runsOfCommand(scripts.root[script] ?? '', scripts, after);
+    // a filter with dots selects by dependency, which this does not work out: a build may, a test run may not
+    if (filters.some((filter) => filter.includes('...')) && scripts.packages.some((each) => each.scripts[script]?.includes('vitest run') === true)) unknown('a filter by dependency', step);
+    const plain = (filter: string) => filter.replace(/\^?\.\.\.$/, '');
+    const wanted = filters.filter((filter) => !filter.startsWith('!')).map(plain);
+    const unwanted = filters.filter((filter) => filter.startsWith('!')).map((filter) => plain(filter.slice(1)));
+    return scripts.packages
+      .filter(({ name }) => (wanted.length === 0 || wanted.includes(name)) && !unwanted.includes(name))
+      .flatMap((each) => runsOfScript(each.scripts[script] ?? '', after).map((run) => ({ ...run, directory: each.directory })));
+  });
+  // in a script of the shell that chooses or repeats, a command that is read may not be run
+  if (found.length > 0 && /\|\||;|\||^\s*(if|for|while|case|then)\b/m.test(command)) unknown('an operator of the shell', command);
+  return found;
+}
+
+export const invocationsOf = (jobs: Jobs, scripts: Scripts): readonly Invocation[] =>
+  Object.entries(jobs).flatMap(([job, commands]) => (job === MUTATION_JOB ? [] : commands.flatMap((command) => runsOfCommand(command, scripts).map((run) => ({ ...run, job })))));
+
+interface TestOptions {
+  readonly include?: readonly string[];
+  readonly exclude?: readonly string[];
+}
+export type ConfigOf = (path: string) => TestOptions | undefined;
+
+/** What each config that a run names says of the files it takes; a config that is not there takes what Vitest takes by itself. */
+async function configsOf(invocations: readonly Invocation[], repository: string): Promise<ConfigOf> {
+  const read = new Map<string, TestOptions>();
+  for (const path of new Set(invocations.map((each) => `${each.directory}/${each.config}`))) {
+    const file = join(repository, path);
+    if (existsSync(file)) read.set(path, ((await import(pathToFileURL(file).href)) as { default: { test?: TestOptions } }).default.test ?? {});
+  }
+  return (path) => read.get(path);
+}
+
+const INCLUDED_BY_ITSELF = ['**/*.{test,spec}.?(c|m)[jt]s?(x)'];
+const EXCLUDED_BY_ITSELF = ['**/node_modules/**', '**/.git/**'];
+
+export function runsFile(invocation: Invocation, file: string, configOf: ConfigOf): boolean {
+  if (!file.startsWith(`${invocation.directory}/`)) return false;
+  const inside = file.slice(invocation.directory.length + 1);
+  const options = configOf(`${invocation.directory}/${invocation.config}`);
+  const takes = (globs: readonly string[]) => globs.some((glob) => matchesGlob(inside, glob));
+  return takes(options?.include ?? INCLUDED_BY_ITSELF) && !takes(options?.exclude ?? EXCLUDED_BY_ITSELF) && !takes(invocation.excluded) && (invocation.filters.length === 0 || invocation.filters.some((filter) => inside.includes(filter)));
+}
+
+/** The CI jobs that run a file, each once. */
+export const jobsRunning = (file: string, invocations: readonly Invocation[], configOf: ConfigOf): string[] => [...new Set(invocations.filter((each) => runsFile(each, file, configOf)).map((each) => each.job))];
+
+export async function ciRunsOf(repository: string) {
+  const invocations = invocationsOf(jobsOfWorkflow(readFileSync(join(repository, '.github/workflows/ci.yml'), 'utf8')), scriptsOf(repository));
+  return { invocations, configOf: await configsOf(invocations, repository) };
+}

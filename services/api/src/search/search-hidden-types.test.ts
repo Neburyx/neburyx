@@ -9,7 +9,7 @@ import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { searchModelOf, type StoredNode, type StoredRelationship } from '../testing/search-fixtures.js';
 
 const TEXT = 'needle';
-const mapping = searchMappingOf({
+const MAPPED = {
   entities: [
     { type: 'widget', label: 'Widget', stable_id: 'widgetId', search: ['widgetId', 'code'], reference: ['batchRef'] },
     { type: 'vault', label: 'Vault', stable_id: 'vaultId', search: ['vaultId', 'code'], reference: ['batchRef'] },
@@ -23,7 +23,8 @@ const mapping = searchMappingOf({
     { id: 'shared-vault', from: 'widget', to: 'widget', via: ['STORED_IN', 'vault', 'STORED_IN'], rule_version: 1 },
   ],
   budgets: { max_page: 2 },
-});
+};
+const mapping = searchMappingOf(MAPPED);
 const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'vault']), relationshipTypes: new Set(['HOLDS', 'STORED_IN']) });
 
 const widget = (elementId: string, name: string, properties: Record<string, unknown>, alsoLabels?: string[]): StoredNode => ({ elementId, label: 'Widget', properties: { widgetId: name, ...properties }, ...(alsoLabels === undefined ? {} : { alsoLabels }) });
@@ -43,9 +44,9 @@ const hiddenRelationships = [relationship('5:r:0', 'HOLDS', carrying, first), re
 const WITH_HIDDEN = { nodes: [vault, nameless, carrying, carryingPrefix, ...shown], relationships: [...hiddenRelationships, ...shownRelationships] };
 const WITHOUT_HIDDEN = { nodes: shown, relationships: shownRelationships };
 
-async function app(stored: typeof WITH_HIDDEN, hidden: Hidden = { entityTypes: ['vault'] }) {
+async function app(stored: typeof WITH_HIDDEN, hidden: Hidden = { entityTypes: ['vault'] }, mapped = mapping) {
   return startSearchApp({
-    mapping,
+    mapping: mapped,
     declaredTypesOf,
     policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }),
     respond: searchModelOf(stored.nodes, undefined, stored.relationships),
@@ -95,6 +96,21 @@ describe('a search by a person a type is hidden from', () => {
     expect(JSON.stringify(answer.json<{ evidence: { hits: unknown[] } }>().evidence.hits)).toContain('shared-holder');
     expect(answer.body).not.toContain('shared-vault');
     await mixed.app.close();
+  });
+
+  it('names with a hit that stays shown no derived rule that ends at a hidden type', async () => {
+    const onward = searchMappingOf({ ...MAPPED, derived: [...MAPPED.derived, { id: 'held-then-stored', from: 'widget', to: 'vault', via: ['HOLDS', 'widget', 'STORED_IN'], rule_version: 1 }] });
+    const rulesNamed = async (hidden: Hidden) => {
+      const started = await app(WITH_HIDDEN, hidden, onward);
+      const answer = await postSearch(started.app, { sourceId: 'demo', text: TEXT });
+      await started.app.close();
+      return JSON.stringify(answer.json<{ evidence: { hits: { rules: unknown[] }[] } }>().evidence.hits.map((hit) => hit.rules));
+    };
+    // the hits are of HOLDS, which both people may see: only the rule that goes on into the vault tells them apart
+    expect(await rulesNamed({})).toContain('held-then-stored');
+    const restricted = await rulesNamed({ entityTypes: ['vault'] });
+    expect(restricted).toContain('shared-holder');
+    expect(restricted).not.toContain('held-then-stored');
   });
 
   it('leaves a restricted relationship type out of the evidence search, its pages, the counts and the context', async () => {

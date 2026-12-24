@@ -6,11 +6,15 @@
     "build": "tsc --noEmit -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --passWithNoTests",
-    "mutants": "node src/run.ts"
+    "mutants": "node src/run.ts",
+    "proofs": "node src/proofs.ts"
   },
   "devDependencies": {
+    "@neburyx/api": "workspace:*",
+    "@neburyx/test-register": "workspace:*",
     "@types/node": "24.19.2",
     "typescript": "6.0.3",
-    "vitest": "5.0.5"
+    "vitest": "5.0.5",
+    "yaml": "2.9.1"
   }
 }

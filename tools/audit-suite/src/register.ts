@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { registerProblems, tableRows, unquoted, type Entries, type Surroundings } from '@neburyx/test-register';
+import { MAY_NOT_RUN, registerProblems, tableRows, unquoted, type Entries, type Surroundings } from '@neburyx/test-register';
 
 export const SUITE_COMMAND = 'pnpm test:audit';
 export const CI_COMMAND = 'pnpm test:audit:postgres';
@@ -16,9 +16,6 @@ export function parseRegister(text: string): Entries {
     pending: tableRows(text, 'Pending', 2).map(([name = '', missing = '']) => ({ name, missing })),
   };
 }
-
-/** A group that can be left out, or a mark that leaves the other tests of the file out: the line of a named test does not show either. */
-const MAY_NOT_RUN = /^\s*(describe\.(skip|skipIf|runIf|todo)\b|(describe|it|test)\.only\b)/m;
 
 export function problems(register: Entries, surroundings: Surroundings): string[] {
   const hidden = register.proved.filter(({ file }) => MAY_NOT_RUN.test(surroundings.read(file) ?? '')).map(({ name, file }) => `"${name}" names a file where a test may not run: ${file}`);

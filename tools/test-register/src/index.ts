@@ -49,6 +49,9 @@ export function declares(source: string, title: string): boolean {
 
 /** A date, a commit and the tag of each image that was run. */
 const RECORDED_RUN = /^\d{4}-\d{2}-\d{2}, commit [0-9a-f]{7,40}, images? \S+:[^\s,]+(, \S+:[^\s,]+)*$/;
+/** A group that can be left out, or a mark that leaves the other tests of the file out: the line of a named test does not show either. */
+export const MAY_NOT_RUN = /^\s*(describe\.(skip|skipIf|runIf|todo)\b|(describe|it|test)\.only\b)/m;
+
 export const PLANNING_ID = /\b(EP|F|B|OD|Q)-(\d+|[a-z])\b/;
 
 export interface Surroundings {
@@ -60,8 +63,8 @@ export interface Surroundings {
 }
 
 export interface Rules {
-  /** The command CI has to run for a proved row to count. */
-  readonly ciCommand: string;
+  /** The command CI has to run for a proved row to count; none where the named tests run in the jobs they belong to. */
+  readonly ciCommand?: string;
   /** The files the suite's command runs. */
   readonly runs: readonly RegExp[];
 }
@@ -72,7 +75,7 @@ export function registerProblems({ proved, oncePerEpic, pending }: Entries, { ca
   const all = [...proved, ...oncePerEpic, ...pending];
   for (const name of cases) if (!all.some((entry) => entry.name === name)) found.push(`"${name}" has no row`);
   for (const { name } of all) if (!cases.includes(name)) found.push(`"${name}" is not a listed case`);
-  if (!ciRuns.includes(ciCommand) && proved.length > 0) found.push(`no CI job runs "${ciCommand}"`);
+  if (ciCommand !== undefined && !ciRuns.includes(ciCommand) && proved.length > 0) found.push(`no CI job runs "${ciCommand}"`);
   for (const { name, file, title } of [...proved, ...oncePerEpic]) {
     const source = read(file);
     if (source === undefined) found.push(`"${name}" names a file that does not exist: ${file}`);

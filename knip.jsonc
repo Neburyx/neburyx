@@ -53,7 +53,9 @@
     "tools/test-register": {},
     "tools/authorization-suite": {
       // the configuration each run of a mutant is started with, named to the runner by path
-      "entry": ["src/mutation.config.ts"]
+      "entry": ["src/mutation.config.ts"],
+      // Its source is imported through a relative path; declared so that a build from a clean tree makes it, and what it needs, first.
+      "ignoreDependencies": ["@neburyx/api"]
     },
     "tools/save-suite": {
       // Imported by services/api source that this package compiles through a relative path; declared so that a build from a clean tree makes it first.
