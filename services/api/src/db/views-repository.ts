@@ -139,6 +139,13 @@ export interface ViewStore {
   renameNamedView(rename: ViewRename): Promise<ViewRenameResult>;
   /** Copies a named view over the owner's draft when `expectedDraftVersion` is the draft's version, in one transaction under a lock on the draft row. The view is not touched; `last_edited_at` moves only when the draft's content changed. */
   restoreNamedView(restore: ViewRestore): Promise<ViewRestoreResult>;
+  /** The stored documents of a live named view of the owner's live investigation: what a restore would put over the draft. */
+  readNamedViewDocuments(investigationId: string, viewId: string, ownerId: string): Promise<ViewDocuments | undefined>;
+}
+
+export interface ViewDocuments {
+  readonly layout: unknown;
+  readonly queryContext: unknown;
 }
 
 /** Writes the named view, points the draft at it and, when asked, changes the title, in one transaction under a lock on the draft row, so two saves with one version make one winner and a refused save leaves nothing behind. */
@@ -425,4 +432,14 @@ export async function deleteNamedView(pool: pg.Pool, deletion: ViewDelete): Prom
   } finally {
     client.release();
   }
+}
+
+export async function readNamedViewDocuments(pool: pg.Pool, investigationId: string, viewId: string, ownerId: string): Promise<ViewDocuments | undefined> {
+  const found = await pool.query<{ readonly layout: unknown; readonly query_context: unknown }>(
+    `SELECT v.layout, v.query_context FROM saved_views v JOIN investigations i ON i.id = v.investigation_id
+     WHERE v.id = $1 AND v.investigation_id = $2 AND v.kind = 'named' AND v.deleted_at IS NULL AND i.owner_id = $3 AND i.deleted_at IS NULL`,
+    [viewId, investigationId, ownerId],
+  );
+  const [view] = found.rows;
+  return view === undefined ? undefined : { layout: view.layout, queryContext: view.query_context };
 }

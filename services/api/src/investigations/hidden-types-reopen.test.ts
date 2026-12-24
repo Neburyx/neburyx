@@ -2,13 +2,16 @@ import { rmSync } from 'node:fs';
 import { investigationResponseSchema } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
+import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import type { MappingModel } from '../mapping/model.js';
 import { createLogger } from '../logger.js';
 import { communitySeams } from '../seams/community-seams.js';
+import type { AuditSink } from '../seams/seams.js';
 import { LOCAL_IDENTITY, memoryAppStore, type MemoryAppStore } from '../testing/app-store.js';
 import { plainNode } from '../testing/entity-fixtures.js';
 import { mappingOf } from '../testing/gate-fixtures.js';
 import { TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
+import { plainRelationship } from '../testing/normalize-fixtures.js';
 import { restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
 import { baseSource, firstSource } from '../testing/mapping.js';
 import { withOnlineIndexes } from '../testing/search-fixtures.js';
@@ -40,7 +43,7 @@ function mappingFor(words: Words, plainFilterable: readonly string[] = ['tier'])
         { type: words.hidden, label: words.Hidden, stable_id: 'id', search: ['id'], filterable: [words.hiddenKey] },
       ],
       relationships: [
-        { type: words.knows, from: words.plain, to: words.plain },
+        { type: words.knows, from: words.plain, to: words.plain, stable_id: 'linkId' },
         { type: words.owns, from: words.plain, to: words.item, stable_id: 'ownId' },
         { type: words.owns, from: words.plain, to: words.hidden, filterable: [words.linkKey] },
         { type: words.keptIn, from: words.item, to: words.hidden },
@@ -54,12 +57,54 @@ function mappingFor(words: Words, plainFilterable: readonly string[] = ['tier'])
   );
 }
 
-async function started(words: Words, hidden: Hidden, store: MemoryAppStore, options: { readonly node?: 'plain' | 'hidden'; readonly mapping?: MappingModel } = {}) {
+/** What the source holds behind a draft: a test changes a node's labels, or takes it away, between two requests. */
+function graphOf(words: Words) {
+  return new Map<string, readonly string[]>([['P-1', [words.Plain]], ['P-2', [words.Plain]], ['I-1', [words.Item]], [HIDDEN_ID, [words.Hidden]]]);
+}
+
+/** Answers as the source would: a node or a relationship comes back only while the statement refuses none of the labels of the nodes it holds. */
+function answering(words: Words, graph: ReadonlyMap<string, readonly string[]>) {
+  const node = (id: string) => ({ ...plainNode(graph.get(id) ?? [], { id }), elementId: `4:s:${id}` });
+  const relationship = (type: string, from: string, to: string, id: string, property: string) => plainRelationship(type, node(from), node(to), { [property]: id }, `5:s:${id}`);
+  const stored: Readonly<Record<string, readonly [string, string, string, string]>> = { k1: [words.knows, 'P-1', 'P-2', 'linkId'], o1: [words.owns, 'P-1', 'I-1', 'ownId'] };
+  return (call: ExecuteCall): Promise<ExecuteOutcome> => {
+    const passes = (id: string) => graph.has(id) && (graph.get(id) ?? []).every((label) => !new RegExp(`NOT \\w+:\`${label}\``).test(call.cypher));
+    const rows = (): Record<string, unknown>[] => {
+      const refs = (call.parameters['refs'] ?? []) as readonly { readonly stableId: string }[];
+      if (call.templateId === 'entity-load') return passes(String(call.parameters['stableId'])) ? [{ n: node(String(call.parameters['stableId'])) }] : [];
+      if (call.templateId === 'entity-load-many') return refs.flatMap(({ stableId }, i) => (passes(stableId) ? [{ i, dup: false, n: node(stableId) }] : []));
+      if (call.templateId === 'edge-load-many') {
+        return refs.flatMap(({ stableId }, i) => {
+          const [type, from, to, property] = stored[stableId] ?? [];
+          return type !== undefined && from !== undefined && to !== undefined && property !== undefined && passes(from) && passes(to)
+            ? [{ i, dup: false, r: relationship(type, from, to, stableId, property), a: node(from), b: node(to) }]
+            : [];
+        });
+      }
+      if (call.templateId !== 'derived-edge-support' || !passes('P-1') || !passes('P-2') || !passes('I-1')) return [];
+      return [{ p: { $type: 'path', start: node('P-1'), segments: [{ relationship: relationship(words.owns, 'P-1', 'I-1', 'o1', 'ownId'), end: node('I-1') }, { relationship: relationship(words.owns, 'P-2', 'I-1', 'o2', 'ownId'), end: node('P-2') }] } }];
+    };
+    return Promise.resolve({ status: 'rows', rows: rows() });
+  };
+}
+
+interface Options {
+  readonly graph?: ReadonlyMap<string, readonly string[]>;
+  readonly mapping?: MappingModel;
+  /** The source answers this in place of every read by reference. */
+  readonly outcome?: ExecuteOutcome;
+  /** No delivery of a read by reference can be recorded. */
+  readonly auditFails?: boolean;
+}
+
+async function started(words: Words, hidden: Hidden, store: MemoryAppStore, options: Options = {}) {
   const mapping = options.mapping ?? mappingFor(words);
-  const node = options.node === 'hidden' ? plainNode([words.Hidden], { id: HIDDEN_ID }) : plainNode([words.Plain], { id: 'P-1' });
-  const executor = new TestExecutor(withOnlineIndexes(firstSource(mapping), () => Promise.resolve({ status: 'rows', rows: [{ n: node }] })));
+  const source = answering(words, options.graph ?? graphOf(words));
+  const executor = new TestExecutor(withOnlineIndexes(firstSource(mapping), (call) => (options.outcome !== undefined && call.templateId.endsWith('-load-many') ? Promise.resolve(options.outcome) : source(call))));
   const declaredTypesOf = () => ({ entityTypes: new Set([words.plain, words.item, words.hidden]), relationshipTypes: new Set([words.knows, words.owns, words.keptIn, words.opens]) });
-  const seams = { ...communitySeams(), policy: restrictingPolicy({ [ME]: hidden }) };
+  const community = communitySeams();
+  const refusingReads: AuditSink = { record: (event, recording) => (event.action === 'graph.read_refs' ? Promise.reject(new Error('the audit store is down')) : community.audit.record(event, recording)) };
+  const seams = { ...community, policy: restrictingPolicy({ [ME]: hidden }), ...(options.auditFails === true ? { audit: refusingReads, readAudit: refusingReads } : {}) };
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, declaredTypesOf, referenceKeys: TEST_REFERENCE_KEYS, gate: testSourceGate(mapping, { executor, seams, declaredTypesOf, referenceKeys: TEST_REFERENCE_KEYS }).gate });
   const open = (entityType: string, stableId: string, caseRef: string) => app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: 'demo', caseRef, entity: { sourceId: 'demo', entityType, stableId } } });
   const read = (id: string) => app.inject({ method: 'GET', url: `/v1/investigations/${id}` });
@@ -180,6 +225,7 @@ describe.each(VOCABULARIES)('a reopened investigation of a person who may not se
     await restricted.app.close();
     const after = await started(words, {}, store);
     expect(investigationResponseSchema.parse((await after.read(id)).json())).toEqual(before);
+    expect(after.executor.calls).toEqual([]);
     await after.app.close();
   });
 
@@ -212,7 +258,7 @@ describe.each(VOCABULARIES)('a reopened investigation of a person who may not se
 
   it('has no starting entity and a plain title where the starting entity is of the type, until the person types one', async () => {
     const store = memoryAppStore();
-    const whole = await started(words, {}, store, { node: 'hidden' });
+    const whole = await started(words, {}, store);
     const created = await whole.open(words.hidden, HIDDEN_ID, 'CASE-2');
     const id = created.json<{ investigation: { id: string } }>().investigation.id;
     expect(created.body).toContain(`${words.Hidden} ${HIDDEN_ID}`);
@@ -233,5 +279,94 @@ describe.each(VOCABULARIES)('a reopened investigation of a person who may not se
     expectNoSecret(words, renamed.body);
     expect(restricted.executor.calls).toEqual([]);
     await restricted.app.close();
+  });
+});
+
+/** The source as it is once a node has gained the hidden label since the draft was stored. */
+const relabelled = (words: Words, id: string) => new Map([...graphOf(words), [id, [...(graphOf(words).get(id) ?? []), words.Hidden]]]);
+
+const idsOf = (draft: { readonly layout: { readonly nodes: readonly { readonly id: string }[]; readonly edges: readonly { readonly id?: string | undefined; readonly ruleId?: string | undefined }[]; readonly groups: readonly { readonly id: string }[] } }) => ({
+  nodes: draft.layout.nodes.map((node) => node.id),
+  edges: draft.layout.edges.map((edge) => edge.id ?? edge.ruleId),
+  groups: draft.layout.groups.map((group) => group.id),
+});
+
+describe.each(VOCABULARIES)('what is stored is read again for a person who may not see $hidden', (words) => {
+  async function restrictedAfter(options: Options) {
+    const work = await saved(words);
+    const restricted = await started(words, { entityTypes: [words.hidden] }, work.store, options);
+    const path = `/v1/investigations/${work.id}`;
+    const restore = () => restricted.app.inject({ method: 'POST', url: `${path}/views/${work.viewId}/restore`, headers: { 'if-match': `"${String(work.draftVersion)}"` } });
+    const rename = (title: string) => restricted.app.inject({ method: 'PUT', url: path, payload: { title, expectedVersion: work.store.investigations[0]?.version } });
+    const status = () => restricted.app.inject({ method: 'POST', url: `${path}/status`, payload: { status: 'closed', expectedVersion: work.store.investigations[0]?.version } });
+    return { ...work, ...restricted, path, restore, rename, status };
+  }
+
+  it('leaves out a node that has gained the label since it was stored, with everything that stood on it', async () => {
+    const { app, read, restore, id } = await restrictedAfter({ graph: relabelled(words, 'P-2') });
+    for (const answer of [await read(id), await restore()]) {
+      expect(answer.statusCode).toBe(200);
+      expect(answer.body).not.toContain('P-2');
+      const { draft } = answer.json<{ draft: Parameters<typeof idsOf>[0] }>();
+      expect(idsOf(draft)).toEqual({ nodes: ['P-1', 'I-1'], edges: ['o1'], groups: ['component:1'] });
+    }
+    await app.close();
+  });
+
+  it('leaves out a derived edge whose support the person no longer sees, and keeps its ends', async () => {
+    const { app, read, id } = await restrictedAfter({ graph: relabelled(words, 'I-1') });
+    const { draft } = investigationResponseSchema.parse((await read(id)).json());
+    expect(idsOf(draft)).toMatchObject({ nodes: ['P-1', 'P-2'], edges: ['k1'] });
+    await app.close();
+  });
+
+  it('sends no starting entity and a plain title, in every answer, once the starting entity has gained the label', async () => {
+    const { app, read, rename, status, restore, open, id } = await restrictedAfter({ graph: relabelled(words, 'P-1') });
+    const hiddenStart = { title: 'Investigation', startingEntity: null };
+    for (const answer of [await read(id), await restore()]) {
+      expect(answer.statusCode).toBe(200);
+      expect(answer.body).not.toContain('P-1');
+    }
+    expect((await read(id)).json()).toMatchObject({ investigation: hiddenStart });
+    expect((await rename('My case')).json()).toMatchObject({ investigation: { title: 'My case', startingEntity: null } });
+    expect((await status()).json()).toMatchObject({ investigation: { title: 'My case', startingEntity: null } });
+    const reused = await open(words.plain, 'P-1', 'CASE-1');
+    expect(reused.statusCode).toBe(404);
+    await app.close();
+  });
+
+  it('sends nothing stored about the source when it gives no answer, and keeps what the person typed', async () => {
+    const { app, read, id } = await restrictedAfter({ outcome: { status: 'unavailable', reason: 'unreachable' } });
+    const answer = await read(id);
+    expect(answer.statusCode).toBe(200);
+    for (const stored of ['P-1', 'P-2', 'I-1', 'k1', 'o1', 'tier']) expect(answer.body).not.toContain(stored);
+    expect(investigationResponseSchema.parse(answer.json())).toMatchObject({
+      investigation: { title: 'Investigation', startingEntity: null, caseRef: 'CASE-1' },
+      draft: { layout: { nodes: [], edges: [], groups: [] }, queryContext: { loaded: { nodes: [], edges: [] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } } },
+    });
+    await app.close();
+  });
+
+  it('sends nothing and writes nothing when a read cannot be recorded', async () => {
+    const { app, store, read, rename, status, restore, id } = await restrictedAfter({ auditFails: true });
+    const before = structuredClone(store.investigations);
+    for (const answer of [await read(id), await rename('Changed'), await status(), await restore()]) {
+      expect(answer.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+      expect(answer.body).not.toContain('P-1');
+    }
+    expect(store.investigations).toEqual(before);
+    await app.close();
+    const after = await started(words, {}, store);
+    expect(investigationResponseSchema.parse((await after.read(id)).json()).draft.layout.nodes).toHaveLength(4);
+    await after.app.close();
+  });
+
+  it('reads nothing for the answers that carry nothing stored about the source', async () => {
+    const { app, executor, path, draftVersion, viewId } = await restrictedAfter({});
+    const view = await app.inject({ method: 'POST', url: `${path}/views`, headers: { 'if-match': `"${String(draftVersion)}"` }, payload: { name: 'Again', notes: null } });
+    const deleted = await app.inject({ method: 'POST', url: `${path}/views/${viewId}/delete`, headers: { 'if-match': '"1"' }, payload: {} });
+    expect([view.statusCode, deleted.statusCode]).toEqual([201, 200]);
+    expect(executor.calls).toEqual([]);
+    await app.close();
   });
 });

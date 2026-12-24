@@ -127,6 +127,35 @@ describe('restoring an investigation against Postgres', () => {
     expect((await investigationRow(rig.database, id))?.['deleted_at']).not.toBeNull();
     await rig.app.close();
   });
+
+  it('reads a deleted investigation as a restore would answer it, its owner only and only until the purge date', async () => {
+    const rig = await running();
+    const id = (await rig.open()).investigation.id;
+    const owner = (await investigationRow(rig.database, id))?.['owner_id'] as string;
+    const live = await rig.store.readInvestigation(id, owner);
+    expect(await rig.store.readDeletedInvestigation(id, owner)).toBeUndefined();
+    await rig.removeInvestigation(id, 1);
+    expect((await rig.store.readDeletedInvestigation(id, owner))?.draft).toEqual(live?.draft);
+    expect(await rig.store.readInvestigation(id, owner)).toBeUndefined();
+    expect(await rig.store.readDeletedInvestigation(id, 'another-person')).toBeUndefined();
+    await rows(rig.database.ownerUrl, `UPDATE investigations SET purge_after = now() - interval '1 second' WHERE id = $1`, [id]);
+    expect(await rig.store.readDeletedInvestigation(id, owner)).toBeUndefined();
+    await rig.app.close();
+  });
+
+  it('reads the documents of a live view of its owner before a restore of it, and of no other view', async () => {
+    const rig = await running();
+    const opened = await rig.open();
+    const id = opened.investigation.id;
+    const saved = await rig.saveView(id, opened.draft.version);
+    const owner = (await investigationRow(rig.database, id))?.['owner_id'] as string;
+    const [stored] = await rows(rig.database.ownerUrl, `SELECT layout, query_context FROM saved_views WHERE id = $1`, [saved.view.id]);
+    expect(await rig.store.readNamedViewDocuments(id, saved.view.id, owner)).toEqual({ layout: stored?.['layout'], queryContext: stored?.['query_context'] });
+    expect(await rig.store.readNamedViewDocuments(id, saved.view.id, 'another-person')).toBeUndefined();
+    await rig.removeView(id, saved.view.id, 1);
+    expect(await rig.store.readNamedViewDocuments(id, saved.view.id, owner)).toBeUndefined();
+    await rig.app.close();
+  });
 });
 
 describe('the list of deleted investigations against Postgres', () => {

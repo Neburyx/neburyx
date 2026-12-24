@@ -2,7 +2,7 @@ import { DEFAULT_VIEW_PAGE, MAX_VIEW_PAGE, layoutDocumentSchema, queryContextDoc
 import { z } from 'zod';
 import type { InvestigationStore } from '../db/investigations-repository.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
-import type { ViewStore } from '../db/views-repository.js';
+import type { ViewDocuments, ViewStore } from '../db/views-repository.js';
 import { AppError } from '../errors.js';
 import { markFields } from '../identity/access-tag.js';
 import { uuidv7 } from '../identity/uuid.js';
@@ -13,6 +13,7 @@ import { sourceStateOf } from './investigation-service.js';
 import { reviewedFilters } from './mapping-change.js';
 import { readOnlyRefusal, readOnlyStatusOf, sourceChangedRefusal } from './read-only.js';
 import { restrictedViewFor } from './restricted-view.js';
+import { onlySeen, type SeenCall, type StillSeen } from './visible-items.js';
 import type { StoredReferences } from './stored-references.js';
 import type { SourceAccess } from './source-access.js';
 
@@ -43,6 +44,8 @@ export interface ViewServiceDeps {
   readonly cursors: CursorCodec;
   readonly mapping: MappingModel;
   readonly access: Pick<SourceAccess, 'sourceVersion' | 'requireGrant'>;
+  /** Reads stored items again through the gate, for a person something is hidden from. */
+  readonly visible: (call: SeenCall) => Promise<StillSeen>;
 }
 
 export function createViewService(deps: ViewServiceDeps): ViewService {
@@ -141,21 +144,34 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
       if (readOnly !== undefined) throw readOnlyRefusal(readOnly);
       const changed = sourceChangedRefusal(sourceStateOf(deps.mapping, stored.investigation));
       if (changed !== undefined) throw changed;
+      const { sourceId } = stored.investigation;
+      const restricted = restrictedViewFor(deps.mapping, sourceId, stored.restriction);
+      /** The documents as they are answered, from the view's own as stored. */
+      const answered = (documents: ViewDocuments) => {
+        const wholeLayout = layoutDocumentSchema.parse(documents.layout);
+        const wholeContext = queryContextDocumentSchema.parse(documents.queryContext);
+        const storedContext = restricted?.queryContext(wholeContext) ?? wholeContext;
+        return { layout: deps.references.layout(sourceId, restricted?.layout(wholeLayout) ?? wholeLayout), queryContext: deps.references.queryContext(sourceId, storedContext), storedFilters: storedContext.filters };
+      };
+      // for a person something is hidden from, what the view holds is read again before the restore, so a refusal there changes nothing
+      let checked: { readonly held: ReturnType<typeof answered>; readonly seen: StillSeen } | undefined;
+      if (stored.restriction !== undefined) {
+        const view = await deps.store.readNamedViewDocuments(id, viewId, principal.id);
+        if (view === undefined) throw new AppError('NOT_FOUND');
+        const held = answered(view);
+        const seen = await deps.visible({ traceId, principal, sourceId, restriction: stored.restriction, start: null, layout: held.layout, queryContext: held.queryContext });
+        checked = { held: { ...held, ...onlySeen(held, seen) }, seen };
+      }
       const result = await deps.store.restoreNamedView({ investigationId: id, viewId, ownerId: principal.id, expectedDraftVersion });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
       if (result.outcome === 'draft-conflict') throw new AppError('CONFLICTED_VIEW_VERSION');
-      const { sourceId } = stored.investigation;
-      const restricted = restrictedViewFor(deps.mapping, sourceId, stored.restriction);
-      const wholeLayout = layoutDocumentSchema.parse(result.draft.layout);
-      const wholeContext = queryContextDocumentSchema.parse(result.draft.queryContext);
-      const layout = deps.references.layout(sourceId, restricted?.layout(wholeLayout) ?? wholeLayout);
-      const storedContext = restricted?.queryContext(wholeContext) ?? wholeContext;
+      const { layout, queryContext, storedFilters } = checked?.held ?? answered(result.draft);
       const source = deps.mapping.sources.find((candidate) => candidate.id === sourceId);
       // the check compares the mapping only; the stored hash is the one the restore wrote, the view's own
-      const reviewed = source === undefined ? { queryContext: deps.references.queryContext(sourceId, storedContext) } : reviewedFilters(restricted?.source ?? source, result.mappingHash !== source.configHash, storedContext.filters, deps.references.queryContext(sourceId, storedContext));
-      const mappingChange = 'mappingChange' in reviewed ? reviewed.mappingChange : undefined;
-      return { ...markFields(stored.mark), draft: { version: result.draft.version, layout, queryContext: reviewed.queryContext, notes: result.draft.notes, basedOnViewId: result.draft.basedOnViewId }, save: { state: 'saved', savedAt: result.savedAt }, ...(mappingChange === undefined ? {} : { mappingChange }) };
+      const reviewed = source === undefined ? { queryContext } : reviewedFilters(restricted?.source ?? source, result.mappingHash !== source.configHash, storedFilters, queryContext);
+      const mappingChange = 'mappingChange' in reviewed && checked?.seen !== 'withheld' ? reviewed.mappingChange : undefined;
+      return { ...markFields(stored.mark), draft: { version: result.draft.version, layout, queryContext: checked?.seen === 'withheld' ? queryContext : reviewed.queryContext, notes: result.draft.notes, basedOnViewId: result.draft.basedOnViewId }, save: { state: 'saved', savedAt: result.savedAt }, ...(mappingChange === undefined ? {} : { mappingChange }) };
     },
   };
 }

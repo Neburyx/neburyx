@@ -6,7 +6,7 @@ import { markFields, type AccessMark } from '../identity/access-tag.js';
 import { viewChanged } from '../gate/planned-from.js';
 import type { PlannedFrom } from '../gate/types.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
-import type { InvestigationRow, InvestigationStore, ListedInvestigation } from '../db/investigations-repository.js';
+import type { InvestigationRow, InvestigationStore, ListedInvestigation, StoredInvestigation } from '../db/investigations-repository.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import { uuidv7 } from '../identity/uuid.js';
 import { isKeyed, type EntityModel, type MappingModel, type SourceModel } from '../mapping/model.js';
@@ -17,6 +17,7 @@ import type { GrantHeld, SourceAccess } from './source-access.js';
 import type { Restriction } from '../mapping/narrow.js';
 import { reviewedFilters, unmappedItemsOf } from './mapping-change.js';
 import { restrictedViewFor, WITHHELD_TITLE, type RestrictedView } from './restricted-view.js';
+import { onlySeen, type SeenCall, type StillSeen } from './visible-items.js';
 import type { StoredReferences } from './stored-references.js';
 import { readOnlyRefusal, readOnlyStatusOf, sourceChangedError, sourceChangedRefusal } from './read-only.js';
 import { auditActionOf } from './status-change.js';
@@ -95,7 +96,17 @@ export interface InvestigationServiceDeps {
   /** Converts the IDs a stored investigation holds to the references the API returns now. */
   readonly references: StoredReferences;
   readonly audit: AuditSink;
+  /** Reads stored items again through the gate, for a person something is hidden from. */
+  readonly visible: (call: SeenCall) => Promise<StillSeen>;
 }
+
+/** What it takes to check stored work for a person something is hidden from. */
+interface Restricted {
+  readonly restriction: Restriction;
+  readonly traceId: string;
+}
+
+const restrictedBy = ({ restriction }: GrantHeld, traceId: string): Restricted | undefined => (restriction === undefined ? undefined : { restriction, traceId });
 
 export function sourceStateOf(mapping: MappingModel, row: InvestigationRow): InvestigationSourceState {
   const source = mapping.sources.find((candidate) => candidate.id === row.sourceId);
@@ -103,16 +114,19 @@ export function sourceStateOf(mapping: MappingModel, row: InvestigationRow): Inv
   return identityHashOf(source) === row.sourceIdentityHash ? 'available' : 'repointed';
 }
 
-function shown(mapping: MappingModel, references: StoredReferences, row: InvestigationRow, restricted?: RestrictedView): Investigation {
-  const startHidden = restricted !== undefined && row.startingEntityType !== null && !restricted.seesEntityType(row.startingEntityType);
-  const entity = row.startingEntityType === null || row.startingStableId === null || startHidden ? null : { entityType: row.startingEntityType, stableId: references.entityId(row.sourceId, row.startingEntityType, row.startingStableId) };
+/** The investigation as it is answered: without its starting entity, and with a plain title where the generated one would name it, when the person does not get an answer for that entity. */
+function shown(mapping: MappingModel, references: StoredReferences, row: InvestigationRow, restricted?: RestrictedView, seen?: StillSeen): Investigation {
+  const { startingEntityType: type, startingStableId: stored } = row;
+  const start = type === null || stored === null ? null : { entityType: type, stableId: references.entityId(row.sourceId, type, stored) };
+  const startHidden =
+    start !== null && ((restricted !== undefined && !restricted.seesEntityType(start.entityType)) || (seen !== undefined && (seen === 'withheld' || !seen.entity(start.entityType, start.stableId))));
   return {
     id: row.id,
     sourceId: row.sourceId,
-    title: startHidden && row.titleSource !== 'typed' ? WITHHELD_TITLE : references.title(row),
+    title: (startHidden || seen === 'withheld') && row.titleSource !== 'typed' ? WITHHELD_TITLE : references.title(row),
     caseRef: row.caseRef,
     status: row.status,
-    startingEntity: entity,
+    startingEntity: startHidden ? null : start,
     sourceState: sourceStateOf(mapping, row),
     createdAt: row.createdAt,
     lastEditedAt: row.lastEditedAt,
@@ -223,38 +237,61 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     });
   }
 
-  /** A changed investigation as the person who changed it sees it. */
-  const seenBy = (row: InvestigationRow, { restriction }: GrantHeld): Investigation => shown(deps.mapping, deps.references, row, restrictedViewFor(deps.mapping, row.sourceId, restriction));
+  /** What of the starting entity the person still gets, asked before anything is written; `undefined` where nothing needs asking. */
+  async function startSeen(row: InvestigationRow, principal: Principal, asked: Restricted): Promise<StillSeen | undefined> {
+    const { sourceId, startingEntityType: type, startingStableId: stored } = row;
+    if (sourceStateOf(deps.mapping, row) !== 'available') return 'withheld';
+    if (type === null || stored === null || restrictedViewFor(deps.mapping, sourceId, asked.restriction)?.seesEntityType(type) === false) return undefined;
+    return deps.visible({ ...asked, principal, sourceId, start: { entityType: type, stableId: deps.references.entityId(sourceId, type, stored) } });
+  }
 
-  async function readStored(id: string, principal: Principal, restriction?: Restriction): Promise<InvestigationResponse> {
-    const stored = await deps.store.readInvestigation(id, principal.id);
-    if (stored === undefined) throw new AppError('NOT_FOUND');
+  /**
+   * Gathers everything an answer with a stored investigation's documents needs, every read of the source included, so that a caller that writes can do so after it. What it gives back builds the answer from
+   * that, for the row as it is then.
+   */
+  async function prepared(stored: StoredInvestigation, principal: Principal, asked?: Restricted): Promise<(row: InvestigationRow) => InvestigationResponse> {
     const sourceId = stored.investigation.sourceId;
-    const restricted = restrictedViewFor(deps.mapping, sourceId, restriction);
-    const investigation = shown(deps.mapping, deps.references, stored.investigation, restricted);
+    const restricted = asked === undefined ? undefined : restrictedViewFor(deps.mapping, sourceId, asked.restriction);
     const wholeLayout = layoutDocumentSchema.parse(stored.draft.layout);
     const wholeContext = queryContextDocumentSchema.parse(stored.draft.queryContext);
     // what the person does not see is taken out before anything of the documents is read, converted or checked against the mapping
     const storedLayout = restricted?.layout(wholeLayout) ?? wholeLayout;
     const storedContext = restricted?.queryContext(wholeContext) ?? wholeContext;
-    const layout = deps.references.layout(sourceId, storedLayout);
+    let layout = deps.references.layout(sourceId, storedLayout);
     let queryContext = deps.references.queryContext(sourceId, storedContext);
-    const source = investigation.sourceState === 'available' ? (restricted?.source ?? deps.mapping.sources.find((candidate) => candidate.id === sourceId)) : undefined;
+    const available = sourceStateOf(deps.mapping, stored.investigation) === 'available';
+    const source = available ? (restricted?.source ?? deps.mapping.sources.find((candidate) => candidate.id === sourceId)) : undefined;
     // the check compares the mapping only: nothing is read from the source, and a source that was removed or re-pointed is not judged here
-    const unmapped = source === undefined ? undefined : unmappedItemsOf(source, layout, queryContext);
     let mappingChange: MappingChange | undefined;
     if (source !== undefined) {
       const reviewed = reviewedFilters(source, stored.draft.mappingHash !== source.configHash, storedContext.filters, queryContext);
       queryContext = reviewed.queryContext;
       mappingChange = reviewed.mappingChange;
     }
-    return investigationResponseSchema.parse({
-      investigation,
-      draft: { version: stored.draft.version, layout, queryContext, notes: stored.draft.notes, basedOnViewId: stored.draft.basedOnViewId },
-      save: stored.savedAt === null ? { state: 'unsaved', savedAt: null } : { state: 'saved', savedAt: stored.savedAt },
-      ...(unmapped === undefined ? {} : { unmapped }),
-      ...(mappingChange === undefined ? {} : { mappingChange }),
-    });
+    let seen: StillSeen | undefined;
+    if (asked !== undefined) {
+      const { startingEntityType: type, startingStableId } = stored.investigation;
+      const seesStart = type !== null && startingStableId !== null && restricted?.seesEntityType(type) !== false;
+      const start = seesStart ? { entityType: type, stableId: deps.references.entityId(sourceId, type, startingStableId) } : null;
+      seen = available ? await deps.visible({ ...asked, principal, sourceId, start, layout, queryContext }) : 'withheld';
+      ({ layout, queryContext } = onlySeen({ layout, queryContext }, seen));
+      if (seen === 'withheld') mappingChange = undefined;
+    }
+    const unmapped = source === undefined ? undefined : unmappedItemsOf(source, layout, queryContext);
+    return (row) =>
+      investigationResponseSchema.parse({
+        investigation: shown(deps.mapping, deps.references, row, restricted, seen),
+        draft: { version: stored.draft.version, layout, queryContext, notes: stored.draft.notes, basedOnViewId: stored.draft.basedOnViewId },
+        save: stored.savedAt === null ? { state: 'unsaved', savedAt: null } : { state: 'saved', savedAt: stored.savedAt },
+        ...(unmapped === undefined ? {} : { unmapped }),
+        ...(mappingChange === undefined ? {} : { mappingChange }),
+      });
+  }
+
+  async function readStored(id: string, principal: Principal, asked?: Restricted): Promise<InvestigationResponse> {
+    const stored = await deps.store.readInvestigation(id, principal.id);
+    if (stored === undefined) throw new AppError('NOT_FOUND');
+    return (await prepared(stored, principal, asked))(stored.investigation);
   }
 
   /** The source of the caller's investigation, a deleted one too, once the person's grant on it is asked for; `NOT_FOUND` for one that is not theirs, before the grant is asked. */
@@ -298,7 +335,11 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (existing === undefined) return create(call, source, entityTypeOf(source, request), allowedUnder, held);
       const investigation = shown(deps.mapping, deps.references, existing);
       // an investigation whose source now points at another database is returned as it is: nothing is read from the new database under the old investigation, and the mapping that replaced the old one need not hold the type
-      if (investigation.sourceState !== 'available') return { created: false, body: answerOf(investigation, false, undefined, await draftOf(existing, call.principal.id), mark) };
+      if (investigation.sourceState !== 'available') {
+        // nothing stored can be read again here, so for a person something is hidden from it is answered without its starting entity and generated title
+        const answered = view.restriction === undefined ? investigation : shown(deps.mapping, deps.references, existing, undefined, 'withheld');
+        return { created: false, body: answerOf(answered, false, undefined, await draftOf(existing, call.principal.id), mark) };
+      }
       entityTypeOf(source, request);
       const entity = await readEntity(call, plannedFrom);
       const type = entityTypeOf(source, request);
@@ -447,15 +488,25 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (frozen !== undefined) throw readOnlyRefusal(frozen);
       const changed = sourceChangedRefusal(sourceStateOf(deps.mapping, stored.investigation));
       if (changed !== undefined) throw changed;
+      const asked = restrictedBy(held, traceId);
+      // every read the answer needs is made before the write, so a refusal there changes nothing
+      const seen = asked === undefined ? undefined : await startSeen(stored.investigation, principal, asked);
       const result = await deps.store.renameInvestigation({ investigationId: id, ownerId: principal.id, expectedVersion, title });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
-      return { investigation: seenBy(result.row, held) };
+      return { investigation: shown(deps.mapping, deps.references, result.row, restrictedViewFor(deps.mapping, result.row.sourceId, held.restriction), seen) };
     },
     async changeStatus({ traceId, id, principal, expectedVersion, status }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
       const held = await requireOwnGrant(id, principal, traceId);
+      const asked = restrictedBy(held, traceId);
+      let seen: StillSeen | undefined;
+      if (asked !== undefined) {
+        const before = await deps.store.readInvestigation(id, principal.id);
+        if (before === undefined) throw new AppError('NOT_FOUND');
+        seen = await startSeen(before.investigation, principal, asked);
+      }
       const event = { actorId: principal.id, actorRole: principal.role, action: auditActionOf(status), traceId };
       let result;
       try {
@@ -474,12 +525,12 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
       if (result.outcome === 'not-allowed') throw new AppError('CONFLICT', { reason: 'status-change-not-allowed' });
-      return { investigation: { ...seenBy(result.row, held), closedAt: result.row.closedAt, archivedAt: result.row.archivedAt } };
+      return { investigation: { ...shown(deps.mapping, deps.references, result.row, restrictedViewFor(deps.mapping, result.row.sourceId, held.restriction), seen), closedAt: result.row.closedAt, archivedAt: result.row.archivedAt } };
     },
     async read({ traceId, id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
-      const { mark, restriction } = await requireOwnGrant(id, principal, traceId);
-      return { ...(await readStored(id, principal, restriction)), ...markFields(mark) };
+      const held = await requireOwnGrant(id, principal, traceId);
+      return { ...(await readStored(id, principal, restrictedBy(held, traceId))), ...markFields(held.mark) };
     },
     async stored({ id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
@@ -501,7 +552,15 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     },
     async restore({ traceId, id, principal, expectedVersion }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
-      const { mark, restriction } = await requireOwnGrant(id, principal, traceId);
+      const held = await requireOwnGrant(id, principal, traceId);
+      const asked = restrictedBy(held, traceId);
+      // for a person something is hidden from, the answer's reads are made before the restore, so a refusal there restores nothing
+      let answer: ((row: InvestigationRow) => InvestigationResponse) | undefined;
+      if (asked !== undefined) {
+        const deleted = await deps.store.readDeletedInvestigation(id, principal.id);
+        if (deleted === undefined) throw new AppError('NOT_FOUND');
+        answer = await prepared(deleted, principal, asked);
+      }
       const result = await deps.store.restoreInvestigation({
         investigationId: id,
         ownerId: principal.id,
@@ -510,7 +569,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
-      return { ...(await readStored(id, principal, restriction)), ...markFields(mark) };
+      return { ...(answer === undefined ? await readStored(id, principal) : answer(result.row)), ...markFields(held.mark) };
     },
   };
 }

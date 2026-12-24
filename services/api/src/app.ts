@@ -69,6 +69,7 @@ import { createCaptureReader, sourceDatabaseOf } from './graph/capture-reader.js
 import { createElementsReader, createInvestigationCheck, createInvestigationIdentity, createSourceElementsReader } from './graph/elements-reader.js';
 import { createCursorCodec, type CursorCodec } from './gate/cursor/codec.js';
 import { createViewService } from './investigations/view-service.js';
+import { createVisibleItems } from './investigations/visible-items.js';
 import { createOwnedViewService } from './investigations/owned-view-service.js';
 import { createStoredReferences } from './investigations/stored-references.js';
 import { personAnswerOf, type DeclaredTypesOf } from './identity/source-decision.js';
@@ -1048,7 +1049,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
     const storedReferences = createStoredReferences(mapping, referenceKeys);
     const listCursors = options.cursors ?? createCursorCodec({ key: fallbackKeyMaterial, clock: Date.now });
-    const investigations = createInvestigationService({ cursors: listCursors, store: options.store, entities, mapping, access, references: storedReferences, audit: privilegedAuditOf(options.seams ?? communitySeams()) });
+    const visible = createVisibleItems({ access, readRefs });
+    const investigations = createInvestigationService({ cursors: listCursors, store: options.store, entities, mapping, access, references: storedReferences, visible, audit: privilegedAuditOf(options.seams ?? communitySeams()) });
     captureReaders.current = (context) => createCaptureReader({ shownReader: exportShownReader, investigations, access, databaseOf: sourceDatabaseOf(mapping.sources), clock: Date.now, sourceIdentityHash: sourceIdentityOf(mapping.sources), ...context });
     elementReaders.current = (context) => createElementsReader({ shownReader: summaryShownReader, investigations, access, mapping, ...context });
     elementReaders.source = (context) => createSourceElementsReader({ shownReader: summaryShownReader, access, ...context });
@@ -1237,7 +1239,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return reply.code(answer.statusCode).send(answer.body);
     });
 
-    const views = createViewService({ store: options.store, access, references: storedReferences, mapping, cursors: listCursors });
+    const views = createViewService({ store: options.store, access, references: storedReferences, mapping, cursors: listCursors, visible });
     app.post('/v1/investigations/:id/views', { config: { permission: 'principal', capability: savingInvestigation } }, async (request, reply) => {
       const params = profileParamsSchema.safeParse(request.params);
       const body = saveViewRequestSchema.safeParse(request.body);

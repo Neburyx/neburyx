@@ -97,6 +97,12 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
   const deletedAt = new Map<string, { readonly deletedAt: string; readonly purgeAfter: string }>();
   const liveOf = (id: string, ownerId: string): InvestigationRow | undefined => (deletedAt.has(id) ? undefined : investigations.find((row) => row.id === id && row.ownerId === ownerId));
   const isDeletedView = (view: MemoryNamedView): boolean => view.deletedAt !== undefined;
+  const storedOf = (id: string, investigation: InvestigationRow | undefined): Promise<StoredInvestigation | undefined> => {
+    const draft = drafts.find((candidate) => candidate.investigationId === id);
+    const based = draft === undefined ? undefined : namedViews.find((view) => view.id === draft.basedOnViewId && view.investigationId === id && !isDeletedView(view));
+    const savedAt = based !== undefined && draft?.contentHash === based.contentHash ? based.createdAt : null;
+    return Promise.resolve(investigation === undefined || draft === undefined ? undefined : { investigation, draft: { ...draft, basedOnViewId: namedViews.some((view) => view.id === draft.basedOnViewId && isDeletedView(view)) ? null : draft.basedOnViewId }, savedAt });
+  };
   let deletions = 0;
   const exports = memoryExports({ investigations, isDeleted: (id) => deletedAt.has(id), now: () => Date.UTC(2026, 10, 7, 12, 0, deletions) });
   const { rows: _rows, keys: _keys, clock: _clock, ...exportStore } = exports;
@@ -225,13 +231,8 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     },
     findReusableInvestigation: (query) => Promise.resolve(reusableOf(investigations, query)),
     readInvestigationSourceId: (id, ownerId) => Promise.resolve(investigations.find((candidate) => candidate.id === id && candidate.ownerId === ownerId)?.sourceId),
-    readInvestigation: (id, ownerId): Promise<StoredInvestigation | undefined> => {
-      const investigation = liveOf(id, ownerId);
-      const draft = drafts.find((candidate) => candidate.investigationId === id);
-      const based = draft === undefined ? undefined : namedViews.find((view) => view.id === draft.basedOnViewId && view.investigationId === id && !isDeletedView(view));
-      const savedAt = based !== undefined && draft?.contentHash === based.contentHash ? based.createdAt : null;
-      return Promise.resolve(investigation === undefined || draft === undefined ? undefined : { investigation, draft: { ...draft, basedOnViewId: namedViews.some((view) => view.id === draft.basedOnViewId && isDeletedView(view)) ? null : draft.basedOnViewId }, savedAt });
-    },
+    readInvestigation: (id, ownerId) => storedOf(id, liveOf(id, ownerId)),
+    readDeletedInvestigation: (id, ownerId) => storedOf(id, deletedAt.has(id) ? investigations.find((row) => row.id === id && row.ownerId === ownerId) : undefined),
     saveDraft: (write): Promise<DraftWriteResult> => {
       const investigation = liveOf(write.investigationId, write.ownerId);
       const draft = drafts.find((candidate) => candidate.investigationId === write.investigationId);
@@ -383,6 +384,10 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const renamed = { ...view, name: rename.name, version: view.version + 1 };
       namedViews[namedViews.indexOf(view)] = renamed;
       return Promise.resolve({ outcome: 'renamed', view: { id: renamed.id, name: renamed.name, notes: renamed.notes, savedBy: { name: LOCAL_IDENTITY.principal.displayName }, createdAt: renamed.createdAt, version: renamed.version } });
+    },
+    readNamedViewDocuments: (investigationId, viewId, ownerId) => {
+      const view = liveOf(investigationId, ownerId) === undefined ? undefined : namedViews.find((candidate) => candidate.id === viewId && candidate.investigationId === investigationId && !isDeletedView(candidate));
+      return Promise.resolve(view === undefined ? undefined : { layout: view.layout, queryContext: view.queryContext });
     },
     restoreNamedView: (restore): Promise<ViewRestoreResult> => {
       const investigation = liveOf(restore.investigationId, restore.ownerId);

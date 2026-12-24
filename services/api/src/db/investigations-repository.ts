@@ -252,6 +252,8 @@ export interface InvestigationStore {
   createInvestigation(input: NewInvestigation): Promise<CreatedInvestigation>;
   findReusableInvestigation(query: ReusableQuery): Promise<InvestigationRow | undefined>;
   readInvestigation(id: string, ownerId: string): Promise<StoredInvestigation | undefined>;
+  /** The owner's deleted investigation that can still be restored, read as `readInvestigation` reads a live one: what a restore would answer with. */
+  readDeletedInvestigation(id: string, ownerId: string): Promise<StoredInvestigation | undefined>;
   /** The source of the owner's investigation, a deleted one too, and nothing else of it. */
   readInvestigationSourceId(id: string, ownerId: string): Promise<string | undefined>;
   /** Replaces the owner's draft when `expectedVersion` is its version, in one transaction under a lock on the draft row, so two writes with one version make one winner. `last_edited_at` of the investigation moves only when the content changed. */
@@ -390,12 +392,20 @@ interface StoredRecord extends InvestigationRecord {
   readonly saved_at: Date | null;
 }
 
-export async function readInvestigation(db: pg.Pool, id: string, ownerId: string): Promise<StoredInvestigation | undefined> {
+export function readInvestigation(db: pg.Pool, id: string, ownerId: string): Promise<StoredInvestigation | undefined> {
+  return readStoredRow(db, 'i.deleted_at IS NULL', id, ownerId);
+}
+
+export function readDeletedInvestigation(db: pg.Pool, id: string, ownerId: string): Promise<StoredInvestigation | undefined> {
+  return readStoredRow(db, 'i.deleted_at IS NOT NULL AND i.purge_after > now()', id, ownerId);
+}
+
+async function readStoredRow(db: pg.Pool, state: 'i.deleted_at IS NULL' | 'i.deleted_at IS NOT NULL AND i.purge_after > now()', id: string, ownerId: string): Promise<StoredInvestigation | undefined> {
   const result = await db.query<StoredRecord>(
     `SELECT ${QUALIFIED_COLUMNS}, v.id AS draft_id, v.version AS draft_version, v.layout, v.query_context, v.notes, v.mapping_hash, named.id AS based_on_view_id, CASE WHEN named.content_hash = v.content_hash THEN named.created_at END AS saved_at
      FROM investigations i JOIN saved_views v ON v.investigation_id = i.id AND v.kind = 'draft' AND v.created_by = i.owner_id
      LEFT JOIN saved_views named ON named.id = v.based_on_view_id AND named.kind = 'named' AND named.deleted_at IS NULL
-     WHERE i.id = $1 AND i.owner_id = $2 AND i.deleted_at IS NULL`,
+     WHERE i.id = $1 AND i.owner_id = $2 AND ${state}`,
     [id, ownerId],
   );
   const [record] = result.rows;
