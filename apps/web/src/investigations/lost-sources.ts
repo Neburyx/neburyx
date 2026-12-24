@@ -37,6 +37,7 @@ export function bindLostSources(state: ClientState, client: ApiClient, shell: Re
     named = listed;
     if (gone.size === 0) return;
     const shown = state.dropLostSources(gone);
+    draftSyncOf(state, client).discardSources(gone);
     purge();
     if (shown !== undefined) void ask(shown);
   };

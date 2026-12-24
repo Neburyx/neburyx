@@ -9,6 +9,7 @@ import { key, ref, result } from '../state/test-data.js';
 import { AUTOSAVE_DELAY_MS, createDraftSync, unsavedChangesOf, KEEPALIVE_LIMIT_BYTES, RETRY_STEADY_MS, STALLED_AFTER_MS, type DraftSync } from './draft-sync.js';
 import { carriedOf } from './draft-document.js';
 import { droppedOf } from '../investigations/dropped.js';
+import { signOutHere } from '../session/sign-out.js';
 
 const ID = '0192f000-0000-7000-8000-0000000000a1';
 const OK = (version: number, notes: string | null = null): ApiResult<DraftWriteResponse> => ({ ok: true, value: { version, save: { state: 'unsaved', savedAt: null }, notes } });
@@ -858,6 +859,69 @@ describe('a draft taken off the screen while it waited to be written', () => {
     expect([asks(), sync.holdsUnsaved()]).toEqual([true, true]);
     sync.dropUnsaved();
     expect([asks(), sync.holdsUnsaved()]).toEqual([false, false]);
+  });
+
+  it('tells a person who signs out of later work too, once what they were told of is written', async () => {
+    let down = true;
+    const { writes, move, state, sync } = signedInRig((call) => (down ? SERVER_DOWN : OK(call + 1)));
+    const api = fakeClient({ signOut: async () => 'ended' as const });
+    const order: string[] = [];
+    const signOut = () => signOutHere({ client: api, draft: sync, principalId: 'p', atProvider: false, channel: { tell: () => undefined }, leave: () => order.push(`left after ${String(writes.length)}`) });
+    move(1);
+    state.conceal(ID);
+    await sync.written(ID);
+    expect(await signOut()).toBe('unsaved');
+    down = false;
+    expect(await sync.written(ID)).toBeUndefined();
+    state.resume(ID);
+    const before = writes.length;
+    move(2);
+    expect(await signOut()).toBe('left');
+    expect(order).toEqual([`left after ${String(before + 1)}`]);
+  });
+
+  it.each([
+    ['the investigation is discarded', (sync: DraftSync) => sync.discard(ID)],
+    ['its source is one the person may no longer read', (sync: DraftSync) => sync.discardSources(new Set(['demo']))],
+  ] as const)('is held no more once %s', async (_name, drop) => {
+    const { move, state, sync, asks } = signedInRig(() => SERVER_DOWN);
+    move(1);
+    state.conceal(ID);
+    await sync.written(ID);
+    expect(sync.holdsUnsaved()).toBe(true);
+    drop(sync);
+    expect([asks(), sync.holdsUnsaved()]).toEqual([false, false]);
+  });
+
+  it('holds the person back again for a change made after they chose to go on without saving', async () => {
+    const { move, state, sync, asks } = signedInRig(() => SERVER_DOWN);
+    move(1);
+    sync.leaveAnyway();
+    move(2);
+    state.conceal(ID);
+    await sync.written(ID);
+    expect([asks(), sync.holdsUnsaved()]).toEqual([true, true]);
+  });
+
+  it('keeps the newest of work refused as too much, also where the newer one is refused for another reason', async () => {
+    const tooMuch = fail({ code: 'INVALID_REQUEST', message: 'Too much.', retryable: false, traceId: 't', details: { reason: 'draft-over-read-limit' } });
+    const other = fail({ code: 'INVALID_REQUEST', message: 'No.', retryable: false, traceId: 't' });
+    const { move, state, sync } = signedInRig((call) => (call === 1 ? tooMuch : other));
+    move(1);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    move(2);
+    state.conceal(ID);
+    await sync.written(ID);
+    const work = sync.refusedWork(ID, state.accessOf(ID) as string, 'b1');
+    expect(work?.layout.nodes.map((node) => node.x)).toEqual([2]);
+  });
+
+  it('writes the filters of work that is shown again, although nothing else of it differs', async () => {
+    const { writes, state, sync } = signedInRig((call) => OK(call + 1));
+    state.presentation.setMappedTypes({ entityTypes: ['type-a', 'type-b'], relationshipTypes: [] });
+    sync.restoreFilters(ID, { entityTypes: ['type-a'], relTypes: [], time: null, properties: [] });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(writes.map((write) => write.body.queryContext.filters.entityTypes)).toEqual([['type-a']]);
   });
 
   it('is answered once a write that was going on has ended', async () => {

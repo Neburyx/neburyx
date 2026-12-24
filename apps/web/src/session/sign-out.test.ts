@@ -75,7 +75,7 @@ function draftOf(outcomes: readonly ('held' | 'failed' | 'conflict' | 'none')[],
   // the parts of the draft a sign-out uses
   const written = createStore<DraftStatus>(status);
   const dropUnsaved = vi.fn();
-  const draft = { hold, status: written, holdsUnsaved: () => unsaved, dropUnsaved } as unknown as DraftSync;
+  const draft = { hold, status: written, cleared: createStore(0), holdsUnsaved: () => unsaved, dropUnsaved } as unknown as DraftSync;
   return { draft, hold, release, written, dropUnsaved };
 }
 

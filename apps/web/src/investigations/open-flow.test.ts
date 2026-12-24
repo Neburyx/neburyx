@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MeResponse } from '@neburyx/contracts';
 import type { ApiClient, ApiResult } from '../api/client.js';
 import { accessNoticesOf } from '../draft/access-notice.js';
+import { draftSyncOf } from '../draft/draft-sync.js';
 import { createClientState } from '../state/client-state.js';
 import { StateError } from '../state/errors.js';
 import { elementKey } from '../state/keys.js';
@@ -267,6 +268,46 @@ describe('opening again an investigation the session holds, for a signed-in pers
     expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown', activation: 'fresh' });
     expect(state.loadedGraph().nodes).toHaveLength(1);
     expect(state.presentation.view.getState().hidden.size).toBe(hidden);
+  });
+
+  it('still says a draft conflicts when the investigation is opened again from what is held', async () => {
+    const { client: base } = knowing([A], { saveDraft: async () => ({ ok: false, failure: { code: 'CONFLICTED_VIEW_VERSION', message: 'Changed.', retryable: false, traceId: 'tr-9' } }) });
+    const client = tagged(base, () => ({ access: 'first', reusable: true }));
+    const state = createClientState();
+    await openById(client, state, INVESTIGATION_A, SIGNED);
+    const sync = draftSyncOf(state, client);
+    state.hide(state.loadedGraph().nodes.map((node) => elementKey(node.ref)));
+    sync.flush();
+    await sync.written(INVESTIGATION_A);
+    expect(sync.status.getState()).toEqual({ kind: 'conflict' });
+    state.conceal(INVESTIGATION_A);
+    expect(sync.status.getState()).toEqual({ kind: 'idle' });
+    expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown' });
+    expect(sync.status.getState()).toEqual({ kind: 'conflict' });
+  });
+
+  it('shows work the server would not keep also once what the session held of it is gone', async () => {
+    const { client: base } = knowing([A], {
+      saveDraft: async () => ({ ok: false, failure: { code: 'INVALID_REQUEST', message: 'Too much.', retryable: false, traceId: 'tr-9', details: { reason: 'draft-over-read-limit' } } }),
+      readRefs: readingBack,
+    });
+    const answering = tagged(base, () => ({ access: 'first', reusable: false }));
+    const client: ApiClient = {
+      ...answering,
+      getInvestigation: async (id, signal) => {
+        const read = await answering.getInvestigation(id, signal);
+        return read.ok ? { ok: true, value: { ...read.value, basis: 'b1' } } : read;
+      },
+    };
+    const state = createClientState();
+    await openById(client, state, INVESTIGATION_A, SIGNED);
+    state.hide(state.loadedGraph().nodes.map((node) => elementKey(node.ref)));
+    state.conceal(INVESTIGATION_A);
+    await draftSyncOf(state, client).written(INVESTIGATION_A);
+    state.forget(INVESTIGATION_A, { keepConcealed: true });
+    expect(state.holds(INVESTIGATION_A)).toBe(false);
+    expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown' });
+    expect(state.presentation.view.getState().hidden.size).toBe(1);
   });
 
   it('reads the items of work the server would not keep again, leaving out what no longer comes back, and keeps the work while that read fails', async () => {

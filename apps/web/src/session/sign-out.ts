@@ -39,15 +39,20 @@ export interface SignOutDeps {
 /** The drafts whose person has been told once that changes could not be saved: signing out again drops them. */
 const told = new WeakSet<DraftSync>();
 
-/** Remembers that the person was told, until the draft is written again. */
+/** Remembers that the person was told, until a write is taken, what was held is dropped, or nothing is wrong any more. */
 function remember(draft: DraftSync): void {
   if (told.has(draft)) return;
   told.add(draft);
-  const stop = draft.status.subscribe(() => {
-    if (draft.status.getState().kind !== 'idle') return;
+  const forget = (): void => {
     told.delete(draft);
-    stop();
-  });
+    for (const stop of stops) stop();
+  };
+  const stops = [
+    draft.status.subscribe(() => {
+      if (draft.status.getState().kind === 'idle') forget();
+    }),
+    draft.cleared.subscribe(forget),
+  ];
 }
 
 export async function signOutHere({ client, draft, principalId, atProvider, signInPath = SIGN_IN_PATH, channel, leave }: SignOutDeps): Promise<SignOutResult> {

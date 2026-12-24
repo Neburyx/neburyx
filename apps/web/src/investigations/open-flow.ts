@@ -199,11 +199,11 @@ async function openOnce(client: ApiClient, state: ClientState, id: string, conte
   }
   presence.fromRead(id, read.value.savedCheckedList, started);
   const { investigation, draft, unmapped, access, reusable } = read.value;
+  // work the server would not keep is nowhere else: where the server answers the same access and the same read it was drawn from, it is shown again, read anew
+  const work = context.signedIn !== true || access === undefined || investigation.sourceState !== 'available' ? undefined : draftSyncOf(state, client).refusedWork(id, access, read.value.basis);
+  if (work !== undefined) return showRefusedWork(client, state, read.value, work, context, signal);
   if (context.signedIn === true && state.holds(id)) {
     // what is held was read under the access it was opened with: under another, or where a type is hidden, it is dropped and the investigation opens as new
-    // work the server would not keep is nowhere else: where the server answers the same access and the same read it was drawn from, it is shown again, read anew
-    const work = state.accessOf(id) === access ? draftSyncOf(state, client).refusedWork(id, read.value.basis) : undefined;
-    if (work !== undefined && access !== undefined) return showRefusedWork(client, state, read.value, work, context, signal);
     if (reusable !== true || access === undefined || state.accessOf(id) !== access) {
       draftSyncOf(state, client).discard(id);
       state.forget(id, { keepConcealed: true });
