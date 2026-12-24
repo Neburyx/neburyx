@@ -124,7 +124,7 @@ describe('who may ask for the oversight list', () => {
 });
 
 describe('the rows of the oversight list', () => {
-  it('lists everyone\'s on the granted sources with the owner and the access, and no count of what a row holds', async () => {
+  it("lists everyone's on the granted sources with the owner and the access, and no count of what a row holds", async () => {
     const mine = row('open', 3, { ownerId: ADMIN });
     const theirs = row('second', 2);
     const { list, executor } = await started([mine, theirs, row('secret', 9)]);
@@ -138,7 +138,7 @@ describe('the rows of the oversight list', () => {
     expect(executor.calls).toEqual([]);
   });
 
-  it('counts what it may show whatever the filters, keeps the caller\'s own counts and leaves an ungranted source out of every number', async () => {
+  it("counts what it may show whatever the filters, keeps the caller's own counts and leaves an ungranted source out of every number", async () => {
     const rows = [row('open', 1), row('open', 2, { status: 'closed' }), row('second', 3), row('secret', 4), row('open', 5, { ownerId: ADMIN, status: 'archived' })];
     const { list } = await started(rows);
     const answer = await list('&status=closed');

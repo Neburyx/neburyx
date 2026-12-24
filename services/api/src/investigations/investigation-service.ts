@@ -54,7 +54,7 @@ export interface InvestigationService {
   /** `read` without asking the grant, for a reader that asks the source itself before it reads or answers anything of it. Never answered to a client. */
   stored(call: { readonly id: string; readonly principal: Principal }): Promise<InvestigationResponse>;
   /** A stored investigation answered under this reader's access, whoever owns it, as `read` answers its owner. The caller has decided that the reader may see it. */
-  answerFor(call: { readonly traceId: string; readonly principal: Principal; readonly stored: StoredInvestigation; readonly held: GrantHeld }): Promise<InvestigationResponse>;
+  answerFor(call: { readonly traceId: string; readonly principal: Principal; readonly stored: StoredInvestigation; readonly held: GrantHeld; readonly signal?: AbortSignal }): Promise<InvestigationResponse>;
   /** A page of the caller's investigations of one status, newest edit first. A `limit` of 0 is `INVALID_REQUEST`; above the maximum it is `QUERY_BUDGET_EXCEEDED`; a cursor that was not made for this caller and these filters is `CURSOR_INVALIDATED`. */
   list(call: InvestigationListCall): Promise<InvestigationListResponse>;
   /** Names the investigations among `ids` (at most `CHAT_INVESTIGATION_IDS_MAX`) that this caller's list shows, each as the list shows it; any other id is left out. More ids than the maximum throws, since only a route's own bug can ask for them. */
@@ -657,8 +657,8 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       const held = await requireOwnGrant(id, principal, traceId);
       return { ...(await readStored(id, principal, held.mark, restrictedBy(held, traceId), signal)), ...markFields(held.mark) };
     },
-    async answerFor({ traceId, principal, stored, held }) {
-      return (await prepared(stored, principal, held.mark, restrictedBy(held, traceId)))(stored.investigation);
+    async answerFor({ traceId, principal, stored, held, signal }) {
+      return (await prepared(stored, principal, held.mark, restrictedBy(held, traceId), signal))(stored.investigation);
     },
     async stored({ id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');

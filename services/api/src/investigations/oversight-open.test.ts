@@ -1,8 +1,9 @@
 import { rmSync } from 'node:fs';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { oversightOpenResponseSchema, type LayoutDocument, type QueryContextDocument } from '@neburyx/contracts';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
+import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
 import { identityHashOf } from '../registry/identity-hash.js';
@@ -58,6 +59,8 @@ interface Options {
   readonly declares?: boolean;
   /** What the source answers for every node read. */
   readonly found?: ReturnType<typeof plainNode>;
+  /** Sees every read of the source, and answers it in place of the rows where it returns an answer. */
+  readonly read?: (call: ExecuteCall) => Promise<ExecuteOutcome> | undefined;
 }
 
 async function started(options: Options = {}) {
@@ -75,7 +78,7 @@ async function started(options: Options = {}) {
   const executor = new TestExecutor(
     withOnlineIndexes(mapping.sources[0] ?? (() => { throw new Error('the mapping has no source'); })(), (call) =>
       // a batched read answers a row for each reference it holds
-      Promise.resolve(Array.isArray(call.parameters['refs']) ? { status: 'rows', rows: call.parameters['refs'].map((_ref, i) => ({ i, dup: false, n: found })) } : entityRows(found)),
+      options.read?.(call) ?? Promise.resolve(Array.isArray(call.parameters['refs']) ? { status: 'rows', rows: call.parameters['refs'].map((_ref, i) => ({ i, dup: false, n: found })) } : entityRows(found)),
     ),
   );
   const declared = options.declares === true ? { declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['LINKS']) }) } : {};
@@ -190,7 +193,7 @@ describe('an open under oversight', () => {
     expect((await open()).queryContext.loaded.nodes.map((entry) => entry.id)).toEqual(['newer']);
   });
 
-  it('holds the owner\'s name and no version, save, note, view name or count, and changes nothing stored', async () => {
+  it("holds the owner's name and no version, save, note, view name or count, and changes nothing stored", async () => {
     const { save, view, get, open, store } = await started();
     await save();
     view('0192f000-0000-7000-8000-000000000e01', '2026-11-06T10:00:00.000Z', [node('widget', 'W-1')]);
@@ -237,6 +240,29 @@ describe('an open under oversight', () => {
     expect((await get()).text).not.toMatch(/widget|W-1|grade/);
   });
 
+  it('cancels the check of a restricted reader where the request goes away, and starts no other read', async () => {
+    const roles = createRolePolicy();
+    const policy: PolicyProvider = { ...roles, decideSource: async (request) => { const decision = await roles.decideSource?.(request); if (decision === undefined) throw new Error('the role policy decides sources'); return decision.allowed ? { ...decision, restrictedEntityTypes: ['widget'] } : decision; } };
+    const reads: ExecuteCall[] = [];
+    let release = (): void => undefined;
+    const held = (call: ExecuteCall) => {
+      reads.push(call);
+      return new Promise<ExecuteOutcome>((resolve) => (release = () => resolve({ status: 'rows', rows: [] })));
+    };
+    const { app, save } = await started({ policy, declares: true, read: held });
+    await save({ nodes: [node('gadget', 'gadget-one')] });
+    const base = await app.listen({ port: 0, host: '127.0.0.1' });
+    const client = new AbortController();
+    const sent = fetch(`${base}/v1/investigations/${ID}/oversight`, { signal: client.signal }).catch(() => undefined);
+    await vi.waitFor(() => expect(reads.length).toBeGreaterThan(0));
+    client.abort();
+    await sent;
+    await vi.waitFor(() => expect(reads[0]?.signal?.aborted).toBe(true));
+    release();
+    await app.close();
+    expect(reads).toHaveLength(1);
+  });
+
   it('answers only the source state, the case reference and a plain title for a source taken out of the configuration, reading nothing', async () => {
     const { save, open, executor } = await started();
     await save({ sourceId: 'retired' });
@@ -256,7 +282,7 @@ describe('what an oversight open reaches', () => {
     expect(asked).toEqual(['readForOversight']);
   });
 
-  it('leaves the reads of its elements to be the reader\'s own reads, masked and audited as theirs', async () => {
+  it("leaves the reads of its elements to be the reader's own reads, masked and audited as theirs", async () => {
     const { app, save, open, events, refusals } = await started({ person: { ...administrator, grants: [{ sourceId: 'open', viewSensitive: true }] } });
     await save();
     await open();

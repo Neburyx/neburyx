@@ -63,6 +63,7 @@ const ELSEWHERE: Readonly<Record<string, string>> = {
   'GET /v1/templates': 'reads no source',
   'GET /v1/investigations': 'reads no source',
   'GET /v1/investigations/:id': 'reads no source',
+  'GET /v1/investigations/:id/oversight': 'as GET /v1/investigations/:id: no source read but for a person something is hidden from, whose one check of the stored references is counted in the request limiter and takes its slot in the gate',
   'PUT /v1/investigations/:id/draft': 'reads no source',
   'PUT /v1/investigations/:id': 'reads no source',
   'DELETE /v1/investigations/:id': 'reads no source',

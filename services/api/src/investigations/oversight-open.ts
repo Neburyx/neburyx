@@ -11,7 +11,8 @@ import type { StoredReferences } from './stored-references.js';
 const OVERSIGHT_OPEN_ACTION = 'investigation.open.oversight';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type OversightOpen = (call: { readonly traceId: string; readonly id: string; readonly principal: Principal }) => Promise<OversightOpenResponse>;
+/** `signal` is aborted when the client gives up the request, which ends the check of what a restricted person may see. */
+export type OversightOpen = (call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly signal?: AbortSignal }) => Promise<OversightOpenResponse>;
 
 interface OversightOpenDeps extends AdministratorCheck {
   readonly store: InvestigationStore;
@@ -25,7 +26,7 @@ interface OversightOpenDeps extends AdministratorCheck {
 
 /** Another person's investigation, read-only: recorded before it is shown, and nothing stored of it changes. */
 export function createOversightOpen(deps: OversightOpenDeps): OversightOpen {
-  return async ({ traceId, id, principal }) => {
+  return async ({ traceId, id, principal, signal }) => {
     if (principal.grantsVersion === undefined) throw new AppError('INVALID_REQUEST');
     await requireAdministrator(deps, { principal, traceId, action: OVERSIGHT_OPEN_ACTION });
     if (!UUID.test(id)) throw new AppError('NOT_FOUND');
@@ -41,6 +42,7 @@ export function createOversightOpen(deps: OversightOpenDeps): OversightOpen {
       traceId,
       principal,
       held,
+      ...(signal === undefined ? {} : { signal }),
       // the notes of the owner are not part of what is read, and there is no draft of the reader's to hold a version
       stored: { investigation: row, draft: { id: row.id, version: 1, layout: found.layout, queryContext, notes: '', basedOnViewId: null, mappingHash: found.mappingHash }, savedAt: null },
     });

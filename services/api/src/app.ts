@@ -1322,7 +1322,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.get('/v1/investigations/:id/oversight', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
       const params = profileParamsSchema.safeParse(request.params);
       if (!noQuerySchema.safeParse(request.query).success || !params.success) throw new AppError('INVALID_REQUEST');
-      return openOversight({ traceId: request.id, id: params.data.id, principal: principalOf(request) });
+      return openOversight({ traceId: request.id, id: params.data.id, principal: principalOf(request), signal: signalOf(request) });
     });
   }
 
