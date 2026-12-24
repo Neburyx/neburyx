@@ -75,4 +75,7 @@ export const SCREENS: readonly string[] = [
   'The break-glass sign-in page asking to wait at the code step',
   'The break-glass sign-in page when sign-in is unavailable',
   'The change-password dialog, with the line for a change too soon after the last',
+  'The Investigations list of a signed-in person',
+  'The Investigations list of a signed-in person with no investigation',
+  'The Investigations list after a person’s last grant was removed',
 ];

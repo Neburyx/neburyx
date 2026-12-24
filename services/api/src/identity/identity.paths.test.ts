@@ -202,6 +202,23 @@ describe('in user-based mode, in a real browser', () => {
     expect(await endedSessions(app.database.ownerUrl)).toEqual([{ ended: true }]);
   });
 
+  it('says that no source is granted on an application that was open when the host command removed the grant', async () => {
+    const { app, page } = await newlySignedIn();
+    app.command('grant', ADA.login, 'demo');
+    await page.reload();
+    const list = page.getByRole('navigation').getByRole('link', { name: 'Investigations' });
+    await list.click();
+    await browserExpect(page.getByRole('heading', { name: 'No investigations yet' })).toBeVisible();
+
+    app.command('revoke', ADA.login, 'demo');
+    await page.getByRole('navigation').getByRole('link', { name: 'Home' }).click();
+    await list.click();
+
+    await browserExpect(page.getByRole('heading', { name: 'No source is granted to you' })).toBeVisible();
+    await browserExpect(page.getByRole('region', { name: 'Source' })).toContainText('No source granted');
+    await browserExpect(page.getByRole('tab').first()).toHaveText('Investigations (0)');
+  });
+
   it('shows a person with no grant that they have no source, and signs them out from there', async () => {
     const { app, page } = await newlySignedIn();
     await page.getByRole('button', { name: 'Sign out' }).click();

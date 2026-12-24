@@ -181,6 +181,9 @@ Each screen or state names the browser test that completes it with the keyboard 
 | The break-glass sign-in page asking to wait at the code step | SSO | `tools/ux/tests/identity-break-glass.spec.ts` | asks to wait a few seconds under the code |
 | The break-glass sign-in page when sign-in is unavailable | SSO | `tools/ux/tests/identity-break-glass.spec.ts` | says that sign-in is unavailable when the server is busy |
 | The change-password dialog, with the line for a change too soon after the last | SSO | `tools/ux/tests/identity-password.spec.ts` | says a change too soon after the last above the fields |
+| The Investigations list of a signed-in person | user-based | `tools/ux/tests/identity-investigations.spec.ts` | lists the person’s own work with each owner’s whole name, and opens a row by keyboard |
+| The Investigations list of a signed-in person with no investigation | user-based | `tools/ux/tests/identity-investigations.spec.ts` | shows the panel of a signed-in ${role} with no investigation |
+| The Investigations list after a person’s last grant was removed | user-based | `tools/ux/tests/identity-investigations.spec.ts` | says that no source is granted to a signed-in ${role} whose last grant was removed while the page was open |
 
 ## Pending screens
 
